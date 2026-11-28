@@ -18,6 +18,8 @@ import { StepperPanel } from "../../components/Stepper";
 import type { SetupStatus } from "../../lib/api/client";
 import { api } from "../../lib/api/client";
 import {
+  CHATGPT_DESKTOP_HINT,
+  CHATGPT_DESKTOP_LABEL,
   type DownloadClient,
   type GuidedClient,
   type NotYetClient,
@@ -36,7 +38,7 @@ const CONNECT_STEPS: Record<string, string[]> = {
     "Choose Add custom connector, name it palaia and paste the address.",
     "Click Connect, sign in with your palaia account and allow access.",
   ],
-  // OpenAI's help center (CHATGPT_PLANS_SOURCE, checked 2026-11-26): custom
+  // OpenAI's help center (CHATGPT_PLANS_SOURCE): custom
   // MCP servers are added under Plugins on the web, without developer mode.
   chatgpt: [
     "On chatgpt.com (not the phone app), open Plugins, click +, then Add custom MCP server.",
@@ -76,7 +78,7 @@ export function ConnectStep({
   return (
     <StepperPanel
       title="Connect your AI app"
-      description="Pick the app you use most. You can add more later."
+      description="Pick an app to connect first. You can add more later."
       primary={
         // One filled button per view: until the first request arrives it is
         // the selected app's own action (download, create access key), and
@@ -111,7 +113,9 @@ export function ConnectStep({
                 .join(" ")}
               onClick={() => setPicked(item.id)}
             >
-              <span className="clientcard__name">{item.name}</span>
+              <span className="clientcard__name">
+                {item.kind === "guided" ? item.desktopSetup?.label ?? item.name : item.name}
+              </span>
               <span className="t-sm t-muted">
                 {item.kind === "notYet"
                   ? needsCloud
@@ -119,7 +123,7 @@ export function ConnectStep({
                     : "Through cloud access"
                   : item.kind === "download"
                     ? "Download the extension"
-                    : item.estimate}
+                    : item.desktopSetup ? "On your private network" : item.estimate}
               </span>
             </button>
           );
@@ -132,6 +136,7 @@ export function ConnectStep({
           status={status}
           profile={profile}
           onWantCloud={onWantCloud}
+          onChooseDesktop={() => setPicked("codex")}
         />
       ) : client.kind === "download" ? (
         <ExtensionDownload client={client} profile={profile} />
@@ -161,21 +166,34 @@ function CloudConnector({
   status,
   profile,
   onWantCloud,
+  onChooseDesktop,
 }: {
   client: NotYetClient;
   status: SetupStatus;
   profile: string;
   onWantCloud: () => Promise<void>;
+  onChooseDesktop: () => void;
 }) {
   const [copied, setCopied] = useState(false);
+  const chatgpt = client.id === "chatgpt";
+  const desktopOption = chatgpt ? (
+    <div className="stack stack--2">
+      <p>{CHATGPT_DESKTOP_HINT}</p>
+      <div>
+        <Button onClick={onChooseDesktop}>{CHATGPT_DESKTOP_LABEL}</Button>
+      </div>
+    </div>
+  ) : null;
   if (!status.cloud_ready || !status.issuer) {
     return (
       <Card>
         <CardBody className="stack stack--3">
+          {desktopOption}
           <p>
-            {client.name} connects from the internet, so it needs cloud access. Your dashboard
-            stays on your private network either way.
+            {chatgpt ? "ChatGPT on the web" : client.name} connects from the internet, so it needs
+            cloud access. Your dashboard stays on your private network either way.
           </p>
+          {chatgpt ? <p className="t-sm t-muted">{client.planNote}</p> : null}
           <div>
             <Button variant="primary" onClick={() => void onWantCloud()}>
               Turn on cloud access
@@ -191,6 +209,7 @@ function CloudConnector({
   return (
     <Card>
       <CardBody className="stack stack--3">
+        {desktopOption}
         {connect.installLink ? (
           <>
             <div>

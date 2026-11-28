@@ -43,10 +43,9 @@ rather than turning the check off generally.
 
 ## "ChatGPT can look things up but won't save anything"
 
-This is ChatGPT's own rule, not something palaia's setup controls. OpenAI's
-help page
+OpenAI sets the permissions for direct cloud connections. Its help page
 [Connecting custom MCP servers in ChatGPT](https://help.openai.com/en/articles/12584461)
-(checked 2026-11-26) says:
+(checked 2026-11-28) gives these limits:
 
 - **Business, Enterprise and Edu** get full support, saving included. In a
   Business workspace only an admin or owner can add palaia; in Enterprise
@@ -55,11 +54,11 @@ help page
   saving does not.
 - **Plus, Go and Free** are not mentioned on that page.
 
-Custom servers are added on chatgpt.com, not in the phone app. To save
-notes on a plan that cannot, connect another app as well, such as the
-Claude app; ChatGPT then finds what it saved. The
-[ChatGPT connect page](/connect/clients/chatgpt/) says this inline so it
-isn't a surprise partway through setup.
+Add the cloud connection on [chatgpt.com](/connect/clients/chatgpt/). On a
+computer that can reach your hub over your private network, use the
+[ChatGPT desktop connection](/connect/clients/codex/). It can save notes
+in local Codex even on Free and Go. Local Work can use the same settings
+when your account offers it.
 
 ## "`palaia.local` doesn't resolve on my network"
 

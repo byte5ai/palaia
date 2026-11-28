@@ -39,6 +39,10 @@ Still a pre-release — the `:beta` channel.
 
 ### Fixed
 
+- **ChatGPT can connect from your computer over your private network.**
+  The dashboard shows the shared ChatGPT desktop and Codex settings, plus a
+  test prompt that keeps your access key out of chat. The ChatGPT web setup
+  explains which plans can save notes. (#693)
 - **A link to another note reads as a link.** In Memories, a note's text
   showed a link as it is typed, `[[Staging server]]`. It now shows the name,
   or the text the author gave it, and opens that note. A link to a note

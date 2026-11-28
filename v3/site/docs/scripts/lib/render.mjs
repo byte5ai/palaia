@@ -94,18 +94,41 @@ function modeReasonBlock(client) {
 export function renderGuidedPage(client, skillSupport) {
   const command = client.command(PLACEHOLDER_ORIGIN, PLACEHOLDER_PROFILE);
   const prompt = client.prompt(PLACEHOLDER_ORIGIN, PLACEHOLDER_PROFILE);
+  const desktop = client.desktopSetup;
   const parts = [
-    frontmatter(client.name, `Connect ${client.name} to your shared memory.`),
-    `Time: about ${client.estimate}.`,
-    "",
-    "## Copy one line",
+    frontmatter(desktop?.label ?? client.name, `Connect ${client.name} to your shared memory.`),
+  ];
+  if (desktop) {
+    const file = client.configFile(PLACEHOLDER_ORIGIN, PLACEHOLDER_PROFILE);
+    parts.push(
+      "## Connect from the desktop app",
+      "",
+      `On the computer running ChatGPT, open your palaia dashboard and choose **${desktop.label}**. ` +
+        "Create an access key and copy the settings for your own hub.",
+      "",
+      ...desktop.steps.map((step, index) => `${index + 1}. ${step.replace("config.toml", "`config.toml`")}`),
+      "",
+      fence("toml", file.content).trimEnd(),
+      "",
+      "Keep the key in your local settings. The test prompt is safe to paste into chat.",
+      "",
+      "ChatGPT can reach your hub over your private network. For the cloud connection, see [ChatGPT on the web](/connect/clients/chatgpt/).",
+      "",
+    );
+  } else {
+    parts.push(`Time: about ${client.estimate}.`, "");
+  }
+  parts.push(
+    desktop ? "## Codex CLI" : "## Copy one line",
     "",
     "Paste this into a terminal where the tool is already set up. It adds the connection; nothing else changes.",
     "",
     fence("bash", command).trimEnd(),
     "",
-    TOKEN_NOTE,
+    desktop ? TOKEN_NOTE.replace("Issue token", "Create access key") : TOKEN_NOTE,
     "",
+  );
+  if (!desktop) parts.push(
     "## Or just ask it",
     "",
     "If you would rather not touch a terminal, paste this to the AI itself and let it set itself up:",
@@ -114,8 +137,8 @@ export function renderGuidedPage(client, skillSupport) {
     "",
     TOKEN_NOTE_AGAIN,
     "",
-  ];
-  if (client.configFile) {
+  );
+  if (client.configFile && !desktop) {
     const file = client.configFile(PLACEHOLDER_ORIGIN, PLACEHOLDER_PROFILE);
     parts.push(
       "## Or save a file",
@@ -133,7 +156,7 @@ export function renderGuidedPage(client, skillSupport) {
     "",
     "## Check it worked",
     "",
-    "Ask it to remember something, then ask a different connected AI whether it knows the same thing. " +
+    desktop ? fence("text", prompt).trimEnd() : "Ask it to remember something, then ask a different connected AI whether it knows the same thing. " +
       "If both answer the same way, the connection is live — see [Your first shared memory](/first-shared-memory/) " +
       "for the full walkthrough.",
     "",
@@ -170,11 +193,18 @@ export function renderNotYetPage(client, skillSupport) {
     frontmatter(client.name, `Connect ${client.name} to your shared memory.`),
     codeSpanProtocolAcronyms(client.subtitle),
     "",
+  ];
+  if (client.id === "chatgpt") parts.push(
+    "On the same private network as your hub, use [ChatGPT desktop / Codex](/connect/clients/codex/) for direct access. " +
+      "The steps below are for ChatGPT on the web.",
+    "",
+  );
+  parts.push(
     "## What has to be true first",
     "",
     modeReasonBlock(client),
     "",
-  ];
+  );
   if (client.oauthConnect) {
     const example = client.oauthConnect(PLACEHOLDER_ISSUER, PLACEHOLDER_PROFILE);
     parts.push(
@@ -199,7 +229,9 @@ export function renderNotYetPage(client, skillSupport) {
     "",
     "## Check it worked",
     "",
-    "Ask it to remember something, then ask a different connected AI whether it knows the same thing. " +
+    client.id === "chatgpt"
+      ? "With write access, ask ChatGPT to save a test note and read it back. On Pro, ask it to search palaia and report the result, even when the search finds nothing."
+      : "Ask it to remember something, then ask a different connected AI whether it knows the same thing. " +
       "If both answer the same way, the connection is live — see [Your first shared memory](/first-shared-memory/) " +
       "for the full walkthrough.",
     "",
@@ -228,13 +260,13 @@ export function slugFor(client) {
 export function renderIndexPage(clients) {
   const readyNow = clients.filter((c) => c.kind !== "notYet");
   const needsSignIn = clients.filter((c) => c.kind === "notYet");
-  const line = (c) => `- **[${c.name}](/connect/clients/${slugFor(c)}/)** — ${
-    c.kind === "guided" ? `about ${c.estimate}` : codeSpanProtocolAcronyms(c.subtitle)
+  const line = (c) => `- **[${c.desktopSetup?.label ?? c.name}](/connect/clients/${slugFor(c)}/)** — ${
+    c.desktopSetup ? "Direct access over your private network"
+      : c.kind === "guided" ? `about ${c.estimate}` : codeSpanProtocolAcronyms(c.subtitle)
   }`;
   const parts = [
     frontmatter("Connect your AI", "Every AI tool palaia can connect to, and how to do it."),
-    "Pick the tool you use. Each one takes a couple of minutes, and every tool you connect reads and writes the same memory — " +
-      "connect two, and the second one already knows what the first one learned.",
+    "Pick the tool you use. Connected tools can share the same memory, within the permissions you give them and the features their plans support.",
     "",
     "## Works right now",
     "",

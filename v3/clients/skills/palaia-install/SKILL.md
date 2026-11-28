@@ -59,7 +59,7 @@ nothing here, so ask about neither. Recommend **cloud access**: apps on the inte
 connection only, each signing in; the dashboard stays on their private network
 (Tailscale). Ask: "Should your AI apps on the internet reach palaia? I recommend yes."
 **Private only** is the opt-out: only tools on their own devices in that network (Claude
-Desktop, Claude Code, Codex). Remember the answer. Then ask whether the server exists
+Desktop, Claude Code, local ChatGPT Work, Codex). Remember the answer. Then ask whether the server exists
 already or is about to be created:
 
 - **Not yet created** — easiest: a setup file pasted into one field when creating it, no
@@ -244,18 +244,24 @@ step at a time, in this order:
    **Restart palaia**, say palaia restarts once and then asks them to sign in with the
    new account — expected. All four checks must pass.
 5. **Connect an AI app** — first the one you run in (you know it; the Claude app is
-   not Claude Code), then offer their others, one at a time. Claude (app, claude.ai):
-   the **Add to Claude** button, prefilled; ChatGPT: the address and three clicks;
-   Claude Desktop on a private hub: the extension download; Claude Code and the
-   others: a command. "Connected" appears once palaia saw the first request. Ask the
-   ChatGPT plan only when connecting ChatGPT, and say in one sentence what it can do
-   (https://help.openai.com/en/articles/12584461, checked 2026-11-26): Business,
-   Enterprise and Edu save notes (an admin may have to add palaia); Pro only looks
-   things up; Plus, Go and Free are not listed: recommend the Claude app to save.
+   not Claude Code), then offer their others, one at a time. The Claude cloud connector
+   has a prefilled **Add to Claude** button. Claude Desktop on a private hub has an
+   extension download. Claude Code and other local agents can use their own settings.
+   "Connected" appears once palaia sees the first request.
 
-Then have them ask the app to save one note and find it again; only then say it works,
-and what you checked. ChatGPT on a look-up-only plan searches instead (no notes yet is
-fine) and the page says "Connected"; saving needs another app. A warning box on the page
+   For ChatGPT on their computer, choose ChatGPT desktop / Codex to connect over their
+   private network. Create an access key and put it in their local settings. Paste only
+   the test prompt into local Work when available, or Codex (including on Free and Go).
+
+   **ChatGPT on the web.** Ask the ChatGPT plan only when connecting ChatGPT on the web.
+   Business, Enterprise and Edu can save notes if the workspace allows it. Pro can
+   search and read. OpenAI does not list Plus, Go or Free for direct cloud connections
+   (https://help.openai.com/en/articles/12584461, checked 2026-11-28). Offer desktop when
+   the web connection cannot save. Use cloud access if they want it and their plan allows it.
+
+Then ask the app to save one test note and read it back from palaia. Say what worked
+after checking the tool result. For a read-only connection, ask it to search palaia and
+report the result, even when there are no notes yet. A warning box on the page
 comes first: explain it, do what it says. No answer at all: Step 6. After 3b, remove the
 setup key.
 
