@@ -33,12 +33,12 @@ describe("client integration catalog", () => {
     expect(guidedClients().every((c) => c.kind === "guided")).toBe(true);
   });
 
-  it("guided clients build a command and a prompt naming the given origin and profile", () => {
+  it("guided clients target the selected origin and profile in their setup instructions", () => {
     for (const client of guidedClients()) {
       const command = client.command("https://palaia.ts.net", "coding");
       const prompt = client.prompt("https://palaia.ts.net", "coding");
       expect(command).toContain("https://palaia.ts.net/mcp/coding");
-      expect(prompt).toContain("https://palaia.ts.net/mcp/coding");
+      if (!client.desktopSetup) expect(prompt).toContain("https://palaia.ts.net/mcp/coding");
     }
   });
 
@@ -63,7 +63,7 @@ describe("client integration catalog", () => {
       );
     });
 
-    it("Codex exports it to the variable bearer_token_env_var names, on the command and in the file", () => {
+    it("Codex CLI uses the shell environment while desktop settings supply the header directly", () => {
       const codex = guided("codex");
       const command = codex.command(origin, profile, token);
       expect(command).toContain(`export ${CODEX_TOKEN_ENV}=${token}`);
@@ -72,9 +72,10 @@ describe("client integration catalog", () => {
       );
       const file = codex.configFile?.(origin, profile, token);
       expect(file?.content).toContain(
-        `bearer_token_env_var = "${CODEX_TOKEN_ENV}"`,
+        `http_headers = { Authorization = "Bearer ${token}" }`,
       );
-      expect(file?.content).toContain(`export ${CODEX_TOKEN_ENV}=${token}`);
+      expect(file?.content).not.toContain(CODEX_TOKEN_ENV);
+      expect(codex.prompt(origin, profile, token)).not.toContain(token);
     });
 
     it("Gemini CLI and LM Studio carry it in their config's headers object", () => {
@@ -93,11 +94,11 @@ describe("client integration catalog", () => {
       }
     });
 
-    it("the generic entry and every prompt name the header outright", () => {
+    it("the generic entry and prompts that configure a connection name the header outright", () => {
       expect(guided("generic").command(origin, profile, token)).toBe(
         `${url}\nAuthorization: Bearer ${token}`,
       );
-      for (const client of guidedClients()) {
+      for (const client of guidedClients().filter((entry) => !entry.desktopSetup)) {
         expect(client.prompt(origin, profile, token), client.id).toContain(
           `"Authorization: Bearer ${token}"`,
         );
@@ -108,7 +109,7 @@ describe("client integration catalog", () => {
       for (const client of guidedClients()) {
         for (const text of [
           client.command(origin, profile),
-          client.prompt(origin, profile),
+          ...(client.desktopSetup ? [] : [client.prompt(origin, profile)]),
           client.configFile?.(origin, profile)?.content ?? TOKEN_PLACEHOLDER,
         ]) {
           expect(text, client.id).toContain(TOKEN_PLACEHOLDER);

@@ -30,7 +30,7 @@ import "../routes/apps.css";
 
 import type { CreatedToken, GatewayProfile, TokenInfo } from "../lib/api/client";
 import { api } from "../lib/api/client";
-import type { GuidedClient } from "../lib/clients";
+import { CHATGPT_READ_CHECK, type GuidedClient } from "../lib/clients";
 import { describeApiError } from "../lib/errors";
 import { exactTime, timeAgo } from "../lib/format";
 import { nextPollDelay, POLL_INITIAL_MS } from "../lib/polling";
@@ -118,7 +118,9 @@ export function ConnectPanel({
   const [issuing, setIssuing] = useState(false);
   const [plaintext, setPlaintext] = useState<string | null>(null);
   const [token, setToken] = useState<TokenInfo | null>(null);
-  const [tab, setTab] = useState<SnippetTab>("command");
+  const desktop = client.desktopSetup;
+  const defaultTab = desktop ? "file" : "command";
+  const [tab, setTab] = useState<SnippetTab>(defaultTab);
   const [error, setError] = useState<string | null>(null);
   const [profiles, setProfiles] = useState<GatewayProfile[] | null>(null);
   const [confirm, setConfirm] = useState<"revoke" | "replace" | null>(null);
@@ -218,15 +220,21 @@ export function ConnectPanel({
   const connected = Boolean(token?.last_used_at);
   const snippetToken = plaintext ?? undefined;
   const command = client.command(origin, profile, snippetToken);
-  const prompt = client.prompt(origin, profile, snippetToken);
+  const canWrite = !token?.scopes.length || token.scopes.some((scope) => scope.endsWith(":write"));
+  const canRead = !token?.scopes.length || token.scopes.some((scope) => scope.endsWith(":read"));
+  const prompt = desktop && !canWrite
+    ? CHATGPT_READ_CHECK
+    : desktop && !canRead
+      ? 'Save a test note in palaia titled "Palaia connection check" and tell me what palaia returned.'
+      : client.prompt(origin, profile, snippetToken);
   const configFile = client.configFile?.(origin, profile, snippetToken);
   const configFileHref = useMemo(
     () =>
-      configFile
+      configFile && !desktop
         ? URL.createObjectURL(new Blob([configFile.content], { type: configFile.mimeType }))
         : null,
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [configFile?.content, configFile?.mimeType],
+    [configFile?.content, configFile?.mimeType, desktop],
   );
   useEffect(() => {
     return () => {
@@ -303,7 +311,7 @@ export function ConnectPanel({
     // plaintext exists: show it before anything else can fail.
     setToken(result.info);
     setPlaintext(result.token);
-    setTab("command");
+    setTab(defaultTab);
     onTokenIssued?.(result.info);
     const revoked: string[] = [];
     try {
@@ -312,7 +320,11 @@ export function ConnectPanel({
         await api.revokeToken(id);
         revoked.push(id);
       }
-      toast.show("New access key created. Paste the new command into the app.");
+      toast.show(
+        desktop
+          ? "New access key created. Update your local settings."
+          : "New access key created. Paste the new command into the app.",
+      );
     } catch (err) {
       setError(
         `New access key created, but the old one may still work. ${describeApiError(err)} ` +
@@ -357,11 +369,13 @@ export function ConnectPanel({
     };
   }, [tokenId, tokenUsedAt]);
 
-  function copy(text: string, what: string) {
-    navigator.clipboard.writeText(text).then(
-      () => toast.show(`${what} copied.`),
-      () => toast.show("Couldn't copy. Select the text and copy it yourself."),
-    );
+  async function copy(text: string, what: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.show(`${what} copied.`);
+    } catch {
+      toast.show("Couldn't copy. Select the text and copy it yourself.");
+    }
   }
 
   const status = connected
@@ -373,19 +387,25 @@ export function ConnectPanel({
     connected && token?.last_used_at
       ? `Connected — last request ${timeAgo(token.last_used_at)}.`
       : token
-        ? "Access key created. Paste it into the app, then test the connection."
-        : `Create an access key for ${client.name}, then paste one command.`;
-  const tabs: { id: SnippetTab; label: string }[] = [
-    { id: "command", label: "Command" },
-    { id: "prompt", label: "Prompt" },
-    ...(configFile ? [{ id: "file" as const, label: "Config file" }] : []),
-  ];
+        ? desktop
+          ? "Access key created. Copy the settings below, then test the connection."
+          : "Access key created. Paste it into the app, then test the connection."
+        : desktop
+          ? "Connect directly from a computer that can reach this palaia."
+          : `Create an access key for ${client.name}, then paste one command.`;
+  const tabs: { id: SnippetTab; label: string }[] = desktop
+    ? [{ id: "file", label: "Desktop settings" }, { id: "command", label: "Codex CLI" }]
+    : [
+        { id: "command", label: "Command" },
+        { id: "prompt", label: "Prompt" },
+        ...(configFile ? [{ id: "file" as const, label: "Config file" }] : []),
+      ];
   const idPrefix = `connect-${client.id}`;
 
   return (
     <Card>
       <CardHeader
-        title={`Connect ${client.name}`}
+        title={`Connect ${desktop?.label ?? client.name}`}
         description={description}
         actions={<StatusPill tone={status.tone}>{status.label}</StatusPill>}
       />
@@ -458,7 +478,9 @@ export function ConnectPanel({
           <div className="connect-step">
             <StepNumber n={2} done={connected} />
             <div className="connect-step__body">
-              <p className="connect-step__title">Paste into {client.name}</p>
+              <p className="connect-step__title">
+                {desktop ? "Set up the connection" : `Paste into ${client.name}`}
+              </p>
               <Tabs
                 label={`How to connect ${client.name}`}
                 items={tabs}
@@ -482,10 +504,26 @@ export function ConnectPanel({
                   </div>
                 ) : tab === "file" && configFile ? (
                   <>
+                    {desktop ? (
+                      <ol className="numbered">
+                        {desktop.steps.map((step) => <li key={step}>{step}</li>)}
+                      </ol>
+                    ) : null}
                     <div className="snippet snippet--block">
                       <code>{configFile.content}</code>
                     </div>
-                    {configFileHref ? (
+                    {desktop ? (
+                      <div>
+                        <Button
+                          size="sm"
+                          onClick={() => void copy(configFile.content, "Settings")}
+                          disabled={!plaintext}
+                        >
+                          <CopyIcon className="icon--sm" />
+                          Copy settings
+                        </Button>
+                      </div>
+                    ) : configFileHref ? (
                       <div className="row row--wrap">
                         <a className="btn btn--sm" href={configFileHref} download={configFile.filename}>
                           Download {configFile.filename}
@@ -522,13 +560,14 @@ export function ConnectPanel({
                     </Button>
                   </div>
                   <p className="t-sm t-muted">
-                    It&rsquo;s already in the command above. Copy it now — palaia can&rsquo;t show it
-                    again.
+                    {desktop
+                      ? "Keep the key in your local settings. Paste only the test prompt into chat."
+                      : "It’s already in the command above. Copy it now — palaia can’t show it again."}
                   </p>
                 </div>
               ) : (
                 <p className="t-sm t-muted">
-                  This command needs the access key shown when it was created. Lost it? Replace the
+                  This connection needs the access key shown when it was created. Lost it? Replace the
                   access key below — the old one stops working.
                 </p>
               )}
@@ -538,16 +577,27 @@ export function ConnectPanel({
             <StepNumber n={3} done={connected} />
             <div className="connect-step__body">
               <p className="connect-step__title">Test the connection</p>
+              {desktop ? (
+                <div className="snippet snippet--wrap">
+                  <code>{prompt}</code>
+                  <Button size="sm" onClick={() => void copy(prompt, "Test prompt")}>
+                    <CopyIcon className="icon--sm" />
+                    Copy test prompt
+                  </Button>
+                </div>
+              ) : null}
               {connected && token?.last_used_at ? (
                 <p className="t-sm" title={exactTime(token.last_used_at)}>
                   Connected — last request {timeAgo(token.last_used_at)}.
                 </p>
               ) : (
                 <>
-                  <p className="t-sm t-muted">
-                    Ask {client.name}: &ldquo;What do you remember about this project?&rdquo; This
-                    turns green when palaia receives the request.
-                  </p>
+                  {!desktop ? (
+                    <p className="t-sm t-muted">
+                      Ask {client.name}: &ldquo;What do you remember about this project?&rdquo; This
+                      turns green when palaia receives the request.
+                    </p>
+                  ) : null}
                   <Waiting>Waiting for the first request…</Waiting>
                 </>
               )}

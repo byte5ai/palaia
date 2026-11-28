@@ -1,13 +1,30 @@
 ---
 # Generated from v3/web/src/lib/clients.ts and skills.ts by v3/site/docs/scripts/generate-connect-pages.mjs. Do not hand-edit —
 # change the source and run `npm run gen:connect` from v3/site/docs.
-title: "Codex"
+title: "ChatGPT desktop / Codex"
 description: "Connect Codex to your shared memory."
 ---
 
-Time: about one command · 1 min.
+## Connect from the desktop app
 
-## Copy one line
+On the computer running ChatGPT, open your palaia dashboard and choose **ChatGPT desktop / Codex**. Create an access key and copy the settings for your own hub.
+
+1. In the desktop app, switch to Codex. In Settings › Configuration, select User config and open `config.toml`.
+2. Paste these settings into that file and save it. If palaia is already listed there, replace only its server entry.
+3. Restart the ChatGPT desktop app and start a chat that can use this computer. Use local Work when available, or choose Codex (including on Free and Go).
+
+```toml
+[mcp_servers.palaia]
+url = "http://palaia.local:8420/mcp/default"
+http_headers = { Authorization = "Bearer <paste-your-token>" }
+
+```
+
+Keep the key in your local settings. The test prompt is safe to paste into chat.
+
+ChatGPT can reach your hub over your private network. For the cloud connection, see [ChatGPT on the web](/connect/clients/chatgpt/).
+
+## Codex CLI
 
 Paste this into a terminal where the tool is already set up. It adds the connection; nothing else changes.
 
@@ -16,37 +33,7 @@ export PALAIA_TOKEN=<paste-your-token>
 codex mcp add palaia --url http://palaia.local:8420/mcp/default --bearer-token-env-var PALAIA_TOKEN
 ```
 
-Replace `<paste-your-token>` with the token the dashboard shows when you click **Issue token** on its connect page — it is shown once, so copy it then. Every request needs it; without it the hub turns the tool away.
-
-## Or just ask it
-
-If you would rather not touch a terminal, paste this to the AI itself and let it set itself up:
-
-```text
-Please connect yourself to my palaia hub as an MCP server:
-http://palaia.local:8420/mcp/default
-Send the header "Authorization: Bearer <paste-your-token>" with every request.
-Then run a test recall and tell me what you found.
-```
-
-Same here: replace `<paste-your-token>` with your token.
-
-## Or save a file
-
-Some setups read this from a file instead of a command. Save it as `palaia-codex-mcp.toml`:
-
-```toml
-# Paste this into ~/.codex/config.toml (or merge it into an existing
-# [mcp_servers] table).
-[mcp_servers.palaia]
-url = "http://palaia.local:8420/mcp/default"
-bearer_token_env_var = "PALAIA_TOKEN"
-# Codex reads the token from that variable — set it where Codex starts:
-#   export PALAIA_TOKEN=<paste-your-token>
-
-```
-
-Same here: replace `<paste-your-token>` with your token.
+Replace `<paste-your-token>` with the token the dashboard shows when you click **Create access key** on its connect page — it is shown once, so copy it then. Every request needs it; without it the hub turns the tool away.
 
 ## Teach it to look things up and save things on its own
 
@@ -58,4 +45,6 @@ Codex reads Agent Skills from its own skills directory.
 
 ## Check it worked
 
-Ask it to remember something, then ask a different connected AI whether it knows the same thing. If both answer the same way, the connection is live — see [Your first shared memory](/first-shared-memory/) for the full walkthrough.
+```text
+Save a test note in palaia with a unique title starting with "Palaia connection check" and a short unique phrase. Read the saved note from palaia and quote that phrase back to me.
+```

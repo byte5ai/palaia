@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ToastProvider } from "../components/Toast";
 import type { GatewayProfile, ModeStatus, TokenInfo } from "../lib/api/client";
 import { api, ApiError } from "../lib/api/client";
-import { CLIENTS } from "../lib/clients";
+import { CHATGPT_DESKTOP_LABEL, CLIENTS } from "../lib/clients";
 import { Clients } from "./Clients";
 
 const DEFAULT_PROFILE: GatewayProfile = {
@@ -100,11 +100,12 @@ describe("AI apps › Apps (report §3.5)", () => {
 
     expect(await screen.findByText(`1 of ${CLIENTS.length} connected`)).toBeInTheDocument();
     for (const client of CLIENTS) {
-      expect(screen.getByRole("rowheader", { name: client.name })).toBeInTheDocument();
+      const name = client.kind === "guided" ? client.desktopSetup?.label ?? client.name : client.name;
+      expect(screen.getByRole("rowheader", { name })).toBeInTheDocument();
     }
     expect(row("Claude Code CLI")).toHaveTextContent("Connected");
     expect(row("Claude Code CLI")).toHaveTextContent("2 min ago");
-    expect(row("Codex")).toHaveTextContent("Waiting for first use");
+    expect(row(CHATGPT_DESKTOP_LABEL)).toHaveTextContent("Waiting for first use");
     // An app nobody touched says so in plain text: no pill repeated per row.
     expect(row("LM Studio")).toHaveTextContent("Not connected");
     expect(row("LM Studio").querySelector(".pill")).toBeNull();
@@ -114,12 +115,12 @@ describe("AI apps › Apps (report §3.5)", () => {
     stub({ tokens: [key("Codex")] });
     mount();
 
-    await screen.findByRole("rowheader", { name: "Codex" });
+    await screen.findByRole("rowheader", { name: CHATGPT_DESKTOP_LABEL });
     const headers = screen.getAllByRole("rowheader");
     expect(headers[0]).toHaveTextContent("In use · 1");
-    expect(headers[1]).toHaveAccessibleName("Codex");
+    expect(headers[1]).toHaveAccessibleName(CHATGPT_DESKTOP_LABEL);
     expect(headers[2]).toHaveTextContent(`Available · ${CLIENTS.length - 1}`);
-    expect(within(row("Codex")).getByRole("button", { name: "Manage: Codex" })).toBeInTheDocument();
+    expect(within(row(CHATGPT_DESKTOP_LABEL)).getByRole("button", { name: "Manage: Codex" })).toBeInTheDocument();
     expect(within(row("LM Studio")).getByRole("button", { name: "Connect: LM Studio" })).toBeInTheDocument();
     expect(within(row("ChatGPT")).getByRole("button", { name: "How to connect: ChatGPT" })).toBeInTheDocument();
     // Nothing is open until a row is chosen.
@@ -137,6 +138,16 @@ describe("AI apps › Apps (report §3.5)", () => {
     expect(screen.getByRole("link", { name: "Set up Cloud mode" })).toHaveAttribute("href", "/settings/access");
     // The plan limit from the catalog is still said.
     expect(screen.getByText(/saving notes needs a chatgpt business, enterprise or edu workspace/i)).toBeInTheDocument();
+  });
+
+  it("opens the direct desktop setup from ChatGPT without Cloud mode", async () => {
+    stub({ tokens: [key("Codex", { scopes: ["vault:work:read"] })] });
+    mount();
+    await openApp("ChatGPT");
+    fireEvent.click(screen.getByRole("link", { name: CHATGPT_DESKTOP_LABEL }));
+    expect(await screen.findByRole("tab", { name: "Desktop settings", selected: true })).toBeInTheDocument();
+    expect(screen.getByText(/Search my palaia memory/)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Set up Cloud mode" })).not.toBeInTheDocument();
   });
 
   it("gives a cloud app its address once Cloud mode has sign-in for AI apps", async () => {
@@ -335,7 +346,8 @@ describe("AI apps accessibility", () => {
       profiles: [DEFAULT_PROFILE, CODEX_ONLY_PROFILE],
     });
     mount();
-    await openApp("Codex");
+    await screen.findByRole("rowheader", { name: CHATGPT_DESKTOP_LABEL });
+    fireEvent.click(within(row(CHATGPT_DESKTOP_LABEL)).getByRole("button"));
     await screen.findByRole("tablist");
 
     const results = await axe.run(document.body, { rules: { "color-contrast": { enabled: false } } });

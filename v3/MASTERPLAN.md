@@ -421,11 +421,10 @@ all four:
   "I only use CLI/desktop agents on my own machines" → Locked; "I want claude.ai,
   ChatGPT or my phone to reach my memory" → Cloud (the sweet spot for most users);
   Open only for users who consciously want the dashboard itself on the internet.
-- **Reality check the wizard states plainly:** claude.ai and ChatGPT connect to
-  connectors *from their vendor clouds*, not from the user's device — in Locked
-  mode those clients simply cannot connect, whatever the LAN looks like. Public MCP
-  reachability (Cloud/Open, ideally via tunnel) is a hard requirement for them.
-  A hosted relay ("palaia cloud") stays out of scope for now — open decision #8.
+- **Connection paths.** Cloud connectors in claude.ai and ChatGPT reach the hub
+  from the vendor's cloud and need a public MCP endpoint in Cloud or Open mode.
+  Local Codex and ChatGPT Work can connect directly over the private network.
+  The project operates no relay or hosted service for this integration (decision #8).
 
 ### 5.6 Events, hooks, automations
 
@@ -493,7 +492,7 @@ progressive enhancement, never a requirement.
 | Claude Desktop | Local stdio, in-app directory, or **MCPB bundle** — MCPB is local-only by spec, so palaia ships a signed bundle containing a thin stdio→hub proxy | One-click MCPB download (double-click installs; config UI rendered by Claude from the manifest) |
 | Claude Code | `claude mcp add --transport http …` (SSE deprecated); project-scope `.mcp.json`; ToolSearch handles large tool counts; `claude/channel` capability for push events | Copy button for the one-liner **or** paste-prompt: the agent sets itself up (v2 pattern) |
 | claude.ai web + desktop + **mobile** + Cowork | Custom connector (remote MCP) — **available on all plans incl. Free (1 connector)**; OAuth optional; **Anthropic's cloud connects to the hub**, so the endpoint must be internet-reachable (tunnel wizard) | Guided flow: tunnel/expose check → copy URL → OAuth handled by palaia |
-| ChatGPT | Developer mode / custom connectors (remote MCP); **write-capable custom connectors are gated to Business/Enterprise/Edu** — Plus/Pro read-oriented; since 07/2026 "plugins" (skills+MCP+UI) share one directory with Codex | Same guided flow; plan-gating explained inline so users aren't surprised |
+| ChatGPT | Direct remote MCP through Plugins on the web. Business/Enterprise/Edu support writes, Pro supports reads, and OpenAI does not list Plus/Go/Free. Local Work shares the desktop MCP settings with Codex. | Offer private desktop access and show the web plan limits where users choose the web path. Verify local MCP in the combined Chat/Work experience after its rollout. |
 | Codex (CLI/IDE/desktop) | `codex mcp add`; `config.toml` `[mcp_servers.*]` with **streamable HTTP + OAuth login (CIMD/DCR)**; per-server tool approval modes; config shared across Codex surfaces | Copy-paste snippet or paste-prompt for the agent |
 | Antigravity / Gemini CLI | Shared MCP config (`~/.gemini/…`); Gemini extensions can bundle servers; Agent Skills supported | Copy-paste snippet |
 | Grok | Custom (bring-your-own) MCP connectors, OAuth-based, web/iOS/Android | Guided flow like claude.ai |
@@ -644,7 +643,7 @@ use. Detailed specs + ADRs are written per phase, not upfront.
 | 5 | Memory entry taxonomy | Workshop during phase 0 (types, frontmatter schema, graph markup). Already decided: vault topology (one vs. many) is per-user configurable, and all exposed tool/connector names are user-renamable with vault-carrying defaults (§5.1/§5.2) | Open (narrowed) |
 | 6 | Messenger placement | Built-in pillar, not an add-on | Proposed |
 | 7 | Building in the open | This plan is public in a public repo — accepted implication of in-repo planning | Confirm |
-| 8 | Hosted relay ("palaia cloud") | Defer; design tunnel-first, keep relay possible later | Proposed |
+| 8 | Hosted relay for ChatGPT | Use direct connections to a user-operated hub. The project supplies the software free and does not carry private requests through project-operated infrastructure. | Decided (2026-11-28) |
 | 9 | mcp-hub research access | — | **Resolved** (2026-08-22): concept dossier provided privately; learnings incorporated in §5.1/§5.5/§7. The dossier itself stays out of this public repo |
 | 10 | v2 stale-branch cleanup (113 merged branches) | Delete merged branches; tags preserve history | **Owner call** |
 

@@ -433,6 +433,10 @@ describe("first-run setup", () => {
     expect(screen.getByText(/open plugins, click \+, then add custom mcp server/i)).toBeInTheDocument();
     expect(screen.queryByText(/developer mode/i)).not.toBeInTheDocument();
     expect(screen.getByText(/on pro, chatgpt can only look things up/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "ChatGPT desktop / Codex" }));
+    expect(screen.getByRole("heading", { name: "Connect ChatGPT desktop / Codex" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Create access key" })).toBeInTheDocument();
+    expect(screen.queryByText(`${PUBLIC}/mcp/default`)).not.toBeInTheDocument();
   });
 
   it("offers Add to Claude with the public address only, and not before cloud access works", async () => {
