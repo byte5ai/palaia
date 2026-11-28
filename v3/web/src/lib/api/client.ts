@@ -186,6 +186,8 @@ export interface GraphNode {
 export interface LocalGraph {
   outbound: GraphNode[];
   inbound: GraphNode[];
+  /** Each link target as written in the note's text that leads to a note. */
+  resolved: { target: string; permalink: string; title: string }[];
 }
 
 /** One curator maintenance proposal waiting for the owner's decision —

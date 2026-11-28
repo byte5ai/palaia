@@ -258,6 +258,16 @@ class GraphNodeOut(BaseModel):
     title: str
 
 
+class ResolvedLinkOut(BaseModel):
+    """One link target as the author wrote it, and the note it leads to."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    target: str
+    permalink: str
+    title: str
+
+
 class LocalGraphOut(BaseModel):
     """A note's one-hop neighborhood: what it links to, what links to it."""
 
@@ -265,6 +275,9 @@ class LocalGraphOut(BaseModel):
 
     outbound: list[GraphNodeOut]
     inbound: list[GraphNodeOut]
+    #: Every link target as written in the body (``[[target]]``) that resolves
+    #: to another note, so the reader can turn exactly those into links.
+    resolved: list[ResolvedLinkOut]
 
 
 class EmbedStatusOut(BaseModel):
@@ -806,24 +819,28 @@ async def _local_graph(engine: VaultEngine, permalink: str) -> LocalGraphOut:
         raise HTTPException(status_code=404, detail=f"no note matching {permalink!r}") from exc
 
     outbound: list[GraphNodeOut] = []
+    resolved: dict[str, ResolvedLinkOut] = {}
     seen: set[str] = {entry.path}
     for link in iter_links(note.body):
         target = link.target.strip()
-        if not target:
+        if not target or target in resolved:
             continue
         try:
             target_entry = engine.resolve(target)
         except (NoteNotFoundError, AmbiguousReferenceError):
             continue  # linked before it exists — not an edge yet
+        if target_entry.path == entry.path:
+            continue  # a note's link to itself leads nowhere
+        target_note = await engine.read_note(target_entry.path)
+        node_permalink = target_entry.permalink or target_entry.path
+        # Two spellings of one note are one edge, and both are links.
+        resolved[target] = ResolvedLinkOut(
+            target=target, permalink=node_permalink, title=target_note.title
+        )
         if target_entry.path in seen:
             continue
         seen.add(target_entry.path)
-        target_note = await engine.read_note(target_entry.path)
-        outbound.append(
-            GraphNodeOut(
-                permalink=target_entry.permalink or target_entry.path, title=target_note.title
-            )
-        )
+        outbound.append(GraphNodeOut(permalink=node_permalink, title=target_note.title))
 
     inbound: list[GraphNodeOut] = []
     seen_in: set[str] = {entry.path}
@@ -849,7 +866,7 @@ async def _local_graph(engine: VaultEngine, permalink: str) -> LocalGraphOut:
                 )
                 break
 
-    return LocalGraphOut(outbound=outbound, inbound=inbound)
+    return LocalGraphOut(outbound=outbound, inbound=inbound, resolved=list(resolved.values()))
 
 
 __all__ = ["build_dashboard_router"]

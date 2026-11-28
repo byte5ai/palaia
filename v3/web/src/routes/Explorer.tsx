@@ -43,6 +43,7 @@ import type {
 import { api } from "../lib/api/client";
 import { describeApiError } from "../lib/errors";
 import { parseCapture } from "../lib/capture";
+import { splitNoteLinks } from "../lib/noteLinks";
 import { isGeneratedDescription } from "../lib/description";
 import { count, exactTime, shortDateTime } from "../lib/format";
 import { SEARCH_DEBOUNCE_MS, useDebouncedValue } from "../lib/useDebouncedValue";
@@ -851,6 +852,28 @@ function NotePane({
 
   const capture = note ? parseCapture(note.body) : null;
 
+  // Issue 683: `[[Target]]` in the text reads as the name. It is a link once
+  // the hub says the target leads to a note, and plain text when it does not.
+  function bodyText(body: string) {
+    return splitNoteLinks(body).map((part, index) => {
+      if (part.kind === "text") return part.text;
+      const found = graph?.resolved.find((entry) => entry.target === part.target);
+      return found ? (
+        <button
+          key={index}
+          type="button"
+          className="wlink linklike"
+          title={found.title === part.label ? undefined : found.title}
+          onClick={() => onSelect(found.permalink)}
+        >
+          {part.label}
+        </button>
+      ) : (
+        part.label
+      );
+    });
+  }
+
   return (
     <>
       <div className="pane">
@@ -892,7 +915,7 @@ function NotePane({
               // A capture's storage form has tags and a hash; a person reads
               // the text and three plain facts about it.
               <>
-                <p className="note__body">{capture.text}</p>
+                <p className="note__body">{bodyText(capture.text)}</p>
                 <dl className="fm note__facts">
                   <dt>About</dt>
                   <dd>{capture.about}</dd>
@@ -903,7 +926,7 @@ function NotePane({
                 </dl>
               </>
             ) : (
-              <p className="note__body">{note.body}</p>
+              <p className="note__body">{bodyText(note.body)}</p>
             )}
           </article>
         )}
