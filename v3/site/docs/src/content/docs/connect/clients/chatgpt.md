@@ -5,12 +5,14 @@ title: "ChatGPT"
 description: "Connect ChatGPT to your shared memory."
 ---
 
-A custom `MCP` server, added on chatgpt.com
+ChatGPT on the web connects through your own hub's cloud address.
+
+On the same private network as your hub, use [ChatGPT desktop / Codex](/connect/clients/codex/) for direct access. The steps below are for ChatGPT on the web.
 
 ## What has to be true first
 
 - **Locked mode.** ChatGPT connects from the internet, so it needs cloud access. Turn it on in setup or in Settings › Access & sign-in; your dashboard stays on your private network.
-- **Cloud mode or Open mode.** ChatGPT signs in to palaia with your account, and sign-in is not on yet. Finish turning on cloud access, then come back here. Saving notes needs a ChatGPT Business, Enterprise or Edu workspace, where an admin may have to add palaia or allow you to. On Pro, ChatGPT can only look things up; OpenAI does not list Plus, Go or Free (OpenAI help center, checked 2026-11-26).
+- **Cloud mode or Open mode.** ChatGPT signs in to palaia with your account, and sign-in is not on yet. Finish turning on cloud access, then come back here. For the web connection, saving notes needs a ChatGPT Business, Enterprise or Edu workspace, where an admin may have to add palaia or allow you to. On Pro, ChatGPT can only look things up; OpenAI does not list Plus, Go or Free (OpenAI help center, checked 2026-11-28).
 
 ## Once sign-in is on
 
@@ -30,4 +32,4 @@ Skills and connectors live in one plugin directory, shared with Codex.
 
 ## Check it worked
 
-Ask it to remember something, then ask a different connected AI whether it knows the same thing. If both answer the same way, the connection is live — see [Your first shared memory](/first-shared-memory/) for the full walkthrough.
+With write access, ask ChatGPT to save a test note and read it back. On Pro, ask it to search palaia and report the result, even when the search finds nothing.

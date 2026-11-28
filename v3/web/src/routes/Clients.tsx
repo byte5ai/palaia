@@ -26,6 +26,8 @@ import type { GatewayProfile, TokenInfo } from "../lib/api/client";
 import { api, ApiError } from "../lib/api/client";
 import {
   CLIENTS,
+  CHATGPT_DESKTOP_HINT,
+  CHATGPT_DESKTOP_LABEL,
   type ClientEntry,
   type DownloadClient,
   type HubMode,
@@ -87,7 +89,8 @@ function statusOf(
     }
     return { ...base, tone: "warn", label: "Needs sign-in", line: "Turn on sign-in for AI apps first" };
   }
-  const how = client.kind === "download" ? "One-click download" : capitalize(client.estimate);
+  const how = client.kind === "download" ? "One-click download"
+    : client.desktopSetup ? "On your private network" : capitalize(client.estimate);
   if (lastUsed) {
     return { tone: "ok", label: "Connected", line: `Last request ${timeAgo(lastUsed)}`, how, untouched: false, lastUsed };
   }
@@ -283,6 +286,14 @@ function CloudAppCard({
         actions={<StatusPill tone={status.tone}>{status.label}</StatusPill>}
       />
       <CardBody className="stack stack--4">
+        {client.id === "chatgpt" ? (
+          <div className="stack stack--2">
+            <p>{CHATGPT_DESKTOP_HINT}</p>
+            <div>
+              <LinkButton to="/apps?app=codex">{CHATGPT_DESKTOP_LABEL}</LinkButton>
+            </div>
+          </div>
+        ) : null}
         {connect ? (
           <>
             {connect.installLink ? (
@@ -553,7 +564,7 @@ export function Clients() {
                                 {monogram(client)}
                               </span>
                               <span className="table__name">
-                                {client.name}
+                                {client.kind === "guided" ? client.desktopSetup?.label ?? client.name : client.name}
                                 {/* On a phone the status shows under the name, so
                                     the row's button always fits. Assistive
                                     technology reads the Status cell instead. */}
