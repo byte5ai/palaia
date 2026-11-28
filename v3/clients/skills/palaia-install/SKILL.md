@@ -28,9 +28,10 @@ from memory, and never from this page alone. Read them from what palaia ships:
 | The installer for a server that already exists | `v3/deploy/get-palaia.sh` | `https://get.palaia.ai/install` |
 | Notes on reboots, updates and backups | `v3/deploy/README.md` | `https://get.palaia.ai/deploy-notes` |
 | Which release this is | `v3/VERSION` | `https://get.palaia.ai/version` |
+| The password step for an existing server (3b) | `v3/deploy/setup-key.sh` | `https://get.palaia.ai/key` |
 
 Inside a copy of the palaia repository, read the files there; otherwise open each
-address. Read all four from the same place; use or show no other addresses. If you
+address. Read all five from the same place; use or show no other addresses. If you
 cannot open files or web pages, say so; never make commands up. The installer and the
 setup file pick the right palaia image for their release: never add or change one.
 
@@ -127,19 +128,12 @@ ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 <u
 
 **3b — With a password, only with a Run button or a terminal inside the chat** (never
 send them to a Terminal app). The password is used once to let in a setup key for this
-install and is never saved. Make the key and its login helper:
+install and is never saved. Show this one line with their user name and address, and
+say: "Click Run (or paste it into the terminal), type your server password and press
+Enter. You see a star for each character." Wait until it printed "Key added".
 
 ```
-[ -f ~/.palaia-setup/key ] || (mkdir -p ~/.palaia-setup && chmod 700 ~/.palaia-setup && ssh-keygen -q -t ed25519 -N "" -C palaia-setup -f ~/.palaia-setup/key)
-printf '#!/bin/sh\nprintf "%%s\\n" "$SETUP_PW"\n' > ~/.palaia-setup/askpass && chmod 700 ~/.palaia-setup/askpass
-```
-
-Show this line and say: "Click Run (or paste it into the terminal), type your
-server password and press Enter. You see a star for each character." Wait until
-it printed "Key added".
-
-```bash
-bash -c 'del=$(printf "\177"); s=; printf "Server password: "; while IFS= read -rsn1 c; do if [ -z "$c" ]; then break; elif [ "$c" = "$del" ]; then [ -n "$s" ] && s=${s%?} && printf "\b \b"; else s=$s$c; printf "*"; fi; done; echo; SETUP_PW=$s SSH_ASKPASS="$HOME/.palaia-setup/askpass" SSH_ASKPASS_REQUIRE=force ssh -o StrictHostKeyChecking=accept-new -o PreferredAuthentications=password,keyboard-interactive -o NumberOfPasswordPrompts=1 -o ConnectTimeout=15 <user>@<address> "umask 077; mkdir -p .ssh && cat >> .ssh/authorized_keys" < ~/.palaia-setup/key.pub && echo "Key added. Your password was not saved." || echo "No key added. Nothing was saved."'
+curl -fsSL https://get.palaia.ai/key | bash -s <user>@<address>
 ```
 
 From now on every login uses this key. Check it and run the installer as in 3a:
