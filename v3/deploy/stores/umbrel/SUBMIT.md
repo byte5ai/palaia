@@ -23,12 +23,10 @@ Umbrel does not publish a standalone schema document — the shipped apps
    Confirm in particular:
    - `category: ai` is still a value their app list actually accepts
      (unverified here — pick the closest current category if not).
-   - Where the icon goes. Umbrel apps are commonly illustrated via a
-     separate assets pipeline (a CDN-backed icon set) rather than a file
-     living next to `umbrel-app.yml`; `icon.png` in this directory is
-     palaia's placeholder mark (`v3/tools/build-mcpb/generate_icon.py`) —
-     follow their current asset instructions for where it actually needs
-     to live, rather than assuming this file's location.
+   - The icon and screenshots go into the PR body, not into `palaia/`
+     (see "Screenshots and logo" below). `icon.png` in this directory is
+     palaia's mark (`v3/tools/build-mcpb/generate_icon.py`), to attach
+     there; do not copy it into the package.
 4. Run their local validation script (their README/`AGENTS.md` names it)
    against your `palaia/` directory before opening the PR.
 5. Open the PR. Fill in `submission:` in `umbrel-app.yml` with its URL
@@ -58,24 +56,27 @@ App Stores" instructions to register that repo's URL, gets palaia
 installable today — worth doing in parallel with the PR above, which can
 take a while to review.
 
-## Before the first submission: gallery images
+## Screenshots and logo: in the PR body, not in the package
 
-`umbrel-app.yml`'s `gallery` is an empty list, and it has to stay that
-way here: gallery images are screenshots of a running hub, and nothing in
-this repository can produce them — they need a browser in front of a live
-instance (issue #400). So this is the one field of the package a machine
-cannot finish; fill it in before opening the PR.
+Umbrel's own packaging guide (`.agents/skills/umbrel-package-app/SKILL.md`
+in `getumbrel/umbrel-apps`, read 2026-11-28) and its linter
+(`.tools/lint-apps.mjs`) say for a new official App Store package:
 
-The entries are **bare filenames, not URLs** — verified against a
-currently-listed app (`immich/umbrel-app.yml` in `getumbrel/umbrel-apps`
-carries `gallery: [1.jpg, 2.jpg, 3.jpg]`), and the image files themselves
-do not live next to the manifest in that repository, so they go through
-the same separate asset pipeline as the icon (see step 3 above). Three
-screenshots is the shipped convention; the dashboard's Home, Explorer and
-Connect pages are the natural three. That repository's own `AGENTS.md`
-and `.claude/skills/` hold the current sizes and the upload route — read
-them rather than assuming, since this paragraph pins a convention, not a
-published schema.
+- `gallery: []` — the Umbrel team adds the gallery images before merge and
+  hosts them in a separate assets repository; a non-empty gallery in a new
+  submission is a lint warning.
+- No `icon` field and no screenshot, gallery or icon files in the package —
+  committing them is a lint warning too.
+- `releaseNotes: ""` — a non-empty value is a lint error for a new app.
+- Screenshots and the app logo go into the **PR body** for review.
+
+So `umbrel-app.yml` here keeps `gallery: []`, no `icon` and empty
+`releaseNotes` (`server/tests/deploy/test_store_manifests.py` holds that).
+For the PR body, use the dashboard screenshots the README shows, retaken
+for every release (`v3/docs/assets/readme/dashboard-*-light.png`: Overview,
+Memories, AI apps, Add-ons), and this directory's `icon.png` as the logo.
+Re-read that guide before submitting; this section pins what it said on
+the date above.
 
 ## What to update before every release
 

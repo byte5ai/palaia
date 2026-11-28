@@ -21,7 +21,6 @@ port: 8420
 gallery: []
 path: ""
 defaultPassword: ""
-releaseNotes: >-
-  First Umbrel App Store listing for palaia v3.
+releaseNotes: ""
 submitter: byte5ai
 submission: https://github.com/getumbrel/umbrel-apps/pull/REPLACE_ME
