@@ -504,7 +504,7 @@
           "auth"
         ],
         "summary": "Create Owner",
-        "description": "Create the one owner account and sign this browser in.\n\n409 once an account exists; 403 for a request another site's page\nmade through this browser.",
+        "description": "Create the one owner account and sign this browser in.\n\n409 once an account exists. A request another site's page made\nthrough this browser never gets here (``security.cross_site``).\n\nThe early check only saves a password hash on the common case; the\ndecision is :func:`create_owner_password`'s single store transaction\n(issue #607), so two concurrent first-run requests cannot both win\nand the later one can never replace the earlier one's account.",
         "operationId": "create_owner_api_auth_owner_post",
         "requestBody": {
           "content": {

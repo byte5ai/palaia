@@ -10,6 +10,15 @@ ADRs, phase-gate records, SPEC index docs, CI and release plumbing) are left
 out on purpose; they moved the project forward but nothing in them is a
 capability a user would notice.
 
+## Unreleased
+
+### Fixed
+
+- **A link to another note reads as a link.** In Memories, a note's text
+  showed a link as it is typed, `[[Staging server]]`. It now shows the name,
+  or the text the author gave it, and opens that note. A link to a note
+  that does not exist yet reads as plain words. (#683)
+
 ## 3.0.0-rc11 — 2026-11-26 (release candidate)
 
 The dashboard in a new, denser design with a command palette, and a setup

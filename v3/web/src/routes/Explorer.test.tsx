@@ -67,6 +67,34 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe("links in a note's text (issue 683)", () => {
+  it("shows a link by its name and opens the note it leads to; a link to nothing is plain text", async () => {
+    stubVault(WORK, [note("projects/api", "API Gateway", "projects"), note("infra/staging", "Staging server", "infra")]);
+    const read = vi.spyOn(api, "readNote").mockImplementation(async (_key, permalink) => ({
+      ...note(permalink, permalink === "infra/staging" ? "Staging server" : "API Gateway", ""),
+      body: permalink === "infra/staging" ? "Runs the RC." : "See also [[Staging server]]. Later: [[Rollback plan]].",
+      created: "",
+    }));
+    vi.spyOn(api, "noteGraph").mockResolvedValue({
+      outbound: [],
+      inbound: [],
+      resolved: [{ target: "Staging server", permalink: "infra/staging", title: "Staging server" }],
+    });
+    vi.spyOn(api, "noteHistory").mockResolvedValue([]);
+
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: /api gateway/i }));
+
+    const article = await screen.findByRole("article");
+    const link = await within(article).findByRole("button", { name: "Staging server" });
+    expect(article).toHaveTextContent("See also Staging server. Later: Rollback plan.");
+    expect(within(article).queryByRole("button", { name: "Rollback plan" })).not.toBeInTheDocument();
+
+    fireEvent.click(link);
+    await waitFor(() => expect(read).toHaveBeenCalledWith("work", "infra/staging"));
+  });
+});
+
 describe("a link to one note (the command palette)", () => {
   const HOME: VaultSummary = { ...WORK, key: "home", path: "/y" };
 
@@ -88,7 +116,7 @@ describe("a link to one note (the command palette)", () => {
     );
     vi.spyOn(api, "inboxStatus").mockResolvedValue(NO_INBOX);
     vi.spyOn(api, "listTokens").mockResolvedValue([A_TOKEN]);
-    vi.spyOn(api, "noteGraph").mockResolvedValue({ outbound: [], inbound: [] });
+    vi.spyOn(api, "noteGraph").mockResolvedValue({ outbound: [], inbound: [], resolved: [] });
     vi.spyOn(api, "noteHistory").mockResolvedValue([]);
     return vi
       .spyOn(api, "readNote")
@@ -227,7 +255,7 @@ describe("Memories › Browse", () => {
         "- [capture_hash] e2432368920442cb\n",
       created: "2026-10-20T09:00:00Z",
     });
-    vi.spyOn(api, "noteGraph").mockResolvedValue({ outbound: [], inbound: [] });
+    vi.spyOn(api, "noteGraph").mockResolvedValue({ outbound: [], inbound: [], resolved: [] });
     vi.spyOn(api, "noteHistory").mockResolvedValue([]);
 
     mount();
@@ -248,7 +276,7 @@ describe("Memories › Browse", () => {
       body: "The gateway routes every request.",
       created: "2026-10-20T09:00:00Z",
     });
-    vi.spyOn(api, "noteGraph").mockResolvedValue({ outbound: [], inbound: [] });
+    vi.spyOn(api, "noteGraph").mockResolvedValue({ outbound: [], inbound: [], resolved: [] });
     vi.spyOn(api, "noteHistory").mockResolvedValue([
       {
         sha: "93e8393abcdef",

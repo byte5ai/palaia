@@ -191,6 +191,42 @@ def test_note_graph_links_the_template_notes_both_ways(tmp_path: Path) -> None:
     assert welcome_graph["outbound"] == []
 
 
+def test_note_graph_names_each_written_link_target_that_leads_to_a_note(tmp_path: Path) -> None:
+    """Issue 683: the reader turns ``[[target]]`` into a link, so the hub says
+    which targets, as written, lead where: by title, with a display text, by
+    permalink. A link to nothing, to the note itself or inside code is none."""
+    import asyncio
+
+    registry = VaultRegistry(tmp_path / "home")
+    client = TestClient(create_app(HubConfig(), vault_registry=registry))
+    client.post("/api/vaults", json={"key": "work"})
+
+    async def save() -> None:
+        engine = await registry.get("work")
+        await engine.write_note("infra/staging.md", body="Runs the RC.", title="Staging server")
+        await engine.write_note(
+            "release.md",
+            title="Release process",
+            body=(
+                "See [[Staging server]] and [[Staging server|the test box]], "
+                "also [[infra/staging-server]].\n"
+                "Not yet written: [[Rollback plan]]. Itself: [[Release process]].\n"
+                "`[[Staging server#Deploys]]` is how a link is typed."
+            ),
+        )
+
+    asyncio.run(save())
+
+    graph = client.get("/api/vaults/work/notes/release-process/graph").json()
+
+    staging = {"permalink": "infra/staging-server", "title": "Staging server"}
+    assert graph["resolved"] == [
+        {"target": "Staging server", **staging},
+        {"target": "infra/staging-server", **staging},
+    ]
+    assert graph["outbound"] == [staging]
+
+
 def test_note_graph_unknown_permalink_is_404(tmp_path: Path) -> None:
     client = _client(tmp_path)
     client.post("/api/vaults", json={"key": "work"})

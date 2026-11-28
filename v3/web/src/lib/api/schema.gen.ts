@@ -315,8 +315,13 @@ export interface paths {
          * Create Owner
          * @description Create the one owner account and sign this browser in.
          *
-         *     409 once an account exists; 403 for a request another site's page
-         *     made through this browser.
+         *     409 once an account exists. A request another site's page made
+         *     through this browser never gets here (``security.cross_site``).
+         *
+         *     The early check only saves a password hash on the common case; the
+         *     decision is :func:`create_owner_password`'s single store transaction
+         *     (issue #607), so two concurrent first-run requests cannot both win
+         *     and the later one can never replace the earlier one's account.
          */
         post: operations["create_owner_api_auth_owner_post"];
         delete?: never;
