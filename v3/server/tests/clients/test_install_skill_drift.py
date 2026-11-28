@@ -28,14 +28,9 @@ about a file that can change underneath it, so this module checks every one:
 
 from __future__ import annotations
 
-import os
-import pty
 import re
-import select
 import shutil
 import subprocess
-import termios
-import time
 from pathlib import Path
 
 import pytest
@@ -52,7 +47,7 @@ SKILL_DIR = CLIENTS_ROOT / "skills" / "palaia-install"
 
 #: What the skill may quote from. The install-path files it tells the
 #: assistant to read, plus ``install.sh`` (the flag list both of them mirror).
-_CORPUS_FILES = ("cloud-init.yaml", "get-palaia.sh", "README.md", "install.sh")
+_CORPUS_FILES = ("cloud-init.yaml", "get-palaia.sh", "README.md", "install.sh", "setup-key.sh")
 
 #: The clean get.palaia.ai addresses the skill sends an assistant without a
 #: checkout to, and the repo file each one serves (palaia-homepage's
@@ -62,6 +57,8 @@ _CLEAN_URLS: dict[str, str] = {
     "https://get.palaia.ai/install": "v3/deploy/get-palaia.sh",
     "https://get.palaia.ai/deploy-notes": "v3/deploy/README.md",
     "https://get.palaia.ai/version": "v3/VERSION",
+    # Step 3b's password step, one line instead of shell code (#685).
+    "https://get.palaia.ai/key": "v3/deploy/setup-key.sh",
     # This skill itself: Step 3 hands it to a desktop app that can run
     # commands, to continue there (#653).
     "https://get.palaia.ai/skill": "v3/clients/skills/palaia-install/SKILL.md",
@@ -75,21 +72,6 @@ _GET_PALAIA_HEADER_RE = re.compile(r"^#\s+(curl\s.*get\.palaia\.ai.*)$", re.MULT
 _CODE_LINE = 'PALAIA_SETUP_CODE="setup-code-REPLACE_ME"'
 _CODE_LINE_FILLED = 'PALAIA_SETUP_CODE="<code>"'
 _SETUP_SCRIPT_PATH = "/opt/palaia/cloud-init-setup.sh"
-
-#: Step 3b's Run line (#631): the one line a person runs with their server
-#: password. Named so the allow-list and the executable test below share it.
-_PASSWORD_RUN_LINE = (
-    'bash -c \'del=$(printf "\\177"); s=; printf "Server password: "; while IFS= read -rsn1 c; '
-    'do if [ -z "$c" ]; then break; elif [ "$c" = "$del" ]; then [ -n "$s" ] && s=${s%?} && '
-    'printf "\\b \\b"; else s=$s$c; printf "*"; fi; done; echo; SETUP_PW=$s '
-    'SSH_ASKPASS="$HOME/.palaia-setup/askpass" SSH_ASKPASS_REQUIRE=force ssh '
-    "-o StrictHostKeyChecking=accept-new "
-    "-o PreferredAuthentications=password,keyboard-interactive "
-    "-o NumberOfPasswordPrompts=1 -o ConnectTimeout=15 <user>@<address> "
-    '"umask 077; mkdir -p .ssh && cat >> .ssh/authorized_keys" < ~/.palaia-setup/key.pub '
-    '&& echo "Key added. Your password was not saved." || echo "No key added. Nothing was '
-    "saved.\"'"
-)
 
 #: Literals the skill quotes that are not palaia's own to ship, so they
 #: cannot be found in ``v3/deploy`` — each with the reason it may stand.
@@ -105,25 +87,11 @@ _NOT_FROM_DEPLOY: dict[str, str] = {
         "a generic way to read a container's log; the container name is anchored below"
     ),
     # Step 3 — reaching an existing server over SSH. Plain OpenSSH, nothing
-    # palaia ships. A password is used exactly once, to let in a setup key made
-    # for this install (#631): it lives only in the Run line's shell variable
-    # and reaches ssh through SSH_ASKPASS as an environment variable of that
-    # one command (OpenSSH 8.4+, no sshpass) — never in a file, the chat or a
-    # command line. test_the_password_line_* runs these lines.
+    # palaia ships. The password step itself is v3/deploy/setup-key.sh (#685),
+    # tested in server/tests/deploy/test_setup_key_sh.py; these are the logins
+    # with the key it adds, and its removal.
     "ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 "
     "<user>@<address> true": "key login check that can never hang on a prompt",
-    "[ -f ~/.palaia-setup/key ] || (mkdir -p ~/.palaia-setup && chmod 700 ~/.palaia-setup "
-    '&& ssh-keygen -q -t ed25519 -N "" -C palaia-setup -f ~/.palaia-setup/key)': (
-        "makes the setup key once; it holds no password"
-    ),
-    'printf \'#!/bin/sh\\nprintf "%%s\\\\n" "$SETUP_PW"\\n\' > '
-    "~/.palaia-setup/askpass && chmod 700 ~/.palaia-setup/askpass": (
-        "askpass helper: prints the variable it is given, holds no secret itself"
-    ),
-    _PASSWORD_RUN_LINE: (
-        "the user's Run line: reads the password with a star per character (#558) and "
-        "uses it once to add the setup key; nothing is saved (#631)"
-    ),
     "ssh -i ~/.palaia-setup/key -o IdentitiesOnly=yes -o BatchMode=yes "
     "-o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 <user>@<address> true": (
         "login check with the setup key, after the password was used once"
@@ -303,6 +271,7 @@ def test_skill_points_at_every_file_it_derives_from() -> None:
         "v3/deploy/get-palaia.sh",
         "v3/deploy/README.md",
         "v3/VERSION",
+        "v3/deploy/setup-key.sh",
     ):
         assert relative in literals, f"the skill no longer tells the assistant to read {relative}"
     for url, relative in _CLEAN_URLS.items():
@@ -343,143 +312,6 @@ def test_the_skill_never_puts_a_key_into_a_command_line() -> None:
     body = _skill_body()
     assert "PALAIA_TSKEY=" not in body
     assert "PALAIA_TSKEY_FILE=/root/.palaia-tskey" in body
-
-
-# --- Step 3b: the password is used once and never saved (#631) -------------
-
-_FAKE_SSH = """#!/bin/sh
-# Stands in for ssh: records how the password and the key would reach it.
-printf '%s\n' "$@" > "$CAPTURE/args"
-printf '%s' "$SSH_ASKPASS_REQUIRE" > "$CAPTURE/require"
-"$SSH_ASKPASS" "root@198.51.100.7's password: " > "$CAPTURE/askpass"
-cat > "$CAPTURE/stdin"
-exit "${FAKE_SSH_EXIT:-0}"
-"""
-
-
-def _setup_key_lines() -> list[str]:
-    literals = _quoted_literals(_skill_body())
-    return [
-        next(line for line in literals if line.startswith("[ -f ~/.palaia-setup/key ]")),
-        next(line for line in literals if line.startswith("printf '#!/bin/sh")),
-    ]
-
-
-def _run_password_line(tmp_path: Path, password: str, ssh_exit: int) -> tuple[str, Path, Path]:
-    """Run 3b exactly as the skill prescribes, in a throwaway home: the
-    assistant's two setup lines, then the person's Run line on a real
-    terminal, typing ``password`` — against a stand-in ssh."""
-    home, capture, fake_bin = tmp_path / "home", tmp_path / "capture", tmp_path / "bin"
-    for directory in (home, capture, fake_bin):
-        directory.mkdir()
-    (fake_bin / "ssh").write_text(_FAKE_SSH, encoding="utf-8")
-    (fake_bin / "ssh").chmod(0o755)
-    env = {
-        "HOME": str(home),
-        "PATH": f"{fake_bin}:{os.environ['PATH']}",
-        "CAPTURE": str(capture),
-        "FAKE_SSH_EXIT": str(ssh_exit),
-    }
-    for line in _setup_key_lines():
-        subprocess.run(["sh", "-c", line], env=env, check=True, timeout=30)
-
-    def fill(line: str) -> str:
-        return line.replace("<user>", "root").replace("<address>", "198.51.100.7")
-
-    run_line = fill(_PASSWORD_RUN_LINE)
-    assert run_line in [fill(line) for line in _quoted_literals(_skill_body())]
-    primary, secondary = pty.openpty()
-    process = subprocess.Popen(
-        ["sh", "-c", run_line],
-        stdin=secondary,
-        stdout=secondary,
-        stderr=secondary,
-        env=env,
-        start_new_session=True,
-    )
-    os.close(secondary)
-    output = b""
-
-    def read_until(marker: bytes, count: int = 1) -> None:
-        nonlocal output
-        while output.count(marker) < count:
-            ready, _, _ = select.select([primary], [], [], 10)
-            assert ready, f"no {marker!r} on the terminal; got {output!r}"
-            try:
-                chunk = os.read(primary, 1024)
-            except OSError:  # the terminal closed: the line has ended
-                break
-            if not chunk:
-                break
-            output += chunk
-
-    def wait_until_the_line_waits_for_a_key() -> None:
-        # Each `read -rsn1` takes the terminal out of line mode only while it
-        # waits, and bash puts line mode back in between two reads. A DEL
-        # that lands in that gap only erases the empty line buffer and is
-        # lost (issue #635). A person never types that fast; a test does, so
-        # it sends a key only once the next read has switched line mode off.
-        deadline = time.monotonic() + 10
-        while termios.tcgetattr(primary)[3] & termios.ICANON:
-            assert time.monotonic() < deadline, f"the line never waited for a key; got {output!r}"
-            time.sleep(0.001)
-
-    read_until(b"Server password: ")
-    # Typed one key at a time, with a correction, as a person would: each key
-    # after the line shows the previous one (a star, or a star taken back).
-    stars = corrections = 0
-    for char in password[:-1] + "x\x7f" + password[-1]:
-        wait_until_the_line_waits_for_a_key()
-        os.write(primary, char.encode())
-        if char == "\x7f":
-            corrections += 1
-            read_until(b"\b \b", corrections)
-        else:
-            stars += 1
-            read_until(b"*", stars)
-    wait_until_the_line_waits_for_a_key()
-    os.write(primary, b"\r")
-    read_until(b"saved.")
-    process.wait(timeout=30)
-    os.close(primary)
-    return output.decode(errors="replace"), home, capture
-
-
-@pytest.mark.skipif(
-    shutil.which("bash") is None or shutil.which("ssh-keygen") is None,
-    reason="needs bash and ssh-keygen",
-)
-def test_the_password_line_uses_the_password_once_and_saves_nothing(tmp_path: Path) -> None:
-    password = 'pa ss"w$rd\\1'
-    output, home, capture = _run_password_line(tmp_path, password, ssh_exit=0)
-
-    # ssh got the password through the helper, and the setup key on stdin
-    # to add on the server — the key, not the password.
-    assert (capture / "askpass").read_text(encoding="utf-8") == password + "\n"
-    assert (capture / "require").read_text(encoding="utf-8") == "force"
-    key_pub = (home / ".palaia-setup" / "key.pub").read_text(encoding="utf-8")
-    assert key_pub.rstrip().endswith(" palaia-setup")
-    assert (capture / "stdin").read_text(encoding="utf-8") == key_pub
-    # Never in a command line, never on the screen, never in a file.
-    assert password not in (capture / "args").read_text(encoding="utf-8")
-    assert password not in output
-    assert "\b \b" in output  # the correction took a star back
-    saved = [p for p in home.rglob("*") if p.is_file() and password.encode() in p.read_bytes()]
-    assert saved == [], saved
-    assert "Key added. Your password was not saved." in output
-
-
-@pytest.mark.skipif(
-    shutil.which("bash") is None or shutil.which("ssh-keygen") is None,
-    reason="needs bash and ssh-keygen",
-)
-def test_the_password_line_says_so_when_the_login_fails(tmp_path: Path) -> None:
-    output, home, _ = _run_password_line(tmp_path, "wrong-one", ssh_exit=255)
-    assert "No key added. Nothing was saved." in output
-    assert "Key added." not in output.replace("No key added.", "")
-    assert not [
-        path for path in home.rglob("*") if path.is_file() and b"wrong-one" in path.read_bytes()
-    ]
 
 
 # --- the setup-code substitution, applied to the real file ------------------
@@ -859,3 +691,16 @@ def test_step3_asks_the_user_name_as_free_text_and_uses_it_everywhere() -> None:
     root_lines = [lit for lit in _quoted_literals(_skill_body()) if "root@<address>" in lit]
     assert root_lines and all(".palaia-tskey" in line for line in root_lines), root_lines
     assert "as root (another" in " ".join(_skill_body().split())
+
+
+def test_step3b_shows_one_line_that_runs_the_shipped_key_script() -> None:
+    """#685: with a password, the person sees one line naming their server,
+    never shell code; it is the line setup-key.sh documents in its header,
+    and get.palaia.ai/key serves that file (palaia-website's middleware)."""
+    step3 = _step3()
+    b = step3[step3.index("**3b") : step3.index("**On Windows**")]
+    fences = [line for line in _quoted_literals(b) if not line.startswith("ssh ")]
+    assert fences == ["curl -fsSL https://get.palaia.ai/key | bash -s <user>@<address>"]
+    header = (DEPLOY_ROOT / "setup-key.sh").read_text(encoding="utf-8")
+    assert "#   curl -fsSL https://get.palaia.ai/key | bash -s <user>@<address>" in header
+    assert "SSH_ASKPASS" not in b and "read -rsn1" not in b
