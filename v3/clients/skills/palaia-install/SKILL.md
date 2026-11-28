@@ -42,7 +42,7 @@ Ask this first, in plain words:
 - **A home NAS** — no NAS app store lists palaia yet (Synology, Umbrel, TrueNAS, CasaOS):
   say so and recommend a rented server (Step 2).
 - **A Raspberry Pi** — a release candidate (`v3/VERSION` with a suffix, like 3.0.0-rc10)
-  has no working Pi image yet: say so and recommend a rented server (Step 2). From 3.0.0
+  has no boot-tested Pi image yet: say so and recommend a rented server (Step 2). From 3.0.0
   on: Raspberry Pi Imager with `palaia-appliance-v<version>.img.xz` from
   `https://github.com/byte5ai/palaia/releases/tag/v3.<version>`, then Step 5 at
   http://palaia.local/.
