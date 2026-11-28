@@ -90,18 +90,20 @@ def test_umbrel_manifest_matches_the_real_app_schema() -> None:
     _assert_no_jargon(manifest.description, source="umbrel/umbrel-app.yml description")
 
 
-def test_umbrel_gallery_entries_are_bare_filenames() -> None:
-    """Issue #400: `gallery` is empty because gallery images are screenshots
-    of a running hub — nothing in this repository can produce them, and
-    umbrel/SUBMIT.md says so. What this test pins is the *shape* for
-    whoever fills it in: a currently-listed app (immich/umbrel-app.yml in
-    getumbrel/umbrel-apps) carries `[1.jpg, 2.jpg, 3.jpg]` — bare
-    filenames, not the image URLs an earlier draft of SUBMIT.md described.
-    """
+def test_umbrel_package_leaves_the_store_assets_to_umbrel() -> None:
+    """A new official Umbrel package keeps `gallery: []`, no `icon` and empty
+    `releaseNotes`: Umbrel creates and hosts the gallery and icon, and its
+    linter (`.tools/lint-apps.mjs` in getumbrel/umbrel-apps, read 2026-11-28)
+    warns about a gallery or icon and fails non-empty release notes on a new
+    app. Screenshots and the logo go into the submission PR's body
+    (umbrel/SUBMIT.md)."""
     data = _load_yaml(STORES_ROOT / "umbrel" / "umbrel-app.yml")
-    for entry in data["gallery"]:
-        assert "/" not in entry, f"gallery entry {entry!r} is a path/URL, not a filename"
-        assert entry.endswith((".jpg", ".jpeg", ".png")), f"gallery entry {entry!r} is not an image"
+    assert data["gallery"] == []
+    assert "icon" not in data
+    assert data["releaseNotes"] == ""
+    submit = (STORES_ROOT / "umbrel" / "SUBMIT.md").read_text(encoding="utf-8")
+    assert "PR body" in submit
+    assert "v3/docs/assets/readme/dashboard-" in submit
 
 
 def test_umbrel_compose_pins_the_stable_channel() -> None:
