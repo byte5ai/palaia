@@ -6,8 +6,9 @@ image, boot, open the browser. No terminal.
 
 This is packaging only — nothing here changes the hub product itself. It
 takes the exact container image [`v3/deploy/`](../) already ships
-(`ghcr.io/byte5ai/palaia:stable`) and preinstalls it, Docker, the
-`palaia.service` unit and a port-80 redirect onto Raspberry Pi OS Lite.
+(`ghcr.io/byte5ai/palaia`, on the channel of its release) and installs
+Docker, the `palaia.service` unit that runs it, and a port-80 redirect onto
+Raspberry Pi OS Lite.
 
 ## What the image ships
 
@@ -16,7 +17,7 @@ takes the exact container image [`v3/deploy/`](../) already ships
 - **Docker** (`docker.io` from the base image's own apt archive), enabled
   at boot, and **nftables** (the `nft` tool for the port-80 redirect).
 - **`palaia.service`** ([`systemd/palaia.service`](systemd/palaia.service)),
-  enabled at boot: runs `ghcr.io/byte5ai/palaia:stable` with
+  enabled at boot: runs `ghcr.io/byte5ai/palaia:<channel>` with
   `--network host` and the exact same [SPEC-502 hardening
   flags](../install.sh) `install.sh` and `docker-compose.yml` use
   (`--security-opt no-new-privileges:true --cap-drop ALL --read-only
@@ -56,8 +57,15 @@ takes the exact container image [`v3/deploy/`](../) already ships
   IPv6 note: nginx in the container listens on IPv4 only, so a redirected
   IPv6 connection is refused just as it was before; `palaia.local` is
   announced with its IPv4 address only.
-- **The same `:stable` release channel** the container has always had
-  (SPEC-501) — `PALAIA_CHANNEL` is baked into the image at
+- **The release channel of its release** (issue #668): `build.sh` fills
+  the unit's `@PALAIA_CHANNEL@` with
+  [`release-channel.sh`](release-channel.sh), which reads the installer's
+  own `DEFAULT_CHANNEL` (`../get-palaia.sh`) — `beta` for a release
+  candidate, `stable` once final, kept in step with `v3/VERSION` by
+  `server/tests/test_version_drift.py`. So an image attached to a release
+  candidate pulls `:beta`, the tag that exists then, never a `:stable` that
+  would 404 on first boot. Inside the container (SPEC-501),
+  `PALAIA_CHANNEL` is baked into the image at
   `v3-release.yml`'s build time, read back by `GET /api/update/check`.
   Updating this appliance today is `ssh` in and `docker pull … &&
   systemctl restart palaia` — the dashboard's "Update available" banner
@@ -148,7 +156,8 @@ run of `.github/workflows/v3-pi-image.yml` (never on a PR — this is slow):
 
 1. **Reproducibility** — `build.sh`'s own double-build-and-diff, above.
 2. **Rootfs inspection** (`inspect.sh`, loop-mounted read-only) — Docker
-   enabled, `palaia.service` enabled and running the `:stable` image with
+   enabled, `palaia.service` enabled and running the image of its
+   release's channel (the one `release-channel.sh` prints) with
    host networking and its cloud entry on loopback,
    `palaia-http-redirect.service` enabled and redirecting port 80 to 8420
    only when port 80 is free, `nft` present and `nftables.service` off, SSH

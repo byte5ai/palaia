@@ -70,6 +70,7 @@ def test_pi_image_directory_layout() -> None:
         "build.sh",
         "inspect.sh",
         "pin-base-image.sh",
+        "release-channel.sh",
         "systemd/palaia.service",
         "systemd/palaia-http-redirect.service",
         "http-redirect.sh",
@@ -79,7 +80,13 @@ def test_pi_image_directory_layout() -> None:
 
 
 def test_scripts_are_executable_and_parse() -> None:
-    for name in ("build.sh", "inspect.sh", "pin-base-image.sh", "http-redirect.sh"):
+    for name in (
+        "build.sh",
+        "inspect.sh",
+        "pin-base-image.sh",
+        "http-redirect.sh",
+        "release-channel.sh",
+    ):
         path = PI_IMAGE_ROOT / name
         assert path.stat().st_mode & 0o111, f"{path} is not executable"
         result = subprocess.run(
@@ -90,7 +97,8 @@ def test_scripts_are_executable_and_parse() -> None:
 
 @pytest.mark.skipif(shutil.which("shellcheck") is None, reason="shellcheck not on PATH")
 @pytest.mark.parametrize(
-    "name", ["build.sh", "inspect.sh", "pin-base-image.sh", "http-redirect.sh"]
+    "name",
+    ["build.sh", "inspect.sh", "pin-base-image.sh", "http-redirect.sh", "release-channel.sh"],
 )
 def test_scripts_pass_shellcheck(name: str) -> None:
     result = subprocess.run(
@@ -135,11 +143,86 @@ def test_palaia_service_hardening_flags_match_install_sh_verbatim() -> None:
         )
 
 
-def test_palaia_service_runs_the_stable_channel_image() -> None:
+_IMAGE_REF_RE = re.compile(r"ghcr\.io/byte5ai/palaia:(\S+)")
+_INSTALLER_CHANNEL_RE = re.compile(r'^DEFAULT_CHANNEL="([a-z]+)"$', re.M)
+
+
+def _release_channel() -> str:
+    """The channel this release's images carry: `beta` for a pre-release,
+    `stable` once final (v3-release.yml tags them so)."""
+    version = (DEPLOY_ROOT.parent / "VERSION").read_text(encoding="utf-8").strip()
+    return "beta" if "-" in version else "stable"
+
+
+def _run_release_channel(script: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(["bash", str(script), *args], capture_output=True, text=True, timeout=30)
+
+
+def test_palaia_service_leaves_its_image_channel_to_the_build() -> None:
+    """Issue #668: a fixed `:stable` pulled a tag that does not exist during
+    release candidates. The unit names no channel of its own; build.sh fills
+    in the release's."""
     unit = (PI_IMAGE_ROOT / "systemd" / "palaia.service").read_text(encoding="utf-8")
-    assert "ghcr.io/byte5ai/palaia:stable" in unit, (
-        "the appliance must run the :stable release channel (SPEC-501), not a moving tag"
+    assert _IMAGE_REF_RE.findall(unit) == ["@PALAIA_CHANNEL@"]
+
+
+def test_the_rendered_unit_runs_the_channel_of_its_release(tmp_path: Path) -> None:
+    """What build.sh installs into the image: the unit with the installer's
+    DEFAULT_CHANNEL, which must be the channel that exists for v3/VERSION."""
+    installer = (DEPLOY_ROOT / "get-palaia.sh").read_text(encoding="utf-8")
+    assert _INSTALLER_CHANNEL_RE.findall(installer) == [_release_channel()]
+
+    out = tmp_path / "palaia.service"
+    result = _run_release_channel(
+        PI_IMAGE_ROOT / "release-channel.sh",
+        "--render",
+        str(PI_IMAGE_ROOT / "systemd" / "palaia.service"),
+        str(out),
     )
+    assert result.returncode == 0, result.stderr
+    rendered = out.read_text(encoding="utf-8")
+    assert _IMAGE_REF_RE.findall(rendered) == [_release_channel()]
+    assert "@PALAIA_CHANNEL@" not in rendered
+
+    printed = _run_release_channel(PI_IMAGE_ROOT / "release-channel.sh")
+    assert printed.returncode == 0, printed.stderr
+    assert printed.stdout == f"{_release_channel()}\n"
+
+
+@pytest.mark.parametrize(
+    "installer_lines",
+    [
+        "",
+        'DEFAULT_CHANNEL="beta"\nDEFAULT_CHANNEL="stable"\n',
+    ],
+    ids=["no-channel", "two-channels"],
+)
+def test_release_channel_refuses_an_installer_without_exactly_one_channel(
+    tmp_path: Path, installer_lines: str
+) -> None:
+    """The Pi must never guess a channel: without exactly one installer
+    default, the build stops instead of shipping a unit that pulls nothing."""
+    (tmp_path / "pi-image").mkdir()
+    script = tmp_path / "pi-image" / "release-channel.sh"
+    shutil.copy(PI_IMAGE_ROOT / "release-channel.sh", script)
+    (tmp_path / "get-palaia.sh").write_text("#!/bin/sh\n" + installer_lines, encoding="utf-8")
+
+    result = _run_release_channel(script)
+    assert result.returncode != 0
+    assert "exactly one DEFAULT_CHANNEL" in result.stderr
+
+
+def test_build_sh_renders_the_unit_and_inspect_sh_checks_the_same_channel() -> None:
+    build_sh = (PI_IMAGE_ROOT / "build.sh").read_text(encoding="utf-8")
+    inspect_sh = (PI_IMAGE_ROOT / "inspect.sh").read_text(encoding="utf-8")
+    assert (
+        '"${SCRIPT_DIR}/release-channel.sh" --render "${SCRIPT_DIR}/systemd/palaia.service" '
+        '"${rootfs}/etc/systemd/system/palaia.service"' in build_sh
+    )
+    assert 'install -m 644 "${SCRIPT_DIR}/systemd/palaia.service"' not in build_sh
+    assert 'CHANNEL="$("${SCRIPT_DIR}/release-channel.sh")"' in inspect_sh
+    assert "ghcr\\.io/byte5ai/palaia:${CHANNEL}" in inspect_sh
+    assert "palaia:stable" not in inspect_sh
 
 
 def test_palaia_service_is_installed_and_enabled_by_wanted_by() -> None:

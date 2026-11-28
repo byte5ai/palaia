@@ -650,8 +650,10 @@ def test_the_pi_path_names_what_the_release_workflows_make() -> None:
     "latest" release is a v2 one) under the name build.sh gives it. And the
     skill's "a release candidate has no working Pi image" holds only while
     the image's service pulls `:stable`, which exists from the final release
-    on: if it ever follows the channel instead, this goes red so the skill
-    offers the image again."""
+    on. Since #668 it follows the release's channel, so an rc image pulls a
+    tag that exists; what an rc still lacks is a first boot on real hardware
+    (#443). Until that has passed, the skill offers the image from 3.0.0 on
+    only, and says why."""
     body = _skill_body()
     step1 = body[body.index("## Step 1") : body.index("## Step 2")]
     assert "`palaia-appliance-v<version>.img.xz`" in step1
@@ -664,8 +666,8 @@ def test_the_pi_path_names_what_the_release_workflows_make() -> None:
     pi_workflow = (_WORKFLOWS / "v3-pi-image.yml").read_text(encoding="utf-8")
     assert 'gh release upload "${tag}"' in pi_workflow
     unit = (_PI_IMAGE / "systemd" / "palaia.service").read_text(encoding="utf-8")
-    assert "ghcr.io/byte5ai/palaia:stable" in unit
-    assert "release candidate" in step1 and "no working Pi image" in step1
+    assert "ghcr.io/byte5ai/palaia:@PALAIA_CHANNEL@" in unit
+    assert "release candidate" in step1 and "no boot-tested Pi image" in step1
 
 
 def test_the_own_computer_path_points_at_a_one_line_desktop_command() -> None:

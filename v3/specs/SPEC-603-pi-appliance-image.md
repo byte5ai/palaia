@@ -20,7 +20,9 @@ carries the context and the resource-measurement requirement).
 ## Deliverables
 1. `v3/deploy/pi-image/`: a `pi-gen`-based (or equivalently standard,
    justified in an ADR note) image build: Raspberry Pi OS Lite arm64 +
-   Docker + the hub container from the `:stable` channel, auto-start on
+   Docker + the hub container from the `:stable` channel (a release
+   candidate's image: its `:beta` channel, the same one its installer
+   pulls — issue #668), auto-start on
    boot, the mDNS announcer active so `http://palaia.local` works on
    first boot, and the same self-update channel the container already
    has. No SSH enabled by default; document how an owner enables it.

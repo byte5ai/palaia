@@ -44,6 +44,10 @@ SIZE_BUDGET_MB="${PI_IMAGE_SIZE_BUDGET_MB:-900}"
 
 VERSION="$(tr -d '[:space:]' < "${V3_ROOT}/VERSION")"
 OUT_NAME="palaia-appliance-v${VERSION}"
+#: Issue #668: the image channel palaia.service pulls, the same one the
+#: installer of this release defaults to (see release-channel.sh).
+CHANNEL="$("${SCRIPT_DIR}/release-channel.sh")"
+echo "build.sh: palaia.service will run ghcr.io/byte5ai/palaia:${CHANNEL}"
 
 # shellcheck source=base-image.env
 source "${SCRIPT_DIR}/base-image.env"
@@ -220,7 +224,8 @@ EOF
     fi
 
     echo "build.sh[run ${run_id}]: installing the palaia units..."
-    install -m 644 "${SCRIPT_DIR}/systemd/palaia.service" "${rootfs}/etc/systemd/system/palaia.service"
+    "${SCRIPT_DIR}/release-channel.sh" --render "${SCRIPT_DIR}/systemd/palaia.service" "${rootfs}/etc/systemd/system/palaia.service"
+    chmod 644 "${rootfs}/etc/systemd/system/palaia.service"
     # Issue #620: port 80 → the hub's 8420 in the kernel, outside the
     # container (see http-redirect.sh's own comment).
     install -D -m 755 "${SCRIPT_DIR}/http-redirect.sh" "${rootfs}/usr/local/lib/palaia/http-redirect"
