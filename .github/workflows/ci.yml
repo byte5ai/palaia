@@ -49,7 +49,9 @@ jobs:
   test:
     needs: changes
     if: ${{ needs.changes.outputs.v2 == 'true' }}
-    runs-on: ubuntu-latest
+    # Pinned: setup-python has no Python 3.9 for Ubuntu 26.04, which
+    # `ubuntu-latest` now is, and v2 still supports 3.9 (pyproject.toml).
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
