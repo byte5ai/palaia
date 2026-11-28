@@ -85,7 +85,7 @@ _PASSWORD_RUN_LINE = (
     'SSH_ASKPASS="$HOME/.palaia-setup/askpass" SSH_ASKPASS_REQUIRE=force ssh '
     "-o StrictHostKeyChecking=accept-new "
     "-o PreferredAuthentications=password,keyboard-interactive "
-    "-o NumberOfPasswordPrompts=1 -o ConnectTimeout=15 root@<address> "
+    "-o NumberOfPasswordPrompts=1 -o ConnectTimeout=15 <user>@<address> "
     '"umask 077; mkdir -p .ssh && cat >> .ssh/authorized_keys" < ~/.palaia-setup/key.pub '
     '&& echo "Key added. Your password was not saved." || echo "No key added. Nothing was '
     "saved.\"'"
@@ -111,7 +111,7 @@ _NOT_FROM_DEPLOY: dict[str, str] = {
     # one command (OpenSSH 8.4+, no sshpass) — never in a file, the chat or a
     # command line. test_the_password_line_* runs these lines.
     "ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 "
-    "root@<address> true": "key login check that can never hang on a prompt",
+    "<user>@<address> true": "key login check that can never hang on a prompt",
     "[ -f ~/.palaia-setup/key ] || (mkdir -p ~/.palaia-setup && chmod 700 ~/.palaia-setup "
     '&& ssh-keygen -q -t ed25519 -N "" -C palaia-setup -f ~/.palaia-setup/key)': (
         "makes the setup key once; it holds no password"
@@ -125,10 +125,10 @@ _NOT_FROM_DEPLOY: dict[str, str] = {
         "uses it once to add the setup key; nothing is saved (#631)"
     ),
     "ssh -i ~/.palaia-setup/key -o IdentitiesOnly=yes -o BatchMode=yes "
-    "-o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 root@<address> true": (
+    "-o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 <user>@<address> true": (
         "login check with the setup key, after the password was used once"
     ),
-    "ssh -i ~/.palaia-setup/key -o IdentitiesOnly=yes -o BatchMode=yes root@<address> "
+    "ssh -i ~/.palaia-setup/key -o IdentitiesOnly=yes -o BatchMode=yes <user>@<address> "
     "'sed -i \"/ palaia-setup$/d\" .ssh/authorized_keys'": (
         "removes the setup key from the server when setup is done"
     ),
@@ -147,12 +147,15 @@ _NOT_FROM_DEPLOY: dict[str, str] = {
     "rm -f ~/.palaia-setup/tskey": "deletes the local copy of the Tailscale key",
     "rm -rf ~/.palaia-setup": "deletes the setup key here when setup is done",
     "ssh-keygen -R <address>": "forgets a reset server's old host key",
+    # Step 3's user-name question (#686): where the person's own ssh setup
+    # may already name the user for this server.
+    "~/.ssh/config": "OpenSSH's per-user config, read for a User line, never written",
     # The hub's own tunnel guidance generates this line for the cloud entry the
     # installer publishes; test_the_funnel_line_is_the_hubs_own_guidance pins it.
     "sudo tailscale funnel --bg http://127.0.0.1:8422": (
         "the hub's tunnel guidance for the published cloud entry (palaia_hub.modes.tunnel)"
     ),
-    "ssh -o StrictHostKeyChecking=accept-new root@<address>": (
+    "ssh -o StrictHostKeyChecking=accept-new <user>@<address>": (
         "interactive first login, for a provider that forces a password change"
     ),
     # Step 1's Raspberry Pi path (#651): the release asset and the release
@@ -224,7 +227,7 @@ def _anchor_tokens(literal: str) -> list[str]:
 
 #: A command run on the server through a login: the checked one, or (Windows,
 #: #653) one where the person types the password at ssh's own prompt (`-t`).
-_SSH_WRAPPED_RE = re.compile(r"ssh (?:-t )?root@<address> '(.+)'")
+_SSH_WRAPPED_RE = re.compile(r"ssh (?:-t )?(?:root|<user>)@<address> '(.+)'")
 
 
 def _check_literal(literal: str, corpus: str, header: str) -> str | None:
@@ -380,10 +383,11 @@ def _run_password_line(tmp_path: Path, password: str, ssh_exit: int) -> tuple[st
     for line in _setup_key_lines():
         subprocess.run(["sh", "-c", line], env=env, check=True, timeout=30)
 
-    run_line = _PASSWORD_RUN_LINE.replace("<address>", "198.51.100.7")
-    assert run_line in [
-        line.replace("<address>", "198.51.100.7") for line in _quoted_literals(_skill_body())
-    ]
+    def fill(line: str) -> str:
+        return line.replace("<user>", "root").replace("<address>", "198.51.100.7")
+
+    run_line = fill(_PASSWORD_RUN_LINE)
+    assert run_line in [fill(line) for line in _quoted_literals(_skill_body())]
     primary, secondary = pty.openpty()
     process = subprocess.Popen(
         ["sh", "-c", run_line],
@@ -818,3 +822,38 @@ def test_the_browser_paragraph_leaves_every_secret_to_the_person() -> None:
         assert sign_in in paragraph, f"the browser paragraph no longer stops at {sign_in!r}"
     assert "they type it, you never do" in paragraph
     assert "Without such a browser, ask what the page shows" in paragraph
+
+
+# --- questions before the install: cloud access only (#684), user name (#686)
+
+
+def test_step2_asks_only_whether_apps_on_the_internet_reach_palaia() -> None:
+    """palaia connects every app on every device, so which app or plan someone
+    uses changes nothing in the install (#684). Step 2 asks one question,
+    cloud access, recommended yes; the app and the ChatGPT plan come up only
+    when an app is connected in Step 5."""
+    body = _skill_body()
+    step2 = " ".join(body[body.index("## Step 2") : body.index("### Step 2a")].split())
+    assert "so ask about neither" in step2
+    assert '"Should your AI apps on the internet reach palaia? I recommend yes."' in step2
+    assert "**Private only** is the opt-out" in step2
+    step5 = " ".join(body[body.index("## Step 5") : body.index("## Step 6")].split())
+    assert "first the one you run in (you know it" in step5
+    assert "Ask the ChatGPT plan only when connecting ChatGPT" in step5
+    # The plan limits, and the only plan question, live in Step 5 alone.
+    assert body.count("help.openai.com") == step5.count("help.openai.com") == 1
+
+
+def test_step3_asks_the_user_name_as_free_text_and_uses_it_everywhere() -> None:
+    """#686: the user name is a plain question with root as the default, or a
+    confirmation of what the person's ssh config already says — never a
+    choice box. Every login line then uses that name; only the technical
+    key-file fallback, which writes to /root, says it needs root."""
+    step3 = " ".join(_step3().split())
+    assert "(no choice list)" in step3
+    assert "`~/.ssh/config`" in step3
+    assert '"Which user name did your provider give you? If none, it is root."' in step3
+    assert "never guess one" in step3
+    root_lines = [lit for lit in _quoted_literals(_skill_body()) if "root@<address>" in lit]
+    assert root_lines and all(".palaia-tskey" in line for line in root_lines), root_lines
+    assert "as root (another" in " ".join(_skill_body().split())
