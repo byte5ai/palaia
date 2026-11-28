@@ -161,8 +161,10 @@ no dates filled in before the release.
       — `deploy/install.sh` and `deploy/docker-compose.yml` need no edits;
       they already pin the `stable` channel tag on purpose
       (`deploy/README.md`/`deploy/stores/README.md` — never a literal
-      version). The Pi image (`deploy/pi-image/`: systemd unit, README,
-      `BOOT-TEST.md`) and the generated Synology page also pin `:stable`.
+      version). The generated Synology page also pins `:stable`. The Pi
+      image's systemd unit takes the installer's `DEFAULT_CHANNEL` at build
+      time (`deploy/pi-image/release-channel.sh`, issue #668), so the flip in
+      §3 moves it to `:stable` too, with nothing to edit there.
       The installer (`deploy/get-palaia.sh`, which `deploy/cloud-init.yaml`
       runs) was flipped from `beta` to `stable` in §3 — it pins a real
       channel tag rather than the moving alias, so a paste-and-boot never

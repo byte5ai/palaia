@@ -58,7 +58,8 @@ Start a stopwatch at power-on.
 | `http://palaia.local:8420/` answers too | Same device | the hub's own port; must work whether or not port 80 does |
 
 **Note on first-run network dependency**: `palaia.service`'s `docker run`
-pulls `ghcr.io/byte5ai/palaia:stable` from GHCR the first time it
+pulls `ghcr.io/byte5ai/palaia:<channel>` (`beta` on a release
+candidate's image, `stable` on a final release's) from GHCR the first time it
 runs (the appliance image itself does not bundle that image's layers —
 this is the one honest gap against "flash, boot, done" fully offline; a
 follow-up could pre-bake the image into the `.img.xz` and is out of this

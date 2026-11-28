@@ -9,6 +9,9 @@
 set -euo pipefail
 
 IMG="${1:?usage: inspect.sh <path-to-.img>}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+#: Issue #668: the channel this checkout's release runs (release-channel.sh).
+CHANNEL="$("${SCRIPT_DIR}/release-channel.sh")"
 
 if [ "$(id -u)" -ne 0 ]; then
     echo "inspect.sh: must run as root (loop devices, mount) — try 'sudo $0 $*'" >&2
@@ -68,8 +71,12 @@ if [ -L "${ROOTFS}/etc/systemd/system/multi-user.target.wants/palaia.service" ];
 else
     fail "palaia.service is not enabled — no multi-user.target.wants symlink found"
 fi
-grep -q 'ghcr.io/byte5ai/palaia:stable' "${PALAIA_UNIT}" \
-    || fail "palaia.service does not run the :stable channel image"
+if grep -q '@PALAIA_CHANNEL@' "${PALAIA_UNIT}"; then
+    fail "palaia.service still says @PALAIA_CHANNEL@ — build.sh did not fill in the channel"
+fi
+grep -qxE "[[:space:]]*ghcr\.io/byte5ai/palaia:${CHANNEL}" "${PALAIA_UNIT}" \
+    || fail "palaia.service does not run the :${CHANNEL} image this release's installer uses"
+pass "palaia.service runs ghcr.io/byte5ai/palaia:${CHANNEL}, the release's channel"
 
 # --- mDNS on -----------------------------------------------------------------
 # The image's own mDNS announcer (v3/deploy/mdns_announce.py) runs inside
