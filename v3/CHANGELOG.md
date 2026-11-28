@@ -10,7 +10,32 @@ ADRs, phase-gate records, SPEC index docs, CI and release plumbing) are left
 out on purpose; they moved the project forward but nothing in them is a
 capability a user would notice.
 
-## Unreleased
+## 3.0.0-rc12 — 2026-11-28 (release candidate)
+
+A shorter setup conversation with the AI assistant, a Raspberry Pi image
+that starts during a release candidate, and note links that read as links.
+Still a pre-release — the `:beta` channel.
+
+### Install
+
+- **The setup guide asks less before it installs.** It no longer asks which
+  AI app you use, which ChatGPT plan you have, or Claude app versus Claude
+  Code. One question is left: whether your AI apps on the internet should
+  reach palaia (recommended: yes). The app the assistant runs in is
+  connected first, the others are offered afterwards, and the ChatGPT plan
+  is asked only when ChatGPT is connected. (#684)
+- **Logging in to an existing server with a password is one line.** The
+  guide shows `curl -fsSL https://get.palaia.ai/key | bash -s <user>@<address>`
+  instead of several lines of shell code. It runs on your computer, asks
+  for the server password once with a star per character, and saves
+  nothing. The guide asks for the user name as a plain question, with
+  `root` as the default, and no longer assumes `root` in its login lines.
+  (#685, #686)
+- **The Raspberry Pi image starts palaia during a release candidate.** The
+  image ran the `stable` channel, which does not exist before 3.0.0, so a
+  release candidate's image never started palaia. It now runs the channel
+  of its own release, like the installer. Not yet checked on Pi hardware.
+  (#668)
 
 ### Fixed
 
