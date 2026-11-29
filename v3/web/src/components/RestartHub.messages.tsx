@@ -19,7 +19,7 @@ export const restartMessages = defineMessages("restart", {
   de: {
     restart: "palaia neu starten",
     restarting: "Startet neu…",
-    didNotComeBack: "palaia ist nicht zurückgekommen. Sieh auf dem Server nach, auf dem es läuft.",
+    didNotComeBack: "palaia ist nicht wieder erreichbar. Sieh auf dem Server nach, auf dem es läuft.",
     confirmTitle: "palaia neu starten?",
     confirmLabel: "Neu starten",
     confirmText:

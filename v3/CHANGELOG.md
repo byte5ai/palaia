@@ -62,13 +62,13 @@ capability a user would notice.
   Backups leave the model out, since a restored hub downloads it again.
   (#698)
 - **Setup speaks German.** The setup page that joins your server to your
-  private network and palaia's first-run setup now show German or English,
-  whichever your browser prefers (English for any other language). (#704)
-- **palaia suggests a password for your account.** "Create your account"
-  has a "Suggest a password" button: it fills in a long, easy-to-read
-  password, shows it, and copies it, for browsers without a password manager
-  of their own. The form is also marked as a sign-up, so password managers
-  offer to save it. (#704)
+  private network and palaia's first-run setup, up to connecting your first
+  AI app, now show German or English, whichever your browser prefers
+  (English for any other language). (#704)
+- **palaia suggests a password for your account.** For browsers without a
+  password manager of their own, "Create your account" has a "Suggest a
+  password" button: it puts a long, easy-to-read password into both password
+  fields and shows it, with a Copy button next to it. (#704)
 - **Copy buttons work on the private dashboard.** Opened at its private
   address (`http://palaia/`), the dashboard said "Couldn't copy" or did
   nothing, because browsers only offer their clipboard to HTTPS pages. Every

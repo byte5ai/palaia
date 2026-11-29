@@ -1146,8 +1146,12 @@ TEXT = {
         "wrong_code": "Dieser Code stimmt nicht.",
         "not_found": "Nicht gefunden.",
         "failed": "Etwas ist schiefgegangen: {reason}",
-        "failed_join": "Tailscale konnte diesen Server nicht verbinden ({said}).",
-        "failed_join_silent": "Tailscale konnte diesen Server nicht verbinden.",
+        "failed_join": (
+            "Tailscale konnte diesen Server nicht mit deinem privaten Netzwerk verbinden ({said})."
+        ),
+        "failed_join_silent": (
+            "Tailscale konnte diesen Server nicht mit deinem privaten Netzwerk verbinden."
+        ),
         "preparing_title": "Die Verbindung wird vorbereitet",
         "few_seconds": "Das dauert ein paar Sekunden.",
         "join_title": "Verbinde diesen Server mit deinem privaten Netzwerk",
