@@ -29,7 +29,13 @@ reported honestly either way. Run via
 twice, per this SPEC's own acceptance criterion — see
 ``v3/docs/client-matrix-results.md`` §9 for both real timings.
 
-Needs the real ``claude`` CLI on PATH; skipped, not failed, otherwise.
+The real ``claude`` CLI runs with a throwaway configuration
+(``claude_model_sandbox``, ``server/tests/claude_sandbox.py``, issue #715)
+and never touches the developer's own; it authenticates with
+``CLAUDE_CODE_OAUTH_TOKEN`` (from ``claude setup-token``) or
+``ANTHROPIC_API_KEY``. Skipped, not failed, without the CLI, without one of
+those variables, or where managed Claude Code settings refuse the test's MCP
+server; ``-rs`` prints which.
 """
 
 from __future__ import annotations
@@ -39,7 +45,6 @@ import hashlib
 import html
 import json
 import re
-import shutil
 import socket
 import subprocess
 import sys
@@ -54,9 +59,8 @@ from urllib.parse import parse_qs, urlsplit
 import anyio
 import httpx
 import pytest
+from claude_sandbox import ClaudeSandbox
 from simulator import SimulatedClient
-
-_CLAUDE = shutil.which("claude")
 
 _HUB_SCRIPT = Path(__file__).parent / "support" / "hub_server_funnel.py"
 _STARTUP_TIMEOUT = 20.0
@@ -281,20 +285,19 @@ def _get_real_access_token(base_url: str, profile: str) -> str:
     return str(tokens.json()["access_token"])
 
 
-def _run_claude(args: list[str], *, cwd: Path) -> subprocess.CompletedProcess[str]:
-    assert _CLAUDE is not None
-    return subprocess.run(
-        [_CLAUDE, *args], cwd=cwd, capture_output=True, text=True, timeout=_CLAUDE_TIMEOUT
-    )
+def _run_claude(
+    claude: ClaudeSandbox, args: list[str], *, cwd: Path
+) -> subprocess.CompletedProcess[str]:
+    return claude.run(args, cwd=cwd, timeout=_CLAUDE_TIMEOUT)
 
 
-@pytest.mark.skipif(_CLAUDE is None, reason="claude CLI not on PATH")
 def test_full_funnel_fresh_home_to_second_client_recall(
-    funnel_hub: FunnelHub, tmp_path: Path
+    claude_model_sandbox: ClaudeSandbox, funnel_hub: FunnelHub, tmp_path: Path
 ) -> None:
     """Fresh home -> wizard vault -> real OAuth client A writes the first
     memory -> a plt_-token client B recalls it. Timed end to end against
     MASTERPLAN §13's <5 minute machine-time target."""
+    claude = claude_model_sandbox
     wall_start = time.monotonic()
     base = funnel_hub.base_url
 
@@ -348,6 +351,7 @@ def test_full_funnel_fresh_home_to_second_client_recall(
     )
 
     completed = _run_claude(
+        claude,
         [
             "-p",
             A_PROMPT,

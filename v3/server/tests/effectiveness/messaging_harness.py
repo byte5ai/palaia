@@ -49,7 +49,7 @@ from .harness import (
     ProbeError,
     ProbeResult,
     ToolCall,
-    claude_cli,
+    claude_for,
     default_attempts,
     stage_plugin,
 )
@@ -157,11 +157,8 @@ def run_messaging_probe(
     off a reference to); session B's does not, and leaving it out keeps
     that probe's tool surface to exactly what is being measured.
     """
-    cli = claude_cli()
-    if cli is None:  # pragma: no cover - guarded by skip_reason()
-        raise ProbeError("claude CLI not on PATH")
-
     workdir.mkdir(parents=True, exist_ok=True)
+    claude = claude_for(workdir)
     record_path = workdir / "tool-calls.jsonl"
     record_path.touch()
     hub_log = workdir / "hub.log"
@@ -203,7 +200,6 @@ def run_messaging_probe(
             mcp_config = json.dumps({"mcpServers": servers})
 
             args = [
-                cli,
                 "-p",
                 prompt,
                 "--mcp-config",
@@ -221,13 +217,7 @@ def run_messaging_probe(
                 args += ["--plugin-dir", str(stage_plugin(workdir, skills))]
 
             try:
-                completed = subprocess.run(  # noqa: S603 - fixed argv, no shell
-                    args,
-                    cwd=project_dir,
-                    capture_output=True,
-                    text=True,
-                    timeout=_CLAUDE_TIMEOUT,
-                )
+                completed = claude.run(args, cwd=project_dir, timeout=_CLAUDE_TIMEOUT)
             except subprocess.TimeoutExpired as exc:
                 raise ProbeError(f"{label}: claude did not finish in {_CLAUDE_TIMEOUT}s") from exc
             if completed.returncode != 0:

@@ -40,7 +40,13 @@ established for two scripted clients — this test's news is that one side
 is now a real model). A passing run is therefore proof of discovery by
 construction, not merely evidence consistent with it.
 
-Needs the real ``claude`` CLI on PATH; skipped, not failed, otherwise.
+The real ``claude`` CLI runs with a throwaway configuration
+(``claude_model_sandbox``, ``server/tests/claude_sandbox.py``, issue #715)
+and never touches the developer's own; it authenticates with
+``CLAUDE_CODE_OAUTH_TOKEN`` (from ``claude setup-token``) or
+``ANTHROPIC_API_KEY``. Skipped, not failed, without the CLI, without one of
+those variables, or where managed Claude Code settings refuse the test's MCP
+server; ``-rs`` prints which.
 """
 
 from __future__ import annotations
@@ -50,7 +56,6 @@ import hashlib
 import html
 import json
 import re
-import shutil
 import socket
 import subprocess
 import sys
@@ -65,10 +70,9 @@ from urllib.parse import parse_qs, urlsplit
 import anyio
 import httpx
 import pytest
+from claude_sandbox import ClaudeSandbox
 from fastmcp import Client
 from fastmcp.client.auth import BearerAuth
-
-_CLAUDE = shutil.which("claude")
 
 _HUB_SCRIPT = Path(__file__).parent / "support" / "hub_server_messenger.py"
 
@@ -338,19 +342,17 @@ def _get_real_access_token(base_url: str, profile: str) -> str:
     return str(tokens.json()["access_token"])
 
 
-def _run_claude(args: list[str], *, cwd: Path) -> subprocess.CompletedProcess[str]:
-    assert _CLAUDE is not None
-    return subprocess.run(
-        [_CLAUDE, *args], cwd=cwd, capture_output=True, text=True, timeout=_CLAUDE_TIMEOUT
-    )
+def _run_claude(
+    claude: ClaudeSandbox, args: list[str], *, cwd: Path
+) -> subprocess.CompletedProcess[str]:
+    return claude.run(args, cwd=cwd, timeout=_CLAUDE_TIMEOUT)
 
 
 # ------------------------------------------------------------------ the test
 
 
-@pytest.mark.skipif(_CLAUDE is None, reason="claude CLI not on PATH")
 def test_two_agents_on_different_providers_hand_off_work_through_palaia(
-    messenger_hub: MessengerHub, tmp_path: Path
+    claude_model_sandbox: ClaudeSandbox, messenger_hub: MessengerHub, tmp_path: Path
 ) -> None:
     """SPEC-407's exit criterion, literally: session A (the real ``claude``
     CLI, OAuth, profile ``default``) registers, saves a fact to memory,
@@ -359,6 +361,7 @@ def test_two_agents_on_different_providers_hand_off_work_through_palaia(
     ``fastmcp.Client``, a real SPEC-108 ``plt_`` token, profile ``mobile``)
     checks its inbox and follows the reference — the assertion is on B's
     real recall output, not on A's transcript."""
+    claude = claude_model_sandbox
 
     # --- B registers first: the live peer A has to find through the
     # directory, never told to A by name.
@@ -401,6 +404,7 @@ def test_two_agents_on_different_providers_hand_off_work_through_palaia(
     )
 
     completed = _run_claude(
+        claude,
         [
             "-p",
             A_PROMPT,

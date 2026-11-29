@@ -71,10 +71,15 @@ runs the cloud-config key edit it prescribes against the real file.
 Prose aimed at a model can only be verified by running a model. The harness in
 `v3/server/tests/effectiveness/` gives the real `claude` CLI a task that never
 mentions memory, over a real hub on the golden vault, and records which tool
-calls actually happened. It is excluded from CI (real model calls) and gated:
+calls actually happened. It is excluded from CI (real model calls) and gated.
+The CLI runs with a throwaway Claude Code configuration, never your own
+settings, plugins or login, so it needs a credential in the environment:
+`CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`) or `ANTHROPIC_API_KEY`
+(`server/tests/claude_sandbox.py` explains why):
 
 ```bash
-cd v3 && PALAIA_EFFECTIVENESS=1 uv run pytest server/tests/effectiveness -s -v
+cd v3 && PALAIA_EFFECTIVENESS=1 CLAUDE_CODE_OAUTH_TOKEN=... \
+    uv run pytest server/tests/effectiveness -s -v -rs
 ```
 
 Read `server/tests/effectiveness/harness.py` before changing a word of the

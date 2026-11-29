@@ -8,6 +8,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from claude_sandbox import ClaudeSandbox, sandbox_or_skip
 from webhook_receiver import LocalReceiver
 
 #: The embedding-model folders the suite points the hub at, and the
@@ -62,3 +63,21 @@ def local_receiver() -> Iterator[LocalReceiver]:
         yield receiver
     finally:
         receiver.stop()
+
+
+@pytest.fixture
+def claude_sandbox(tmp_path: Path) -> ClaudeSandbox:
+    """The real ``claude`` CLI with a throwaway configuration (issue #715).
+
+    For tests that only add and probe MCP servers; skips when the CLI is
+    missing or this machine's managed settings refuse the test's server.
+    See :mod:`claude_sandbox`.
+    """
+    return sandbox_or_skip(tmp_path / "claude-sandbox", needs_model=False)
+
+
+@pytest.fixture
+def claude_model_sandbox(tmp_path: Path) -> ClaudeSandbox:
+    """Like :func:`claude_sandbox`, for tests that run a model turn: also
+    skips without a credential of the test's own in the environment."""
+    return sandbox_or_skip(tmp_path / "claude-sandbox", needs_model=True)

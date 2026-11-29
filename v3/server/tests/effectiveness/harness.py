@@ -35,6 +35,14 @@ no-skill baseline never reaches it") and the number in the output is the claim.
 
 Not part of CI: it costs real model calls and depends on a CLI that is not on
 every runner. Gated on ``PALAIA_EFFECTIVENESS=1`` plus ``claude`` on PATH.
+Each run uses a throwaway Claude Code configuration
+(``server/tests/claude_sandbox.py``, issue #715): no setting, plugin, hook,
+``CLAUDE.md`` or login of the developer's own reaches the agent, so it also
+needs ``CLAUDE_CODE_OAUTH_TOKEN`` (from ``claude setup-token``) or
+``ANTHROPIC_API_KEY`` in the environment::
+
+    PALAIA_EFFECTIVENESS=1 CLAUDE_CODE_OAUTH_TOKEN=... \\
+        uv run pytest server/tests/effectiveness -v -rs -s
 """
 
 from __future__ import annotations
@@ -50,6 +58,9 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
+
+import claude_sandbox
+from claude_sandbox import ClaudeSandbox
 
 #: ``v3/clients`` — the plugin root a real user would install.
 CLIENTS_ROOT = Path(__file__).resolve().parents[3] / "clients"
@@ -232,8 +243,9 @@ def default_attempts() -> int:
 # --- gating -------------------------------------------------------------
 
 
-def claude_cli() -> str | None:
-    return shutil.which("claude")
+def claude_for(workdir: Path) -> ClaudeSandbox:
+    """The real ``claude`` CLI with a throwaway configuration under ``workdir``."""
+    return ClaudeSandbox.create(workdir / "claude-sandbox")
 
 
 def enabled() -> bool:
@@ -244,11 +256,9 @@ def skip_reason() -> str | None:
     """Why this suite should not run here, or ``None`` to run it."""
     if not enabled():
         return f"effectiveness runs are opt-in: set {ENV_FLAG}=1 (real model calls, real money)"
-    if claude_cli() is None:
-        return "claude CLI not on PATH"
     if not GOLDEN_VAULT_ROOT.is_dir():
         return f"golden vault fixture missing at {GOLDEN_VAULT_ROOT}"
-    return None
+    return claude_sandbox.skip_reason(needs_model=True)
 
 
 # --- the runner ---------------------------------------------------------
@@ -309,11 +319,8 @@ def run_probe(
 
     ``skills=()`` runs the same prompt with nothing loaded — the baseline.
     """
-    cli = claude_cli()
-    if cli is None:  # pragma: no cover - guarded by skip_reason()
-        raise ProbeError("claude CLI not on PATH")
-
     workdir.mkdir(parents=True, exist_ok=True)
+    claude = claude_for(workdir)
     vault_dir = workdir / "vault"
     shutil.copytree(GOLDEN_VAULT_ROOT / vault, vault_dir)
     record_path = workdir / "tool-calls.jsonl"
@@ -359,7 +366,6 @@ def run_probe(
                 }
             )
             args = [
-                cli,
                 "-p",
                 prompt,
                 "--mcp-config",
@@ -380,13 +386,7 @@ def run_probe(
                 args += ["--plugin-dir", str(stage_plugin(workdir, skills))]
 
             try:
-                completed = subprocess.run(  # noqa: S603 - fixed argv, no shell
-                    args,
-                    cwd=project_dir,
-                    capture_output=True,
-                    text=True,
-                    timeout=_CLAUDE_TIMEOUT,
-                )
+                completed = claude.run(args, cwd=project_dir, timeout=_CLAUDE_TIMEOUT)
             except subprocess.TimeoutExpired as exc:
                 raise ProbeError(f"{label}: claude did not finish in {_CLAUDE_TIMEOUT}s") from exc
             if completed.returncode != 0:
