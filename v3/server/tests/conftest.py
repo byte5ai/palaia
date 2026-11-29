@@ -2,10 +2,56 @@
 
 from __future__ import annotations
 
+import shutil
+import tempfile
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 from webhook_receiver import LocalReceiver
+
+#: The embedding-model folders the suite points the hub at, and the
+#: monkeypatch that undoes it when the session ends.
+_MODEL_ENV_KEY = pytest.StashKey[pytest.MonkeyPatch]()
+_MODEL_TEMP_KEY = pytest.StashKey[Path]()
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    """Keep downloaded embedding models out of the developer's real hub home.
+
+    A real ``FastEmbedEmbedder`` stores its model under the hub home and points
+    ``HF_HOME`` there (issue #698). A test that builds one without its own
+    ``PALAIA_HOME`` (``test_hybrid_relevance``, or any in-process hub with
+    embeddings on) would otherwise download about 90 MB into the home of the
+    developer's local hub. So the whole session gets its own model folders,
+    set here rather than in a fixture because huggingface_hub reads
+    ``HF_HOME`` when it is imported, which can happen at collection time.
+
+    The folders sit in pytest's cache directory, so a later run reuses the
+    download; with the cache plugin disabled they are a temporary folder
+    removed at the end of the session. Subprocesses the tests start inherit
+    the same variables. Tests that check the hub's own defaults remove them
+    with ``monkeypatch.delenv``.
+    """
+    cache = getattr(config, "cache", None)
+    if cache is not None:
+        root = Path(cache.mkdir("palaia-embedding-models"))
+    else:
+        root = Path(tempfile.mkdtemp(prefix="palaia-test-models-"))
+        config.stash[_MODEL_TEMP_KEY] = root
+    patch = pytest.MonkeyPatch()
+    patch.setenv("FASTEMBED_CACHE_PATH", str(root / "fastembed"))
+    patch.setenv("HF_HOME", str(root / "huggingface"))
+    config.stash[_MODEL_ENV_KEY] = patch
+
+
+def pytest_unconfigure(config: pytest.Config) -> None:
+    patch = config.stash.get(_MODEL_ENV_KEY, None)
+    if patch is not None:
+        patch.undo()
+    temp = config.stash.get(_MODEL_TEMP_KEY, None)
+    if temp is not None:
+        shutil.rmtree(temp, ignore_errors=True)
 
 
 @pytest.fixture

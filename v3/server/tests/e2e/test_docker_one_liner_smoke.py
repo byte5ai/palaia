@@ -159,7 +159,9 @@ def running_container(built_image: str) -> Iterator[str]:
         "--name",
         CONTAINER_NAME,
         "-p",
-        f"{HOST_PORT}:8420",
+        # Loopback only, as the installer publishes it: this first-run hub
+        # needs no token to create a vault.
+        f"127.0.0.1:{HOST_PORT}:8420",
         *_HARDENING_FLAGS,
         built_image,
     ]

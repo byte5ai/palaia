@@ -102,3 +102,22 @@ def test_an_operators_hf_home_is_kept(
     [call] = recorder.calls
     assert call["hf_home"] == str(chosen)
     assert call["kwargs"]["cache_dir"] == str(hub_home / "models" / "fastembed")
+
+
+def test_the_suite_keeps_downloaded_models_out_of_the_real_hub_home(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A real embedder built by any test downloads into a test folder.
+
+    ``tests/conftest.py`` sets both cache variables for the session. Without
+    it, a test that builds a real embedder with no ``PALAIA_HOME`` of its own
+    would put the model into the developer's real hub home.
+    """
+    monkeypatch.delenv("PALAIA_HOME", raising=False)
+    from palaia_hub.config import palaia_home
+
+    real_home = palaia_home()
+    hf_default = Path.home() / ".cache" / "huggingface"
+    for folder in (model_cache_dir(), huggingface_home()):
+        assert not folder.is_relative_to(real_home), folder
+        assert not folder.is_relative_to(hf_default), folder

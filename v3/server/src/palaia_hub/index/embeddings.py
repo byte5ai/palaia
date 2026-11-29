@@ -126,6 +126,13 @@ def _point_huggingface_at(path: Path) -> None:
     when it starts its first download. So this has to run before fastembed
     (which imports huggingface_hub) is imported, and it changes the process
     environment. The hub imports neither anywhere else.
+
+    Two consequences of changing the environment: every child process the
+    hub starts afterwards (hooks, automation runs, git) inherits this
+    ``HF_HOME``, and because huggingface_hub and its Xet client rank
+    ``HF_HOME`` above ``XDG_CACHE_HOME``, an operator's ``XDG_CACHE_HOME``
+    no longer decides where their files go. An operator who wants another
+    folder sets ``HF_HOME`` itself.
     """
     with _HF_HOME_LOCK:
         if not os.environ.get(HF_HOME_ENV):
