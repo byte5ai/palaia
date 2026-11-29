@@ -1,6 +1,6 @@
 ---
 name: palaia-install
-description: Set up palaia for someone from scratch, as a guided conversation, when they ask you to install it, get it running, or help them host it — on a rented cloud server (VPS), a home NAS box, a Raspberry Pi, or their own computer. Use this the moment someone wants palaia running and does not already have it; ask them where it should live and walk them through it one step at a time, running the commands for them when you can and handing them a single command to paste when you cannot. Do not use it for connecting an AI tool to an already-running palaia, or for changing an existing install.
+description: Set up palaia for someone from scratch, as a guided conversation, when they ask you to install it, get it running, or help them host it — on a rented cloud server (VPS), a server that already runs other things, a home NAS box, a Raspberry Pi, or their own computer. Use this the moment someone wants palaia running; ask them where it should live and walk them through it one step at a time, running the commands for them when you can and handing them a single command to paste when you cannot. On a server it looks first and asks before changing anything, such as whether to update or start fresh when palaia is already there, and what palaia shares or changes beside other services. Do not use it for connecting an AI tool to an already-running palaia.
 license: MIT
 ---
 
@@ -8,10 +8,21 @@ license: MIT
 
 You are setting palaia up for someone who may not be technical. Ask a few plain
 questions, then do the work: run the commands yourself if you can reach their machine,
-otherwise give them exactly one line to paste. One step at a time; wait for each to
-finish before the next. Never paste raw error output at them, use no Docker or app-store
-jargon, never invent their provider or setup, and use only what a Mac, Linux or Windows
-computer has, no helper tools of your own.
+otherwise give them exactly one line to paste. Never paste raw error output at them, use
+no Docker or app-store jargon, never invent their provider or setup, and use only what a
+Mac, Linux or Windows computer has, no helper tools of your own. Always:
+
+- **Their language** in every message, progress notes included; **one action per
+  message**, and wait until it is done.
+- **Prepare, then ask.** First open what they need and bring it to the front yourself;
+  then name where it is as they see it (tab title, app name), which tab or window to
+  switch to, and the one thing to click or type.
+- **Read before you describe:** the tab they have open, at its address; never conclude
+  from an earlier failure or another address.
+- **Ask before anything goes.** Delete, reset or stop nothing on their server or in their
+  Tailscale network (devices, names, Serve or Funnel entries, containers, data, firewall)
+  before they agreed to exactly what goes. Never reset Tailscale (its --reset option):
+  another service may rely on its settings.
 
 palaia runs on a machine they own and is used in a browser. It is almost always a
 separate always-on box (a rented server, a NAS, a small Pi): a hub that only serves the
@@ -39,7 +50,8 @@ setup file pick the right palaia image for their release: never add or change on
 
 Ask this first, in plain words:
 
-- **A rented server (VPS)** — Hetzner, DigitalOcean, Netcup or similar; most common. Step 2.
+- **A rented server (VPS)** — Hetzner, DigitalOcean, Netcup or similar; most common, and
+  one that already runs other things is fine. Step 2.
 - **A home NAS** — no NAS app store lists palaia yet (Synology, Umbrel, TrueNAS, CasaOS):
   say so and recommend a rented server (Step 2).
 - **A Raspberry Pi** — a release candidate (`v3/VERSION` with a suffix, like 3.0.0-rc10)
@@ -64,7 +76,11 @@ already or is about to be created:
 
 - **Not yet created** — easiest: a setup file pasted into one field when creating it, no
   commands. Step 2a.
-- **Already created** — Step 3.
+- **Already created** — Step 3, also when it runs things that must keep running.
+
+**palaia's name.** Unless they named one already, ask: "What should palaia be called in
+your network? Without a preference: palaia." It becomes its address (`http://<name>/`):
+lowercase letters, digits and dashes.
 
 **The setup code.** The setup page (Step 4) opens only with a one-time code. Make one
 up: 12 capital letters and digits without 0, O, 1 or I, in three groups like
@@ -72,13 +88,17 @@ up: 12 capital letters and digits without 0, O, 1 or I, in three groups like
 
 **Tailscale first.** Before the server is created or the installer runs, they get a free
 account at tailscale.com and the Tailscale app, signed in, on the device they will open
-palaia from: the setup page waits only 30 minutes once the server is up.
+palaia from: the setup page waits only 30 minutes once the server is up. With a shell
+there, check it yourself: `tailscale status` (Mac:
+`/Applications/Tailscale.app/Contents/MacOS/Tailscale status`) lists this device, or says
+"Logged out." or "Tailscale is stopped.".
 
 ### Step 2a — Not yet created: the setup file
 
 1. Take `v3/deploy/cloud-init.yaml` exactly as it is and change one line:
    `PALAIA_SETUP_CODE="setup-code-REPLACE_ME"` becomes `PALAIA_SETUP_CODE="<code>"`, in
-   both places it appears (the explanation at the top and where it is set).
+   both places it appears (the explanation at the top and where it is set); likewise
+   `PALAIA_TS_HOSTNAME="palaia"` becomes `PALAIA_TS_HOSTNAME="<name>"` for another name.
 2. Check: the first line is still `#cloud-config`, nothing else changed.
 3. Give them the whole file as one block to paste into the field their provider shows
    when creating a server (Hetzner: "Cloud config", others: "User data"), then create it.
@@ -94,33 +114,19 @@ runs commands on their computer (checked 2026-11-26): the Claude app's **Code** 
 the top of the sidebar, in a local session (Pro plan or higher), or **Codex** in the
 ChatGPT app for Mac or Windows, working locally (every plan, Free included). Give them
 one message to paste there: read `https://get.palaia.ai/skill` and continue at Step 3,
-with the server address, your setup code and their Step 2 choice. Neither app: 3c. A key
-you cannot see does not mean they have none; never move a secret via such a folder.
+with the server address, setup code, palaia's name and their Step 2 choice.
+Neither app: 3c. A key you cannot see does not mean they have none; never move a secret
+via such a folder.
 
 Then ask, one question at a time, in plain words they answer freely (no choice list):
 the address; the user name, which a `User` line for this address in their
 `~/.ssh/config` only needs confirmed, else "Which user name did your provider give you?
 If none, it is root." (`<user>` below; never guess one); then how they log in: a key on
 their computer, or a password the provider showed or emailed. Try no login before they
-answer. Never ask for a password in the chat: it would stay in the conversation. Docker
-or Tailscale already on the server is fine; the installer keeps both.
+answer. Never ask for a password in the chat: it would stay in the conversation.
 
-The installer line is the first one in `v3/deploy/get-palaia.sh`,
-`curl -fsSL https://get.palaia.ai | sh`. Run it with your setup code:
-
-```
-curl -fsSL https://get.palaia.ai | PALAIA_SETUP_CODE=<code> sh
-```
-
-For **private only** (Step 2), add `PALAIA_CLOUD=0` before `sh`. It installs what is
-missing, opens the setup page and waits up to 30 minutes, running on the server on its
-own: start it in your tool's background mode, read its output, go to Step 4. Ended early
-(timeout, lost connection)? The same line again shows the running install from its start
-to its end, never a second one; once it ended, read `/var/log/palaia-install.log`. Last:
-`done ✓  Open` and palaia's address, with MagicDNS on then a `full name:` line.
-
-**3a — With a key.** No output means you are in; then run the installer line through it
-(in single quotes, in place of the final word true):
+**3a — With a key.** No output means you are in; then run 3d's lines through it (each
+in single quotes, in place of the final word true):
 
 ```
 ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 <user>@<address> true
@@ -129,27 +135,27 @@ ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 <u
 **3b — With a password, only with a Run button or a terminal inside the chat** (never
 send them to a Terminal app). The password is used once to let in a setup key for this
 install and is never saved. Show this one line with their user name and address, and
-say: "Click Run (or paste it into the terminal), type your server password and press
-Enter. You see a star for each character." Wait until it printed "Key added".
+say: "Click Run, type your server password and press Enter. You see a star for each
+character." A terminal pane instead: open it yourself, say where it is, and bring back
+their next tab afterwards. Wait until it printed "Key added".
 
 ```
 curl -fsSL https://get.palaia.ai/key | bash -s <user>@<address>
 ```
 
-From now on every login uses this key. Check it and run the installer as in 3a:
+From now on every login uses this key. Check it, then run 3d's lines as in 3a:
 
 ```
 ssh -i ~/.palaia-setup/key -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 <user>@<address> true
 ```
 
 **On Windows** (PowerShell, as Codex and the Code tab use without Git Bash): 3a works as
-written. Instead of 3b, they run this in the app's terminal and type the server password
-at ssh's own prompt (nothing shows while typing); the installer then runs there, so have
-them tell you what it shows. No `ssh`: they add the optional Windows feature "OpenSSH
-Client" first.
+written. Instead of 3b, they run 3d's lines in the app's terminal like this one and
+type the server password at ssh's own prompt (nothing shows while typing), then tell you
+what each shows. No `ssh`: they add the optional Windows feature "OpenSSH Client" first.
 
 ```
-ssh -t <user>@<address> 'curl -fsSL https://get.palaia.ai | PALAIA_SETUP_CODE=<code> sh'
+ssh -t <user>@<address> 'curl -fsSL https://get.palaia.ai | PALAIA_SETUP_CODE=<code> PALAIA_TS_HOSTNAME=<name> sh'
 ```
 
 After Step 5, or if they stop halfway, remove the key from the server and here:
@@ -160,9 +166,40 @@ rm -rf ~/.palaia-setup
 ```
 
 **3c — Not on their computer, or no Run button for a password.** Empty server: offer
-recreating it with the setup file (Step 2a). Otherwise they paste the plain installer
-line into the provider's web console, never into a terminal on their computer; it shows
-the address to open and a setup code. Go to Step 4.
+recreating it with the setup file (Step 2a). Otherwise they paste 3d's lines into the
+provider's web console, never into a terminal on their computer; the installer shows the
+address to open and a setup code. Go to Step 4.
+
+**3d — Look first, then install.** The check only looks and changes nothing; it says what
+runs there and what palaia would share or change. Tell them in plain words:
+
+```
+curl -fsSL https://get.palaia.ai | PALAIA_CHECK=1 sh
+```
+
+- **palaia is there:** ask "Update palaia (keeps everything) or start fresh (deletes
+  palaia's memories, settings and account; a backup file comes first)?" Add
+  `PALAIA_FRESH=1` only after a yes to exactly that, and name the backup it reports.
+- **Other programs run there:** they keep running unchanged and palaia moves aside. Say
+  what palaia shares (Docker, Tailscale and its name) and what changes for palaia, with
+  the check's reason; add its `options:` line to the installer line. Never add
+  `PALAIA_FIREWALL=on` there without asking.
+- **Already on a Tailscale network:** it keeps its name; skip the name question.
+
+The installer line is the first one in `v3/deploy/get-palaia.sh`,
+`curl -fsSL https://get.palaia.ai | sh`. Run it with your setup code and palaia's name:
+
+```
+curl -fsSL https://get.palaia.ai | PALAIA_SETUP_CODE=<code> PALAIA_TS_HOSTNAME=<name> sh
+```
+
+For **private only** (Step 2), add `PALAIA_CLOUD=0` before `sh`. It installs what is
+missing, opens the setup page and waits up to 30 minutes, running on the server on its
+own: start it in your tool's background mode, read its output, go to Step 4. Ended early
+(timeout, lost connection)? The same line again shows the running install from its start
+to its end, never a second one; once it ended, read `/var/log/palaia-install.log`. Near
+the end it says whether other services are as before (tell them), last `done ✓  Open`
+and palaia's address, with MagicDNS on then a `full name:` line.
 
 ## Step 4 — The setup page: private network and cloud access
 
@@ -171,15 +208,18 @@ devices. The setup page does that in the browser, with no key to copy.
 
 **A browser on their computer.** If you can work one (the Claude app's built-in browser
 or Claude in Chrome; the ChatGPT app's built-in browser or its browser extension), open
-this page and, in Step 5, palaia yourself and read them; never a browser in your
-vendor's cloud: it cannot reach their private network. Fill in only what is not secret
+this page and, in Step 5, palaia yourself, bring it to the front (a closed pane shows
+nothing) and read them; never a browser in your vendor's cloud: it cannot reach their
+private network. The setup code goes into the page's field, never the address bar;
+never reload a page that has moved on. Fill in only what is not secret
 (the setup code, the memory name and purpose they chose), click only choices they made,
 and stop at every sign-in, password and permission screen (Tailscale's login, palaia's
 password, the sign-in after the restart): they type it, you never do; wait until they
 say it is done. Without such a browser, ask what the page shows.
 
-1. They open `http://<address>:8420/` (the server's public address). Not there
-   yet? Wait a minute and reload; the server is still installing.
+1. They open the address the installer printed after "Open", usually
+   `http://<address>:8420/` (the server's public address). Not there yet? Wait a minute
+   and reload; the server is still installing.
 2. They type the setup code, click **Connect with Tailscale** and log in.
 3. **Cloud access.** For the cloud setup the page continues by itself. If it says
    **Let ChatGPT and Claude reach palaia**, their Tailscale network must allow it once:
@@ -222,10 +262,10 @@ the chat. With the setup file, the key goes into its
 
 A running server is not a finished setup: say "palaia is running", never "done", until
 an AI app has saved and found a note. They open exactly the address the setup page or
-the installer's last line showed (Tailscale app on; the first sign-in is tied to it);
-its setup opens by itself and resumes after a reload or restart. Open it yourself where
-Step 4 says you can; otherwise ask what it shows; never read palaia's code to guess. One
-step at a time, in this order:
+the installer's last line showed, and keep to that one address (Tailscale app on; the
+first sign-in is tied to it); its setup opens by itself and resumes after a reload, a
+restart or in another browser. Open it yourself where Step 4 says you can; otherwise ask
+what it shows; never read palaia's code to guess. One step at a time, in this order:
 
 1. **How you'll use palaia** — their Step 2 choice ("With ChatGPT and Claude" = cloud).
 2. **Your first memory** — *Name* is required (lowercase, e.g. `work`). *What it's for*
@@ -233,6 +273,8 @@ step at a time, in this order:
    empty is fine. *More options* can stay as they are.
 3. **Your account** — a username and a password of 12+ characters, typed by them in the
    page, never in the chat. Needed for cloud access; optional on a private hub (Skip).
+   Suggest their usual browser for it, whose password manager saves a strong password:
+   the same address there resumes at this step.
 4. **Cloud access** — filled in when the setup page turned on Funnel. Otherwise, with a
    shell on the server, run `sudo tailscale funnel --bg http://127.0.0.1:8422` and use
    the `https://` address it shows. Without one, they paste the plain installer line,
@@ -244,10 +286,11 @@ step at a time, in this order:
    **Restart palaia**, say palaia restarts once and then asks them to sign in with the
    new account — expected. All four checks must pass.
 5. **Connect an AI app** — first the one you run in (you know it; the Claude app is
-   not Claude Code), then offer their others, one at a time. The Claude cloud connector
-   has a prefilled **Add to Claude** button. Claude Desktop on a private hub has an
-   extension download. Claude Code and other local agents can use their own settings.
-   "Connected" appears once palaia sees the first request.
+   not Claude Code). The Claude app (desktop, phone, claude.ai) uses the prefilled
+   **Add to Claude** button, or the exact address the page shows, copied; never type one.
+   Claude Desktop on a private hub has an extension download. Claude Code and other
+   local agents can use their own settings. "Connected" appears once palaia sees the
+   first request.
 
    For ChatGPT on their computer, choose ChatGPT desktop / Codex to connect over their
    private network. Create an access key and put it in their local settings. Paste only
@@ -262,8 +305,9 @@ step at a time, in this order:
 Then ask the app to save one test note and read it back from palaia. Say what worked
 after checking the tool result. For a read-only connection, ask it to search palaia and
 report the result, even when there are no notes yet. A warning box on the page
-comes first: explain it, do what it says. No answer at all: Step 6. After 3b, remove the
-setup key.
+comes first: explain it, do what it says. No answer at all: Step 6. Then offer their
+other apps one at a time, with cloud access at least the Claude app on desktop, phone
+and web, until they want no more. After 3b, remove the setup key.
 
 ## Step 6 — When it does not come up
 
@@ -284,13 +328,16 @@ saying what to do. Translate:
 - The setup page closed without joining — run the line again.
 - The key was rejected (an access token, expired, used) — a fresh **auth key**.
 - `Tailscale could not join this server` — it quotes Tailscale and names the cause:
-  no tun device (TUN/TAP in the provider's panel, or a KVM server), Tailscale's own
-  settings (theirs to keep or reset), or its service not running.
+  no tun device (TUN/TAP in the provider's panel, or a KVM server), settings of its own
+  (whoever set it up reconnects it with them; never reset them), or its service off.
 - Joined but no address yet — wait a moment, run the line again.
 - `the hub did not become ready` — it shows palaia's last log lines; translate
   them. Running the line again is safe and keeps their data.
 - Cloud access is off — palaia works privately; the line again retries it.
-- `is used by another program` — what it names holds port 8420; theirs to stop.
+- `is used by` — another program holds palaia's port: run the line again with the
+  `PALAIA_INSTALL_PORT=<port>` it names; never stop the other program.
+- `WARNING: other services` — tell them what is not as before; undo nothing yourself.
+- Another name: only before Step 5 is done, as `v3/deploy/README.md` says, after asking.
 
 **When the login fails** (3a or 3b):
 
