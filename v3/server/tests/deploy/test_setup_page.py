@@ -92,12 +92,19 @@ def _free_port() -> int:
         return int(sock.getsockname()[1])
 
 
-def _get(url: str) -> tuple[int, str]:
+def _get(url: str, language: str | None = None) -> tuple[int, str]:
+    status, body, _ = _get_with_headers(url, language)
+    return status, body
+
+
+def _get_with_headers(url: str, language: str | None = None) -> tuple[int, str, dict[str, str]]:
+    headers = {"Accept-Language": language} if language else {}
+    request = urllib.request.Request(url, headers=headers)
     try:
-        with urllib.request.urlopen(url, timeout=10) as resp:  # noqa: S310 - local test server
-            return resp.status, resp.read().decode()
+        with urllib.request.urlopen(request, timeout=10) as resp:  # noqa: S310 - local test server
+            return resp.status, resp.read().decode(), dict(resp.headers)
     except urllib.error.HTTPError as err:
-        return err.code, err.read().decode()
+        return err.code, err.read().decode(), dict(err.headers)
 
 
 def _wait_for_port(port: int, proc: subprocess.Popen[str]) -> None:
@@ -165,11 +172,11 @@ def running(fake_ts: Path) -> Iterator[tuple[subprocess.Popen[str], int]]:
     proc.wait(timeout=10)
 
 
-def _connect_page(port: int, code: str) -> tuple[int, str]:
+def _connect_page(port: int, code: str, language: str | None = None) -> tuple[int, str]:
     # The login link appears a moment after start; the page says "preparing" until then.
     for _ in range(50):
-        status, body = _get(f"http://127.0.0.1:{port}/connect?code={code}")
-        if status != 200 or "Preparing" not in body:
+        status, body = _get(f"http://127.0.0.1:{port}/connect?code={code}", language)
+        if status != 200 or ("Preparing" not in body and "vorbereitet" not in body):
             return status, body
         time.sleep(0.1)
     return status, body
@@ -201,6 +208,26 @@ def test_the_right_code_shows_connect_and_the_login_link(running) -> None:
     assert status == 200
     assert "Connect with Tailscale" in body
     assert LOGIN_URL in body
+
+
+def test_a_german_browser_gets_the_page_in_german(running) -> None:
+    """#704: the language follows the browser's Accept-Language header, on
+    every screen and also for a wrong code; others get English."""
+    _, port = running
+    german = "de-DE,de;q=0.9,en;q=0.8"
+    status, body, headers = _get_with_headers(f"http://127.0.0.1:{port}/", german)
+    assert status == 200
+    assert '<html lang="de">' in body and "Setup-Code" in body
+    assert headers["Content-Language"] == "de"
+    assert "Accept-Language" in headers["Vary"]
+    status, body = _connect_page(port, "WRONG-CODE-0000", german)
+    assert status == 403 and "Dieser Code stimmt nicht." in body
+    assert "tailscale.com/a/" not in body
+    status, body = _connect_page(port, CODE, german)
+    assert status == 200
+    assert "Mit Tailscale verbinden" in body and LOGIN_URL in body
+    status, body = _get(f"http://127.0.0.1:{port}/", "fr-FR,fr;q=0.9")
+    assert '<html lang="en">' in body and "Setup code" in body
 
 
 def test_after_login_it_reports_done_and_exits_zero(running, fake_ts: Path) -> None:
@@ -508,7 +535,7 @@ def test_the_page_colours_are_the_design_tokens_of_the_same_name() -> None:
         for token in json.loads(tokens_file.read_text(encoding="utf-8"))["color"]["tokens"]
     }
     module = _page_module()
-    page = module.PAGE.format(body="")
+    page = module.render("", "en")
     for name, (light, dark) in module.COLORS.items():
         assert tokens.get(name) == (light, dark), name
         assert f"--{name}: {light};" in page
@@ -527,7 +554,7 @@ def test_the_page_typeface_and_radii_are_the_design_tokens() -> None:
     data = json.loads(tokens_file.read_text(encoding="utf-8"))
     typeface = data["type"]["families"]["sans"].split(",")[0].strip().strip('"')
     radii = {token["value"] for token in data["radius"]["tokens"]}
-    page = _page_module().PAGE.format(body="")
+    page = _page_module().render("", "en")
     assert f'"{typeface}",system-ui' in page
     used = set(re.findall(r"border-radius:\s*([0-9.]+px)", page))
     assert used, "the page states no radius at all"

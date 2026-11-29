@@ -513,6 +513,11 @@ setup_page_source() {
 # `full_address=` and `address_note=` lines; the "Done" screen shows the same
 # address. Nothing here changes Tailscale's settings.
 #
+# The page speaks English and German (issue #704): the language comes from
+# the browser's Accept-Language header, English when it names neither. What
+# goes to the terminal and the log stays English, for the installer and the
+# AI assistant that reads it.
+#
 # Standard library only — python3 is on every image that runs cloud-init.
 # The code comes from the PALAIA_SETUP_CODE environment variable, not the
 # command line, so it never shows up in a process list. Without one, a fresh
@@ -570,6 +575,8 @@ PORT_80_BUSY_NOTE = (
     "Port 80 on this server's tailnet address is already used by another program, "
     "so palaia keeps its port number."
 )
+CLOUD_TIMEOUT = "nobody allowed cloud access in time"
+CLOUD_NOT_ON = "Tailscale did not turn on Funnel"
 
 
 def log(message):
@@ -689,19 +696,26 @@ FUNNEL_PORTS_TAKEN = (
 )
 
 
+FUNNEL_PORT_NOTE = (
+    "Port 443 of this machine's Tailscale name is already used by another Serve or "
+    "Funnel entry, which palaia leaves as it is, so its cloud address ends in :{port}."
+)
+
+
+def funnel_other_port(url):
+    """The port in palaia's cloud address when it is not 443, else None."""
+    port = urlparse(url or "").port
+    return port if port and port != 443 else None
+
+
 def funnel_note(url):
     """Why palaia's cloud address carries a port number, or "" when it does not.
 
     Funnel takes 443 when it is free; it moves to another port only because
     another Serve or Funnel entry of this machine already holds 443 (issue #706).
     """
-    port = urlparse(url or "").port
-    if not port or port == 443:
-        return ""
-    return (
-        "Port 443 of this machine's Tailscale name is already used by another Serve or "
-        f"Funnel entry, which palaia leaves as it is, so its cloud address ends in :{port}."
-    )
+    port = funnel_other_port(url)
+    return FUNNEL_PORT_NOTE.format(port=port) if port else ""
 
 
 def served_ports(config):
@@ -813,11 +827,11 @@ class Cloud:
         if self.url:
             self.result = "on"
         elif self.result is None:
-            self.result = " ".join(self.text[-3:]) or "Tailscale did not turn on Funnel"
+            self.result = " ".join(self.text[-3:]) or CLOUD_NOT_ON
 
     def stop(self):
         if self.result is None:
-            self.result = "nobody allowed cloud access in time"
+            self.result = CLOUD_TIMEOUT
         if self.proc and self.proc.poll() is None:
             self.proc.terminate()
 
@@ -845,20 +859,22 @@ def tailnet_name():
 
 
 def private_address(hub_port, port_80):
-    """Where palaia opens on the tailnet: (address, full address, note).
+    """Where palaia opens on the tailnet: (address, full address, note key).
 
     `http://palaia/` when the installer publishes the hub on port 80 of the
     tailnet address too (`port_80`), `http://palaia:<port>/` when port 80 is
-    taken there, and the tailnet IP with the port when MagicDNS is off.
+    taken there, and the tailnet IP with the port when MagicDNS is off. The
+    note is a key of TEXT ("" for none), so the page can say it in the
+    reader's language.
     """
     names = tailnet_name()
     if names is None:
         ip = tailnet_ip() or "<tailnet address>"
-        return f"http://{ip}:{hub_port}/", "", NO_MAGICDNS_NOTE
+        return f"http://{ip}:{hub_port}/", "", "note_no_magicdns"
     short, full = names
     if port_80:
         return f"http://{short}/", f"http://{full}/", ""
-    return f"http://{short}:{hub_port}/", f"http://{full}:{hub_port}/", PORT_80_BUSY_NOTE
+    return f"http://{short}:{hub_port}/", f"http://{full}:{hub_port}/", "note_port_80_busy"
 
 
 def address_main(args):
@@ -866,7 +882,7 @@ def address_main(args):
     log(f"palaia's private address: {address}")
     print(f"address={address}", flush=True)
     print(f"full_address={full}", flush=True)
-    print(f"address_note={note}", flush=True)
+    print(f"address_note={TEXT['en'][note] if note else ''}", flush=True)
     return 0
 
 
@@ -895,8 +911,10 @@ class State:
         self.port = port
         self.login_url = None
         self.ip = None
-        self.address = None  # (address, full address, note) once joined
-        self.failed = None
+        self.address = None  # (address, full address, note key) once joined
+        self.failed = None  # what went wrong, in English (terminal and log)
+        self.failed_said = None  # Tailscale's last line when `tailscale up` failed
+        self.failed_cause = ""  # its likely cause (a *_CAUSE text), if known
         self.stopping = False  # the page itself ends `tailscale up`
         self.proc = None
         self.cloud = None  # a Cloud while the cloud step runs
@@ -959,6 +977,8 @@ def run_tailscale(state, hostname, login_server):
         if cause:
             log(cause)
         last = next((t.strip() for t in reversed(said) if t.strip()), "no message")
+        state.failed_said = "" if last == "no message" else last
+        state.failed_cause = cause
         state.failed = f"Tailscale could not join this server ({last}). {cause}".strip()
 
 
@@ -998,9 +1018,9 @@ MARK = (
 PAGE = (
     (
         """<!doctype html>
-<html lang="en"><head><meta charset="utf-8">
+<html lang="{lang}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>palaia setup</title>
+<title>{title}</title>
 <style>
 :root{{color-scheme:light;@LIGHT@}}
 @media (prefers-color-scheme: dark){{:root{{color-scheme:dark;@DARK@}}}}
@@ -1046,21 +1066,223 @@ padding:1px 6px;border-radius:6px;overflow-wrap:anywhere}}
 )
 
 
-def steps(active):
-    names = ("Code", "Private network", "Cloud access", "Done")
+# --- the page's words, in English and German (issue #704) ----------------------
+#
+# Every string the page shows is a key here, in both languages (a test fails
+# on a key one language lacks). `{name}` marks a value filled in when the
+# page is drawn; the values are escaped, the texts themselves are trusted
+# HTML. The German follows the website's tone: plain, informal "du".
+
+TEXT = {
+    "en": {
+        "title": "palaia setup",
+        "step_code": "Code",
+        "step_network": "Private network",
+        "step_cloud": "Cloud access",
+        "step_done": "Done",
+        "code_title": "Set up palaia",
+        "code_intro": "Enter the setup code you were given.",
+        "code_label": "Setup code",
+        "continue": "Continue",
+        "wrong_code": "That code is not right.",
+        "not_found": "Not found.",
+        "failed": "Something went wrong: {reason}",
+        "failed_join": "Tailscale could not join this server ({said}).",
+        "failed_join_silent": "Tailscale could not join this server.",
+        "preparing_title": "Preparing the connection",
+        "few_seconds": "This takes a few seconds.",
+        "join_title": "Connect this server to your private network",
+        "join_text": (
+            "Log in with the Tailscale account you use on your own devices. "
+            "Your devices and this server then reach each other privately."
+        ),
+        "join_button": "Connect with Tailscale",
+        "join_moves_on": "This page moves on by itself once you have logged in.",
+        "cloud_check_title": "Setting up cloud access",
+        "cloud_title": "Let ChatGPT and Claude reach palaia",
+        "cloud_text": (
+            "Cloud AI apps connect from the internet. Tailscale can forward "
+            "<strong>only palaia's AI connection</strong> to this server over HTTPS; "
+            "the dashboard stays on your private network. Each app still has to sign in."
+        ),
+        "cloud_allow_text": (
+            "Your Tailscale network has not allowed this yet. Open the link, "
+            "allow it, then come back."
+        ),
+        "cloud_allow": "Allow in Tailscale",
+        "cloud_skip": "Keep it private",
+        "cloud_later": "You can turn cloud access on later.",
+        "done_title": "Done",
+        "done_text": "This server is now on your private network.",
+        "cloud_ready": "Cloud access is ready at {url} — you finish it in palaia.",
+        "cloud_off": "Cloud access is off. You can turn it on later.",
+        "cloud_off_because": "Cloud access is off ({reason}). You can turn it on later.",
+        "cloud_ports_taken": FUNNEL_PORTS_TAKEN,
+        "cloud_port_note": FUNNEL_PORT_NOTE,
+        "cloud_timeout": CLOUD_TIMEOUT,
+        "cloud_not_on": CLOUD_NOT_ON,
+        "opens_at": (
+            "In a minute or two, palaia opens at {link} on any device with the "
+            "Tailscale app turned on."
+        ),
+        "full_name": "Full name: {name}",
+        "closes": "This setup page closes itself now.",
+        "note_no_magicdns": NO_MAGICDNS_NOTE,
+        "note_port_80_busy": PORT_80_BUSY_NOTE,
+        "cause_no_tun": NO_TUN_CAUSE,
+        "cause_settings": SETTINGS_CAUSE,
+        "cause_daemon": DAEMON_CAUSE,
+    },
+    "de": {
+        "title": "palaia einrichten",
+        "step_code": "Code",
+        "step_network": "Privates Netzwerk",
+        "step_cloud": "Cloud-Zugang",
+        "step_done": "Fertig",
+        "code_title": "palaia einrichten",
+        "code_intro": "Gib den Setup-Code ein, den du bekommen hast.",
+        "code_label": "Setup-Code",
+        "continue": "Weiter",
+        "wrong_code": "Dieser Code stimmt nicht.",
+        "not_found": "Nicht gefunden.",
+        "failed": "Etwas ist schiefgegangen: {reason}",
+        "failed_join": "Tailscale konnte diesen Server nicht verbinden ({said}).",
+        "failed_join_silent": "Tailscale konnte diesen Server nicht verbinden.",
+        "preparing_title": "Die Verbindung wird vorbereitet",
+        "few_seconds": "Das dauert ein paar Sekunden.",
+        "join_title": "Verbinde diesen Server mit deinem privaten Netzwerk",
+        "join_text": (
+            "Melde dich mit dem Tailscale-Konto an, das du auf deinen eigenen Geräten "
+            "nutzt. Danach erreichen sich deine Geräte und dieser Server privat."
+        ),
+        "join_button": "Mit Tailscale verbinden",
+        "join_moves_on": "Die Seite geht von selbst weiter, sobald du angemeldet bist.",
+        "cloud_check_title": "Der Cloud-Zugang wird eingerichtet",
+        "cloud_title": "Lass ChatGPT und Claude palaia erreichen",
+        "cloud_text": (
+            "KI-Apps in der Cloud verbinden sich über das Internet. Tailscale kann "
+            "<strong>nur palaias KI-Verbindung</strong> per HTTPS an diesen Server "
+            "weiterleiten; das Dashboard bleibt in deinem privaten Netzwerk. Jede App "
+            "muss sich trotzdem anmelden."
+        ),
+        "cloud_allow_text": (
+            "Dein Tailscale-Netzwerk erlaubt das noch nicht. Öffne den Link, erlaube es "
+            "und komm dann hierher zurück."
+        ),
+        "cloud_allow": "In Tailscale erlauben",
+        "cloud_skip": "Privat lassen",
+        "cloud_later": "Du kannst den Cloud-Zugang auch später einschalten.",
+        "done_title": "Fertig",
+        "done_text": "Dieser Server ist jetzt in deinem privaten Netzwerk.",
+        "cloud_ready": "Der Cloud-Zugang ist unter {url} bereit. Fertig einrichten "
+        "kannst du ihn in palaia.",
+        "cloud_off": "Der Cloud-Zugang ist aus. Du kannst ihn später einschalten.",
+        "cloud_off_because": (
+            "Der Cloud-Zugang ist aus ({reason}). Du kannst ihn später einschalten."
+        ),
+        "cloud_ports_taken": (
+            "alle drei Ports, die Funnel anbietet (443, 8443 und 10000), nutzen schon andere "
+            "Serve- oder Funnel-Einträge dieses Servers, und palaia lässt sie, wie sie sind"
+        ),
+        "cloud_port_note": (
+            "Port 443 des Tailscale-Namens dieses Servers nutzt schon ein anderer Serve- oder "
+            "Funnel-Eintrag, den palaia lässt, wie er ist. Deshalb endet die Cloud-Adresse "
+            "auf :{port}."
+        ),
+        "cloud_timeout": "niemand hat den Cloud-Zugang rechtzeitig erlaubt",
+        "cloud_not_on": "Tailscale hat Funnel nicht eingeschaltet",
+        "opens_at": (
+            "In ein, zwei Minuten öffnet sich palaia unter {link}, auf jedem Gerät mit "
+            "eingeschalteter Tailscale-App."
+        ),
+        "full_name": "Vollständiger Name: {name}",
+        "closes": "Diese Einrichtungsseite schließt sich jetzt von selbst.",
+        "note_no_magicdns": (
+            "In deinem Tailscale-Netzwerk ist MagicDNS ausgeschaltet. Deshalb hat palaia "
+            "dort keinen Namen und öffnet sich über seine Nummer. Schalte MagicDNS in der "
+            "Admin-Konsole von Tailscale unter DNS ein, dann öffnest du palaia über seinen "
+            "Namen."
+        ),
+        "note_port_80_busy": (
+            "Port 80 auf der Tailnet-Adresse dieses Servers nutzt schon ein anderes "
+            "Programm. Deshalb behält palaia seine Portnummer."
+        ),
+        "cause_no_tun": (
+            "Diesem Server fehlt /dev/net/tun, das Tailscale braucht. Bei Servern auf "
+            "Container-Basis (LXC, OpenVZ) fehlt es oft: Schalte TUN/TAP im Kundenbereich "
+            "deines Anbieters ein oder nimm einen Server auf VM-Basis (KVM)."
+        ),
+        "cause_settings": (
+            "Tailscale hat auf diesem Server schon eigene Einstellungen, auf die sich ein "
+            "anderer Dienst verlassen kann, und palaia ändert keine davon. Wer Tailscale hier "
+            "eingerichtet hat, verbindet es mit diesen Einstellungen wieder (der Befehl, den "
+            "Tailscale oben nennt, behält sie bei); starte danach das Installationsprogramm "
+            "noch einmal: palaia nutzt dann diese Verbindung mit. Nimm hier nie '--reset': "
+            "Das verwirft diese Einstellungen."
+        ),
+        "cause_daemon": (
+            "Der Hintergrunddienst von Tailscale (tailscaled) läuft nicht; "
+            "'journalctl -u tailscaled' zeigt, warum."
+        ),
+    },
+}
+LANGUAGES = tuple(TEXT)  # the first one is the fallback
+#: The English texts the program reports in, and the keys the page says them by.
+CAUSE_KEYS = {
+    NO_TUN_CAUSE: "cause_no_tun",
+    SETTINGS_CAUSE: "cause_settings",
+    DAEMON_CAUSE: "cause_daemon",
+}
+CLOUD_REASON_KEYS = {
+    FUNNEL_PORTS_TAKEN: "cloud_ports_taken",
+    CLOUD_TIMEOUT: "cloud_timeout",
+    CLOUD_NOT_ON: "cloud_not_on",
+}
+
+
+def pick_language(accept_language):
+    """The page's language from an Accept-Language header (RFC 9110 §12.5.4).
+
+    The supported language the browser weighs highest; at equal weight the
+    one it names first; English when it names none (or only with q=0).
+    """
+    best, best_q = LANGUAGES[0], 0.0
+    for part in (accept_language or "").split(","):
+        tag, *params = part.split(";")
+        weight = 1.0
+        for param in params:
+            name, _, value = param.strip().partition("=")
+            if name.strip().lower() == "q":
+                try:
+                    weight = float(value)
+                except ValueError:
+                    weight = 0.0
+        primary = tag.strip().lower().split("-")[0]
+        if primary in LANGUAGES and weight > best_q:
+            best, best_q = primary, weight
+    return best
+
+
+def render(body, lang):
+    return PAGE.format(body=body, lang=lang, title=html.escape(TEXT[lang]["title"]))
+
+
+def steps(active, t):
+    names = (t["step_code"], t["step_network"], t["step_cloud"], t["step_done"])
     marks = (f'<span class="{"on" if i == active else ""}">{n}</span>' for i, n in enumerate(names))
     return '<div class="steps">' + "".join(marks) + "</div>"
 
 
-def code_form(error=""):
+def code_form(t, error=""):
     hint = f'<p class="err" role="alert">{html.escape(error)}</p>' if error else ""
     return (
-        steps(0) + "<h1>Set up palaia</h1>"
-        "<p>Enter the setup code you were given.</p>"
+        steps(0, t) + f"<h1>{t['code_title']}</h1>"
+        f"<p>{t['code_intro']}</p>"
         f"{hint}"
-        '<form method="get" action="/connect"><label for="code">Setup code</label>'
+        f'<form method="get" action="/connect"><label for="code">{t["code_label"]}</label>'
         '<input id="code" name="code" autocomplete="off" autofocus required '
-        'placeholder="XXXX-XXXX-XXXX"><div class="row"><button type="submit">Continue</button>'
+        'placeholder="XXXX-XXXX-XXXX"><div class="row">'
+        f'<button type="submit">{t["continue"]}</button>'
         "</div></form>"
     )
 
@@ -1086,77 +1308,85 @@ def phase(state):
     return "done"
 
 
-def connect_body(state, code):
+def failure_text(state, t):
+    """Why the join failed, in the page's language; Tailscale's own words stay its own."""
+    if state.failed_said is None:
+        return html.escape(state.failed)
+    said = (
+        t["failed_join"].format(said=html.escape(state.failed_said))
+        if state.failed_said
+        else t["failed_join_silent"]
+    )
+    cause = CAUSE_KEYS.get(state.failed_cause)
+    return f"{said} {t[cause]}" if cause else said
+
+
+def connect_body(state, code, t):
     current = phase(state)
     safe_code = html.escape(normalise(code))
     if current == "failed":
-        return steps(1) + f'<p class="err">Something went wrong: {html.escape(state.failed)}</p>'
+        reason = failure_text(state, t)
+        return steps(1, t) + f'<p class="err">{t["failed"].format(reason=reason)}</p>'
     if current == "preparing":
         return (
-            steps(1)
-            + "<h1>Preparing the connection</h1><p>This takes a few seconds.</p>"
+            steps(1, t)
+            + f"<h1>{t['preparing_title']}</h1><p>{t['few_seconds']}</p>"
             + poll_script(code, current)
         )
     if current == "join":
         return (
-            steps(1) + "<h1>Connect this server to your private network</h1>"
-            "<p>Log in with the Tailscale account you use on your own devices. "
-            "Your devices and this server then reach each other privately.</p>"
+            steps(1, t) + f"<h1>{t['join_title']}</h1>"
+            f"<p>{t['join_text']}</p>"
             f'<div class="row"><a class="btn" href="{html.escape(state.login_url)}" '
-            'target="_blank" rel="noopener">Connect with Tailscale</a></div>'
-            '<p class="muted">This page moves on by itself once you have logged in.</p>'
-            + poll_script(code, current)
+            f'target="_blank" rel="noopener">{t["join_button"]}</a></div>'
+            f'<p class="muted">{t["join_moves_on"]}</p>' + poll_script(code, current)
         )
     if current == "cloud-check":
         return (
-            steps(2)
-            + "<h1>Setting up cloud access</h1><p>This takes a few seconds.</p>"
+            steps(2, t)
+            + f"<h1>{t['cloud_check_title']}</h1><p>{t['few_seconds']}</p>"
             + poll_script(code, current)
         )
     if current == "cloud-link":
         return (
-            steps(2) + "<h1>Let ChatGPT and Claude reach palaia</h1>"
-            "<p>Cloud AI apps connect from the internet. Tailscale can forward "
-            "<strong>only palaia's AI connection</strong> to this server over HTTPS; "
-            "the dashboard stays on your private network. Each app still has to sign in.</p>"
-            "<p>Your Tailscale network has not allowed this yet. Open the link, "
-            "allow it, then come back.</p>"
+            steps(2, t) + f"<h1>{t['cloud_title']}</h1>"
+            f"<p>{t['cloud_text']}</p>"
+            f"<p>{t['cloud_allow_text']}</p>"
             f'<div class="row"><a class="btn" href="{html.escape(state.cloud.link)}" '
-            'target="_blank" rel="noopener">Allow in Tailscale</a>'
+            f'target="_blank" rel="noopener">{t["cloud_allow"]}</a>'
             f'<form method="post" action="/skip?code={safe_code}">'
-            '<button class="ghost" type="submit">Keep it private</button></form></div>'
-            '<p class="muted">You can turn cloud access on later.</p>' + poll_script(code, current)
+            f'<button class="ghost" type="submit">{t["cloud_skip"]}</button></form></div>'
+            f'<p class="muted">{t["cloud_later"]}</p>' + poll_script(code, current)
         )
-    return done_body(state)
+    return done_body(state, t)
 
 
-def done_body(state):
+def done_body(state, t):
     url, full, note = state.address or (f"http://{state.ip}:{state.port}/", "", "")
     cloud = state.cloud
     if cloud is None:
         cloud_line = ""
     elif cloud.url:
-        note = funnel_note(cloud.url)
-        cloud_line = (
-            '<p class="ok">Cloud access is ready at '
-            f"<code>{html.escape(cloud.url)}</code> — you finish it in palaia.</p>"
-            + (f'<p class="muted">{html.escape(note)}</p>' if note else "")
+        ready = t["cloud_ready"].format(url=f"<code>{html.escape(cloud.url)}</code>")
+        port = funnel_other_port(cloud.url)
+        cloud_line = f'<p class="ok">{ready}</p>' + (
+            f'<p class="muted">{t["cloud_port_note"].format(port=port)}</p>' if port else ""
         )
     elif cloud.result == "skipped":
-        cloud_line = '<p class="muted">Cloud access is off. You can turn it on later.</p>'
+        cloud_line = f'<p class="muted">{t["cloud_off"]}</p>'
     else:
-        cloud_line = (
-            f'<p class="muted">Cloud access is off ({html.escape(cloud.result or "")}). '
-            "You can turn it on later.</p>"
-        )
+        reason = CLOUD_REASON_KEYS.get(cloud.result or "")
+        said = t[reason] if reason else html.escape(cloud.result or "")
+        cloud_line = f'<p class="muted">{t["cloud_off_because"].format(reason=said)}</p>'
+    link = f'<a href="{html.escape(url)}">{html.escape(url)}</a>'
+    full_name = t["full_name"].format(name=f"<code>{html.escape(full)}</code>")
     return (
-        steps(3) + "<h1>Done</h1><p>This server is now on your private network.</p>"
+        steps(3, t) + f"<h1>{t['done_title']}</h1><p>{t['done_text']}</p>"
         f"{cloud_line}"
-        f'<p>In a minute or two, palaia opens at <a href="{html.escape(url)}">'
-        f"{html.escape(url)}</a> on any device with the Tailscale app turned on.</p>"
-        + (f'<p class="muted">Full name: <code>{html.escape(full)}</code></p>' if full else "")
-        + (f'<p class="muted">{html.escape(note)}</p>' if note else "")
-        + '<p class="muted">This setup page closes itself now.</p>'
+        f"<p>{t['opens_at'].format(link=link)}</p>"
+        + (f'<p class="muted">{full_name}</p>' if full else "")
+        + (f'<p class="muted">{t[note]}</p>' if note else "")
+        + f'<p class="muted">{t["closes"]}</p>'
     )
 
 
@@ -1193,11 +1423,21 @@ def make_handler(state):
         def log_message(self, *args):
             pass
 
-        def send(self, status, body, ctype="text/html; charset=utf-8", location=None):
+        def lang(self):
+            return pick_language(self.headers.get("Accept-Language"))
+
+        def page(self, status, body):
+            lang = self.lang()
+            self.send(status, render(body, lang), lang=lang)
+
+        def send(self, status, body, ctype="text/html; charset=utf-8", location=None, lang=None):
             data = body.encode()
             self.send_response(status)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(data)))
+            if lang:
+                self.send_header("Content-Language", lang)
+                self.send_header("Vary", "Accept-Language")
             self.send_header("Cache-Control", "no-store")
             self.send_header("Referrer-Policy", "no-referrer")
             self.send_header("X-Frame-Options", "DENY")
@@ -1215,26 +1455,28 @@ def make_handler(state):
             if parsed.path == "/status":
                 self.send(403, json.dumps({"joined": False}), "application/json")
             else:
-                self.send(403, PAGE.format(body=code_form("That code is not right.")))
+                t = TEXT[self.lang()]
+                self.page(403, code_form(t, t["wrong_code"]))
             return None, None
 
         def do_GET(self):
             path = urlparse(self.path).path
+            t = TEXT[self.lang()]
             if path == "/":
-                return self.send(200, PAGE.format(body=code_form()))
+                return self.page(200, code_form(t))
             if path not in ("/connect", "/status"):
-                return self.send(404, PAGE.format(body="<p>Not found.</p>"))
+                return self.page(404, f"<p>{t['not_found']}</p>")
             path, code = self.checked()
             if path == "/status":
                 answer = {"joined": bool(state.ip), "phase": phase(state)}
                 return self.send(200, json.dumps(answer), "application/json")
             if path == "/connect":
-                return self.send(200, PAGE.format(body=connect_body(state, code)))
+                return self.page(200, connect_body(state, code, t))
             return None
 
         def do_POST(self):
             if urlparse(self.path).path != "/skip":
-                return self.send(404, PAGE.format(body="<p>Not found.</p>"))
+                return self.page(404, f"<p>{TEXT[self.lang()]['not_found']}</p>")
             path, code = self.checked()
             if path is None:
                 return None
