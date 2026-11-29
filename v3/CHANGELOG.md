@@ -52,10 +52,13 @@ capability a user would notice.
 - **The server password goes into a password window.** For a server you
   log in to with a password, the setup guide starts the key step itself
   and your computer shows a palaia password window (macOS, Windows with
-  Git Bash, a Linux desktop): no terminal, no Run button. Cancel stops it
-  and changes nothing. The password is used once and saved nowhere. Where
-  no window can be shown, the step says so and asks in the terminal as
-  before. (#700)
+  Git Bash, a Linux desktop): no terminal, no Run button. If your app first
+  asks whether the guide may run a command, the guide tells you to allow
+  it. Cancel stops it and changes nothing. The password is used once and
+  saved nowhere. Where no window can be shown, or none showed, the step
+  asks in the terminal as before (`PALAIA_KEY_TERMINAL=1` skips the
+  window). Windows without Git Bash still types the password at ssh's own
+  prompt. (#700)
 
 ### Fixed
 

@@ -12,7 +12,9 @@
 # a window shown by Windows PowerShell (Git Bash), a Linux desktop zenity or
 # kdialog. Where no window can be shown, it says so in one line and asks on
 # the terminal instead, with a star per character; with no terminal either it
-# stops and says so. The password reaches this script only on the window's
+# stops and says so. PALAIA_KEY_TERMINAL=1 before bash skips the windows and
+# asks on the terminal straight away, for a window that opened where nobody
+# saw it (the install guide's 3c). The password reaches this script only on the window's
 # stdout or from the terminal, never through a command line, a file or an
 # environment variable, and is handed to ssh once, through SSH_ASKPASS as an
 # environment variable of that one command (OpenSSH 8.4+, no sshpass). ssh
@@ -74,14 +76,18 @@ window_text() {
 }
 
 # macOS: a system dialog with a hidden field (AppleScript's display dialog,
-# StandardAdditions). Cancel raises error -128; giving up after a timeout
-# returns "gave up". The text and the timeout reach osascript as arguments of
-# its run handler; the password only on its stdout.
+# StandardAdditions). activate brings osascript itself to the front first, so
+# the dialog does not open behind the app that started it; it sends no event
+# to another app, so macOS asks no permission for it. Cancel raises error
+# -128; giving up after a timeout returns "gave up". The text and the timeout
+# reach osascript as arguments of its run handler; the password only on its
+# stdout.
 window_macos() {
     command -v osascript >/dev/null 2>&1 || return 3
     local out
     out="$(osascript \
         -e 'on run argv' \
+        -e 'activate' \
         -e 'try' \
         -e 'set r to display dialog (item 1 of argv) default answer "" with hidden answer with title "palaia" giving up after ((item 2 of argv) as integer)' \
         -e 'on error number -128' \
@@ -166,8 +172,10 @@ POWERSHELL
 }
 
 # A Linux desktop: zenity (GNOME and most others), else kdialog (KDE). Both
-# exit 0 on OK and 1 on Cancel; zenity 5 when its timeout ran out (kdialog
-# has none).
+# exit 0 on OK and 1 on Cancel; zenity 5 when its timeout ran out. kdialog
+# has no timeout of its own, so timeout(1) closes it (exit 124). zenity also
+# exits 1 when it cannot open the display; the install guide then asks
+# whether a window showed and, if none did, uses PALAIA_KEY_TERMINAL=1.
 window_linux() {
     [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] || return 3
     local out rc
@@ -177,14 +185,19 @@ window_linux() {
             --timeout="${WINDOW_SECONDS}" </dev/null 2>/dev/null)"
         rc=$?
     elif command -v kdialog >/dev/null 2>&1; then
-        out="$(kdialog --title palaia --password "$(window_text "$1")" </dev/null 2>/dev/null)"
+        if command -v timeout >/dev/null 2>&1; then
+            out="$(timeout "${WINDOW_SECONDS}" kdialog --title palaia \
+                --password "$(window_text "$1")" </dev/null 2>/dev/null)"
+        else
+            out="$(kdialog --title palaia --password "$(window_text "$1")" </dev/null 2>/dev/null)"
+        fi
         rc=$?
     else
         return 3
     fi
     case "${rc}" in
         0) PW="${out}" ;;
-        1 | 5) return 1 ;;
+        1 | 5 | 124) return 1 ;;
         *) return 3 ;;
     esac
 }
@@ -209,15 +222,21 @@ main() {
         *) usage ;;
     esac
 
-    ask_in_a_window "${target}"
-    case "$?" in
+    local asked=3
+    if [ "${PALAIA_KEY_TERMINAL:-}" != 1 ]; then
+        ask_in_a_window "${target}"
+        asked=$?
+    fi
+    case "${asked}" in
         0) ;;
         1)
             echo "No password was given, so no key was added. Nothing was saved."
             exit 1
             ;;
         *)
-            echo "No password window can be shown here, so the password is asked in the terminal."
+            if [ "${PALAIA_KEY_TERMINAL:-}" != 1 ]; then
+                echo "No password window can be shown here, so the password is asked in the terminal."
+            fi
             if ! { exec 3<>/dev/tty; } 2>/dev/null; then
                 echo "There is no terminal here to type the password into either. Run this line in a terminal." >&2
                 exit 3

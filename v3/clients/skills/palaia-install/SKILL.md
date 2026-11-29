@@ -132,11 +132,11 @@ in single quotes, in place of the final word true):
 ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 <user>@<address> true
 ```
 
-**3b — With a password**, used once to let in a setup key for this install, never saved.
-Say "A palaia password window opens now: type your server password there and click OK.",
-then run this line yourself, allowing it ten minutes (Codex: outside its sandbox, for
-the window and the download), and wait for "Key added". On "No password was given" offer
-it again; on "No password window can be shown here", 3c.
+**3b — With a password**, used once for a setup key, never saved. Say "If your app asks
+whether I may run a command, allow it. Then a palaia password window opens: type your
+server password there and click OK." Run this line yourself, allowing ten minutes
+(Codex: outside its sandbox), until "Key added". "No password was given": offer it again
+if the window showed, else 3c. "No password window can be shown here": 3c.
 
 ```
 curl -fsSL https://get.palaia.ai/key | bash -s <user>@<address>
@@ -164,11 +164,11 @@ ssh -i ~/.palaia-setup/key -o IdentitiesOnly=yes -o BatchMode=yes <user>@<addres
 rm -rf ~/.palaia-setup
 ```
 
-**3c — Not on their computer, or no password window.** With a Run button or a terminal
-inside the chat (never a Terminal app; a pane you open, say where, bring their tab back
-after), show 3b's line: "Click Run, type your server password, press Enter. A star shows
-per character." Else, an empty server: offer recreating it (Step 2a); otherwise they
-paste 3d's lines into the provider's web console, never a terminal here. Go to Step 4.
+**3c — No password window, or not on their computer.** On their computer, with a Run
+button or a terminal inside the chat (never a Terminal app; a pane: open it, say where,
+bring their tab back after), show 3b's line with `PALAIA_KEY_TERMINAL=1` before `bash`:
+"Click Run, type your server password, press Enter." Else: Step 2a for an empty server,
+or 3d's lines pasted into the provider's web console, never their own terminal.
 
 **3d — Look first, then install.** The check only looks and changes nothing; it says what
 runs there and what palaia would share or change. Tell them in plain words:

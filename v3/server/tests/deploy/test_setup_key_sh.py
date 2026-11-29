@@ -66,6 +66,14 @@ cat "$CAPTURE/$name.out" 2>/dev/null
 exit "$(cat "$CAPTURE/$name.rc")"
 """
 
+#: Stands in for timeout(1): records its arguments, then runs the program it
+#: was given, so that program's exit status comes back as the real one's would.
+_FAKE_TIMEOUT = """#!/bin/sh
+printf '%s\\n' "$@" > "$CAPTURE/timeout.args"
+shift
+exec "$@"
+"""
+
 pytestmark = pytest.mark.skipif(
     BASH is None or any(shutil.which(tool) is None for tool in _TOOLS),
     reason=f"needs bash and {', '.join(_TOOLS)}",
@@ -85,6 +93,12 @@ class Sandbox:
         program.chmod(0o755)
         (self.capture / f"{name}.out").write_text(out, encoding="utf-8")
         (self.capture / f"{name}.rc").write_text(str(rc), encoding="utf-8")
+
+    def timeout_program(self) -> None:
+        """Put a stand-in for ``timeout`` on the PATH."""
+        program = Path(self.env["PATH"].split(":")[0]) / "timeout"
+        program.write_text(_FAKE_TIMEOUT, encoding="utf-8")
+        program.chmod(0o755)
 
     def started(self, name: str) -> list[str] | None:
         """The arguments ``name`` was started with, or None if it never was."""
@@ -176,8 +190,13 @@ def test_macos_asks_in_a_system_dialog_with_a_hidden_field(tmp_path: Path) -> No
     assert args is not None
     script = "\n".join(args)
     # AppleScript's display dialog with a hidden field, a timeout, and
-    # Cancel (error -128) told apart from a dialog that could not be shown.
+    # Cancel (error -128) told apart from a dialog that could not be shown;
+    # osascript comes to the front first, so the dialog does not open behind
+    # the app that started it.
     assert 'default answer "" with hidden answer' in script
+    lines = script.splitlines()
+    dialog = next(i for i, line in enumerate(lines) if "display dialog" in line)
+    assert "activate" in lines[:dialog]
     assert "giving up after" in script
     assert "on error number -128" in script
     # The text names the server; it and the timeout are run-handler arguments.
@@ -257,10 +276,13 @@ def test_linux_desktop_asks_in_zenity(tmp_path: Path) -> None:
     _assert_the_password_went_to_ssh_only(box, password, result.stdout + result.stderr)
 
 
-def test_linux_desktop_without_zenity_asks_in_kdialog(tmp_path: Path) -> None:
+@pytest.mark.parametrize("has_timeout", [True, False])
+def test_linux_desktop_without_zenity_asks_in_kdialog(tmp_path: Path, has_timeout: bool) -> None:
     password = "kde-pass"
     box = _sandbox(tmp_path, WAYLAND_DISPLAY="wayland-0")
     box.window("kdialog", f"{password}\n", 0)
+    if has_timeout:
+        box.timeout_program()
 
     result = _run_without_a_terminal(box)
 
@@ -269,7 +291,23 @@ def test_linux_desktop_without_zenity_asks_in_kdialog(tmp_path: Path) -> None:
     assert args is not None
     assert args[:3] == ["--title", "palaia", "--password"]
     assert TARGET in args[3]
+    # kdialog has no timeout of its own: timeout(1) closes it after the same
+    # 300 seconds the other windows wait, where the computer has timeout.
+    if has_timeout:
+        assert (box.started("timeout") or [])[:2] == ["300", "kdialog"]
     _assert_the_password_went_to_ssh_only(box, password, result.stdout + result.stderr)
+
+
+def test_kdialog_left_open_too_long_stops_cleanly(tmp_path: Path) -> None:
+    box = _sandbox(tmp_path, DISPLAY=":0")
+    box.window("kdialog", "", 124)  # what timeout(1) returns once it closed it
+    box.timeout_program()
+
+    result = _run_without_a_terminal(box)
+
+    assert result.returncode == 1
+    assert "No password was given, so no key was added. Nothing was saved." in result.stdout
+    _assert_nothing_happened(box)
 
 
 @pytest.mark.parametrize(("rc", "why"), [(1, "Cancel"), (5, "the timeout ran out")])
@@ -338,11 +376,16 @@ def test_a_failed_login_from_the_window_says_so_and_fails(tmp_path: Path) -> Non
 # --- no window: the terminal, as before #700 --------------------------------
 
 
-def _run_on_a_terminal(tmp_path: Path, password: str, ssh_exit: int) -> tuple[str, int, Sandbox]:
+def _run_on_a_terminal(
+    tmp_path: Path, password: str, ssh_exit: int, **extra_env: str
+) -> tuple[str, int, Sandbox]:
     """Pipe the script into ``bash -s TARGET`` as curl would, with a real
-    terminal as the controlling tty and no window program, and type
-    ``password`` with a correction."""
-    box = _sandbox(tmp_path, ssh_exit)
+    terminal as the controlling tty, and type ``password`` with a
+    correction. A macOS window would answer, but only with ``extra_env``
+    telling the script to skip windows; else there is no window program."""
+    box = _sandbox(tmp_path, ssh_exit, **extra_env)
+    if extra_env.get("PALAIA_KEY_TERMINAL") == "1":
+        box.window("osascript", "ok:from-a-window\n", 0)
     primary, secondary = pty.openpty()
 
     def own_terminal() -> None:
@@ -412,6 +455,32 @@ def test_without_a_window_it_says_so_and_asks_on_the_terminal(tmp_path: Path) ->
     assert "\b \b" in output  # the correction took a star back
     assert "Key added. Your password was not saved." in output
     _assert_the_password_went_to_ssh_only(box, password, output)
+
+
+def test_on_request_it_asks_on_the_terminal_without_trying_a_window(tmp_path: Path) -> None:
+    """3c: a window opened where nobody saw it (behind the app, on a desktop
+    the person cannot see); PALAIA_KEY_TERMINAL=1 asks on the terminal
+    straight away, without the line that says no window can be shown."""
+    password = "typed-in-the-terminal"
+    output, returncode, box = _run_on_a_terminal(
+        tmp_path, password, ssh_exit=0, PALAIA_KEY_TERMINAL="1"
+    )
+
+    assert returncode == 0
+    assert box.started("osascript") is None
+    assert "No password window" not in output
+    assert "Key added. Your password was not saved." in output
+    _assert_the_password_went_to_ssh_only(box, password, output)
+
+
+def test_on_request_with_no_terminal_it_says_so_and_touches_nothing(tmp_path: Path) -> None:
+    box = _sandbox(tmp_path, PALAIA_KEY_TERMINAL="1")
+    box.window("osascript", "ok:from-a-window\n", 0)
+    result = _run_without_a_terminal(box)
+    assert result.returncode == 3
+    assert box.started("osascript") is None
+    assert "no terminal here to type the password into either" in result.stderr
+    _assert_nothing_happened(box)
 
 
 def test_a_failed_login_says_so_and_fails(tmp_path: Path) -> None:
