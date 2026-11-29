@@ -195,6 +195,61 @@ Exit code `0`. Together the two parts prove the resource server, PKCE,
 CIMD, DCR, and the CLI's own OAuth plumbing end to end — on the default
 path and on the fixed-port path.
 
+### 2.4 The connect page's paste: every folder, run again, new key (issue 703, 2026-11-29)
+
+Run by hand with Claude Code 2.1.332 in a throwaway container, against a
+local hub: first one with access keys, then one with sign-in on (a
+loopback `http` issuer).
+
+**Access key.** The earlier one-liner (`claude mcp add --transport http
+palaia <origin>/mcp/default --header …`) has no `--scope`, so it lands in
+the *local* scope: palaia for the one folder it ran in. `claude mcp get
+palaia` there reported `✔ Connected`, and that connection check alone gave
+the key its first use on the hub. Running the same line again with a new
+key changed nothing: `add` refuses a name it already has, and the old entry
+stayed. The connect page now pastes four lines:
+
+```
+claude mcp remove --scope local palaia
+claude mcp remove --scope user palaia
+claude mcp add --transport http --scope user palaia <origin>/mcp/default/ --header "Authorization: Bearer <key>"
+claude mcp get palaia
+```
+
+In the folder of the earlier entry it printed `Removed MCP server palaia
+from local config`, `No MCP server named "palaia" in user scope`, the add
+into the user config, then `Scope: User config (available in all your
+projects)` and `Status: ✔ Connected`. From a second folder, `mcp get`
+showed the same user entry, `✔ Connected`, and the hub recorded the new
+key's first use. A second replacement from a third folder with a third key
+printed `No MCP server named "palaia" in local scope`, `Removed MCP server
+palaia from user config`, the add, and `✔ Connected`; only the third key
+was used after that.
+
+**Sign-in.** The same first three lines with the sign-in address and no
+header (`claude mcp add --transport http --scope user palaia
+<issuer>/mcp/default/`) left palaia at `! Needs authentication`. `claude
+mcp login palaia` then printed `If the browser didn't open, visit:` and an
+authorize URL with Claude Code's own `client_id`
+(`https://claude.ai/oauth/claude-code-client-metadata`), a loopback
+`redirect_uri` on a fresh port, `resource=<issuer>/mcp/default/` and
+`code_challenge_method=S256`. Signed in as the owner in a headless browser,
+the consent page asked "Allow this AI app? Claude Code wants to use your
+palaia…"; **Allow** redirected to the loopback callback, and handing that
+address to the waiting CLI gave `Authenticated with "palaia". Its tools are
+now available in Claude Code.` (exit 0). `mcp get` from another folder:
+user config, `✔ Connected`. The dashboard's new `GET /api/auth/sign-ins`
+listed `{"client_id": "https://claude.ai/oauth/claude-code-client-metadata",
+"client_name": "Claude Code", "profile": "default", …}`.
+
+The address must end in `/`: Claude Code compares it with the resource the
+hub names for itself, `<issuer>/mcp/<profile>/`, and refuses a shorter path
+("Protected resource … does not match expected …").
+
+Not run here: a tool call through `claude -p` (no Claude account in that
+container), the paste in zsh, PowerShell or cmd (bash only), a desktop
+browser opening by itself, and a public `https` issuer.
+
 ## 3. Connect-page corrections shipped in this PR
 
 Both found by checking `v3/web/src/lib/clients.ts`'s one-liners against

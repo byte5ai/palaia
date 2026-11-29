@@ -25,10 +25,13 @@ escape hatch, 5-minute install / 2-minute connect targets).
    with uncurated badge (SPEC-107), search bar (hybrid, SPEC-104), relation
    graph drill-down for one note (local graph, not a global hairball).
 3. **Connect-a-client page**: per-client guided flows per MASTERPLAN §6 matrix
-   (Claude Code one-liner + paste-prompt, Claude Desktop MCPB placeholder-note
-   until Phase 3, claude.ai/ChatGPT flows gated on mode with inline
-   explanation, Codex config.toml snippet, generic MCP) — each with copy
-   buttons, live "seen a connection from this client yet?" check, QR for URLs.
+   (Claude Code: a paste for the terminal that connects every folder, signing
+   in with the palaia account in the browser where cloud access is on and
+   carrying an access key otherwise (issue 703), + paste-prompt; Claude
+   Desktop MCPB placeholder-note until Phase 3, claude.ai/ChatGPT flows gated
+   on mode with inline explanation, Codex config.toml snippet, generic MCP) —
+   each with copy buttons, live "seen a connection from this client yet?"
+   check, QR for URLs.
 4. **Home v0**: health tiles (hub, vaults, index lag, inbox age), recent
    activity feed (SSE-live), connected-clients list with last-seen.
 
@@ -38,7 +41,9 @@ escape hatch, 5-minute install / 2-minute connect targets).
       headline scenario and demonstrated in a screen recording in the PR
 - [ ] every §6-matrix client has a connect flow (even if "not yet available in
       this mode/phase" with a truthful explanation)
-- [ ] connect page detects and shows a client's first successful tool call
+- [ ] connect page detects and shows a client's first successful connection:
+      the first request with its access key, or its finished browser sign-in
+      (issue 703)
 - [ ] no dead-end screens: every empty state teaches the next action
 - [ ] owner UX pass recorded in the PR
 
