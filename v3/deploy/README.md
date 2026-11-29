@@ -273,7 +273,8 @@ into the `/data` volume, and loads it from there after every restart:
 Outside a container both folders sit in the hub's data folder
 (`PALAIA_HOME`) the same way. If you set either variable, palaia uses your
 folder; it has to be writable for the hub. The hub log names the folder when
-it loads the model ("loading embedding model … from …").
+it loads the model ("loading embedding model … from …"). Backups leave both
+folders out: a restored hub downloads the model again on first use.
 
 ## mDNS (`http://palaia.local:8420`)
 

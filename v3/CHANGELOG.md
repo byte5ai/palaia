@@ -21,6 +21,7 @@ capability a user would notice.
   downloads once into palaia's data volume (`/data/models`) and loads from
   there after a restart. Outside Docker it goes to palaia's data folder
   too, instead of a temporary folder; such a hub downloads it once more.
+  Backups leave the model out, since a restored hub downloads it again.
   (#698)
 
 ## 3.0.0-rc12 — 2026-11-28 (release candidate)
