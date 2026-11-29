@@ -12,11 +12,15 @@ import {
   within,
 } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
+import ts from "typescript";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ToastProvider } from "../../components/Toast";
 import type { SetupStatus } from "../../lib/api/client";
+import { cloudStepMessages } from "./CloudStep.messages";
+import { connectStepMessages } from "./ConnectStep.messages";
 import { Onboarding } from "./Onboarding";
+import { onboardingMessages } from "./Onboarding.messages";
 
 const PUBLIC = "https://palaia.tail1234.ts.net";
 
@@ -694,5 +698,323 @@ describe("first-run setup", () => {
       path: "/api/setup",
       body: { skipped: ["account", "client"] },
     });
+  });
+});
+
+// ------------------------------------------------- language and account form
+
+/** The browser's language list, as `navigator.languages` reports it. */
+function prefer(languages: string[]) {
+  Object.defineProperty(navigator, "languages", { value: languages, configurable: true });
+}
+
+const WIZARD_CATALOGS = [onboardingMessages, cloudStepMessages, connectStepMessages];
+
+/** Every English sentence of the wizard's catalogs whose German differs. */
+function englishOnlyTexts(): string[] {
+  const texts = new Set<string>();
+  for (const { byLocale } of WIZARD_CATALOGS) {
+    for (const [key, value] of Object.entries(byLocale.en)) {
+      const german = (byLocale.de as Record<string, unknown>)[key];
+      if (typeof value === "string" && value !== german && value.length > 3) texts.add(value);
+    }
+  }
+  return [...texts];
+}
+
+/** No element on the page says one of the wizard's English texts — as its
+ * own text, or as its label, title or placeholder. (The app list and the
+ * panel for apps on the private network are not translated yet.) */
+function expectNoEnglish() {
+  const english = new Set(englishOnlyTexts());
+  const shown: string[] = [];
+  for (const element of document.body.querySelectorAll("*")) {
+    const own = [...element.childNodes]
+      .filter((node) => node.nodeType === Node.TEXT_NODE)
+      .map((node) => node.textContent ?? "")
+      .join("")
+      .trim();
+    shown.push(own);
+    for (const name of ["aria-label", "title", "placeholder"]) {
+      shown.push(element.getAttribute(name) ?? "");
+    }
+  }
+  expect(shown.filter((text) => english.has(text))).toEqual([]);
+}
+
+describe("first-run setup in the browser's language (issue 704)", () => {
+  afterEach(() => {
+    delete (navigator as { languages?: unknown }).languages;
+    delete (window as { isSecureContext?: boolean }).isSecureContext;
+    delete (document as { execCommand?: unknown }).execCommand;
+    vi.unstubAllGlobals();
+  });
+
+  it("speaks German to a German browser, step after step", async () => {
+    prefer(["de-DE", "de", "en-US", "en"]);
+    const hub = fakeHub(freshStatus());
+    renderWizard();
+
+    expect(
+      await screen.findByRole("heading", { name: "Wie willst du palaia nutzen?" }),
+    ).toBeInTheDocument();
+    expect(document.title).toBe("Einrichten · palaia");
+    expect(document.documentElement.lang).toBe("de");
+    expect(screen.getByText("Schritt 1 von 6")).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: /mit chatgpt und claude/i })).toBeInTheDocument();
+    expect(screen.getByText("Empfohlen")).toBeInTheDocument();
+    expectNoEnglish();
+
+    fireEvent.click(screen.getByRole("button", { name: /^weiter$/i }));
+    expect(
+      await screen.findByRole("heading", { name: "Leg dein erstes Gedächtnis an" }),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByRole("list", { name: "Schritte" })).getByRole("button", {
+        name: "Wie du palaia nutzt (erledigt)",
+      }),
+    ).toBeInTheDocument();
+    expectNoEnglish();
+
+    fireEvent.click(screen.getByRole("button", { name: /gedächtnis anlegen/i }));
+    expect(await screen.findByRole("heading", { name: "Leg dein Konto an" })).toBeInTheDocument();
+    expectNoEnglish();
+    fireEvent.change(screen.getByLabelText("Benutzername"), { target: { value: "owner" } });
+    fireEvent.change(screen.getByLabelText("Passwort"), { target: { value: "a-long-passphrase" } });
+    fireEvent.change(screen.getByLabelText("Passwort wiederholen"), {
+      target: { value: "a-long-passphrase" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /konto anlegen/i }));
+
+    expect(
+      await screen.findByRole("heading", { name: "Cloud-Zugang einschalten" }),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText(/öffentliche adresse/i)).toHaveValue(PUBLIC);
+    expectNoEnglish();
+    fireEvent.click(screen.getByRole("button", { name: /cloud-zugang einschalten/i }));
+    expect(
+      await screen.findByRole("heading", {
+        name: "Starte palaia neu, um den Cloud-Zugang einzuschalten",
+      }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "palaia neu starten" })).toBeInTheDocument();
+    expectNoEnglish();
+    expect(hub.calls.some((c) => c.path === "/api/auth/owner")).toBe(true);
+  });
+
+  it("speaks German on the connect and done steps too", async () => {
+    prefer(["de"]);
+    fakeHub(
+      freshStatus({
+        goal: "private",
+        vaults: ["work"],
+        profiles: ["default"],
+        skipped: ["account"],
+      }),
+    );
+    renderWizard();
+
+    expect(await screen.findByRole("heading", { name: "Verbinde deine KI-App" })).toBeInTheDocument();
+    expect(screen.getByText("Warte auf die erste Anfrage deiner KI-App…")).toBeInTheDocument();
+    expectNoEnglish();
+    fireEvent.click(screen.getByRole("button", { name: /erst einmal überspringen/i }));
+    expect(await screen.findByRole("heading", { name: "Alles eingerichtet" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /palaia öffnen/i })).toBeInTheDocument();
+    expectNoEnglish();
+  });
+
+  it("speaks English to a browser whose languages it does not speak", async () => {
+    prefer(["fr-FR", "fr", "es"]);
+    fakeHub(freshStatus());
+    renderWizard();
+    expect(
+      await screen.findByRole("heading", { name: /how do you want to use palaia/i }),
+    ).toBeInTheDocument();
+    expect(document.documentElement.lang).toBe("en");
+  });
+
+  it("marks the account form so password managers see a sign-up", async () => {
+    fakeHub(freshStatus({ goal: "cloud", vaults: ["work"], profiles: ["default"] }));
+    renderWizard();
+    await screen.findByRole("heading", { name: /create your account/i });
+
+    const username = screen.getByLabelText(/^username/i);
+    const password = screen.getByLabelText(/^password/i);
+    const repeat = screen.getByLabelText(/repeat the password/i);
+    expect(username).toHaveAttribute("autocomplete", "username");
+    expect(username).toHaveAttribute("name", "username");
+    for (const field of [password, repeat]) {
+      expect(field).toHaveAttribute("type", "password");
+      expect(field).toHaveAttribute("autocomplete", "new-password");
+    }
+    // One form holds all three, as a sign-up form does.
+    const form = username.closest("form");
+    expect(form).not.toBeNull();
+    expect(form).toContainElement(password);
+    expect(form).toContainElement(repeat);
+  });
+
+  it("suggests a strong password, puts it into both fields and shows it", async () => {
+    const hub = fakeHub(freshStatus({ goal: "cloud", vaults: ["work"], profiles: ["default"] }));
+    renderWizard();
+    await screen.findByRole("heading", { name: /create your account/i });
+    const password = screen.getByLabelText(/^password/i);
+    const repeat = screen.getByLabelText(/repeat the password/i);
+
+    fireEvent.click(screen.getByRole("button", { name: "Suggest a password" }));
+    const shown = screen.getByTestId("suggested-password").textContent ?? "";
+    expect(shown).toMatch(/^[A-Za-z2-9]{5}(-[A-Za-z2-9]{5}){3}$/);
+    expect(password).toHaveValue(shown);
+    expect(repeat).toHaveValue(shown);
+
+    fireEvent.click(screen.getByRole("button", { name: "Suggest another" }));
+    const next = screen.getByTestId("suggested-password").textContent ?? "";
+    expect(next).not.toBe(shown);
+    expect(password).toHaveValue(next);
+
+    // Typed over, it is no longer the suggestion: it is not shown any more.
+    fireEvent.change(password, { target: { value: "my own passphrase" } });
+    expect(screen.queryByTestId("suggested-password")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Suggest a password" }));
+    const used = screen.getByTestId("suggested-password").textContent ?? "";
+
+    fireEvent.change(screen.getByLabelText(/^username/i), { target: { value: "owner" } });
+    fireEvent.click(screen.getByRole("button", { name: /create account/i }));
+    await screen.findByRole("heading", { name: /turn on cloud access/i });
+    expect(hub.calls.find((c) => c.path === "/api/auth/owner")?.body).toEqual({
+      username: "owner",
+      password: used,
+    });
+  });
+
+  it("copies the suggested password on the plain-HTTP dashboard", async () => {
+    // The tailnet dashboard: no secure context, so no navigator.clipboard.
+    Object.defineProperty(window, "isSecureContext", { value: false, configurable: true });
+    expect(navigator.clipboard).toBeUndefined();
+    let copied = "";
+    const execCommand = vi.fn((command: string) => {
+      const area = document.activeElement as HTMLTextAreaElement;
+      copied = area.value.slice(area.selectionStart, area.selectionEnd);
+      return command === "copy";
+    });
+    Object.defineProperty(document, "execCommand", { value: execCommand, configurable: true });
+    fakeHub(freshStatus({ goal: "cloud", vaults: ["work"], profiles: ["default"] }));
+    renderWizard();
+    await screen.findByRole("heading", { name: /create your account/i });
+
+    fireEvent.click(screen.getByRole("button", { name: "Suggest a password" }));
+    const shown = screen.getByTestId("suggested-password").textContent ?? "";
+    fireEvent.click(screen.getByRole("button", { name: /^copy$/i }));
+
+    expect(await screen.findByText("Password copied.")).toBeInTheDocument();
+    expect(execCommand).toHaveBeenCalledWith("copy");
+    expect(copied).toBe(shown);
+  });
+});
+
+/** Text a person would read that is written into a component file itself:
+ * JSX text, a string in a JSX child expression, or a string given to a
+ * prop that is shown (title, label, …). Read with TypeScript's own parser. */
+function ownTexts(file: string, source: string): string[] {
+  const shownProps = new Set([
+    "title",
+    "label",
+    "description",
+    "placeholder",
+    "aria-label",
+    "hint",
+    "summary",
+    "confirmLabel",
+  ]);
+  const words = /[A-Za-z]{2,}/;
+  const names = new Set(["palaia"]); // the product's name reads the same everywhere
+  // A string that is rendered, not compared: `{"Hi"}`, `{a ? "Hi" : b}`, `{a ?? "Hi"}`.
+  const isShown = (node: ts.Node): boolean => {
+    const parent = node.parent;
+    if (ts.isJsxExpression(parent) || ts.isParenthesizedExpression(parent)) return true;
+    if (ts.isConditionalExpression(parent)) {
+      return (node === parent.whenTrue || node === parent.whenFalse) && isShown(parent);
+    }
+    if (ts.isBinaryExpression(parent)) {
+      const op = parent.operatorToken.kind;
+      const fallback =
+        op === ts.SyntaxKind.QuestionQuestionToken ||
+        op === ts.SyntaxKind.BarBarToken ||
+        op === ts.SyntaxKind.AmpersandAmpersandToken;
+      return fallback && node === parent.right && isShown(parent);
+    }
+    return false;
+  };
+  const found: string[] = [];
+  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const visit = (node: ts.Node, inJsxChild: boolean) => {
+    if (ts.isJsxText(node)) {
+      const text = node.getText(sf).trim();
+      // Code (an address, a command) reads the same in every language.
+      const inCode =
+        ts.isJsxElement(node.parent) && node.parent.openingElement.tagName.getText(sf) === "code";
+      if (words.test(text) && !inCode && !names.has(text)) found.push(text.replace(/\s+/g, " "));
+    } else if (ts.isJsxAttribute(node)) {
+      const name = node.name.getText(sf);
+      const value = node.initializer;
+      if (value && ts.isStringLiteral(value) && shownProps.has(name) && words.test(value.text)) {
+        found.push(`${name}="${value.text}"`);
+      }
+      return; // other attributes (className, href, …) are not read
+    } else if (
+      inJsxChild &&
+      (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) &&
+      words.test(node.text) &&
+      isShown(node)
+    ) {
+      found.push(node.getText(sf));
+    }
+    const child =
+      ts.isJsxExpression(node) && node.parent && !ts.isJsxAttribute(node.parent)
+        ? true
+        : ts.isJsxElement(node) || ts.isJsxFragment(node) || ts.isJsxSelfClosingElement(node)
+          ? false
+          : inJsxChild;
+    ts.forEachChild(node, (next) => visit(next, child));
+  };
+  visit(sf, false);
+  return found;
+}
+
+/** Issue 704: every text the wizard shows comes from a catalog. A plain
+ * English string typed into one of its files (as JSX text or a label
+ * attribute) would show up untranslated, so this fails on one. */
+describe("the wizard's source", () => {
+  const sources = import.meta.glob<string>(
+    [
+      "./Onboarding.tsx",
+      "./CloudStep.tsx",
+      "./ConnectStep.tsx",
+      "./RestartByHand.tsx",
+      "../../components/{Stepper,RestartHub,Dialog,Field,AddToClaudeButton}.tsx",
+    ],
+    { query: "?raw", import: "default", eager: true },
+  );
+
+  it("reads every file it checks", () => {
+    expect(Object.keys(sources)).toHaveLength(9);
+  });
+
+  it.each(Object.entries(sources))("%s has no text of its own", (file, source) => {
+    expect(ownTexts(file, source)).toEqual([]);
+  });
+
+  it("would catch one", () => {
+    const sample = `export const A = () => (
+      <Panel title="Create your account" className="x" aria-label={t.ok}>
+        Hello there {busy ? "Preparing…" : t.done} {t.fine} <code>.ts.net</code>
+        {kind === "notYet" ? t.a : t.b}
+      </Panel>
+    );`;
+    expect(ownTexts("sample.tsx", sample)).toEqual([
+      'title="Create your account"',
+      "Hello there",
+      '"Preparing…"',
+    ]);
   });
 });

@@ -1,16 +1,16 @@
 import { Callout } from "../../components/Callout";
 import { RESTART_COMMAND } from "../../components/RestartHub";
+import { useMessages } from "../../lib/i18n";
+import { onboardingMessages } from "./Onboarding.messages";
 
 /** Where the hub cannot restart itself (no supervisor said it may): the
  * command, and the promise that the wizard notices when it is back. */
 export function RestartByHand() {
+  const t = useMessages(onboardingMessages);
   return (
-    <Callout tone="info" title="Restart palaia on its server">
-      <p>
-        This palaia can't restart itself here. Run <code>{RESTART_COMMAND}</code> where it
-        runs.
-      </p>
-      <p>This page continues by itself once palaia is back.</p>
+    <Callout tone="info" title={t.restartByHandTitle}>
+      <p>{t.restartByHandText(<code>{RESTART_COMMAND}</code>)}</p>
+      <p>{t.restartByHandContinues}</p>
     </Callout>
   );
 }

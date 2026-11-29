@@ -1,8 +1,10 @@
 import { type ReactNode, useEffect, useId, useRef } from "react";
 import { createPortal } from "react-dom";
 
+import { useMessages } from "../lib/i18n";
 import { CloseIcon } from "../shell/icons";
 import { Button, IconButton } from "./Button";
+import { dialogMessages } from "./Dialog.messages";
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -42,6 +44,7 @@ export function Dialog({
    * full-height panel on the right. */
   size?: "default" | "form" | "side";
 }) {
+  const t = useMessages(dialogMessages);
   const titleId = useId();
   const descId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
@@ -123,7 +126,7 @@ export function Dialog({
               </p>
             ) : null}
           </div>
-          <IconButton title="Close" onClick={onClose}>
+          <IconButton title={t.close} onClick={onClose}>
             <CloseIcon className="icon--sm" />
           </IconButton>
         </div>
@@ -159,6 +162,7 @@ export function ConfirmDialog({
   destructive?: boolean;
   busy?: boolean;
 }) {
+  const t = useMessages(dialogMessages);
   return (
     <Dialog
       open={open}
@@ -166,7 +170,7 @@ export function ConfirmDialog({
       title={title}
       footer={
         <>
-          <Button onClick={onCancel}>Cancel</Button>
+          <Button onClick={onCancel}>{t.cancel}</Button>
           <Button
             variant={destructive ? "danger" : "primary"}
             onClick={onConfirm}

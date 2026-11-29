@@ -8,6 +8,9 @@ import {
   type ReactNode,
 } from "react";
 
+import { useMessages } from "../lib/i18n";
+import { fieldMessages } from "./Field.messages";
+
 const CONTROL_TAGS = new Set(["input", "select", "textarea"]);
 
 /** Is `node` a form control this field should label — a native control
@@ -46,6 +49,7 @@ export function Field({
   controlId?: string;
 }) {
   const generated = useId();
+  const t = useMessages(fieldMessages);
   const items = Children.toArray(children);
   const controlIndex = items.findIndex(isControl);
   const control =
@@ -66,7 +70,7 @@ export function Field({
   const labelContent = (
     <>
       {label}
-      {optional ? <span className="field__optional">Optional</span> : null}
+      {optional ? <span className="field__optional">{t.optional}</span> : null}
     </>
   );
   return (

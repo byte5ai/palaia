@@ -397,8 +397,11 @@ def test_the_skill_names_the_add_to_claude_button_the_dashboard_shows() -> None:
     is the dashboard's own, so renaming one without the other turns this red."""
     label = "Add to Claude"
     assert f"**{label}**" in _skill_body()
-    button = V3_ROOT / "web" / "src" / "components" / "AddToClaudeButton.tsx"
-    assert f"{label}\n" in button.read_text(encoding="utf-8"), (
+    components = V3_ROOT / "web" / "src" / "components"
+    # The button reads its label from its catalog (issue 704), English first.
+    assert "{t.label}" in (components / "AddToClaudeButton.tsx").read_text(encoding="utf-8")
+    texts = (components / "AddToClaudeButton.messages.ts").read_text(encoding="utf-8")
+    assert f'en: {{ label: "{label}" }}' in texts, (
         f"the dashboard's button no longer says {label!r} — change the skill's Step 5 to match"
     )
 
@@ -408,6 +411,8 @@ def test_the_skill_names_the_add_to_claude_button_the_dashboard_shows() -> None:
 WEB_SRC = V3_ROOT / "web" / "src"
 _CLIENTS_TS = WEB_SRC / "lib" / "clients.ts"
 _CONNECT_STEP = WEB_SRC / "routes" / "onboarding" / "ConnectStep.tsx"
+#: The connect step's texts, English first (issue 704).
+_CONNECT_STEP_TEXTS = WEB_SRC / "routes" / "onboarding" / "ConnectStep.messages.tsx"
 _TROUBLESHOOTING = V3_ROOT / "site" / "docs" / "src" / "content" / "docs" / "troubleshooting.md"
 
 
@@ -444,12 +449,17 @@ def test_the_skill_quotes_the_connect_steps_status_label() -> None:
     """Step 5's read-only check tells the person to look for "Connected" —
     the label the setup's connect step shows once palaia saw a request."""
     assert '"Connected"' in _skill_body()
-    assert ">Connected</StatusPill>" in _CONNECT_STEP.read_text(encoding="utf-8")
+    assert ">{t.connected}</StatusPill>" in _CONNECT_STEP.read_text(encoding="utf-8")
+    english = _CONNECT_STEP_TEXTS.read_text(encoding="utf-8").split("  de: {")[0]
+    assert 'connected: "Connected",' in english
 
 
 # --- cloud access without a shell on the server (#649) ----------------------
 
 _CLOUD_STEP = WEB_SRC / "routes" / "onboarding" / "CloudStep.tsx"
+#: The cloud step's texts in every language (issue 704); Tailscale's labels
+#: stay as its admin console shows them.
+_CLOUD_STEP_TEXTS = WEB_SRC / "routes" / "onboarding" / "CloudStep.messages.tsx"
 
 #: What Tailscale's admin console calls the two settings Funnel needs, as the
 #: skill and the dashboard's cloud step both name them (tailscale.com/kb/1153
@@ -471,9 +481,11 @@ def test_cloud_access_without_a_shell_is_the_installer_line_in_both_places() -> 
     assert f"`{header}`" in step5
     assert "web console" in step5
     assert "`sudo tailscale funnel --bg http://127.0.0.1:8422`" in step5
+    english, german = _CLOUD_STEP_TEXTS.read_text(encoding="utf-8").split("  de: {")
     for label in _FUNNEL_ADMIN_LABELS:
         assert f"**{label}**" in step5, f"Step 5 no longer names Tailscale's {label!r}"
-        assert f"<strong>{label}</strong>" in cloud_step, f"CloudStep no longer names {label!r}"
+        for texts in (english, german):
+            assert f"<strong>{label}</strong>" in texts, f"CloudStep no longer names {label!r}"
     # Run again, the installer turns cloud access on unless told not to, for
     # the loopback cloud entry only.
     get_palaia = GET_PALAIA_PATH.read_text(encoding="utf-8")
@@ -610,7 +622,7 @@ def _ui_source() -> str:
     """What the person and the assistant see on the two pages Steps 4 and 5
     walk through: the setup page the installer serves, and palaia's own
     setup (the onboarding routes and the components they import), without
-    tests, stories or comments."""
+    tests, stories or comments; with the text catalogs those read from."""
     files = [GET_PALAIA_PATH]
     files += [
         path
@@ -623,6 +635,12 @@ def _ui_source() -> str:
         for name in _COMPONENT_IMPORT_RE.findall(path.read_text(encoding="utf-8"))
     }
     files += [WEB_SRC / "components" / f"{name}.tsx" for name in sorted(imported)]
+    # A component's texts live in its catalog next to it (issue 704).
+    files += [
+        catalog
+        for name in sorted(imported)
+        for catalog in sorted((WEB_SRC / "components").glob(f"{name}.messages.ts*"))
+    ]
     return "\n".join(_COMMENT_LINE_RE.sub("", path.read_text(encoding="utf-8")) for path in files)
 
 
