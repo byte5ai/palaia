@@ -34,6 +34,15 @@ the ones it is allowed (:func:`narrow_grant_types`), the way RFC 7591
 §3.2.1 lets a server replace requested metadata. Nothing outside
 :data:`ALLOWED_GRANT_TYPES` is ever stored, so nothing outside it can be
 used at the token endpoint.
+
+Token endpoint authentication works the same way (issue #726): a client
+lists the methods it can use in ``token_endpoint_auth_methods_supported``,
+and this hub, which signs a self-registering client in as a public client,
+accepts it when that list includes ``none``
+(:func:`select_token_endpoint_auth_method`). ChatGPT's document lists
+``none`` and ``private_key_jwt`` and prefers the second; it is registered
+as a public client, and the token endpoint refuses any client
+authentication from it.
 """
 
 from __future__ import annotations
@@ -69,6 +78,13 @@ ALLOWED_GRANT_TYPES = ("authorization_code", "refresh_token")
 #: The grant a self-registering client cannot do without: this hub signs
 #: interactive clients in with the authorization code flow (+ PKCE) only.
 REQUIRED_GRANT_TYPE = "authorization_code"
+
+#: The one token endpoint authentication method a self-registering client
+#: is registered with: none, a public client that proves itself with PKCE.
+#: A metadata document is public, so it can carry no shared secret, and
+#: this hub implements no key-based client authentication
+#: (``private_key_jwt``).
+PUBLIC_CLIENT_AUTH_METHOD = "none"
 
 #: How many ignored grant types one log line names, and how much of each.
 #: The values come from an unauthenticated caller, so the line stays bounded.
@@ -184,17 +200,69 @@ def log_ignored_grant_types(client_id: str, kept: Sequence[str], ignored: Sequen
     )
 
 
+def select_token_endpoint_auth_method(document: dict[str, Any]) -> str:
+    """Pick how a metadata document's client authenticates at the token endpoint.
+
+    The rules of draft-ietf-oauth-client-id-metadata-document-03 §5:
+    ``token_endpoint_auth_methods_supported`` lists every method the client
+    can use, and the server picks one it supports without treating the rest
+    as an error. Only when that list is absent does the singular
+    ``token_endpoint_auth_method`` count, and a document carrying neither
+    means ``none``. This hub supports :data:`PUBLIC_CLIENT_AUTH_METHOD`
+    only, so that is the one answer.
+
+    ChatGPT's document lists ``["none", "private_key_jwt"]`` and names
+    ``private_key_jwt`` as its singular preference. ChatGPT picks from the
+    intersection with this hub's advertised
+    ``token_endpoint_auth_methods_supported``, which holds no
+    ``private_key_jwt``, so it signs in as a public client (issue #726).
+
+    Raises:
+        OAuthError: ``invalid_client_metadata`` when a field is malformed;
+            ``invalid_client`` when the document offers no method this hub
+            supports (draft §5) — a client that can only authenticate with
+            a key or a secret cannot sign in here.
+    """
+    methods = document.get("token_endpoint_auth_methods_supported")
+    if methods is not None:
+        if not isinstance(methods, list):
+            raise OAuthError(
+                "invalid_client_metadata",
+                "'token_endpoint_auth_methods_supported' must be a list.",
+            )
+        offered = [_as_str(method, "token_endpoint_auth_methods_supported") for method in methods]
+    else:
+        single = document.get("token_endpoint_auth_method")
+        offered = [
+            PUBLIC_CLIENT_AUTH_METHOD
+            if single is None
+            else _as_str(single, "token_endpoint_auth_method")
+        ]
+    if PUBLIC_CLIENT_AUTH_METHOD not in offered:
+        raise OAuthError(
+            "invalid_client",
+            "this hub signs an AI app in as a public client, with PKCE instead of a "
+            "secret or key, and the client's metadata document does not offer that: "
+            "it must list 'none' in 'token_endpoint_auth_methods_supported' (or, "
+            "without that list, declare 'token_endpoint_auth_method' 'none').",
+        )
+    return PUBLIC_CLIENT_AUTH_METHOD
+
+
 def validate_metadata(document: Any, *, expected_client_id: str) -> dict[str, Any]:
     """Validate a parsed CIMD document against ``expected_client_id``.
 
     Returns a normalized dict with exactly the members this hub uses:
     ``client_id``, ``client_name``, ``redirect_uris``, ``grant_types``.
     ``grant_types`` is the narrowed list (:func:`narrow_grant_types`); what
-    was left out is logged.
+    was left out is logged. The client is always a public client
+    (:func:`select_token_endpoint_auth_method`), so no auth method is
+    returned: none is the only one there is.
 
     Raises:
         OAuthError: ``invalid_client_metadata`` (or ``invalid_redirect_uri``)
-            for anything malformed.
+            for anything malformed; ``invalid_client`` when the document
+            offers no token endpoint authentication method this hub supports.
     """
     if not isinstance(document, dict):
         raise OAuthError(
@@ -224,14 +292,10 @@ def validate_metadata(document: Any, *, expected_client_id: str) -> dict[str, An
 
     grant_types, ignored = narrow_grant_types(document.get("grant_types"))
 
-    auth_method = document.get("token_endpoint_auth_method", "none")
-    if auth_method != "none":
-        raise OAuthError(
-            "invalid_client_metadata",
-            "a client registered through a metadata document is a public client: "
-            "'token_endpoint_auth_method' must be 'none' (it authenticates with "
-            "PKCE, not a secret).",
-        )
+    # The client is registered as a public client, whatever else it offers:
+    # its row carries no secret, and the token endpoint refuses any client
+    # authentication on the code and refresh grants.
+    select_token_endpoint_auth_method(document)
 
     name = document.get("client_name") or expected_client_id
     client_name = _as_str(name, "client_name")[:MAX_CLIENT_NAME_CHARS]
@@ -381,6 +445,7 @@ def _matches_loopback_port_variant(registered: Sequence[str], presented: str) ->
 __all__ = [
     "ALLOWED_GRANT_TYPES",
     "MAX_DOCUMENT_BYTES",
+    "PUBLIC_CLIENT_AUTH_METHOD",
     "REQUIRED_GRANT_TYPE",
     "CimdFetcher",
     "StaticCimdFetcher",
@@ -388,6 +453,7 @@ __all__ = [
     "log_ignored_grant_types",
     "match_redirect_uri",
     "narrow_grant_types",
+    "select_token_endpoint_auth_method",
     "validate_metadata",
     "validate_redirect_uri",
 ]

@@ -134,6 +134,15 @@ capability a user would notice.
   replacing or revoking a key are under "More options". After you replace a
   key, the page waits for the new key instead of still calling the app
   connected. (#703)
+- **ChatGPT signs in with its default settings.** Adding palaia as an app
+  in ChatGPT ended at sign-in with `invalid_client_metadata`. ChatGPT's
+  published identity names two ways to sign in: with a key of its own,
+  which it prefers, or without one, with PKCE, the way palaia signs in
+  every app. palaia looked only at the preference. It now signs ChatGPT in
+  the way both support, and ChatGPT stays signed in. An app that offers
+  only a key or a secret is still refused, and a sign-in request that
+  sends one anyway gets `invalid_client`. Not yet checked with ChatGPT
+  itself. (#726)
 
 ## 3.0.0-rc12 — 2026-11-28 (release candidate)
 
