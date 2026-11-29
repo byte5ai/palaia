@@ -12,6 +12,8 @@ promises the SPEC makes:
 - once the server has its tailnet address the page says done and the
   program exits 0, so the installer can continue;
 - on timeout it exits 1 and the port is closed;
+- a page that is stopped (SIGTERM) or ends on its own leaves nothing it
+  started running; every test checks that for each page it started (#716);
 - the copy embedded in ``get-palaia.sh`` is the same file, byte for byte
   (one source of truth; cloud-init.yaml runs that installer).
 """
@@ -120,14 +122,84 @@ def _wait_for_port(port: int, proc: subprocess.Popen[str]) -> None:
     raise AssertionError("setup page never started listening")
 
 
+#: The setup pages each test started, by the test's fake-Tailscale folder.
+#: The ``fake_ts`` fixture stops them and fails the test if any left a
+#: process behind (#716).
+_STARTED: dict[Path, list[subprocess.Popen[str]]] = {}
+
+
+def _group_members(group: int) -> list[str]:
+    """The live processes of a process group, as ``pid args``. Zombies do
+    not count: they have ended, only their parent has not collected them."""
+    table = subprocess.run(
+        ["ps", "-A", "-o", "pid=,pgid=,stat=,args="],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    members = []
+    for line in table.splitlines():
+        pid, pgid, stat, *args = line.split(None, 3)
+        if int(pgid) == group and not stat.startswith("Z"):
+            members.append(" ".join([pid, *args]))
+    return members
+
+
+def _left_behind(page: subprocess.Popen[str]) -> list[str]:
+    """What is still running of a setup page that has ended.
+
+    The page runs in a session of its own, so its ``tailscale up``,
+    ``tailscale logout`` and the fake's ``sleep`` all carry its process
+    group, even once the page itself is gone. A child the page has just
+    stopped gets a moment to go (the fake's ``sleep 0.2``).
+    """
+    deadline = time.monotonic() + 5
+    while (left := _group_members(page.pid)) and time.monotonic() < deadline:
+        time.sleep(0.1)
+    return left
+
+
+def _stop(proc: subprocess.Popen[str]) -> list[str]:
+    """Stop a setup page the way the installer or a person does and return
+    what it left behind.
+
+    SIGTERM is the page's own way out: it ends its waiting ``tailscale up``
+    and drops the pending login. Whatever is still alive in its process
+    group a moment later is a leak — reported, then killed, so no test run
+    leaves a fake ``tailscale up`` waiting forever.
+    """
+    problems = []
+    if proc.poll() is None:
+        proc.terminate()
+        try:
+            proc.wait(timeout=60)
+        except subprocess.TimeoutExpired:
+            problems.append(f"setup page {proc.pid} did not stop on SIGTERM")
+    problems += [f"left running: {line}" for line in _left_behind(proc)]
+    if problems:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    proc.wait(timeout=10)
+    if proc.stdout:
+        proc.stdout.close()
+    return problems
+
+
 @pytest.fixture
-def fake_ts(tmp_path: Path) -> Path:
+def fake_ts(tmp_path: Path) -> Iterator[Path]:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     tailscale = bin_dir / "tailscale"
     tailscale.write_text(FAKE_TAILSCALE, encoding="utf-8")
     tailscale.chmod(0o755)
-    return tmp_path
+    _STARTED[tmp_path] = []
+    yield tmp_path
+    # Also after a failed or timed-out test: every page it started is stopped.
+    problems = [problem for proc in _STARTED.pop(tmp_path) for problem in _stop(proc)]
+    if problems:
+        pytest.fail("a setup-page test left processes behind:\n" + "\n".join(problems))
 
 
 def _start(
@@ -139,7 +211,7 @@ def _start(
         "FAKE_TS_DIR": str(fake_ts),
         "PALAIA_SETUP_CODE": code,
     }
-    return subprocess.Popen(
+    proc = subprocess.Popen(
         [
             sys.executable,
             str(SETUP_PAGE),
@@ -158,18 +230,22 @@ def _start(
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
+        # Its own process group: whatever the page starts can be found and
+        # stopped by that group after the test.
+        start_new_session=True,
     )
+    _STARTED[fake_ts].append(proc)
+    return proc
 
 
 @pytest.fixture
-def running(fake_ts: Path) -> Iterator[tuple[subprocess.Popen[str], int]]:
+def running(fake_ts: Path) -> tuple[subprocess.Popen[str], int]:
+    # `fake_ts` stops the page after the test, with SIGTERM: a SIGKILL here
+    # left its `tailscale up` waiting for a login forever (#716).
     port = _free_port()
     proc = _start(fake_ts, port)
     _wait_for_port(port, proc)
-    yield proc, port
-    if proc.poll() is None:
-        proc.kill()
-    proc.wait(timeout=10)
+    return proc, port
 
 
 def _connect_page(port: int, code: str, language: str | None = None) -> tuple[int, str]:
@@ -377,10 +453,7 @@ def test_a_plain_kill_still_cleans_up(fake_ts: Path) -> None:
         assert sock.connect_ex(("127.0.0.1", port)) != 0
     assert (fake_ts / "logged-out").exists()
     # The fake `tailscale up` (waiting for a login) was stopped, not orphaned.
-    leftover = subprocess.run(
-        ["pgrep", "-f", f"{fake_ts}/bin/tailscale up"], capture_output=True, text=True, check=False
-    )
-    assert leftover.stdout.strip() == ""
+    assert _left_behind(proc) == []
 
 
 def test_a_joined_server_is_not_logged_out(running, fake_ts: Path) -> None:
