@@ -15,6 +15,8 @@
 .connect-step__body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--space-3); }
 .connect-step__title { font-size: var(--type-body-strong-size); line-height: var(--type-body-strong-lh);
   font-weight: var(--type-body-strong-weight); }
+/* Issue 703: the panel's one status line — waiting for the app, or connected. */
+.connect-status { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
 
 /* Read / Save per memory. */
 .permgrid { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: var(--space-2) var(--space-5);

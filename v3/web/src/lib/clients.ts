@@ -75,6 +75,29 @@ export interface GuidedClient {
    * token, templated). Present only on clients whose real install path is
    * "put this file there" rather than "run this command". */
   configFile?: (origin: string, profile: string, token?: string) => ConfigFile;
+  /** Issue 703: the snippet is pasted into a terminal; this says what the
+   * person sees there and where to find one (an English `CLIENT_TEXTS`
+   * value, so the page can show it in its own language). */
+  terminalHint?: string;
+  /** Issue 703: the app can sign in with the owner's palaia account in the
+   * browser instead of using an access key. Offered first wherever this
+   * palaia's sign-in is on; the access key stays the way in without it. */
+  signIn?: SignInSetup;
+}
+
+/**
+ * Issue 703: how an app adds palaia by its address alone and signs in with
+ * the owner's account — palaia's sign-in server (SPEC-203) recognises it by
+ * the public `clientId` it signs in with, which is how the connect panel
+ * tells when it is connected (`GET /api/auth/sign-ins`).
+ */
+export interface SignInSetup {
+  clientId: string;
+  /** What to paste into a terminal: add palaia by `mcpUrl` (no secret in
+   * it), then start the sign-in in the browser. */
+  command: (mcpUrl: string) => string;
+  /** The same, as a request to the app's assistant, in the language of `texts`. */
+  prompt: (mcpUrl: string, texts?: ClientTexts) => string;
 }
 
 export interface DownloadClient {
@@ -135,6 +158,7 @@ export const CHATGPT_PLANS_CHECKED = "2026-11-28";
  */
 export const CLIENT_TEXTS = {
   oneCommand: "one command · 1 min",
+  onePaste: "one paste · 1 min",
   aFewMinutes: "a couple of minutes",
   anyOtherApp: "Any other AI app",
   chatgptDesktopLabel: "ChatGPT desktop / Codex",
@@ -161,6 +185,20 @@ export const CLIENT_TEXTS = {
     `Please connect yourself to my palaia hub as an MCP server:\n${address}\n` +
     `Send the header "${header}" with every request.\n` +
     `Then run a test recall and tell me what you found.`,
+  claudeCodeTerminal:
+    'Lines saying "No MCP server named palaia" are fine. No terminal open? In the Claude app\'s ' +
+    "Code tab, Terminal (Ctrl+`) opens one.",
+  claudeCodeKeyPrompt: (commands: string) =>
+    "Please connect Claude Code to my palaia memory for all my folders. Run these commands " +
+    `in a terminal, one after the other (a "No MCP server named palaia" message is fine):\n` +
+    `${commands}\n` +
+    "Then tell me whether the last one says Connected.",
+  claudeCodeSignInPrompt: (commands: string) =>
+    "Please connect Claude Code to my palaia memory for all my folders. Run these commands " +
+    `in a terminal, one after the other (a "No MCP server named palaia" message is fine):\n` +
+    `${commands}\n` +
+    "Then tell me to start a new session, type /mcp, choose palaia, choose Authenticate and " +
+    "sign in with my palaia account in the browser.",
 };
 export type ClientTexts = typeof CLIENT_TEXTS;
 
@@ -228,19 +266,82 @@ const connectPrompt = (
   texts: ClientTexts = CLIENT_TEXTS,
 ): string => texts.connectPrompt(`${origin}/mcp/${profile}`, `Authorization: ${authHeader(token)}`);
 
+/** The public id Claude Code signs in with: its Client ID Metadata
+ * Document, the same for every Claude Code install. */
+export const CLAUDE_CODE_CLIENT_ID = "https://claude.ai/oauth/claude-code-client-metadata";
+
+/**
+ * Issue 703: the address an app that signs in adds palaia by — the public
+ * sign-in address, ending in "/". Claude Code compares it with the address
+ * palaia names for itself when the sign-in starts (`/mcp/<profile>/`), and
+ * refuses to sign in when the path it was given is shorter ("Protected
+ * resource … does not match expected …", Claude Code 2.1.332).
+ */
+export function signInAddress(issuer: string, profile: string): string {
+  return `${issuer.replace(/\/$/, "")}/mcp/${profile}/`;
+}
+
+/** `claude mcp add` for every folder (`--scope user`): without a scope it
+ * lands in the one folder it ran in (issue 703). */
+const claudeCodeAdd = (mcpUrl: string): string =>
+  `claude mcp add --transport http --scope user palaia ${mcpUrl}`;
+
+/**
+ * Issue 703: Claude Code refuses `claude mcp add` for a name it already has
+ * ("MCP server palaia already exists in … config"), so a new key never
+ * arrived. The paste removes palaia first, from the user scope and from the
+ * current folder's local one (an earlier unscoped add, which would hide the
+ * user entry there), then adds it. A remove that finds nothing prints "No
+ * MCP server named palaia …" and changes nothing. One command per line and
+ * no `&&` between them, which not every shell reads the same way (checked in
+ * bash only).
+ */
+const claudeCodeCommand = (add: string, ...after: string[]): string =>
+  [
+    "claude mcp remove --scope local palaia",
+    "claude mcp remove --scope user palaia",
+    add,
+    ...after,
+  ].join("\n");
+
+/** Claude Code with an access key: its address ends in "/" like the
+ * sign-in one (no redirect on the way), and `claude mcp get palaia` ends
+ * the paste by connecting once — Claude Code says "Connected" in the
+ * terminal, and palaia sees the key's first use at the same moment. */
+const claudeCodeKeyCommand = (origin: string, profile: string, token?: string): string =>
+  claudeCodeCommand(
+    `${claudeCodeAdd(`${origin}/mcp/${profile}/`)} --header "Authorization: ${authHeader(token)}"`,
+    "claude mcp get palaia",
+  );
+
 export const CLIENTS: ClientEntry[] = [
   {
     kind: "guided",
     id: "claude-code-cli",
     name: "Claude Code CLI",
     icon: SparkleIcon,
-    estimate: CLIENT_TEXTS.oneCommand,
-    // The literal command client-matrix-results.md §2.1/§7.2 ran against a
-    // real hub: `--header` is how the CLI attaches the token.
-    command: (origin, profile, token) =>
-      `claude mcp add --transport http palaia ${origin}/mcp/${profile} ` +
-      `--header "Authorization: ${authHeader(token)}"`,
-    prompt: connectPrompt,
+    estimate: CLIENT_TEXTS.onePaste,
+    // The integrated terminal: code.claude.com/docs/en/desktop, "Terminal".
+    terminalHint: CLIENT_TEXTS.claudeCodeTerminal,
+    // `--header` is how the CLI attaches the token
+    // (client-matrix-results.md §2.1/§7.2). Issue 703: the same paste works
+    // the first time, the second time, and after a new key — see
+    // `claudeCodeCommand`.
+    command: claudeCodeKeyCommand,
+    prompt: (origin, profile, token, texts = CLIENT_TEXTS) =>
+      texts.claudeCodeKeyPrompt(claudeCodeKeyCommand(origin, profile, token)),
+    // Issue 703, checked against Claude Code 2.1.332: it signs in to palaia
+    // with this public id (a Client ID Metadata Document, which palaia's
+    // sign-in server accepts), from a browser window `claude mcp login`
+    // opens (code.claude.com/docs/en/mcp, "Authenticate from the command
+    // line"). Removing the server also deletes the sign-in Claude Code
+    // stored for it, so a second paste signs in afresh.
+    signIn: {
+      clientId: CLAUDE_CODE_CLIENT_ID,
+      command: (mcpUrl) => claudeCodeCommand(claudeCodeAdd(mcpUrl), "claude mcp login palaia"),
+      prompt: (mcpUrl, texts = CLIENT_TEXTS) =>
+        texts.claudeCodeSignInPrompt(claudeCodeCommand(claudeCodeAdd(mcpUrl))),
+    },
   },
   {
     kind: "guided",

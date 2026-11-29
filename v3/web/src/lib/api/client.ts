@@ -284,6 +284,24 @@ export interface TokenInfo {
   last_used_at: string | null;
 }
 
+/**
+ * `GET /api/auth/sign-ins` (issue #703): an app signed in to this hub
+ * through the browser, with the owner's account instead of an access key.
+ * Hand-written like `SignInInfo` — the generator's hub has no sign-in
+ * server, so the route is not in the committed schema. Mirrors
+ * `palaia_hub.oauth.models.SignedInApp`.
+ */
+export interface SignedInApp {
+  /** The app's public sign-in id, e.g. Claude Code's
+   * `https://claude.ai/oauth/claude-code-client-metadata`. */
+  client_id: string;
+  client_name: string;
+  /** The tool set it signed in for; `null` for one this hub no longer serves. */
+  profile: string | null;
+  /** ISO 8601, UTC: when it finished signing in. */
+  signed_in_at: string;
+}
+
 export interface CreatedToken {
   info: TokenInfo;
   /** Shown once — the caller must display it now, it cannot be recovered
@@ -1317,6 +1335,9 @@ export const api = {
     postJson<CreatedToken>("/api/auth/tokens", { scopes: [], ...body }),
   revokeToken: (tokenId: string) =>
     deleteRequest(`/api/auth/tokens/${seg(tokenId)}`),
+  /** Issue #703: the apps signed in through the browser; 404 on a hub
+   * without a sign-in server, where nothing can be signed in. */
+  listSignIns: () => getJson<SignedInApp[]>("/api/auth/sign-ins"),
 
   // ---- SPEC-201's webhook surface ----
   listHooks: () => getJson<HookInfo[]>("/api/hooks"),

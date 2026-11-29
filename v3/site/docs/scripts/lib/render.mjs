@@ -19,9 +19,9 @@ export const PLACEHOLDER_ISSUER = "https://palaia.example.com";
 // and third snippet on the same page so it is never left implicit.
 const TOKEN_PLACEHOLDER = "<paste-your-token>";
 const TOKEN_NOTE =
-  `Replace \`${TOKEN_PLACEHOLDER}\` with the token the dashboard shows when you click **Issue token** ` +
+  `Replace \`${TOKEN_PLACEHOLDER}\` with the key the dashboard shows when you click **Create access key** ` +
   "on its connect page — it is shown once, so copy it then. Every request needs it; without it the hub turns the tool away.";
-const TOKEN_NOTE_AGAIN = `Same here: replace \`${TOKEN_PLACEHOLDER}\` with your token.`;
+const TOKEN_NOTE_AGAIN = `Same here: replace \`${TOKEN_PLACEHOLDER}\` with your key.`;
 
 // A YAML comment, not an HTML one — it has to live *inside* the
 // frontmatter fence, because the fence must be the first bytes of the
@@ -91,7 +91,28 @@ function modeReasonBlock(client) {
     .join("\n");
 }
 
-export function renderGuidedPage(client, skillSupport) {
+// Issue 703: an app that can sign in with the palaia account gets that
+// way first, the same order as the dashboard's connect page, which offers
+// it wherever cloud access is on. `signInAddress` is the catalog's own
+// (clients.ts), so the address on the page is the one the dashboard fills in.
+function renderSignInSection(client, signInAddress) {
+  const placeholderAddress = signInAddress(PLACEHOLDER_ISSUER, PLACEHOLDER_PROFILE);
+  return [
+    "## Sign in with your palaia account",
+    "",
+    `Once cloud access is on, ${client.name} can sign in with your palaia account in the browser, ` +
+      "with no key to copy. Paste this into a terminal and press Enter:",
+    "",
+    fence("bash", client.signIn.command(placeholderAddress)).trimEnd(),
+    "",
+    `The dashboard's connect page shows it with your hub's public address in place of \`${PLACEHOLDER_ISSUER}\`. ` +
+      "A browser window opens: sign in and choose **Allow**. If none opens, the terminal shows the link to open yourself.",
+    "",
+    ...(client.terminalHint ? [client.terminalHint, ""] : []),
+  ].join("\n");
+}
+
+export function renderGuidedPage(client, skillSupport, signInAddress) {
   const command = client.command(PLACEHOLDER_ORIGIN, PLACEHOLDER_PROFILE);
   const prompt = client.prompt(PLACEHOLDER_ORIGIN, PLACEHOLDER_PROFILE);
   const desktop = client.desktopSetup;
@@ -118,15 +139,20 @@ export function renderGuidedPage(client, skillSupport) {
   } else {
     parts.push(`Time: about ${client.estimate}.`, "");
   }
+  if (client.signIn) parts.push(renderSignInSection(client, signInAddress));
   parts.push(
-    desktop ? "## Codex CLI" : "## Copy one line",
+    desktop ? "## Codex CLI" : client.signIn ? "## Or use an access key" : "## Copy one line",
     "",
-    "Paste this into a terminal where the tool is already set up. It adds the connection; nothing else changes.",
+    client.signIn
+      ? "Without cloud access, or if you would rather use a key, paste this into a terminal instead. " +
+          "Like the sign-in paste, it first removes an earlier palaia entry, so it works again for a new key."
+      : "Paste this into a terminal where the tool is already set up. It adds the connection; nothing else changes.",
     "",
     fence("bash", command).trimEnd(),
     "",
-    desktop ? TOKEN_NOTE.replace("Issue token", "Create access key") : TOKEN_NOTE,
+    TOKEN_NOTE,
     "",
+    ...(client.terminalHint ? [client.terminalHint, ""] : []),
   );
   if (!desktop) parts.push(
     "## Or just ask it",
@@ -247,8 +273,8 @@ function tidy(markdown) {
   return markdown.replace(/\n{3,}/g, "\n\n");
 }
 
-export function renderClientPage(client, skillSupport) {
-  if (client.kind === "guided") return renderGuidedPage(client, skillSupport);
+export function renderClientPage(client, skillSupport, signInAddress) {
+  if (client.kind === "guided") return renderGuidedPage(client, skillSupport, signInAddress);
   if (client.kind === "download") return renderDownloadPage(client, skillSupport);
   return renderNotYetPage(client, skillSupport);
 }

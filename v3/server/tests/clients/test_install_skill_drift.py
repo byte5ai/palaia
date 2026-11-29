@@ -413,6 +413,8 @@ _CLIENTS_TS = WEB_SRC / "lib" / "clients.ts"
 _CONNECT_STEP = WEB_SRC / "routes" / "onboarding" / "ConnectStep.tsx"
 #: The connect step's texts, English first (issue 704).
 _CONNECT_STEP_TEXTS = WEB_SRC / "routes" / "onboarding" / "ConnectStep.messages.tsx"
+_CONNECT_PANEL = WEB_SRC / "components" / "ConnectPanel.tsx"
+_CONNECT_PANEL_TEXTS = WEB_SRC / "components" / "ConnectPanel.messages.ts"
 _TROUBLESHOOTING = V3_ROOT / "site" / "docs" / "src" / "content" / "docs" / "troubleshooting.md"
 
 
@@ -447,11 +449,19 @@ def test_chatgpt_plan_limits_cite_one_source_and_date_everywhere() -> None:
 
 def test_the_skill_quotes_the_connect_steps_status_label() -> None:
     """Step 5's read-only check tells the person to look for "Connected" —
-    the label the setup's connect step shows once palaia saw a request."""
+    the label the setup's connect step shows once palaia saw a request: for
+    a cloud app or the extension in the step itself, for an app connected
+    with a key or a sign-in in its connect panel (issue 703)."""
     assert '"Connected"' in _skill_body()
     assert ">{t.connected}</StatusPill>" in _CONNECT_STEP.read_text(encoding="utf-8")
     english = _CONNECT_STEP_TEXTS.read_text(encoding="utf-8").split("  de: {")[0]
     assert 'connected: "Connected",' in english
+    assert re.search(
+        r'<StatusPill tone="ok">\s*(?:<CheckIcon[^>]*/>\s*)?\{t\.connected\}\s*</StatusPill>',
+        _CONNECT_PANEL.read_text(encoding="utf-8"),
+    )
+    panel_english = _CONNECT_PANEL_TEXTS.read_text(encoding="utf-8").split("  de: {")[0]
+    assert 'connected: "Connected",' in panel_english
 
 
 # --- cloud access without a shell on the server (#649) ----------------------

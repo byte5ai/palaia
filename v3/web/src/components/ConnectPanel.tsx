@@ -1,40 +1,53 @@
 /**
- * Connecting one AI app that talks to this palaia directly (SPEC-110): choose
- * what it may use, create its access key, paste one thing into the app, and
- * watch for its first request — no reload. Used by AI apps › Apps and by
- * the first-run setup.
+ * Connecting one AI app that talks to this palaia directly (SPEC-110). Used
+ * by AI apps › Apps and by the first-run setup.
  *
- * If a live access key for this app already exists (matched by name), the
- * panel finds it on mount and starts at "paste": no second key is created
- * because the page was opened again. The key's plaintext lives only in this
- * component's state, for as long as it is mounted; a panel that only *found*
- * a key cannot know it, so its snippets show the placeholder and the copy
- * says how to get a new key (issue 318).
+ * Issue 703: one screen, one thing to do. The panel shows only the next
+ * step for the chosen app, one status line ("Waiting for <app> …", then
+ * "Connected"), and keeps everything else — what the app may use, the
+ * prompt instead of the command, the access key on its own, replacing or
+ * revoking it — under "More options" until the app is connected, when
+ * Replace and Revoke come forward.
+ *
+ * Two ways in:
+ * - Sign-in, for an app that can sign in with the owner's palaia account in
+ *   the browser (`client.signIn`, Claude Code) while this palaia's sign-in
+ *   is on (`signInIssuer`). It is offered first: the paste carries no
+ *   secret, and the panel is connected once the app finished signing in
+ *   (`GET /api/auth/sign-ins`).
+ * - An access key, everywhere else and as the fallback: create it, paste
+ *   the command that carries it, and the panel is connected once palaia
+ *   sees that key in use. The status belongs to the key on screen: after a
+ *   replacement it waits for the new key, whatever the old one did.
+ *
+ * If a live key for this app already exists (matched by name), the panel
+ * finds it on mount: no second key is created because the page was opened
+ * again. The key's plaintext lives only in this component's state, for as
+ * long as it is mounted; a panel that only *found* an unused key cannot
+ * show it again, so it asks the app to try the connection and offers a new
+ * key for when it was never set up (issue 318).
  *
  * What the app may use (issue 270): every memory of the chosen tool set, Read
  * and Save, all checked. Untouched, no `scopes` are sent and the server's own
- * default decides — the same request as before the picker existed. Unchecking
- * a box sends an explicit, narrower list; unchecking everything is blocked,
- * because an empty list is the server's "use the default" and would grant
- * more, not less. The tool set itself is under Advanced and only offers tool
- * sets that exist — a free-text name used to create keys for a tool set
- * nobody had made (report §3.4).
+ * default decides. Unchecking a box sends an explicit, narrower list;
+ * unchecking everything is blocked, because an empty list is the server's
+ * "use the default" and would grant more, not less. The tool set only
+ * offers tool sets that exist (report §3.4).
  *
- * Revoke access and Replace access key (report §5.5) use the existing token
- * routes: revoking takes back every live key of this app; replacing creates
- * a new key with the same tool set and permissions, then revokes the old one.
+ * Revoke access and Replace access key (report §5.5) use the token routes:
+ * revoking takes back every live key of this app; replacing creates a new
+ * key with the same tool set and permissions, then revokes the old ones.
  *
  * Its texts are in `ConnectPanel.messages.ts` and the app's in
- * `lib/clients.messages.ts` (issue 704): German inside the German setup,
- * English on pages that have not adopted `lib/i18n.ts` yet.
+ * `lib/clients.messages.ts` (issue 704).
  */
 import { useEffect, useMemo, useState } from "react";
 
 import "../routes/apps.css";
 
-import type { CreatedToken, GatewayProfile, TokenInfo } from "../lib/api/client";
-import { api } from "../lib/api/client";
-import { type GuidedClient } from "../lib/clients";
+import type { CreatedToken, GatewayProfile, SignedInApp, TokenInfo } from "../lib/api/client";
+import { api, ApiError } from "../lib/api/client";
+import { type GuidedClient, signInAddress } from "../lib/clients";
 import { clientMessages, clientText } from "../lib/clients.messages";
 import { nearbyCode } from "../lib/clipboard";
 import { describeApiError } from "../lib/errors";
@@ -44,7 +57,7 @@ import { nextPollDelay, POLL_INITIAL_MS } from "../lib/polling";
 import { useCopy } from "../lib/useCopy";
 import { CheckIcon, CopyIcon } from "../shell/icons";
 import { Button } from "./Button";
-import { Card, CardFoot, CardHeader } from "./Card";
+import { Card, CardBody, CardFoot, CardHeader } from "./Card";
 import { connectPanelMessages } from "./ConnectPanel.messages";
 import { ConfirmDialog } from "./Dialog";
 import { Disclosure } from "./Disclosure";
@@ -53,12 +66,13 @@ import { StatusPill } from "./StatusPill";
 import { Tabs } from "./Tabs";
 import { useToast } from "./Toast";
 
-type SnippetTab = "command" | "prompt" | "file";
+type DesktopTab = "file" | "command";
+type Way = "signIn" | "key";
 
 /**
- * Choose a tool set — only ones that exist. Shown under "Advanced"
- * wherever an app's address is built (the connect panel, the Claude Desktop
- * download, the address for a cloud app).
+ * Choose a tool set — only ones that exist. Shown wherever an app's
+ * address is built (the connect panel, the Claude Desktop download, the
+ * address for a cloud app).
  */
 export function ToolSetPicker({
   id,
@@ -96,29 +110,64 @@ export function ToolSetPicker({
   );
 }
 
-function StepNumber({ n, done }: { n: number; done: boolean }) {
+function StepNumber({ n }: { n: number }) {
+  return <span className="numstep__num numstep__num--on">{n}</span>;
+}
+
+/** The one status line: waiting for the app, or connected since when. */
+function StatusLine({
+  connectedAt,
+  waitingFor,
+  describe,
+}: {
+  /** When the app connected (its last request, or its sign-in); `null` while waiting. */
+  connectedAt: string | null;
+  waitingFor: string;
+  describe: (ago: string) => string;
+}) {
+  const t = useMessages(connectPanelMessages);
+  const locale = useLocale();
+  if (!connectedAt) {
+    return (
+      <p className="connect-status">
+        <Waiting>{waitingFor}</Waiting>
+      </p>
+    );
+  }
   return (
-    <span className={["numstep__num", done ? "numstep__num--done" : "numstep__num--on"].join(" ")}>
-      {done ? <CheckIcon className="icon--sm" /> : n}
-    </span>
+    <p className="connect-status" role="status" title={exactTime(connectedAt)}>
+      <StatusPill tone="ok">
+        <CheckIcon className="icon--sm" />
+        {t.connected}
+      </StatusPill>
+      <span className="t-sm">{describe(timeAgo(connectedAt, undefined, locale))}</span>
+    </p>
   );
 }
 
 export function ConnectPanel({
   client,
   defaultProfile = "default",
+  signInIssuer = null,
   onTokenIssued,
   onTokenRevoked,
+  onSignedIn,
 }: {
   client: GuidedClient;
   defaultProfile?: string;
-  /** Called once an access key for this app is known — freshly created, or
-   * found already existing on mount — so a parent showing its own list of
-   * apps can update its status without a separate fetch. */
+  /** Issue 703: this palaia's public sign-in address while sign-in for AI
+   * apps is on (https only), so an app that can sign in is offered that
+   * first. `null`: access keys only. */
+  signInIssuer?: string | null;
+  /** Called once an access key for this app is known — freshly created,
+   * found already existing on mount, or seen in use — so a parent showing
+   * its own list of apps can update its status without a separate fetch. */
   onTokenIssued?: (info: TokenInfo) => void;
   /** Called with the ids of the keys this panel revoked (Revoke access, or
    * the old key after Replace access key). */
   onTokenRevoked?: (ids: string[]) => void;
+  /** Called once the app is seen signed in (the sign-in way). */
+  onSignedIn?: (signIn: SignedInApp) => void;
 }) {
   const toast = useToast();
   const t = useMessages(connectPanelMessages);
@@ -131,8 +180,7 @@ export function ConnectPanel({
   const [plaintext, setPlaintext] = useState<string | null>(null);
   const [token, setToken] = useState<TokenInfo | null>(null);
   const desktop = client.desktopSetup;
-  const defaultTab = desktop ? "file" : "command";
-  const [tab, setTab] = useState<SnippetTab>(defaultTab);
+  const [desktopTab, setDesktopTab] = useState<DesktopTab>("file");
   const [error, setError] = useState<string | null>(null);
   const [profiles, setProfiles] = useState<GatewayProfile[] | null>(null);
   const [confirm, setConfirm] = useState<"revoke" | "replace" | null>(null);
@@ -141,9 +189,11 @@ export function ConnectPanel({
   // `memory:write`. Absence means checked — so a memory this panel never
   // rendered a box for never ends up narrower by accident.
   const [unchecked, setUnchecked] = useState<Set<string>>(new Set());
+  const [wayChoice, setWayChoice] = useState<Way | null>(null);
+  const [signIn, setSignIn] = useState<SignedInApp | null>(null);
 
   // Look for a live key for this app on mount, scoped to `client.name`, so a
-  // panel opened again starts at "paste" instead of creating a second key.
+  // panel opened again does not create a second key.
   useEffect(() => {
     let cancelled = false;
     api
@@ -157,7 +207,7 @@ export function ConnectPanel({
         }
       })
       .catch(() => {
-        // No key store, or a passing failure: start at step 1.
+        // No key store, or a passing failure: start at the first step.
       });
     return () => {
       cancelled = true;
@@ -190,6 +240,7 @@ export function ConnectPanel({
   if (profileChoice !== previousChoice) {
     setPreviousChoice(profileChoice);
     setUnchecked(new Set());
+    setSignIn(null);
   }
 
   // Only a tool set that exists: when the suggested one is not among them,
@@ -227,9 +278,15 @@ export function ConnectPanel({
     : [];
   const wouldGrantNothing = pickerTouched && explicitScopes.length === 0;
 
+  // Sign-in first where the app and this palaia both can; a key already
+  // made for the app keeps the panel on the key, unless the person switches.
+  const signInSetup = client.signIn && signInIssuer ? client.signIn : null;
+  const way: Way = signInSetup ? (wayChoice ?? (token ? "key" : "signIn")) : "key";
+  const signInUrl = signInSetup && signInIssuer ? signInAddress(signInIssuer, toolSet) : null;
+
   const origin = typeof window !== "undefined" ? window.location.origin : "";
   const profile = token?.profile ?? toolSet;
-  const connected = Boolean(token?.last_used_at);
+  const keyUsedAt = token?.last_used_at ?? null;
   const snippetToken = plaintext ?? undefined;
   const command = client.command(origin, profile, snippetToken);
   const canWrite = !token?.scopes.length || token.scopes.some((scope) => scope.endsWith(":write"));
@@ -320,10 +377,12 @@ export function ConnectPanel({
       return;
     }
     // The new key works from here on, and this answer is the only place its
-    // plaintext exists: show it before anything else can fail.
+    // plaintext exists: show it before anything else can fail. It has not
+    // been used yet, so the status waits for it (issue 703: the old key's
+    // last request said "Connected" while the new one never arrived).
     setToken(result.info);
     setPlaintext(result.token);
-    setTab(defaultTab);
+    setDesktopTab("file");
     onTokenIssued?.(result.info);
     const revoked: string[] = [];
     try {
@@ -342,12 +401,12 @@ export function ConnectPanel({
     }
   }
 
-  // Watch for the first request once a key exists (no reload). Backs off
-  // 3 s → … → 30 s (issue 384).
+  // Watch for the key on screen to be used (no reload). Backs off
+  // 3 s → … → 30 s (issue 384). Only this key counts: another key of the
+  // same app, used or not, never makes this one "Connected".
   const tokenId = token?.id ?? null;
-  const tokenUsedAt = token?.last_used_at ?? null;
   useEffect(() => {
-    if (!tokenId || tokenUsedAt) return;
+    if (way !== "key" || !tokenId || keyUsedAt) return;
     let cancelled = false;
     let delay = POLL_INITIAL_MS;
     let timer = 0;
@@ -356,7 +415,10 @@ export function ConnectPanel({
         .listTokens()
         .then((tokens) => {
           const mine = tokens.find((key) => key.id === tokenId);
-          if (!cancelled && mine?.last_used_at) setToken(mine);
+          if (!cancelled && mine?.last_used_at) {
+            setToken(mine);
+            onTokenIssued?.(mine);
+          }
         })
         .catch(() => {
           // a passing failure: the next tick tries again
@@ -372,7 +434,49 @@ export function ConnectPanel({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [tokenId, tokenUsedAt]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [way, tokenId, keyUsedAt]);
+
+  // The sign-in way: look now and then until the app has signed in for
+  // this tool set. A palaia without a sign-in server answers 404 — nothing
+  // can sign in there, so stop asking.
+  const signInClientId = signInSetup?.clientId ?? null;
+  const signedIn = signIn !== null;
+  useEffect(() => {
+    if (way !== "signIn" || !signInClientId || signedIn) return;
+    let cancelled = false;
+    let delay = POLL_INITIAL_MS;
+    let timer = 0;
+    const look = () => {
+      api
+        .listSignIns()
+        .then((list) => {
+          if (cancelled) return;
+          const mine = list.find(
+            (entry) => entry.client_id === signInClientId && entry.profile === toolSet,
+          );
+          if (mine) {
+            setSignIn(mine);
+            onSignedIn?.(mine);
+          }
+          if (!mine) schedule();
+        })
+        .catch((err: unknown) => {
+          if (cancelled || (err instanceof ApiError && err.status === 404)) return;
+          schedule();
+        });
+    };
+    const schedule = () => {
+      timer = window.setTimeout(look, delay);
+      delay = nextPollDelay(delay);
+    };
+    look();
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [way, signInClientId, signedIn, toolSet]);
 
   // Works on the plain-HTTP dashboard too, where `navigator.clipboard` is
   // missing (issue 703): see lib/clipboard.ts.
@@ -385,240 +489,58 @@ export function ConnectPanel({
     });
   }
 
-  const status = connected
-    ? { tone: "ok" as const, label: t.connected }
-    : token
-      ? { tone: "info" as const, label: t.waitingForFirstUse }
-      : { tone: "neutral" as const, label: t.readyToConnect };
-  const lastRequest =
-    connected && token?.last_used_at
-      ? t.connectedLastRequest(timeAgo(token.last_used_at, undefined, locale))
-      : null;
-  const description =
-    lastRequest ??
-    (token
-      ? desktop
-        ? t.keyCreatedDesktop
-        : t.keyCreated
-      : desktop
-        ? t.introDesktop
-        : t.intro(app));
-  const tabs: { id: SnippetTab; label: string }[] = desktop
-    ? [{ id: "file", label: t.desktopSettingsTab }, { id: "command", label: t.codexCliTab }]
-    : [
-        { id: "command", label: t.commandTab },
-        { id: "prompt", label: t.promptTab },
-        ...(configFile ? [{ id: "file" as const, label: t.configFileTab }] : []),
-      ];
   const idPrefix = `connect-${client.id}`;
+  const terminalHint = client.terminalHint ? clientText(client.terminalHint, ct) : null;
 
-  return (
-    <Card>
-      <CardHeader
-        title={t.title(desktop ? clientText(desktop.label, ct) : app)}
-        description={description}
-        actions={<StatusPill tone={status.tone}>{status.label}</StatusPill>}
-      />
+  function snippet(text: string, what: string) {
+    return (
+      <div className="snippet snippet--wrap">
+        <code>{text}</code>
+        <Button size="sm" onClick={(e) => copy(text, what, e.currentTarget)}>
+          <CopyIcon className="icon--sm" />
+          {t.copy}
+        </Button>
+      </div>
+    );
+  }
 
-      {!token ? (
-        <div className="connect-step">
-          <StepNumber n={1} done={false} />
-          <div className="connect-step__body">
-            <p className="connect-step__title">{t.chooseWhat(app)}</p>
-            {memories.length > 0 ? (
-              <>
-                <div className="permgrid" role="group" aria-label={t.chooseWhat(app)}>
-                  <span className="permgrid__head">{t.memory}</span>
-                  <span className="permgrid__head">{t.read}</span>
-                  <span className="permgrid__head">{t.save}</span>
-                  {memories.map((memory) => (
-                    <PermissionRow
-                      key={memory}
-                      memory={memory}
-                      read={isChecked(memory, "read")}
-                      save={isChecked(memory, "write")}
-                      onToggle={toggle}
-                    />
-                  ))}
-                </div>
-                <p className="field__hint">{t.uncheckSave}</p>
-                {wouldGrantNothing ? (
-                  <p className="field__error" role="alert">
-                    {t.selectOne}
-                  </p>
-                ) : null}
-              </>
-            ) : profiles !== null && targetProfile ? (
-              <p className="t-sm t-muted">{t.noMemoryYet}</p>
-            ) : (
-              <p className="t-sm t-muted">{t.everyMemory}</p>
-            )}
-            {canPickToolSet && profiles ? (
-              <Disclosure summary={t.advanced}>
-                <ToolSetPicker
-                  id={`${idPrefix}-toolset`}
-                  profiles={profiles}
-                  value={toolSet}
-                  onChange={setProfileChoice}
-                  appName={app}
-                />
-              </Disclosure>
-            ) : null}
-            <div className="row row--wrap">
-              <Button
-                variant="primary"
-                onClick={createKey}
-                loading={issuing}
-                disabled={wouldGrantNothing}
-              >
-                {issuing ? t.creatingKey : t.createKey}
-              </Button>
-            </div>
-            {error ? (
-              <p className="field__error" role="alert">
-                {error}
-              </p>
-            ) : null}
-          </div>
+  function promptBlock(text: string) {
+    return (
+      <div className="stack stack--2">
+        <p className="connect-step__title">{t.letAppSetUp(app)}</p>
+        <div className="snippet snippet--block">
+          <code>{text}</code>
         </div>
-      ) : (
-        <>
-          <div className="connect-step">
-            <StepNumber n={2} done={connected} />
-            <div className="connect-step__body">
-              <p className="connect-step__title">
-                {desktop ? t.setUp : t.pasteInto(app)}
-              </p>
-              <Tabs
-                label={t.howToConnect(app)}
-                items={tabs}
-                value={tab}
-                onChange={setTab}
-                idPrefix={idPrefix}
-              />
-              <div
-                role="tabpanel"
-                id={`${idPrefix}-${tab}-panel`}
-                aria-labelledby={`${idPrefix}-${tab}`}
-                className="stack stack--3"
-              >
-                {tab === "command" ? (
-                  <div className="snippet snippet--wrap">
-                    <code>{command}</code>
-                    <Button size="sm" onClick={(e) => copy(command, t.command, e.currentTarget)}>
-                      <CopyIcon className="icon--sm" />
-                      {t.copy}
-                    </Button>
-                  </div>
-                ) : tab === "file" && configFile ? (
-                  <>
-                    {desktop ? (
-                      <ol className="numbered">
-                        {clientText(desktop.steps, ct).map((step) => (
-                          <li key={step}>{step}</li>
-                        ))}
-                      </ol>
-                    ) : null}
-                    <div className="snippet snippet--block">
-                      <code>{configFile.content}</code>
-                    </div>
-                    {desktop ? (
-                      <div>
-                        <Button
-                          size="sm"
-                          onClick={(e) => copy(configFile.content, t.settings, e.currentTarget)}
-                          disabled={!plaintext}
-                        >
-                          <CopyIcon className="icon--sm" />
-                          {t.copySettings}
-                        </Button>
-                      </div>
-                    ) : configFileHref ? (
-                      <div className="row row--wrap">
-                        <a className="btn btn--sm" href={configFileHref} download={configFile.filename}>
-                          {t.download(configFile.filename)}
-                        </a>
-                        <span className="t-sm t-muted">{t.saveWhere(app)}</span>
-                      </div>
-                    ) : null}
-                  </>
-                ) : (
-                  <>
-                    <div className="snippet snippet--block">
-                      <code>{prompt}</code>
-                    </div>
-                    <div className="row row--wrap">
-                      <Button size="sm" onClick={(e) => copy(prompt, t.prompt, e.currentTarget)}>
-                        <CopyIcon className="icon--sm" />
-                        {t.copyPrompt}
-                      </Button>
-                      <span className="t-sm t-muted">{t.setsItselfUp}</span>
-                    </div>
-                  </>
-                )}
-              </div>
-              {plaintext ? (
-                <div className="stack stack--2">
-                  <div className="keyline">
-                    <span className="t-sm t-muted">{t.keyShownOnce}</span>
-                    <code>{plaintext}</code>
-                    <Button
-                      size="sm"
-                      variant="plain"
-                      onClick={(e) => copy(plaintext, t.accessKey, e.currentTarget)}
-                    >
-                      <CopyIcon className="icon--sm" />
-                      {t.copy}
-                    </Button>
-                  </div>
-                  <p className="t-sm t-muted">{desktop ? t.keepKeyLocal : t.keyInCommand}</p>
-                </div>
-              ) : (
-                <p className="t-sm t-muted">{t.keyLost}</p>
-              )}
-            </div>
-          </div>
-          <div className="connect-step">
-            <StepNumber n={3} done={connected} />
-            <div className="connect-step__body">
-              <p className="connect-step__title">{t.test}</p>
-              {desktop ? (
-                <div className="snippet snippet--wrap">
-                  <code>{prompt}</code>
-                  <Button size="sm" onClick={(e) => copy(prompt, t.testPrompt, e.currentTarget)}>
-                    <CopyIcon className="icon--sm" />
-                    {t.copyTestPrompt}
-                  </Button>
-                </div>
-              ) : null}
-              {lastRequest && token?.last_used_at ? (
-                <p className="t-sm" title={exactTime(token.last_used_at)}>
-                  {lastRequest}
-                </p>
-              ) : (
-                <>
-                  {!desktop ? <p className="t-sm t-muted">{t.askApp(app)}</p> : null}
-                  <Waiting>{t.waitingFirstRequest}</Waiting>
-                </>
-              )}
-            </div>
-          </div>
-          {error ? (
-            <p className="field__error card__note" role="alert">
-              {error}
-            </p>
-          ) : null}
-          <CardFoot>
-            <Button size="sm" onClick={() => setConfirm("replace")} disabled={busy}>
-              {t.replaceKey}
-            </Button>
-            <Button size="sm" variant="destructive" onClick={() => setConfirm("revoke")} disabled={busy}>
-              {t.revokeAccess}
-            </Button>
-          </CardFoot>
-        </>
-      )}
+        <div className="row row--wrap">
+          <Button size="sm" onClick={(e) => copy(text, t.prompt, e.currentTarget)}>
+            <CopyIcon className="icon--sm" />
+            {t.copyPrompt}
+          </Button>
+          <span className="t-sm t-muted">{t.pasteIntoChat(app)}</span>
+        </div>
+      </div>
+    );
+  }
 
+  const toolSetPicker =
+    canPickToolSet && profiles ? (
+      <ToolSetPicker
+        id={`${idPrefix}-toolset`}
+        profiles={profiles}
+        value={toolSet}
+        onChange={setProfileChoice}
+        appName={app}
+      />
+    ) : null;
+
+  const errorLine = error ? (
+    <p className="field__error" role="alert">
+      {error}
+    </p>
+  ) : null;
+
+  const dialogs = (
+    <>
       <ConfirmDialog
         open={confirm === "revoke"}
         onCancel={() => setConfirm(null)}
@@ -640,6 +562,307 @@ export function ConnectPanel({
       >
         <p>{t.replaceBody(app)}</p>
       </ConfirmDialog>
+    </>
+  );
+
+  const title = t.title(desktop ? clientText(desktop.label, ct) : app);
+
+  // ---- The sign-in way ---------------------------------------------------
+  if (way === "signIn" && signInSetup && signInUrl) {
+    const signInCommand = signInSetup.command(signInUrl);
+    const more = (
+      <Disclosure summary={t.more}>
+        <div className="stack stack--4">
+          {promptBlock(signInSetup.prompt(signInUrl, ct))}
+          {toolSetPicker}
+          <div className="stack stack--2">
+            <p className="t-sm t-muted">{t.keyInsteadHint}</p>
+            <div>
+              <Button size="sm" onClick={() => setWayChoice("key")}>
+                {t.useKeyInstead}
+              </Button>
+            </div>
+          </div>
+        </div>
+      </Disclosure>
+    );
+    return (
+      <Card>
+        <CardHeader title={title} description={t.signInIntro(app)} />
+        {signIn ? (
+          <CardBody className="stack stack--3">
+            <StatusLine
+              connectedAt={signIn.signed_in_at}
+              waitingFor={t.waitingFor(app)}
+              describe={t.signedInAgo}
+            />
+            <p className="t-sm t-muted">{t.askIt(app)}</p>
+            {more}
+          </CardBody>
+        ) : (
+          <div className="connect-step">
+            <StepNumber n={1} />
+            <div className="connect-step__body">
+              <p className="connect-step__title">{t.pasteInTerminal}</p>
+              {snippet(signInCommand, t.command)}
+              <p className="t-sm t-muted">{t.signInNext}</p>
+              {terminalHint ? <p className="t-sm t-muted">{terminalHint}</p> : null}
+              <StatusLine connectedAt={null} waitingFor={t.waitingFor(app)} describe={t.signedInAgo} />
+              {more}
+            </div>
+          </div>
+        )}
+      </Card>
+    );
+  }
+
+  // ---- The access-key way ------------------------------------------------
+  const keyLine = plaintext ? (
+    <div className="stack stack--2">
+      <div className="keyline">
+        <span className="t-sm t-muted">{t.keyShownOnce}</span>
+        <code>{plaintext}</code>
+        <Button size="sm" variant="plain" onClick={(e) => copy(plaintext, t.accessKey, e.currentTarget)}>
+          <CopyIcon className="icon--sm" />
+          {t.copy}
+        </Button>
+      </div>
+      <p className="t-sm t-muted">{desktop ? t.keepKeyLocal : t.keyInCommand}</p>
+    </div>
+  ) : null;
+  const keyButtons = (
+    <div className="row row--wrap">
+      <Button size="sm" onClick={() => setConfirm("replace")} disabled={busy}>
+        {t.replaceKey}
+      </Button>
+      <Button size="sm" variant="destructive" onClick={() => setConfirm("revoke")} disabled={busy}>
+        {t.revokeAccess}
+      </Button>
+    </div>
+  );
+  const signInInstead = signInSetup ? (
+    <div className="stack stack--2">
+      <p className="t-sm t-muted">{t.signInInsteadHint(app)}</p>
+      <div>
+        <Button size="sm" onClick={() => setWayChoice("signIn")}>
+          {t.useSignInInstead}
+        </Button>
+      </div>
+    </div>
+  ) : null;
+
+  // Step 1: no key yet.
+  if (!token) {
+    return (
+      <Card>
+        <CardHeader title={title} description={desktop ? t.introDesktop : undefined} />
+        <div className="connect-step">
+          <StepNumber n={1} />
+          <div className="connect-step__body">
+            <p className="connect-step__title">{t.createKeyTitle(app)}</p>
+            <p className="t-sm t-muted">{t.createKeyHint}</p>
+            <div className="row row--wrap">
+              <Button
+                variant="primary"
+                onClick={createKey}
+                loading={issuing}
+                disabled={wouldGrantNothing}
+              >
+                {issuing ? t.creatingKey : t.createKey}
+              </Button>
+            </div>
+            {wouldGrantNothing ? (
+              <p className="field__error" role="alert">
+                {t.selectOne}
+              </p>
+            ) : null}
+            {errorLine}
+            <Disclosure summary={t.more} defaultOpen={wouldGrantNothing}>
+              <div className="stack stack--4">
+                <div className="stack stack--2">
+                  <p className="connect-step__title">{t.chooseWhat(app)}</p>
+                  {memories.length > 0 ? (
+                    <>
+                      <div className="permgrid" role="group" aria-label={t.chooseWhat(app)}>
+                        <span className="permgrid__head">{t.memory}</span>
+                        <span className="permgrid__head">{t.read}</span>
+                        <span className="permgrid__head">{t.save}</span>
+                        {memories.map((memory) => (
+                          <PermissionRow
+                            key={memory}
+                            memory={memory}
+                            read={isChecked(memory, "read")}
+                            save={isChecked(memory, "write")}
+                            onToggle={toggle}
+                          />
+                        ))}
+                      </div>
+                      <p className="field__hint">{t.uncheckSave}</p>
+                    </>
+                  ) : profiles !== null && targetProfile ? (
+                    <p className="t-sm t-muted">{t.noMemoryYet}</p>
+                  ) : (
+                    <p className="t-sm t-muted">{t.everyMemory}</p>
+                  )}
+                </div>
+                {toolSetPicker}
+                {signInInstead}
+              </div>
+            </Disclosure>
+          </div>
+        </div>
+        {dialogs}
+      </Card>
+    );
+  }
+
+  // Connected: the key on screen was used.
+  if (keyUsedAt) {
+    return (
+      <Card>
+        <CardHeader title={title} />
+        <CardBody className="stack stack--3">
+          <StatusLine connectedAt={keyUsedAt} waitingFor={t.waitingFor(app)} describe={t.lastRequest} />
+          {desktop ? (
+            <>
+              <p className="t-sm t-muted">{t.desktopTestThen}</p>
+              {snippet(prompt, t.testPrompt)}
+            </>
+          ) : (
+            <p className="t-sm t-muted">{t.askIt(app)}</p>
+          )}
+          {errorLine}
+          {signInInstead ? <Disclosure summary={t.more}>{signInInstead}</Disclosure> : null}
+        </CardBody>
+        <CardFoot>
+          <Button size="sm" onClick={() => setConfirm("replace")} disabled={busy}>
+            {t.replaceKey}
+          </Button>
+          <Button size="sm" variant="destructive" onClick={() => setConfirm("revoke")} disabled={busy}>
+            {t.revokeAccess}
+          </Button>
+        </CardFoot>
+        {dialogs}
+      </Card>
+    );
+  }
+
+  // A key palaia can no longer show, not used yet. Set up already, the app
+  // only has to make its first request; if not, a new key is the way on.
+  if (!plaintext) {
+    return (
+      <Card>
+        <CardHeader title={title} />
+        <div className="connect-step">
+          <StepNumber n={2} />
+          <div className="connect-step__body">
+            <p className="connect-step__title">{t.alreadySetUp(app)}</p>
+            {desktop ? snippet(prompt, t.testPrompt) : <p className="t-sm t-muted">{t.askIt(app)}</p>}
+            <p className="t-sm t-muted">{t.replaceToContinue}</p>
+            <div className="row row--wrap">
+              <Button onClick={() => setConfirm("replace")} disabled={busy}>
+                {t.replaceKey}
+              </Button>
+            </div>
+            {errorLine}
+            <StatusLine connectedAt={null} waitingFor={t.waitingFor(app)} describe={t.lastRequest} />
+            <Disclosure summary={t.more}>
+              <div className="stack stack--4">
+                <div className="row row--wrap">
+                  <Button size="sm" variant="destructive" onClick={() => setConfirm("revoke")} disabled={busy}>
+                    {t.revokeAccess}
+                  </Button>
+                </div>
+                {signInInstead}
+              </div>
+            </Disclosure>
+          </div>
+        </div>
+        {dialogs}
+      </Card>
+    );
+  }
+
+  // Step 2: the key was just created (or replaced) — paste it in.
+  const desktopTabs: { id: DesktopTab; label: string }[] = [
+    { id: "file", label: t.desktopSettingsTab },
+    { id: "command", label: t.codexCliTab },
+  ];
+  return (
+    <Card>
+      <CardHeader title={title} />
+      <div className="connect-step">
+        <StepNumber n={2} />
+        <div className="connect-step__body">
+          {desktop ? (
+            <>
+              <p className="connect-step__title">{t.setUp}</p>
+              <Tabs
+                label={t.howToConnect(app)}
+                items={desktopTabs}
+                value={desktopTab}
+                onChange={setDesktopTab}
+                idPrefix={idPrefix}
+              />
+              <div
+                role="tabpanel"
+                id={`${idPrefix}-${desktopTab}-panel`}
+                aria-labelledby={`${idPrefix}-${desktopTab}`}
+                className="stack stack--3"
+              >
+                {desktopTab === "file" && configFile ? (
+                  <>
+                    <ol className="numbered">
+                      {clientText(desktop.steps, ct).map((step) => (
+                        <li key={step}>{step}</li>
+                      ))}
+                    </ol>
+                    <div className="snippet snippet--block">
+                      <code>{configFile.content}</code>
+                    </div>
+                    <div>
+                      <Button size="sm" onClick={(e) => copy(configFile.content, t.settings, e.currentTarget)}>
+                        <CopyIcon className="icon--sm" />
+                        {t.copySettings}
+                      </Button>
+                    </div>
+                  </>
+                ) : (
+                  snippet(command, t.command)
+                )}
+              </div>
+              <p className="t-sm t-muted">{t.desktopTestThen}</p>
+              {snippet(prompt, t.testPrompt)}
+            </>
+          ) : (
+            <>
+              <p className="connect-step__title">
+                {terminalHint ? t.pasteInTerminal : t.pasteInto(app)}
+              </p>
+              {snippet(command, t.command)}
+              {terminalHint ? <p className="t-sm t-muted">{terminalHint}</p> : null}
+            </>
+          )}
+          <StatusLine connectedAt={null} waitingFor={t.waitingFor(app)} describe={t.lastRequest} />
+          {errorLine}
+          <Disclosure summary={t.more}>
+            <div className="stack stack--4">
+              {!desktop ? promptBlock(prompt) : null}
+              {!desktop && configFile && configFileHref ? (
+                <div className="row row--wrap">
+                  <a className="btn btn--sm" href={configFileHref} download={configFile.filename}>
+                    {t.download(configFile.filename)}
+                  </a>
+                  <span className="t-sm t-muted">{t.saveWhere(app)}</span>
+                </div>
+              ) : null}
+              {keyLine}
+              {keyButtons}
+            </div>
+          </Disclosure>
+        </div>
+      </div>
+      {dialogs}
     </Card>
   );
 }
