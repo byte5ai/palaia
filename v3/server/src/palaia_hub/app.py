@@ -67,6 +67,7 @@ from .gateway.apps.market_app import MarketAppDeps, build_market_server
 from .gateway.apps.team_app import TeamAppDeps, build_team_server
 from .gateway.directory_tools import build_directory_gateway
 from .gateway.messenger_tools import build_messenger_gateway
+from .gateway.mounts import mount_mcp
 from .gateway.stash_tools import build_stash_gateway
 from .gateway.wiring import EngineVaultService
 from .hooks import OUTBOX_RELATIVE_PATH, HookDispatcher, HookOutbox, HookStore, build_hooks_router
@@ -791,31 +792,33 @@ def create_app(
     # above generate themselves, which are exactly the responses an attacker
     # sees most of.
     app.add_middleware(SecurityHeadersMiddleware)
+    # Every MCP surface is an `McpMount` (issue #705): `/mcp/<name>` answers
+    # exactly like `/mcp/<name>/`, with no redirect a client might not follow.
     if gateway is not None:
         for path, mounted_app in gateway.mounts.items():
-            app.mount(path, mounted_app)
+            mount_mcp(app, path, mounted_app)
     # The stash and hub_status mounts are registered before the
     # DynamicGateway's "/mcp" catch-all: Starlette matches mounts in
     # registration order, so the more specific paths must come first or the
     # gateway would shadow them.
     if stash_gateway is not None:
-        app.mount("/mcp/stash", stash_gateway.app)
+        mount_mcp(app, "/mcp/stash", stash_gateway.app)
     if directory_gateway is not None:
-        app.mount("/mcp/directory", directory_gateway.app)
+        mount_mcp(app, "/mcp/directory", directory_gateway.app)
     if messenger_gateway is not None:
-        app.mount("/mcp/messenger", messenger_gateway.app)
+        mount_mcp(app, "/mcp/messenger", messenger_gateway.app)
     if hub_status_asgi_app is not None:
-        app.mount("/mcp/hub", hub_status_asgi_app)
+        mount_mcp(app, "/mcp/hub", hub_status_asgi_app)
     if market_asgi_app is not None:
-        app.mount("/mcp/market", market_asgi_app)
+        mount_mcp(app, "/mcp/market", market_asgi_app)
     if team_asgi_app is not None:
-        app.mount("/mcp/team", team_asgi_app)
+        mount_mcp(app, "/mcp/team", team_asgi_app)
     if dynamic_gateway is not None:
         # One mount, forever: DynamicGateway owns everything below "/mcp"
         # and rebuilds its own internal routing as profiles come and go
         # (see that class's docstring) — Starlette's own route list here
         # never changes after this line.
-        app.mount("/mcp", dynamic_gateway.asgi_app)
+        mount_mcp(app, "/mcp", dynamic_gateway.asgi_app)
 
     @app.get("/api/health")
     async def health() -> dict[str, Any]:

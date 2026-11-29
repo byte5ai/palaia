@@ -9,8 +9,9 @@ Three ways a client can come to exist, and they are not equal:
    recommends and what this hub prefers.
 2. **DCR** (RFC 7591, ``POST /register``) — deprecated by MCP 2026-07-28 but
    still what several shipping clients do, so it is supported and *fenced*:
-   public clients only, PKCE mandatory, no way to ask for
-   ``client_credentials``, a hard ceiling on how many such rows may exist,
+   public clients only, PKCE mandatory, no way to obtain
+   ``client_credentials`` (a request listing it is registered without it,
+   issue #705), a hard ceiling on how many such rows may exist,
    and a GC pass that removes the orphans
    (:meth:`palaia_hub.oauth.store.OAuthStore.prune_clients`).
 3. **Admin provisioning** (:func:`provision_machine_client`) — the only path
@@ -29,11 +30,12 @@ from typing import Any
 
 from ..auth.hashing import hash_secret as hash_password
 from .cimd import (
-    ALLOWED_GRANT_TYPES,
     MAX_CLIENT_NAME_CHARS,
     MAX_REDIRECT_URIS,
     CimdFetcher,
     is_cimd_client_id,
+    log_ignored_grant_types,
+    narrow_grant_types,
     validate_redirect_uri,
 )
 from .errors import OAuthError
@@ -62,7 +64,10 @@ def register_dcr_client(
     The response the client gets is assembled by
     :mod:`palaia_hub.oauth.routes` from this row — it never contains a
     ``client_secret``, because a client that registered itself is by
-    definition a public client and gets PKCE instead.
+    definition a public client and gets PKCE instead. Its ``grant_types``
+    are the narrowed ones (:func:`palaia_hub.oauth.cimd.narrow_grant_types`),
+    so the client sees what it was actually registered with (RFC 7591
+    §3.2.1).
 
     Raises:
         OAuthError: ``invalid_client_metadata``/``invalid_redirect_uri`` for a
@@ -90,17 +95,7 @@ def register_dcr_client(
             )
         validated.append(validate_redirect_uri(uri))
 
-    grant_types = body.get("grant_types") or ["authorization_code", "refresh_token"]
-    if not isinstance(grant_types, list):
-        raise OAuthError("invalid_client_metadata", "'grant_types' must be a list.")
-    unsupported = [g for g in grant_types if g not in ALLOWED_GRANT_TYPES]
-    if unsupported:
-        raise OAuthError(
-            "invalid_client_metadata",
-            "dynamic registration may only request the "
-            f"{list(ALLOWED_GRANT_TYPES)} grant types; machine-to-machine "
-            "credentials are provisioned by the hub's operator, never requested.",
-        )
+    grant_types, ignored_grants = narrow_grant_types(body.get("grant_types"))
 
     auth_method = body.get("token_endpoint_auth_method", "none")
     if auth_method != "none":
@@ -136,7 +131,7 @@ def register_dcr_client(
         source="dcr",
         client_name=client_name,
         redirect_uris=tuple(dict.fromkeys(validated)),
-        grant_types=tuple(dict.fromkeys(grant_types)),
+        grant_types=grant_types,
         scopes=tuple(allowed_scopes),
         created_at=now,
         last_seen_at=now,
@@ -145,6 +140,7 @@ def register_dcr_client(
     logger.info(
         "registered client %s via RFC 7591 DCR (name=%r)", client.client_id, client.client_name
     )
+    log_ignored_grant_types(client.client_id, grant_types, ignored_grants)
     return client
 
 

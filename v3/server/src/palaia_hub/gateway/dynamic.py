@@ -25,7 +25,8 @@ below):
   :attr:`DynamicGateway.asgi_app`) — not as one ``app.mount()`` per profile
   path. Everything below this ``/mcp`` mount is this class's own business.
 - Each profile is one entry in ``self.router.routes`` (a
-  :class:`starlette.routing.Mount`). Adding or replacing a profile builds a
+  :class:`~palaia_hub.gateway.mounts.McpMount`, which also answers the
+  profile's bare ``/mcp/<profile>`` address). Adding or replacing a profile builds a
   **new list** (``[*kept, new_mount]``) and assigns it to
   ``self.router.routes`` in one statement — never ``.append()``/``.pop()``
   in place. Starlette's own request dispatch (``Router.app``) does
@@ -85,7 +86,7 @@ from fastmcp import FastMCP
 from fastmcp.server.auth import TokenVerifier
 from fastmcp.server.http import StarletteWithLifespan
 from fastmcp.server.middleware import Middleware
-from starlette.routing import Mount, Router
+from starlette.routing import Router
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from ..auth.policy import AuthPolicyError, check_gateway_auth_policy
@@ -103,6 +104,7 @@ from .build import (
     _build_vault_servers,
 )
 from .config import GatewayConfig, ProfileConfig, VaultMountConfig
+from .mounts import McpMount
 from .vault_protocol import VaultService
 
 logger = logging.getLogger("palaia_hub.gateway.dynamic")
@@ -283,7 +285,11 @@ class DynamicGateway:
         #: Issue #524: memory lookups/saves per client, counted on every
         #: profile this gateway builds (and rebuilds).
         self._client_usage = client_usage
-        self.router = Router(routes=[])
+        # No `redirect_slashes`: every profile is an `McpMount`, which answers
+        # its bare address itself (issue #705), so a slash redirect could only
+        # ever bounce an unregistered path to another 404. Below `/mcp` a
+        # request either reaches a profile or gets a 404, never a 307.
+        self.router = Router(routes=[], redirect_slashes=False)
         self._profile_servers: dict[str, FastMCP] = {}
         self._lock = asyncio.Lock()
         # See the class docstring's "cancel-scope finding": every lifespan
@@ -792,7 +798,7 @@ class DynamicGateway:
         # A lifespan that fails to start raises here, and nothing changed:
         # the previous generation (if any) is still the one being served.
         await generation.start()
-        new_mount = Mount(f"/{profile.path}", app=generation)
+        new_mount = McpMount(f"/{profile.path}", app=generation)
         kept = [
             route for route in self.router.routes if getattr(route, "path", None) != new_mount.path
         ]

@@ -101,21 +101,31 @@ def oauth_paths() -> set[str]:
 
 
 def mcp_mounts() -> set[str]:
-    """Every ``app.mount("/mcp…")`` literal in :mod:`palaia_hub.app`."""
+    """Every ``/mcp…`` mount literal in :mod:`palaia_hub.app`.
+
+    Both registration shapes count: ``app.mount("/mcp…", …)`` and
+    ``mount_mcp(app, "/mcp…", …)`` (issue #705's slash-tolerant mount,
+    :func:`palaia_hub.gateway.mounts.mount_mcp`), where the path is the
+    second argument.
+    """
     tree = ast.parse(Path(app_module.__file__).read_text(encoding="utf-8"))
     mounts: set[str] = set()
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
             continue
         func = node.func
-        if not (isinstance(func, ast.Attribute) and func.attr == "mount"):
+        if isinstance(func, ast.Attribute) and func.attr == "mount":
+            path_index = 0
+        elif isinstance(func, ast.Name) and func.id == "mount_mcp":
+            path_index = 1
+        else:
             continue
-        if not node.args:
+        if len(node.args) <= path_index:
             continue
-        first = node.args[0]
-        if isinstance(first, ast.Constant) and isinstance(first.value, str):
-            if first.value.startswith("/mcp"):
-                mounts.add(first.value)
+        path = node.args[path_index]
+        if isinstance(path, ast.Constant) and isinstance(path.value, str):
+            if path.value.startswith("/mcp"):
+                mounts.add(path.value)
     return mounts
 
 

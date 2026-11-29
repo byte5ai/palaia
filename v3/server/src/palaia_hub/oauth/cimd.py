@@ -26,7 +26,14 @@ JSON object whose ``client_id`` equals the URL it was fetched from
 exactly — otherwise a document could claim someone else's identity — and
 whose redirect URIs, grant types and auth method all pass the checks below.
 Unknown members are ignored rather than rejected (the document format is
-allowed to grow), but nothing unknown is ever *used*.
+allowed to grow), but nothing unknown is ever *used*. The same goes for
+grant types (issue #705): a client may list more than this hub grants a
+self-registering client — Claude's own document lists
+``urn:ietf:params:oauth:grant-type:jwt-bearer`` — and is registered with
+the ones it is allowed (:func:`narrow_grant_types`), the way RFC 7591
+§3.2.1 lets a server replace requested metadata. Nothing outside
+:data:`ALLOWED_GRANT_TYPES` is ever stored, so nothing outside it can be
+used at the token endpoint.
 """
 
 from __future__ import annotations
@@ -51,11 +58,22 @@ MAX_DOCUMENT_BYTES = 16384
 FETCH_TIMEOUT_SECONDS = 10.0
 OVERALL_TIMEOUT_SECONDS = 20.0
 
-#: The grant types an interactive client may declare. ``client_credentials``
-#: is deliberately absent: machine identities are admin-provisioned only
-#: (MASTERPLAN §5.5), and a self-registering client must never be able to
-#: talk itself into one.
+#: The grant types a self-registering (CIMD or DCR) client is registered
+#: with, at most. ``client_credentials`` is deliberately absent: machine
+#: identities are admin-provisioned only (MASTERPLAN §5.5), and a
+#: self-registering client must never be able to talk itself into one.
+#: Anything else a client lists is left out of its registration
+#: (:func:`narrow_grant_types`), never stored.
 ALLOWED_GRANT_TYPES = ("authorization_code", "refresh_token")
+
+#: The grant a self-registering client cannot do without: this hub signs
+#: interactive clients in with the authorization code flow (+ PKCE) only.
+REQUIRED_GRANT_TYPE = "authorization_code"
+
+#: How many ignored grant types one log line names, and how much of each.
+#: The values come from an unauthenticated caller, so the line stays bounded.
+_LOGGED_GRANTS = 5
+_LOGGED_GRANT_CHARS = 100
 
 MAX_REDIRECT_URIS = 10
 MAX_CLIENT_NAME_CHARS = 200
@@ -100,11 +118,78 @@ def validate_redirect_uri(uri: str) -> str:
     )
 
 
+def narrow_grant_types(declared: Any) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Split a client's declared ``grant_types`` into kept and ignored ones.
+
+    Returns ``(kept, ignored)``: ``kept`` is the declared grant types this
+    hub grants a self-registering client (:data:`ALLOWED_GRANT_TYPES`), in
+    the client's order, de-duplicated; ``ignored`` is everything else it
+    listed. An omitted or empty list means the hub's default,
+    ``authorization_code`` + ``refresh_token``.
+
+    RFC 7591 §3.2.1 lets the server replace requested client metadata
+    values, and clients do list grants a hub need not offer them — Claude's
+    published document lists ``urn:ietf:params:oauth:grant-type:jwt-bearer``
+    next to the two it uses here. Refusing such a client outright locked
+    Claude out (issue #705); registering it with only ``kept`` keeps the
+    fence, because nothing else is ever stored, and the token endpoint
+    gives a self-registering client no grant beyond these two: it refuses
+    every other grant type, and ``client_credentials`` needs an
+    operator-provisioned machine client with its secret. Within the two,
+    the code exchange issues a refresh token whether or not the client
+    listed ``refresh_token``, as it did before this narrowing.
+
+    Raises:
+        OAuthError: ``invalid_client_metadata`` when ``grant_types`` is not
+            a list of non-empty strings, or when ``authorization_code`` is
+            not among them — such a client could never sign in here.
+    """
+    if not declared:
+        return ALLOWED_GRANT_TYPES, ()
+    if not isinstance(declared, list):
+        raise OAuthError("invalid_client_metadata", "'grant_types' must be a list.")
+    grants = tuple(dict.fromkeys(_as_str(grant, "grant_types") for grant in declared))
+    kept = tuple(grant for grant in grants if grant in ALLOWED_GRANT_TYPES)
+    ignored = tuple(grant for grant in grants if grant not in ALLOWED_GRANT_TYPES)
+    if REQUIRED_GRANT_TYPE not in kept:
+        raise OAuthError(
+            "invalid_client_metadata",
+            "a self-registering client must use the 'authorization_code' grant: this "
+            "hub signs AI apps in with the authorization code flow and PKCE. "
+            "Machine-to-machine credentials are provisioned by the hub's operator, "
+            "never requested.",
+        )
+    return kept, ignored
+
+
+def log_ignored_grant_types(client_id: str, kept: Sequence[str], ignored: Sequence[str]) -> None:
+    """Say, at INFO, which declared grant types a registration left out.
+
+    Names the client and the grant type strings only — no credential is
+    involved in a registration. The strings are the caller's, so each is
+    ``repr``-quoted (no line breaks reach the log) and the line is capped.
+    """
+    if not ignored:
+        return
+    shown = ", ".join(repr(grant[:_LOGGED_GRANT_CHARS]) for grant in ignored[:_LOGGED_GRANTS])
+    more = len(ignored) - _LOGGED_GRANTS
+    logger.info(
+        "client %s also listed grant types this hub does not give a self-registering "
+        "client; registered it with %s only (left out: %s%s)",
+        client_id,
+        ", ".join(kept),
+        shown,
+        f" and {more} more" if more > 0 else "",
+    )
+
+
 def validate_metadata(document: Any, *, expected_client_id: str) -> dict[str, Any]:
     """Validate a parsed CIMD document against ``expected_client_id``.
 
     Returns a normalized dict with exactly the members this hub uses:
     ``client_id``, ``client_name``, ``redirect_uris``, ``grant_types``.
+    ``grant_types`` is the narrowed list (:func:`narrow_grant_types`); what
+    was left out is logged.
 
     Raises:
         OAuthError: ``invalid_client_metadata`` (or ``invalid_redirect_uri``)
@@ -136,17 +221,7 @@ def validate_metadata(document: Any, *, expected_client_id: str) -> dict[str, An
         )
     validated = [validate_redirect_uri(_as_str(uri, "redirect_uris")) for uri in redirect_uris]
 
-    grant_types = document.get("grant_types") or ["authorization_code", "refresh_token"]
-    if not isinstance(grant_types, list):
-        raise OAuthError("invalid_client_metadata", "'grant_types' must be a list.")
-    unsupported = [g for g in grant_types if g not in ALLOWED_GRANT_TYPES]
-    if unsupported:
-        raise OAuthError(
-            "invalid_client_metadata",
-            "a self-registering client may only declare the "
-            f"{list(ALLOWED_GRANT_TYPES)} grant types; machine-to-machine "
-            "credentials are provisioned by the hub's operator, never requested.",
-        )
+    grant_types, ignored = narrow_grant_types(document.get("grant_types"))
 
     auth_method = document.get("token_endpoint_auth_method", "none")
     if auth_method != "none":
@@ -160,11 +235,12 @@ def validate_metadata(document: Any, *, expected_client_id: str) -> dict[str, An
     name = document.get("client_name") or expected_client_id
     client_name = _as_str(name, "client_name")[:MAX_CLIENT_NAME_CHARS]
 
+    log_ignored_grant_types(expected_client_id, grant_types, ignored)
     return {
         "client_id": expected_client_id,
         "client_name": client_name,
         "redirect_uris": validated,
-        "grant_types": list(dict.fromkeys(grant_types)),
+        "grant_types": list(grant_types),
     }
 
 
@@ -304,10 +380,13 @@ def _matches_loopback_port_variant(registered: Sequence[str], presented: str) ->
 __all__ = [
     "ALLOWED_GRANT_TYPES",
     "MAX_DOCUMENT_BYTES",
+    "REQUIRED_GRANT_TYPE",
     "CimdFetcher",
     "StaticCimdFetcher",
     "is_cimd_client_id",
+    "log_ignored_grant_types",
     "match_redirect_uri",
+    "narrow_grant_types",
     "validate_metadata",
     "validate_redirect_uri",
 ]

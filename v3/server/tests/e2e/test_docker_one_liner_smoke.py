@@ -41,9 +41,11 @@ daemon at all.
 from __future__ import annotations
 
 import asyncio
+import io
 import json
 import subprocess
 import time
+import zipfile
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -374,20 +376,47 @@ def test_the_image_builds_the_claude_desktop_extension(running_container: str) -
     assert result.stdout.split() == ["http://palaia.test:8420/mcp/default", "True"], result.stdout
 
 
-def test_a_redirect_from_the_hub_keeps_the_published_port(running_container: str) -> None:
-    """``/mcp/<profile>`` without the trailing slash redirects to the slash
-    form. nginx used to forward ``Host`` without its port, so the redirect
-    pointed at port 80 on a hub published on any other port, and an MCP
-    client configured without the slash could not connect."""
-    resp = httpx.post(
-        f"http://127.0.0.1:{HOST_PORT}/mcp/default",
-        json={},
-        follow_redirects=False,
-        timeout=10.0,
+def test_the_mcp_address_answers_without_a_redirect_through_nginx(
+    running_container: str,
+) -> None:
+    """Issue #705: ``/mcp/<profile>``, the address palaia hands out, answers
+    exactly like ``/mcp/<profile>/`` through the packaged nginx — the 401
+    that asks an AI app for a token, never a redirect. The hub used to
+    answer it with a 307, which Claude's connector check does not follow.
+    Runs after ``test_the_image_can_create_a_vault``, so the ``default``
+    profile exists."""
+    answers = [
+        httpx.post(
+            f"http://127.0.0.1:{HOST_PORT}{path}",
+            json={},
+            follow_redirects=False,
+            timeout=10.0,
+        )
+        for path in ("/mcp/default", "/mcp/default/")
+    ]
+    for resp in answers:
+        assert resp.status_code == 401, (resp.status_code, resp.headers.get("location"))
+        assert resp.headers["www-authenticate"].lower().startswith("bearer")
+    assert answers[0].headers["www-authenticate"] == answers[1].headers["www-authenticate"]
+
+
+def test_the_claude_desktop_bundle_address_keeps_the_published_port(
+    running_container: str,
+) -> None:
+    """The hub builds the Claude Desktop bundle's server address from the
+    ``Host`` header when no public address is set. nginx used to forward
+    ``Host`` without its port, so on a hub published on any port other than
+    80 that address pointed at a port nothing listens on."""
+    resp = httpx.get(
+        f"http://127.0.0.1:{HOST_PORT}/api/connect/mcpb",
+        params={"profile": "default"},
+        timeout=120.0,
     )
-    assert resp.status_code in (307, 308), resp.status_code
-    location = resp.headers["location"]
-    assert location.startswith(f"http://127.0.0.1:{HOST_PORT}/mcp/default/"), location
+    assert resp.status_code == 200, resp.text
+    manifest = json.loads(zipfile.ZipFile(io.BytesIO(resp.content)).read("manifest.json"))
+    assert manifest["user_config"]["hub_url"]["default"] == (
+        f"http://127.0.0.1:{HOST_PORT}/mcp/default"
+    )
 
 
 # ------------------------------------------------- semantic search (#698)

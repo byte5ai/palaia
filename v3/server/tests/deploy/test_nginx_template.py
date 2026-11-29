@@ -80,6 +80,8 @@ def _proxied_prefix_pattern() -> re.Pattern[str]:
     [
         "/api/health",
         "/mcp/default/",
+        # Issue #705: the address palaia hands out has no trailing slash.
+        "/mcp/default",
         "/oauth/token",
         "/.well-known/oauth-authorization-server",
         # Issue #439: Telegram's webhook deliveries reach the hub, not the SPA.
@@ -198,6 +200,7 @@ def _cloud_pattern() -> re.Pattern[str]:
     "path",
     [
         "/mcp/default/",
+        "/mcp/default",
         "/oauth/authorize",
         "/oauth/login",
         "/.well-known/oauth-authorization-server",

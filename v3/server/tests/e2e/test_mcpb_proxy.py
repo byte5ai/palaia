@@ -46,6 +46,10 @@ _PROXY_SCRIPT = (
 )
 _HUB_SCRIPT = Path(__file__).parent / "support" / "hub_server_token.py"
 _STARTUP_TIMEOUT = 20.0
+#: Hang protection for one MCP request through the proxy. A reply takes well
+#: under a second; without a bound, a request the proxy never answers would
+#: stall the run until the CI job timeout instead of failing this test.
+_REPLY_TIMEOUT = 30.0
 
 
 def _free_port() -> int:
@@ -112,9 +116,15 @@ def anyio_backend() -> str:
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize(
+    "hub_path", ["/mcp/default", "/mcp/default/"], ids=["bundle-address", "with-slash"]
+)
 async def test_tools_listed_and_a_memory_tool_called_through_the_real_proxy(
-    tmp_path: Path,
+    tmp_path: Path, hub_path: str
 ) -> None:
+    """The bundle's ``hub_url`` is ``<hub>/mcp/<profile>``, no slash. The
+    proxy follows no redirect, so a 307 there left every request without an
+    answer (issue #705); both spellings must be served directly."""
     from fastmcp import Client
     from fastmcp.client.transports import StdioTransport
 
@@ -136,13 +146,13 @@ async def test_tools_listed_and_a_memory_tool_called_through_the_real_proxy(
     )
     try:
         _wait_for_health(port)
-        hub_url = f"http://127.0.0.1:{port}/mcp/default/"
+        hub_url = f"http://127.0.0.1:{port}{hub_path}"
         transport = StdioTransport(
             command="node",
             args=[str(_PROXY_SCRIPT)],
             env=_proxy_env(hub_url=hub_url, token=token),
         )
-        async with Client(transport) as client:
+        async with Client(transport, init_timeout=_REPLY_TIMEOUT, timeout=_REPLY_TIMEOUT) as client:
             tools = await client.list_tools()
             tool_names = {t.name for t in tools}
             assert "work_memory_write" in tool_names

@@ -129,10 +129,19 @@ class ResourceRegistry:
         This is what a protected-resource metadata document advertises as
         its ``resource`` (RFC 9728 §2): the identifier of the resource the
         document describes, which MCP clients check against the endpoint
-        they dialled. The gateway mounts a profile at ``/mcp/<profile>``
-        and serves it at the mount root (see
-        :func:`palaia_hub.gateway.build.build_gateway`), so that URL is
-        ``<issuer>/mcp/<profile>/``.
+        they dialled. The gateway serves a profile at ``/mcp/<profile>``,
+        with or without a trailing slash
+        (:class:`palaia_hub.gateway.mounts.McpMount`), so that URL is
+        ``<issuer>/mcp/<profile>`` — the address the dashboard, the docs
+        and the "Add to Claude" button hand out.
+
+        No trailing slash, on purpose (issue #705): the MCP TypeScript SDK
+        (``checkResourceAllowed``, which Claude Code uses) accepts an
+        advertised resource only if its path is a prefix of the dialled
+        one, so ``.../mcp/<profile>/`` was refused by a client dialling
+        ``.../mcp/<profile>``, while ``.../mcp/<profile>`` is accepted for
+        both spellings. RFC 9728 §3.3's exact comparison holds for the
+        address palaia hands out.
 
         Deliberately *not* :meth:`audience`: reporting the canonical
         audience here made ``claude mcp get``/``claude mcp list`` print
@@ -146,7 +155,7 @@ class ResourceRegistry:
         """
         if profile not in self._profiles:
             raise KeyError(f"no MCP profile {profile!r} on this hub")
-        return f"{self.issuer}/{_MCP_SEGMENT}/{profile}/"
+        return f"{self.issuer}/{_MCP_SEGMENT}/{profile}"
 
     def audiences(self) -> dict[str, str]:
         """``{profile: canonical audience}`` for every served profile."""

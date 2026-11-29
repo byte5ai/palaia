@@ -25,7 +25,6 @@ from pathlib import Path
 from fastapi import FastAPI
 from starlette.exceptions import HTTPException
 from starlette.responses import FileResponse, Response
-from starlette.routing import Mount
 from starlette.staticfiles import StaticFiles
 from starlette.types import Scope
 
@@ -92,12 +91,6 @@ class SPAStaticFiles(StaticFiles):
             path == prefix or path.startswith(prefix + "/") for prefix in cls._BACKEND_PREFIXES
         )
 
-    #: Exact paths of backend ASGI mounts registered on the app this
-    #: instance serves under (e.g. "/mcp", "/mcp/hub", "/mcp/stash") —
-    #: filled in by :func:`mount_dashboard`. A no-trailing-slash request for
-    #: one of these redirects to its slashed root instead of 404ing.
-    _mount_roots: frozenset[str] = frozenset()
-
     async def get_response(self, path: str, scope: Scope) -> Response:
         # SPEC-110 fix: reaching this mount at all with a backend-prefixed
         # path means no route matched it — an opt-in REST endpoint whose
@@ -109,24 +102,12 @@ class SPAStaticFiles(StaticFiles):
         # stopped an *unregistered* one from falling through to here and
         # getting index.html back with a 200 — silently turning a disabled
         # or absent feature into what looks like a successful response.
+        # A registered MCP mount's bare address ("/mcp/hub", no slash) never
+        # gets here: palaia_hub.gateway.mounts.McpMount answers it before
+        # this catch-all is considered (issue #705). So every backend path
+        # that does is unregistered, and stays a plain 404 — the one-door
+        # rule and the disabled-feature contract depend on that.
         if self.is_backend_path(path):
-            # Restore the slash redirect this catch-all mount otherwise
-            # defeats for a *registered* backend mount root: Starlette's own
-            # redirect_slashes only fires when NO route matches, and this
-            # mount matches everything — so with a dashboard build present,
-            # "/mcp/hub" (no slash) would 404 here even though the
-            # "/mcp/hub/" mount exists and serves a real MCP endpoint. A 307
-            # keeps the method (MCP clients POST). Only exact mount roots
-            # (collected by mount_dashboard from the app's own route table)
-            # redirect; every other unmatched backend path stays a plain 404
-            # — the one-door rule and the disabled-feature contract depend
-            # on that.
-            if scope["path"] in self._mount_roots:
-                target = scope["path"] + "/"
-                query = scope.get("query_string", b"")
-                if query:
-                    target = f"{target}?{query.decode('latin-1')}"
-                return Response(status_code=307, headers={"Location": target})
             return Response(status_code=404)
         try:
             response = await super().get_response(path, scope)
@@ -153,14 +134,6 @@ def mount_dashboard(app: FastAPI, dist_dir: Path | None = None) -> bool:
     if resolved is None:
         return False
     static = SPAStaticFiles(directory=resolved, html=True)
-    # Backend mounts registered before this call (the caller mounts the
-    # dashboard last) whose no-slash roots should redirect rather than 404 —
-    # see SPAStaticFiles._mount_roots.
-    static._mount_roots = frozenset(
-        route.path
-        for route in app.routes
-        if isinstance(route, Mount) and SPAStaticFiles.is_backend_path(route.path.lstrip("/"))
-    )
     app.mount("/", static, name="dashboard")
     return True
 

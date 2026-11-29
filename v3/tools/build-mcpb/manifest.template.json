@@ -39,7 +39,7 @@
     "hub_url": {
       "type": "string",
       "title": "Hub address",
-      "description": "The web address of your palaia hub's tool profile, e.g. https://hub.example.com/mcp/default/.",
+      "description": "The web address of your palaia hub's tool profile, e.g. https://hub.example.com/mcp/default.",
       "required": true
     },
     "token": {
