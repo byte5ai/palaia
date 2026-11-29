@@ -136,6 +136,12 @@ canonical shape. `resolve()` maps the advertised value back onto the
 canonical audience, so a client that echoes it as its RFC 8707 `resource`
 parameter still receives an unchanged, canonically-scoped token.
 
+Since issue #705 that URL is `<issuer>/mcp/<profile>`, without the trailing
+slash: the gateway answers both spellings directly, and the MCP TypeScript
+SDK accepts an advertised resource only if its path is a prefix of the
+dialled one, so the slashed form failed this same check for a client that
+dials the address the dashboard hands out.
+
 ### 2.3 The default-path login blocker — filed as #233, now fixed
 
 `test_claude_code_cli_native_oauth_login_completes_on_the_default_path`

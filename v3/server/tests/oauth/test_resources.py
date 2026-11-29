@@ -8,7 +8,10 @@ in an ``aud`` claim verbatim.
 
 from __future__ import annotations
 
+from urllib.parse import urlsplit
+
 import pytest
+from mcp.shared.auth_utils import check_resource_allowed as python_sdk_check_resource_allowed
 
 from palaia_hub.oauth import OAuthError, ResourceRegistry, normalize_issuer
 
@@ -97,9 +100,43 @@ def test_issuer_base_path_is_honored_on_both_sides() -> None:
 def test_advertised_resource_is_the_mount_url_not_the_audience(
     registry: ResourceRegistry,
 ) -> None:
-    """Issue #232: `claude mcp get` compares it against the URL it dialled."""
-    assert registry.resource_url("work") == "https://hub.test/mcp/work/"
+    """Issue #232: `claude mcp get` compares it against the URL it dialled —
+    the address palaia hands out, with no trailing slash (issue #705)."""
+    assert registry.resource_url("work") == "https://hub.test/mcp/work"
     assert registry.resource_url("work") != registry.audience("work")
+
+
+def _typescript_sdk_check_resource_allowed(requested: str, configured: str) -> bool:
+    """``checkResourceAllowed`` of ``@modelcontextprotocol/sdk`` 1.32.2
+    (``dist/esm/shared/auth-utils.js``), step for step. Claude Code runs it
+    on the advertised resource: issue #232's "Protected resource ... does
+    not match expected ... (or origin)" is its caller's error text."""
+    req, conf = urlsplit(requested), urlsplit(configured)
+    if (req.scheme, req.netloc) != (conf.scheme, conf.netloc):
+        return False
+    req_path, conf_path = req.path or "/", conf.path or "/"
+    # "Handle cases like requested=/foo and configured=/foo/"
+    if len(req_path) < len(conf_path):
+        return False
+    req_path = req_path if req_path.endswith("/") else req_path + "/"
+    conf_path = conf_path if conf_path.endswith("/") else conf_path + "/"
+    return req_path.startswith(conf_path)
+
+
+@pytest.mark.parametrize("dialled", ["https://hub.test/mcp/work", "https://hub.test/mcp/work/"])
+def test_mcp_clients_accept_the_advertised_resource_with_or_without_the_slash(
+    registry: ResourceRegistry, dialled: str
+) -> None:
+    """Issue #705: the dashboard and the "Add to Claude" button hand out
+    ``/mcp/<profile>``; a client configured by hand may add the slash. The
+    TypeScript SDK refused ``.../mcp/work/`` for a client that dialled
+    ``.../mcp/work``; the Python SDK treats the two alike."""
+    advertised = registry.resource_url("work")
+
+    assert _typescript_sdk_check_resource_allowed(dialled, advertised)
+    assert python_sdk_check_resource_allowed(
+        requested_resource=dialled, configured_resource=advertised
+    )
 
 
 def test_the_advertised_resource_resolves_back_to_the_canonical_audience(
@@ -112,7 +149,7 @@ def test_the_advertised_resource_resolves_back_to_the_canonical_audience(
 def test_the_advertised_resource_of_a_proxied_hub_keeps_the_base_path() -> None:
     proxied = ResourceRegistry("https://example.com/palaia", ["work"])
 
-    assert proxied.resource_url("work") == "https://example.com/palaia/mcp/work/"
+    assert proxied.resource_url("work") == "https://example.com/palaia/mcp/work"
     assert proxied.resolve(proxied.resource_url("work")) == proxied.audience("work")
 
 

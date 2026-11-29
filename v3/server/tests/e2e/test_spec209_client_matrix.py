@@ -397,7 +397,10 @@ def test_a_real_oauth_token_lets_claude_code_round_trip_write_search_read(
         _run_claude(["mcp", "remove", server_name, "-s", "local"], cwd=work_dir)
 
 
-def test_claude_mcp_get_does_not_report_a_resource_mismatch(oauth_hub: int, tmp_path: Path) -> None:
+@pytest.mark.parametrize("slash", ["", "/"], ids=["handed-out-address", "with-slash"])
+def test_claude_mcp_get_does_not_report_a_resource_mismatch(
+    oauth_hub: int, tmp_path: Path, slash: str
+) -> None:
     """byte5ai/palaia#232, fixed: the advertised `resource` is the mount URL.
 
     Before the fix, ``claude mcp get`` on a freshly added OAuth profile (no
@@ -407,17 +410,22 @@ def test_claude_mcp_get_does_not_report_a_resource_mismatch(oauth_hub: int, tmp_
     canonical ``aud`` audience instead of the URL the client had dialled.
     The probe still cannot *connect* without a token — what must be gone is
     the bogus mismatch verdict.
+
+    Issue #705: the advertised URL is ``<issuer>/mcp/default``, the address
+    palaia hands out, and it must pass Claude Code's check for both
+    spellings of the address the owner may have added.
     """
     port = oauth_hub
     server_name = "palaia-spec209-status"
     work_dir = tmp_path / "claude-project-status"
     work_dir.mkdir()
-    mcp_url = f"http://127.0.0.1:{port}/mcp/default/"
+    advertised = f"http://127.0.0.1:{port}/mcp/default"
+    mcp_url = f"{advertised}{slash}"
 
     metadata = httpx.get(
         f"http://127.0.0.1:{port}/.well-known/oauth-protected-resource/default", timeout=10.0
     ).json()
-    assert metadata["resource"] == mcp_url, metadata
+    assert metadata["resource"] == advertised, metadata
 
     add_result = _run_claude(
         ["mcp", "add", "--transport", "http", server_name, mcp_url, "--scope", "local"],

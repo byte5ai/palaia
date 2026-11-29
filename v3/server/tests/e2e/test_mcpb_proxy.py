@@ -112,9 +112,15 @@ def anyio_backend() -> str:
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize(
+    "hub_path", ["/mcp/default", "/mcp/default/"], ids=["bundle-address", "with-slash"]
+)
 async def test_tools_listed_and_a_memory_tool_called_through_the_real_proxy(
-    tmp_path: Path,
+    tmp_path: Path, hub_path: str
 ) -> None:
+    """The bundle's ``hub_url`` is ``<hub>/mcp/<profile>``, no slash. The
+    proxy follows no redirect, so a 307 there left every request without an
+    answer (issue #705); both spellings must be served directly."""
     from fastmcp import Client
     from fastmcp.client.transports import StdioTransport
 
@@ -136,7 +142,7 @@ async def test_tools_listed_and_a_memory_tool_called_through_the_real_proxy(
     )
     try:
         _wait_for_health(port)
-        hub_url = f"http://127.0.0.1:{port}/mcp/default/"
+        hub_url = f"http://127.0.0.1:{port}{hub_path}"
         transport = StdioTransport(
             command="node",
             args=[str(_PROXY_SCRIPT)],

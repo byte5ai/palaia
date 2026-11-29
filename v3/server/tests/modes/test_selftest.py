@@ -50,7 +50,7 @@ def _healthy(request: httpx.Request) -> httpx.Response:
         return httpx.Response(
             200, json={"issuer": ISSUER, "token_endpoint": ISSUER + "/oauth/token"}
         )
-    if request.url.path == "/mcp/default/":
+    if request.url.path == "/mcp/default":
         return httpx.Response(401, headers={"www-authenticate": 'Bearer resource_metadata="x"'})
     return httpx.Response(404)
 
@@ -111,6 +111,28 @@ async def test_a_redirect_is_not_an_answer() -> None:
 
     assert result.reachable is False
     assert "redirects to https://login.example.com/" in result.error
+
+
+@pytest.mark.anyio
+async def test_a_redirect_at_the_ai_connection_address_fails() -> None:
+    """Issue #705: the hub answered ``/mcp/<profile>`` — the address the
+    dashboard hands out — with a 307, and only the slashed form with the 401.
+    Claude's connector check does not follow that redirect, so the self-test
+    dials the same address and does not either."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/mcp/default":
+            return httpx.Response(307, headers={"location": f"{ISSUER}/mcp/default/"})
+        if request.url.path == "/mcp/default/":
+            return httpx.Response(401, headers={"www-authenticate": "Bearer"})
+        return _healthy(request)
+
+    result = await _run(handler)
+
+    assert result.reachable is False
+    (mcp,) = [check for check in result.checks if check.id == "mcp"]
+    assert mcp.passed is False
+    assert "/mcp/default answered HTTP 307" in mcp.detail
 
 
 @pytest.mark.anyio
@@ -343,7 +365,7 @@ async def test_every_request_goes_to_the_checked_address_under_the_public_name()
     }
     assert [path for _host, _header, path in seen] == [
         "/.well-known/oauth-authorization-server",
-        "/mcp/default/",
+        "/mcp/default",
         "/api/info",
         "/",
     ]

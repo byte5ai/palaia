@@ -11,8 +11,11 @@ Now it checks what Cloud mode promises, each with its own result:
 * **discovery** — ``/.well-known/oauth-authorization-server`` answers with
   this hub's sign-in metadata, and its ``issuer`` is the address the hub
   signs tokens for. Anything else (HTML, a redirect, another issuer) fails.
-* **mcp** — the AI connection itself answers: ``/mcp/<profile>/`` without a
-  token gets 401 with a ``Bearer`` challenge, as every MCP client expects.
+* **mcp** — the AI connection itself answers: ``/mcp/<profile>``, the
+  address the dashboard and the "Add to Claude" button hand out, without a
+  token gets 401 with a ``Bearer`` challenge, as every MCP client expects. A
+  redirect there fails: Claude's connector check does not follow one
+  (issue #705).
 * **admin_private** / **dashboard_private** — ``/api/info`` and ``/`` are
   refused (404 or 403, as the cloud entry answers them). A redirect, a
   sign-in prompt, an error or no answer does not prove they stay private, so
@@ -230,7 +233,7 @@ async def check_public_url(
                 return _result(base, checks, first_status, latency_ms)
             checks.append(_check_discovery(url, got, issuer))
         if profile:
-            url = f"{base}/mcp/{profile}/"
+            url = f"{base}/mcp/{profile}"
             got = await fetch(url)
             if isinstance(got, str):
                 checks.append(SelfTestCheck("mcp", False, got))
