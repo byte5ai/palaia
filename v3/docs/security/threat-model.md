@@ -208,7 +208,8 @@ See [§8](#8-accepted-risks-and-open-gaps).
 `/oauth/idp/callback`, and the discovery documents
 `/.well-known/oauth-authorization-server`,
 `/.well-known/openid-configuration`, `/.well-known/jwks.json` and
-`/.well-known/oauth-protected-resource/{profile}`.
+`/.well-known/oauth-protected-resource/{profile}`, the latter also at its RFC
+9728 path-inserted address `/.well-known/oauth-protected-resource/mcp/{profile}`.
 
 | Threat | Mitigation as built | Where |
 |---|---|---|

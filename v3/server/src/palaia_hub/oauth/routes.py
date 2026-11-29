@@ -75,6 +75,11 @@ NO_STORE = {"Cache-Control": "no-store", "Pragma": "no-cache"}
 METADATA_PATH = "/.well-known/oauth-authorization-server"
 OIDC_METADATA_PATH = "/.well-known/openid-configuration"
 PROTECTED_RESOURCE_PATH = "/.well-known/oauth-protected-resource/{profile}"
+#: The same document at the address RFC 9728 §3.1 derives from the resource
+#: it names: ``resource`` is ``<issuer>/mcp/<profile>``
+#: (:meth:`palaia_hub.oauth.resources.ResourceRegistry.resource_url`), and the
+#: well-known segment goes between the origin and that path (issue #717).
+MCP_PROTECTED_RESOURCE_PATH = "/.well-known/oauth-protected-resource/mcp/{profile}"
 LOGOUT_PATH = "/oauth/logout"
 
 
@@ -225,13 +230,34 @@ def build_oauth_router(server: AuthorizationServer) -> APIRouter:
         """The public signing key (RFC 7517)."""
         return JSONResponse(server.jwks())
 
-    @router.get(PROTECTED_RESOURCE_PATH)
-    async def protected_resource_metadata(profile: str) -> Response:
-        """RFC 9728 protected-resource metadata for one MCP profile."""
+    def _protected_resource(profile: str) -> Response:
         try:
             return JSONResponse(server.protected_resource_metadata(profile))
         except OAuthError as exc:
             return JSONResponse(exc.body(), status_code=404)
+
+    @router.get(PROTECTED_RESOURCE_PATH)
+    async def protected_resource_metadata(profile: str) -> Response:
+        """RFC 9728 protected-resource metadata for one MCP profile.
+
+        The address every 401's ``resource_metadata`` pointer names.
+        """
+        return _protected_resource(profile)
+
+    @router.get(MCP_PROTECTED_RESOURCE_PATH)
+    async def mcp_protected_resource_metadata(profile: str) -> Response:
+        """The same document at the RFC 9728 path-inserted address (issue #717).
+
+        A client that has no 401 pointer at hand looks here first: the MCP
+        TypeScript SDK's ``auth()`` does whenever it runs without a
+        ``resourceMetadataUrl`` and without stored discovery state, and
+        Claude Code starts a sign-in from ``/mcp`` that way when it has no
+        pointer stored from an earlier connection. Without this route the
+        SDK took the hub's origin for the authorization server and asked for
+        a code without a ``resource``, which a hub serving several profiles
+        refuses (``invalid_target``).
+        """
+        return _protected_resource(profile)
 
     # ------------------------------------------------------------- authorize
 
@@ -788,6 +814,7 @@ _PAGE_TEMPLATE = (
 
 __all__ = [
     "LOGOUT_PATH",
+    "MCP_PROTECTED_RESOURCE_PATH",
     "METADATA_PATH",
     "OIDC_METADATA_PATH",
     "PROTECTED_RESOURCE_PATH",

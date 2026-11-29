@@ -107,6 +107,13 @@ capability a user would notice.
   extension names none, so they stay signed in as before; an app that did
   not ask signs in again when its access runs out (after 15 minutes by
   default). (#717)
+- **Apps find palaia's sign-in details at the standard address.** An app
+  that looks them up at the standard address for its connection address
+  (`/.well-known/oauth-protected-resource/mcp/<profile>`), as Claude Code
+  does when it starts a sign-in without palaia's first answer at hand, found
+  nothing there. It then asked to sign in without saying which tool set it
+  wanted, and a hub with more than one tool set refused. palaia now answers
+  at that address too. (#717)
 - **Claude Code connects for all your folders, and a new key works the
   first time.** The command on the connect page added palaia only for the
   folder it ran in, and running it again with a new key failed because
