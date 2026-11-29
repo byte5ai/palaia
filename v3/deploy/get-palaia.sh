@@ -631,10 +631,31 @@ def _proxies(web_entry):
     return {str(h.get("Proxy") or "") for h in handlers.values() if isinstance(h, dict)}
 
 
+def serve_config():
+    """This machine's Serve and Funnel entries: `tailscale serve status --json`
+    with the entries of its foreground sessions merged in.
+
+    A `tailscale serve` or `tailscale funnel` run without `--bg` lands in the
+    config's `Foreground` map (one config per session, ipn.ServeConfig) and
+    holds its port just the same. Tailscale Services (`Services`) answer on
+    their own addresses, not this machine's, so they hold none of its ports.
+    """
+    config = tailscale_json("serve", "status")
+    merged = {"TCP": {}, "Web": {}, "AllowFunnel": {}}
+    layers = [config, *((config.get("Foreground") or {}).values())]
+    for layer in layers:
+        if not isinstance(layer, dict):
+            continue
+        for part, entries in merged.items():
+            for key, value in (layer.get(part) or {}).items():
+                entries.setdefault(str(key), value)
+    return merged
+
+
 def funnel_url(target):
     """The public https URL Funnel already serves `target` at, or None."""
     name = dns_name()
-    config = tailscale_json("serve", "status")
+    config = serve_config()
     for port in FUNNEL_PORTS:
         key = f"{name}:{port}"
         on = (config.get("AllowFunnel") or {}).get(key)
@@ -651,7 +672,7 @@ def free_funnel_port(target):
     name = dns_name()
     if not name:
         return None
-    config = tailscale_json("serve", "status")
+    config = serve_config()
     for port in FUNNEL_PORTS:
         web = (config.get("Web") or {}).get(f"{name}:{port}")
         tcp = (config.get("TCP") or {}).get(str(port))
@@ -726,7 +747,7 @@ def look_main(args):
     status = tailscale_json("status")
     name = str((status.get("Self") or {}).get("DNSName") or "").rstrip(".")
     magic = bool((status.get("CurrentTailnet") or {}).get("MagicDNSEnabled"))
-    config = tailscale_json("serve", "status")
+    config = serve_config()
     print(f"name={name}", flush=True)
     print(f"magicdns={1 if magic else 0}", flush=True)
     for port in served_ports(config):

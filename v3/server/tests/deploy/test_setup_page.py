@@ -656,6 +656,34 @@ def test_funnel_never_takes_a_port_another_entry_uses(monkeypatch) -> None:
     assert "443, 8443 and 10000" in cloud.result
 
 
+def test_a_foreground_serve_session_holds_its_port_too(monkeypatch, capsys) -> None:
+    """`tailscale funnel 443 …` without `--bg` sits in the config's
+    `Foreground` map, one config per session (ipn.ServeConfig): its port is
+    taken all the same, so palaia's Funnel moves on and the entry is named."""
+    module = _page_module()
+    serve = {
+        "Foreground": {
+            "a1b2c3": {
+                "TCP": {"443": {"HTTPS": True}},
+                "Web": {
+                    "box.tail1234.ts.net:443": {
+                        "Handlers": {"/": {"Proxy": "http://127.0.0.1:3000"}}
+                    }
+                },
+                "AllowFunnel": {"box.tail1234.ts.net:443": True},
+            }
+        }
+    }
+    _tailscale(module, monkeypatch, BOX_STATUS, serve)
+    assert module.main(["look", "--target", TARGET]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert "served_port=443" in lines
+    assert (
+        "other_entry=https://box.tail1234.ts.net:443/ -> http://127.0.0.1:3000 (Funnel on)" in lines
+    )
+    assert lines[-1] == "funnel_port=8443"
+
+
 def test_the_settings_cause_never_tells_anyone_to_reset_tailscale() -> None:
     """#706: on a server where another service set Tailscale up, `--reset`
     drops that service's settings. The message says not to, and asks
