@@ -69,6 +69,11 @@ capability a user would notice.
   password, shows it, and copies it, for browsers without a password manager
   of their own. The form is also marked as a sign-up, so password managers
   offer to save it. (#704)
+- **Copy buttons work on the private dashboard.** Opened at its private
+  address (`http://palaia/`), the dashboard said "Couldn't copy" or did
+  nothing, because browsers only offer their clipboard to HTTPS pages. Every
+  copy button now copies there too; where a browser refuses, the text is
+  selected for you to copy. (#703, #704)
 
 ## 3.0.0-rc12 — 2026-11-28 (release candidate)
 

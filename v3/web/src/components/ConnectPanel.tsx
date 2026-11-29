@@ -31,9 +31,11 @@ import "../routes/apps.css";
 import type { CreatedToken, GatewayProfile, TokenInfo } from "../lib/api/client";
 import { api } from "../lib/api/client";
 import { CHATGPT_READ_CHECK, type GuidedClient } from "../lib/clients";
+import { nearbyCode } from "../lib/clipboard";
 import { describeApiError } from "../lib/errors";
 import { exactTime, timeAgo } from "../lib/format";
 import { nextPollDelay, POLL_INITIAL_MS } from "../lib/polling";
+import { useCopy } from "../lib/useCopy";
 import { CheckIcon, CopyIcon } from "../shell/icons";
 import { Button } from "./Button";
 import { Card, CardFoot, CardHeader } from "./Card";
@@ -369,13 +371,15 @@ export function ConnectPanel({
     };
   }, [tokenId, tokenUsedAt]);
 
-  async function copy(text: string, what: string) {
-    try {
-      await navigator.clipboard.writeText(text);
-      toast.show(`${what} copied.`);
-    } catch {
-      toast.show("Couldn't copy. Select the text and copy it yourself.");
-    }
+  // Works on the plain-HTTP dashboard too, where `navigator.clipboard` is
+  // missing (issue 703): see lib/clipboard.ts.
+  const copyAndSay = useCopy();
+  function copy(text: string, what: string, button: Element) {
+    void copyAndSay(text, {
+      copied: `${what} copied.`,
+      failed: "Couldn't copy. Select the text and copy it yourself.",
+      select: nearbyCode(button),
+    });
   }
 
   const status = connected
@@ -497,7 +501,7 @@ export function ConnectPanel({
                 {tab === "command" ? (
                   <div className="snippet snippet--wrap">
                     <code>{command}</code>
-                    <Button size="sm" onClick={() => copy(command, "Command")}>
+                    <Button size="sm" onClick={(e) => copy(command, "Command", e.currentTarget)}>
                       <CopyIcon className="icon--sm" />
                       Copy
                     </Button>
@@ -516,7 +520,7 @@ export function ConnectPanel({
                       <div>
                         <Button
                           size="sm"
-                          onClick={() => void copy(configFile.content, "Settings")}
+                          onClick={(e) => copy(configFile.content, "Settings", e.currentTarget)}
                           disabled={!plaintext}
                         >
                           <CopyIcon className="icon--sm" />
@@ -540,7 +544,7 @@ export function ConnectPanel({
                       <code>{prompt}</code>
                     </div>
                     <div className="row row--wrap">
-                      <Button size="sm" onClick={() => copy(prompt, "Prompt")}>
+                      <Button size="sm" onClick={(e) => copy(prompt, "Prompt", e.currentTarget)}>
                         <CopyIcon className="icon--sm" />
                         Copy prompt
                       </Button>
@@ -554,7 +558,11 @@ export function ConnectPanel({
                   <div className="keyline">
                     <span className="t-sm t-muted">Access key (shown once)</span>
                     <code>{plaintext}</code>
-                    <Button size="sm" variant="plain" onClick={() => copy(plaintext, "Access key")}>
+                    <Button
+                      size="sm"
+                      variant="plain"
+                      onClick={(e) => copy(plaintext, "Access key", e.currentTarget)}
+                    >
                       <CopyIcon className="icon--sm" />
                       Copy
                     </Button>
@@ -580,7 +588,7 @@ export function ConnectPanel({
               {desktop ? (
                 <div className="snippet snippet--wrap">
                   <code>{prompt}</code>
-                  <Button size="sm" onClick={() => void copy(prompt, "Test prompt")}>
+                  <Button size="sm" onClick={(e) => copy(prompt, "Test prompt", e.currentTarget)}>
                     <CopyIcon className="icon--sm" />
                     Copy test prompt
                   </Button>

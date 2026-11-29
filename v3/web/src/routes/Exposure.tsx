@@ -38,6 +38,7 @@ import type {
   TunnelGuidance,
 } from "../lib/api/client";
 import { api } from "../lib/api/client";
+import { nearbyCode } from "../lib/clipboard";
 import { describeApiError } from "../lib/errors";
 import {
   isHubMode,
@@ -48,6 +49,7 @@ import {
   type HubMode,
 } from "../lib/mode";
 import { SEARCH_DEBOUNCE_MS, useDebouncedValue } from "../lib/useDebouncedValue";
+import { copyAndTell } from "../lib/useCopy";
 import { CopyIcon } from "../shell/icons";
 import "./settings.css";
 
@@ -91,11 +93,17 @@ const CHECKLIST_COPY: Record<string, { title: string; detail: string }> = {
   },
 };
 
-function copyText(text: string, toast: ReturnType<typeof useToast>, what: string) {
-  navigator.clipboard.writeText(text).then(
-    () => toast.show(`${what} copied.`),
-    () => toast.show("Couldn't copy. Select the text and copy it yourself."),
-  );
+function copyText(
+  text: string,
+  toast: ReturnType<typeof useToast>,
+  what: string,
+  button: Element,
+) {
+  void copyAndTell(toast, text, {
+    copied: `${what} copied.`,
+    failed: "Couldn't copy. Select the text and copy it yourself.",
+    select: nearbyCode(button),
+  });
 }
 
 const HEADER = (
@@ -544,7 +552,7 @@ function TunnelGuide({
               <div className="snippet" key={command}>
                 <code>{command}</code>
                 {command.startsWith("#") ? null : (
-                  <Button size="sm" onClick={() => copyText(command, toast, "Command")}>
+                  <Button size="sm" onClick={(e) => copyText(command, toast, "Command", e.currentTarget)}>
                     <CopyIcon className="icon" />
                     Copy
                   </Button>
@@ -559,7 +567,12 @@ function TunnelGuide({
                 <code>{guidance.config}</code>
               </div>
               <div>
-                <Button size="sm" onClick={() => copyText(guidance.config, toast, "Configuration")}>
+                <Button
+                  size="sm"
+                  onClick={(e) =>
+                    copyText(guidance.config, toast, "Configuration", e.currentTarget)
+                  }
+                >
                   <CopyIcon className="icon" />
                   Copy configuration
                 </Button>
