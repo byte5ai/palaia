@@ -49,6 +49,7 @@ import hmac
 import logging
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
@@ -61,7 +62,7 @@ from .errors import OAuthError
 from .idp import HttpxIdpHttp, IdpHttp, IdpProvider, build_idp_provider, is_allowed_user
 from .keys import ALGORITHM, SigningKey, now_seconds
 from .login import LoginThrottle, verify_owner_password
-from .models import ClientRow, IssuedTokens
+from .models import ClientRow, IssuedTokens, SignedInApp
 from .resources import ResourceRegistry
 from .secrets_util import hash_secret, new_secret
 from .store import OAuthStore
@@ -931,6 +932,27 @@ class AuthorizationServer:
             raise OAuthError("invalid_request", "token is required.")
         if self.store.revoke_refresh_token(token, self.now()):
             logger.info("revoked a refresh token and its grant")
+
+    def sign_ins(self) -> list[SignedInApp]:
+        """The apps signed in to this hub right now, newest first (issue #703).
+
+        See :meth:`palaia_hub.oauth.store.OAuthStore.live_sign_ins` for what
+        counts as signed in; the audience is turned back into the tool set
+        it names.
+        """
+        return [
+            SignedInApp(
+                client_id=client_id,
+                client_name=client_name,
+                profile=self.resources.profile_for_audience(audience),
+                signed_in_at=datetime.fromtimestamp(signed_in_at, UTC)
+                .isoformat(timespec="seconds")
+                .replace("+00:00", "Z"),
+            )
+            for client_id, client_name, audience, signed_in_at in self.store.live_sign_ins(
+                self.now()
+            )
+        ]
 
     # ---------------------------------------------------------------- register
 

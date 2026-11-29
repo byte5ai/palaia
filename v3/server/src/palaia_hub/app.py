@@ -86,7 +86,12 @@ from .messenger_api import build_messenger_router
 from .modes import ADMIN_PREFIX, AuthRateLimitMiddleware, ModeAuditLog, build_modes_router
 from .modes.cloud_entry import CloudEntryMiddleware
 from .notifications import NotificationStore, build_notifications_router
-from .oauth import AuthorizationServer, build_oauth_router, build_owner_router
+from .oauth import (
+    AuthorizationServer,
+    build_oauth_router,
+    build_owner_router,
+    build_sign_ins_router,
+)
 from .oauth.login import SESSION_COOKIE
 from .oauth.verifier import build_hub_auth
 from .security import CrossSiteRequestGuard, SecurityHeadersMiddleware
@@ -984,6 +989,9 @@ def create_app(
         # Issue #342: the wizard's owner-account step. Creates the one owner
         # while none exists (then 409), signs that browser in.
         app.include_router(build_owner_router(oauth_server))
+        # Issue #703: which apps are signed in, for the connect panel's
+        # "Waiting for … → Connected" on the browser sign-in path.
+        app.include_router(build_sign_ins_router(oauth_server))
 
         @app.get("/api/session")
         async def session(request: Request) -> dict[str, Any]:

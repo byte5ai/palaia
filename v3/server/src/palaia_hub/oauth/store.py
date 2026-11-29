@@ -403,6 +403,42 @@ class OAuthStore:
             ).fetchone()
         return int(row["n"])
 
+    def live_sign_ins(self, now: int) -> list[tuple[str, str, str, int]]:
+        """Every app that is signed in right now, per resource it signed in for.
+
+        Issue #703: the dashboard's "Waiting for Claude Code … → Connected"
+        for an app that signs in through the browser instead of using an
+        access key. "Signed in" is a grant nobody revoked that still holds a
+        refresh token which could be exchanged — the same test
+        :meth:`count_live_refresh_tokens` applies — so an app whose sign-in
+        was revoked, or ran out, is not listed. Grants come only from the
+        code flow, which machine clients cannot use, so none of theirs appear.
+
+        Returns ``(client_id, client_name, audience, signed_in_at)`` rows,
+        ``signed_in_at`` being the newest such grant's creation (the moment
+        the app exchanged its code, right after the person clicked Allow).
+        """
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT g.client_id, c.client_name, g.audience, "
+                "MAX(g.created_at) AS signed_in_at "
+                "FROM grants g JOIN clients c ON c.client_id = g.client_id "
+                "WHERE g.revoked_at IS NULL AND EXISTS ("
+                "  SELECT 1 FROM refresh_tokens r WHERE r.grant_id = g.grant_id "
+                "  AND r.revoked_at IS NULL AND r.expires_at > ?"
+                ") GROUP BY g.client_id, g.audience ORDER BY signed_in_at DESC",
+                (now,),
+            ).fetchall()
+        return [
+            (
+                str(row["client_id"]),
+                str(row["client_name"]),
+                str(row["audience"]),
+                int(row["signed_in_at"]),
+            )
+            for row in rows
+        ]
+
     # ----------------------------------------------------------------- codes
 
     def create_code(
