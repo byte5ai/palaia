@@ -23,6 +23,9 @@ about a file that can change underneath it, so this module checks every one:
 - every palaia label Steps 4-6 quote is named in each language its page
   shows (the setup page's ``TEXT``, the dashboard's catalogs), read from
   those catalogs, so renaming a label in any language turns this red;
+- the steps for adding palaia to Claude by hand (the connect step, both
+  languages, and the docs page) name Claude's menu from one table of what
+  Anthropic's help pages call it, and never the Settings path Claude dropped;
 - the setup-code substitution the skill prescribes (SPEC-605), applied to
   the real ``cloud-init.yaml``, yields a cloud-config that still parses and
   whose "forgot to fill it in" guard lets it through — executed, not just
@@ -467,6 +470,106 @@ def test_the_skill_quotes_the_connect_steps_status_label() -> None:
     )
     panel_english = _CONNECT_PANEL_TEXTS.read_text(encoding="utf-8").split("  de: {")[0]
     assert 'connected: "Connected",' in panel_english
+
+
+# --- Claude's own menu, named alike everywhere (#714) ------------------------
+
+#: How Claude names the way to a custom connector, per language, as
+#: Anthropic's help pages name it (checked 2026-11-29): support.claude.com
+#: articles 11176164 ("Custom connectors") and 11175166 ("For Pro and Max
+#: plans") in English and German, and claude.com/docs/connectors/custom/
+#: add-unlisted ("On a Free, Pro, Max, or Ultra plan"). After **Add** the
+#: pages give two ways, "Add custom connector" (11175166, add-unlisted) and
+#: "Custom" then "Web" (11176164), so the steps name both. The help pages
+#: write "Customize > Connectors"; palaia writes the arrow it uses elsewhere.
+_CLAUDE_MENU: dict[str, tuple[str, ...]] = {
+    "en": (
+        "Customize → Connectors",
+        "Add",
+        "Add custom connector",
+        "Custom → Web",
+        "Continue",
+        "Connect",
+    ),
+    "de": (
+        "Anpassen → Connectors",
+        "Hinzufügen",
+        "Benutzerdefinierten Connector hinzufügen",
+        "Benutzerdefiniert → Web",
+        "Weiter",
+        "Verbinden",
+    ),
+}
+#: Where palaia used to send people; Claude shows no such menu any more.
+_CLAUDE_MENU_GONE = ("Settings → Connectors", "Einstellungen → Connectors")
+_CLAUDE_DOCS_PAGE = (
+    V3_ROOT / "site" / "docs" / "src" / "content" / "docs" / "connect" / "clients" / "claude-ai.md"
+)
+_CATALOG_TOKEN_RE = re.compile(r'"((?:[^"\\]|\\.)*)"|([,+])')
+
+
+def _catalog_entries(path: Path, key: str) -> dict[str, list[str]]:
+    """A catalog key's text per language, as the page shows it: the pieces
+    of a string joined, and one entry per item of a list of steps."""
+    source = path.read_text(encoding="utf-8")
+    starts = list(_CATALOG_LOCALE_RE.finditer(source))
+    assert starts, f"{path.name} has no language blocks"
+    found: dict[str, list[str]] = {}
+    for start, end in zip(starts, [*starts[1:], None], strict=True):
+        block = source[start.end() : end.start() if end else len(source)]
+        match = re.search(rf"^    {key}:(.*?)^    \w+:", block, re.DOTALL | re.MULTILINE)
+        assert match, f"{path.name} has no {start.group(1)!r} text {key!r}"
+        entries, current = [], ""
+        for text, mark in _CATALOG_TOKEN_RE.findall(match.group(1)):
+            if mark == ",":
+                entries.append(current)
+                current = ""
+            elif not mark:
+                current += json.loads(f'"{text}"')
+        found[start.group(1)] = [entry for entry in [*entries, current] if entry]
+    return found
+
+
+def _names(label: str, text: str) -> bool:
+    return re.search(rf"(?<!\w){re.escape(label)}(?!\w)", text) is not None
+
+
+def test_claudes_steps_by_hand_name_claudes_menu_in_each_language() -> None:
+    """The connect step's steps for adding palaia to Claude by hand name
+    Claude's menu as Claude shows it today, in the language the page shows,
+    and the docs page says the same: a renamed menu in one place, or the old
+    Settings path anywhere, turns this red."""
+    steps = {
+        lang: " ".join(texts)
+        for lang, texts in _catalog_entries(_CONNECT_STEP_TEXTS, "claudeSteps").items()
+    }
+    assert set(steps) == set(_CLAUDE_MENU), "the connect step's languages changed"
+    for lang, labels in _CLAUDE_MENU.items():
+        missing = [label for label in labels if not _names(label, steps[lang])]
+        assert not missing, f"the {lang!r} steps no longer name Claude's {missing}"
+        foreign = {
+            label
+            for other, others in _CLAUDE_MENU.items()
+            if other != lang
+            for label in others
+            if label not in labels and _names(label, steps[lang])
+        }
+        assert not foreign, f"the {lang!r} steps name Claude's menu in another language: {foreign}"
+    # The prefilled dialog ends on the same button.
+    opens = {
+        lang: " ".join(texts)
+        for lang, texts in _catalog_entries(_CONNECT_STEP_TEXTS, "opensClaude").items()
+    }
+    for lang, labels in _CLAUDE_MENU.items():
+        assert _names(labels[1], opens[lang]), f"{lang!r} opensClaude does not say {labels[1]!r}"
+    # The docs page, generated from clients.ts, names the English menu.
+    docs = _CLAUDE_DOCS_PAGE.read_text(encoding="utf-8")
+    for label in _CLAUDE_MENU["en"][:4]:
+        assert _names(label, docs), f"the Claude docs page does not name {label!r}"
+    for path in (_CONNECT_STEP_TEXTS, _CLIENTS_TS, _CLAUDE_DOCS_PAGE, SKILL_DIR / "SKILL.md"):
+        text = path.read_text(encoding="utf-8")
+        gone = [label for label in _CLAUDE_MENU_GONE if label in text]
+        assert not gone, f"{path.name} still names {gone}, which Claude no longer shows"
 
 
 # --- cloud access without a shell on the server (#649) ----------------------

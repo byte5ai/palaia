@@ -1,7 +1,11 @@
 /**
  * The connect step's own texts (ConnectStep.tsx), in English and German —
- * see `lib/i18n.ts`. Button and menu names inside ChatGPT, Claude and
- * Claude Desktop stay as their English interfaces show them. The panel for
+ * see `lib/i18n.ts`. Claude's way to a custom connector is named as
+ * Anthropic's help pages name it in each language (support.claude.com
+ * articles 11176164 and 11175166, claude.com/docs/connectors/custom/
+ * add-unlisted; checked 2026-11-29, pinned by test_install_skill_drift.py).
+ * Button and menu names inside ChatGPT and Claude Desktop stay as their
+ * English interfaces show them. The panel for
  * apps on the private network and the app list have catalogs of their own:
  * `components/ConnectPanel.messages.ts` and `lib/clients.messages.ts`.
  */
@@ -10,9 +14,12 @@ import { defineMessages } from "../../lib/i18n";
 export const connectStepMessages = defineMessages("connectStep", {
   en: {
     claudeSteps: [
-      "In the Claude app or on claude.ai, open Settings → Connectors.",
-      "Choose Add custom connector, name it palaia and paste the address.",
-      "Click Connect, sign in with your palaia account and allow access.",
+      "On claude.ai or in the Claude desktop app, open Customize → Connectors. Your phone's " +
+        "Claude app gets palaia from there.",
+      "Click Add, then Add custom connector (or Custom → Web). Name it palaia, paste the " +
+        "address and click Continue.",
+      "Keep the sign-in settings Claude detected and click Add. If Claude then shows Connect, " +
+        "click it, sign in with your palaia account and allow access.",
     ],
     chatgptSteps: [
       "On chatgpt.com (not the phone app), open Plugins, click +, then Add custom MCP server.",
@@ -55,9 +62,13 @@ export const connectStepMessages = defineMessages("connectStep", {
   },
   de: {
     claudeSteps: [
-      "Öffne in der Claude-App oder auf claude.ai Settings → Connectors.",
-      "Wähl Add custom connector, nenn ihn palaia und füg die Adresse ein.",
-      "Klick auf Connect, melde dich mit deinem palaia-Konto an und erlaube den Zugriff.",
+      "Öffne auf claude.ai oder in der Claude-Desktop-App Anpassen → Connectors. Die " +
+        "Claude-App auf deinem Handy übernimmt palaia von dort.",
+      "Klick auf Hinzufügen, dann auf Benutzerdefinierten Connector hinzufügen (oder " +
+        "Benutzerdefiniert → Web). Nenn ihn palaia, füg die Adresse ein und klick auf Weiter.",
+      "Lass die Anmeldeeinstellungen so, wie Claude sie erkannt hat, und klick auf " +
+        "Hinzufügen. Zeigt Claude dann Verbinden, klick darauf, melde dich mit deinem " +
+        "palaia-Konto an und erlaube den Zugriff.",
     ],
     chatgptSteps: [
       "Öffne auf chatgpt.com (nicht in der Handy-App) Plugins, klick auf + und dann auf Add " +
@@ -86,8 +97,8 @@ export const connectStepMessages = defineMessages("connectStep", {
       "Dashboard bleibt so oder so in deinem privaten Netzwerk.",
     turnOnCloud: "Cloud-Zugang einschalten",
     opensClaude:
-      "Öffnet Claude mit Name und Adresse schon eingetragen; prüf beides und klick auf Add. " +
-      "Oder füg palaia von Hand mit dieser Adresse hinzu:",
+      "Öffnet Claude mit Name und Adresse schon eingetragen; prüf beides und klick auf " +
+      "Hinzufügen. Oder füg palaia von Hand mit dieser Adresse hinzu:",
     copy: "Kopieren",
     copied: "Kopiert",
     addressCopied: "Adresse kopiert.",

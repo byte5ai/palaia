@@ -477,7 +477,9 @@ describe("first-run setup", () => {
     expect(apps[1]).toMatch(/^ChatGPT/);
     expect(apps.some((a) => /Claude Code CLI/.test(a))).toBe(true);
     expect(screen.getByText(`${PUBLIC}/mcp/default`)).toBeInTheDocument();
-    expect(screen.getByText(/settings → connectors/i)).toBeInTheDocument();
+    // Issue 714: Claude's menu as Anthropic's help pages name it today.
+    expect(screen.getByText(/open customize → connectors\./i)).toBeInTheDocument();
+    expect(screen.queryByText(/settings → connectors/i)).not.toBeInTheDocument();
 
     // Issue 648: ChatGPT's steps follow OpenAI's current flow (Plugins, no
     // developer mode) and say up front which plans can save notes.
@@ -1123,6 +1125,8 @@ describe("first-run setup in the browser's language (issue 704)", () => {
     );
     renderWizard("/onboarding?step=connect");
     await screen.findByRole("heading", { name: "Verbinde deine KI-App" });
+    // Claude's own menu in German (issue 714).
+    expect(screen.getByText(/Anpassen → Connectors\./)).toBeInTheDocument();
     expectNoEnglish();
     fireEvent.click(screen.getAllByRole("radio").find((r) => /^ChatGPT(?! Desktop)/.test(r.textContent ?? ""))!);
     expect(await screen.findByText(/^Damit ChatGPT im Browser Notizen speichern kann/)).toBeInTheDocument();
