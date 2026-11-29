@@ -22,11 +22,12 @@ and a document that offers no method palaia supports is refused at sign-in.
 
 from __future__ import annotations
 
+import base64
 import logging
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, quote_plus, urlsplit
 
 import httpx
 import pytest
@@ -236,6 +237,44 @@ async def test_chatgpt_cannot_authenticate_at_the_token_endpoint(
         _assert_invalid_client(refused, via_header=basic is not None)
 
         refreshed = await http.post("/oauth/token", data=_refresh(refresh_token))
+        assert refreshed.status_code == 200, refreshed.text
+
+
+def _basic(user: str, password: str) -> dict[str, str]:
+    """An ``Authorization: Basic`` header with ``user`` and ``password`` as given."""
+    return {"Authorization": "Basic " + base64.b64encode(f"{user}:{password}".encode()).decode()}
+
+
+#: A client id without a secret: what an OAuth library sends for a public
+#: client when it puts the client id in a Basic header, RFC 6749 §2.3.1
+#: style (form-encoded) or not (many libraries send it as it is). Neither
+#: carries a credential, so neither is client authentication.
+NO_CLIENT_AUTHENTICATION: dict[str, tuple[dict[str, str], dict[str, str]]] = {
+    "basic-encoded-id-empty-secret": ({}, _basic(quote_plus(CHATGPT_CLIENT_ID), "")),
+    "basic-unencoded-id-empty-secret": ({}, _basic(CHATGPT_CLIENT_ID, "")),
+    "empty-client-secret-field": ({"client_secret": ""}, {}),
+}
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("shape", sorted(NO_CLIENT_AUTHENTICATION))
+async def test_an_empty_secret_is_no_client_authentication(hub: CloudHub, shape: str) -> None:
+    """An empty value carries no credential: the code exchange and the
+    refresh succeed as for any public client."""
+    extra, headers = NO_CLIENT_AUTHENTICATION[shape]
+    async with hub.http(headers=CLOUD_ENTRY_HEADERS) as http:
+        await _sign_in(http)
+        code = await _code(http)
+
+        exchanged = await http.post(
+            "/oauth/token", data={**_code_exchange(code), **extra}, headers=headers
+        )
+        assert exchanged.status_code == 200, exchanged.text
+        refresh_token = str(exchanged.json()["refresh_token"])
+
+        refreshed = await http.post(
+            "/oauth/token", data={**_refresh(refresh_token), **extra}, headers=headers
+        )
         assert refreshed.status_code == 200, refreshed.text
 
 

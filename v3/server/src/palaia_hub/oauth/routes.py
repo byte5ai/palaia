@@ -35,7 +35,7 @@ import html
 import logging
 from secrets import compare_digest
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import unquote_plus, urlsplit
 
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
@@ -94,6 +94,16 @@ def _error_response(exc: OAuthError) -> JSONResponse:
 def _basic_auth(request: Request) -> tuple[str, str] | None:
     """Parse an HTTP Basic ``Authorization`` header, or ``None``.
 
+    RFC 6749 §2.3.1: the client id and the secret are each
+    ``application/x-www-form-urlencoded`` before they become the Basic
+    user and password, so both are decoded here. An encoded part holds no
+    raw ``:``, so the separator is the last one. Splitting there also reads
+    a client that sends an https ``client_id`` unencoded, as many HTTP
+    libraries do, instead of cutting it after ``https`` and taking the rest
+    for a secret (issue #726). No secret this hub issues contains ``:``,
+    ``%`` or ``+`` (:func:`palaia_hub.oauth.secrets_util.new_secret` is
+    URL-safe base64), so decoding leaves every one unchanged.
+
     A malformed header is treated as absent rather than as an error: the
     caller then falls through to ``client_secret_post``, and an unauthenticated
     request ends in the same ``invalid_client`` either way.
@@ -104,12 +114,15 @@ def _basic_auth(request: Request) -> tuple[str, str] | None:
         return None
     try:
         decoded = base64.b64decode(value, validate=True).decode("utf-8")
+        client_id, sep, client_secret = decoded.rpartition(":")
+        if not sep:
+            return None
+        return (
+            unquote_plus(client_id, errors="strict"),
+            unquote_plus(client_secret, errors="strict"),
+        )
     except (binascii.Error, UnicodeDecodeError, ValueError):
         return None
-    client_id, sep, client_secret = decoded.partition(":")
-    if not sep:
-        return None
-    return client_id, client_secret
 
 
 #: Path prefixes a ``next`` may never point at. These are backend surfaces,
