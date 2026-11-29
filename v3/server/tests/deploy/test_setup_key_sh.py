@@ -1,16 +1,27 @@
-"""``v3/deploy/setup-key.sh`` (issue #685): the install guide's password step.
+"""``v3/deploy/setup-key.sh`` (issues #685, #700): the install guide's password step.
 
-Someone whose server only has a password runs one readable line on their own
-computer, ``curl -fsSL https://get.palaia.ai/key | bash -s <user>@<address>``,
-and types the password once. These tests run the script the way that line
-does (piped into ``bash -s``, the terminal reached through ``/dev/tty``)
-against a stand-in ``ssh`` in a throwaway home, and check what the password
-reaches: ssh's askpass helper, once — never a command line, the screen or a
-file.
+Someone whose server only has a password gets a setup key on their own
+computer with one line, ``curl -fsSL https://get.palaia.ai/key | bash -s
+<user>@<address>``, which the assistant starts itself. The script asks for the
+password in a window of the operating system (macOS ``osascript``, Windows
+PowerShell from Git Bash, a Linux desktop's ``zenity`` or ``kdialog``); where
+no window can be shown it says so and asks on the terminal, with a star per
+character.
+
+These tests run the script the way that line does (piped into ``bash -s``)
+against stand-ins for ``ssh`` and for each window program, in a throwaway home
+with a PATH that holds nothing else, so no real window opens and no real
+program of the machine running the tests takes part. They check which window
+is used, what Cancel does, the terminal fallback, and what the password
+reaches: ssh's askpass helper, once, never a command line, the screen, an
+environment variable other than the one ssh reads, or a file. Whether a real
+window appears on the person's screen is the owner's test on macOS and
+Windows (see the PR); these tests pin the script's side of it.
 """
 
 from __future__ import annotations
 
+import base64
 import fcntl
 import os
 import pty
@@ -19,6 +30,7 @@ import shutil
 import subprocess
 import termios
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
@@ -26,41 +38,311 @@ import pytest
 DEPLOY_ROOT = Path(__file__).resolve().parents[3] / "deploy"
 SCRIPT = DEPLOY_ROOT / "setup-key.sh"
 TARGET = "root@198.51.100.7"
+BASH = shutil.which("bash")
+
+#: The real programs the script and the stand-ins use; nothing else of the
+#: machine running the tests is on the sandbox's PATH.
+_TOOLS = ("ssh-keygen", "mkdir", "chmod", "base64", "cat", "env")
 
 _FAKE_SSH = """#!/bin/sh
 # Stands in for ssh: records how the password and the key would reach it.
-printf '%s\\n' "$@" > "$CAPTURE/args"
+printf '%s\\n' "$@" > "$CAPTURE/ssh.args"
+env > "$CAPTURE/ssh.env"
 printf '%s' "$SSH_ASKPASS_REQUIRE" > "$CAPTURE/require"
 "$SSH_ASKPASS" "root@198.51.100.7's password: " > "$CAPTURE/askpass"
 cat > "$CAPTURE/stdin"
 exit "${FAKE_SSH_EXIT:-0}"
 """
 
+#: Stands in for a window program (osascript, powershell.exe, zenity,
+#: kdialog): records how it was started, then prints what the test put in
+#: ``<name>.out`` and exits with ``<name>.rc``, as the real one would after
+#: the person clicked.
+_FAKE_WINDOW = """#!/bin/sh
+name=${0##*/}
+printf '%s\\n' "$@" > "$CAPTURE/$name.args"
+env > "$CAPTURE/$name.env"
+cat "$CAPTURE/$name.out" 2>/dev/null
+exit "$(cat "$CAPTURE/$name.rc")"
+"""
+
 pytestmark = pytest.mark.skipif(
-    shutil.which("bash") is None or shutil.which("ssh-keygen") is None,
-    reason="needs bash and ssh-keygen",
+    BASH is None or any(shutil.which(tool) is None for tool in _TOOLS),
+    reason=f"needs bash and {', '.join(_TOOLS)}",
 )
 
 
-def _sandbox(tmp_path: Path, ssh_exit: int) -> tuple[dict[str, str], Path, Path]:
-    home, capture, fake_bin = tmp_path / "home", tmp_path / "capture", tmp_path / "bin"
-    for directory in (home, capture, fake_bin):
+@dataclass
+class Sandbox:
+    env: dict[str, str]
+    home: Path
+    capture: Path
+
+    def window(self, name: str, out: str, rc: int) -> None:
+        """Make ``name`` a window program that answers ``out`` with ``rc``."""
+        program = Path(self.env["PATH"].split(":")[0]) / name
+        program.write_text(_FAKE_WINDOW, encoding="utf-8")
+        program.chmod(0o755)
+        (self.capture / f"{name}.out").write_text(out, encoding="utf-8")
+        (self.capture / f"{name}.rc").write_text(str(rc), encoding="utf-8")
+
+    def started(self, name: str) -> list[str] | None:
+        """The arguments ``name`` was started with, or None if it never was."""
+        args = self.capture / f"{name}.args"
+        return args.read_text(encoding="utf-8").splitlines() if args.exists() else None
+
+    def started_env(self, name: str) -> dict[str, str]:
+        lines = (self.capture / f"{name}.env").read_text(encoding="utf-8").splitlines()
+        return dict(line.split("=", 1) for line in lines if "=" in line)
+
+
+def _sandbox(tmp_path: Path, ssh_exit: int = 0, **extra_env: str) -> Sandbox:
+    home, capture = tmp_path / "home", tmp_path / "capture"
+    fake_bin, tools = tmp_path / "bin", tmp_path / "tools"
+    for directory in (home, capture, fake_bin, tools):
         directory.mkdir(exist_ok=True)
+    for tool in _TOOLS:
+        link = tools / tool
+        if not link.exists():
+            link.symlink_to(shutil.which(tool) or tool)
     (fake_bin / "ssh").write_text(_FAKE_SSH, encoding="utf-8")
     (fake_bin / "ssh").chmod(0o755)
     env = {
         "HOME": str(home),
-        "PATH": f"{fake_bin}:{os.environ['PATH']}",
+        "PATH": f"{fake_bin}:{tools}",
         "CAPTURE": str(capture),
         "FAKE_SSH_EXIT": str(ssh_exit),
+        **extra_env,
     }
-    return env, home, capture
+    return Sandbox(env, home, capture)
 
 
-def _run_on_a_terminal(tmp_path: Path, password: str, ssh_exit: int) -> tuple[str, int, Path, Path]:
+def _run_without_a_terminal(box: Sandbox) -> subprocess.CompletedProcess[str]:
+    """Pipe the script into ``bash -s TARGET`` as an assistant's shell does:
+    no controlling terminal, so nobody could type anything into one."""
+    with SCRIPT.open("rb") as script:
+        return subprocess.run(
+            [str(BASH), "-s", TARGET],
+            stdin=script,
+            capture_output=True,
+            text=True,
+            env=box.env,
+            timeout=30,
+            start_new_session=True,
+        )
+
+
+def _assert_the_password_went_to_ssh_only(box: Sandbox, password: str, output: str) -> None:
+    """ssh got the password once through its askpass helper and the setup key
+    on stdin; the password is in no command line, no output, no file in the
+    home folder, and in no environment variable but the one ssh reads."""
+    assert (box.capture / "askpass").read_text(encoding="utf-8") == password + "\n"
+    assert (box.capture / "require").read_text(encoding="utf-8") == "force"
+    args = box.started("ssh")
+    assert args is not None
+    assert args[-2:] == [TARGET, "umask 077; mkdir -p .ssh && cat >> .ssh/authorized_keys"]
+    key_pub = (box.home / ".palaia-setup" / "key.pub").read_text(encoding="utf-8")
+    assert key_pub.rstrip().endswith(" palaia-setup")
+    assert (box.capture / "stdin").read_text(encoding="utf-8") == key_pub
+    for started in box.capture.glob("*.args"):
+        assert password not in started.read_text(encoding="utf-8"), started.name
+    ssh_env = box.started_env("ssh")
+    assert [name for name, value in ssh_env.items() if password in value] == ["SETUP_PW"]
+    assert password not in output
+    saved = [p for p in box.home.rglob("*") if p.is_file() and password.encode() in p.read_bytes()]
+    assert saved == [], saved
+    assert oct((box.home / ".palaia-setup").stat().st_mode & 0o777) == "0o700"
+
+
+def _assert_nothing_happened(box: Sandbox) -> None:
+    assert not (box.home / ".palaia-setup").exists()
+    assert box.started("ssh") is None
+
+
+# --- the window, on each operating system ----------------------------------
+
+
+def test_macos_asks_in_a_system_dialog_with_a_hidden_field(tmp_path: Path) -> None:
+    password = 'pa ss"w$rd\\1 ä'
+    box = _sandbox(tmp_path)
+    box.window("osascript", f"ok:{password}\n", 0)
+
+    result = _run_without_a_terminal(box)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Key added. Your password was not saved." in result.stdout
+    assert "terminal" not in result.stdout + result.stderr
+    args = box.started("osascript")
+    assert args is not None
+    script = "\n".join(args)
+    # AppleScript's display dialog with a hidden field, a timeout, and
+    # Cancel (error -128) told apart from a dialog that could not be shown.
+    assert 'default answer "" with hidden answer' in script
+    assert "giving up after" in script
+    assert "on error number -128" in script
+    # The text names the server; it and the timeout are run-handler arguments.
+    assert args[-2] == (
+        f"Server password for {TARGET}. palaia uses it once to add a setup key "
+        "and does not save it."
+    )
+    assert args[-1] == "300"
+    _assert_the_password_went_to_ssh_only(box, password, result.stdout + result.stderr)
+
+
+def test_macos_cancel_stops_cleanly(tmp_path: Path) -> None:
+    box = _sandbox(tmp_path)
+    box.window("osascript", "cancel:\n", 0)
+
+    result = _run_without_a_terminal(box)
+
+    assert result.returncode == 1
+    assert "No password was given, so no key was added. Nothing was saved." in result.stdout
+    assert "terminal" not in result.stdout + result.stderr
+    _assert_nothing_happened(box)
+
+
+def test_windows_asks_in_a_powershell_window(tmp_path: Path) -> None:
+    password = 'Grüße 1/2"x'
+    encoded = base64.b64encode(password.encode("utf-8")).decode("ascii")
+    box = _sandbox(tmp_path)
+    box.window("powershell.exe", f"ok:{encoded}\r\n", 0)
+
+    result = _run_without_a_terminal(box)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Key added. Your password was not saved." in result.stdout
+    args = box.started("powershell.exe")
+    assert args is not None
+    assert args[:3] == ["-NoProfile", "-NoLogo", "-Command"]
+    command = "\n".join(args[3:])
+    # Windows PowerShell 5.1's own window with a password field, which tells
+    # Cancel apart from a window that could not be shown.
+    assert "UseSystemPasswordChar = $true" in command
+    assert "'cancel:'" in command and "'none:'" in command
+    assert "Get-Credential" not in command
+    # Git Bash rewrites slashes and double quotes on the way to a Windows
+    # program; the command has neither.
+    assert "/" not in command and '"' not in command
+    env = box.started_env("powershell.exe")
+    assert TARGET in env["PALAIA_KEY_TEXT"]
+    assert env["PALAIA_KEY_SECONDS"] == "300"
+    _assert_the_password_went_to_ssh_only(box, password, result.stdout + result.stderr)
+
+
+def test_windows_cancel_stops_cleanly(tmp_path: Path) -> None:
+    box = _sandbox(tmp_path)
+    box.window("powershell.exe", "cancel:", 0)
+
+    result = _run_without_a_terminal(box)
+
+    assert result.returncode == 1
+    assert "No password was given, so no key was added. Nothing was saved." in result.stdout
+    _assert_nothing_happened(box)
+
+
+def test_linux_desktop_asks_in_zenity(tmp_path: Path) -> None:
+    password = "linux-desk top"
+    box = _sandbox(tmp_path, DISPLAY=":0")
+    box.window("zenity", f"{password}\n", 0)
+    box.window("kdialog", "not-this-one\n", 0)
+
+    result = _run_without_a_terminal(box)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    args = box.started("zenity")
+    assert args is not None
+    assert "--password" in args and "--timeout=300" in args
+    assert f"--title=palaia: server password for {TARGET}" in args
+    assert box.started("kdialog") is None
+    _assert_the_password_went_to_ssh_only(box, password, result.stdout + result.stderr)
+
+
+def test_linux_desktop_without_zenity_asks_in_kdialog(tmp_path: Path) -> None:
+    password = "kde-pass"
+    box = _sandbox(tmp_path, WAYLAND_DISPLAY="wayland-0")
+    box.window("kdialog", f"{password}\n", 0)
+
+    result = _run_without_a_terminal(box)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    args = box.started("kdialog")
+    assert args is not None
+    assert args[:3] == ["--title", "palaia", "--password"]
+    assert TARGET in args[3]
+    _assert_the_password_went_to_ssh_only(box, password, result.stdout + result.stderr)
+
+
+@pytest.mark.parametrize(("rc", "why"), [(1, "Cancel"), (5, "the timeout ran out")])
+def test_linux_cancel_or_timeout_stops_cleanly(tmp_path: Path, rc: int, why: str) -> None:
+    box = _sandbox(tmp_path, DISPLAY=":0")
+    box.window("zenity", "", rc)
+
+    result = _run_without_a_terminal(box)
+
+    assert result.returncode == 1, why
+    assert "No password was given, so no key was added. Nothing was saved." in result.stdout
+    _assert_nothing_happened(box)
+
+
+def test_without_a_desktop_no_linux_window_is_tried(tmp_path: Path) -> None:
+    """zenity and kdialog need a display; without one (a server, an SSH
+    session) they are never started."""
+    box = _sandbox(tmp_path)
+    box.window("zenity", "x\n", 0)
+    box.window("kdialog", "x\n", 0)
+
+    result = _run_without_a_terminal(box)
+
+    assert result.returncode == 3
+    assert box.started("zenity") is None and box.started("kdialog") is None
+    _assert_nothing_happened(box)
+
+
+def test_a_window_that_cannot_open_falls_through_to_the_next(tmp_path: Path) -> None:
+    """osascript without a GUI session fails without a Cancel; the script
+    tries the next window instead of giving up."""
+    box = _sandbox(tmp_path, DISPLAY=":0")
+    box.window("osascript", "", 1)
+    box.window("zenity", "next-one\n", 0)
+
+    result = _run_without_a_terminal(box)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert box.started("osascript") is not None
+    _assert_the_password_went_to_ssh_only(box, "next-one", result.stdout + result.stderr)
+
+
+def test_an_empty_password_adds_no_key(tmp_path: Path) -> None:
+    box = _sandbox(tmp_path)
+    box.window("osascript", "ok:\n", 0)
+
+    result = _run_without_a_terminal(box)
+
+    assert result.returncode == 1
+    assert "No password was given" in result.stdout
+    _assert_nothing_happened(box)
+
+
+def test_a_failed_login_from_the_window_says_so_and_fails(tmp_path: Path) -> None:
+    box = _sandbox(tmp_path, ssh_exit=255)
+    box.window("osascript", "ok:wrong-one\n", 0)
+
+    result = _run_without_a_terminal(box)
+
+    assert result.returncode == 1
+    assert "No key added. Nothing was saved." in result.stdout
+    assert "Key added." not in result.stdout.replace("No key added.", "")
+    assert not [p for p in box.home.rglob("*") if p.is_file() and b"wrong-one" in p.read_bytes()]
+
+
+# --- no window: the terminal, as before #700 --------------------------------
+
+
+def _run_on_a_terminal(tmp_path: Path, password: str, ssh_exit: int) -> tuple[str, int, Sandbox]:
     """Pipe the script into ``bash -s TARGET`` as curl would, with a real
-    terminal as the controlling tty, and type ``password`` with a correction."""
-    env, home, capture = _sandbox(tmp_path, ssh_exit)
+    terminal as the controlling tty and no window program, and type
+    ``password`` with a correction."""
+    box = _sandbox(tmp_path, ssh_exit)
     primary, secondary = pty.openpty()
 
     def own_terminal() -> None:
@@ -69,11 +351,11 @@ def _run_on_a_terminal(tmp_path: Path, password: str, ssh_exit: int) -> tuple[st
 
     with SCRIPT.open("rb") as script:
         process = subprocess.Popen(
-            ["bash", "-s", TARGET],
+            [str(BASH), "-s", TARGET],
             stdin=script,
             stdout=secondary,
             stderr=secondary,
-            env=env,
+            env=box.env,
             preexec_fn=own_terminal,
         )
     os.close(secondary)
@@ -116,39 +398,28 @@ def _run_on_a_terminal(tmp_path: Path, password: str, ssh_exit: int) -> tuple[st
     read_until(b"saved.")
     returncode = process.wait(timeout=30)
     os.close(primary)
-    return output.decode(errors="replace"), returncode, home, capture
+    return output.decode(errors="replace"), returncode, box
 
 
-def test_the_password_reaches_ssh_once_and_is_saved_nowhere(tmp_path: Path) -> None:
+def test_without_a_window_it_says_so_and_asks_on_the_terminal(tmp_path: Path) -> None:
     password = 'pa ss"w$rd\\1'
-    output, returncode, home, capture = _run_on_a_terminal(tmp_path, password, ssh_exit=0)
+    output, returncode, box = _run_on_a_terminal(tmp_path, password, ssh_exit=0)
 
     assert returncode == 0
-    # ssh got the password through the helper, and the setup key on stdin
-    # to add on the server — the key, not the password.
-    assert (capture / "askpass").read_text(encoding="utf-8") == password + "\n"
-    assert (capture / "require").read_text(encoding="utf-8") == "force"
-    args = (capture / "args").read_text(encoding="utf-8").splitlines()
-    assert args[-2:] == [TARGET, "umask 077; mkdir -p .ssh && cat >> .ssh/authorized_keys"]
-    key_pub = (home / ".palaia-setup" / "key.pub").read_text(encoding="utf-8")
-    assert key_pub.rstrip().endswith(" palaia-setup")
-    assert (capture / "stdin").read_text(encoding="utf-8") == key_pub
-    # Never in a command line, never on the screen, never in a file.
-    assert password not in "\n".join(args)
-    assert password not in output
+    assert (
+        "No password window can be shown here, so the password is asked in the terminal." in output
+    )
     assert "\b \b" in output  # the correction took a star back
-    saved = [p for p in home.rglob("*") if p.is_file() and password.encode() in p.read_bytes()]
-    assert saved == [], saved
     assert "Key added. Your password was not saved." in output
-    assert oct((home / ".palaia-setup").stat().st_mode & 0o777) == "0o700"
+    _assert_the_password_went_to_ssh_only(box, password, output)
 
 
 def test_a_failed_login_says_so_and_fails(tmp_path: Path) -> None:
-    output, returncode, home, _ = _run_on_a_terminal(tmp_path, "wrong-one", ssh_exit=255)
+    output, returncode, box = _run_on_a_terminal(tmp_path, "wrong-one", ssh_exit=255)
     assert returncode == 1
     assert "No key added. Nothing was saved." in output
     assert "Key added." not in output.replace("No key added.", "")
-    assert not [p for p in home.rglob("*") if p.is_file() and b"wrong-one" in p.read_bytes()]
+    assert not [p for p in box.home.rglob("*") if p.is_file() and b"wrong-one" in p.read_bytes()]
 
 
 def test_a_second_run_adds_the_key_it_made_the_first_time(tmp_path: Path) -> None:
@@ -156,47 +427,39 @@ def test_a_second_run_adds_the_key_it_made_the_first_time(tmp_path: Path) -> Non
     not a new one the first login never let in."""
     _run_on_a_terminal(tmp_path, "wrong-one", ssh_exit=255)
     key_pub = (tmp_path / "home" / ".palaia-setup" / "key.pub").read_text(encoding="utf-8")
-    output, returncode, home, capture = _run_on_a_terminal(tmp_path, "right-one", ssh_exit=0)
+    output, returncode, box = _run_on_a_terminal(tmp_path, "right-one", ssh_exit=0)
     assert returncode == 0
-    assert (home / ".palaia-setup" / "key.pub").read_text(encoding="utf-8") == key_pub
-    assert (capture / "stdin").read_text(encoding="utf-8") == key_pub
+    assert (box.home / ".palaia-setup" / "key.pub").read_text(encoding="utf-8") == key_pub
+    assert (box.capture / "stdin").read_text(encoding="utf-8") == key_pub
 
 
-def test_without_a_terminal_it_asks_for_one_and_touches_nothing(tmp_path: Path) -> None:
-    env, home, capture = _sandbox(tmp_path, ssh_exit=0)
-    with SCRIPT.open("rb") as script:
-        result = subprocess.run(
-            ["bash", "-s", TARGET],
-            stdin=script,
-            capture_output=True,
-            text=True,
-            env=env,
-            timeout=30,
-            start_new_session=True,  # no controlling terminal, so no /dev/tty
-        )
-    assert result.returncode == 1
-    assert "no terminal here to type the password into" in result.stderr
-    assert not (home / ".palaia-setup").exists()
-    assert not (capture / "args").exists()
+def test_with_no_window_and_no_terminal_it_says_so_and_touches_nothing(tmp_path: Path) -> None:
+    box = _sandbox(tmp_path)
+    result = _run_without_a_terminal(box)
+    assert result.returncode == 3
+    assert "No password window can be shown here" in result.stdout
+    assert "no terminal here to type the password into either" in result.stderr
+    _assert_nothing_happened(box)
 
 
 @pytest.mark.parametrize("target", ["", "198.51.100.7", "-oProxyCommand=x@host", "@host"])
 def test_it_needs_a_user_and_an_address(tmp_path: Path, target: str) -> None:
-    env, home, capture = _sandbox(tmp_path, ssh_exit=0)
+    box = _sandbox(tmp_path)
+    box.window("osascript", "ok:never-asked\n", 0)
     with SCRIPT.open("rb") as script:
         result = subprocess.run(
-            ["bash", "-s", "--", target],
+            [str(BASH), "-s", "--", target],
             stdin=script,
             capture_output=True,
             text=True,
-            env=env,
+            env=box.env,
             timeout=30,
             start_new_session=True,
         )
     assert result.returncode == 2
     assert "bash -s <user>@<address>" in result.stderr
-    assert not (home / ".palaia-setup").exists()
-    assert not (capture / "args").exists()
+    assert box.started("osascript") is None
+    _assert_nothing_happened(box)
 
 
 def test_a_download_cut_short_runs_nothing() -> None:
