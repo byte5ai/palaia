@@ -65,6 +65,11 @@ capability a user would notice.
   private network and palaia's first-run setup, up to connecting your first
   AI app, now show German or English, whichever your browser prefers
   (English for any other language). (#704)
+- **The setup guide names the buttons you see in German too.** The setup
+  page and palaia's setup follow your browser's language, but the
+  assistant guiding you still named their buttons and steps in English. It
+  now names each one as your page shows it, for example "Mit Tailscale
+  verbinden" instead of "Connect with Tailscale". (#713)
 - **palaia suggests a password for your account.** For browsers without a
   password manager of their own, "Create your account" has a "Suggest a
   password" button: it puts a long, easy-to-read password into both password
