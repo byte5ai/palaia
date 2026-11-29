@@ -14,6 +14,39 @@ export const connectPanelMessages = defineMessages("connectPanel", {
       `Tool sets limit which memories and tools ${app} sees. Fewer tools help an AI pick the ` +
       "right one. Change them under Settings › Advanced.",
     revoked: (app: string) => `${app} can no longer use palaia.`,
+    more: "More options",
+    waitingFor: (app: string) => `Waiting for ${app} …`,
+    lastRequest: (ago: string) => `Last request ${ago}`,
+    signedInAgo: (ago: string) => `Signed in ${ago}`,
+    connectAgainHint: (app: string) =>
+      `Setting up ${app} on another computer, or again on this one? Connect again.`,
+    connectAgain: "Connect again",
+    signOut: "Sign out",
+    signOutTitle: (app: string) => `Sign ${app} out?`,
+    signOutBody: (app: string) =>
+      `${app} can no longer renew its sign-in. It stops reading and saving your memories ` +
+      "once the current one runs out, within 15 minutes by default. To connect it again, " +
+      "paste the command again.",
+    signedOut: (app: string) => `${app} is signed out.`,
+    signInIntro: (app: string) =>
+      `${app} signs in with your palaia account, so there is no access key to copy.`,
+    pasteInTerminal: "Paste this into a terminal and press Enter",
+    signInNext: "Your browser opens: sign in with your palaia account and click Allow.",
+    letAppSetUp: (app: string) => `Or let ${app} set it up`,
+    pasteIntoChat: (app: string) => `Paste it into a chat with ${app}.`,
+    keyInsteadHint: "No browser on this computer, or signing in doesn’t work? Use an access key.",
+    useKeyInstead: "Use an access key instead",
+    signInInsteadHint: (app: string) =>
+      `${app} can also sign in with your palaia account, with no key to copy.`,
+    useSignInInstead: "Sign in with your account instead",
+    createKeyTitle: (app: string) => `Create an access key for ${app}`,
+    createKeyHint: "Next you paste one command, and the key is already in it.",
+    alreadySetUp: (app: string) => `Already set up ${app}? Then try it`,
+    replaceToContinue:
+      "Not set up yet, or the key is lost? palaia shows a key only once, so replace it: you get " +
+      "a new command, and the old key stops working.",
+    askIt: (app: string) => `Ask ${app}: “What do you remember about this project?”`,
+    desktopTestThen: "Then start a chat and send this:",
     replacedDesktop: "New access key created. Update your local settings.",
     replaced: "New access key created. Paste the new command into the app.",
     replacedOldMayWork: (detail: string) =>
@@ -27,18 +60,9 @@ export const connectPanelMessages = defineMessages("connectPanel", {
     accessKey: "Access key",
     testPrompt: "Test prompt",
     connected: "Connected",
-    waitingForFirstUse: "Waiting for first use",
-    readyToConnect: "Ready to connect",
-    connectedLastRequest: (ago: string) => `Connected — last request ${ago}.`,
-    keyCreatedDesktop: "Access key created. Copy the settings below, then test the connection.",
-    keyCreated: "Access key created. Paste it into the app, then test the connection.",
     introDesktop: "Connect directly from a computer that can reach this palaia.",
-    intro: (app: string) => `Create an access key for ${app}, then paste one command.`,
     desktopSettingsTab: "Desktop settings",
     codexCliTab: "Codex CLI",
-    commandTab: "Command",
-    promptTab: "Prompt",
-    configFileTab: "Config file",
     title: (app: string) => `Connect ${app}`,
     chooseWhat: (app: string) => `Choose what ${app} can use`,
     memory: "Memory",
@@ -50,7 +74,6 @@ export const connectPanelMessages = defineMessages("connectPanel", {
     selectOne: "Select at least one memory.",
     noMemoryYet: "This tool set has no memory yet. The key works as soon as you create one.",
     everyMemory: "Every memory, read and save.",
-    advanced: "Advanced",
     creatingKey: "Creating access key…",
     createKey: "Create access key",
     setUp: "Set up the connection",
@@ -61,19 +84,9 @@ export const connectPanelMessages = defineMessages("connectPanel", {
     download: (file: string) => `Download ${file}`,
     saveWhere: (app: string) => `Save it where ${app} reads its settings.`,
     copyPrompt: "Copy prompt",
-    setsItselfUp: "The app sets itself up and reports back.",
     keyShownOnce: "Access key (shown once)",
     keepKeyLocal: "Keep the key in your local settings. Paste only the test prompt into chat.",
-    keyInCommand: "It’s already in the command above. Copy it now — palaia can’t show it again.",
-    keyLost:
-      "This connection needs the access key shown when it was created. Lost it? Replace the " +
-      "access key below — the old one stops working.",
-    test: "Test the connection",
-    copyTestPrompt: "Copy test prompt",
-    askApp: (app: string) =>
-      `Ask ${app}: “What do you remember about this project?” This turns green when palaia ` +
-      "receives the request.",
-    waitingFirstRequest: "Waiting for the first request…",
+    keyInCommand: "It’s already in the command above. palaia can’t show it again.",
     replaceKey: "Replace access key",
     revokeAccess: "Revoke access",
     revokeTitle: (app: string) => `Revoke access for ${app}?`,
@@ -92,6 +105,45 @@ export const connectPanelMessages = defineMessages("connectPanel", {
       `Ein Tool-Set legt fest, welche Gedächtnisse und Tools ${app} sieht. Mit weniger Tools ` +
       "findet eine KI leichter das richtige. Ändern kannst du sie unter Settings › Advanced.",
     revoked: (app: string) => `${app} kann palaia nicht mehr nutzen.`,
+    more: "Weitere Optionen",
+    waitingFor: (app: string) => `Warte auf ${app} …`,
+    lastRequest: (ago: string) => `Letzte Anfrage ${ago}`,
+    signedInAgo: (ago: string) => `Angemeldet ${ago}`,
+    connectAgainHint: (app: string) =>
+      `${app} auf einem anderen Computer oder hier noch einmal einrichten? Verbinde neu.`,
+    connectAgain: "Neu verbinden",
+    signOut: "Abmelden",
+    signOutTitle: (app: string) => `${app} abmelden?`,
+    signOutBody: (app: string) =>
+      `${app} kann seine Anmeldung nicht mehr erneuern. Sobald die aktuelle abläuft, ` +
+      "standardmäßig nach höchstens 15 Minuten, kann die App deine Gedächtnisse nicht mehr " +
+      "lesen und nichts mehr darin speichern. Um sie wieder zu verbinden, füg den Befehl " +
+      "noch einmal ein.",
+    signedOut: (app: string) => `${app} ist abgemeldet.`,
+    signInIntro: (app: string) =>
+      `${app} meldet sich mit deinem palaia-Konto an, du musst also keinen Zugangsschlüssel ` +
+      "kopieren.",
+    pasteInTerminal: "Füg das in ein Terminal ein und drück Enter",
+    signInNext:
+      "Dein Browser öffnet sich: Melde dich mit deinem palaia-Konto an und klick auf Allow.",
+    letAppSetUp: (app: string) => `Oder lass ${app} das einrichten`,
+    pasteIntoChat: (app: string) => `Füg das in einen Chat mit ${app} ein.`,
+    keyInsteadHint:
+      "Kein Browser auf diesem Computer, oder die Anmeldung klappt nicht? Nimm einen " +
+      "Zugangsschlüssel.",
+    useKeyInstead: "Stattdessen einen Zugangsschlüssel nutzen",
+    signInInsteadHint: (app: string) =>
+      `${app} kann sich auch mit deinem palaia-Konto anmelden, ganz ohne Schlüssel zum Kopieren.`,
+    useSignInInstead: "Stattdessen mit deinem Konto anmelden",
+    createKeyTitle: (app: string) => `Erstell einen Zugangsschlüssel für ${app}`,
+    createKeyHint: "Danach fügst du einen Befehl ein, in dem der Schlüssel schon steht.",
+    alreadySetUp: (app: string) => `${app} schon eingerichtet? Dann probier es aus`,
+    replaceToContinue:
+      "Noch nicht eingerichtet, oder der Schlüssel ist weg? palaia zeigt einen Schlüssel nur " +
+      "einmal, also ersetz ihn: Du bekommst einen neuen Befehl, und der alte Schlüssel " +
+      "funktioniert nicht mehr.",
+    askIt: (app: string) => `Frag ${app}: „Was weißt du über dieses Projekt?“`,
+    desktopTestThen: "Beginne dann einen Chat und schick das hier:",
     replacedDesktop: "Neuer Zugangsschlüssel erstellt. Aktualisier deine lokalen Einstellungen.",
     replaced: "Neuer Zugangsschlüssel erstellt. Füg den neuen Befehl in die App ein.",
     replacedOldMayWork: (detail: string) =>
@@ -105,20 +157,9 @@ export const connectPanelMessages = defineMessages("connectPanel", {
     accessKey: "Zugangsschlüssel",
     testPrompt: "Test-Prompt",
     connected: "Verbunden",
-    waitingForFirstUse: "Wartet auf die erste Nutzung",
-    readyToConnect: "Bereit zum Verbinden",
-    connectedLastRequest: (ago: string) => `Verbunden – letzte Anfrage ${ago}.`,
-    keyCreatedDesktop:
-      "Zugangsschlüssel erstellt. Kopier die Einstellungen unten und teste dann die Verbindung.",
-    keyCreated: "Zugangsschlüssel erstellt. Füg ihn in die App ein und teste dann die Verbindung.",
     introDesktop: "Verbinde dich direkt von einem Computer, der dieses palaia erreicht.",
-    intro: (app: string) =>
-      `Erstell einen Zugangsschlüssel für ${app} und füg dann einen Befehl ein.`,
     desktopSettingsTab: "Desktop-Einstellungen",
     codexCliTab: "Codex CLI",
-    commandTab: "Befehl",
-    promptTab: "Prompt",
-    configFileTab: "Konfigurationsdatei",
     title: (app: string) => `${app} verbinden`,
     chooseWhat: (app: string) => `Wähl, was ${app} nutzen darf`,
     memory: "Gedächtnis",
@@ -132,7 +173,6 @@ export const connectPanelMessages = defineMessages("connectPanel", {
       "Dieses Tool-Set hat noch kein Gedächtnis. Der Schlüssel funktioniert, sobald du eins " +
       "anlegst.",
     everyMemory: "Jedes Gedächtnis, lesen und speichern.",
-    advanced: "Erweitert",
     creatingKey: "Zugangsschlüssel wird erstellt…",
     createKey: "Zugangsschlüssel erstellen",
     setUp: "Verbindung einrichten",
@@ -143,21 +183,10 @@ export const connectPanelMessages = defineMessages("connectPanel", {
     download: (file: string) => `${file} herunterladen`,
     saveWhere: (app: string) => `Speichere sie dort, wo ${app} seine Einstellungen liest.`,
     copyPrompt: "Prompt kopieren",
-    setsItselfUp: "Die App richtet sich selbst ein und meldet sich zurück.",
     keyShownOnce: "Zugangsschlüssel (wird nur einmal gezeigt)",
     keepKeyLocal:
       "Lass den Schlüssel in deinen lokalen Einstellungen. Füg nur den Test-Prompt in den Chat ein.",
-    keyInCommand:
-      "Er steht schon im Befehl oben. Kopier ihn jetzt – palaia kann ihn nicht noch einmal zeigen.",
-    keyLost:
-      "Diese Verbindung braucht den Zugangsschlüssel, der beim Erstellen angezeigt wurde. " +
-      "Verloren? Ersetz den Zugangsschlüssel unten – der alte funktioniert dann nicht mehr.",
-    test: "Verbindung testen",
-    copyTestPrompt: "Test-Prompt kopieren",
-    askApp: (app: string) =>
-      `Frag ${app}: „Was weißt du über dieses Projekt?“ Das hier wird grün, sobald palaia die ` +
-      "Anfrage bekommt.",
-    waitingFirstRequest: "Warte auf die erste Anfrage…",
+    keyInCommand: "Er steht schon im Befehl oben. palaia kann ihn nicht noch einmal zeigen.",
     replaceKey: "Zugangsschlüssel ersetzen",
     revokeAccess: "Zugriff entziehen",
     revokeTitle: (app: string) => `${app} den Zugriff entziehen?`,

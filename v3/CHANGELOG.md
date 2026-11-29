@@ -85,6 +85,26 @@ capability a user would notice.
   `invalid_client_metadata`: Claude's identity lists one more sign-in method
   than palaia allows. palaia now accepts such an app with the two methods it
   allows and never grants it more. (#705)
+- **Claude Code connects for all your folders, and a new key works the
+  first time.** The command on the connect page added palaia only for the
+  folder it ran in, and running it again with a new key failed because
+  palaia was already there. It now adds palaia for every folder, first
+  removes an earlier palaia entry, and ends by checking the connection.
+  Where palaia was added before for one folder only, the page says to paste
+  the lines there once too. (#703)
+- **Claude Code can sign in with your palaia account.** With cloud access
+  on, the connect page offers Claude Code a browser sign-in first: paste the
+  lines into a terminal, sign in and allow it, with no key to copy. The page
+  says "Connected" once the sign-in is done. When Claude Code is already
+  signed in, the page says since when and offers "Connect again" (for
+  another computer, or after removing palaia from Claude Code) and "Sign
+  out". Access keys stay the way in without cloud access. (#703)
+- **One step at a time on the connect page.** Each app shows only its next
+  step and one status line, "Waiting for Claude Code …" until it is
+  connected. Permissions, the request to paste to the app itself, and
+  replacing or revoking a key are under "More options". After you replace a
+  key, the page waits for the new key instead of still calling the app
+  connected. (#703)
 
 ## 3.0.0-rc12 — 2026-11-28 (release candidate)
 

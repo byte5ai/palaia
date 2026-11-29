@@ -1,18 +1,20 @@
 /**
  * ConnectPanel — connecting one AI app.
  *
- * Issue 270: per-memory Read/Save, all checked; untouched sends no `scopes`
- * (the server default), unchecking sends a narrower list, unchecking all is
- * blocked. Issue 318: the snippets carry the freshly created access key; a
- * panel that only found an existing key says how to get a new one. Report
- * §3.4/§5.5: only existing tool sets can be chosen (under Advanced), and
- * access can be revoked or the key replaced.
+ * Issue 703: one step at a time, one status line tied to the key (or the
+ * sign-in) on screen, everything else under "More options"; browser
+ * sign-in first where the app and this palaia can, the access key as the
+ * fallback. Issue 270: per-memory Read/Save, all checked; untouched sends
+ * no `scopes` (the server default), unchecking sends a narrower list,
+ * unchecking all is blocked. Issue 318: the snippets carry the freshly
+ * created access key. Report §3.4/§5.5: only existing tool sets can be
+ * chosen, and access can be revoked or the key replaced.
  */
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { GatewayProfile, TokenInfo } from "../lib/api/client";
-import { api } from "../lib/api/client";
+import type { GatewayProfile, SignedInApp, TokenInfo } from "../lib/api/client";
+import { api, ApiError } from "../lib/api/client";
 import type { GuidedClient } from "../lib/clients";
 import { TOKEN_PLACEHOLDER } from "../lib/clients";
 import { ConnectPanel } from "./ConnectPanel";
@@ -37,6 +39,19 @@ const CLIENT: GuidedClient = {
     mimeType: "application/json",
     content: `{"url": "${origin}/mcp/${profile}", "token": "${token ?? TOKEN_PLACEHOLDER}"}`,
   }),
+};
+
+const SIGN_IN_ID = "https://client.example/metadata.json";
+const ISSUER = "https://hub.example.com";
+
+/** The same app, able to sign in with the owner's account. */
+const SIGNING_CLIENT: GuidedClient = {
+  ...CLIENT,
+  signIn: {
+    clientId: SIGN_IN_ID,
+    command: (mcpUrl) => `add ${mcpUrl}\nlogin`,
+    prompt: (mcpUrl) => `Please add ${mcpUrl}`,
+  },
 };
 
 const KEY: TokenInfo = {
@@ -66,6 +81,16 @@ const DEFAULT_PROFILE: GatewayProfile = {
 
 const CODEX_ONLY: GatewayProfile = { ...DEFAULT_PROFILE, path: "codex-only", vaults: ["work"], tool_count: 4 };
 
+function signedIn(overrides: Partial<SignedInApp> = {}): SignedInApp {
+  return {
+    client_id: SIGN_IN_ID,
+    client_name: "Test Client",
+    profile: "default",
+    signed_in_at: new Date(Date.now() - 60_000).toISOString(),
+    ...overrides,
+  };
+}
+
 function mount(props: Partial<Parameters<typeof ConnectPanel>[0]> = {}) {
   return render(
     <ToastProvider>
@@ -74,9 +99,108 @@ function mount(props: Partial<Parameters<typeof ConnectPanel>[0]> = {}) {
   );
 }
 
+/** The "More options" disclosure of the panel. */
+function more(): HTMLDetailsElement {
+  return screen.getByText("More options", { selector: "summary" }).closest("details")!;
+}
+
+function openMore(): HTMLDetailsElement {
+  const details = more();
+  fireEvent.click(within(details).getByText("More options"));
+  details.open = true;
+  return details;
+}
+
+/** Everything outside "More options" — what the panel shows at a glance. */
+function atAGlance(): string {
+  const card = more().closest(".card")!.cloneNode(true) as HTMLElement;
+  card.querySelectorAll("details").forEach((details) => details.remove());
+  return card.textContent ?? "";
+}
+
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+});
+
+describe("one step at a time (issue 703)", () => {
+  it("starts with creating the key; what the app may use waits under More options", async () => {
+    vi.spyOn(api, "listTokens").mockResolvedValue([]);
+    vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([DEFAULT_PROFILE, CODEX_ONLY]);
+
+    mount();
+
+    expect(await screen.findByText("Create an access key for Test Client")).toBeInTheDocument();
+    await screen.findByText("personal");
+    expect(screen.getByRole("button", { name: "Create access key" })).toBeInTheDocument();
+    // The permissions, the tool set: there, but folded away.
+    expect(more().open).toBe(false);
+    expect(within(more()).getAllByRole("checkbox")).toHaveLength(4);
+    expect(within(more()).getByLabelText("Tool set")).toBeInTheDocument();
+    // Nothing of a later step yet, and no second status line.
+    const shown = atAGlance();
+    expect(shown).not.toMatch(/connect https?:/);
+    expect(shown).not.toMatch(/Replace access key|Revoke access|Waiting for|Connected/);
+  });
+
+  it("then shows only the command to paste, and waits for this app", async () => {
+    vi.spyOn(api, "listTokens").mockResolvedValue([]);
+    vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([DEFAULT_PROFILE]);
+    vi.spyOn(api, "createToken").mockResolvedValue(ISSUED);
+    vi.stubGlobal(
+      "URL",
+      Object.assign(URL, { createObjectURL: () => "blob:test", revokeObjectURL: () => {} }),
+    );
+
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Create access key" }));
+
+    await screen.findByText(/^connect .*\/mcp\/default --token plt_secret$/);
+    const shown = atAGlance();
+    expect(shown).not.toContain("Create an access key");
+    expect(shown.match(/Waiting for Test Client …/g)).toHaveLength(1);
+    expect(shown).not.toMatch(/Connected/);
+    // The prompt, the file, the key alone, Replace and Revoke: under More options.
+    expect(shown).not.toMatch(/Please connect to|Download test\.json|shown once|Replace access key|Revoke access/);
+    const options = openMore();
+    expect(within(options).getByText(/with plt_secret$/)).toBeInTheDocument();
+    expect(within(options).getByText("Download test.json")).toBeInTheDocument();
+    expect(within(options).getByText("plt_secret")).toBeInTheDocument();
+    expect(within(options).getByRole("button", { name: "Replace access key" })).toBeInTheDocument();
+    expect(within(options).getByRole("button", { name: "Revoke access" })).toBeInTheDocument();
+  });
+
+  it("once connected, says since when and brings Replace and Revoke forward", async () => {
+    vi.spyOn(api, "listTokens").mockResolvedValue([
+      { ...KEY, last_used_at: new Date(Date.now() - 120_000).toISOString() },
+    ]);
+    vi.spyOn(api, "listGatewayProfiles").mockRejectedValue(new Error("no gateway"));
+
+    mount();
+
+    expect(await screen.findByText("Last request 2 min ago")).toBeInTheDocument();
+    expect(screen.getByText("Connected", { selector: ".pill" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Replace access key" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Revoke access" })).toBeInTheDocument();
+    expect(screen.queryByText(/Waiting for/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/--token/)).not.toBeInTheDocument();
+  });
+
+  it("a key it can't show again: try the app first, replace it if it was never set up", async () => {
+    vi.spyOn(api, "listTokens").mockResolvedValue([KEY]);
+    vi.spyOn(api, "listGatewayProfiles").mockRejectedValue(new Error("no gateway"));
+
+    mount();
+
+    expect(await screen.findByText("Already set up Test Client? Then try it")).toBeInTheDocument();
+    expect(screen.getByText(/Ask Test Client: “What do you remember about this project\?”/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Replace access key" })).toBeInTheDocument();
+    expect(screen.getByText("Waiting for Test Client …")).toBeInTheDocument();
+    // No command that cannot work: no placeholder, no key.
+    expect(screen.queryByText(new RegExp(TOKEN_PLACEHOLDER))).not.toBeInTheDocument();
+    expect(screen.queryByText("plt_secret")).not.toBeInTheDocument();
+  });
 });
 
 describe("choosing what the app can use (issue 270)", () => {
@@ -101,7 +225,9 @@ describe("choosing what the app can use (issue 270)", () => {
     const create = vi.spyOn(api, "createToken").mockResolvedValue(ISSUED);
 
     mount();
-    fireEvent.click(await screen.findByLabelText("Save to work"));
+    await screen.findByText("work");
+    openMore();
+    fireEvent.click(screen.getByLabelText("Save to work"));
     fireEvent.click(screen.getByRole("button", { name: /create access key/i }));
 
     await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
@@ -130,7 +256,9 @@ describe("choosing what the app can use (issue 270)", () => {
     vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([{ ...DEFAULT_PROFILE, vaults: ["work"] }]);
 
     mount();
-    fireEvent.click(await screen.findByLabelText("Read work"));
+    await screen.findByText("work");
+    openMore();
+    fireEvent.click(screen.getByLabelText("Read work"));
     fireEvent.click(screen.getByLabelText("Save to work"));
 
     expect(screen.getByRole("alert")).toHaveTextContent("Select at least one memory.");
@@ -151,7 +279,7 @@ describe("choosing what the app can use (issue 270)", () => {
 });
 
 describe("the tool set (report §3.4)", () => {
-  it("offers only existing tool sets, under Advanced, and creates the key for the one picked", async () => {
+  it("offers only existing tool sets and creates the key for the one picked", async () => {
     vi.spyOn(api, "listTokens").mockResolvedValue([]);
     vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([DEFAULT_PROFILE, CODEX_ONLY]);
     const create = vi.spyOn(api, "createToken").mockResolvedValue(ISSUED);
@@ -191,9 +319,16 @@ describe("the access key in the snippets (issue 318)", () => {
     vi.spyOn(api, "listTokens").mockResolvedValue([]);
     vi.spyOn(api, "listGatewayProfiles").mockRejectedValue(new Error("no gateway"));
     vi.spyOn(api, "createToken").mockResolvedValue(ISSUED);
+    const blobs: Blob[] = [];
     vi.stubGlobal(
       "URL",
-      Object.assign(URL, { createObjectURL: () => "blob:test", revokeObjectURL: () => {} }),
+      Object.assign(URL, {
+        createObjectURL: (blob: Blob) => {
+          blobs.push(blob);
+          return "blob:test";
+        },
+        revokeObjectURL: () => {},
+      }),
     );
 
     mount();
@@ -201,39 +336,11 @@ describe("the access key in the snippets (issue 318)", () => {
 
     const command = await screen.findByText(/^connect .*\/mcp\/default --token plt_secret$/);
     expect(command.textContent).not.toContain(TOKEN_PLACEHOLDER);
-    expect(screen.getByText("Access key (shown once)")).toBeInTheDocument();
-    expect(screen.getByText(/palaia can.t show it again/i)).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("tab", { name: "Prompt" }));
-    expect(screen.getByText(/with plt_secret$/)).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("tab", { name: "Config file" }));
-    expect(screen.getByText(/"token": "plt_secret"/)).toBeInTheDocument();
-  });
-
-  it("an existing key's command shows the placeholder and says how to get a new key", async () => {
-    vi.spyOn(api, "listTokens").mockResolvedValue([KEY]);
-    vi.spyOn(api, "listGatewayProfiles").mockRejectedValue(new Error("no gateway"));
-
-    mount();
-
-    const command = await screen.findByText(/^connect .*\/mcp\/default --token /);
-    expect(command.textContent).toContain(TOKEN_PLACEHOLDER);
-    expect(screen.getByText(/lost it\? replace the access key/i)).toBeInTheDocument();
-    expect(screen.queryByText("plt_secret")).not.toBeInTheDocument();
-    expect(screen.getByText("Waiting for first use")).toBeInTheDocument();
-  });
-
-  it("says when the app is connected", async () => {
-    vi.spyOn(api, "listTokens").mockResolvedValue([
-      { ...KEY, last_used_at: new Date(Date.now() - 120_000).toISOString() },
-    ]);
-    vi.spyOn(api, "listGatewayProfiles").mockRejectedValue(new Error("no gateway"));
-
-    mount();
-
-    expect(await screen.findAllByText(/connected — last request 2 min ago/i)).not.toHaveLength(0);
-    expect(screen.getByText("Connected", { selector: ".pill" })).toBeInTheDocument();
+    const options = openMore();
+    expect(within(options).getByText("Access key (shown once)")).toBeInTheDocument();
+    expect(within(options).getByText(/palaia can.t show it again/i)).toBeInTheDocument();
+    expect(within(options).getByText(/with plt_secret$/)).toBeInTheDocument();
+    expect(await blobs.at(-1)!.text()).toContain('"token": "plt_secret"');
   });
 });
 
@@ -246,7 +353,8 @@ describe("revoking and replacing (report §5.5)", () => {
     const onTokenRevoked = vi.fn();
 
     mount({ onTokenRevoked });
-    fireEvent.click(await screen.findByRole("button", { name: "Revoke access" }));
+    await screen.findByText("Already set up Test Client? Then try it");
+    fireEvent.click(within(openMore()).getByRole("button", { name: "Revoke access" }));
     const dialog = screen.getByRole("dialog", { name: "Revoke access for Test Client?" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Revoke access" }));
 
@@ -278,6 +386,41 @@ describe("revoking and replacing (report §5.5)", () => {
     expect(await screen.findByText(/--token plt_new$/)).toBeInTheDocument();
   });
 
+  it("after a replacement, waits for the new key — the old key's requests don't count", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const used = new Date(Date.now() - 120_000).toISOString();
+    const oldKey = { ...KEY, last_used_at: used };
+    const newKey = { ...KEY, id: "tok_new", created_at: new Date().toISOString() };
+    const list = vi.spyOn(api, "listTokens").mockResolvedValue([oldKey]);
+    vi.spyOn(api, "listGatewayProfiles").mockRejectedValue(new Error("no gateway"));
+    vi.spyOn(api, "createToken").mockResolvedValue({ info: newKey, token: "plt_new" });
+    vi.spyOn(api, "revokeToken").mockResolvedValue(undefined);
+
+    mount();
+    expect(await screen.findByText("Last request 2 min ago")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Replace access key" }));
+    // From here on palaia lists the old key — revoked, but with its last
+    // request — and the new one, not used yet.
+    list.mockResolvedValue([{ ...oldKey, revoked_at: new Date().toISOString() }, newKey]);
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Replace access key" }));
+
+    expect(await screen.findByText(/--token plt_new$/)).toBeInTheDocument();
+    expect(screen.getByText("Waiting for Test Client …")).toBeInTheDocument();
+    expect(screen.queryByText("Connected", { selector: ".pill" })).not.toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+    expect(screen.getByText("Waiting for Test Client …")).toBeInTheDocument();
+    expect(screen.queryByText("Connected", { selector: ".pill" })).not.toBeInTheDocument();
+
+    // The new key's first request.
+    list.mockResolvedValue([
+      { ...oldKey, revoked_at: new Date().toISOString() },
+      { ...newKey, last_used_at: new Date().toISOString() },
+    ]);
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+    expect(await screen.findByText("Connected", { selector: ".pill" })).toBeInTheDocument();
+    expect(screen.queryByText(/Waiting for/)).not.toBeInTheDocument();
+  });
+
   it("keeps the new key on screen when palaia then can't list the old ones", async () => {
     vi.spyOn(api, "listTokens")
       .mockResolvedValueOnce([KEY])
@@ -291,7 +434,7 @@ describe("revoking and replacing (report §5.5)", () => {
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Replace access key" }));
 
     expect(await screen.findByText(/--token plt_new$/)).toBeInTheDocument();
-    expect(screen.getByText("plt_new")).toBeInTheDocument();
+    expect(within(more()).getByText("plt_new")).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent(/the old one may still work/i);
   });
 
@@ -312,6 +455,167 @@ describe("revoking and replacing (report §5.5)", () => {
     expect(await screen.findByText(/--token plt_new$/)).toBeInTheDocument();
     await waitFor(() => expect(onTokenRevoked).toHaveBeenCalledWith(["tok_1"]));
     expect(screen.getByRole("alert")).toHaveTextContent(/the old one may still work/i);
+  });
+});
+
+describe("signing in with the palaia account (issue 703)", () => {
+  it("is the way offered first: the paste carries the address, no key", async () => {
+    vi.spyOn(api, "listTokens").mockResolvedValue([]);
+    vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([DEFAULT_PROFILE]);
+    vi.spyOn(api, "listSignIns").mockResolvedValue([]);
+    const create = vi.spyOn(api, "createToken");
+
+    mount({ client: SIGNING_CLIENT, signInIssuer: ISSUER });
+
+    const command = await screen.findByText(/^add /);
+    expect(command.textContent).toBe(`add ${ISSUER}/mcp/default/\nlogin`);
+    expect(screen.getByText("Paste this into a terminal and press Enter")).toBeInTheDocument();
+    expect(screen.getByText("Waiting for Test Client …")).toBeInTheDocument();
+    expect(atAGlance()).not.toMatch(/Create access key|access key for/);
+    expect(within(more()).getByText(`Please add ${ISSUER}/mcp/default/`)).toBeInTheDocument();
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("turns to Connected once this app signed in for this tool set", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.spyOn(api, "listTokens").mockResolvedValue([]);
+    vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([DEFAULT_PROFILE]);
+    // Another app, and this app for another tool set: neither is this connection.
+    const look = vi
+      .spyOn(api, "listSignIns")
+      .mockResolvedValue([
+        signedIn({ client_id: "https://other.example/app.json" }),
+        signedIn({ profile: "codex-only" }),
+      ]);
+    const onSignedIn = vi.fn();
+
+    mount({ client: SIGNING_CLIENT, signInIssuer: ISSUER, onSignedIn });
+    expect(await screen.findByText("Waiting for Test Client …")).toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+    expect(look.mock.calls.length).toBeGreaterThan(1);
+    expect(screen.queryByText("Connected", { selector: ".pill" })).not.toBeInTheDocument();
+
+    const mine = signedIn();
+    look.mockResolvedValue([mine]);
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+
+    expect(await screen.findByText("Connected", { selector: ".pill" })).toBeInTheDocument();
+    expect(screen.getByText("Signed in 1 min ago")).toBeInTheDocument();
+    expect(screen.queryByText(/Waiting for/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^add /)).not.toBeInTheDocument();
+    expect(onSignedIn).toHaveBeenCalledWith(mine);
+    // Connected: no more asking.
+    const asked = look.mock.calls.length;
+    await act(() => vi.advanceTimersByTimeAsync(120_000));
+    expect(look.mock.calls.length).toBe(asked);
+  });
+
+  it("stops asking on a palaia without a sign-in server", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.spyOn(api, "listTokens").mockResolvedValue([]);
+    vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([DEFAULT_PROFILE]);
+    const look = vi
+      .spyOn(api, "listSignIns")
+      .mockRejectedValue(new ApiError("/api/auth/sign-ins", 404, {}));
+
+    mount({ client: SIGNING_CLIENT, signInIssuer: ISSUER });
+    await screen.findByText("Waiting for Test Client …");
+    await act(() => vi.advanceTimersByTimeAsync(120_000));
+    expect(look).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the access key as the way without sign-in, or when the person picks it", async () => {
+    vi.spyOn(api, "listTokens").mockResolvedValue([]);
+    vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([DEFAULT_PROFILE]);
+    vi.spyOn(api, "listSignIns").mockResolvedValue([]);
+
+    const first = mount({ client: SIGNING_CLIENT, signInIssuer: null });
+    expect(await screen.findByRole("button", { name: "Create access key" })).toBeInTheDocument();
+    expect(screen.queryByText(/^add /)).not.toBeInTheDocument();
+    first.unmount();
+
+    mount({ client: SIGNING_CLIENT, signInIssuer: ISSUER });
+    await screen.findByText(/^add /);
+    fireEvent.click(within(openMore()).getByRole("button", { name: "Use an access key instead" }));
+    expect(await screen.findByRole("button", { name: "Create access key" })).toBeInTheDocument();
+    fireEvent.click(within(openMore()).getByRole("button", { name: "Sign in with your account instead" }));
+    expect(await screen.findByText(/^add /)).toBeInTheDocument();
+  });
+
+  it("offers Connect again for a sign-in it finds, and then waits for a newer one", async () => {
+    // palaia cannot see Claude Code drop its sign-in (removing palaia there
+    // tells it nothing), so an earlier sign-in must not stand in for the
+    // one on another computer, or a second paste on this one.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.spyOn(api, "listTokens").mockResolvedValue([]);
+    vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([DEFAULT_PROFILE]);
+    const earlier = signedIn({ signed_in_at: new Date(Date.now() - 5 * 86_400_000).toISOString() });
+    const look = vi.spyOn(api, "listSignIns").mockResolvedValue([earlier]);
+
+    mount({ client: SIGNING_CLIENT, signInIssuer: ISSUER });
+    expect(await screen.findByText("Signed in 5 d ago")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Connect again" }));
+
+    const command = await screen.findByText(/^add /);
+    expect(command.textContent).toBe(`add ${ISSUER}/mcp/default/\nlogin`);
+    expect(screen.getByText("Waiting for Test Client …")).toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+    expect(look.mock.calls.length).toBeGreaterThan(1);
+    expect(screen.queryByText("Connected", { selector: ".pill" })).not.toBeInTheDocument();
+
+    look.mockResolvedValue([signedIn({ signed_in_at: new Date().toISOString() }), earlier]);
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    expect(await screen.findByText("Connected", { selector: ".pill" })).toBeInTheDocument();
+    expect(screen.queryByText(/^add /)).not.toBeInTheDocument();
+  });
+
+  it("signs the app out of this tool set and goes back to the paste", async () => {
+    vi.spyOn(api, "listTokens").mockResolvedValue([]);
+    vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([DEFAULT_PROFILE]);
+    const look = vi.spyOn(api, "listSignIns").mockResolvedValue([signedIn()]);
+    const revoke = vi.spyOn(api, "revokeSignIn").mockImplementation(async () => {
+      look.mockResolvedValue([]);
+      return { revoked: 1 };
+    });
+    const onSignedOut = vi.fn();
+
+    mount({ client: SIGNING_CLIENT, signInIssuer: ISSUER, onSignedOut });
+    fireEvent.click(await screen.findByRole("button", { name: "Sign out" }));
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveTextContent("Sign Test Client out?");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Sign out" }));
+
+    expect(await screen.findByText("Test Client is signed out.")).toBeInTheDocument();
+    expect(revoke).toHaveBeenCalledWith(SIGN_IN_ID, "default");
+    expect(onSignedOut).toHaveBeenCalledWith(SIGN_IN_ID, "default");
+    expect(await screen.findByText(/^add /)).toBeInTheDocument();
+    expect(screen.getByText("Waiting for Test Client …")).toBeInTheDocument();
+  });
+
+  it("does not stay with a key the app never used: the sign-in needs none", async () => {
+    vi.spyOn(api, "listTokens").mockResolvedValue([KEY]);
+    vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([DEFAULT_PROFILE]);
+    vi.spyOn(api, "listSignIns").mockResolvedValue([]);
+
+    mount({ client: SIGNING_CLIENT, signInIssuer: ISSUER });
+
+    expect(await screen.findByText(/^add /)).toBeInTheDocument();
+    expect(atAGlance()).not.toMatch(/Replace access key/);
+    fireEvent.click(within(openMore()).getByRole("button", { name: "Use an access key instead" }));
+    expect(await screen.findByText("Already set up Test Client? Then try it")).toBeInTheDocument();
+  });
+
+  it("stays with a key the app already has", async () => {
+    vi.spyOn(api, "listTokens").mockResolvedValue([
+      { ...KEY, last_used_at: new Date(Date.now() - 120_000).toISOString() },
+    ]);
+    vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([DEFAULT_PROFILE]);
+    vi.spyOn(api, "listSignIns").mockResolvedValue([]);
+
+    mount({ client: SIGNING_CLIENT, signInIssuer: ISSUER });
+
+    expect(await screen.findByText("Last request 2 min ago")).toBeInTheDocument();
+    expect(screen.queryByText(/^add /)).not.toBeInTheDocument();
   });
 });
 
@@ -354,7 +658,7 @@ describe("copying on the plain-HTTP dashboard", () => {
     fireEvent.click(within(command.closest(".snippet")!).getByRole("button", { name: /copy/i }));
     expect(await screen.findByText("Command copied.")).toBeInTheDocument();
     fireEvent.click(
-      within(screen.getByText("plt_secret").closest(".keyline")!).getByRole("button", {
+      within(within(openMore()).getByText("plt_secret").closest(".keyline")!).getByRole("button", {
         name: /copy/i,
       }),
     );

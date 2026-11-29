@@ -12,6 +12,7 @@ export const clientMessages = defineMessages("clients", {
   en: CLIENT_TEXTS,
   de: {
     oneCommand: "ein Befehl · 1 Min.",
+    onePaste: "einmal einfügen · 1 Min.",
     aFewMinutes: "ein paar Minuten",
     anyOtherApp: "Eine andere KI-App",
     chatgptDesktopLabel: "ChatGPT Desktop / Codex",
@@ -45,6 +46,25 @@ export const clientMessages = defineMessages("clients", {
       `Bitte verbinde dich als MCP-Server mit meinem palaia-Hub:\n${address}\n` +
       `Schick bei jeder Anfrage den Header "${header}" mit.\n` +
       "Ruf danach zum Test etwas aus palaia ab und sag mir, was du gefunden hast.",
+    claudeCodeTerminal:
+      "Zeilen wie „No MCP server named palaia“ sind in Ordnung. Kein Terminal offen? Im " +
+      "Code-Tab der Claude-App öffnest du mit „Terminal“ (Ctrl+`) eins. Dort steht „command " +
+      "not found: claude“? Dann installier zuerst Claude Code fürs Terminal: " +
+      "code.claude.com/docs/en/setup",
+    claudeCodeEarlierFolder:
+      "palaia schon einmal nur für einen Ordner zu Claude Code hinzugefügt? Füg das einmal auch " +
+      "in diesem Ordner ein, sonst nutzt Claude Code dort weiter die alte Einrichtung.",
+    claudeCodeKeyPrompt: (commands: string) =>
+      "Bitte verbinde Claude Code für alle meine Ordner mit meinem palaia-Gedächtnis. Führ " +
+      "diese Befehle nacheinander in einem Terminal aus (die Meldung „No MCP server named " +
+      `palaia“ ist in Ordnung):\n${commands}\n` +
+      "Sag mir danach, ob beim letzten Befehl Connected steht.",
+    claudeCodeSignInPrompt: (commands: string) =>
+      "Bitte verbinde Claude Code für alle meine Ordner mit meinem palaia-Gedächtnis. Führ " +
+      "diese Befehle nacheinander in einem Terminal aus (die Meldung „No MCP server named " +
+      `palaia“ ist in Ordnung):\n${commands}\n` +
+      "Sag mir danach, dass ich eine neue Sitzung starten, /mcp eingeben, palaia und dann " +
+      "Authenticate wählen und mich im Browser mit meinem palaia-Konto anmelden soll.",
   },
 });
 

@@ -286,12 +286,12 @@ what it shows; never read palaia's code to guess. One step at a time, in this or
    **Add Funnel to policy**, and the line again. Before **Turn on cloud access** and
    **Restart palaia**, say palaia restarts once and then asks them to sign in with the
    new account — expected. All four checks must pass.
-5. **Connect an AI app** — first the one you run in (you know it; the Claude app is
-   not Claude Code). The Claude app (desktop, phone, claude.ai) uses the prefilled
+5. **Connect an AI app** — first the one you run in (you know it; the Claude app is not
+   Claude Code). The Claude app (desktop, phone, claude.ai) uses the prefilled
    **Add to Claude** button, or the exact address the page shows, copied; never type one.
-   Claude Desktop on a private hub has an extension download. Claude Code and other
-   local agents can use their own settings. "Connected" appears once palaia sees the
-   first request.
+   Claude Desktop on a private hub has an extension download. Claude Code: its lines go
+   into a terminal, for all folders; with cloud access they open a browser sign-in, else
+   they hold a key (never in chat). "Connected" follows the first request or sign-in.
 
    For ChatGPT on their computer, choose ChatGPT desktop / Codex to connect over their
    private network. Create an access key and put it in their local settings. Paste only

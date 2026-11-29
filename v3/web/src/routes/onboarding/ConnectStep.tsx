@@ -144,22 +144,34 @@ export function ConnectStep({
       ) : client.kind === "download" ? (
         <ExtensionDownload client={client} profile={profile} />
       ) : (
-        <ConnectPanel key={client.id} client={client} defaultProfile={profile} />
+        <ConnectPanel
+          key={client.id}
+          client={client}
+          defaultProfile={profile}
+          // Issue 703: an app that can sign in does so once cloud access
+          // works (an https sign-in address, an owner, a tool set).
+          signInIssuer={status.cloud_ready ? status.issuer : null}
+        />
       )}
 
-      <p className="ob__connected" role="status">
-        {status.client_connected ? (
-          <>
-            <StatusPill tone="ok">{t.connected}</StatusPill>
-            {t.receivedFirst}
-          </>
-        ) : (
-          <>
-            <StatusPill tone="info">{t.waiting}</StatusPill>
-            {t.waitingText}
-          </>
-        )}
-      </p>
+      {/* Issue 703: the panel above has its own status line, tied to its
+          key or sign-in; this one (any app's first request) is for the
+          cloud apps and the extension, which have none. */}
+      {client.kind !== "guided" ? (
+        <p className="ob__connected" role="status">
+          {status.client_connected ? (
+            <>
+              <StatusPill tone="ok">{t.connected}</StatusPill>
+              {t.receivedFirst}
+            </>
+          ) : (
+            <>
+              <StatusPill tone="info">{t.waiting}</StatusPill>
+              {t.waitingText}
+            </>
+          )}
+        </p>
+      ) : null}
     </StepperPanel>
   );
 }

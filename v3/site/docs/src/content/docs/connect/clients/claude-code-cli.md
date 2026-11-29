@@ -5,30 +5,56 @@ title: "Claude Code CLI"
 description: "Connect Claude Code CLI to your shared memory."
 ---
 
-Time: about one command · 1 min.
+Time: about one paste · 1 min.
 
-## Copy one line
+## Sign in with your palaia account
 
-Paste this into a terminal where the tool is already set up. It adds the connection; nothing else changes.
+Once cloud access is on, Claude Code CLI can sign in with your palaia account in the browser, with no key to copy. Paste this into a terminal and press Enter:
 
 ```bash
-claude mcp add --transport http palaia http://palaia.local:8420/mcp/default --header "Authorization: Bearer <paste-your-token>"
+claude mcp remove --scope local palaia
+claude mcp remove --scope user palaia
+claude mcp add --transport http --scope user palaia https://palaia.example.com/mcp/default/
+claude mcp login palaia
 ```
 
-Replace `<paste-your-token>` with the token the dashboard shows when you click **Issue token** on its connect page — it is shown once, so copy it then. Every request needs it; without it the hub turns the tool away.
+The dashboard's connect page shows it with your hub's public address in place of `https://palaia.example.com`. A browser window opens: sign in and choose **Allow**. If none opens, the terminal shows the link to open yourself.
+
+Lines saying "No MCP server named palaia" are fine. No terminal open? In the Claude app's Code tab, choose Terminal (Ctrl+`). It says "command not found: claude"? Then install Claude Code for the terminal first: code.claude.com/docs/en/setup
+
+Added palaia to Claude Code before, for one folder only? Paste this once in that folder too, or Claude Code keeps the old setup there.
+
+## Or use an access key
+
+Without cloud access, or if you would rather use a key, paste this into a terminal instead. Like the sign-in paste, it first removes an earlier palaia entry, so it works again for a new key.
+
+```bash
+claude mcp remove --scope local palaia
+claude mcp remove --scope user palaia
+claude mcp add --transport http --scope user palaia http://palaia.local:8420/mcp/default/ --header "Authorization: Bearer <paste-your-token>"
+claude mcp get palaia
+```
+
+Replace `<paste-your-token>` with the key the dashboard shows when you click **Create access key** on its connect page — it is shown once, so copy it then. Every request needs it; without it the hub turns the tool away.
+
+Lines saying "No MCP server named palaia" are fine. No terminal open? In the Claude app's Code tab, choose Terminal (Ctrl+`). It says "command not found: claude"? Then install Claude Code for the terminal first: code.claude.com/docs/en/setup
+
+Added palaia to Claude Code before, for one folder only? Paste this once in that folder too, or Claude Code keeps the old setup there.
 
 ## Or just ask it
 
 If you would rather not touch a terminal, paste this to the AI itself and let it set itself up:
 
 ```text
-Please connect yourself to my palaia hub as an MCP server:
-http://palaia.local:8420/mcp/default
-Send the header "Authorization: Bearer <paste-your-token>" with every request.
-Then run a test recall and tell me what you found.
+Please connect Claude Code to my palaia memory for all my folders. Run these commands in a terminal, one after the other (a "No MCP server named palaia" message is fine):
+claude mcp remove --scope local palaia
+claude mcp remove --scope user palaia
+claude mcp add --transport http --scope user palaia http://palaia.local:8420/mcp/default/ --header "Authorization: Bearer <paste-your-token>"
+claude mcp get palaia
+Then tell me whether the last one says Connected.
 ```
 
-Same here: replace `<paste-your-token>` with your token.
+Same here: replace `<paste-your-token>` with your key.
 
 ## Teach it to look things up and save things on its own
 

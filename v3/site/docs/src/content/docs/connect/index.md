@@ -9,7 +9,7 @@ Pick the tool you use. Connected tools can share the same memory, within the per
 
 ## Works right now
 
-- **[Claude Code CLI](/connect/clients/claude-code-cli/)** — about one command · 1 min
+- **[Claude Code CLI](/connect/clients/claude-code-cli/)** — about one paste · 1 min
 - **[ChatGPT desktop / Codex](/connect/clients/codex/)** — Direct access over your private network
 - **[Claude Desktop](/connect/clients/claude-desktop/)** — The Claude app on a computer in your private network — a one-click extension download
 - **[Antigravity / Gemini CLI](/connect/clients/gemini-cli/)** — about one command · 1 min

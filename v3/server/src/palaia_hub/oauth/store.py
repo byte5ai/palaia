@@ -403,6 +403,73 @@ class OAuthStore:
             ).fetchone()
         return int(row["n"])
 
+    def live_sign_ins(self, now: int) -> list[tuple[str, str, str, int]]:
+        """Every app that is signed in right now, per resource it signed in for.
+
+        Issue #703: the dashboard's "Waiting for Claude Code … → Connected"
+        for an app that signs in through the browser instead of using an
+        access key. "Signed in" is a grant nobody revoked that still holds a
+        refresh token which could be exchanged — the same test
+        :meth:`count_live_refresh_tokens` applies — so an app whose sign-in
+        was revoked, or ran out, is not listed. Grants come only from the
+        code flow, which machine clients cannot use, so none of theirs appear.
+
+        Returns ``(client_id, client_name, audience, signed_in_at)`` rows,
+        ``signed_in_at`` being the newest such grant's creation (the moment
+        the app exchanged its code, right after the person clicked Allow).
+        """
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT g.client_id, c.client_name, g.audience, "
+                "MAX(g.created_at) AS signed_in_at "
+                "FROM grants g JOIN clients c ON c.client_id = g.client_id "
+                "WHERE g.revoked_at IS NULL AND EXISTS ("
+                "  SELECT 1 FROM refresh_tokens r WHERE r.grant_id = g.grant_id "
+                "  AND r.revoked_at IS NULL AND r.expires_at > ?"
+                ") GROUP BY g.client_id, g.audience ORDER BY signed_in_at DESC",
+                (now,),
+            ).fetchall()
+        return [
+            (
+                str(row["client_id"]),
+                str(row["client_name"]),
+                str(row["audience"]),
+                int(row["signed_in_at"]),
+            )
+            for row in rows
+        ]
+
+    def revoke_sign_ins(self, client_id: str, audience: str, now: int) -> int:
+        """Revoke every grant ``client_id`` holds for ``audience`` (issue #703).
+
+        The dashboard's "Sign out" for an app that signed in through the
+        browser: the grants and their refresh tokens are revoked, so the app
+        cannot renew its sign-in and drops out of :meth:`live_sign_ins`. An
+        access token it already holds is a signed token nobody looks up and
+        keeps working until it runs out (``access_token_ttl``), as after
+        ``/oauth/revoke``. Returns how many grants were revoked.
+        """
+        with self._write() as conn:
+            grant_ids = [
+                str(row["grant_id"])
+                for row in conn.execute(
+                    "SELECT grant_id FROM grants "
+                    "WHERE client_id = ? AND audience = ? AND revoked_at IS NULL",
+                    (client_id, audience),
+                ).fetchall()
+            ]
+            for grant_id in grant_ids:
+                conn.execute(
+                    "UPDATE grants SET revoked_at = ? WHERE grant_id = ? AND revoked_at IS NULL",
+                    (now, grant_id),
+                )
+                conn.execute(
+                    "UPDATE refresh_tokens SET revoked_at = ? "
+                    "WHERE grant_id = ? AND revoked_at IS NULL",
+                    (now, grant_id),
+                )
+        return len(grant_ids)
+
     # ----------------------------------------------------------------- codes
 
     def create_code(
