@@ -35,9 +35,11 @@ import type {
   VaultSummary,
 } from "../lib/api/client";
 import { api, ApiError } from "../lib/api/client";
+import { nearbyCode } from "../lib/clipboard";
 import { describeApiError } from "../lib/errors";
 import { isGeneratedDescription } from "../lib/description";
 import { count } from "../lib/format";
+import { copyAndTell } from "../lib/useCopy";
 import { CopyIcon } from "../shell/icons";
 import "./settings.css";
 
@@ -294,11 +296,12 @@ function ProfileEditForm({
           <code>{address}</code>
           <Button
             size="sm"
-            onClick={() =>
-              navigator.clipboard.writeText(address).then(
-                () => toast.show("Address copied."),
-                () => toast.show("Couldn't copy. Select the address and copy it yourself."),
-              )
+            onClick={(e) =>
+              void copyAndTell(toast, address, {
+                copied: "Address copied.",
+                failed: "Couldn't copy. Select the address and copy it yourself.",
+                select: nearbyCode(e.currentTarget),
+              })
             }
           >
             <CopyIcon className="icon" />

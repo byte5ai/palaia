@@ -1,6 +1,8 @@
 import { type ReactNode, useEffect } from "react";
 
+import { useMessages } from "../lib/i18n";
 import { CheckIcon, PalaiaMark } from "../shell/icons";
+import { stepperMessages } from "./Stepper.messages";
 
 /**
  * A step's state comes from the hub, never from how far the person has
@@ -8,15 +10,6 @@ import { CheckIcon, PalaiaMark } from "../shell/icons";
  * was done and is not any more (or needs a restart).
  */
 export type StepState = "todo" | "current" | "done" | "skipped" | "attention";
-
-/** Spoken after a clickable step's name: the ticks are not only visual. */
-const STATE_SUFFIX: Record<StepState, string> = {
-  todo: "",
-  current: "",
-  done: " (done)",
-  skipped: " (skipped)",
-  attention: " (needs attention)",
-};
 
 export interface StepperStep {
   id: string;
@@ -55,6 +48,15 @@ export function Stepper({
     }
   }, [currentIndex]);
 
+  const t = useMessages(stepperMessages);
+  /** Spoken after a clickable step's name: the ticks are not only visual. */
+  const STATE_SUFFIX: Record<StepState, string> = {
+    todo: "",
+    current: "",
+    done: t.done,
+    skipped: t.skipped,
+    attention: t.attention,
+  };
   const total = steps.length;
   const position = Math.min(Math.max(currentIndex, 0), total - 1) + 1;
   return (
@@ -65,16 +67,14 @@ export function Stepper({
           <span className="brand__name">palaia</span>
         </span>
         <span className="row">
-          <span className="stepper__count">
-            Step {position} of {total}
-          </span>
+          <span className="stepper__count">{t.stepOf(position, total)}</span>
           {barEnd}
         </span>
       </div>
       <div
         className="stepper__progress"
         role="progressbar"
-        aria-label="Setup progress"
+        aria-label={t.progress}
         aria-valuemin={1}
         aria-valuemax={total}
         aria-valuenow={position}
@@ -82,7 +82,7 @@ export function Stepper({
         <div className="stepper__progress-fill" style={{ width: `${(position / total) * 100}%` }} />
       </div>
       <div className="stepper__layout">
-        <ol className="stepper__steps" aria-label="Steps">
+        <ol className="stepper__steps" aria-label={t.steps}>
           {steps.map((step, index) => (
             <li
               key={step.id}

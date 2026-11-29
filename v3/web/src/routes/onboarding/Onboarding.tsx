@@ -20,8 +20,10 @@
  * - Turning cloud access on needs one restart; the wizard says so before,
  *   restarts the hub itself where it can, and continues here after the
  *   sign-in that follows.
+ * - It speaks the browser's language, German or English (issue 704): its
+ *   texts are in `Onboarding.messages.tsx` and the step files' catalogs.
  */
-import { useEffect, useMemo, useState } from "react";
+import { type MouseEvent, useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 
 import { Button } from "../../components/Button";
@@ -33,12 +35,18 @@ import { StatusPill } from "../../components/StatusPill";
 import { Stepper, StepperPanel, type StepperStep } from "../../components/Stepper";
 import type { SetupStatus } from "../../lib/api/client";
 import { api } from "../../lib/api/client";
+import { nearbyCode } from "../../lib/clipboard";
 import { describeApiError } from "../../lib/errors";
+import { browserLocale, useLocale, useMessages } from "../../lib/i18n";
+import { LocaleProvider } from "../../lib/LocaleProvider";
 import { privateModeChange } from "../../lib/mode";
+import { suggestPassword } from "../../lib/password";
 import { useSetupStatus } from "../../lib/setup";
-import { ArrowRightIcon } from "../../shell/icons";
+import { useCopy } from "../../lib/useCopy";
+import { ArrowRightIcon, CopyIcon } from "../../shell/icons";
 import { CloudStep } from "./CloudStep";
 import { ConnectStep } from "./ConnectStep";
+import { onboardingMessages } from "./Onboarding.messages";
 import { RestartByHand } from "./RestartByHand";
 import "./onboarding.css";
 import {
@@ -59,15 +67,27 @@ export interface StepProps {
   onDone: () => Promise<void>;
 }
 
+/** The setup in the browser's language: German or English. */
 export function Onboarding() {
+  const [locale] = useState(() => browserLocale());
+  return (
+    <LocaleProvider locale={locale}>
+      <Setup />
+    </LocaleProvider>
+  );
+}
+
+function Setup() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
+  const t = useMessages(onboardingMessages);
+  const locale = useLocale();
   const { status, error, refresh } = useSetupStatus(3000);
   // Setup has no shell around it, so it names its own tab; without this the
   // tab keeps the title of the page that redirected here.
   useEffect(() => {
-    document.title = "Set up · palaia";
-  }, []);
+    document.title = t.documentTitle;
+  }, [t]);
   // The step on screen. It starts at the step a link asked for
   // (`/onboarding?step=account`, e.g. from Backups — the step list is hidden
   // on phones, so a link is the only way back to a skipped step there), else
@@ -106,10 +126,17 @@ export function Onboarding() {
   }
 
   const index = current === "done" ? views.length : views.findIndex((v) => v.id === current);
+  const stepNames: Record<StepId, string> = {
+    goal: t.stepGoal,
+    memory: t.stepMemory,
+    account: t.stepAccount,
+    cloud: t.stepCloud,
+    connect: t.stepConnect,
+  };
   const steps: StepperStep[] = [
     ...views.map((view, i) => ({
       id: view.id,
-      label: view.name,
+      label: stepNames[view.id],
       state:
         i === index
           ? ("current" as const)
@@ -121,7 +148,7 @@ export function Onboarding() {
                 ? ("attention" as const)
                 : ("todo" as const),
     })),
-    { id: "done", label: "Done", state: current === "done" ? "current" : "todo" },
+    { id: "done", label: t.stepDone, state: current === "done" ? "current" : "todo" },
   ];
 
   return (
@@ -132,16 +159,16 @@ export function Onboarding() {
       barEnd={
         status ? (
           <Button variant="plain" size="sm" onClick={() => void finish()}>
-            Leave setup
+            {t.leaveSetup}
           </Button>
         ) : null
       }
     >
       {!status ? (
-        <StepperPanel title={error ? "Can't reach palaia" : "Loading setup…"}>
+        <StepperPanel title={error ? t.cantReach : t.loading}>
           {error ? (
-            <Callout tone="error" title="palaia doesn't answer right now">
-              <p>{describeApiError(error)} This page tries again by itself.</p>
+            <Callout tone="error" title={t.noAnswerTitle}>
+              <p>{t.triesAgain(describeApiError(error, locale))}</p>
             </Callout>
           ) : null}
         </StepperPanel>
@@ -150,7 +177,7 @@ export function Onboarding() {
           {status.problems.length > 0 ? (
             <div className="ob__problems">
               {status.problems.map((problem) => (
-                <Callout key={problem} tone="warn" title="palaia needs a look" role="status">
+                <Callout key={problem} tone="warn" title={t.needsALook} role="status">
                   <p>{problem}</p>
                 </Callout>
               ))}
@@ -160,7 +187,7 @@ export function Onboarding() {
             <div className="ob__problems">
               <RestartCallout supported={status.restart_supported}>
                 {goalOf(status) === "private" && status.mode !== "locked" ? (
-                  <p>Until then, palaia can still be reached from the internet.</p>
+                  <p>{t.stillReachable}</p>
                 ) : null}
               </RestartCallout>
             </div>
@@ -189,10 +216,11 @@ export function Onboarding() {
   );
 }
 
-function ContinueButton({ onClick, label = "Continue" }: { onClick: () => void; label?: string }) {
+function ContinueButton({ onClick, label }: { onClick: () => void; label?: string }) {
+  const t = useMessages(onboardingMessages);
   return (
     <Button variant="primary" size="lg" onClick={onClick}>
-      {label}
+      {label ?? t.continue}
       <ArrowRightIcon className="icon--sm" />
     </Button>
   );
@@ -200,25 +228,13 @@ function ContinueButton({ onClick, label = "Continue" }: { onClick: () => void; 
 
 // --------------------------------------------------------------------- goal
 
-const GOALS: { goal: Goal; title: string; recommended?: boolean; text: string }[] = [
-  {
-    goal: "cloud",
-    title: "With ChatGPT and Claude",
-    recommended: true,
-    text:
-      "Your AI apps — also the Claude app on your phone or Mac — reach palaia over a secure " +
-      "web address and sign in with your account. This dashboard stays on your private network.",
-  },
-  {
-    goal: "private",
-    title: "Only on my own devices",
-    text:
-      "For AI apps on computers in your private network, such as Claude Desktop or Claude " +
-      "Code CLI. ChatGPT and claude.ai can't connect.",
-  },
-];
-
 function GoalStep({ status, onDone }: StepProps) {
+  const t = useMessages(onboardingMessages);
+  const locale = useLocale();
+  const goals: { goal: Goal; title: string; recommended?: boolean; text: string }[] = [
+    { goal: "cloud", title: t.goalCloudTitle, recommended: true, text: t.goalCloudText },
+    { goal: "private", title: t.goalPrivateTitle, text: t.goalPrivateText },
+  ];
   const [goal, setGoal] = useState<Goal>(goalOf(status));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -247,7 +263,7 @@ function GoalStep({ status, onDone }: StepProps) {
       await api.updateSetup({ goal });
       await onDone();
     } catch (err) {
-      setError(describeApiError(err));
+      setError(describeApiError(err, locale));
     } finally {
       setBusy(false);
     }
@@ -255,17 +271,17 @@ function GoalStep({ status, onDone }: StepProps) {
 
   return (
     <StepperPanel
-      title="How do you want to use palaia?"
-      description="You can change this later in Settings › Access & sign-in."
+      title={t.goalTitle}
+      description={t.goalDescription}
       primary={
         <Button variant="primary" size="lg" loading={busy} onClick={() => void save()}>
-          Continue
+          {t.continue}
           <ArrowRightIcon className="icon--sm" />
         </Button>
       }
     >
-      <div className="radiocards" role="radiogroup" aria-label="How you'll use palaia">
-        {GOALS.map((card) => (
+      <div className="radiocards" role="radiogroup" aria-label={t.stepGoal}>
+        {goals.map((card) => (
           <button
             type="button"
             role="radio"
@@ -280,7 +296,7 @@ function GoalStep({ status, onDone }: StepProps) {
             <span className="grow">
               <span className="row row--wrap">
                 <span className="radiocard__name">{card.title}</span>
-                {card.recommended ? <StatusPill tone="info">Recommended</StatusPill> : null}
+                {card.recommended ? <StatusPill tone="info">{t.recommended}</StatusPill> : null}
               </span>
               <span className="radiocard__when">{card.text}</span>
             </span>
@@ -288,11 +304,8 @@ function GoalStep({ status, onDone }: StepProps) {
         ))}
       </div>
       {turnsInternetOff ? (
-        <Callout tone="warn" title="This turns off access from the internet">
-          <p>
-            Only devices on your network or VPN can reach palaia afterwards. ChatGPT, claude.ai and
-            other apps that connect from the internet stop working.
-          </p>
+        <Callout tone="warn" title={t.internetOffTitle}>
+          <p>{t.internetOffText}</p>
         </Callout>
       ) : null}
       {error ? <p className="field__error">{error}</p> : null}
@@ -303,6 +316,8 @@ function GoalStep({ status, onDone }: StepProps) {
 // ------------------------------------------------------------------- memory
 
 function MemoryStep({ status, onDone }: StepProps) {
+  const t = useMessages(onboardingMessages);
+  const locale = useLocale();
   const [key, setKey] = useState("work");
   const [purpose, setPurpose] = useState("");
   const [path, setPath] = useState("");
@@ -313,21 +328,18 @@ function MemoryStep({ status, onDone }: StepProps) {
   if (status.vaults.length > 0) {
     return (
       <StepperPanel
-        title="Your memory is ready"
+        title={t.memoryReadyTitle}
         description={
           status.vaults.length === 1
-            ? `“${status.vaults[0]}” is where your AI apps save and find notes.`
-            : `${status.vaults.length} memories are ready for your AI apps.`
+            ? t.memoryReadyOne(status.vaults[0]!)
+            : t.memoryReadyMany(status.vaults.length)
         }
         primary={<ContinueButton onClick={() => void onDone()} />}
       />
     );
   }
 
-  const keyError =
-    key && !VAULT_KEY_RE.test(key)
-      ? "Use lowercase letters, numbers and dashes, starting with a letter or number."
-      : undefined;
+  const keyError = key && !VAULT_KEY_RE.test(key) ? t.keyError : undefined;
 
   async function create() {
     setBusy(true);
@@ -341,7 +353,7 @@ function MemoryStep({ status, onDone }: StepProps) {
       });
       await onDone();
     } catch (err) {
-      setError(describeApiError(err));
+      setError(describeApiError(err, locale));
     } finally {
       setBusy(false);
     }
@@ -355,8 +367,8 @@ function MemoryStep({ status, onDone }: StepProps) {
       }}
     >
       <StepperPanel
-        title="Create your first memory"
-        description="A memory is a folder of notes your AI apps read and write. You can add more later."
+        title={t.memoryTitle}
+        description={t.memoryDescription}
         primary={
           <Button
             type="submit"
@@ -365,13 +377,13 @@ function MemoryStep({ status, onDone }: StepProps) {
             loading={busy}
             disabled={!key || Boolean(keyError)}
           >
-            Create memory
+            {t.createMemory}
             <ArrowRightIcon className="icon--sm" />
           </Button>
         }
       >
         <div className="stack stack--4">
-          <Field label="Name" hint="Lowercase letters, numbers and dashes, e.g. work." error={keyError}>
+          <Field label={t.nameLabel} hint={t.nameHint} error={keyError}>
             <Input
               value={key}
               onChange={(e) => setKey(e.target.value.toLowerCase().replace(/\s+/g, "-"))}
@@ -379,20 +391,16 @@ function MemoryStep({ status, onDone }: StepProps) {
               autoComplete="off"
             />
           </Field>
-          <Field
-            label="What it's for"
-            optional
-            hint="AI apps read this to choose the right memory. Leave it empty to add it later."
-          >
+          <Field label={t.purposeLabel} optional hint={t.purposeHint}>
             <Input
               value={purpose}
               onChange={(e) => setPurpose(e.target.value)}
-              placeholder="Projects, decisions and notes"
+              placeholder={t.purposePlaceholder}
             />
           </Field>
-          <Disclosure summary="More options">
+          <Disclosure summary={t.moreOptions}>
             <div className="stack stack--4">
-              <Field label="Folder" optional hint="Leave empty to keep it in palaia's data folder.">
+              <Field label={t.folderLabel} optional hint={t.folderHint}>
                 <Input value={path} onChange={(e) => setPath(e.target.value)} />
               </Field>
               <label className="checkrow">
@@ -402,12 +410,12 @@ function MemoryStep({ status, onDone }: StepProps) {
                   onChange={(e) => setTemplate(e.target.checked)}
                 />
                 <span>
-                  Add two example notes <span className="t-muted">— delete them any time</span>
+                  {t.exampleNotes} <span className="t-muted">{t.exampleNotesNote}</span>
                 </span>
               </label>
             </div>
           </Disclosure>
-          <p className="t-sm t-muted">Every change is saved with its history, so you can undo it.</p>
+          <p className="t-sm t-muted">{t.history}</p>
           {error ? <p className="field__error">{error}</p> : null}
         </div>
       </StepperPanel>
@@ -418,24 +426,25 @@ function MemoryStep({ status, onDone }: StepProps) {
 // ------------------------------------------------------------------ account
 
 function AccountStep({ status, onDone }: StepProps) {
+  const t = useMessages(onboardingMessages);
+  const locale = useLocale();
   const goal = goalOf(status);
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
+  // The password this page suggested, shown while both fields still hold it.
+  const [suggested, setSuggested] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const copy = useCopy();
 
   const pending = signInPending(status);
 
   if (status.owner_configured && !pending) {
     return (
       <StepperPanel
-        title="Your account is set up"
-        description={
-          goal === "cloud"
-            ? "You sign in with it to this dashboard and when an AI app connects to palaia."
-            : "You sign in with it to this dashboard."
-        }
+        title={t.accountReadyTitle}
+        description={goal === "cloud" ? t.accountReadyCloud : t.accountReadyPrivate}
         primary={<ContinueButton onClick={() => void onDone()} />}
       />
     );
@@ -444,8 +453,8 @@ function AccountStep({ status, onDone }: StepProps) {
   if (pending) {
     return (
       <StepperPanel
-        title="Restart palaia to turn on sign-in"
-        description="After the restart, palaia asks for your password, then setup continues here."
+        title={t.restartSignInTitle}
+        description={t.restartSignInText}
         primary={
           status.restart_supported ? <RestartButton variant="primary" confirm={false} /> : null
         }
@@ -455,10 +464,19 @@ function AccountStep({ status, onDone }: StepProps) {
     );
   }
 
-  const confirmError =
-    confirm && confirm !== password ? "The two passwords are not the same." : undefined;
+  const confirmError = confirm && confirm !== password ? t.passwordsDiffer : undefined;
   const valid =
     name.trim().length > 0 && password.length >= MIN_PASSWORD_LENGTH && password === confirm;
+  const showSuggestion = suggested !== null && password === suggested && confirm === suggested;
+
+  /** Issue 704: for a browser without its own password generator (the
+   * Claude app's built-in one has none) — shown, in both fields, copyable. */
+  function suggest() {
+    const next = suggestPassword();
+    setSuggested(next);
+    setPassword(next);
+    setConfirm(next);
+  }
 
   async function create() {
     setBusy(true);
@@ -476,7 +494,7 @@ function AccountStep({ status, onDone }: StepProps) {
       }
       await onDone();
     } catch (err) {
-      setError(describeApiError(err));
+      setError(describeApiError(err, locale));
     } finally {
       setBusy(false);
     }
@@ -492,6 +510,17 @@ function AccountStep({ status, onDone }: StepProps) {
     }
   }
 
+  function copySuggestion(event: MouseEvent<HTMLButtonElement>) {
+    if (!suggested) return;
+    void copy(suggested, {
+      copied: t.passwordCopied,
+      failed: t.passwordCopyFailed,
+      select: nearbyCode(event.currentTarget),
+    });
+  }
+
+  // A sign-up form as password managers recognise it (issue 704): a
+  // `username` field and two `new-password` fields in one form.
   return (
     <form
       onSubmit={(event) => {
@@ -500,58 +529,77 @@ function AccountStep({ status, onDone }: StepProps) {
       }}
     >
       <StepperPanel
-        title="Create your account"
-        description={
-          goal === "cloud"
-            ? "You sign in with this account to the dashboard and whenever ChatGPT or Claude " +
-              "connects. AI apps never see the password."
-            : "Optional. With an account, this dashboard asks for your password; without one, " +
-              "anyone on your private network can open it."
-        }
+        title={t.accountTitle}
+        description={goal === "cloud" ? t.accountCloud : t.accountPrivate}
         back={
           goal === "private" ? (
             <Button variant="secondary" onClick={() => void skip()} disabled={busy}>
-              Skip
+              {t.skip}
             </Button>
           ) : undefined
         }
         primary={
           <Button type="submit" variant="primary" size="lg" loading={busy} disabled={!valid}>
-            Create account
+            {t.createAccount}
             <ArrowRightIcon className="icon--sm" />
           </Button>
         }
       >
         <div className="stack stack--4">
-          <Field label="Username">
+          <Field label={t.username}>
             <Input
+              name="username"
               value={name}
               onChange={(e) => setName(e.target.value)}
               autoComplete="username"
+              autoCapitalize="none"
+              spellCheck={false}
               required
             />
           </Field>
-          <Field label="Password" hint={`At least ${MIN_PASSWORD_LENGTH} characters.`}>
+          <Field label={t.password} hint={t.passwordHint(MIN_PASSWORD_LENGTH)}>
             <Input
               type="password"
+              name="new-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               autoComplete="new-password"
+              minLength={MIN_PASSWORD_LENGTH}
               required
             />
           </Field>
-          <Field label="Repeat the password" error={confirmError}>
+          <Field label={t.repeatPassword} error={confirmError}>
             <Input
               type="password"
+              name="confirm-password"
               value={confirm}
               onChange={(e) => setConfirm(e.target.value)}
               autoComplete="new-password"
+              minLength={MIN_PASSWORD_LENGTH}
               required
             />
           </Field>
-          {goal === "private" ? (
-            <p className="t-sm t-muted">Turning sign-in on restarts palaia once.</p>
+          {showSuggestion ? (
+            <div className="stack stack--2" role="status">
+              <span className="field__label">{t.suggestedLabel}</span>
+              <div className="snippet snippet--wrap">
+                <code className="ob__password" data-testid="suggested-password">
+                  {suggested}
+                </code>
+                <Button size="sm" onClick={copySuggestion}>
+                  <CopyIcon className="icon--sm" />
+                  {t.copy}
+                </Button>
+              </div>
+              <p className="t-sm t-muted">{t.suggestedHint}</p>
+            </div>
           ) : null}
+          <div>
+            <Button size="sm" variant="secondary" onClick={suggest}>
+              {showSuggestion ? t.suggestAnother : t.suggestPassword}
+            </Button>
+          </div>
+          {goal === "private" ? <p className="t-sm t-muted">{t.signInRestartNote}</p> : null}
           {error ? <p className="field__error">{error}</p> : null}
         </div>
       </StepperPanel>
@@ -568,38 +616,39 @@ function DoneStep({
   status: SetupStatus;
   onFinish: (to?: string) => Promise<void>;
 }) {
+  const t = useMessages(onboardingMessages);
   const goal = goalOf(status);
   const rows: { label: string; value: string; ok: boolean }[] = [
     {
-      label: "Memory",
-      value: status.vaults.length ? status.vaults.join(", ") : "None yet",
+      label: t.rowMemory,
+      value: status.vaults.length ? status.vaults.join(", ") : t.noneYet,
       ok: status.vaults.length > 0,
     },
     {
-      label: "Account",
-      value: status.owner_configured ? "Set up" : "Not set up",
+      label: t.rowAccount,
+      value: status.owner_configured ? t.setUp : t.notSetUp,
       ok: status.owner_configured,
     },
   ];
   if (goal === "cloud") {
     rows.push({
-      label: "Cloud access",
-      value: status.cloud_ready && status.cloud_verified ? (status.issuer ?? "On") : "Off",
+      label: t.rowCloud,
+      value: status.cloud_ready && status.cloud_verified ? (status.issuer ?? t.on) : t.off,
       ok: status.cloud_ready && status.cloud_verified,
     });
   }
   rows.push({
-    label: "AI app",
-    value: status.client_connected ? "Connected" : "Waiting for the first request",
+    label: t.rowApp,
+    value: status.client_connected ? t.connected : t.waitingFirst,
     ok: status.client_connected,
   });
   return (
     <StepperPanel
-      title="You're set up"
-      primary={<ContinueButton label="Open palaia" onClick={() => void onFinish()} />}
+      title={t.doneTitle}
+      primary={<ContinueButton label={t.openPalaia} onClick={() => void onFinish()} />}
       back={
         <Button variant="plain" onClick={() => void onFinish("/apps")}>
-          Connect another AI app
+          {t.connectAnother}
         </Button>
       }
     >
@@ -608,7 +657,7 @@ function DoneStep({
           <li key={row.label}>
             <span className="ob__summary-label">{row.label}</span>
             <span className="ob__summary-value">{row.value}</span>
-            <StatusPill tone={row.ok ? "ok" : "neutral"}>{row.ok ? "Done" : "Open"}</StatusPill>
+            <StatusPill tone={row.ok ? "ok" : "neutral"}>{row.ok ? t.pillDone : t.pillOpen}</StatusPill>
           </li>
         ))}
       </ul>

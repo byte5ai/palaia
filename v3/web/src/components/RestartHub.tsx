@@ -2,10 +2,12 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { api } from "../lib/api/client";
 import { describeApiError } from "../lib/errors";
+import { useLocale, useMessages } from "../lib/i18n";
 import { RestartIcon } from "../shell/icons";
 import { Button, type ButtonVariant } from "./Button";
 import { Callout } from "./Callout";
 import { ConfirmDialog } from "./Dialog";
+import { restartMessages } from "./RestartHub.messages";
 
 /** The command for a hub that cannot restart itself (no supervisor that
  * would bring it back), as the hub's own refusal names it. */
@@ -25,13 +27,15 @@ type Phase = "idle" | "confirm" | "restarting" | "failed";
  */
 export function RestartButton({
   variant = "secondary",
-  label = "Restart palaia",
+  label,
   confirm = true,
 }: {
   variant?: ButtonVariant;
   label?: string;
   confirm?: boolean;
 }) {
+  const t = useMessages(restartMessages);
+  const locale = useLocale();
   const [phase, setPhase] = useState<Phase>("idle");
   const [error, setError] = useState<string | null>(null);
   const timer = useRef(0);
@@ -43,7 +47,7 @@ export function RestartButton({
     try {
       await api.restartHub();
     } catch (err) {
-      setError(describeApiError(err));
+      setError(describeApiError(err, locale));
       setPhase("failed");
       return;
     }
@@ -65,7 +69,7 @@ export function RestartButton({
         .catch(() => {
           wentAway = true;
           if (Date.now() - started > GIVE_UP_MS) {
-            setError("palaia didn't come back. Check the server it runs on.");
+            setError(t.didNotComeBack);
             setPhase("failed");
             return;
           }
@@ -83,11 +87,11 @@ export function RestartButton({
         loading={phase === "restarting"}
       >
         {phase === "restarting" ? (
-          "Restarting…"
+          t.restarting
         ) : (
           <>
             <RestartIcon className="icon" />
-            {label}
+            {label ?? t.restart}
           </>
         )}
       </Button>
@@ -100,13 +104,10 @@ export function RestartButton({
         open={phase === "confirm"}
         onCancel={() => setPhase("idle")}
         onConfirm={() => void restart()}
-        title="Restart palaia?"
-        confirmLabel="Restart"
+        title={t.confirmTitle}
+        confirmLabel={t.confirmLabel}
       >
-        <p>
-          This page and connected AI apps lose the connection for a few seconds. The page
-          reloads when palaia is back.
-        </p>
+        <p>{t.confirmText}</p>
       </ConfirmDialog>
     </>
   );
@@ -124,18 +125,15 @@ export function RestartCallout({
   supported: boolean;
   children?: ReactNode;
 }) {
+  const t = useMessages(restartMessages);
   return (
     <Callout
       tone="warn"
-      title="Restart palaia to apply your changes"
-      actions={supported ? <RestartButton variant="primary" label="Restart now" /> : undefined}
+      title={t.calloutTitle}
+      actions={supported ? <RestartButton variant="primary" label={t.restartNow} /> : undefined}
     >
       {children}
-      {supported ? null : (
-        <p>
-          On the server palaia runs on: <code>{RESTART_COMMAND}</code>
-        </p>
-      )}
+      {supported ? null : <p>{t.onTheServer(<code>{RESTART_COMMAND}</code>)}</p>}
     </Callout>
   );
 }

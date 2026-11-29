@@ -7,7 +7,7 @@
  * cloud access works; before that it says what is missing, and choosing it
  * never quietly turns into a different app.
  */
-import { useState } from "react";
+import { type MouseEvent, useState } from "react";
 
 import { AddToClaudeButton } from "../../components/AddToClaudeButton";
 import { Button } from "../../components/Button";
@@ -18,34 +18,30 @@ import { StepperPanel } from "../../components/Stepper";
 import type { SetupStatus } from "../../lib/api/client";
 import { api } from "../../lib/api/client";
 import {
-  CHATGPT_DESKTOP_HINT,
-  CHATGPT_DESKTOP_LABEL,
   type DownloadClient,
   type GuidedClient,
   type NotYetClient,
   wizardClients,
 } from "../../lib/clients";
+import { clientMessages, clientText } from "../../lib/clients.messages";
+import { nearbyCode } from "../../lib/clipboard";
 import { saveBlob } from "../../lib/download";
 import { describeApiError } from "../../lib/errors";
+import { useLocale, useMessages } from "../../lib/i18n";
+import { useCopy } from "../../lib/useCopy";
 import { ArrowRightIcon, CopyIcon } from "../../shell/icons";
+import { connectStepMessages } from "./ConnectStep.messages";
 import { goalOf } from "./steps";
 
 type Pick = NotYetClient | GuidedClient | DownloadClient;
+type Texts = (typeof connectStepMessages.byLocale)["en"];
 
-const CONNECT_STEPS: Record<string, string[]> = {
-  "claude-ai": [
-    "In the Claude app or on claude.ai, open Settings → Connectors.",
-    "Choose Add custom connector, name it palaia and paste the address.",
-    "Click Connect, sign in with your palaia account and allow access.",
-  ],
-  // OpenAI's help center (CHATGPT_PLANS_SOURCE): custom
-  // MCP servers are added under Plugins on the web, without developer mode.
-  chatgpt: [
-    "On chatgpt.com (not the phone app), open Plugins, click +, then Add custom MCP server.",
-    "Name it palaia, paste this address, choose OAuth and tick I understand and want to continue.",
-    "Click Create as a plugin, sign in with your palaia account, allow access, then install it.",
-  ],
-};
+/** How to add the address in each cloud app. ChatGPT's come from OpenAI's
+ * help center (CHATGPT_PLANS_SOURCE): custom MCP servers are added under
+ * Plugins on the web, without developer mode. */
+function connectSteps(t: Texts): Record<string, readonly string[]> {
+  return { "claude-ai": t.claudeSteps, chatgpt: t.chatgptSteps };
+}
 
 export function ConnectStep({
   status,
@@ -56,6 +52,8 @@ export function ConnectStep({
   onDone: () => Promise<void>;
   onWantCloud: () => Promise<void>;
 }) {
+  const t = useMessages(connectStepMessages);
+  const ct = useMessages(clientMessages);
   const goal = goalOf(status);
   const { cloud, local } = wizardClients();
   const ordered: Pick[] =
@@ -77,25 +75,25 @@ export function ConnectStep({
 
   return (
     <StepperPanel
-      title="Connect your AI app"
-      description="Pick an app to connect first. You can add more later."
+      title={t.title}
+      description={t.description}
       primary={
         // One filled button per view: until the first request arrives it is
         // the selected app's own action (download, create access key), and
         // moving on is the secondary way out.
         status.client_connected ? (
           <Button variant="primary" size="lg" onClick={() => void finish()}>
-            Continue
+            {t.continue}
             <ArrowRightIcon className="icon--sm" />
           </Button>
         ) : (
           <Button size="lg" onClick={() => void finish()}>
-            Skip for now
+            {t.skipForNow}
           </Button>
         )
       }
     >
-      <div className="clientgrid" role="radiogroup" aria-label="AI app">
+      <div className="clientgrid" role="radiogroup" aria-label={t.appGroup}>
         {ordered.map((item) => {
           const needsCloud = item.kind === "notYet" && !status.cloud_ready;
           return (
@@ -114,16 +112,21 @@ export function ConnectStep({
               onClick={() => setPicked(item.id)}
             >
               <span className="clientcard__name">
-                {item.kind === "guided" ? item.desktopSetup?.label ?? item.name : item.name}
+                {clientText(
+                  item.kind === "guided" ? (item.desktopSetup?.label ?? item.name) : item.name,
+                  ct,
+                )}
               </span>
               <span className="t-sm t-muted">
                 {item.kind === "notYet"
                   ? needsCloud
-                    ? "Needs cloud access"
-                    : "Through cloud access"
+                    ? t.needsCloud
+                    : t.throughCloud
                   : item.kind === "download"
-                    ? "Download the extension"
-                    : item.desktopSetup ? "On your private network" : item.estimate}
+                    ? t.downloadTheExtension
+                    : item.desktopSetup
+                      ? t.onPrivateNetwork
+                      : clientText(item.estimate, ct)}
               </span>
             </button>
           );
@@ -147,13 +150,13 @@ export function ConnectStep({
       <p className="ob__connected" role="status">
         {status.client_connected ? (
           <>
-            <StatusPill tone="ok">Connected</StatusPill>
-            palaia received the first request.
+            <StatusPill tone="ok">{t.connected}</StatusPill>
+            {t.receivedFirst}
           </>
         ) : (
           <>
-            <StatusPill tone="info">Waiting</StatusPill>
-            Waiting for the first request from your AI app…
+            <StatusPill tone="info">{t.waiting}</StatusPill>
+            {t.waitingText}
           </>
         )}
       </p>
@@ -174,13 +177,16 @@ function CloudConnector({
   onWantCloud: () => Promise<void>;
   onChooseDesktop: () => void;
 }) {
+  const t = useMessages(connectStepMessages);
+  const ct = useMessages(clientMessages);
+  const copy = useCopy();
   const [copied, setCopied] = useState(false);
   const chatgpt = client.id === "chatgpt";
   const desktopOption = chatgpt ? (
     <div className="stack stack--2">
-      <p>{CHATGPT_DESKTOP_HINT}</p>
+      <p>{ct.chatgptDesktopHint}</p>
       <div>
-        <Button onClick={onChooseDesktop}>{CHATGPT_DESKTOP_LABEL}</Button>
+        <Button onClick={onChooseDesktop}>{ct.chatgptDesktopLabel}</Button>
       </div>
     </div>
   ) : null;
@@ -189,14 +195,11 @@ function CloudConnector({
       <Card>
         <CardBody className="stack stack--3">
           {desktopOption}
-          <p>
-            {chatgpt ? "ChatGPT on the web" : client.name} connects from the internet, so it needs
-            cloud access. Your dashboard stays on your private network either way.
-          </p>
-          {chatgpt ? <p className="t-sm t-muted">{client.planNote}</p> : null}
+          <p>{t.needsCloudText(chatgpt ? t.chatgptWeb : client.name)}</p>
+          {chatgpt ? <p className="t-sm t-muted">{clientText(client.planNote, ct)}</p> : null}
           <div>
             <Button variant="primary" onClick={() => void onWantCloud()}>
-              Turn on cloud access
+              {t.turnOnCloud}
             </Button>
           </div>
         </CardBody>
@@ -205,7 +208,13 @@ function CloudConnector({
   }
   const connect = client.oauthConnect?.(status.issuer, profile);
   if (!connect) return null;
-  const steps = CONNECT_STEPS[client.id] ?? [connect.note];
+  const steps = connectSteps(t)[client.id] ?? [connect.note];
+  const copyAddress = (event: MouseEvent<HTMLButtonElement>) =>
+    void copy(connect.url, {
+      copied: t.addressCopied,
+      failed: t.addressCopyFailed,
+      select: nearbyCode(event.currentTarget),
+    }).then((outcome) => setCopied(outcome === "copied"));
   return (
     <Card>
       <CardBody className="stack stack--3">
@@ -215,25 +224,14 @@ function CloudConnector({
             <div>
               <AddToClaudeButton href={connect.installLink} />
             </div>
-            <p className="t-sm t-muted">
-              Opens Claude with the name and address filled in; check them and
-              click Add. Or add it by hand with this address:
-            </p>
+            <p className="t-sm t-muted">{t.opensClaude}</p>
           </>
         ) : null}
         <div className="snippet snippet--wrap">
           <code>{connect.url}</code>
-          <Button
-            size="sm"
-            onClick={() =>
-              void navigator.clipboard
-                ?.writeText(connect.url)
-                .then(() => setCopied(true))
-                .catch(() => setCopied(false))
-            }
-          >
+          <Button size="sm" onClick={copyAddress}>
             <CopyIcon className="icon--sm" />
-            {copied ? "Copied" : "Copy"}
+            {copied ? t.copied : t.copy}
           </Button>
         </div>
         <ol className="numbered">
@@ -241,7 +239,7 @@ function CloudConnector({
             <li key={line}>{line}</li>
           ))}
         </ol>
-        <p className="t-sm t-muted">{client.planNote}</p>
+        <p className="t-sm t-muted">{clientText(client.planNote, ct)}</p>
       </CardBody>
     </Card>
   );
@@ -254,6 +252,8 @@ function ExtensionDownload({
   client: DownloadClient;
   profile: string;
 }) {
+  const t = useMessages(connectStepMessages);
+  const locale = useLocale();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   async function download() {
@@ -263,7 +263,7 @@ function ExtensionDownload({
       const file = await api.downloadFile(client.downloadUrl("", profile));
       saveBlob(file.blob, file.filename ?? "palaia.mcpb");
     } catch (err) {
-      setError(describeApiError(err));
+      setError(describeApiError(err, locale));
     } finally {
       setBusy(false);
     }
@@ -272,20 +272,14 @@ function ExtensionDownload({
     <Card>
       <CardBody className="stack stack--3">
         <ol className="numbered">
-          <li>Download the palaia extension for Claude Desktop.</li>
-          <li>
-            Open the file. Claude Desktop shows palaia's address and a new
-            access key.
-          </li>
-          <li>Click Install.</li>
+          <li>{t.extensionDownload}</li>
+          <li>{t.extensionOpen}</li>
+          <li>{t.extensionInstall}</li>
         </ol>
-        <p className="t-sm t-muted">
-          For a computer on your private network. For the Claude app on your
-          phone, use cloud access with the Claude connector.
-        </p>
+        <p className="t-sm t-muted">{t.extensionWhere}</p>
         <div>
           <Button variant="primary" onClick={() => void download()} loading={busy}>
-            {busy ? "Preparing…" : "Download extension"}
+            {busy ? t.preparing : t.downloadExtension}
           </Button>
         </div>
         {error ? <p className="field__error">{error}</p> : null}

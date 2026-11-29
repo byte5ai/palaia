@@ -12,18 +12,18 @@
  * instead of a dead end.
  */
 import { ApiError } from "./api/client";
+import { errorMessages } from "./errors.messages";
+import { DEFAULT_LOCALE, type Locale, messagesFor } from "./i18n";
 
-const UNREACHABLE_HINT =
-  "Can't reach palaia. Check that it is still running and that this browser is on " +
-  "the address shown at install, then try again.";
-
-/** A user-facing message for `err`, always ending in something to try next. */
-export function describeApiError(err: unknown): string {
+/** A user-facing message for `err`, always ending in something to try next,
+ * in `locale` (issue 704). A server-sent `detail` stays as the hub wrote it:
+ * the hub answers in English. */
+export function describeApiError(err: unknown, locale: Locale = DEFAULT_LOCALE): string {
+  const t = messagesFor(errorMessages, locale);
   if (err instanceof ApiError) {
     const body = err.body as { detail?: string } | undefined;
     if (body?.detail) return body.detail;
-    return `palaia answered with an unexpected error (status ${err.status}). ` +
-      "Try again; if it keeps happening, restart palaia.";
+    return t.unexpected(err.status);
   }
-  return UNREACHABLE_HINT;
+  return t.unreachable;
 }

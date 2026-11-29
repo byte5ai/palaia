@@ -314,3 +314,60 @@ describe("revoking and replacing (report §5.5)", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(/the old one may still work/i);
   });
 });
+
+/** Issue 703: "Couldn't copy" on the dashboard at http://<hub>/ — plain HTTP
+ * on the tailnet, so no secure context and no `navigator.clipboard`. */
+describe("copying on the plain-HTTP dashboard", () => {
+  afterEach(() => {
+    delete (window as { isSecureContext?: boolean }).isSecureContext;
+    delete (document as { execCommand?: unknown }).execCommand;
+    window.getSelection()?.removeAllRanges();
+  });
+
+  async function keyCreated() {
+    Object.defineProperty(window, "isSecureContext", { value: false, configurable: true });
+    expect(navigator.clipboard).toBeUndefined();
+    vi.spyOn(api, "listTokens").mockResolvedValue([]);
+    vi.spyOn(api, "listGatewayProfiles").mockRejectedValue(new Error("no gateway"));
+    vi.spyOn(api, "createToken").mockResolvedValue(ISSUED);
+    vi.stubGlobal(
+      "URL",
+      Object.assign(URL, { createObjectURL: () => "blob:test", revokeObjectURL: () => {} }),
+    );
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: /create access key/i }));
+    return screen.findByText(/^connect .*\/mcp\/default --token plt_secret$/);
+  }
+
+  it("copies the command and the key", async () => {
+    const copied: string[] = [];
+    Object.defineProperty(document, "execCommand", {
+      value: vi.fn(() => {
+        const area = document.activeElement as HTMLTextAreaElement;
+        copied.push(area.value.slice(area.selectionStart, area.selectionEnd));
+        return true;
+      }),
+      configurable: true,
+    });
+    const command = await keyCreated();
+
+    fireEvent.click(within(command.closest(".snippet")!).getByRole("button", { name: /copy/i }));
+    expect(await screen.findByText("Command copied.")).toBeInTheDocument();
+    fireEvent.click(
+      within(screen.getByText("plt_secret").closest(".keyline")!).getByRole("button", {
+        name: /copy/i,
+      }),
+    );
+    expect(await screen.findByText("Access key copied.")).toBeInTheDocument();
+    expect(copied).toEqual([command.textContent, "plt_secret"]);
+  });
+
+  it("where the browser cannot copy at all, selects the command for Ctrl+C", async () => {
+    Object.defineProperty(document, "execCommand", { value: () => false, configurable: true });
+    const command = await keyCreated();
+
+    fireEvent.click(within(command.closest(".snippet")!).getByRole("button", { name: /copy/i }));
+    expect(await screen.findByText(/the text is selected/i)).toBeInTheDocument();
+    expect(window.getSelection()?.toString()).toBe(command.textContent);
+  });
+});

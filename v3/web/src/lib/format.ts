@@ -3,6 +3,8 @@
  * "Updated 23 Oct, 15:35", "1 of 9 connected". The exact value goes into a
  * tooltip (`exactTime`), never into the text.
  */
+import { formatMessages } from "./format.messages";
+import { type Locale, messagesFor } from "./i18n";
 
 function toMs(value: string | number | Date): number {
   if (value instanceof Date) return value.getTime();
@@ -11,13 +13,19 @@ function toMs(value: string | number | Date): number {
 }
 
 /** "just now", "2 min ago", "3 h ago", "2 d ago" for a past moment (an ISO
- * string, a Date, or milliseconds since the epoch). */
-export function timeAgo(value: string | number | Date, nowMs = Date.now()): string {
+ * string, a Date, or milliseconds since the epoch); in German with
+ * `locale` "de" ("vor 2 Min."). */
+export function timeAgo(
+  value: string | number | Date,
+  nowMs = Date.now(),
+  locale: Locale = "en",
+): string {
+  const t = messagesFor(formatMessages, locale);
   const seconds = Math.max(0, (nowMs - toMs(value)) / 1000);
-  if (seconds < 60) return "just now";
-  if (seconds < 3600) return `${Math.round(seconds / 60)} min ago`;
-  if (seconds < 86400) return `${Math.round(seconds / 3600)} h ago`;
-  return `${Math.round(seconds / 86400)} d ago`;
+  if (seconds < 60) return t.justNow;
+  if (seconds < 3600) return t.minutesAgo(Math.round(seconds / 60));
+  if (seconds < 86400) return t.hoursAgo(Math.round(seconds / 3600));
+  return t.daysAgo(Math.round(seconds / 86400));
 }
 
 /** The earlier name of `timeAgo`, for an ISO timestamp. */

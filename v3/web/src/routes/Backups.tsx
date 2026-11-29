@@ -44,11 +44,13 @@ import type {
   VaultRemotesResponse,
 } from "../lib/api/client";
 import { ApiError, api } from "../lib/api/client";
+import { nearbyCode } from "../lib/clipboard";
 import { docsUrl } from "../lib/docs";
 import { saveBlob } from "../lib/download";
 import { describeApiError } from "../lib/errors";
 import { exactTime, formatRelative } from "../lib/format";
 import { POLL_INITIAL_MS } from "../lib/polling";
+import { copyAndTell } from "../lib/useCopy";
 import { DownloadIcon } from "../shell/icons";
 import "./settings.css";
 
@@ -115,11 +117,12 @@ function newestRun(data: BackupTargetsResponse | null): BackupLastRun | null {
   return newest;
 }
 
-function copy(text: string, toast: ReturnType<typeof useToast>) {
-  navigator.clipboard.writeText(text).then(
-    () => toast.show("Command copied."),
-    () => toast.show("Couldn't copy. Select the text and copy it yourself."),
-  );
+function copy(text: string, toast: ReturnType<typeof useToast>, button: Element) {
+  void copyAndTell(toast, text, {
+    copied: "Command copied.",
+    failed: "Couldn't copy. Select the text and copy it yourself.",
+    select: nearbyCode(button),
+  });
 }
 
 function CommandLine({ command }: { command: string }) {
@@ -127,7 +130,7 @@ function CommandLine({ command }: { command: string }) {
   return (
     <div className="snippet">
       <code>{command}</code>
-      <Button size="sm" onClick={() => copy(command, toast)}>
+      <Button size="sm" onClick={(e) => copy(command, toast, e.currentTarget)}>
         Copy
       </Button>
     </div>

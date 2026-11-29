@@ -1,3 +1,5 @@
+import { useMessages } from "../lib/i18n";
+import { addToClaudeMessages } from "./AddToClaudeButton.messages";
 import { buttonClass, type ButtonSize } from "./buttonClass";
 
 /** The one-click way into Claude's "Add custom connector" dialog, with the
@@ -11,6 +13,7 @@ export function AddToClaudeButton({
   href: string;
   size?: ButtonSize;
 }) {
+  const t = useMessages(addToClaudeMessages);
   return (
     <a
       className={buttonClass({ variant: "primary", size })}
@@ -18,7 +21,7 @@ export function AddToClaudeButton({
       target="_blank"
       rel="noreferrer"
     >
-      Add to Claude
+      {t.label}
     </a>
   );
 }

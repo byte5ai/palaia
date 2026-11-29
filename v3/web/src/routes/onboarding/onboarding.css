@@ -66,6 +66,12 @@
   line-height: var(--type-secondary-lh);
 }
 
+/* A suggested password, readable at a glance and selected in one click. */
+.ob__password {
+  letter-spacing: 0.04em;
+  user-select: all;
+}
+
 @media (max-width: 767px) {
   .ob__summary li {
     flex-wrap: wrap;

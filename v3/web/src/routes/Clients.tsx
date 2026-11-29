@@ -33,9 +33,11 @@ import {
   type HubMode,
   type NotYetClient,
 } from "../lib/clients";
+import { nearbyCode } from "../lib/clipboard";
 import { saveBlob } from "../lib/download";
 import { describeApiError } from "../lib/errors";
 import { exactTime, timeAgo } from "../lib/format";
+import { copyAndTell } from "../lib/useCopy";
 import { CopyIcon, DownloadIcon } from "../shell/icons";
 import { MemoryUseCard } from "./MemoryUse";
 
@@ -309,11 +311,12 @@ function CloudAppCard({
               <code>{connect.url}</code>
               <Button
                 size="sm"
-                onClick={() =>
-                  navigator.clipboard.writeText(connect.url).then(
-                    () => toast.show("Address copied."),
-                    () => toast.show("Couldn't copy. Select the address and copy it yourself."),
-                  )
+                onClick={(e) =>
+                  void copyAndTell(toast, connect.url, {
+                    copied: "Address copied.",
+                    failed: "Couldn't copy. Select the address and copy it yourself.",
+                    select: nearbyCode(e.currentTarget),
+                  })
                 }
               >
                 <CopyIcon className="icon--sm" />

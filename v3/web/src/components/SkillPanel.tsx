@@ -15,6 +15,7 @@ import { useEffect, useMemo } from "react";
 
 import type { SkillPackage } from "../lib/skills";
 import { SKILLS, skillSupportFor } from "../lib/skills";
+import { copyAndTell } from "../lib/useCopy";
 import { CopyIcon } from "../shell/icons";
 import { Button } from "./Button";
 import { Card, CardBody, CardHeader } from "./Card";
@@ -41,10 +42,11 @@ function SkillDownload({ skill }: { skill: SkillPackage }) {
 function SkillActions({ skill }: { skill: SkillPackage }) {
   const toast = useToast();
   function copy() {
-    navigator.clipboard.writeText(skill.source).then(
-      () => toast.show("Skill copied. Paste it into a file named SKILL.md."),
-      () => toast.show("Couldn't copy. Open the skill text below and copy it yourself."),
-    );
+    // The skill text sits in a closed disclosure: nothing visible to select.
+    void copyAndTell(toast, skill.source, {
+      copied: "Skill copied. Paste it into a file named SKILL.md.",
+      failed: "Couldn't copy. Open the skill text below and copy it yourself.",
+    });
   }
   return (
     <div className="stack stack--3">

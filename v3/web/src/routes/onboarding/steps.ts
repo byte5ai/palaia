@@ -8,9 +8,10 @@ import type { SetupStatus } from "../../lib/api/client";
 export type StepId = "goal" | "memory" | "account" | "cloud" | "connect";
 export type StepState = "done" | "skipped" | "attention" | "todo";
 
+/** A step and its state; its name comes from the page's language
+ * (`Onboarding.messages.tsx`). */
 export interface StepView {
   id: StepId;
-  name: string;
   state: StepState;
 }
 
@@ -44,17 +45,14 @@ export function stepViews(status: SetupStatus): StepView[] {
   const views: StepView[] = [
     {
       id: "goal",
-      name: "How you'll use palaia",
       state: status.goal ? "done" : "todo",
     },
     {
       id: "memory",
-      name: "Your first memory",
       state: status.vaults.length ? "done" : "todo",
     },
     {
       id: "account",
-      name: "Your account",
       state: status.owner_configured
         ? signInPending(status)
           ? "attention"
@@ -69,7 +67,6 @@ export function stepViews(status: SetupStatus): StepView[] {
       status.configured_mode === "cloud" && status.configured_sign_in;
     views.push({
       id: "cloud",
-      name: "Cloud access",
       // Done only once the hub reached its own public address and every
       // check passed — configuration alone does not prove the tunnel.
       state: status.cloud_ready && status.cloud_verified
@@ -83,7 +80,6 @@ export function stepViews(status: SetupStatus): StepView[] {
   }
   views.push({
     id: "connect",
-    name: "Connect an AI app",
     state: status.client_connected
       ? "done"
       : skipped.has("client")

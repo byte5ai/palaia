@@ -24,9 +24,11 @@ import {
 } from "../components";
 import type { AutomationInfo, CreatedHook, HookInfo } from "../lib/api/client";
 import { api, ApiError } from "../lib/api/client";
+import { nearbyCode } from "../lib/clipboard";
 import { docsUrl } from "../lib/docs";
 import { describeApiError } from "../lib/errors";
 import { exactTime, shortDate } from "../lib/format";
+import { copyAndTell } from "../lib/useCopy";
 import { useTabParam } from "../lib/useTabParam";
 import { CopyIcon, LinkIcon } from "../shell/icons";
 import { AutomationDialog, AutomationList, type Recipe } from "./AutomationEditor";
@@ -206,11 +208,12 @@ function WebhooksView({
   const [deleting, setDeleting] = useState<HookInfo | null>(null);
   const [busy, setBusy] = useState(false);
 
-  function copy(text: string) {
-    navigator.clipboard.writeText(text).then(
-      () => toast.show("Signing key copied."),
-      () => toast.show("Couldn't copy. Select the key and copy it yourself."),
-    );
+  function copy(text: string, button: Element) {
+    void copyAndTell(toast, text, {
+      copied: "Signing key copied.",
+      failed: "Couldn't copy. Select the key and copy it yourself.",
+      select: nearbyCode(button),
+    });
   }
 
   // Issue 376: a failed toggle/delete says what the hub answered.
@@ -270,7 +273,7 @@ function WebhooksView({
           <p>palaia signs every delivery with this key and can't show it again.</p>
           <div className="snippet snippet--wrap automations-secret">
             <code>{justCreated.secret}</code>
-            <Button size="sm" onClick={() => copy(justCreated.secret)}>
+            <Button size="sm" onClick={(e) => copy(justCreated.secret, e.currentTarget)}>
               <CopyIcon className="icon" />
               Copy
             </Button>

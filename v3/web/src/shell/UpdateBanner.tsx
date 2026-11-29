@@ -5,6 +5,7 @@ import { Callout } from "../components/Callout";
 import { useToast } from "../components/Toast";
 import type { UpdateCheckResponse } from "../lib/api/client";
 import { api } from "../lib/api/client";
+import { copyAndTell } from "../lib/useCopy";
 import { CopyIcon } from "./icons";
 
 const DISMISSED_KEY = "palaia.update.dismissed_version";
@@ -76,11 +77,12 @@ export function UpdateBanner() {
               <Button
                 key={command}
                 size="sm"
-                onClick={() => {
-                  navigator.clipboard.writeText(command).then(
-                    () => toast.show("Command copied."),
-                    () => toast.show("Couldn't copy. Select the command and copy it."),
-                  );
+                onClick={(event) => {
+                  void copyAndTell(toast, command, {
+                    copied: "Command copied.",
+                    failed: "Couldn't copy. Select the command and copy it.",
+                    select: event.currentTarget.querySelector(".t-mono"),
+                  });
                 }}
                 title="Copy this command"
               >
