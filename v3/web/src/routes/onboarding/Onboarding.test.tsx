@@ -15,8 +15,11 @@ import { MemoryRouter } from "react-router-dom";
 import ts from "typescript";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { connectPanelMessages } from "../../components/ConnectPanel.messages";
 import { ToastProvider } from "../../components/Toast";
-import type { SetupStatus } from "../../lib/api/client";
+import type { SetupStatus, TokenInfo } from "../../lib/api/client";
+import { clientMessages } from "../../lib/clients.messages";
+import { formatMessages } from "../../lib/format.messages";
 import { cloudStepMessages } from "./CloudStep.messages";
 import { connectStepMessages } from "./ConnectStep.messages";
 import { Onboarding } from "./Onboarding";
@@ -62,7 +65,7 @@ interface Call {
 function fakeHub(initial: SetupStatus) {
   // `unreachable`: how many self-tests fail before the address answers (a
   // new tunnel or Funnel address that is not reachable yet).
-  const state = { status: initial, unreachable: 0 };
+  const state = { status: initial, unreachable: 0, tokens: [] as TokenInfo[] };
   const calls: Call[] = [];
   const json = (body: unknown, status = 200) =>
     Promise.resolve(
@@ -101,6 +104,36 @@ function fakeHub(initial: SetupStatus) {
         return json({ restart_required: true });
       case "POST /api/hub/restart":
         return json({ restarting: true }, 202);
+      case "GET /api/auth/tokens":
+        return json(state.tokens);
+      case "POST /api/auth/tokens": {
+        const info: TokenInfo = {
+          id: `tok_${state.tokens.length + 1}`,
+          name: body.name,
+          profile: body.profile,
+          scopes: body.scopes ?? [],
+          created_at: "2026-11-29T10:00:00Z",
+          revoked_at: null,
+          last_used_at: null,
+        };
+        state.tokens.push(info);
+        return json({ info, token: "plt_test_key" }, 201);
+      }
+      case "GET /api/gateway/profiles":
+        return json([
+          {
+            path: "default",
+            label: null,
+            vaults: s.vaults,
+            stash: false,
+            telegram: false,
+            hidden_tools: [],
+            semantic_routing: false,
+            tool_count: 12,
+            upstreams: [],
+            managed: false,
+          },
+        ]);
       case "POST /api/exposure/selftest":
         if (state.unreachable > 0) {
           state.unreachable -= 1;
@@ -708,25 +741,54 @@ function prefer(languages: string[]) {
   Object.defineProperty(navigator, "languages", { value: languages, configurable: true });
 }
 
-const WIZARD_CATALOGS = [onboardingMessages, cloudStepMessages, connectStepMessages];
+/** The catalogs of everything the wizard shows, also on its connect step:
+ * the app list and the panel for an app on the private network. */
+const WIZARD_CATALOGS = [
+  onboardingMessages,
+  cloudStepMessages,
+  connectStepMessages,
+  connectPanelMessages,
+  clientMessages,
+  formatMessages,
+];
 
-/** Every English sentence of the wizard's catalogs whose German differs. */
-function englishOnlyTexts(): string[] {
-  const texts = new Set<string>();
+/** Every English text of the wizard's catalogs whose German differs: each
+ * text and each numbered step whole, and the fixed parts of a text built
+ * from values (at least 12 characters, so a short word that German shares
+ * does not count). */
+function englishOnlyTexts(): { whole: Set<string>; parts: Set<string> } {
+  const whole = new Set<string>();
+  const parts = new Set<string>();
+  const hole = "\u0001";
+  const fixedParts = (fn: (...args: unknown[]) => unknown): string[] => {
+    const out = fn(...Array<string>(fn.length).fill(hole));
+    return typeof out === "string" ? out.split(hole).map((part) => part.trim()) : [];
+  };
   for (const { byLocale } of WIZARD_CATALOGS) {
+    const de = byLocale.de as Record<string, unknown>;
     for (const [key, value] of Object.entries(byLocale.en)) {
-      const german = (byLocale.de as Record<string, unknown>)[key];
-      if (typeof value === "string" && value !== german && value.length > 3) texts.add(value);
+      const german = de[key];
+      if (typeof value === "string" && value !== german && value.length > 3) whole.add(value);
+      if (Array.isArray(value)) {
+        for (const step of value as string[]) {
+          if (!(german as string[]).includes(step)) whole.add(step);
+        }
+      }
+      if (typeof value === "function") {
+        const germanParts = fixedParts(german as (...args: unknown[]) => unknown).join(hole);
+        for (const part of fixedParts(value as (...args: unknown[]) => unknown)) {
+          if (part.length >= 12 && !germanParts.includes(part)) parts.add(part);
+        }
+      }
     }
   }
-  return [...texts];
+  return { whole, parts };
 }
 
 /** No element on the page says one of the wizard's English texts — as its
- * own text, or as its label, title or placeholder. (The app list and the
- * panel for apps on the private network are not translated yet.) */
+ * own text, or as its label, title or placeholder. */
 function expectNoEnglish() {
-  const english = new Set(englishOnlyTexts());
+  const english = englishOnlyTexts();
   const shown: string[] = [];
   for (const element of document.body.querySelectorAll("*")) {
     const own = [...element.childNodes]
@@ -739,7 +801,9 @@ function expectNoEnglish() {
       shown.push(element.getAttribute(name) ?? "");
     }
   }
-  expect(shown.filter((text) => english.has(text))).toEqual([]);
+  expect(shown.filter((text) => english.whole.has(text))).toEqual([]);
+  const parts = [...english.parts];
+  expect(shown.filter((text) => parts.some((part) => text.includes(part)))).toEqual([]);
 }
 
 describe("first-run setup in the browser's language (issue 704)", () => {
@@ -820,6 +884,107 @@ describe("first-run setup in the browser's language (issue 704)", () => {
     fireEvent.click(screen.getByRole("button", { name: /erst einmal überspringen/i }));
     expect(await screen.findByRole("heading", { name: "Alles eingerichtet" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /palaia öffnen/i })).toBeInTheDocument();
+    expectNoEnglish();
+  });
+
+  it("speaks German for every app on the private network, through creating its key", async () => {
+    prefer(["de-DE", "de"]);
+    fakeHub(
+      freshStatus({
+        goal: "private",
+        vaults: ["work"],
+        profiles: ["default"],
+        skipped: ["account"],
+      }),
+    );
+    renderWizard();
+    await screen.findByRole("heading", { name: "Verbinde deine KI-App" });
+    const cards = () => screen.getAllByRole("radio");
+    const names = cards().map((card) => card.textContent ?? "");
+    expect(names).toContain("Eine andere KI-Appein paar Minuten");
+    expect(names).toContain("Claude Code CLIein Befehl · 1 Min.");
+    expect(names.some((name) => name.startsWith("ChatGPT Desktop / Codex"))).toBe(true);
+
+    for (const name of names) {
+      fireEvent.click(cards().find((card) => card.textContent === name)!);
+      await waitFor(() => expect(cards().find((c) => c.textContent === name)).toBeChecked());
+      expectNoEnglish();
+      const create = screen.queryByRole("button", { name: "Zugangsschlüssel erstellen" });
+      if (!create) continue;
+      await screen.findByText(/^Gedächtnis$/); // the tool set's memories have loaded
+      expectNoEnglish();
+      fireEvent.click(create);
+      await screen.findByText("Verbindung testen");
+      expectNoEnglish();
+      for (const tab of screen.queryAllByRole("tab")) {
+        fireEvent.click(tab);
+        expectNoEnglish();
+      }
+    }
+  });
+
+  it("gives a German app its prompt and its desktop steps in German", async () => {
+    prefer(["de"]);
+    fakeHub(
+      freshStatus({
+        goal: "private",
+        vaults: ["work"],
+        profiles: ["default"],
+        skipped: ["account"],
+      }),
+    );
+    renderWizard();
+    await screen.findByRole("heading", { name: "Verbinde deine KI-App" });
+
+    fireEvent.click(screen.getByRole("radio", { name: /^Claude Code CLI/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Zugangsschlüssel erstellen" }));
+    fireEvent.click(await screen.findByRole("tab", { name: "Prompt" }));
+    const prompt = screen.getByText(/Bitte verbinde dich als MCP-Server/).textContent ?? "";
+    expect(prompt).toContain("/mcp/default");
+    expect(prompt).toContain('"Authorization: Bearer plt_test_key"');
+
+    fireEvent.click(screen.getByRole("radio", { name: /^ChatGPT Desktop \/ Codex/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Zugangsschlüssel erstellen" }));
+    expect(
+      await screen.findByText(/^Wechsle in der Desktop-App zu Codex\./),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/^Speichere in palaia eine Testnotiz/)).toBeInTheDocument();
+  });
+
+  it("speaks German for the cloud apps, before and after cloud access works", async () => {
+    prefer(["de"]);
+    fakeHub(freshStatus({ goal: "cloud", vaults: ["work"], profiles: ["default"] }));
+    // Before: the step says what is missing, and offers ChatGPT on the desktop.
+    const first = renderWizard("/onboarding?step=connect");
+    await screen.findByRole("heading", { name: "Verbinde deine KI-App" });
+    expect(screen.getByRole("button", { name: "Cloud-Zugang einschalten" })).toBeInTheDocument();
+    expectNoEnglish();
+    fireEvent.click(screen.getAllByRole("radio").find((r) => /^ChatGPT(?! Desktop)/.test(r.textContent ?? ""))!);
+    expect(await screen.findByText(/^Verbinde ChatGPT auf deinem Computer direkt/)).toBeInTheDocument();
+    expect(screen.getByText(/^Damit ChatGPT im Browser Notizen speichern kann/)).toBeInTheDocument();
+    expectNoEnglish();
+    first.unmount();
+
+    // After: the address to add, and the steps in the app.
+    fakeHub(
+      freshStatus({
+        goal: "cloud",
+        vaults: ["work"],
+        profiles: ["default"],
+        owner_configured: true,
+        mode: "cloud",
+        sign_in_active: true,
+        issuer: PUBLIC,
+        cloud_ready: true,
+        cloud_verified: true,
+      }),
+    );
+    renderWizard("/onboarding?step=connect");
+    await screen.findByRole("heading", { name: "Verbinde deine KI-App" });
+    expectNoEnglish();
+    fireEvent.click(screen.getAllByRole("radio").find((r) => /^ChatGPT(?! Desktop)/.test(r.textContent ?? ""))!);
+    expect(await screen.findByText(/^Damit ChatGPT im Browser Notizen speichern kann/)).toBeInTheDocument();
+    expect(screen.getByText(/^Öffne auf chatgpt\.com/)).toBeInTheDocument();
     expectNoEnglish();
   });
 
@@ -991,13 +1156,13 @@ describe("the wizard's source", () => {
       "./CloudStep.tsx",
       "./ConnectStep.tsx",
       "./RestartByHand.tsx",
-      "../../components/{Stepper,RestartHub,Dialog,Field,AddToClaudeButton}.tsx",
+      "../../components/{Stepper,RestartHub,Dialog,Field,AddToClaudeButton,ConnectPanel}.tsx",
     ],
     { query: "?raw", import: "default", eager: true },
   );
 
   it("reads every file it checks", () => {
-    expect(Object.keys(sources)).toHaveLength(9);
+    expect(Object.keys(sources)).toHaveLength(10);
   });
 
   it.each(Object.entries(sources))("%s has no text of its own", (file, source) => {

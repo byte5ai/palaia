@@ -18,13 +18,12 @@ import { StepperPanel } from "../../components/Stepper";
 import type { SetupStatus } from "../../lib/api/client";
 import { api } from "../../lib/api/client";
 import {
-  CHATGPT_DESKTOP_HINT,
-  CHATGPT_DESKTOP_LABEL,
   type DownloadClient,
   type GuidedClient,
   type NotYetClient,
   wizardClients,
 } from "../../lib/clients";
+import { clientMessages, clientText } from "../../lib/clients.messages";
 import { nearbyCode } from "../../lib/clipboard";
 import { saveBlob } from "../../lib/download";
 import { describeApiError } from "../../lib/errors";
@@ -54,6 +53,7 @@ export function ConnectStep({
   onWantCloud: () => Promise<void>;
 }) {
   const t = useMessages(connectStepMessages);
+  const ct = useMessages(clientMessages);
   const goal = goalOf(status);
   const { cloud, local } = wizardClients();
   const ordered: Pick[] =
@@ -112,7 +112,10 @@ export function ConnectStep({
               onClick={() => setPicked(item.id)}
             >
               <span className="clientcard__name">
-                {item.kind === "guided" ? item.desktopSetup?.label ?? item.name : item.name}
+                {clientText(
+                  item.kind === "guided" ? (item.desktopSetup?.label ?? item.name) : item.name,
+                  ct,
+                )}
               </span>
               <span className="t-sm t-muted">
                 {item.kind === "notYet"
@@ -121,7 +124,9 @@ export function ConnectStep({
                     : t.throughCloud
                   : item.kind === "download"
                     ? t.downloadTheExtension
-                    : item.desktopSetup ? t.onPrivateNetwork : item.estimate}
+                    : item.desktopSetup
+                      ? t.onPrivateNetwork
+                      : clientText(item.estimate, ct)}
               </span>
             </button>
           );
@@ -173,14 +178,15 @@ function CloudConnector({
   onChooseDesktop: () => void;
 }) {
   const t = useMessages(connectStepMessages);
+  const ct = useMessages(clientMessages);
   const copy = useCopy();
   const [copied, setCopied] = useState(false);
   const chatgpt = client.id === "chatgpt";
   const desktopOption = chatgpt ? (
     <div className="stack stack--2">
-      <p>{CHATGPT_DESKTOP_HINT}</p>
+      <p>{ct.chatgptDesktopHint}</p>
       <div>
-        <Button onClick={onChooseDesktop}>{CHATGPT_DESKTOP_LABEL}</Button>
+        <Button onClick={onChooseDesktop}>{ct.chatgptDesktopLabel}</Button>
       </div>
     </div>
   ) : null;
@@ -190,7 +196,7 @@ function CloudConnector({
         <CardBody className="stack stack--3">
           {desktopOption}
           <p>{t.needsCloudText(chatgpt ? t.chatgptWeb : client.name)}</p>
-          {chatgpt ? <p className="t-sm t-muted">{client.planNote}</p> : null}
+          {chatgpt ? <p className="t-sm t-muted">{clientText(client.planNote, ct)}</p> : null}
           <div>
             <Button variant="primary" onClick={() => void onWantCloud()}>
               {t.turnOnCloud}
@@ -233,7 +239,7 @@ function CloudConnector({
             <li key={line}>{line}</li>
           ))}
         </ol>
-        <p className="t-sm t-muted">{client.planNote}</p>
+        <p className="t-sm t-muted">{clientText(client.planNote, ct)}</p>
       </CardBody>
     </Card>
   );

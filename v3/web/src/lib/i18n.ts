@@ -2,7 +2,8 @@
  * The dashboard's languages (issue 704): English and German, chosen from the
  * browser's own language list, English when it names neither.
  *
- * How a page adopts it (the first-run setup did; the connect page is next):
+ * How a page adopts it (the first-run setup did, with the connect panel and
+ * the app list it shows; the AI apps page is next):
  *
  * 1. Its strings go into a catalog file next to it, `<Name>.messages.ts`
  *    (`.tsx` when a text carries markup):

@@ -1,9 +1,9 @@
 /**
  * The connect step's own texts (ConnectStep.tsx), in English and German —
  * see `lib/i18n.ts`. Button and menu names inside ChatGPT, Claude and
- * Claude Desktop stay as their English interfaces show them; the panel for
- * apps on the private network (`components/ConnectPanel.tsx`) and the app
- * list (`lib/clients.ts`) have catalogs of their own once they adopt this.
+ * Claude Desktop stay as their English interfaces show them. The panel for
+ * apps on the private network and the app list have catalogs of their own:
+ * `components/ConnectPanel.messages.ts` and `lib/clients.messages.ts`.
  */
 import { defineMessages } from "../../lib/i18n";
 

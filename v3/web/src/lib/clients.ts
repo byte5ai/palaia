@@ -66,8 +66,9 @@ export interface GuidedClient {
   desktopSetup?: { label: string; steps: readonly string[] };
   /** The one-liner for the "copy the command" tab. */
   command: (origin: string, profile: string, token?: string) => string;
-  /** The self-configuring prompt for the "paste a prompt" tab. */
-  prompt: (origin: string, profile: string, token?: string) => string;
+  /** The self-configuring prompt for the "paste a prompt" tab, in the
+   * language of `texts` (English by default). */
+  prompt: (origin: string, profile: string, token?: string, texts?: ClientTexts) => string;
   /** SPEC-306 deliverable #3: a one-click "download config file" — the
    * client's own real config-file format (SPEC-209-corrected), computed
    * client-side (no hub round-trip: it is just the origin, profile and
@@ -126,18 +127,47 @@ export type ClientEntry = GuidedClient | NotYetClient | DownloadClient;
 export const CHATGPT_PLANS_SOURCE = "https://help.openai.com/en/articles/12584461";
 export const CHATGPT_PLANS_CHECKED = "2026-11-28";
 
-const CHATGPT_PLAN_NOTE =
-  "For the web connection, saving notes needs a ChatGPT Business, Enterprise or Edu workspace, where an admin may have " +
-  "to add palaia or allow you to. On Pro, ChatGPT can only look things up; OpenAI does not " +
-  `list Plus, Go or Free (OpenAI help center, checked ${CHATGPT_PLANS_CHECKED}).`;
+/**
+ * Issue 704: the texts of this list that palaia's setup shows, in English.
+ * This is the one English source (the entries below and the docs site read
+ * it); `clients.messages.ts` holds the same keys in every language, and its
+ * `clientText` turns an entry's English text into the page's language.
+ */
+export const CLIENT_TEXTS = {
+  oneCommand: "one command · 1 min",
+  aFewMinutes: "a couple of minutes",
+  anyOtherApp: "Any other AI app",
+  chatgptDesktopLabel: "ChatGPT desktop / Codex",
+  chatgptDesktopHint:
+    "On your computer, connect ChatGPT directly to palaia over your private network.",
+  codexDesktopSteps: [
+    "In the desktop app, switch to Codex. In Settings › Configuration, select User config and open config.toml.",
+    "Paste these settings into that file and save it. If palaia is already listed there, replace only its server entry.",
+    "Restart the ChatGPT desktop app and start a chat that can use this computer. Use local Work when available, or choose Codex (including on Free and Go).",
+  ] as readonly string[],
+  claudePlanNote: "Every plan (including Free) can add palaia as a custom connector.",
+  chatgptPlanNote:
+    "For the web connection, saving notes needs a ChatGPT Business, Enterprise or Edu workspace, where an admin may have " +
+    "to add palaia or allow you to. On Pro, ChatGPT can only look things up; OpenAI does not " +
+    `list Plus, Go or Free (OpenAI help center, checked ${CHATGPT_PLANS_CHECKED}).`,
+  grokPlanNote: "Connect from web, iOS or Android once it is on.",
+  readCheck: "Search my palaia memory for a note called Palaia connection check.",
+  writeCheck:
+    'Save a test note in palaia with a unique title starting with "Palaia connection check" and a short unique phrase. ' +
+    "Read the saved note from palaia and quote that phrase back to me.",
+  saveCheck:
+    'Save a test note in palaia titled "Palaia connection check" and tell me what palaia returned.',
+  connectPrompt: (address: string, header: string) =>
+    `Please connect yourself to my palaia hub as an MCP server:\n${address}\n` +
+    `Send the header "${header}" with every request.\n` +
+    `Then run a test recall and tell me what you found.`,
+};
+export type ClientTexts = typeof CLIENT_TEXTS;
 
-export const CHATGPT_DESKTOP_LABEL = "ChatGPT desktop / Codex";
-export const CHATGPT_DESKTOP_HINT =
-  "On your computer, connect ChatGPT directly to palaia over your private network.";
-export const CHATGPT_READ_CHECK = "Search my palaia memory for a note called Palaia connection check.";
-export const CHATGPT_WRITE_CHECK =
-  'Save a test note in palaia with a unique title starting with "Palaia connection check" and a short unique phrase. ' +
-  "Read the saved note from palaia and quote that phrase back to me.";
+export const CHATGPT_DESKTOP_LABEL = CLIENT_TEXTS.chatgptDesktopLabel;
+export const CHATGPT_DESKTOP_HINT = CLIENT_TEXTS.chatgptDesktopHint;
+export const CHATGPT_READ_CHECK = CLIENT_TEXTS.readCheck;
+export const CHATGPT_WRITE_CHECK = CLIENT_TEXTS.writeCheck;
 
 const CLOUD_CONNECTOR_REASON =
   (name: string, planNote: string) =>
@@ -195,10 +225,8 @@ const connectPrompt = (
   origin: string,
   profile: string,
   token?: string,
-): string =>
-  `Please connect yourself to my palaia hub as an MCP server:\n${origin}/mcp/${profile}\n` +
-  `Send the header "Authorization: ${authHeader(token)}" with every request.\n` +
-  `Then run a test recall and tell me what you found.`;
+  texts: ClientTexts = CLIENT_TEXTS,
+): string => texts.connectPrompt(`${origin}/mcp/${profile}`, `Authorization: ${authHeader(token)}`);
 
 export const CLIENTS: ClientEntry[] = [
   {
@@ -206,7 +234,7 @@ export const CLIENTS: ClientEntry[] = [
     id: "claude-code-cli",
     name: "Claude Code CLI",
     icon: SparkleIcon,
-    estimate: "one command · 1 min",
+    estimate: CLIENT_TEXTS.oneCommand,
     // The literal command client-matrix-results.md §2.1/§7.2 ran against a
     // real hub: `--header` is how the CLI attaches the token.
     command: (origin, profile, token) =>
@@ -219,14 +247,10 @@ export const CLIENTS: ClientEntry[] = [
     id: "codex",
     name: "Codex",
     icon: ToolsIcon,
-    estimate: "one command · 1 min",
+    estimate: CLIENT_TEXTS.oneCommand,
     desktopSetup: {
-      label: CHATGPT_DESKTOP_LABEL,
-      steps: [
-        "In the desktop app, switch to Codex. In Settings › Configuration, select User config and open config.toml.",
-        "Paste these settings into that file and save it. If palaia is already listed there, replace only its server entry.",
-        "Restart the ChatGPT desktop app and start a chat that can use this computer. Use local Work when available, or choose Codex (including on Free and Go).",
-      ],
+      label: CLIENT_TEXTS.chatgptDesktopLabel,
+      steps: CLIENT_TEXTS.codexDesktopSteps,
     },
     // Codex never takes the token itself — only the name of an environment
     // variable holding it (`codex mcp add <name> --url <url>
@@ -235,7 +259,7 @@ export const CLIENTS: ClientEntry[] = [
     command: (origin, profile, token) =>
       `export ${CODEX_TOKEN_ENV}=${tokenOr(token)}\n` +
       `codex mcp add palaia --url ${origin}/mcp/${profile} --bearer-token-env-var ${CODEX_TOKEN_ENV}`,
-    prompt: () => CHATGPT_WRITE_CHECK,
+    prompt: (_origin, _profile, _token, texts = CLIENT_TEXTS) => texts.writeCheck,
     // Static headers work when the desktop app was launched outside a shell.
     // The CLI command still supports an environment variable for the key.
     configFile: (origin, profile, token) => ({
@@ -270,10 +294,7 @@ export const CLIENTS: ClientEntry[] = [
     icon: LinkIcon,
     subtitle:
       "The Claude app on Mac, Windows and phones, and claude.ai — a custom connector",
-    ...CLOUD_CONNECTOR(
-      "Claude",
-      "Every plan (including Free) can add palaia as a custom connector.",
-    ),
+    ...CLOUD_CONNECTOR("Claude", CLIENT_TEXTS.claudePlanNote),
     oauthConnect: OAUTH_CONNECT("Claude", claudeInstallLink),
   },
   {
@@ -282,7 +303,7 @@ export const CLIENTS: ClientEntry[] = [
     name: "ChatGPT",
     icon: LinkIcon,
     subtitle: "ChatGPT on the web connects through your own hub's cloud address.",
-    ...CLOUD_CONNECTOR("ChatGPT", CHATGPT_PLAN_NOTE),
+    ...CLOUD_CONNECTOR("ChatGPT", CLIENT_TEXTS.chatgptPlanNote),
     oauthConnect: OAUTH_CONNECT("ChatGPT"),
   },
   {
@@ -290,7 +311,7 @@ export const CLIENTS: ClientEntry[] = [
     id: "gemini-cli",
     name: "Antigravity / Gemini CLI",
     icon: ClientsIcon,
-    estimate: "one command · 1 min",
+    estimate: CLIENT_TEXTS.oneCommand,
     // `mcpServers.*.headers` is Gemini CLI's documented way to attach a
     // header to an `httpUrl` server (client-matrix-results.md §3 confirmed
     // the `httpUrl` shape against geminicli.com/docs/tools/mcp-server).
@@ -324,7 +345,7 @@ export const CLIENTS: ClientEntry[] = [
     name: "Grok",
     icon: ClientsIcon,
     subtitle: "Custom (bring-your-own) MCP connectors — web/iOS/Android",
-    ...CLOUD_CONNECTOR("Grok", "Connect from web, iOS or Android once it is on."),
+    ...CLOUD_CONNECTOR("Grok", CLIENT_TEXTS.grokPlanNote),
     oauthConnect: OAUTH_CONNECT("Grok"),
   },
   {
@@ -332,7 +353,7 @@ export const CLIENTS: ClientEntry[] = [
     id: "lm-studio",
     name: "LM Studio",
     icon: ToolsIcon,
-    estimate: "one command · 1 min",
+    estimate: CLIENT_TEXTS.oneCommand,
     // mcp.json's per-server `headers` object (lmstudio.ai/docs/app/mcp —
     // the same page client-matrix-results.md §3 corrected the shape against).
     command: (origin, profile, token) =>
@@ -361,9 +382,9 @@ export const CLIENTS: ClientEntry[] = [
   {
     kind: "guided",
     id: "generic",
-    name: "Any other AI app",
+    name: CLIENT_TEXTS.anyOtherApp,
     icon: ExplorerIcon,
-    estimate: "a couple of minutes",
+    estimate: CLIENT_TEXTS.aFewMinutes,
     // No vendor syntax to follow here: the address, and the one header
     // every request to it must carry.
     command: (origin, profile, token) =>

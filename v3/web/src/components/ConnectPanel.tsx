@@ -23,6 +23,10 @@
  * Revoke access and Replace access key (report §5.5) use the existing token
  * routes: revoking takes back every live key of this app; replacing creates
  * a new key with the same tool set and permissions, then revokes the old one.
+ *
+ * Its texts are in `ConnectPanel.messages.ts` and the app's in
+ * `lib/clients.messages.ts` (issue 704): German inside the German setup,
+ * English on pages that have not adopted `lib/i18n.ts` yet.
  */
 import { useEffect, useMemo, useState } from "react";
 
@@ -30,15 +34,18 @@ import "../routes/apps.css";
 
 import type { CreatedToken, GatewayProfile, TokenInfo } from "../lib/api/client";
 import { api } from "../lib/api/client";
-import { CHATGPT_READ_CHECK, type GuidedClient } from "../lib/clients";
+import { type GuidedClient } from "../lib/clients";
+import { clientMessages, clientText } from "../lib/clients.messages";
 import { nearbyCode } from "../lib/clipboard";
 import { describeApiError } from "../lib/errors";
 import { exactTime, timeAgo } from "../lib/format";
+import { useLocale, useMessages } from "../lib/i18n";
 import { nextPollDelay, POLL_INITIAL_MS } from "../lib/polling";
 import { useCopy } from "../lib/useCopy";
 import { CheckIcon, CopyIcon } from "../shell/icons";
 import { Button } from "./Button";
 import { Card, CardFoot, CardHeader } from "./Card";
+import { connectPanelMessages } from "./ConnectPanel.messages";
 import { ConfirmDialog } from "./Dialog";
 import { Disclosure } from "./Disclosure";
 import { Waiting } from "./Skeleton";
@@ -66,10 +73,11 @@ export function ToolSetPicker({
   onChange: (path: string) => void;
   appName: string;
 }) {
+  const t = useMessages(connectPanelMessages);
   return (
     <div className="field">
       <label className="field__label" htmlFor={id}>
-        Tool set
+        {t.toolSet}
       </label>
       <select
         id={id}
@@ -79,14 +87,11 @@ export function ToolSetPicker({
       >
         {profiles.map((p) => (
           <option key={p.path} value={p.path}>
-            {p.label ?? p.path} · {p.tool_count} tools
+            {t.toolSetOption(p.label ?? p.path, p.tool_count)}
           </option>
         ))}
       </select>
-      <span className="field__hint">
-        Tool sets limit which memories and tools {appName} sees. Fewer tools help an AI pick the
-        right one. Change them under Settings › Advanced.
-      </span>
+      <span className="field__hint">{t.toolSetHint(appName)}</span>
     </div>
   );
 }
@@ -116,6 +121,11 @@ export function ConnectPanel({
   onTokenRevoked?: (ids: string[]) => void;
 }) {
   const toast = useToast();
+  const t = useMessages(connectPanelMessages);
+  const ct = useMessages(clientMessages);
+  const locale = useLocale();
+  // The app's name as the person reads it; `client.name` stays the key's name.
+  const app = clientText(client.name, ct);
   const [profileChoice, setProfileChoice] = useState(defaultProfile);
   const [issuing, setIssuing] = useState(false);
   const [plaintext, setPlaintext] = useState<string | null>(null);
@@ -140,7 +150,7 @@ export function ConnectPanel({
       .listTokens()
       .then((tokens) => {
         if (cancelled) return;
-        const mine = tokens.find((t) => t.name === client.name && !t.revoked_at);
+        const mine = tokens.find((key) => key.name === client.name && !key.revoked_at);
         if (mine) {
           setToken(mine);
           onTokenIssued?.(mine);
@@ -225,10 +235,10 @@ export function ConnectPanel({
   const canWrite = !token?.scopes.length || token.scopes.some((scope) => scope.endsWith(":write"));
   const canRead = !token?.scopes.length || token.scopes.some((scope) => scope.endsWith(":read"));
   const prompt = desktop && !canWrite
-    ? CHATGPT_READ_CHECK
+    ? ct.readCheck
     : desktop && !canRead
-      ? 'Save a test note in palaia titled "Palaia connection check" and tell me what palaia returned.'
-      : client.prompt(origin, profile, snippetToken);
+      ? ct.saveCheck
+      : client.prompt(origin, profile, snippetToken, ct);
   const configFile = client.configFile?.(origin, profile, snippetToken);
   const configFileHref = useMemo(
     () =>
@@ -259,7 +269,7 @@ export function ConnectPanel({
       setPlaintext(result.token);
       onTokenIssued?.(result.info);
     } catch (err) {
-      setError(describeApiError(err));
+      setError(describeApiError(err, locale));
     } finally {
       setIssuing(false);
     }
@@ -269,8 +279,8 @@ export function ConnectPanel({
   async function liveKeysOfThisApp(keep?: string): Promise<string[]> {
     const all = await api.listTokens();
     return all
-      .filter((t) => t.name === client.name && !t.revoked_at && t.id !== keep)
-      .map((t) => t.id);
+      .filter((key) => key.name === client.name && !key.revoked_at && key.id !== keep)
+      .map((key) => key.id);
   }
 
   async function revokeAccess() {
@@ -283,9 +293,9 @@ export function ConnectPanel({
       setToken(null);
       setPlaintext(null);
       onTokenRevoked?.(ids);
-      toast.show(`${client.name} can no longer use palaia.`);
+      toast.show(t.revoked(app));
     } catch (err) {
-      setError(describeApiError(err));
+      setError(describeApiError(err, locale));
     } finally {
       setBusy(false);
       setConfirm(null);
@@ -304,7 +314,7 @@ export function ConnectPanel({
           : { name: client.name, profile: token.profile },
       );
     } catch (err) {
-      setError(describeApiError(err));
+      setError(describeApiError(err, locale));
       setBusy(false);
       setConfirm(null);
       return;
@@ -322,16 +332,9 @@ export function ConnectPanel({
         await api.revokeToken(id);
         revoked.push(id);
       }
-      toast.show(
-        desktop
-          ? "New access key created. Update your local settings."
-          : "New access key created. Paste the new command into the app.",
-      );
+      toast.show(desktop ? t.replacedDesktop : t.replaced);
     } catch (err) {
-      setError(
-        `New access key created, but the old one may still work. ${describeApiError(err)} ` +
-          "Replace the access key again to turn it off.",
-      );
+      setError(t.replacedOldMayWork(describeApiError(err, locale)));
     } finally {
       if (revoked.length > 0) onTokenRevoked?.(revoked);
       setBusy(false);
@@ -352,7 +355,7 @@ export function ConnectPanel({
       api
         .listTokens()
         .then((tokens) => {
-          const mine = tokens.find((t) => t.id === tokenId);
+          const mine = tokens.find((key) => key.id === tokenId);
           if (!cancelled && mine?.last_used_at) setToken(mine);
         })
         .catch(() => {
@@ -376,40 +379,43 @@ export function ConnectPanel({
   const copyAndSay = useCopy();
   function copy(text: string, what: string, button: Element) {
     void copyAndSay(text, {
-      copied: `${what} copied.`,
-      failed: "Couldn't copy. Select the text and copy it yourself.",
+      copied: t.copied(what),
+      failed: t.copyFailed,
       select: nearbyCode(button),
     });
   }
 
   const status = connected
-    ? { tone: "ok" as const, label: "Connected" }
+    ? { tone: "ok" as const, label: t.connected }
     : token
-      ? { tone: "info" as const, label: "Waiting for first use" }
-      : { tone: "neutral" as const, label: "Ready to connect" };
-  const description =
+      ? { tone: "info" as const, label: t.waitingForFirstUse }
+      : { tone: "neutral" as const, label: t.readyToConnect };
+  const lastRequest =
     connected && token?.last_used_at
-      ? `Connected — last request ${timeAgo(token.last_used_at)}.`
-      : token
-        ? desktop
-          ? "Access key created. Copy the settings below, then test the connection."
-          : "Access key created. Paste it into the app, then test the connection."
-        : desktop
-          ? "Connect directly from a computer that can reach this palaia."
-          : `Create an access key for ${client.name}, then paste one command.`;
+      ? t.connectedLastRequest(timeAgo(token.last_used_at, undefined, locale))
+      : null;
+  const description =
+    lastRequest ??
+    (token
+      ? desktop
+        ? t.keyCreatedDesktop
+        : t.keyCreated
+      : desktop
+        ? t.introDesktop
+        : t.intro(app));
   const tabs: { id: SnippetTab; label: string }[] = desktop
-    ? [{ id: "file", label: "Desktop settings" }, { id: "command", label: "Codex CLI" }]
+    ? [{ id: "file", label: t.desktopSettingsTab }, { id: "command", label: t.codexCliTab }]
     : [
-        { id: "command", label: "Command" },
-        { id: "prompt", label: "Prompt" },
-        ...(configFile ? [{ id: "file" as const, label: "Config file" }] : []),
+        { id: "command", label: t.commandTab },
+        { id: "prompt", label: t.promptTab },
+        ...(configFile ? [{ id: "file" as const, label: t.configFileTab }] : []),
       ];
   const idPrefix = `connect-${client.id}`;
 
   return (
     <Card>
       <CardHeader
-        title={`Connect ${desktop?.label ?? client.name}`}
+        title={t.title(desktop ? clientText(desktop.label, ct) : app)}
         description={description}
         actions={<StatusPill tone={status.tone}>{status.label}</StatusPill>}
       />
@@ -418,13 +424,13 @@ export function ConnectPanel({
         <div className="connect-step">
           <StepNumber n={1} done={false} />
           <div className="connect-step__body">
-            <p className="connect-step__title">Choose what {client.name} can use</p>
+            <p className="connect-step__title">{t.chooseWhat(app)}</p>
             {memories.length > 0 ? (
               <>
-                <div className="permgrid" role="group" aria-label={`What ${client.name} can use`}>
-                  <span className="permgrid__head">Memory</span>
-                  <span className="permgrid__head">Read</span>
-                  <span className="permgrid__head">Save</span>
+                <div className="permgrid" role="group" aria-label={t.chooseWhat(app)}>
+                  <span className="permgrid__head">{t.memory}</span>
+                  <span className="permgrid__head">{t.read}</span>
+                  <span className="permgrid__head">{t.save}</span>
                   {memories.map((memory) => (
                     <PermissionRow
                       key={memory}
@@ -435,28 +441,26 @@ export function ConnectPanel({
                     />
                   ))}
                 </div>
-                <p className="field__hint">Uncheck Save for read-only access.</p>
+                <p className="field__hint">{t.uncheckSave}</p>
                 {wouldGrantNothing ? (
                   <p className="field__error" role="alert">
-                    Select at least one memory.
+                    {t.selectOne}
                   </p>
                 ) : null}
               </>
             ) : profiles !== null && targetProfile ? (
-              <p className="t-sm t-muted">
-                This tool set has no memory yet. The key works as soon as you create one.
-              </p>
+              <p className="t-sm t-muted">{t.noMemoryYet}</p>
             ) : (
-              <p className="t-sm t-muted">Every memory, read and save.</p>
+              <p className="t-sm t-muted">{t.everyMemory}</p>
             )}
             {canPickToolSet && profiles ? (
-              <Disclosure summary="Advanced">
+              <Disclosure summary={t.advanced}>
                 <ToolSetPicker
                   id={`${idPrefix}-toolset`}
                   profiles={profiles}
                   value={toolSet}
                   onChange={setProfileChoice}
-                  appName={client.name}
+                  appName={app}
                 />
               </Disclosure>
             ) : null}
@@ -467,7 +471,7 @@ export function ConnectPanel({
                 loading={issuing}
                 disabled={wouldGrantNothing}
               >
-                {issuing ? "Creating access key…" : "Create access key"}
+                {issuing ? t.creatingKey : t.createKey}
               </Button>
             </div>
             {error ? (
@@ -483,10 +487,10 @@ export function ConnectPanel({
             <StepNumber n={2} done={connected} />
             <div className="connect-step__body">
               <p className="connect-step__title">
-                {desktop ? "Set up the connection" : `Paste into ${client.name}`}
+                {desktop ? t.setUp : t.pasteInto(app)}
               </p>
               <Tabs
-                label={`How to connect ${client.name}`}
+                label={t.howToConnect(app)}
                 items={tabs}
                 value={tab}
                 onChange={setTab}
@@ -501,16 +505,18 @@ export function ConnectPanel({
                 {tab === "command" ? (
                   <div className="snippet snippet--wrap">
                     <code>{command}</code>
-                    <Button size="sm" onClick={(e) => copy(command, "Command", e.currentTarget)}>
+                    <Button size="sm" onClick={(e) => copy(command, t.command, e.currentTarget)}>
                       <CopyIcon className="icon--sm" />
-                      Copy
+                      {t.copy}
                     </Button>
                   </div>
                 ) : tab === "file" && configFile ? (
                   <>
                     {desktop ? (
                       <ol className="numbered">
-                        {desktop.steps.map((step) => <li key={step}>{step}</li>)}
+                        {clientText(desktop.steps, ct).map((step) => (
+                          <li key={step}>{step}</li>
+                        ))}
                       </ol>
                     ) : null}
                     <div className="snippet snippet--block">
@@ -520,21 +526,19 @@ export function ConnectPanel({
                       <div>
                         <Button
                           size="sm"
-                          onClick={(e) => copy(configFile.content, "Settings", e.currentTarget)}
+                          onClick={(e) => copy(configFile.content, t.settings, e.currentTarget)}
                           disabled={!plaintext}
                         >
                           <CopyIcon className="icon--sm" />
-                          Copy settings
+                          {t.copySettings}
                         </Button>
                       </div>
                     ) : configFileHref ? (
                       <div className="row row--wrap">
                         <a className="btn btn--sm" href={configFileHref} download={configFile.filename}>
-                          Download {configFile.filename}
+                          {t.download(configFile.filename)}
                         </a>
-                        <span className="t-sm t-muted">
-                          Save it where {client.name} reads its settings.
-                        </span>
+                        <span className="t-sm t-muted">{t.saveWhere(app)}</span>
                       </div>
                     ) : null}
                   </>
@@ -544,11 +548,11 @@ export function ConnectPanel({
                       <code>{prompt}</code>
                     </div>
                     <div className="row row--wrap">
-                      <Button size="sm" onClick={(e) => copy(prompt, "Prompt", e.currentTarget)}>
+                      <Button size="sm" onClick={(e) => copy(prompt, t.prompt, e.currentTarget)}>
                         <CopyIcon className="icon--sm" />
-                        Copy prompt
+                        {t.copyPrompt}
                       </Button>
-                      <span className="t-sm t-muted">The app sets itself up and reports back.</span>
+                      <span className="t-sm t-muted">{t.setsItselfUp}</span>
                     </div>
                   </>
                 )}
@@ -556,57 +560,45 @@ export function ConnectPanel({
               {plaintext ? (
                 <div className="stack stack--2">
                   <div className="keyline">
-                    <span className="t-sm t-muted">Access key (shown once)</span>
+                    <span className="t-sm t-muted">{t.keyShownOnce}</span>
                     <code>{plaintext}</code>
                     <Button
                       size="sm"
                       variant="plain"
-                      onClick={(e) => copy(plaintext, "Access key", e.currentTarget)}
+                      onClick={(e) => copy(plaintext, t.accessKey, e.currentTarget)}
                     >
                       <CopyIcon className="icon--sm" />
-                      Copy
+                      {t.copy}
                     </Button>
                   </div>
-                  <p className="t-sm t-muted">
-                    {desktop
-                      ? "Keep the key in your local settings. Paste only the test prompt into chat."
-                      : "It’s already in the command above. Copy it now — palaia can’t show it again."}
-                  </p>
+                  <p className="t-sm t-muted">{desktop ? t.keepKeyLocal : t.keyInCommand}</p>
                 </div>
               ) : (
-                <p className="t-sm t-muted">
-                  This connection needs the access key shown when it was created. Lost it? Replace the
-                  access key below — the old one stops working.
-                </p>
+                <p className="t-sm t-muted">{t.keyLost}</p>
               )}
             </div>
           </div>
           <div className="connect-step">
             <StepNumber n={3} done={connected} />
             <div className="connect-step__body">
-              <p className="connect-step__title">Test the connection</p>
+              <p className="connect-step__title">{t.test}</p>
               {desktop ? (
                 <div className="snippet snippet--wrap">
                   <code>{prompt}</code>
-                  <Button size="sm" onClick={(e) => copy(prompt, "Test prompt", e.currentTarget)}>
+                  <Button size="sm" onClick={(e) => copy(prompt, t.testPrompt, e.currentTarget)}>
                     <CopyIcon className="icon--sm" />
-                    Copy test prompt
+                    {t.copyTestPrompt}
                   </Button>
                 </div>
               ) : null}
-              {connected && token?.last_used_at ? (
+              {lastRequest && token?.last_used_at ? (
                 <p className="t-sm" title={exactTime(token.last_used_at)}>
-                  Connected — last request {timeAgo(token.last_used_at)}.
+                  {lastRequest}
                 </p>
               ) : (
                 <>
-                  {!desktop ? (
-                    <p className="t-sm t-muted">
-                      Ask {client.name}: &ldquo;What do you remember about this project?&rdquo; This
-                      turns green when palaia receives the request.
-                    </p>
-                  ) : null}
-                  <Waiting>Waiting for the first request…</Waiting>
+                  {!desktop ? <p className="t-sm t-muted">{t.askApp(app)}</p> : null}
+                  <Waiting>{t.waitingFirstRequest}</Waiting>
                 </>
               )}
             </div>
@@ -618,10 +610,10 @@ export function ConnectPanel({
           ) : null}
           <CardFoot>
             <Button size="sm" onClick={() => setConfirm("replace")} disabled={busy}>
-              Replace access key
+              {t.replaceKey}
             </Button>
             <Button size="sm" variant="destructive" onClick={() => setConfirm("revoke")} disabled={busy}>
-              Revoke access
+              {t.revokeAccess}
             </Button>
           </CardFoot>
         </>
@@ -631,28 +623,22 @@ export function ConnectPanel({
         open={confirm === "revoke"}
         onCancel={() => setConfirm(null)}
         onConfirm={() => void revokeAccess()}
-        title={`Revoke access for ${client.name}?`}
-        confirmLabel="Revoke access"
+        title={t.revokeTitle(app)}
+        confirmLabel={t.revokeAccess}
         destructive
         busy={busy}
       >
-        <p>
-          {client.name} stops reading and saving your memories right away. You can connect it
-          again later with a new access key.
-        </p>
+        <p>{t.revokeBody(app)}</p>
       </ConfirmDialog>
       <ConfirmDialog
         open={confirm === "replace"}
         onCancel={() => setConfirm(null)}
         onConfirm={() => void replaceKey()}
-        title={`Replace the access key for ${client.name}?`}
-        confirmLabel="Replace access key"
+        title={t.replaceTitle(app)}
+        confirmLabel={t.replaceKey}
         busy={busy}
       >
-        <p>
-          palaia creates a new key with the same permissions and turns the old one off.{" "}
-          {client.name} stops working until you paste the new command.
-        </p>
+        <p>{t.replaceBody(app)}</p>
       </ConfirmDialog>
     </Card>
   );
@@ -669,13 +655,14 @@ function PermissionRow({
   save: boolean;
   onToggle: (memory: string, permission: "read" | "write", checked: boolean) => void;
 }) {
+  const t = useMessages(connectPanelMessages);
   return (
     <>
       <span className="permgrid__name">{memory}</span>
       <span className="permgrid__cell">
         <input
           type="checkbox"
-          aria-label={`Read ${memory}`}
+          aria-label={t.readMemory(memory)}
           checked={read}
           onChange={(event) => onToggle(memory, "read", event.target.checked)}
         />
@@ -683,7 +670,7 @@ function PermissionRow({
       <span className="permgrid__cell">
         <input
           type="checkbox"
-          aria-label={`Save to ${memory}`}
+          aria-label={t.saveToMemory(memory)}
           checked={save}
           onChange={(event) => onToggle(memory, "write", event.target.checked)}
         />
