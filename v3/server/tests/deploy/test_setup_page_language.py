@@ -116,7 +116,10 @@ def _screens(page: ModuleType, lang: str) -> dict[str, str]:
         "done-cloud-on": _state(page, **joined, cloud=_cloud(url="https://p.ts.net", result="on")),
         "done-cloud-skipped": _state(page, **joined, cloud=_cloud(result="skipped")),
         "done-cloud-timeout": _state(page, **joined, cloud=_cloud(result=page.CLOUD_TIMEOUT)),
-        "done-cloud-ports": _state(page, **joined, cloud=_cloud(result=page.CLOUD_PORTS_TAKEN)),
+        "done-cloud-port": _state(
+            page, **joined, cloud=_cloud(url="https://p.ts.net:8443", result="on")
+        ),
+        "done-cloud-ports": _state(page, **joined, cloud=_cloud(result=page.FUNNEL_PORTS_TAKEN)),
         "done-cloud-not-on": _state(page, **joined, cloud=_cloud(result=page.CLOUD_NOT_ON)),
         "done-cloud-tailscale": _state(page, **joined, cloud=_cloud(result="error: <oops>")),
     }
@@ -165,6 +168,12 @@ def test_the_german_screens_say_what_they_should(page: ModuleType) -> None:
     assert "MagicDNS ausgeschaltet" in screens["done-no-magicdns"]
     assert "Port 80" in screens["done-port-80"] and "Portnummer" in screens["done-port-80"]
     assert "niemand hat den Cloud-Zugang rechtzeitig erlaubt" in screens["done-cloud-timeout"]
+    assert "endet die Cloud-Adresse auf :8443" in screens["done-cloud-port"]
+    assert "Serve- oder Funnel-Einträge" in screens["done-cloud-ports"]
+    english = _screens(page, "en")
+    assert page.funnel_note("https://p.ts.net:8443") in english["done-cloud-port"]
+    assert "ends in :" not in english["done-cloud-on"]
+    assert "endet die Cloud-Adresse" not in screens["done-cloud-on"]
     # Tailscale's own words are its own, and escaped.
     assert "(requires mentioning all)" in screens["failed-cause"]
     assert "eigene Einstellungen" in screens["failed-cause"]
