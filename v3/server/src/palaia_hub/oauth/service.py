@@ -954,6 +954,22 @@ class AuthorizationServer:
             )
         ]
 
+    def revoke_app_sign_ins(self, client_id: str, profile: str) -> int:
+        """Sign ``client_id`` out of tool set ``profile`` (issue #703).
+
+        Revokes every grant it holds for that tool set (see
+        :meth:`palaia_hub.oauth.store.OAuthStore.revoke_sign_ins`); a tool
+        set this hub does not serve has none. Returns how many were revoked.
+        """
+        try:
+            audience = self.resources.audience(profile)
+        except KeyError:
+            return 0
+        revoked = self.store.revoke_sign_ins(client_id, audience, self.now())
+        if revoked:
+            logger.info("signed an app out of a tool set (%d sign-ins revoked)", revoked)
+        return revoked
+
     # ---------------------------------------------------------------- register
 
     def register(self, body: object) -> ClientRow:

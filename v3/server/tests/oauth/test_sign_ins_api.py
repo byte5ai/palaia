@@ -1,4 +1,4 @@
-"""``GET /api/auth/sign-ins`` — which apps are signed in through the browser (#703).
+"""``/api/auth/sign-ins`` — which apps are signed in through the browser (#703).
 
 The dashboard's connect panel says "Waiting for Claude Code …" until Claude
 Code has signed in with the owner's account, then "Connected". An app that
@@ -10,7 +10,9 @@ reads this list. What it must get right:
 * it names the app, the tool set it signed in for, and when;
 * it disappears again once the sign-in is revoked or has run out, so the
   panel goes back to waiting instead of showing a stale "Connected";
-* it is a dashboard route: without the owner's session it answers 401.
+* it is a dashboard route: without the owner's session it answers 401;
+* the owner can sign an app out of one tool set (``POST …/revoke``), since
+  the hub cannot see an app drop its sign-in.
 """
 
 from __future__ import annotations
@@ -19,6 +21,9 @@ from datetime import UTC, datetime
 
 import httpx
 import pytest
+
+from palaia_hub.admin_session import CSRF_HEADER
+from palaia_hub.oauth.login import CSRF_COOKIE
 
 from .harness import CIMD_CLIENT_ID, CIMD_REDIRECT_URI, Harness
 from .test_flow_e2e import ScriptedClient, _client
@@ -164,3 +169,90 @@ async def test_it_is_a_dashboard_route_behind_the_owners_session(harness: Harnes
             response = await anonymous.get(SIGN_INS)
 
     assert response.status_code == 401
+
+
+SIGN_OUT = "/api/auth/sign-ins/revoke"
+
+
+def _csrf(scripted: ScriptedClient) -> dict[str, str]:
+    """The dashboard's double-submit header for a change (admin_session)."""
+    return {CSRF_HEADER: scripted.http.cookies[CSRF_COOKIE]}
+
+
+@pytest.mark.anyio
+async def test_signing_an_app_out_of_a_tool_set_ends_only_that_sign_in(harness: Harness) -> None:
+    # The connect panel's "Sign out": the hub cannot see Claude Code drop its
+    # sign-in, so the owner takes it back here. Only that app's sign-in for
+    # that tool set goes; it can no longer renew it.
+    async with harness.app.router.lifespan_context(harness.app):
+        scripted = await _client(harness)
+        async with scripted.http:
+            await scripted.sign_in()
+            alpha = await _sign_in_app(scripted, "alpha")
+            await _sign_in_app(scripted, "beta")
+
+            response = await scripted.http.post(
+                SIGN_OUT,
+                json={"client_id": CIMD_CLIENT_ID, "profile": "alpha"},
+                headers=_csrf(scripted),
+            )
+            listed = (await scripted.http.get(SIGN_INS)).json()
+            renewed = await scripted.http.post(
+                "/oauth/token",
+                data={"grant_type": "refresh_token", "refresh_token": str(alpha["refresh_token"])},
+            )
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {"revoked": 1}
+    assert [entry["profile"] for entry in listed] == ["beta"]
+    assert renewed.status_code == 400
+    assert renewed.json()["error"] == "invalid_grant"
+
+
+@pytest.mark.anyio
+async def test_signing_out_another_app_or_an_unknown_tool_set_changes_nothing(
+    harness: Harness,
+) -> None:
+    async with harness.app.router.lifespan_context(harness.app):
+        scripted = await _client(harness)
+        async with scripted.http:
+            await scripted.sign_in()
+            await _sign_in_app(scripted, "alpha")
+            other_app = await scripted.http.post(
+                SIGN_OUT,
+                json={"client_id": "https://example.com/other-app", "profile": "alpha"},
+                headers=_csrf(scripted),
+            )
+            unknown_set = await scripted.http.post(
+                SIGN_OUT,
+                json={"client_id": CIMD_CLIENT_ID, "profile": "no-such-set"},
+                headers=_csrf(scripted),
+            )
+            listed = (await scripted.http.get(SIGN_INS)).json()
+
+    assert other_app.json() == {"revoked": 0}
+    assert unknown_set.json() == {"revoked": 0}
+    assert [entry["profile"] for entry in listed] == ["alpha"]
+
+
+@pytest.mark.anyio
+async def test_signing_out_needs_the_owners_session_and_its_csrf_token(harness: Harness) -> None:
+    async with harness.app.router.lifespan_context(harness.app):
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=harness.app), base_url="https://testserver"
+        ) as anonymous:
+            no_session = await anonymous.post(
+                SIGN_OUT, json={"client_id": CIMD_CLIENT_ID, "profile": "alpha"}
+            )
+        scripted = await _client(harness)
+        async with scripted.http:
+            await scripted.sign_in()
+            await _sign_in_app(scripted, "alpha")
+            no_csrf = await scripted.http.post(
+                SIGN_OUT, json={"client_id": CIMD_CLIENT_ID, "profile": "alpha"}
+            )
+            listed = (await scripted.http.get(SIGN_INS)).json()
+
+    assert no_session.status_code == 401
+    assert no_csrf.status_code == 403
+    assert [entry["profile"] for entry in listed] == ["alpha"]
