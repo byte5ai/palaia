@@ -247,15 +247,26 @@ export function claudeInstallLink(mcpUrl: string, profile: string): string {
   );
 }
 
+/** Where a custom connector is added by hand, as Anthropic's help pages
+ * name it (support.claude.com articles 11176164 and 11175166,
+ * claude.com/docs/connectors/custom/add-unlisted; checked 2026-11-29). The
+ * setup's connect step names the same labels in each language
+ * (`ConnectStep.messages.tsx`); test_install_skill_drift.py pins both. */
+const CLAUDE_BY_HAND =
+  "In Claude on the web or in the desktop app, open Customize → Connectors, click Add, then " +
+  "Add custom connector (or Custom → Web), and add this address.";
+
 const OAUTH_CONNECT =
-  (name: string, installLink?: (mcpUrl: string, profile: string) => string) =>
+  (
+    name: string,
+    installLink?: (mcpUrl: string, profile: string) => string,
+    byHand = `In ${name}, add a custom connector with this address.`,
+  ) =>
   (issuer: string, profile: string) => {
     const url = `${issuer.replace(/\/$/, "")}/mcp/${profile}`;
     return {
       url,
-      note:
-        `In ${name}, add a custom connector with this address. When it asks, sign in with your ` +
-        `palaia account and allow access.`,
+      note: `${byHand} When it asks, sign in with your palaia account and allow access.`,
       ...(installLink ? { installLink: installLink(url, profile) } : {}),
     };
   };
@@ -416,7 +427,7 @@ export const CLIENTS: ClientEntry[] = [
     subtitle:
       "The Claude app on Mac, Windows and phones, and claude.ai — a custom connector",
     ...CLOUD_CONNECTOR("Claude", CLIENT_TEXTS.claudePlanNote),
-    oauthConnect: OAUTH_CONNECT("Claude", claudeInstallLink),
+    oauthConnect: OAUTH_CONNECT("Claude", claudeInstallLink, CLAUDE_BY_HAND),
   },
   {
     kind: "notYet",

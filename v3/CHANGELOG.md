@@ -70,6 +70,12 @@ capability a user would notice.
   assistant guiding you still named their buttons and steps in English. It
   now names each one as your page shows it, for example "Mit Tailscale
   verbinden" instead of "Connect with Tailscale". (#713)
+- **The steps for adding palaia to Claude by hand match Claude again.**
+  They sent you to Settings → Connectors, which Claude no longer has. They
+  now say Customize → Connectors, then Add and Add custom connector (or
+  Custom → Web), as Anthropic's help pages describe it today, and in German
+  Claude's German menu names (Anpassen → Connectors, Hinzufügen). The Add
+  to Claude button works as before. (#714)
 - **palaia suggests a password for your account.** For browsers without a
   password manager of their own, "Create your account" has a "Suggest a
   password" button: it puts a long, easy-to-read password into both password

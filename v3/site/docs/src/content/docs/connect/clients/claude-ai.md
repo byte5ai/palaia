@@ -14,7 +14,7 @@ The Claude app on Mac, Windows and phones, and claude.ai — a custom connector
 
 ## Once sign-in is on
 
-In Claude, add a custom connector with this address. When it asks, sign in with your palaia account and allow access.
+In Claude on the web or in the desktop app, open Customize → Connectors, click Add, then Add custom connector (or Custom → Web), and add this address. When it asks, sign in with your palaia account and allow access.
 
 ```text
 https://palaia.example.com/mcp/default

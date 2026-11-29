@@ -27,7 +27,8 @@ export const clientMessages = defineMessages("clients", {
         "darf. Nimm local Work, wenn es das gibt, sonst Codex (auch bei Free und Go).",
     ],
     claudePlanNote:
-      "Mit jedem Tarif (auch Free) kannst du palaia als Custom Connector hinzufügen.",
+      "Mit jedem Tarif (auch Free) kannst du palaia als benutzerdefinierten Connector " +
+      "hinzufügen.",
     chatgptPlanNote:
       "Damit ChatGPT im Browser Notizen speichern kann, brauchst du einen Business-, " +
       "Enterprise- oder Edu-Workspace; dort muss vielleicht ein Admin palaia hinzufügen oder " +
