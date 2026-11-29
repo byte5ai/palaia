@@ -223,3 +223,22 @@ async def test_a_refresh_token_is_refused_once_the_registration_lacks_the_grant(
     assert token_row.rotated_at is None
     assert token_row.revoked_at is None
     assert again.status_code == 200, again.text
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("grant_types", [BOTH, CODE_ONLY], ids=["with-refresh", "code-only"])
+async def test_an_unknown_refresh_token_stays_invalid_grant(
+    harness: Harness, grant_types: list[str]
+) -> None:
+    """A token the hub never issued is ``invalid_grant`` for every client,
+    never ``unauthorized_client``: the MCP TypeScript SDK answers
+    ``unauthorized_client`` by dropping its registration and registering
+    again, so a stale token must not turn into a new client each time."""
+    async with harness.app.router.lifespan_context(harness.app):
+        async with _http(harness) as http:
+            await _sign_in(http)
+            client_id = await _register(http, grant_types)
+            response = await _refresh(http, "never-issued-refresh-token", client_id)
+
+    assert response.status_code == 400, response.text
+    assert response.json()["error"] == "invalid_grant"

@@ -786,8 +786,10 @@ class AuthorizationServer:
         # client not registered for the refresh grant gets
         # `unauthorized_client`, whatever token it holds — one an older hub
         # issued before this rule included. Checked before the rotation, so
-        # the refusal spends nothing; an unknown, expired or revoked token
-        # is left to the rotation, which answers `invalid_grant` as before.
+        # the refusal spends nothing. A token the hub does not know is left
+        # to the rotation, which answers `invalid_grant` as before; an
+        # expired or revoked one of a client without the grant is refused
+        # here like any other, since the client has to sign in again either way.
         known = self.store.get_refresh_token(presented)
         if known is not None and not self._registered_for_refresh(known.client_id):
             logger.info(
