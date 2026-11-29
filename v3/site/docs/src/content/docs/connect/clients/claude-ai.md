@@ -24,10 +24,10 @@ In palaia's dashboard, the **Add to Claude** button opens Claude's Add custom co
 
 ## Teach it to look things up and save things on its own
 
-Add it as a capability in your account settings.
+Add it as a skill to your Claude account.
 
 1. Download SKILL.md and zip its folder (the folder name must match the skill's name).
-2. In claude.ai, open Settings → Capabilities → Skills and upload the zip.
+2. In claude.ai, open Customize → Skills, click + → Create skill → Upload a skill, and choose the zip.
 3. It then applies to web, desktop, mobile and Cowork — the memory itself still needs the connector below.
 
 ## Check it worked
