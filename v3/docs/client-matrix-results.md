@@ -242,9 +242,13 @@ user config, `✔ Connected`. The dashboard's new `GET /api/auth/sign-ins`
 listed `{"client_id": "https://claude.ai/oauth/claude-code-client-metadata",
 "client_name": "Claude Code", "profile": "default", …}`.
 
-The address must end in `/`: Claude Code compares it with the resource the
-hub names for itself, `<issuer>/mcp/<profile>/`, and refuses a shorter path
-("Protected resource … does not match expected …").
+The address ends in `/`: Claude Code compares it with the resource the hub
+names for itself, then `<issuer>/mcp/<profile>/`, and refused the shorter
+path ("Protected resource … does not match expected …"). Since #705 the hub
+names `<issuer>/mcp/<profile>` and serves both spellings; Claude Code
+accepts a named resource whose path is a prefix of the address it dialled
+(#705's analysis of the MCP TypeScript SDK), so the slashed address keeps
+working. The paste was not run again against that hub.
 
 Not run here: a tool call through `claude -p` (no Claude account in that
 container), the paste in zsh, PowerShell or cmd (bash only), a desktop

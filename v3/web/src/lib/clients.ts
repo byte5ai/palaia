@@ -281,9 +281,12 @@ export const CLAUDE_CODE_CLIENT_ID = "https://claude.ai/oauth/claude-code-client
 /**
  * Issue 703: the address an app that signs in adds palaia by — the public
  * sign-in address, ending in "/". Claude Code compares it with the address
- * palaia names for itself when the sign-in starts (`/mcp/<profile>/`), and
- * refuses to sign in when the path it was given is shorter ("Protected
- * resource … does not match expected …", Claude Code 2.1.332).
+ * palaia names for itself when the sign-in starts and accepts it only if
+ * that one's path is a prefix of the one it was given. The slashed address
+ * signed in with Claude Code 2.1.332 while palaia named `/mcp/<profile>/`
+ * (the bare one was refused: "Protected resource … does not match expected
+ * …"); since issue 705 palaia names `/mcp/<profile>` and serves both, a
+ * prefix of the slashed address too (client-matrix-results.md §2.4).
  */
 export function signInAddress(issuer: string, profile: string): string {
   return `${issuer.replace(/\/$/, "")}/mcp/${profile}/`;
