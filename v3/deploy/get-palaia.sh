@@ -8,7 +8,14 @@
 # joins your private network (tailnet) unless the server is on one already, and
 # starts the hub bound to the tailnet address only — never the public internet.
 # Plain POSIX sh, so `| sh` and `| bash` both work. Safe to run again: it keeps
-# your data and replaces only the palaia container.
+# your data, its ports and its name, and replaces only the palaia container.
+#
+# Beside other services (issue #706) palaia moves aside, never they: it shares
+# Docker and the server's Tailscale connection and name, adds only Serve and
+# Funnel entries and firewall rules of its own, and stops with a free port to
+# use when its own is taken. It never stops, resets or deletes anything else.
+# Before the install it notes what else runs here and, at the end, says
+# whether all of that is still as it was.
 #
 # The install runs on the server on its own: closing the window or SSH
 # session that started it, a dropped connection or a laptop going to sleep
@@ -28,6 +35,16 @@
 #   PALAIA_TSKEY_FILE=/path           join with an auth key read from this file;
 #                                     the file is deleted afterwards
 #   PALAIA_CLOUD=0                    do not offer cloud access (Funnel)
+#   PALAIA_TS_HOSTNAME=name           palaia's name in your tailnet (default:
+#                                     palaia); a server already on a tailnet
+#                                     keeps the name it has there
+#   PALAIA_INSTALL_PORT=8420          palaia's port: its setup page and dashboard
+#   PALAIA_CLOUD_PORT=8422            its cloud entry, on 127.0.0.1 only
+#   PALAIA_CHECK=1                    only look: say what runs on this server and
+#                                     what palaia would share or change; changes
+#                                     nothing
+#   PALAIA_FRESH=1                    start palaia from scratch: back up its data
+#                                     to /var/backups/palaia/, then delete it
 #   PALAIA_CHANNEL=stable|beta|edge   image channel (default: this release's)
 #   PALAIA_NO_TAILSCALE=1             LAN/local without Tailscale (binds 0.0.0.0)
 #   PALAIA_TS_LOGIN_SERVER=URL        a self-hosted control server (Headscale)
@@ -67,7 +84,11 @@ INSTALL_UNIT="palaia-install"
 # deletes it as it starts.
 INSTALL_VARS="PALAIA_SETUP_CODE PALAIA_TSKEY_FILE PALAIA_TSKEY PALAIA_CLOUD PALAIA_CLOUD_WAIT
 PALAIA_CHANNEL PALAIA_IMAGE PALAIA_NO_TAILSCALE PALAIA_TS_LOGIN_SERVER PALAIA_TS_HOSTNAME
-PALAIA_FIREWALL PALAIA_CONTAINER_NAME PALAIA_INSTALL_PORT PALAIA_CLOUD_PORT PALAIA_VOLUME"
+PALAIA_FIREWALL PALAIA_CONTAINER_NAME PALAIA_INSTALL_PORT PALAIA_CLOUD_PORT PALAIA_VOLUME
+PALAIA_FRESH PALAIA_CHECK"
+# What the check (PALAIA_CHECK=1) reads: where palaia is, never a code or key.
+CHECK_VARS="PALAIA_CONTAINER_NAME PALAIA_INSTALL_PORT PALAIA_CLOUD_PORT PALAIA_VOLUME
+PALAIA_NO_TAILSCALE PALAIA_TS_HOSTNAME"
 # What runs in the service: $1 log, $2 pid file, $3 options, $4 install,
 # $5 status file. Its name (palaia-install) marks it in the process list.
 # shellcheck disable=SC2016
@@ -187,9 +208,28 @@ launch_abort() {
     fi
 }
 
+# PALAIA_CHECK=1 only looks (issue #706): the install text runs right here,
+# as root, reports what is on the server and ends before its first change. No
+# service, no log file; only PATH and the options in CHECK_VARS reach it.
+launch_check() {
+    set -- PATH="$PATH" PALAIA_CHECK=1
+    for name in $CHECK_VARS; do
+        eval "is_set=\${${name}+1}"
+        [ -n "$is_set" ] || continue
+        value=""
+        eval "value=\$${name}"
+        set -- "$@" "${name}=${value}"
+    done
+    $SUDO env -i "$@" sh -s
+}
+
 # Reads the install from stdin (the text below), then starts and shows it —
 # or shows the install that is already running, without starting another.
 launch() {
+    if [ "${PALAIA_CHECK:-0}" = "1" ]; then
+        launch_check
+        return
+    fi
     if ! launch_claim; then
         cat >/dev/null
         launch_drop_keyfile
@@ -313,7 +353,7 @@ explain_tailscale_failure() {
     if [ ! -e "$TUN_DEVICE" ]; then
         err "this server has no ${TUN_DEVICE}, which Tailscale needs. Container-based server types (LXC, OpenVZ) often lack it: switch TUN/TAP on in the provider's control panel, or use a VM-based (KVM) server."
     elif grep -q "requires mentioning all" "$1"; then
-        err "Tailscale on this server already has settings of its own, and palaia does not change them. Join it to your tailnet yourself with the command Tailscale names above (or 'tailscale up --reset' to drop those settings), then run this again: it then skips the join."
+        err "Tailscale on this server already has settings of its own, which another service may rely on, and palaia changes none of them. Whoever set Tailscale up here connects it again with those settings (the command Tailscale names above keeps them), then run this again: palaia then shares that connection. Never use '--reset' here: it drops those settings."
     elif grep -q "doesn't appear to be running" "$1"; then
         err "Tailscale's background service (tailscaled) is not running; 'journalctl -u tailscaled' shows why."
     else
@@ -333,7 +373,7 @@ free_setup_port() {
         args="$(ps -o args= -p "$pid" 2>/dev/null)" || args=""
         case "$args" in
             *"/opt/palaia/setup-page.py"*) pages="${pages} ${pid}" ;;
-            *) die "port ${PORT} is used by another program (${args:-process ${pid}}), so the setup page cannot open there. Stop that program, then run this command again." ;;
+            *) port_taken "$PORT" "${args:-process ${pid}}" ;;
         esac
     done
     [ -n "$pages" ] || return 0
@@ -366,8 +406,13 @@ ufw_allows_everyone() {
 # on every address (0.0.0.0, [::], *) or on the given address itself; a
 # listener on another single address (say 127.0.0.1:80) is no conflict.
 # Without an address (before the join, when the tailnet address does not
-# exist yet) only the every-address listeners count.
+# exist yet) only the every-address listeners count. A Tailscale Serve or
+# Funnel entry on port 80 takes it too (TS_LOOK, issue #706): tailscaled
+# answers those connections itself, before Docker's publish would see them.
 port80_free() {
+    if has_line "${TS_LOOK:-}" "served_port=80"; then
+        return 1
+    fi
     listeners="$($SUDO ss -Hltn "sport = :80" 2>/dev/null | awk '{print $4}')" || listeners=""
     for listener in $listeners; do
         case "$listener" in
@@ -417,145 +462,10 @@ report_address() {
     [ -z "$url_note" ] || log "  ${url_note}"
 }
 
-# The key, if any, goes into a file only root can read; Tailscale reads it
-# from there (`--auth-key=file:`), so it is never a command-line argument.
-if [ -n "${PALAIA_TSKEY_FILE:-}" ]; then
-    $SUDO test -s "$PALAIA_TSKEY_FILE" || die "PALAIA_TSKEY_FILE=${PALAIA_TSKEY_FILE} does not exist or is empty."
-    KEYFILE="$PALAIA_TSKEY_FILE"
-elif [ -n "${PALAIA_TSKEY:-}" ]; then
-    KEYFILE="$($SUDO mktemp /root/.palaia-tskey.XXXXXX 2>/dev/null || mktemp)"
-    printf '%s' "$PALAIA_TSKEY" | $SUDO tee "$KEYFILE" >/dev/null
-    $SUDO chmod 600 "$KEYFILE"
-fi
-unset PALAIA_TSKEY 2>/dev/null || true
-# Tailscale's own keys start with tskey-; a self-hosted control server
-# (PALAIA_TS_LOGIN_SERVER, e.g. Headscale) has its own format.
-if [ -n "$KEYFILE" ] && [ -z "$LOGIN_SERVER" ]; then
-    case "$($SUDO head -c 6 "$KEYFILE")" in
-        tskey-) : ;;
-        *) die "that is not a Tailscale auth key (it should start with 'tskey-auth-'). You may have copied an access token — use 'Generate auth key'." ;;
-    esac
-fi
-
-# --- Docker -----------------------------------------------------------------
-if ! command -v docker >/dev/null 2>&1; then
-    log "installing Docker ..."
-    curl -fsSL https://get.docker.com | $SUDO sh
-fi
-$SUDO systemctl enable --now docker >/dev/null 2>&1 || true
-DOCKER="docker"
-docker info >/dev/null 2>&1 || DOCKER="$SUDO docker"
-
-# Is 127.0.0.1:CLOUD_PORT free, or held by this palaia's own container?
-cloud_port_is_ours() {
-    if $DOCKER inspect --format '{{range .HostConfig.PortBindings}}{{range .}}{{.HostIp}}:{{.HostPort}} {{end}}{{end}}' \
-        "${CONTAINER_NAME}" 2>/dev/null | grep -q "127.0.0.1:${CLOUD_PORT} "; then
-        return 0
-    fi
-    ! $SUDO ss -Htln "sport = :${CLOUD_PORT}" 2>/dev/null | grep -q .
-}
-$DOCKER info >/dev/null 2>&1 || die "Docker is installed but not reachable (daemon down, or no permission)."
-
-# --- Tailscale (unless explicitly disabled) ---------------------------------
-BIND_ADDR="0.0.0.0"
-CLOUD_URL=""
-if [ "${PALAIA_NO_TAILSCALE:-0}" = "1" ]; then
-    log "PALAIA_NO_TAILSCALE=1 — skipping Tailscale; the hub will bind to ${BIND_ADDR} (LAN only if you firewall it)."
-    CLOUD=0
-else
-    if ! command -v tailscale >/dev/null 2>&1; then
-        log "installing Tailscale ..."
-        install_tailscale
-    fi
-    $SUDO systemctl enable --now tailscaled >/dev/null 2>&1 || true
-    # After a reboot, start Docker only once tailscaled is up, so the container
-    # usually finds its tailnet address to bind to (issue #400). tailscaled
-    # being up does not mean the address is there, though: it needs the
-    # control server first. When it is late, Docker's start fails ("cannot
-    # assign requested address") and Docker never tries again — its restart
-    # policy covers a container that exits, not one that never started, and
-    # the failed start can leave it detached from its network. A small boot
-    # unit waits for the address, attaches the container again and repeats
-    # that one failed start (issue #614), without holding Docker up for other
-    # containers.
-    if [ -d /etc/systemd/system ]; then
-        $SUDO mkdir -p /etc/systemd/system/docker.service.d /opt/palaia
-        printf '[Unit]\nAfter=tailscaled.service\nWants=tailscaled.service\n' \
-            | $SUDO tee /etc/systemd/system/docker.service.d/palaia-after-tailscale.conf >/dev/null
-        $SUDO tee /opt/palaia/start-on-tailnet.sh >/dev/null <<'PALAIA_START_ON_TAILNET'
-#!/bin/sh
-# palaia v3 — start the hub once its tailnet address is up (issue #614).
-#
-# Written by get-palaia.sh and run at boot by
-# palaia-start-on-tailnet@<container>.service. The container publishes its
-# port on this server's tailnet address only. If Docker starts it before
-# Tailscale has that address, the start fails with "cannot assign requested
-# address" and Docker does not retry. This waits until every address the
-# container binds to exists, then repeats exactly that failed start. A running
-# container, one stopped on purpose, and one that failed for another reason
-# are left alone.
-set -u
-NAME="${1:-palaia}"
-INTERVAL="${PALAIA_START_INTERVAL:-5}"
-
-addresses_up() {
-    for addr in $(docker inspect --format '{{range $p, $b := .HostConfig.PortBindings}}{{range $b}}{{.HostIp}} {{end}}{{end}}' "$NAME" 2>/dev/null); do
-        case "$addr" in 0.0.0.0|127.*|*:*) continue ;; esac
-        ip -4 -o addr show 2>/dev/null | grep -q " inet ${addr}/" || return 1
-    done
-    return 0
-}
-
-# The failed start can leave the container detached from its network (seen
-# with Docker 29); a plain start would then run it without its published
-# ports. Attach it again first.
-reattach() {
-    mode="$(docker inspect --format '{{.HostConfig.NetworkMode}}' "$NAME" 2>/dev/null)" || return 0
-    case "$mode" in default) mode=bridge ;; ""|host|none|container:*) return 0 ;; esac
-    docker inspect --format '{{json .NetworkSettings.Networks}}' "$NAME" 2>/dev/null | grep -q "\"${mode}\"" && return 0
-    docker network connect "$mode" "$NAME" >/dev/null 2>&1 || true
-}
-
-while :; do
-    state="$(docker inspect --format '{{.State.Running}}|{{.State.Error}}' "$NAME" 2>/dev/null)" || exit 0
-    case "$state" in "true|"*) exit 0 ;; esac
-    if addresses_up; then
-        case "$state" in
-            *"cannot assign requested address"*)
-                reattach
-                if docker start "$NAME" >/dev/null 2>&1; then
-                    echo "started ${NAME}: its tailnet address is up"
-                    exit 0
-                fi
-                ;;
-            *) exit 0 ;;
-        esac
-    fi
-    sleep "$INTERVAL"
-done
-PALAIA_START_ON_TAILNET
-        $SUDO chmod 755 /opt/palaia/start-on-tailnet.sh
-        printf '%s\n' '[Unit]' \
-            'Description=Start palaia (%i) once its tailnet address is up' \
-            'After=docker.service tailscaled.service' \
-            'Wants=docker.service' \
-            '' '[Service]' \
-            'Type=simple' \
-            'ExecStart=/bin/sh /opt/palaia/start-on-tailnet.sh %i' \
-            '' '[Install]' \
-            'WantedBy=multi-user.target' \
-            | $SUDO tee /etc/systemd/system/palaia-start-on-tailnet@.service >/dev/null
-        $SUDO systemctl daemon-reload >/dev/null 2>&1 || true
-        $SUDO systemctl enable "palaia-start-on-tailnet@${CONTAINER_NAME}.service" >/dev/null 2>&1 || true
-    fi
-
-    # The setup page is needed for a fresh join, and for cloud access too.
-    if ! command -v python3 >/dev/null 2>&1; then
-        log "installing python3 for the setup page ..."
-        $SUDO apt-get install -y python3 >/dev/null 2>&1 || die "python3 is needed for the setup page. Install it, or pass PALAIA_TSKEY_FILE=... instead."
-    fi
-    $SUDO mkdir -p /opt/palaia
-    $SUDO tee /opt/palaia/setup-page.py >/dev/null <<'PALAIA_SETUP_PAGE'
+# The setup page (and its helper commands), written to /opt/palaia/setup-page.py
+# by the install; the check runs it from here without writing anything.
+setup_page_source() {
+    cat <<'PALAIA_SETUP_PAGE'
 #!/usr/bin/env python3
 # palaia v3 — one-time setup page (SPEC-605).
 #
@@ -581,8 +491,16 @@ PALAIA_START_ON_TAILNET
 #
 # `setup-page.py cloud --target URL` runs only the cloud step, without a page:
 # it prints Tailscale's link if one is needed, waits, and ends with a line
-# `cloud_url=https://...` (exit 0) or `cloud_url=` (exit 3: not set up);
-# `--check-only` just reports.
+# `cloud_url=https://...` (exit 0) or `cloud_url=` (exit 3: not set up), then
+# `cloud_note=` saying why the address carries a port number, if it does;
+# `--check-only` just reports. Funnel takes 443 when it is free; a port another
+# Serve or Funnel entry of this machine uses is never touched (issue #706).
+#
+# `setup-page.py look --target URL` only reads Tailscale's settings, for the
+# installer's check of what else runs on this server (#706): this machine's
+# tailnet name, every port Serve or Funnel answers on (Tailscale takes those
+# connections on the tailnet address before any program listening there),
+# the entries of other services, and the cloud address palaia would get.
 #
 # palaia's private address is a name, not a number (issues #619, #620): with
 # MagicDNS on, the machine's tailnet name — and no port number when the
@@ -635,10 +553,11 @@ NO_TUN_CAUSE = (
     "panel, or use a VM-based (KVM) server."
 )
 SETTINGS_CAUSE = (
-    "Tailscale on this server already has settings of its own, and palaia does not "
-    "change them. Join it to your tailnet yourself with the command Tailscale names "
-    "above (or 'tailscale up --reset' to drop those settings), then run the installer "
-    "again: it then skips the join."
+    "Tailscale on this server already has settings of its own, which another service "
+    "may rely on, and palaia changes none of them. Whoever set Tailscale up here "
+    "connects it again with those settings (the command Tailscale names above keeps "
+    "them), then run the installer again: palaia then shares that connection. Never "
+    "use '--reset' here: it drops those settings."
 )
 DAEMON_CAUSE = (
     "Tailscale's background service (tailscaled) is not running; "
@@ -740,6 +659,86 @@ def free_funnel_port(target):
     return None
 
 
+FUNNEL_PORTS_TAKEN = (
+    "all three ports Funnel offers (443, 8443 and 10000) are already used by other "
+    "Serve or Funnel entries of this machine, and palaia leaves those as they are"
+)
+
+
+def funnel_note(url):
+    """Why palaia's cloud address carries a port number, or "" when it does not.
+
+    Funnel takes 443 when it is free; it moves to another port only because
+    another Serve or Funnel entry of this machine already holds 443 (issue #706).
+    """
+    port = urlparse(url or "").port
+    if not port or port == 443:
+        return ""
+    return (
+        "Port 443 of this machine's Tailscale name is already used by another Serve or "
+        f"Funnel entry, which palaia leaves as it is, so its cloud address ends in :{port}."
+    )
+
+
+def served_ports(config):
+    """Every TCP port Serve or Funnel answers on this machine's tailnet address.
+
+    tailscaled takes the connections to those ports itself (netstack), before
+    a program listening on the same port of the tailnet address sees them, so
+    for palaia such a port is taken.
+    """
+    ports = {str(port) for port in (config.get("TCP") or {})}
+    ports |= {key.rsplit(":", 1)[-1] for key in (config.get("Web") or {})}
+    return sorted((int(port) for port in ports if port.isdigit()), key=int)
+
+
+def other_entries(config, target):
+    """The Serve and Funnel entries that are not palaia's own, one line each,
+    e.g. `https://box.tail1234.ts.net:443/ -> http://127.0.0.1:3000 (Funnel on)`."""
+    funnel = config.get("AllowFunnel") or {}
+    tcp = config.get("TCP") or {}
+    lines = []
+    for key, web in (config.get("Web") or {}).items():
+        if _proxies(web) == {target}:
+            continue
+        on = " (Funnel on)" if funnel.get(key) else ""
+        port = tcp.get(key.rsplit(":", 1)[-1])
+        scheme = "http" if isinstance(port, dict) and port.get("HTTP") else "https"
+        handlers = (web or {}).get("Handlers") or {}
+        for mount, handler in handlers.items():
+            handler = handler if isinstance(handler, dict) else {}
+            what = handler.get("Proxy") or handler.get("Path") or "text"
+            lines.append(f"{scheme}://{key}{mount} -> {what}{on}")
+    for port, handler in (config.get("TCP") or {}).items():
+        forward = (handler or {}).get("TCPForward") if isinstance(handler, dict) else None
+        if forward:
+            lines.append(f"tcp port {port} -> {forward}")
+    return sorted(lines)
+
+
+def look_main(args):
+    """Only reads: prints `name=`, `magicdns=`, a `served_port=` line per port,
+    an `other_entry=` line per entry of another service, then `cloud_url=` when
+    palaia's Funnel is on already, else `funnel_port=` (empty: none is free)."""
+    status = tailscale_json("status")
+    name = str((status.get("Self") or {}).get("DNSName") or "").rstrip(".")
+    magic = bool((status.get("CurrentTailnet") or {}).get("MagicDNSEnabled"))
+    config = tailscale_json("serve", "status")
+    print(f"name={name}", flush=True)
+    print(f"magicdns={1 if magic else 0}", flush=True)
+    for port in served_ports(config):
+        print(f"served_port={port}", flush=True)
+    for entry in other_entries(config, args.target):
+        print(f"other_entry={entry}", flush=True)
+    url = funnel_url(args.target)
+    if url:
+        print(f"cloud_url={url}", flush=True)
+    else:
+        port = free_funnel_port(args.target)
+        print(f"funnel_port={port or ''}", flush=True)
+    return 0
+
+
 class Cloud:
     """Turns on Funnel for `target` and remembers what happened."""
 
@@ -758,7 +757,7 @@ class Cloud:
             return
         port = free_funnel_port(self.target)
         if port is None:
-            self.result = "this machine's Tailscale HTTPS ports are already in use"
+            self.result = FUNNEL_PORTS_TAKEN
             return
         cmd = ["tailscale", "funnel", "--bg", "--yes", f"--https={port}", self.target]
         try:
@@ -856,6 +855,7 @@ def cloud_main(args):
         cloud.run(args.wait)
     if cloud.url:
         print(f"cloud_url={cloud.url}", flush=True)
+        print(f"cloud_note={funnel_note(cloud.url)}", flush=True)
         return 0
     log(f"cloud access is not set up: {str(cloud.result).rstrip('.')}.")
     print("cloud_url=", flush=True)
@@ -1112,9 +1112,11 @@ def done_body(state):
     if cloud is None:
         cloud_line = ""
     elif cloud.url:
+        note = funnel_note(cloud.url)
         cloud_line = (
             '<p class="ok">Cloud access is ready at '
             f"<code>{html.escape(cloud.url)}</code> — you finish it in palaia.</p>"
+            + (f'<p class="muted">{html.escape(note)}</p>' if note else "")
         )
     elif cloud.result == "skipped":
         cloud_line = '<p class="muted">Cloud access is off. You can turn it on later.</p>'
@@ -1312,6 +1314,10 @@ def main(argv=None):
         parser.add_argument("--wait", type=int, default=600, help="seconds to wait for approval")
         parser.add_argument("--check-only", action="store_true", help="only report, change nothing")
         return cloud_main(parser.parse_args(argv[1:]))
+    if argv[:1] == ["look"]:
+        parser = argparse.ArgumentParser(description="Report Tailscale's settings; change nothing.")
+        parser.add_argument("--target", required=True, help="palaia's cloud entry")
+        return look_main(parser.parse_args(argv[1:]))
     port_80_help = "1 when the hub is also published on port 80 of the tailnet address"
     if argv[:1] == ["address"]:
         parser = argparse.ArgumentParser(description="Print palaia's private address.")
@@ -1334,7 +1340,504 @@ def main(argv=None):
 if __name__ == "__main__":
     sys.exit(main())
 PALAIA_SETUP_PAGE
+}
+
+# Firewall. What keeps the hub private is the bind to the tailnet address
+# below (Docker's published ports bypass ufw anyway). An active ufw is
+# someone's choice (issue #706): it gets palaia's own tailnet rule and nothing
+# else, so who may reach SSH or any other port stays as it was. An
+# inactive one is switched on only when asked (PALAIA_FIREWALL=on, which
+# the server-creation file sets), because on a server that already runs
+# other services it would cut them off; then SSH, including a
+# non-standard sshd port, stays open.
+firewall_rules() {
+    case "$(ufw_state)" in
+        active)
+            $SUDO ufw allow in on tailscale0 to any port "${PORT}" proto tcp comment 'palaia hub, tailnet only' >/dev/null 2>&1 || true
+            log "ufw: ${PORT}/tcp on tailscale0 only (palaia's own rule; the other rules are as they were)."
+            ;;
+        inactive)
+            if [ "${PALAIA_FIREWALL:-}" = "on" ]; then
+                $SUDO ufw allow OpenSSH >/dev/null 2>&1 || true
+                for ssh_port in $($SUDO ss -tlnpH 2>/dev/null | grep '"sshd"' | awk '{print $4}' | sed 's/.*://' | sort -u); do
+                    $SUDO ufw allow "${ssh_port}/tcp" comment 'ssh' >/dev/null 2>&1 || true
+                done
+                $SUDO ufw allow in on tailscale0 to any port "${PORT}" proto tcp comment 'palaia hub, tailnet only' >/dev/null 2>&1 || true
+                $SUDO ufw --force enable >/dev/null 2>&1 || true
+                log "ufw: switched on (PALAIA_FIREWALL=on); SSH open, ${PORT}/tcp on tailscale0 only."
+            fi
+            ;;
+    esac
+}
+
+# --- What runs on this server (issue #706) -----------------------------------
+# The check (PALAIA_CHECK=1) and the install look at the same things and
+# change nothing while they look: palaia's own container and data, other
+# containers, the programs listening on a port, Tailscale with its Serve and
+# Funnel entries, and the firewall. Each function here succeeds, whatever it
+# finds, so it can stand in a `$(...)` under `set -e`.
+
+# `docker`, when Docker is here; quiet, and failing, when it is not.
+docker_q() {
+    command -v docker >/dev/null 2>&1 || return 1
+    $SUDO docker "$@" </dev/null 2>/dev/null
+}
+
+# Does the text $1 have the line $2?
+has_line() {
+    case "
+$1
+" in
+        *"
+$2
+"*) return 0 ;;
+    esac
+    return 1
+}
+
+# Tailscale's settings as setup-page.py's `look` prints them: name=,
+# magicdns=, served_port=, other_entry=, then cloud_url= or funnel_port=.
+# Empty when Tailscale is missing or not on a tailnet, or python3 is missing.
+ts_look() {
+    command -v tailscale >/dev/null 2>&1 || return 0
+    command -v python3 >/dev/null 2>&1 || return 0
+    $SUDO tailscale ip -4 </dev/null >/dev/null 2>&1 || return 0
+    setup_page_source | $SUDO python3 - look --target "$CLOUD_TARGET" 2>/dev/null || true
+}
+
+# One line per listening TCP socket: "<address:port> <program>[,<program>]".
+# A setup page an earlier run left open is palaia's own and left out.
+listeners() {
+    { $SUDO ss -Hltnp </dev/null 2>/dev/null || true; } | while read -r _state _recv _send local _peer users; do
+        ours=0
+        for pid in $(printf '%s\n' "$users" | { grep -o 'pid=[0-9]*' || true; } | cut -d= -f2); do
+            case "$(ps -o args= -p "$pid" 2>/dev/null || true)" in
+                *"/opt/palaia/setup-page.py"*) ours=1 ;;
+            esac
+        done
+        [ "$ours" = "0" ] || continue
+        names="$(printf '%s\n' "$users" | { grep -o '"[^"]*"' || true; } | tr -d '"' | sort -u | tr '\n' ',')"
+        echo "${local} ${names%,}"
+    done
+    return 0
+}
+
+# One line per container other than palaia's: "<name>|<state>|<image>|<ports>".
+other_containers() {
+    { docker_q ps -a --format '{{.Names}}|{{.State}}|{{.Image}}|{{.Ports}}' || true; } \
+        | awk -F'|' -v me="$CONTAINER_NAME" '$1 != me' | sort
+    return 0
+}
+
+# What besides palaia uses TCP port $1 here, one line each: a program
+# listening on it (any address), another container publishing it, or
+# Tailscale Serve or Funnel, which takes it on the tailnet address before any
+# program does. Nothing when it is free. Docker's helper (docker-proxy)
+# counts as the container it publishes.
+port_users() {
+    listeners | while read -r local names; do
+        [ "${local##*:}" = "$1" ] || continue
+        case ",${names}," in *,docker-proxy,*) continue ;; esac
+        echo "${names:-a program} on ${local}"
+    done
+    other_containers | while IFS='|' read -r name _state _image ports; do
+        case ", ${ports}" in *":${1}->"*) echo "container '${name}'" ;; esac
+    done
+    if has_line "${TS_LOOK:-}" "served_port=${1}"; then
+        echo "Tailscale Serve or Funnel"
+    fi
+    return 0
+}
+
+# The lines of $1 joined into one: "a; b".
+one_line() {
+    printf '%s\n' "$1" | sed '/^$/d' | tr '\n' ';' | sed 's/;$//; s/;/; /g'
+}
+
+# The first of $1, $1+10, ... $1+90 that nothing uses and that is not $2.
+free_port_from() {
+    candidate="$1"
+    while [ "$candidate" -lt $(($1 + 100)) ]; do
+        if [ "$candidate" != "${2:-}" ] && [ -z "$(port_users "$candidate")" ]; then
+            echo "$candidate"
+            return 0
+        fi
+        candidate=$((candidate + 10))
+    done
+    return 0
+}
+
+# active, inactive, or none (no ufw here).
+ufw_state() {
+    command -v ufw >/dev/null 2>&1 || { echo none; return 0; }
+    status="$($SUDO ufw status </dev/null 2>/dev/null)" || status=""
+    case "$status" in
+        "Status: active"*) echo active ;;
+        *) echo inactive ;;
+    esac
+}
+
+# Where palaia's data is: the volume or folder its container uses, else the
+# volume VOLUME still here without a container; empty when there is none.
+palaia_data() {
+    data="$(docker_q inspect --format '{{range .Mounts}}{{if eq .Destination "/data"}}{{if eq .Type "volume"}}{{.Name}}{{else}}{{.Source}}{{end}}{{end}}{{end}}' "$CONTAINER_NAME")" || data=""
+    if [ -z "$data" ] && docker_q volume inspect "$VOLUME" >/dev/null; then
+        data="$VOLUME"
+    fi
+    echo "$data"
+}
+
+# Running again, palaia keeps the ports it has — one installed with
+# PALAIA_INSTALL_PORT beside another program, say — unless they are given.
+adopt_installed_ports() {
+    # shellcheck disable=SC2016
+    bound="$(docker_q inspect --format '{{range $p, $b := .HostConfig.PortBindings}}{{range $b}}{{$p}} {{if .HostIp}}{{.HostIp}}{{else}}*{{end}} {{.HostPort}}{{"\n"}}{{end}}{{end}}' "$CONTAINER_NAME")" || bound=""
+    [ -n "$bound" ] || return 0
+    if [ -z "${PALAIA_INSTALL_PORT:-}" ]; then
+        hub="$(printf '%s\n' "$bound" | awk '!f && $1 == "8420/tcp" && $2 == "127.0.0.1" { print $3; f = 1 }')"
+        [ -n "$hub" ] || hub="$(printf '%s\n' "$bound" | awk '!f && $1 == "8420/tcp" && $3 != "80" { print $3; f = 1 }')"
+        [ -z "$hub" ] || PORT="$hub"
+    fi
+    if [ -z "${PALAIA_CLOUD_PORT:-}" ]; then
+        cloud="$(printf '%s\n' "$bound" | awk '!f && $1 == "8422/tcp" { print $3; f = 1 }')"
+        [ -z "$cloud" ] || CLOUD_PORT="$cloud"
+    fi
+    CLOUD_TARGET="http://127.0.0.1:${CLOUD_PORT}"
+    return 0
+}
+
+# palaia's port $1 is used by $2 (one per line), which palaia leaves running:
+# stop, and name a free port to run again with.
+port_taken() {
+    free="$(free_port_from $(($1 + 10)) "$CLOUD_PORT")"
+    err "port $1 is used by $(one_line "$2") on this server; palaia leaves that running and stops here, before it starts the hub."
+    if [ -n "$free" ]; then
+        die "run this command again with PALAIA_INSTALL_PORT=${free} before 'sh': port ${free} is free, and palaia's setup page and address then use it."
+    fi
+    die "run this command again with PALAIA_INSTALL_PORT set to a free port before 'sh'; palaia's setup page and address then use it."
+}
+
+# PALAIA_CHECK=1: what runs here, and what palaia would share or change —
+# for the person to hear before anything is installed. Its last line lists
+# the options for the installer line ("options: none" when it needs none).
+check_report() {
+    TS_LOOK="$(ts_look)"
+    echo "palaia check: what runs on this server (this check changes nothing)."
+    options=""
+    data="$(palaia_data)"
+    state="$(docker_q inspect --format '{{.State.Status}} {{.Config.Image}}' "$CONTAINER_NAME")" || state=""
+    if [ -n "$state" ]; then
+        echo "palaia check: palaia: installed, ${state%% *} (container '${CONTAINER_NAME}', image ${state#* }), data in '${data:-?}', port ${PORT}. Running the installer again updates it and keeps everything; PALAIA_FRESH=1 starts from scratch instead: a backup first, then its data is deleted."
+    elif [ -n "$data" ]; then
+        echo "palaia check: palaia: not running, but its data '${data}' is still here; the installer uses it again (PALAIA_FRESH=1 starts from scratch instead: a backup first, then that data is deleted)."
+    else
+        echo "palaia check: palaia: not installed."
+    fi
+    if ! command -v docker >/dev/null 2>&1; then
+        echo "palaia check: Docker: not installed; the installer adds it."
+    else
+        others="$(other_containers)"
+        if [ -z "$others" ]; then
+            echo "palaia check: Docker: installed, no other containers."
+        else
+            echo "palaia check: Docker: installed; palaia shares it and leaves these containers as they are:"
+            printf '%s\n' "$others" | while IFS='|' read -r name cstate image ports; do
+                echo "palaia check:   container '${name}': ${cstate}, image ${image}${ports:+, ports ${ports}}"
+            done
+        fi
+    fi
+    ts_name="$(printf '%s\n' "$TS_LOOK" | sed -n 's/^name=//p')"
+    short="$HOSTNAME_TS"
+    ts_ip=""
+    if [ "${PALAIA_NO_TAILSCALE:-0}" = "1" ]; then
+        echo "palaia check: Tailscale: not used (PALAIA_NO_TAILSCALE=1)."
+    elif ! command -v tailscale >/dev/null 2>&1; then
+        echo "palaia check: Tailscale: not installed; the installer adds it and joins this server to your tailnet as '${HOSTNAME_TS}'."
+    elif ! ts_ip="$($SUDO tailscale ip -4 </dev/null 2>/dev/null | head -n1)" || [ -z "$ts_ip" ]; then
+        ts_ip=""
+        echo "palaia check: Tailscale: installed, not on a tailnet; the installer joins this server to yours as '${HOSTNAME_TS}' and changes no setting Tailscale already has."
+    elif ! command -v python3 >/dev/null 2>&1; then
+        echo "palaia check: Tailscale: on a tailnet (${ts_ip}); palaia shares that connection and keeps the server's name there. python3 is missing, so Tailscale's Serve and Funnel entries were not read."
+    else
+        short="${ts_name%%.*}"
+        echo "palaia check: Tailscale: on a tailnet as ${ts_name:-$ts_ip}; palaia shares that connection and keeps the name '${short}' (it adds only Serve and Funnel entries of its own)."
+        printf '%s\n' "$TS_LOOK" | sed -n 's/^other_entry=/palaia check:   Serve or Funnel entry of another service, left as it is: /p'
+    fi
+    hub_port="$PORT"
+    taken="$(port_users "$PORT")"
+    if [ -z "$taken" ]; then
+        echo "palaia check: port ${PORT} (palaia's setup page and dashboard): free."
+    else
+        hub_port="$(free_port_from $((PORT + 10)) "$CLOUD_PORT")"
+        if [ -n "$hub_port" ]; then
+            options="PALAIA_INSTALL_PORT=${hub_port}"
+            echo "palaia check: port ${PORT} (palaia's setup page and dashboard): used by $(one_line "$taken"), which palaia leaves running; it moves to port ${hub_port} (${options})."
+        else
+            hub_port="<port>"
+            echo "palaia check: port ${PORT} (palaia's setup page and dashboard): used by $(one_line "$taken"), which palaia leaves running; no port from $((PORT + 10)) to $((PORT + 90)) is free: choose one with PALAIA_INSTALL_PORT."
+        fi
+    fi
+    taken="$(port_users "$CLOUD_PORT")"
+    if [ -z "$taken" ]; then
+        echo "palaia check: port ${CLOUD_PORT} on 127.0.0.1 (palaia's cloud entry): free."
+    else
+        cloud_free="$(free_port_from $((CLOUD_PORT + 10)) "$hub_port")"
+        options="${options:+$options }PALAIA_CLOUD_PORT=${cloud_free:-<port>}"
+        echo "palaia check: port ${CLOUD_PORT} on 127.0.0.1 (palaia's cloud entry): used by $(one_line "$taken"), which palaia leaves running; it moves to ${cloud_free:-another free port} (PALAIA_CLOUD_PORT=${cloud_free:-<port>})."
+    fi
+    if [ "${PALAIA_NO_TAILSCALE:-0}" != "1" ]; then
+        if port80_free "$ts_ip"; then
+            echo "palaia check: port 80 on the tailnet address: free, so palaia opens as http://${short}/."
+        else
+            echo "palaia check: port 80 on the tailnet address: used by $(one_line "$(port_users 80)"), so palaia's address keeps its port number: http://${short}:${hub_port}/."
+        fi
+        cloud_url="$(printf '%s\n' "$TS_LOOK" | sed -n 's/^cloud_url=//p')"
+        funnel_port="$(printf '%s\n' "$TS_LOOK" | sed -n 's/^funnel_port=//p')"
+        if [ -n "$cloud_url" ]; then
+            echo "palaia check: cloud access: on, at ${cloud_url} (palaia's own)."
+        elif [ -z "$ts_name" ]; then
+            echo "palaia check: cloud access: once the server is on your tailnet, at https://${short}.<your tailnet>.ts.net"
+        elif [ "$funnel_port" = "443" ]; then
+            echo "palaia check: cloud access: possible, at https://${ts_name}"
+        elif [ -n "$funnel_port" ]; then
+            echo "palaia check: cloud access: possible, at https://${ts_name}:${funnel_port} — port 443 is used by another Serve or Funnel entry here, which palaia leaves as it is."
+        else
+            echo "palaia check: cloud access: not possible here — all three ports Funnel offers (443, 8443 and 10000) are used by other Serve or Funnel entries, which palaia leaves as they are. palaia works on the private network."
+        fi
+    fi
+    case "$(ufw_state)" in
+        active) echo "palaia check: firewall (ufw): on; palaia adds only rules of its own (its setup page's port while the page is open, then its port on the tailnet) and changes no other." ;;
+        inactive) echo "palaia check: firewall (ufw): off; the installer leaves it off (PALAIA_FIREWALL=on would switch it on)." ;;
+        none) echo "palaia check: firewall: no ufw; the installer adds none." ;;
+    esac
+    programs="$(listeners | while read -r local names; do
+        case ",${names}," in *,docker-proxy,*|*,tailscaled,*) continue ;; esac
+        echo "${names} on ${local}"
+    done | sort -u)"
+    echo "palaia check: other programs listening: $(one_line "$programs"); palaia leaves them running."
+    echo "palaia check: options: ${options:-none}"
+}
+
+# What the install must leave as it is, one line each: other containers and
+# their state, the programs listening (by name and address), this server's
+# Tailscale name and the Serve and Funnel entries of other services, and an
+# active firewall's rules. Docker's helper and Tailscale's own sockets are
+# left out: their containers and Tailscale's settings stand for them.
+others_snapshot() {
+    TS_LOOK="$(ts_look)"
+    other_containers | sed 's/^/container /'
+    listeners | while read -r local names; do
+        case ",${names}," in *,docker-proxy,*|*,tailscaled,*) continue ;; esac
+        echo "listening ${names} on ${local}"
+    done | sort -u
+    printf '%s\n' "$TS_LOOK" | sed -n 's/^name=\(..*\)$/tailscale name \1/p; s/^other_entry=/tailscale serve /p'
+    if [ "$(ufw_state)" = "active" ]; then
+        { $SUDO ufw status </dev/null 2>/dev/null || true; } | sed -n '/^--/,$p' | sed '1d; /^$/d; s/^/firewall rule /'
+    fi
+    return 0
+}
+
+# The end of the install: is everything others_snapshot saw at its start
+# still there? Additions are palaia's own (its container, its Tailscale and
+# firewall entries) and do not count.
+report_others() {
+    after="$(others_snapshot)"
+    gone="$(printf '%s\n' "$OTHERS_BEFORE" | while IFS= read -r line; do
+        [ -n "$line" ] || continue
+        has_line "$after" "$line" || printf '%s\n' "$line"
+    done)"
+    if [ -z "$OTHERS_BEFORE" ]; then
+        log "other services: none were found before the install."
+    elif [ -z "$gone" ]; then
+        log "other services: as before ✓ — every container, listening program, Tailscale entry and firewall rule found before the install is unchanged."
+    else
+        log "WARNING: other services: these were here before the install and are not the same now:"
+        printf '%s\n' "$gone" | sed 's/^/palaia:     /'
+        log "  palaia changes none of them; find out what happened before changing anything."
+    fi
+}
+
+# A server already on a tailnet keeps its name there: palaia shares the
+# connection, and renaming the machine would change another service's
+# address. Says so when PALAIA_TS_HOSTNAME asked for another name.
+note_kept_name() {
+    ts_name="$(printf '%s\n' "${TS_LOOK:-}" | sed -n 's/^name=//p')"
+    ts_name="${ts_name%%.*}"
+    if [ -n "${PALAIA_TS_HOSTNAME:-}" ] && [ -n "$ts_name" ] && [ "$ts_name" != "$PALAIA_TS_HOSTNAME" ]; then
+        log "  it is on it as '${ts_name}': palaia shares that connection and leaves the name as it is (PALAIA_TS_HOSTNAME=${PALAIA_TS_HOSTNAME} is not used)."
+    fi
+    return 0
+}
+
+adopt_installed_ports
+if [ "${PALAIA_CHECK:-0}" = "1" ]; then
+    check_report </dev/null
+    exit 0
+fi
+# The key, if any, goes into a file only root can read; Tailscale reads it
+# from there (`--auth-key=file:`), so it is never a command-line argument.
+if [ -n "${PALAIA_TSKEY_FILE:-}" ]; then
+    $SUDO test -s "$PALAIA_TSKEY_FILE" || die "PALAIA_TSKEY_FILE=${PALAIA_TSKEY_FILE} does not exist or is empty."
+    KEYFILE="$PALAIA_TSKEY_FILE"
+elif [ -n "${PALAIA_TSKEY:-}" ]; then
+    KEYFILE="$($SUDO mktemp /root/.palaia-tskey.XXXXXX 2>/dev/null || mktemp)"
+    printf '%s' "$PALAIA_TSKEY" | $SUDO tee "$KEYFILE" >/dev/null
+    $SUDO chmod 600 "$KEYFILE"
+fi
+unset PALAIA_TSKEY 2>/dev/null || true
+# Tailscale's own keys start with tskey-; a self-hosted control server
+# (PALAIA_TS_LOGIN_SERVER, e.g. Headscale) has its own format.
+if [ -n "$KEYFILE" ] && [ -z "$LOGIN_SERVER" ]; then
+    case "$($SUDO head -c 6 "$KEYFILE")" in
+        tskey-) : ;;
+        *) die "that is not a Tailscale auth key (it should start with 'tskey-auth-'). You may have copied an access token — use 'Generate auth key'." ;;
+    esac
+fi
+
+# Note what else runs here, to compare at the end, and stop before any
+# change when palaia's port is taken (after the key file is known, so that a
+# stop here deletes it too).
+OTHERS_BEFORE="$(others_snapshot </dev/null)"
+TS_LOOK="$(ts_look </dev/null)"
+taken="$(port_users "$PORT" </dev/null)"
+[ -z "$taken" ] || port_taken "$PORT" "$taken"
+if [ "$PORT" != "8420" ] || [ "$CLOUD_PORT" != "8422" ]; then
+    log "palaia's ports: ${PORT}, and ${CLOUD_PORT} on 127.0.0.1 for its cloud entry."
+fi
+# A fresh start deletes palaia's data volume later; a folder of the person's
+# own (PALAIA_VOLUME=/path) is never deleted, so that stops before any change.
+if [ "${PALAIA_FRESH:-0}" = "1" ]; then
+    fresh_data="$(palaia_data </dev/null)"
+    case "$fresh_data" in
+        /*) die "PALAIA_FRESH=1: palaia keeps its data in the folder ${fresh_data}, not in a Docker volume, and this installer never deletes a folder. Nothing was changed. Back that folder up and empty it yourself, then run this again without PALAIA_FRESH." ;;
+    esac
+fi
+
+# --- Docker -----------------------------------------------------------------
+if ! command -v docker >/dev/null 2>&1; then
+    log "installing Docker ..."
+    curl -fsSL https://get.docker.com | $SUDO sh
+fi
+$SUDO systemctl enable --now docker >/dev/null 2>&1 || true
+DOCKER="docker"
+docker info >/dev/null 2>&1 || DOCKER="$SUDO docker"
+
+# Is 127.0.0.1:CLOUD_PORT free, or held by this palaia's own container?
+cloud_port_is_ours() {
+    if $DOCKER inspect --format '{{range .HostConfig.PortBindings}}{{range .}}{{.HostIp}}:{{.HostPort}} {{end}}{{end}}' \
+        "${CONTAINER_NAME}" 2>/dev/null | grep -q "127.0.0.1:${CLOUD_PORT} "; then
+        return 0
+    fi
+    ! $SUDO ss -Htln "sport = :${CLOUD_PORT}" 2>/dev/null | grep -q .
+}
+$DOCKER info >/dev/null 2>&1 || die "Docker is installed but not reachable (daemon down, or no permission)."
+
+# --- Tailscale (unless explicitly disabled) ---------------------------------
+BIND_ADDR="0.0.0.0"
+CLOUD_URL=""
+if [ "${PALAIA_NO_TAILSCALE:-0}" = "1" ]; then
+    log "PALAIA_NO_TAILSCALE=1 — skipping Tailscale; the hub will bind to ${BIND_ADDR} (LAN only if you firewall it)."
+    CLOUD=0
+else
+    if ! command -v tailscale >/dev/null 2>&1; then
+        log "installing Tailscale ..."
+        install_tailscale
+    fi
+    $SUDO systemctl enable --now tailscaled >/dev/null 2>&1 || true
+    # After a reboot, start Docker only once tailscaled is up, so the container
+    # usually finds its tailnet address to bind to (issue #400). tailscaled
+    # being up does not mean the address is there, though: it needs the
+    # control server first. When it is late, Docker's start fails ("cannot
+    # assign requested address") and Docker never tries again — its restart
+    # policy covers a container that exits, not one that never started, and
+    # the failed start can leave it detached from its network. A small boot
+    # unit waits for the address, attaches the container again and repeats
+    # that one failed start (issue #614), without holding Docker up for other
+    # containers.
+    if [ -d /etc/systemd/system ]; then
+        $SUDO mkdir -p /etc/systemd/system/docker.service.d /opt/palaia
+        printf '[Unit]\nAfter=tailscaled.service\nWants=tailscaled.service\n' \
+            | $SUDO tee /etc/systemd/system/docker.service.d/palaia-after-tailscale.conf >/dev/null
+        $SUDO tee /opt/palaia/start-on-tailnet.sh >/dev/null <<'PALAIA_START_ON_TAILNET'
+#!/bin/sh
+# palaia v3 — start the hub once its tailnet address is up (issue #614).
+#
+# Written by get-palaia.sh and run at boot by
+# palaia-start-on-tailnet@<container>.service. The container publishes its
+# port on this server's tailnet address only. If Docker starts it before
+# Tailscale has that address, the start fails with "cannot assign requested
+# address" and Docker does not retry. This waits until every address the
+# container binds to exists, then repeats exactly that failed start. A running
+# container, one stopped on purpose, and one that failed for another reason
+# are left alone.
+set -u
+NAME="${1:-palaia}"
+INTERVAL="${PALAIA_START_INTERVAL:-5}"
+
+addresses_up() {
+    for addr in $(docker inspect --format '{{range $p, $b := .HostConfig.PortBindings}}{{range $b}}{{.HostIp}} {{end}}{{end}}' "$NAME" 2>/dev/null); do
+        case "$addr" in 0.0.0.0|127.*|*:*) continue ;; esac
+        ip -4 -o addr show 2>/dev/null | grep -q " inet ${addr}/" || return 1
+    done
+    return 0
+}
+
+# The failed start can leave the container detached from its network (seen
+# with Docker 29); a plain start would then run it without its published
+# ports. Attach it again first.
+reattach() {
+    mode="$(docker inspect --format '{{.HostConfig.NetworkMode}}' "$NAME" 2>/dev/null)" || return 0
+    case "$mode" in default) mode=bridge ;; ""|host|none|container:*) return 0 ;; esac
+    docker inspect --format '{{json .NetworkSettings.Networks}}' "$NAME" 2>/dev/null | grep -q "\"${mode}\"" && return 0
+    docker network connect "$mode" "$NAME" >/dev/null 2>&1 || true
+}
+
+while :; do
+    state="$(docker inspect --format '{{.State.Running}}|{{.State.Error}}' "$NAME" 2>/dev/null)" || exit 0
+    case "$state" in "true|"*) exit 0 ;; esac
+    if addresses_up; then
+        case "$state" in
+            *"cannot assign requested address"*)
+                reattach
+                if docker start "$NAME" >/dev/null 2>&1; then
+                    echo "started ${NAME}: its tailnet address is up"
+                    exit 0
+                fi
+                ;;
+            *) exit 0 ;;
+        esac
+    fi
+    sleep "$INTERVAL"
+done
+PALAIA_START_ON_TAILNET
+        $SUDO chmod 755 /opt/palaia/start-on-tailnet.sh
+        printf '%s\n' '[Unit]' \
+            'Description=Start palaia (%i) once its tailnet address is up' \
+            'After=docker.service tailscaled.service' \
+            'Wants=docker.service' \
+            '' '[Service]' \
+            'Type=simple' \
+            'ExecStart=/bin/sh /opt/palaia/start-on-tailnet.sh %i' \
+            '' '[Install]' \
+            'WantedBy=multi-user.target' \
+            | $SUDO tee /etc/systemd/system/palaia-start-on-tailnet@.service >/dev/null
+        $SUDO systemctl daemon-reload >/dev/null 2>&1 || true
+        $SUDO systemctl enable "palaia-start-on-tailnet@${CONTAINER_NAME}.service" >/dev/null 2>&1 || true
+    fi
+
+    # The setup page is needed for a fresh join, and for cloud access too.
+    if ! command -v python3 >/dev/null 2>&1; then
+        log "installing python3 for the setup page ..."
+        $SUDO apt-get install -y python3 >/dev/null 2>&1 || die "python3 is needed for the setup page. Install it, or pass PALAIA_TSKEY_FILE=... instead."
+    fi
+    $SUDO mkdir -p /opt/palaia
+    setup_page_source | $SUDO tee /opt/palaia/setup-page.py >/dev/null
     $SUDO chmod 700 /opt/palaia/setup-page.py
+    # python3 is here now: read Tailscale's Serve and Funnel entries, and stop
+    # before any join or start when one of them holds palaia's port.
+    TS_LOOK="$(ts_look </dev/null)"
+    taken="$(port_users "$PORT" </dev/null)"
+    [ -z "$taken" ] || port_taken "$PORT" "$taken"
 
     LOGIN_ARG=""
     [ -z "$LOGIN_SERVER" ] || LOGIN_ARG="--login-server=${LOGIN_SERVER}"
@@ -1343,8 +1846,9 @@ PALAIA_SETUP_PAGE
     # palaia's own container, on a re-install), Funnel would publish that
     # program instead — so cloud access is skipped.
     if [ "$CLOUD" != "0" ] && ! cloud_port_is_ours; then
-        log "cloud access skipped: 127.0.0.1:${CLOUD_PORT} is used by another program."
-        log "  Free it, or set PALAIA_CLOUD_PORT to a free port, and run this again."
+        cloud_free="$(free_port_from $((CLOUD_PORT + 10)) "$PORT")"
+        log "cloud access skipped: 127.0.0.1:${CLOUD_PORT} is used by another program, which palaia leaves running."
+        log "  Run this again with PALAIA_CLOUD_PORT=${cloud_free:-<a free port>} before 'sh' to use another port."
         CLOUD=0
     fi
     CLOUD_ARG=""
@@ -1352,6 +1856,7 @@ PALAIA_SETUP_PAGE
 
     if $SUDO tailscale ip -4 >/dev/null 2>&1; then
         log "already on a tailnet, skipping the join."
+        note_kept_name
     elif [ -n "$KEYFILE" ]; then
         log "joining the tailnet with your auth key ..."
         ts_out="$(mktemp)"
@@ -1394,7 +1899,7 @@ PALAIA_SETUP_PAGE
         cleanup
         case "$PAGE_STATUS" in
             0) ;;
-            4) die "port ${PORT} is used by another program, so the setup page could not open. Stop that program, then run this command again." ;;
+            4) port_taken "$PORT" "another program" ;;
             5) die "Tailscale could not join this server (what it said and the likely cause are above)." ;;
             *) die "the setup page closed without joining the tailnet. Run this command again for a new page and code." ;;
         esac
@@ -1404,6 +1909,7 @@ PALAIA_SETUP_PAGE
     BIND_ADDR="$($SUDO tailscale ip -4 2>/dev/null | head -n1)"
     [ -n "$BIND_ADDR" ] || die "joined Tailscale but no IPv4 tailnet address yet — not starting the hub on an empty address. Run this again in a moment."
     log "tailnet address: ${BIND_ADDR}"
+    TS_LOOK="$(ts_look </dev/null)"
 
     # Cloud access: the setup page already asked; otherwise turn it on here
     # (Tailscale may print a link to allow it for your tailnet first).
@@ -1416,32 +1922,19 @@ PALAIA_SETUP_PAGE
         CHECK_ONLY=""
         [ "${CLOUD_ASKED:-0}" != "1" ] || CHECK_ONLY="--check-only"
         # shellcheck disable=SC2086
-        CLOUD_URL="$($SUDO python3 /opt/palaia/setup-page.py cloud --target "$CLOUD_TARGET" \
-            --wait "${PALAIA_CLOUD_WAIT:-600}" $CHECK_ONLY </dev/null | sed -n 's/^cloud_url=//p' | tail -n1)" || CLOUD_URL=""
+        cloud_out="$($SUDO python3 /opt/palaia/setup-page.py cloud --target "$CLOUD_TARGET" \
+            --wait "${PALAIA_CLOUD_WAIT:-600}" $CHECK_ONLY </dev/null)" || cloud_out=""
+        CLOUD_URL="$(printf '%s\n' "$cloud_out" | sed -n 's/^cloud_url=//p' | tail -n1)"
+        cloud_note="$(printf '%s\n' "$cloud_out" | sed -n 's/^cloud_note=//p' | tail -n1)"
         if [ -n "$CLOUD_URL" ]; then
             log "cloud access: ${CLOUD_URL} (AI connection only; the dashboard stays private)"
+            [ -z "$cloud_note" ] || log "  ${cloud_note}"
         else
             log "cloud access is off — palaia works on your private network. Run this again to retry."
         fi
     fi
 
-    # Firewall. What keeps the hub private is the bind to the tailnet address
-    # below (Docker's published ports bypass ufw anyway). An active ufw gets
-    # the tailnet rule; an inactive one is switched on only when asked
-    # (PALAIA_FIREWALL=on, which the server-creation file sets), because on a
-    # server that already runs other services it would cut them off. SSH,
-    # including a non-standard sshd port, stays open either way.
-    if command -v ufw >/dev/null 2>&1; then
-        if $SUDO ufw status 2>/dev/null | grep -q "Status: active" || [ "${PALAIA_FIREWALL:-}" = "on" ]; then
-            $SUDO ufw allow OpenSSH >/dev/null 2>&1 || true
-            for ssh_port in $($SUDO ss -tlnpH 2>/dev/null | grep '"sshd"' | awk '{print $4}' | sed 's/.*://' | sort -u); do
-                $SUDO ufw allow "${ssh_port}/tcp" comment 'ssh' >/dev/null 2>&1 || true
-            done
-            $SUDO ufw allow in on tailscale0 to any port "${PORT}" proto tcp comment 'palaia hub, tailnet only' >/dev/null 2>&1 || true
-            $SUDO ufw --force enable >/dev/null 2>&1 || true
-            log "ufw: ${PORT}/tcp on tailscale0 only."
-        fi
-    fi
+    firewall_rules
 fi
 
 # --- Image ------------------------------------------------------------------
@@ -1450,6 +1943,41 @@ if ! $DOCKER pull "${IMAGE}"; then
     die "could not pull ${IMAGE}. Check the channel (PALAIA_CHANNEL) and your network."
 fi
 DIGEST="$($DOCKER image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "${IMAGE}" 2>/dev/null | head -n1)"
+
+# --- Start fresh (PALAIA_FRESH=1, issue #706) -------------------------------
+# Only on the person's explicit yes, and only once the new image is here.
+# palaia's data is backed up into a file only root can read and the file is
+# checked; only then are palaia's own container and data volume deleted.
+# Nothing else is touched: the server's Tailscale connection, palaia's
+# address and its cloud address stay. The file restores the way palaia's
+# backup guide describes under "Restore".
+FRESH_BACKUP_DIR="/var/backups/palaia"
+start_fresh() {
+    data="$(palaia_data)"
+    if [ -z "$data" ]; then
+        log "PALAIA_FRESH=1: there is no palaia data on this server; installing as new."
+        return 0
+    fi
+    source_dir="$($DOCKER volume inspect --format '{{.Mountpoint}}' "$data" 2>/dev/null)" || source_dir=""
+    [ -n "$source_dir" ] || die "could not find where the volume '${data}' keeps its files; nothing was changed."
+    backup="${FRESH_BACKUP_DIR}/palaia-$(date -u +%Y%m%d-%H%M%S).tar.gz"
+    log "PALAIA_FRESH=1: stopping palaia and backing up its data '${data}' to ${backup} ..."
+    $DOCKER stop "${CONTAINER_NAME}" >/dev/null 2>&1 || true
+    $SUDO mkdir -p "$FRESH_BACKUP_DIR"
+    $SUDO chmod 700 "$FRESH_BACKUP_DIR"
+    # shellcheck disable=SC2016
+    if ! $SUDO sh -c 'umask 077; tar -C "$1" -czf "$2" .' palaia "$source_dir" "$backup" \
+        || ! $SUDO tar -tzf "$backup" >/dev/null 2>&1; then
+        $SUDO rm -f "$backup"
+        $DOCKER start "${CONTAINER_NAME}" >/dev/null 2>&1 || true
+        die "the backup did not work, so nothing was deleted; palaia runs on with its data."
+    fi
+    $DOCKER rm -f "${CONTAINER_NAME}" >/dev/null 2>&1 || true
+    $DOCKER volume rm "$data" >/dev/null || die "palaia's data '${data}' could not be deleted (does another container use it?). The backup is ${backup}; run this again without PALAIA_FRESH to start palaia with its data."
+    VOLUME="$data"
+    log "  backed up to ${backup}, then deleted palaia's container and its data '${data}'; palaia starts new."
+}
+[ "${PALAIA_FRESH:-0}" != "1" ] || start_fresh
 
 # --- Container --------------------------------------------------------------
 if $DOCKER inspect "${CONTAINER_NAME}" >/dev/null 2>&1; then
@@ -1655,6 +2183,7 @@ if [ "$ok" != "1" ]; then
     err "Fix what they name and run this again; your data is kept."
     exit 1
 fi
+report_others
 log "image ${DIGEST:-$IMAGE}"
 report_address
 # palaia installer: end

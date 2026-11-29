@@ -542,3 +542,128 @@ def test_a_waiting_page_reloads_when_the_phase_differs_from_the_one_it_shows() -
     script = module.poll_script("abcd-efgh-jkmn", "preparing")
     assert 'const p="preparing"' in script
     assert "if(s.phase!==p)location.reload()" in script
+
+
+# --- #706: beside other services' Serve and Funnel entries ---------------------
+
+TARGET = "http://127.0.0.1:8422"
+
+
+def _tailscale(module, monkeypatch, status: dict, serve: dict) -> None:
+    """Tailscale's `status --json` and `serve status --json`, standing in."""
+
+    def fake(*args: str) -> dict:
+        return serve if args[:1] == ("serve",) else status
+
+    monkeypatch.setattr(module, "tailscale_json", fake)
+
+
+#: Another service's Funnel on 443 (HTTPS), its plain-HTTP Serve on port 80
+#: and a TCP forward — the shape `tailscale serve status --json` prints.
+OTHER_SERVE = {
+    "TCP": {
+        "443": {"HTTPS": True},
+        "80": {"HTTP": True},
+        "5432": {"TCPForward": "127.0.0.1:5432"},
+    },
+    "Web": {
+        "box.tail1234.ts.net:443": {"Handlers": {"/": {"Proxy": "http://127.0.0.1:3000"}}},
+        "box.tail1234.ts.net:80": {"Handlers": {"/": {"Proxy": "http://127.0.0.1:9000"}}},
+    },
+    "AllowFunnel": {"box.tail1234.ts.net:443": True},
+}
+BOX_STATUS = {
+    "Self": {"DNSName": "box.tail1234.ts.net."},
+    "CurrentTailnet": {"MagicDNSEnabled": True},
+}
+
+
+def test_look_reports_ports_other_entries_and_the_next_free_funnel_port(
+    monkeypatch, capsys
+) -> None:
+    module = _page_module()
+    _tailscale(module, monkeypatch, BOX_STATUS, OTHER_SERVE)
+    assert module.main(["look", "--target", TARGET]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[:2] == ["name=box.tail1234.ts.net", "magicdns=1"]
+    assert [line for line in lines if line.startswith("served_port=")] == [
+        "served_port=80",
+        "served_port=443",
+        "served_port=5432",
+    ]
+    assert [line for line in lines if line.startswith("other_entry=")] == [
+        "other_entry=http://box.tail1234.ts.net:80/ -> http://127.0.0.1:9000",
+        "other_entry=https://box.tail1234.ts.net:443/ -> http://127.0.0.1:3000 (Funnel on)",
+        "other_entry=tcp port 5432 -> 127.0.0.1:5432",
+    ]
+    assert lines[-1] == "funnel_port=8443"
+
+
+def test_look_leaves_palaias_own_entry_out_and_names_its_address(monkeypatch, capsys) -> None:
+    module = _page_module()
+    own = {
+        "TCP": {"443": {"HTTPS": True}},
+        "Web": {"palaia.tail1234.ts.net:443": {"Handlers": {"/": {"Proxy": TARGET}}}},
+        "AllowFunnel": {"palaia.tail1234.ts.net:443": True},
+    }
+    status = {"Self": {"DNSName": "palaia.tail1234.ts.net."}, "CurrentTailnet": {}}
+    _tailscale(module, monkeypatch, status, own)
+    module.main(["look", "--target", TARGET])
+    lines = capsys.readouterr().out.splitlines()
+    assert not [line for line in lines if line.startswith("other_entry=")]
+    assert "magicdns=0" in lines
+    assert lines[-1] == "cloud_url=https://palaia.tail1234.ts.net"
+
+
+def test_a_cloud_address_off_443_says_why(monkeypatch, capsys) -> None:
+    """Funnel moved to 8443 because another entry holds 443 (#706): the
+    address the person gets carries a port, and the reason is said."""
+    module = _page_module()
+    assert module.funnel_note("https://palaia.tail1234.ts.net") == ""
+    note = module.funnel_note("https://palaia.tail1234.ts.net:8443")
+    assert "Port 443" in note and "another Serve or Funnel entry" in note
+    assert note.endswith("ends in :8443.")
+    serve = {
+        **OTHER_SERVE,
+        "Web": {
+            **OTHER_SERVE["Web"],
+            "box.tail1234.ts.net:8443": {"Handlers": {"/": {"Proxy": TARGET}}},
+        },
+        "AllowFunnel": {"box.tail1234.ts.net:443": True, "box.tail1234.ts.net:8443": True},
+    }
+    _tailscale(module, monkeypatch, BOX_STATUS, serve)
+    assert module.main(["cloud", "--target", TARGET, "--check-only"]) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert out == ["cloud_url=https://box.tail1234.ts.net:8443", f"cloud_note={note}"]
+
+
+def test_funnel_never_takes_a_port_another_entry_uses(monkeypatch) -> None:
+    module = _page_module()
+    taken = {
+        "TCP": {"443": {"HTTPS": True}, "8443": {"HTTPS": True}, "10000": {"HTTPS": True}},
+        "Web": {
+            f"box.tail1234.ts.net:{port}": {"Handlers": {"/": {"Proxy": "http://127.0.0.1:1"}}}
+            for port in (443, 8443, 10000)
+        },
+    }
+    _tailscale(module, monkeypatch, BOX_STATUS, taken)
+    started = []
+    monkeypatch.setattr(module.subprocess, "Popen", lambda *a, **k: started.append(a))
+    cloud = module.Cloud(TARGET)
+    cloud.run(1)
+    assert started == []
+    assert cloud.result == module.FUNNEL_PORTS_TAKEN
+    assert "443, 8443 and 10000" in cloud.result
+
+
+def test_the_settings_cause_never_tells_anyone_to_reset_tailscale() -> None:
+    """#706: on a server where another service set Tailscale up, `--reset`
+    drops that service's settings. The message says not to, and asks
+    whoever set it up to reconnect it."""
+    cause = _page_module().SETTINGS_CAUSE
+    assert "Never use '--reset' here" in cause
+    assert "or 'tailscale up --reset'" not in cause
+    assert "another service may rely on" in cause
+    script = (DEPLOY_ROOT / "get-palaia.sh").read_text(encoding="utf-8")
+    assert "Never use '--reset' here: it drops those settings." in script
+    assert "or 'tailscale up --reset' to drop" not in script
