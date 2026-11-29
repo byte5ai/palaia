@@ -11,7 +11,10 @@ Grants supported, and their fences:
 * **Authorization code + PKCE (S256)** for interactive clients. PKCE is
   mandatory for *every* client, no exceptions and no ``plain``.
 * **Refresh token**, with the grace-windowed rotation of
-  :meth:`palaia_hub.oauth.store.OAuthStore.rotate_refresh_token`.
+  :meth:`palaia_hub.oauth.store.OAuthStore.rotate_refresh_token` — issued and
+  accepted only for a client whose stored registration includes the
+  ``refresh_token`` grant (issue #717). A client that omits ``grant_types``
+  is registered with it (:func:`palaia_hub.oauth.cimd.narrow_grant_types`).
 * **Client credentials** for machine identities only — and a machine identity
   can only exist because an operator provisioned it
   (:func:`palaia_hub.oauth.clients.provision_machine_client`). It is pinned to
@@ -744,9 +747,15 @@ class AuthorizationServer:
             self.store.revoke_grant(grant.grant_id, now)
             raise
 
-        refresh_token, _expiry = self.store.issue_refresh_token(
-            grant=grant, now=now, ttl=self.settings.refresh_token_ttl
-        )
+        # A refresh token only for a client registered for that grant (issue
+        # #717, RFC 6749 §5.1: the refresh token is OPTIONAL). Without one,
+        # the client signs in again when its access token runs out — what a
+        # client that did not list `refresh_token` said it would do.
+        refresh_token: str | None = None
+        if self._registered_for_refresh(grant.client_id):
+            refresh_token, _expiry = self.store.issue_refresh_token(
+                grant=grant, now=now, ttl=self.settings.refresh_token_ttl
+            )
         access_token = self._mint_access_token(
             subject=grant.subject,
             client_id=grant.client_id,
@@ -773,6 +782,25 @@ class AuthorizationServer:
         presented = form.get("refresh_token")
         if not presented:
             raise OAuthError("invalid_request", "refresh_token is required.")
+        # The stored registration decides (issue #717, RFC 6749 §5.2): a
+        # client not registered for the refresh grant gets
+        # `unauthorized_client`, whatever token it holds — one an older hub
+        # issued before this rule included. Checked before the rotation, so
+        # the refusal spends nothing. A token the hub does not know is left
+        # to the rotation, which answers `invalid_grant` as before; an
+        # expired or revoked one of a client without the grant is refused
+        # here like any other, since the client has to sign in again either way.
+        known = self.store.get_refresh_token(presented)
+        if known is not None and not self._registered_for_refresh(known.client_id):
+            logger.info(
+                "refused a refresh for client %s: it is not registered for the refresh_token grant",
+                known.client_id,
+            )
+            raise OAuthError(
+                "unauthorized_client",
+                "this client is not registered for the refresh_token grant. Fix: sign in "
+                "again, or register the client with 'refresh_token' in its grant_types.",
+            )
         outcome = self.store.rotate_refresh_token(
             presented,
             now=now,
@@ -805,6 +833,17 @@ class AuthorizationServer:
             audience=grant.audience,
             refresh_token=outcome.refresh_token,
         )
+
+    def _registered_for_refresh(self, client_id: str) -> bool:
+        """Does ``client_id``'s stored registration include ``refresh_token``?
+
+        The stored row is what counts, the same rule ``/authorize`` applies
+        to ``authorization_code``: registration (:mod:`palaia_hub.oauth.cimd`,
+        :mod:`palaia_hub.oauth.clients`) already decided which grants the
+        client holds. A client whose row is gone holds none.
+        """
+        client = self.store.get_client(client_id)
+        return client is not None and GRANT_REFRESH_TOKEN in client.grant_types
 
     def _client_credentials(
         self, form: Mapping[str, str], basic_auth: tuple[str, str] | None
