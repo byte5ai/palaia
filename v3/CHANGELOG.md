@@ -49,6 +49,13 @@ capability a user would notice.
   usual browser with its password manager for the account step, and
   connects the Claude app with the prefilled **Add to Claude** button or
   the exact address palaia shows. (#699, #702, #704, #705)
+- **The server password goes into a password window.** For a server you
+  log in to with a password, the setup guide starts the key step itself
+  and your computer shows a palaia password window (macOS, Windows with
+  Git Bash, a Linux desktop): no terminal, no Run button. Cancel stops it
+  and changes nothing. The password is used once and saved nowhere. Where
+  no window can be shown, the step says so and asks in the terminal as
+  before. (#700)
 
 ### Fixed
 

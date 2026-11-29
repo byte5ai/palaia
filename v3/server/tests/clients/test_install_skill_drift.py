@@ -717,17 +717,37 @@ def test_step3_asks_the_user_name_as_free_text_and_uses_it_everywhere() -> None:
     assert "as root (another" in " ".join(_skill_body().split())
 
 
-def test_step3b_shows_one_line_that_runs_the_shipped_key_script() -> None:
-    """#685: with a password, the person sees one line naming their server,
-    never shell code; it is the line setup-key.sh documents in its header,
-    and get.palaia.ai/key serves that file (palaia-website's middleware)."""
+def test_step3b_runs_the_shipped_key_script_and_shows_only_a_password_window() -> None:
+    """#685, #700: with a password, the assistant runs one line itself, the
+    line setup-key.sh documents in its header (get.palaia.ai/key serves that
+    file from main, palaia-website's middleware), and the person sees only
+    the password window it opens. Only when the script says no window can be
+    shown does the person get the line with a Run button (3c). Each message the
+    skill reacts to is one the script prints, so rewording one there turns
+    this red until the skill follows."""
     step3 = _step3()
     b = step3[step3.index("**3b") : step3.index("**On Windows**")]
     fences = [line for line in _quoted_literals(b) if not line.startswith("ssh ")]
     assert fences == ["curl -fsSL https://get.palaia.ai/key | bash -s <user>@<address>"]
-    header = (DEPLOY_ROOT / "setup-key.sh").read_text(encoding="utf-8")
-    assert "#   curl -fsSL https://get.palaia.ai/key | bash -s <user>@<address>" in header
+    script = (DEPLOY_ROOT / "setup-key.sh").read_text(encoding="utf-8")
+    assert "#   curl -fsSL https://get.palaia.ai/key | bash -s <user>@<address>" in script
     assert "SSH_ASKPASS" not in b and "read -rsn1" not in b
+    flat = " ".join(b.split())
+    assert "then run this line yourself" in flat
+    assert '"A palaia password window opens now: type your server password there' in flat
+    for message in ("Key added", "No password was given", "No password window can be shown here"):
+        assert message in flat, f"3b no longer reacts to {message!r}"
+        assert message in script, f"setup-key.sh no longer prints {message!r}"
+    assert 'on "No password window can be shown here", 3c.' in flat
+    # The Run button comes only in 3c, after the script's own word that no
+    # window can be shown; 3b itself shows the person no line to run.
+    assert "Click Run" not in flat
+    c = " ".join(step3[step3.index("**3c") : step3.index("**3d")].split())
+    assert c.startswith("**3c — Not on their computer, or no password window.**")
+    assert "show 3b's line: \"Click Run, type your server password, press Enter." in c
+    # The window closes by itself before the ten minutes the skill allows.
+    assert "allowing it ten minutes" in flat
+    assert "WINDOW_SECONDS=300" in script
 
 
 # --- the person's language, one action, ask before anything goes (#699, #702)
