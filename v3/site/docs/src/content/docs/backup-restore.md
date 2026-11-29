@@ -34,10 +34,12 @@ docker exec palaia sh -c 'palaia backup --out /tmp/palaia-backup.tar.gz >&2 && c
 The file comes out through the command's output because the container's
 `/tmp` lives in memory, where `docker cp` cannot read it.
 
-One thing is deliberately left out to keep the file smaller: the part that
-makes searching fast. It isn't a record of anything — it's rebuilt
+Two things are deliberately left out to keep the file smaller. The part that
+makes searching fast isn't a record of anything — it's rebuilt
 automatically from your actual notes the moment a restored install starts
-up, so leaving it out costs you nothing.
+up. The small model palaia downloads to find notes by meaning (about
+90 MB) is downloaded again the first time a restored install needs it.
+Leaving them out costs you nothing.
 
 <!-- screenshot: Settings › Backups with the Download backup button and its
      security note visible -->

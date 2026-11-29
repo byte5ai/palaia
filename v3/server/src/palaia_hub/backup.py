@@ -6,7 +6,7 @@
 and its signing key, the upstream secret store *and* its encryption key
 (``upstream/secrets.py`` — a backup that cannot restore secrets is not a
 backup), tokens, hooks, automations, notifications, the marketplace caches,
-the funnel stats, the mode-change audit log. The one thing left out on
+the funnel stats, the mode-change audit log. Two things are left out on
 purpose:
 
 **What is excluded, and why that is safe.** Each vault's search index
@@ -20,6 +20,13 @@ archive with no index file is exactly the state a hub is in the first time
 it ever opens a vault, and that path is exercised on every boot already, not
 invented for this feature. ``server/tests/backup/test_archive.py`` and the
 SPEC-604 e2e round trip both prove the rebuild happens.
+
+The downloaded embedding models (``<home>/models/fastembed`` and
+``<home>/models/huggingface``, see :func:`palaia_hub.index.embeddings.
+model_cache_dir`) are a copy of files on Hugging Face, about 90 MB for the
+default model, and the cache links its files to each other with symlinks,
+which this archive never stores. A hub without them downloads the model
+again on first use, as a fresh hub does (issue #698).
 
 **The consistency claim, stated honestly.** There is no cross-store quiesce
 lock in this hub — building one would be new machinery invented for this
@@ -96,6 +103,7 @@ from collections.abc import Generator, Iterator
 from pathlib import Path
 
 from .index.db import INDEX_RELATIVE_PATH
+from .index.embeddings import FASTEMBED_CACHE_RELATIVE_PATH, HF_HOME_RELATIVE_PATH
 
 logger = logging.getLogger("palaia_hub.backup")
 
@@ -116,6 +124,10 @@ _SQLITE_MAGIC = b"SQLite format 3\x00"
 #: on their own: the online-backup snapshot of the base file already
 #: contains every page they hold.
 _SQLITE_SIBLING_SUFFIXES = ("-wal", "-shm", "-journal")
+
+#: The downloaded embedding models' default folders, relative to the home
+#: (see this module's docstring for why they are left out).
+_MODEL_CACHE_PATHS = (FASTEMBED_CACHE_RELATIVE_PATH, HF_HOME_RELATIVE_PATH)
 
 #: How large a chunk :func:`iter_archive_bytes` yields at a time. Large
 #: enough that gzip's own framing overhead is negligible, small enough that
@@ -170,6 +182,19 @@ def _is_excluded_index_path(rel_posix: str) -> bool:
     by the index's own layout.
     """
     return _strip_sqlite_sibling_suffix(rel_posix).endswith(INDEX_RELATIVE_PATH)
+
+
+def _is_model_cache_path(rel_posix: str) -> bool:
+    """Is ``rel_posix`` one of the hub home's model caches, or inside one?
+
+    Only the two folders :func:`palaia_hub.index.embeddings.model_cache_dir`
+    and :func:`~palaia_hub.index.embeddings.huggingface_home` use by default,
+    so a memory kept in a folder that happens to be called ``models`` is
+    never left out.
+    """
+    return any(
+        rel_posix == cache or rel_posix.startswith(f"{cache}/") for cache in _MODEL_CACHE_PATHS
+    )
 
 
 def _looks_like_sqlite(path: Path) -> bool:
@@ -388,7 +413,7 @@ def _add_tree(tar: tarfile.TarFile, home: Path) -> None:
 
 def _add_member(tar: tarfile.TarFile, home: Path, path: Path, sqlite_bases: set[Path]) -> None:
     rel_posix = path.relative_to(home).as_posix()
-    if _is_excluded_index_path(rel_posix):
+    if _is_excluded_index_path(rel_posix) or _is_model_cache_path(rel_posix):
         return
     if path.is_dir():
         info = tar.gettarinfo(str(path), arcname=rel_posix)

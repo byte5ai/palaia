@@ -261,9 +261,20 @@ Multi-stage build (`Dockerfile`):
    `127.0.0.1` inside the container (`PALAIA_HOST`/`PALAIA_PORT`, internal —
    not the port you publish). Runs as a non-root user (`palaia`).
 
-No embedding models are baked into the image — that dependency arrives with
-SPEC-104 (index & hybrid search); models download on first use into the
-`/data` volume (`PALAIA_HOME`). The startup log line says so.
+No embedding models are baked into the image. The hub downloads its model
+(about 90 MB for the default) from Hugging Face the first time it needs it,
+into the `/data` volume, and loads it from there after every restart:
+
+| Folder | What is in it | Set elsewhere with |
+|---|---|---|
+| `/data/models/fastembed` | the model files | `FASTEMBED_CACHE_PATH` |
+| `/data/models/huggingface` | the Hugging Face download client's working files and logs | `HF_HOME` |
+
+Outside a container both folders sit in the hub's data folder
+(`PALAIA_HOME`) the same way. If you set either variable, palaia uses your
+folder; it has to be writable for the hub. The hub log names the folder when
+it loads the model ("loading embedding model … from …"). Backups leave both
+folders out: a restored hub downloads the model again on first use.
 
 ## mDNS (`http://palaia.local:8420`)
 
@@ -410,7 +421,7 @@ same container:
 | `USER palaia` (in the image) | The hub, nginx and the mDNS announcer all run as an unprivileged system user, pinned to uid/gid `1000:1000` so a bind-mounted `/data` can be chowned to a known number (issue #329) | Already true before this pass; listed for completeness |
 | `--security-opt no-new-privileges:true` | No process inside can gain privileges through a setuid binary | Nothing in the image is setuid, and nothing a user installs later should be able to become root |
 | `--cap-drop ALL` | Every Linux capability is removed | The hub binds 8421 and nginx binds 8420 — both above 1024, so not even `NET_BIND_SERVICE` is needed |
-| `--read-only` plus `--tmpfs /tmp --tmpfs /run` | The image's own filesystem cannot be modified at runtime | Everything written at runtime goes to `/data` (the volume) or `/tmp/nginx` (rendered config, temp paths, pid — see `entrypoint.sh` and `nginx.conf.template`); logs go to stdout/stderr |
+| `--read-only` plus `--tmpfs /tmp --tmpfs /run` | The image's own filesystem cannot be modified at runtime | Everything written at runtime goes to `/data` (the volume, including the embedding model under `/data/models`) or `/tmp/nginx` (rendered config, temp paths, pid — see `entrypoint.sh` and `nginx.conf.template`); logs go to stdout/stderr |
 
 If you add something to the image that needs to write outside `/data` and
 `/tmp`, give it its own `tmpfs` rather than dropping `--read-only`.

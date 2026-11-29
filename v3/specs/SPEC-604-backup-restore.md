@@ -28,8 +28,10 @@ everything back.
   → start. A dashboard *upload*-restore is out of scope (too much risk
   surface for this pass); the wizard's empty-state may link the restore
   doc.
-- Rebuildable state (search indexes) may be excluded to keep archives
-  small — only if restore provably rebuilds it on first start.
+- Rebuildable state (search indexes, the downloaded embedding models) may
+  be excluded to keep archives small — only if restore provably rebuilds it
+  on first start (the models: download again on first use, as on a fresh
+  install; issue #698).
 
 ## Deliverables
 1. `GET /api/backup` (admin-gated): streams a tar.gz of the hub home,

@@ -16,15 +16,27 @@ one paragraph of a long note re-embeds one chunk instead of the note.
 **Model choice** is config (:class:`EmbeddingConfig`). The default was picked
 by benchmark, not by reputation — run ``python -m palaia_hub.index.bench`` to
 reproduce the comparison.
+
+**Where the model is stored** (issue #698): under the hub home, never in a
+library default. Left to itself, fastembed keeps its models in
+``<tempdir>/fastembed_cache`` — the tmpfs ``/tmp`` in the container, emptied
+on every restart — and huggingface_hub's Xet download client writes its
+staging files and logs under ``~/.cache/huggingface``, which the hardened
+container mounts read-only, so the download failed there every time. See
+:func:`model_cache_dir` and :func:`huggingface_home`.
 """
 
 from __future__ import annotations
 
 import logging
+import os
+import threading
 from collections.abc import Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Protocol
 
+from ..config import palaia_home
 from .models import fingerprint
 
 logger = logging.getLogger("palaia_hub.index.embeddings")
@@ -59,6 +71,72 @@ DEFAULT_BATCH_SIZE = 8
 #: inside the 512-token window of both candidate models.
 DEFAULT_MAX_CHARS = 1200
 DEFAULT_OVERLAP_CHARS = 120
+
+#: Where the downloaded embedding models live by default, relative to the hub
+#: home: fastembed's model files, and huggingface_hub's own folder
+#: (``HF_HOME``). Both are rebuildable — a missing cache downloads again on
+#: first use — so backups leave them out (:mod:`palaia_hub.backup`).
+FASTEMBED_CACHE_RELATIVE_PATH = "models/fastembed"
+HF_HOME_RELATIVE_PATH = "models/huggingface"
+
+#: The variables an operator can set to put the caches somewhere else. Both
+#: are the libraries' own: fastembed reads ``FASTEMBED_CACHE_PATH`` when no
+#: cache folder is passed to it, and huggingface_hub and its Xet client read
+#: ``HF_HOME``.
+FASTEMBED_CACHE_ENV = "FASTEMBED_CACHE_PATH"
+HF_HOME_ENV = "HF_HOME"
+
+_HF_HOME_LOCK = threading.Lock()
+
+
+def model_cache_dir(home: Path | None = None) -> Path:
+    """The folder fastembed keeps its models in.
+
+    ``FASTEMBED_CACHE_PATH`` when the operator set it, otherwise
+    ``<hub home>/models/fastembed``. palaia always passes this folder to
+    fastembed explicitly, because fastembed's own default is a folder in the
+    system temp directory, which does not survive a restart.
+    """
+    override = os.environ.get(FASTEMBED_CACHE_ENV)
+    if override:
+        return Path(override).expanduser()
+    return (home or palaia_home()) / FASTEMBED_CACHE_RELATIVE_PATH
+
+
+def huggingface_home(home: Path | None = None) -> Path:
+    """The folder huggingface_hub and its Xet client write to.
+
+    ``HF_HOME`` when the operator set it, otherwise
+    ``<hub home>/models/huggingface``. A model download writes there even
+    though the model files themselves go to :func:`model_cache_dir`: the Xet
+    client keeps its staging files and logs in ``HF_HOME/xet``. Its default,
+    ``~/.cache/huggingface``, is read-only in the hardened container.
+    """
+    override = os.environ.get(HF_HOME_ENV)
+    if override:
+        return Path(override).expanduser()
+    return (home or palaia_home()) / HF_HOME_RELATIVE_PATH
+
+
+def _point_huggingface_at(path: Path) -> None:
+    """Set ``HF_HOME`` for this process unless the operator already did.
+
+    huggingface_hub takes no folder for this as an argument: it reads
+    ``HF_HOME`` once, when it is first imported, and the Xet client reads it
+    when it starts its first download. So this has to run before fastembed
+    (which imports huggingface_hub) is imported, and it changes the process
+    environment. The hub imports neither anywhere else.
+
+    Two consequences of changing the environment: every child process the
+    hub starts afterwards (hooks, automation runs, git) inherits this
+    ``HF_HOME``, and because huggingface_hub and its Xet client rank
+    ``HF_HOME`` above ``XDG_CACHE_HOME``, an operator's ``XDG_CACHE_HOME``
+    no longer decides where their files go. An operator who wants another
+    folder sets ``HF_HOME`` itself.
+    """
+    with _HF_HOME_LOCK:
+        if not os.environ.get(HF_HOME_ENV):
+            os.environ[HF_HOME_ENV] = str(path)
 
 
 @dataclass(frozen=True, slots=True)
@@ -156,6 +234,9 @@ class FastEmbedEmbedder:
 
     def __init__(self, config: EmbeddingConfig | None = None) -> None:
         self._config = config or EmbeddingConfig()
+        home = palaia_home()
+        cache_dir = model_cache_dir(home)
+        _point_huggingface_at(huggingface_home(home))
         try:
             from fastembed import TextEmbedding
         except ImportError as exc:  # pragma: no cover - optional extra
@@ -164,16 +245,26 @@ class FastEmbedEmbedder:
                 f"'embeddings' extra (uv sync installs it for this workspace), "
                 f"or run with embeddings disabled — search degrades to FTS."
             ) from exc
-        kwargs: dict[str, object] = {"model_name": self._config.model}
+        kwargs: dict[str, object] = {
+            "model_name": self._config.model,
+            "cache_dir": str(cache_dir),
+        }
         if self._config.threads is not None:
             kwargs["threads"] = self._config.threads
+        logger.info(
+            "loading embedding model %s from %s (downloaded there on first use)",
+            self._config.model,
+            cache_dir,
+        )
         try:
             self._model = TextEmbedding(**kwargs)  # type: ignore[arg-type]
         except Exception as exc:  # noqa: BLE001 - fastembed raises broadly
             raise EmbedderUnavailableError(
-                f"could not load embedding model {self._config.model!r}: {exc}. "
-                f"Fix: check the model name, or the network/cache for its "
-                f"first download. Search stays available as FTS-only."
+                f"could not load embedding model {self._config.model!r} "
+                f"(cache {cache_dir}): {exc}. "
+                f"Fix: check the model name, or the network and that the "
+                f"cache folder is writable for its first download. Search "
+                f"stays available as FTS-only."
             ) from exc
         tokenizer = getattr(getattr(self._model, "model", None), "tokenizer", None)
         if tokenizer is not None:
@@ -274,6 +365,10 @@ __all__ = [
     "DEFAULT_MAX_CHARS",
     "DEFAULT_MODEL",
     "DEFAULT_OVERLAP_CHARS",
+    "FASTEMBED_CACHE_ENV",
+    "FASTEMBED_CACHE_RELATIVE_PATH",
+    "HF_HOME_ENV",
+    "HF_HOME_RELATIVE_PATH",
     "Chunk",
     "EmbedderUnavailableError",
     "EmbeddingConfig",
@@ -282,4 +377,6 @@ __all__ = [
     "build_embedder",
     "chunk_text",
     "embeddable_text",
+    "huggingface_home",
+    "model_cache_dir",
 ]

@@ -244,3 +244,27 @@ def test_a_sqlite_snapshot_keeps_the_owner_of_the_live_file(tmp_path: Path) -> N
     assert (snapshot.uid, snapshot.gid) == (owner.st_uid, owner.st_gid)
     assert (snapshot.uname, snapshot.gname) == (config.uname, config.gname)
     assert snapshot.mode == 0o600
+
+
+def test_the_downloaded_embedding_models_are_excluded(tmp_path: Path) -> None:
+    """Issue #698: the model cache lives in the hub home but is a copy of
+    files on Hugging Face (about 90 MB) and downloads again on first use."""
+    home = tmp_path
+    (home / "config.yaml").write_text("mode: locked\n", encoding="utf-8")
+    blob = home / "models" / "fastembed" / "models--Qdrant--x" / "blobs" / "abc"
+    blob.parent.mkdir(parents=True)
+    blob.write_bytes(b"onnx weights")
+    xet_log = home / "models" / "huggingface" / "xet" / "logs" / "xet.log"
+    xet_log.parent.mkdir(parents=True)
+    xet_log.write_text("log\n", encoding="utf-8")
+    # A memory in a folder that is merely called "models" stays in.
+    note = home / "models" / "notes" / "note.md"
+    note.parent.mkdir(parents=True)
+    note.write_text("# kept\n", encoding="utf-8")
+
+    with build_archive(home) as tar:
+        names = tar.getnames()
+        assert "config.yaml" in names
+        assert "models/notes/note.md" in names
+        assert not any(name.startswith("models/fastembed") for name in names), names
+        assert not any(name.startswith("models/huggingface") for name in names), names

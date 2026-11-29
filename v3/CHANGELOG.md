@@ -10,6 +10,20 @@ ADRs, phase-gate records, SPEC index docs, CI and release plumbing) are left
 out on purpose; they moved the project forward but nothing in them is a
 capability a user would notice.
 
+## Unreleased
+
+### Fixed
+
+- **Searching by meaning works in the Docker install.** The model palaia
+  needs for it could not be downloaded in the container, because the
+  download wrote to a folder the container does not allow writes to. Every
+  search found notes by their words only and said so. The model now
+  downloads once into palaia's data volume (`/data/models`) and loads from
+  there after a restart. Outside Docker it goes to palaia's data folder
+  too, instead of a temporary folder; such a hub downloads it once more.
+  Backups leave the model out, since a restored hub downloads it again.
+  (#698)
+
 ## 3.0.0-rc12 — 2026-11-28 (release candidate)
 
 A shorter setup conversation with the AI assistant, a Raspberry Pi image
