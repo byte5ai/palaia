@@ -18,12 +18,16 @@ from palaia_hub.oauth.cimd import (
     CimdFetcher,
     is_cimd_client_id,
     match_redirect_uri,
+    select_token_endpoint_auth_method,
     validate_metadata,
     validate_redirect_uri,
 )
 from palaia_hub.oauth.pkce import challenge_for, validate_challenge, verify_verifier
 
 from .cloud_hub import (
+    CHATGPT_CLIENT_ID,
+    CHATGPT_DOCUMENT,
+    CHATGPT_REDIRECT_URI,
     CLAUDE_CLIENT_ID,
     CLAUDE_CODE_CLIENT_ID,
     CLAUDE_CODE_DOCUMENT,
@@ -129,6 +133,85 @@ def test_claude_codes_document_is_accepted_as_it_is(caplog: pytest.LogCaptureFix
     assert normalized["grant_types"] == ["authorization_code", "refresh_token"]
     assert normalized["redirect_uris"] == CLAUDE_CODE_DOCUMENT["redirect_uris"]
     assert [r for r in caplog.records if r.name == "palaia_hub.oauth.cimd"] == []
+
+
+def test_chatgpts_document_is_registered_as_a_public_client() -> None:
+    """Issue #726: ChatGPT's document prefers ``private_key_jwt`` but lists
+    ``none`` too; it is accepted, with the grants palaia gives (#705)."""
+    normalized = validate_metadata(dict(CHATGPT_DOCUMENT), expected_client_id=CHATGPT_CLIENT_ID)
+
+    assert normalized == {
+        "client_id": CHATGPT_CLIENT_ID,
+        "client_name": "ChatGPT",
+        "redirect_uris": [CHATGPT_REDIRECT_URI],
+        "grant_types": ["authorization_code", "refresh_token"],
+    }
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {
+            "token_endpoint_auth_methods_supported": ["none", "private_key_jwt"],
+            "token_endpoint_auth_method": "private_key_jwt",
+        },
+        {"token_endpoint_auth_methods_supported": ["private_key_jwt", "none"]},
+        {"token_endpoint_auth_methods_supported": ["none"]},
+        {"token_endpoint_auth_method": "none"},
+        {},
+        {"token_endpoint_auth_method": None},
+    ],
+    ids=["chatgpt", "none-second", "none-only", "singular-none", "neither", "singular-null"],
+)
+def test_a_document_that_can_use_none_is_a_public_client(fields: dict[str, object]) -> None:
+    """draft-ietf-oauth-client-id-metadata-document-03 §5: the list counts,
+    the singular field only without it, and neither means ``none``."""
+    assert select_token_endpoint_auth_method(fields) == "none"
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"token_endpoint_auth_methods_supported": ["private_key_jwt"]},
+        {
+            "token_endpoint_auth_methods_supported": ["private_key_jwt"],
+            "token_endpoint_auth_method": "none",
+        },
+        {"token_endpoint_auth_methods_supported": []},
+        {"token_endpoint_auth_methods_supported": ["client_secret_basic", "tls_client_auth"]},
+        {"token_endpoint_auth_method": "private_key_jwt"},
+        {"token_endpoint_auth_method": "client_secret_post"},
+    ],
+    ids=[
+        "private-key-jwt-only",
+        "list-wins-over-singular",
+        "empty-list",
+        "secret-and-mtls",
+        "singular-private-key-jwt",
+        "singular-secret",
+    ],
+)
+def test_a_document_offering_no_supported_method_is_refused(fields: dict[str, object]) -> None:
+    with pytest.raises(OAuthError) as excinfo:
+        select_token_endpoint_auth_method(fields)
+
+    assert excinfo.value.error == "invalid_client"
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"token_endpoint_auth_methods_supported": "none"},
+        {"token_endpoint_auth_methods_supported": ["none", 42]},
+        {"token_endpoint_auth_methods_supported": ["none", ""]},
+        {"token_endpoint_auth_method": ["none"]},
+    ],
+)
+def test_malformed_auth_method_fields_are_refused(fields: dict[str, object]) -> None:
+    with pytest.raises(OAuthError) as excinfo:
+        select_token_endpoint_auth_method(fields)
+
+    assert excinfo.value.error == "invalid_client_metadata"
 
 
 @pytest.mark.parametrize(

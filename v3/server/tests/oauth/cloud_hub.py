@@ -11,8 +11,10 @@ the static gateway instead, which is not what production serves.
 The client-id metadata documents below are Claude's own, exactly as
 ``https://claude.ai/oauth/mcp-oauth-client-metadata`` and
 ``https://claude.ai/oauth/claude-code-client-metadata`` served them on
-2026-11-29. The CIMD fetcher hands them out from memory — no test reaches the
-network — and validates them exactly like the real fetcher does.
+2026-11-29, and ChatGPT's, exactly as ``https://chatgpt.com/oauth/client.json``
+served it the same day (issue #726). The CIMD fetcher hands them out from
+memory — no test reaches the network — and validates them exactly like the
+real fetcher does.
 
 :data:`CLOUD_ENTRY_HEADERS` is what nginx's cloud entry adds to every request
 it forwards (``deploy/nginx.conf.template``); sending it makes a request look,
@@ -73,6 +75,30 @@ CLAUDE_CODE_DOCUMENT: dict[str, Any] = {
     "grant_types": ["authorization_code", "refresh_token"],
     "response_types": ["code"],
     "token_endpoint_auth_method": "none",
+}
+
+CHATGPT_CLIENT_ID = "https://chatgpt.com/oauth/client.json"
+#: The stable redirect URI ChatGPT uses with an authorization server that
+#: returns ``iss`` in every authorization response, as this hub does.
+CHATGPT_REDIRECT_URI = "https://chatgpt.com/connector_platform_oauth_redirect"
+#: ChatGPT's custom connector ("app"): it can use ``none`` or
+#: ``private_key_jwt`` and prefers the second (issue #726).
+CHATGPT_DOCUMENT: dict[str, Any] = {
+    "client_id": CHATGPT_CLIENT_ID,
+    "client_uri": "https://chatgpt.com/",
+    "redirect_uris": [CHATGPT_REDIRECT_URI],
+    "token_endpoint_auth_method": "private_key_jwt",
+    "token_endpoint_auth_methods_supported": ["none", "private_key_jwt"],
+    "grant_types": [
+        "authorization_code",
+        "refresh_token",
+        "urn:ietf:params:oauth:grant-type:jwt-bearer",
+    ],
+    "response_types": ["code"],
+    "client_name": "ChatGPT",
+    "logo_uri": "https://persistent.oaistatic.com/sonic/misc/openai-logo.png",
+    "token_endpoint_auth_signing_alg": "RS256",
+    "jwks_uri": "https://chatgpt.com/oauth/jwks.json",
 }
 
 CLOUD_ENTRY_HEADERS = {"x-palaia-entry": "cloud", "x-forwarded-proto": "https"}
@@ -168,7 +194,11 @@ async def cloud_hub(home: Path) -> AsyncIterator[CloudHub]:
         )
         config = load_config(home=home, create_if_missing=False)
         cimd = StaticCimdFetcher(
-            {CLAUDE_CLIENT_ID: CLAUDE_DOCUMENT, CLAUDE_CODE_CLIENT_ID: CLAUDE_CODE_DOCUMENT}
+            {
+                CLAUDE_CLIENT_ID: CLAUDE_DOCUMENT,
+                CLAUDE_CODE_CLIENT_ID: CLAUDE_CODE_DOCUMENT,
+                CHATGPT_CLIENT_ID: CHATGPT_DOCUMENT,
+            }
         )
         server = AuthorizationServer.build(
             config,
