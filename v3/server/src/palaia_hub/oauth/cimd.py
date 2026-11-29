@@ -132,8 +132,12 @@ def narrow_grant_types(declared: Any) -> tuple[tuple[str, ...], tuple[str, ...]]
     published document lists ``urn:ietf:params:oauth:grant-type:jwt-bearer``
     next to the two it uses here. Refusing such a client outright locked
     Claude out (issue #705); registering it with only ``kept`` keeps the
-    fence, because nothing else is ever stored and the token endpoint
-    honors only what is stored.
+    fence, because nothing else is ever stored, and the token endpoint
+    gives a self-registering client no grant beyond these two: it refuses
+    every other grant type, and ``client_credentials`` needs an
+    operator-provisioned machine client with its secret. Within the two,
+    the code exchange issues a refresh token whether or not the client
+    listed ``refresh_token``, as it did before this narrowing.
 
     Raises:
         OAuthError: ``invalid_client_metadata`` when ``grant_types`` is not

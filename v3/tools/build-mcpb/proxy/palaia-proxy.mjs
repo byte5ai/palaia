@@ -20,7 +20,7 @@
  * `palaia_hub.mcpb.builder`):
  *
  *   PALAIA_HUB_URL      required. The profile's MCP endpoint, e.g.
- *                        "https://hub.example.com/mcp/default/".
+ *                        "https://hub.example.com/mcp/default".
  *   PALAIA_TOKEN         a bearer token (SPEC-108). Mutually exclusive
  *                        with PALAIA_OAUTH — token mode wins if both are
  *                        somehow set, since an explicit secret is a
@@ -130,6 +130,10 @@ class HttpError extends Error {
   }
 }
 
+function isSuccess(statusCode) {
+  return Boolean(statusCode) && statusCode >= 200 && statusCode < 300;
+}
+
 /** One streamable-HTTP session against one hub endpoint. */
 export class HubConnection {
   constructor(url, { getAuthHeader, onMessage }) {
@@ -224,7 +228,11 @@ export class HubConnection {
     const sid = response.headers["mcp-session-id"];
     if (sid) this.sessionId = sid;
 
-    if (response.statusCode && response.statusCode >= 400) {
+    // Anything but a 2xx is an error, a redirect included: the proxy
+    // follows none (the hub answers its MCP address directly), and a 3xx
+    // treated as an empty success left the client waiting forever for a
+    // reply that never came (issue #705).
+    if (!isSuccess(response.statusCode)) {
       const chunks = [];
       for await (const chunk of response) chunks.push(chunk);
       throw new HttpError(response.statusCode, Buffer.concat(chunks).toString("utf8"));
@@ -308,7 +316,7 @@ export class HubConnection {
       req.on("error", reject);
       req.end();
     });
-    if (response.statusCode && response.statusCode >= 400) {
+    if (!isSuccess(response.statusCode)) {
       response.resume();
       throw new Error(`push stream not available (status ${response.statusCode})`);
     }
@@ -614,6 +622,10 @@ export function describeError(err) {
     if (err.status === 401) {
       return "the hub rejected this token or session (401 Unauthorized). Check the credentials in " +
         "your extension settings, or reinstall the bundle from the connect page.";
+    }
+    if (err.status >= 300 && err.status < 400) {
+      return `the hub answered ${err.status} and redirected to another address. Set the ` +
+        "extension's hub address to the one palaia's connect page shows.";
     }
     return `the hub answered ${err.status}.`;
   }

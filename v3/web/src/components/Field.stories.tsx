@@ -24,7 +24,7 @@ export const RequiredAndOptional: Story = () => (
 
 export const States: Story = () => (
   <div className="stack" style={{ maxWidth: 420 }}>
-    <LabeledInput label="Address" readOnly value="https://palaia.example.com/mcp/default/" />
+    <LabeledInput label="Address" readOnly value="https://palaia.example.com/mcp/default" />
     <LabeledInput
       label="Public address"
       invalid

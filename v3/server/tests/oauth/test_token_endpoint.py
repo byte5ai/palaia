@@ -462,6 +462,39 @@ async def _register(harness: Harness) -> str:
     return str(response.json()["client_id"])
 
 
+@pytest.mark.anyio
+async def test_the_registration_response_carries_the_narrowed_grant_types(
+    harness: Harness,
+) -> None:
+    """RFC 7591 §3.2.1: the 201 tells the client the metadata the hub
+    registered, not what it asked for. A client that asked for the machine
+    grant and jwt-bearer (issue #705) must read that it holds the code grant
+    only, and nothing it was refused may come back as if granted."""
+    requested = [
+        "authorization_code",
+        "client_credentials",
+        "urn:ietf:params:oauth:grant-type:jwt-bearer",
+    ]
+    async with harness.app.router.lifespan_context(harness.app):
+        async with _http(harness) as http:
+            response = await http.post(
+                "/oauth/register",
+                json={
+                    "client_name": "asks for more",
+                    "redirect_uris": ["https://client.test/cb"],
+                    "grant_types": requested,
+                },
+            )
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["grant_types"] == ["authorization_code"]
+    assert body["token_endpoint_auth_method"] == "none"
+    assert "client_secret" not in body
+    stored = harness.store.get_client(str(body["client_id"]))
+    assert stored is not None
+    assert stored.grant_types == ("authorization_code",)
+
+
 # ------------------------------------------------------------- authorize errors
 
 

@@ -46,6 +46,10 @@ _PROXY_SCRIPT = (
 )
 _HUB_SCRIPT = Path(__file__).parent / "support" / "hub_server_token.py"
 _STARTUP_TIMEOUT = 20.0
+#: Hang protection for one MCP request through the proxy. A reply takes well
+#: under a second; without a bound, a request the proxy never answers would
+#: stall the run until the CI job timeout instead of failing this test.
+_REPLY_TIMEOUT = 30.0
 
 
 def _free_port() -> int:
@@ -148,7 +152,7 @@ async def test_tools_listed_and_a_memory_tool_called_through_the_real_proxy(
             args=[str(_PROXY_SCRIPT)],
             env=_proxy_env(hub_url=hub_url, token=token),
         )
-        async with Client(transport) as client:
+        async with Client(transport, init_timeout=_REPLY_TIMEOUT, timeout=_REPLY_TIMEOUT) as client:
             tools = await client.list_tools()
             tool_names = {t.name for t in tools}
             assert "work_memory_write" in tool_names

@@ -234,6 +234,28 @@ test("HubConnection: a 401 raises an HttpError the caller can act on, not a cras
   server.close();
 });
 
+test("HubConnection: a redirect is an HttpError, not an empty success", async () => {
+  // The proxy follows no redirect. Before issue #705 a 307 fell through as
+  // a reply with no body, so the client's request was never answered.
+  const server = createServer((req, res) => {
+    req.resume();
+    res.writeHead(307, { location: "/mcp/default/" });
+    res.end();
+  });
+  const port = await listen(server);
+  const delivered = [];
+  const conn = new HubConnection(`http://127.0.0.1:${port}/mcp/default`, {
+    getAuthHeader: async () => "Bearer t",
+    onMessage: (message) => delivered.push(message),
+  });
+  await assert.rejects(
+    conn.send({ jsonrpc: "2.0", id: 1, method: "initialize" }),
+    (err) => err.status === 307 && /redirected/.test(describeError(err)),
+  );
+  assert.deepEqual(delivered, []);
+  server.close();
+});
+
 test("HubConnection: a 404 on a stale session transparently re-initializes and retries", async () => {
   // Simulates a hub restart from the connection's point of view: the exact
   // same port answers, but it no longer recognizes the previous session

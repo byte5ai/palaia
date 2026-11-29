@@ -79,11 +79,12 @@ capability a user would notice.
   redirect to the same address with a slash at the end. Claude's check
   stopped there ("Not found · 307"), and the Claude Desktop extension, which
   uses the same address, got no answer at all. Every MCP address now answers
-  directly, with or without the slash. Signing in with Claude's published
-  identity (the default) also failed, with `invalid_client_metadata`:
-  Claude's identity lists one more sign-in method than palaia allows. palaia
-  now accepts such an app with the two methods it allows and never grants it
-  more. (#705)
+  directly, with or without the slash, and the extension now reports a
+  redirect instead of waiting for an answer. Signing in with Claude's
+  published identity (the default) also failed, with
+  `invalid_client_metadata`: Claude's identity lists one more sign-in method
+  than palaia allows. palaia now accepts such an app with the two methods it
+  allows and never grants it more. (#705)
 
 ## 3.0.0-rc12 — 2026-11-28 (release candidate)
 
