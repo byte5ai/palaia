@@ -369,6 +369,16 @@ class AuthorizationServer:
                     "a machine client cannot use the authorization code flow; it "
                     "uses grant_type=client_credentials.",
                 )
+            # The stored registration decides, not whatever the client lists
+            # now (issue #705): registration keeps only the grants a
+            # self-registering client may use, and a row stored before that
+            # rule — which `resolve_client` still falls back to when a fresh
+            # document fails validation — must not start a code flow either.
+            if GRANT_AUTHORIZATION_CODE not in client.grant_types:
+                raise OAuthError(
+                    "unauthorized_client",
+                    "this client is not registered for the authorization code flow.",
+                )
             challenge = pkce.validate_challenge(
                 params.get("code_challenge"), params.get("code_challenge_method")
             )

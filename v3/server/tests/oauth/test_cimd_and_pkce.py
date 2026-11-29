@@ -9,6 +9,8 @@ non-public address, so nothing leaves the test machine either way.
 
 from __future__ import annotations
 
+import logging
+
 import pytest
 
 from palaia_hub.oauth import OAuthError
@@ -21,7 +23,16 @@ from palaia_hub.oauth.cimd import (
 )
 from palaia_hub.oauth.pkce import challenge_for, validate_challenge, verify_verifier
 
+from .cloud_hub import (
+    CLAUDE_CLIENT_ID,
+    CLAUDE_CODE_CLIENT_ID,
+    CLAUDE_CODE_DOCUMENT,
+    CLAUDE_DOCUMENT,
+    CLAUDE_REDIRECT_URI,
+)
+
 CLIENT_ID = "https://client.test/app.json"
+JWT_BEARER = "urn:ietf:params:oauth:grant-type:jwt-bearer"
 
 
 # ----------------------------------------------------------- document shape
@@ -86,6 +97,93 @@ def test_a_document_claiming_another_client_id_is_refused() -> None:
 def test_malformed_documents_are_refused(document: object) -> None:
     with pytest.raises(OAuthError):
         validate_metadata(document, expected_client_id=CLIENT_ID)
+
+
+def test_claudes_document_is_registered_with_the_grants_palaia_gives(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Issue #705: Claude's published document lists the jwt-bearer grant
+    too. It is accepted with the two grants a self-registering client gets
+    (RFC 7591 §3.2.1), and the hub says what it left out."""
+    with caplog.at_level(logging.INFO, logger="palaia_hub.oauth.cimd"):
+        normalized = validate_metadata(dict(CLAUDE_DOCUMENT), expected_client_id=CLAUDE_CLIENT_ID)
+
+    assert normalized == {
+        "client_id": CLAUDE_CLIENT_ID,
+        "client_name": "Claude",
+        "redirect_uris": [CLAUDE_REDIRECT_URI],
+        "grant_types": ["authorization_code", "refresh_token"],
+    }
+    (record,) = [r for r in caplog.records if r.name == "palaia_hub.oauth.cimd"]
+    assert record.levelno == logging.INFO
+    assert CLAUDE_CLIENT_ID in record.getMessage()
+    assert repr(JWT_BEARER) in record.getMessage()
+
+
+def test_claude_codes_document_is_accepted_as_it_is(caplog: pytest.LogCaptureFixture) -> None:
+    with caplog.at_level(logging.INFO, logger="palaia_hub.oauth.cimd"):
+        normalized = validate_metadata(
+            dict(CLAUDE_CODE_DOCUMENT), expected_client_id=CLAUDE_CODE_CLIENT_ID
+        )
+
+    assert normalized["grant_types"] == ["authorization_code", "refresh_token"]
+    assert normalized["redirect_uris"] == CLAUDE_CODE_DOCUMENT["redirect_uris"]
+    assert [r for r in caplog.records if r.name == "palaia_hub.oauth.cimd"] == []
+
+
+@pytest.mark.parametrize(
+    "grant_types",
+    [
+        ["refresh_token"],
+        [JWT_BEARER],
+        ["refresh_token", JWT_BEARER],
+        ["client_credentials"],
+        ["implicit", "password"],
+    ],
+)
+def test_a_document_without_the_code_grant_is_refused(grant_types: list[str]) -> None:
+    """Nothing to narrow to: this hub signs AI apps in with the code flow."""
+    with pytest.raises(OAuthError) as excinfo:
+        validate_metadata(
+            {**CLAUDE_DOCUMENT, "grant_types": grant_types}, expected_client_id=CLAUDE_CLIENT_ID
+        )
+
+    assert excinfo.value.error == "invalid_client_metadata"
+    assert "authorization_code" in excinfo.value.description
+
+
+@pytest.mark.parametrize(
+    "grant_types", [["authorization_code", 42], ["authorization_code", ""], [None]]
+)
+def test_a_grant_type_that_is_not_a_string_is_refused(grant_types: list[object]) -> None:
+    with pytest.raises(OAuthError) as excinfo:
+        validate_metadata(
+            {**CLAUDE_DOCUMENT, "grant_types": grant_types}, expected_client_id=CLAUDE_CLIENT_ID
+        )
+
+    assert excinfo.value.error == "invalid_client_metadata"
+
+
+def test_the_log_line_about_left_out_grants_stays_bounded(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The grant type strings are an unauthenticated caller's: no line break
+    of theirs reaches the log, and a flood of them makes no huge line."""
+    flood = [
+        "authorization_code",
+        "evil\nINFO forged line",
+        *[f"{i}" + "x" * 5000 for i in range(50)],
+    ]
+    with caplog.at_level(logging.INFO, logger="palaia_hub.oauth.cimd"):
+        validate_metadata(
+            {**CLAUDE_DOCUMENT, "grant_types": flood}, expected_client_id=CLAUDE_CLIENT_ID
+        )
+
+    (record,) = [r for r in caplog.records if r.name == "palaia_hub.oauth.cimd"]
+    message = record.getMessage()
+    assert "\n" not in message
+    assert len(message) < 1000
+    assert "and 46 more" in message
 
 
 def test_a_long_client_name_is_truncated_rather_than_rejected() -> None:

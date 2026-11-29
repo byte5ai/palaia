@@ -9,6 +9,8 @@ self-registering client from talking itself into a machine identity.
 
 from __future__ import annotations
 
+import logging
+
 import pytest
 
 from palaia_hub.oauth import (
@@ -72,21 +74,61 @@ def test_dcr_rejects_metadata_it_cannot_safely_accept(store: OAuthStore, body: o
         register_dcr_client(store, body, now=NOW, allowed_scopes=SCOPES)
 
 
-def test_dcr_cannot_ask_for_the_machine_grant(store: OAuthStore) -> None:
-    """MASTERPLAN §5.5: machine identities are never obtainable through DCR."""
-    with pytest.raises(OAuthError) as excinfo:
-        register_dcr_client(
+@pytest.mark.parametrize(
+    "extra",
+    ["client_credentials", "urn:ietf:params:oauth:grant-type:jwt-bearer", "password"],
+)
+def test_dcr_registers_a_client_without_the_grants_it_may_not_have(
+    store: OAuthStore, extra: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """MASTERPLAN §5.5: machine identities are never obtainable through DCR.
+    Issue #705: a request that lists one anyway is registered without it
+    (RFC 7591 §3.2.1) instead of being refused, and the hub says so."""
+    with caplog.at_level(logging.INFO, logger="palaia_hub.oauth.cimd"):
+        client = register_dcr_client(
             store,
             {
                 "redirect_uris": ["https://client.test/cb"],
-                "grant_types": ["authorization_code", "client_credentials"],
+                "grant_types": ["authorization_code", extra, "refresh_token"],
             },
             now=NOW,
             allowed_scopes=SCOPES,
         )
 
+    assert client.grant_types == ("authorization_code", "refresh_token")
+    stored = store.get_client(client.client_id)
+    assert stored is not None
+    assert stored.grant_types == ("authorization_code", "refresh_token")
+    assert stored.is_machine is False
+    assert stored.client_secret_hash is None
+    assert stored.pinned_audience is None
+    (line,) = [r.getMessage() for r in caplog.records if r.name == "palaia_hub.oauth.cimd"]
+    assert client.client_id in line
+    assert repr(extra) in line
+
+
+@pytest.mark.parametrize(
+    "grant_types",
+    [
+        ["client_credentials"],
+        ["refresh_token"],
+        ["refresh_token", "urn:ietf:params:oauth:grant-type:jwt-bearer"],
+    ],
+)
+def test_dcr_refuses_a_client_that_cannot_use_the_code_flow(
+    store: OAuthStore, grant_types: list[str]
+) -> None:
+    with pytest.raises(OAuthError) as excinfo:
+        register_dcr_client(
+            store,
+            {"redirect_uris": ["https://client.test/cb"], "grant_types": grant_types},
+            now=NOW,
+            allowed_scopes=SCOPES,
+        )
+
     assert excinfo.value.error == "invalid_client_metadata"
-    assert "operator" in excinfo.value.description
+    assert "authorization_code" in excinfo.value.description
+    assert store.count_clients(source="dcr") == 0
 
 
 def test_http_loopback_redirect_is_allowed_for_native_clients(store: OAuthStore) -> None:
