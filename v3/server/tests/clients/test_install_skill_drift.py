@@ -118,6 +118,12 @@ _NOT_FROM_DEPLOY: dict[str, str] = {
     # Step 3's user-name question (#686): where the person's own ssh setup
     # may already name the user for this server.
     "~/.ssh/config": "OpenSSH's per-user config, read for a User line, never written",
+    # Step 2's Tailscale self-check (#702): Tailscale's own CLI on the
+    # person's device, read only; the Mac app ships its CLI inside the bundle.
+    "tailscale status": "Tailscale's own read-only status, run on the person's device",
+    "/Applications/Tailscale.app/Contents/MacOS/Tailscale status": (
+        "the same status from the Mac app's bundled CLI (no tailscale on PATH there)"
+    ),
     # The hub's own tunnel guidance generates this line for the cloud entry the
     # installer publishes; test_the_funnel_line_is_the_hubs_own_guidance pins it.
     "sudo tailscale funnel --bg http://127.0.0.1:8422": (
@@ -704,3 +710,182 @@ def test_step3b_shows_one_line_that_runs_the_shipped_key_script() -> None:
     header = (DEPLOY_ROOT / "setup-key.sh").read_text(encoding="utf-8")
     assert "#   curl -fsSL https://get.palaia.ai/key | bash -s <user>@<address>" in header
     assert "SSH_ASKPASS" not in b and "read -rsn1" not in b
+
+
+# --- the person's language, one action, ask before anything goes (#699, #702)
+
+
+def _rules() -> str:
+    body = _skill_body()
+    return " ".join(body[: body.index("## Before you start")].split())
+
+
+def test_every_message_follows_the_rules_at_the_top() -> None:
+    """#699/#702: the rules a non-technical person needs from every message
+    stand before any step, so no step can leave them out."""
+    rules = _rules()
+    assert "**Their language** in every message, progress notes included" in rules
+    assert "**one action per message**" in rules
+    assert "**Prepare, then ask.** First open what they need and bring it to the front" in rules
+    assert "which tab or window to switch to" in rules
+    assert "**Read before you describe:** the tab they have open" in rules
+    assert "never conclude from an earlier failure or another address" in rules
+    assert "**Ask before anything goes.**" in rules
+    assert "before they agreed to exactly what goes" in rules
+
+
+def test_the_skill_never_hands_out_a_tailscale_reset() -> None:
+    """Tailscale's own error suggests `--reset`, which drops settings another
+    service on that server may rely on (#706). The skill forbids it and
+    never quotes it as something to run."""
+    assert "Never reset Tailscale (its --reset option)" in _rules()
+    for literal in _quoted_literals(_skill_body()):
+        assert "--reset" not in literal, literal
+
+
+def test_the_tailscale_self_check_names_what_tailscale_prints() -> None:
+    """#702: with a shell on the person's device the assistant checks
+    Tailscale itself; the two states it names are Tailscale's own words."""
+    body = " ".join(_skill_body().split())
+    assert "check it yourself: `tailscale status`" in body
+    assert '"Logged out." or "Tailscale is stopped."' in body
+
+
+# --- palaia's name (#701) ----------------------------------------------------
+
+_NAME_LINE = 'PALAIA_TS_HOSTNAME="palaia"'
+_NAME_LINE_FILLED = 'PALAIA_TS_HOSTNAME="<name>"'
+
+
+def test_step2_asks_palaias_name_once() -> None:
+    """A new server is named in Step 2; an existing one only after the check,
+    which shows whether it is on a tailnet already and keeps that name — and
+    then the person hears why a name they gave is not used."""
+    body = " ".join(_skill_body().split())
+    step2 = body[body.index("## Step 2") : body.index("### Step 2a")]
+    assert '"What should palaia be called in your network? Without a preference: palaia."' in step2
+    assert "Unless they named one already" in step2
+    assert "(an existing server: in 3d, after the check)" in step2
+    step3 = " ".join(_step3().split())
+    assert "palaia's name if given, and their Step 2 choice" in step3
+    d = step3[step3.index("**3d") :]
+    named = d.index(
+        "**Already on a Tailscale network:** it keeps the name the check shows (other services"
+        " use it): ask none, say why a name they gave is unused. Else ask Step 2's name question."
+    )
+    assert d.index("PALAIA_CHECK=1 sh") < named < d.index("PALAIA_TS_HOSTNAME=<name> sh")
+
+
+def test_the_installer_line_carries_the_name_and_the_installer_reads_it() -> None:
+    lines = [lit for lit in _quoted_literals(_step3()) if "PALAIA_SETUP_CODE=<code>" in lit]
+    assert lines and all("PALAIA_TS_HOSTNAME=<name>" in line for line in lines), lines
+    assert 'HOSTNAME_TS="${PALAIA_TS_HOSTNAME:-palaia}"' in GET_PALAIA_PATH.read_text(
+        encoding="utf-8"
+    )
+
+
+def test_the_setup_file_name_edit_reaches_the_installer(tmp_path: Path) -> None:
+    """Step 2a's name edit, applied to the real file in both places, changes
+    those two lines only, and the setup script hands the name to the
+    installer (run here with the download stubbed)."""
+    literals = _quoted_literals(_skill_body())
+    assert _NAME_LINE in literals and _NAME_LINE_FILLED in literals
+    template = CLOUD_INIT_PATH.read_text(encoding="utf-8")
+    filled = _substitute(template, "K7QM-R2XD-9FTP").replace(
+        _NAME_LINE, _NAME_LINE_FILLED.replace("<name>", "work-hub")
+    )
+    assert yaml.safe_load(filled) is not None
+    changed = [
+        old
+        for old, new in zip(template.splitlines(), filled.splitlines(), strict=True)
+        if old != new and _CODE_LINE not in old
+    ]
+    assert len(changed) == 2 and all(_NAME_LINE in old for old in changed), changed
+
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    curl = bin_dir / "curl"
+    # The stub "downloads" an installer that only reports what it was given.
+    curl.write_text(
+        '#!/bin/sh\nwhile [ "$#" -gt 0 ]; do [ "$1" = "-o" ] && out="$2"; shift; done\n'
+        "printf '%s\\n' 'echo \"name=${PALAIA_TS_HOSTNAME:-}\"' > \"$out\"\n",
+        encoding="utf-8",
+    )
+    curl.chmod(0o755)
+    script = _setup_script(filled).replace("/opt/palaia/", f"{tmp_path}/")
+    path = tmp_path / "setup.sh"
+    path.write_text(script, encoding="utf-8")
+    result = subprocess.run(
+        ["sh", str(path)],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+        env={"PATH": f"{bin_dir}:/usr/bin:/bin"},
+    )
+    assert result.returncode == 0, result.stderr
+    assert "name=work-hub" in result.stdout
+
+
+# --- look first: update or start fresh, other services (#706) ---------------
+
+
+def test_step3_checks_the_server_before_it_installs() -> None:
+    """The check line comes before the installer line, starting fresh needs a
+    yes to exactly that, and a firewall is never switched on unasked."""
+    step3 = _step3()
+    flat = " ".join(step3.split())
+    check = "curl -fsSL https://get.palaia.ai | PALAIA_CHECK=1 sh"
+    install = (
+        "curl -fsSL https://get.palaia.ai | PALAIA_SETUP_CODE=<code> PALAIA_TS_HOSTNAME=<name> sh"
+    )
+    assert check in _quoted_literals(step3)
+    # In 3d, the check's own line comes before the installer's own line.
+    d = step3[step3.index("**3d") :]
+    assert d.index(f"\n{check}\n") < d.index(f"\n{install}\n")
+    assert (
+        "\"Update palaia (keeps everything) or start fresh (deletes palaia's memories, "
+        'settings and account; a backup file comes first)?"' in flat
+    )
+    assert "`PALAIA_FRESH=1` only after a yes to exactly that" in flat
+    assert "they keep running unchanged and palaia moves aside" in flat
+    assert "add its `options:` line to the installer line" in flat
+    assert "Never add `PALAIA_FIREWALL=on` there without asking" in flat
+    # What the skill tells the assistant to read is what the check prints.
+    installer = GET_PALAIA_PATH.read_text(encoding="utf-8")
+    assert 'echo "palaia check: options: ' in installer
+    assert "other services: as before" in installer
+
+
+def test_a_taken_port_is_answered_with_the_port_the_installer_names() -> None:
+    body = " ".join(_skill_body().split())
+    step6 = body[body.index("## Step 6") :]
+    assert "`is used by` — another program holds palaia's port" in step6
+    assert "never stop the other program" in step6
+    assert "`WARNING: other services`" in step6
+    installer = GET_PALAIA_PATH.read_text(encoding="utf-8")
+    assert "is used by" in installer and "WARNING: other services" in installer
+
+
+# --- one address, the person's browser, the Claude app (#704, #705) ---------
+
+
+def test_step5_keeps_one_address_and_suggests_the_usual_browser() -> None:
+    body = " ".join(_skill_body().split())
+    step5 = body[body.index("## Step 5") : body.index("## Step 6")]
+    assert "keep to that one address" in step5
+    assert "Suggest their usual browser for it, whose password manager saves a strong" in step5
+    assert "the same address there resumes at this step" in step5
+    steps4 = body[body.index("## Step 4") : body.index("## Step 5")]
+    assert "The setup code goes into the page's field, never the address bar" in steps4
+    assert "never reload a page that has moved on" in steps4
+
+
+def test_the_claude_app_connects_with_the_button_or_the_exact_address() -> None:
+    body = " ".join(_skill_body().split())
+    step5 = body[body.index("## Step 5") : body.index("## Step 6")]
+    assert (
+        "The Claude app (desktop, phone, claude.ai) uses the prefilled **Add to Claude** "
+        "button, or the exact address the page shows, copied; never type one." in step5
+    )
+    assert "with cloud access at least the Claude app on desktop, phone and web" in step5

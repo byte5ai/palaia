@@ -11,6 +11,12 @@
 #
 #     PALAIA_SETUP_CODE="setup-code-REPLACE_ME"
 #
+# Optional: palaia's name in your private network, on the line right after
+# that one. It becomes palaia's address (http://palaia/); change it only if
+# you want another name:
+#
+#     PALAIA_TS_HOSTNAME="palaia"
+#
 # A few minutes after the server starts, open http://<server-address>:8420/,
 # enter that code and click "Connect with Tailscale" — the server joins your
 # private network (tailnet). The same page then offers cloud access for
@@ -58,6 +64,7 @@ write_files:
       log() { echo "palaia cloud-init: $*"; }
 
       PALAIA_SETUP_CODE="setup-code-REPLACE_ME"
+      PALAIA_TS_HOSTNAME="palaia"
       TAILSCALE_AUTH_KEY="tskey-REPLACE_ME"
       INSTALLER_URL="https://get.palaia.ai/install"
 
@@ -86,7 +93,7 @@ write_files:
           ( umask 077 && printf '%s' "${TAILSCALE_AUTH_KEY}" > /root/.palaia-tskey )
           export PALAIA_TSKEY_FILE=/root/.palaia-tskey
       fi
-      export PALAIA_SETUP_CODE
+      export PALAIA_SETUP_CODE PALAIA_TS_HOSTNAME
       # A server created for palaia: switch ufw on (SSH stays open).
       export PALAIA_FIREWALL=on
       log "running the installer ..."

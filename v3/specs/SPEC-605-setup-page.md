@@ -35,8 +35,9 @@ server joins their private network. No key to create, copy or paste.
 - **The key path stays.** `PALAIA_TSKEY` (installer) and the
   `TAILSCALE_AUTH_KEY` line (cloud-init) keep working for technical users.
   The setup page is the default only when no key is given.
-- Keep the machine name `palaia` so "find palaia in your Tailscale
-  machine list" (install skill, Step 5) still holds.
+- The person names the machine (`PALAIA_TS_HOSTNAME`, default `palaia`;
+  the install skill asks once, #701). A server already on a tailnet keeps
+  the name it has there.
 
 ## Additions from the 2026-10-23 installation test (#550, #564, #567, #568)
 - **Cloud access on the same page.** After the join the page offers Tailscale

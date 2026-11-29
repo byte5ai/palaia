@@ -12,6 +12,44 @@ capability a user would notice.
 
 ## Unreleased
 
+### Install
+
+- **palaia installs next to services that must keep running.** On a server
+  that already runs other things, palaia moves aside, never they: it shares
+  Docker and the server's Tailscale connection and name, adds only its own
+  Serve and Funnel entries and firewall rules, and never stops, resets or
+  deletes anything else. An active firewall gets palaia's own rule and no
+  other change. When palaia's port is taken, the installer stops before the
+  hub starts and names a free port to use (`PALAIA_INSTALL_PORT`); a rerun
+  keeps the ports palaia was installed with. At the end it says whether
+  the other services are as before. (#706)
+- **A check before the install.** `curl -fsSL https://get.palaia.ai |
+  PALAIA_CHECK=1 sh` only looks: it says what runs on the server and what
+  palaia would share or change. The setup guide runs it first. (#706)
+- **Update or start fresh.** When palaia is already there, the guide asks
+  whether to update (keeps everything) or start fresh. `PALAIA_FRESH=1`
+  backs palaia's data up to `/var/backups/palaia/` first and deletes it only
+  when the backup worked. (#706)
+- **You name palaia.** The guide asks once what palaia should be called in
+  your network (default: palaia) and passes it as `PALAIA_TS_HOSTNAME`; the
+  setup file has a line for it too. A server already on a tailnet keeps its
+  name, and the guide says so instead of asking. The deploy notes say how to
+  rename a server palaia joined itself, before setup has finished. (#701)
+- **No more "reset Tailscale".** When Tailscale on a server has settings of
+  its own, the installer and the setup page no longer suggest resetting
+  them; whoever set Tailscale up connects it again with them. When port 443
+  of the server's Tailscale name is taken, the cloud address ends in its
+  port (`:8443`) and the installer says why. (#706)
+- **The setup guide prepares the screen.** The assistant writes in your
+  language in every message, asks for one action at a time, opens and
+  brings to the front what you need before asking, reads the page you have
+  open before describing it, and asks before anything on your server or
+  tailnet goes. It checks Tailscale on your computer itself, types the
+  setup code into the page's field, keeps to one address, suggests your
+  usual browser with its password manager for the account step, and
+  connects the Claude app with the prefilled **Add to Claude** button or
+  the exact address palaia shows. (#699, #702, #704, #705)
+
 ### Fixed
 
 - **Searching by meaning works in the Docker install.** The model palaia

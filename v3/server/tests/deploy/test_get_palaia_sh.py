@@ -567,7 +567,7 @@ def test_without_tailscale_and_no_earlier_rule_nothing_is_touched(tmp_path: Path
 
 LAUNCH_TOOLS = (
     "sh", "cat", "tr", "grep", "sleep", "tail", "mkdir", "mv", "rm", "chmod",
-    "dirname", "sed", "setsid", "touch", "printf",
+    "dirname", "sed", "setsid", "touch", "printf", "env",
 )  # fmt: skip
 
 
@@ -577,7 +577,10 @@ def _launcher(tmp_path: Path) -> str:
     text = SCRIPT.read_text(encoding="utf-8")
     runner = re.search(r"^INSTALL_RUNNER='.*?'$", text, re.S | re.M)
     variables = re.search(r'^INSTALL_VARS=".*?"$', text, re.S | re.M)
-    assert runner and variables, "get-palaia.sh no longer sets INSTALL_RUNNER and INSTALL_VARS"
+    check_vars = re.search(r'^CHECK_VARS=".*?"$', text, re.S | re.M)
+    assert runner and variables and check_vars, (
+        "get-palaia.sh no longer sets INSTALL_RUNNER, INSTALL_VARS and CHECK_VARS"
+    )
     run = tmp_path / "run"
     run.mkdir(exist_ok=True)
     paths = (
@@ -598,6 +601,7 @@ def _launcher(tmp_path: Path) -> str:
             "launch_follow",
             "launch_drop_keyfile",
             "launch_abort",
+            "launch_check",
             "launch",
         )
     )
@@ -609,6 +613,8 @@ def _launcher(tmp_path: Path) -> str:
         + runner.group(0)
         + "\n"
         + variables.group(0)
+        + "\n"
+        + check_vars.group(0)
         + "\n"
         + "LAUNCHED=0\nCLAIMED=0\n"
         + functions
@@ -941,9 +947,13 @@ def _free_setup_port(tmp_path: Path, holders: dict[int, str]) -> subprocess.Comp
         "ps",
         f'pid="$4"\ngrep "^$pid " "{table}" | cut -d" " -f2-\n',
     )
+    _stub(tmp_path, "docker", "exit 1\n")
     return _run(
-        HELPERS + _function("free_setup_port") + "free_setup_port\necho after\n",
-        {"SUDO": "", "PORT": "8420"},
+        HELPERS
+        + _what_runs_functions()
+        + _function("free_setup_port")
+        + "ts_look() { :; }\nfree_setup_port\necho after\n",
+        {"SUDO": "", "PORT": "8420", "CLOUD_PORT": "8422", "CONTAINER_NAME": "palaia"},
         tmp_path,
     )
 
@@ -989,7 +999,11 @@ def test_another_program_on_the_setup_port_is_named_and_left_alone(tmp_path: Pat
     try:
         result = _free_setup_port(tmp_path, {other: "/usr/sbin/some-web-server"})
         assert result.returncode != 0
-        assert "port 8420 is used by another program (/usr/sbin/some-web-server)" in result.stderr
+        assert "port 8420 is used by /usr/sbin/some-web-server on this server" in result.stderr
+        # #706: palaia moves aside — a free port to run again with, never
+        # "stop that program".
+        assert "PALAIA_INSTALL_PORT=8430" in result.stderr
+        assert "stop that program" not in result.stderr
         assert "Traceback" not in result.stderr
         assert "after" not in result.stdout
         assert _alive(other)
@@ -1047,3 +1061,595 @@ def test_a_failed_key_join_shows_tailscales_words_and_the_cause(
     assert cause in result.stderr
     assert "kSECRET0123" not in result.stderr
     assert result.stderr.count("palaia: ERROR:") == 2
+
+
+# --- #706: beside other services, palaia moves aside -------------------------
+
+#: The functions that look at what runs on the server, in the order the
+#: installer defines them.
+WHAT_RUNS = (
+    "docker_q",
+    "has_line",
+    "listeners",
+    "other_containers",
+    "port_users",
+    "one_line",
+    "free_port_from",
+    "ufw_state",
+    "palaia_data",
+    "palaia_bindings",
+    "adopt_installed_ports",
+    "port_taken",
+    "port80_free",
+    "check_report",
+    "others_snapshot",
+    "report_others",
+)
+
+#: A stand-in for `docker`, driven by files in $FAKE: ps.txt (the `ps -a`
+#: lines), bindings.txt, mounts.txt and state.txt (what `inspect` says about
+#: palaia's container; no state.txt: there is none), volume-<name> (a volume
+#: that exists; its content is the mountpoint). Every call that changes
+#: something is logged to calls.log, and `rm`/`volume rm` make it so.
+FAKE_DOCKER = """\
+log() { echo "docker $*" >> "$FAKE/calls.log"; }
+case "$1" in
+  ps) cat "$FAKE/ps.txt" 2>/dev/null; exit 0 ;;
+  inspect)
+    [ -f "$FAKE/state.txt" ] || exit 1
+    case "$3" in
+      *PortBindings*) cat "$FAKE/bindings.txt" 2>/dev/null ;;
+      *Mounts*) cat "$FAKE/mounts.txt" 2>/dev/null ;;
+      *State.Status*) cat "$FAKE/state.txt" ;;
+    esac
+    exit 0 ;;
+  volume)
+    if [ "$2" = rm ]; then log "$@"; rm -f "$FAKE/volume-$3"; exit 0; fi
+    name="$(eval echo "\\${$#}")"
+    [ -f "$FAKE/volume-$name" ] || exit 1
+    case "$*" in *Mountpoint*) cat "$FAKE/volume-$name" ;; esac
+    exit 0 ;;
+  rm) log "$@"; rm -f "$FAKE/state.txt"; exit 0 ;;
+  stop|start) log "$@"; exit 0 ;;
+esac
+exit 0
+"""
+
+
+def _what_runs_functions() -> str:
+    return "".join(_function(name) for name in WHAT_RUNS)
+
+
+def _server(
+    tmp_path: Path,
+    *,
+    listeners: tuple[str, ...] = (),
+    containers: tuple[str, ...] = (),
+    palaia: dict[str, str] | None = None,
+    ufw: str | None = None,
+    tailscale_ip: str | None = None,
+) -> Path:
+    """Stand-ins for a server: `ss` lists ``listeners`` ("<address:port>
+    <program>"), `docker ps` the ``containers`` lines, ``palaia`` (bindings,
+    mounts, state) describes palaia's own container, `ufw status` prints
+    ``ufw``, and `tailscale ip -4` answers ``tailscale_ip``."""
+    fake = tmp_path / "fake"
+    fake.mkdir(exist_ok=True)
+    lines = "".join(
+        f'LISTEN 0 4096 {local} 0.0.0.0:* users:(("{name}",pid=4242,fd=3))\n'
+        for local, name in (entry.split() for entry in listeners)
+    )
+    (fake / "ss.txt").write_text(lines, encoding="utf-8")
+    _stub(tmp_path, "ss", f'cat "{fake / "ss.txt"}"\n')
+    _stub(tmp_path, "ps", "exit 0\n")
+    (fake / "ps.txt").write_text("".join(f"{c}\n" for c in containers), encoding="utf-8")
+    for name, content in (palaia or {}).items():
+        (fake / f"{name}.txt").write_text(content, encoding="utf-8")
+    _stub(tmp_path, "docker", FAKE_DOCKER)
+    if ufw is None:
+        _stub(tmp_path, "ufw", "exit 127\n")
+        (tmp_path / "bin" / "ufw").unlink()
+    else:
+        (fake / "ufw.txt").write_text(ufw, encoding="utf-8")
+        _stub(tmp_path, "ufw", f'[ "$1" = status ] && cat "{fake / "ufw.txt"}"\nexit 0\n')
+    answer = f"echo {tailscale_ip}\nexit 0\n" if tailscale_ip else "exit 1\n"
+    _stub(tmp_path, "tailscale", f'[ "$1" = ip ] && {{ {answer} }}\nexit 0\n')
+    return fake
+
+
+def _look(look: str) -> str:
+    """ts_look() standing in for setup-page.py's `look` (run for real in
+    test_setup_page.py): it prints ``look``."""
+    return "ts_look() { cat <<'LOOK'\n" + look + "LOOK\n}\n"
+
+
+def _sh(tmp_path: Path, body: str, look: str = "", **env: str) -> subprocess.CompletedProcess[str]:
+    base = {
+        "SUDO": "",
+        "PORT": "8420",
+        "CLOUD_PORT": "8422",
+        "CLOUD_TARGET": "http://127.0.0.1:8422",
+        "CONTAINER_NAME": "palaia",
+        "VOLUME": "palaia_home",
+        "HOSTNAME_TS": "palaia",
+        "FAKE": str(tmp_path / "fake"),
+    }
+    return _run(
+        "set -eu\n" + HELPERS + _what_runs_functions() + _look(look) + body,
+        {**base, **env},
+        tmp_path,
+    )
+
+
+def test_a_port_used_by_a_program_a_container_or_tailscale_serve_is_taken(
+    tmp_path: Path,
+) -> None:
+    """Each of the three holds port 8420 against palaia; palaia's own
+    container, and Docker's helper for any container, are not "a program"."""
+    _server(
+        tmp_path,
+        listeners=("0.0.0.0:8420 nginx", "[::]:8080 docker-proxy", "127.0.0.1:18420 other"),
+        containers=("agents|running|example/agents:2|0.0.0.0:8080->80/tcp, [::]:8080->80/tcp",),
+    )
+    result = _sh(
+        tmp_path,
+        'TS_LOOK="$(ts_look)"\nport_users 8420; echo "--"; port_users 8080; echo "--";'
+        ' port_users 443; echo "--";'
+        " port_users 18421\n",
+        look="served_port=443\n",
+    )
+    assert result.returncode == 0, result.stderr
+    p8420, p8080, p443, free = result.stdout.split("--\n")
+    assert p8420 == "nginx on 0.0.0.0:8420\n"
+    assert p8080 == "container 'agents'\n"
+    assert p443 == "Tailscale Serve or Funnel\n"
+    assert free.strip() == ""
+
+
+def test_palaias_own_container_never_holds_its_port(tmp_path: Path) -> None:
+    """On an update the old palaia publishes 8420: that is no conflict."""
+    _server(
+        tmp_path,
+        listeners=("100.64.0.7:8420 docker-proxy", "127.0.0.1:8420 docker-proxy"),
+        containers=("palaia|running|ghcr.io/byte5ai/palaia:beta|100.64.0.7:8420->8420/tcp",),
+    )
+    result = _sh(tmp_path, "port_users 8420\n")
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == ""
+
+
+def test_a_taken_port_stops_with_a_free_one_to_use_and_never_says_stop_it(
+    tmp_path: Path,
+) -> None:
+    _server(tmp_path, listeners=("0.0.0.0:8420 nginx", "0.0.0.0:8430 other"))
+    result = _sh(tmp_path, 'port_taken 8420 "$(port_users 8420)"\necho after\n')
+    assert result.returncode == 1
+    assert "port 8420 is used by nginx on 0.0.0.0:8420" in result.stderr
+    # 8430 is taken too, so the next free one.
+    assert "PALAIA_INSTALL_PORT=8440" in result.stderr
+    assert "stop that" not in result.stderr
+    assert "after" not in result.stdout
+
+
+def test_a_rerun_keeps_the_ports_palaia_was_installed_with(tmp_path: Path) -> None:
+    """Installed beside a program on 8420 with PALAIA_INSTALL_PORT=8430, an
+    update without the option must not move palaia back to 8420."""
+    bindings = (
+        "8420/tcp 100.64.0.7 8430\n8420/tcp 100.64.0.7 80\n8420/tcp 127.0.0.1 8430\n"
+        "8422/tcp 127.0.0.1 8432\n"
+    )
+    _server(tmp_path, palaia={"bindings": bindings, "state": "running x\n"})
+    show = 'adopt_installed_ports\necho "$PORT $CLOUD_PORT $CLOUD_TARGET"\n'
+    kept = _sh(tmp_path, show)
+    assert kept.stdout.strip() == "8430 8432 http://127.0.0.1:8432", kept.stderr
+    given = _sh(tmp_path, show, PALAIA_INSTALL_PORT="8500", PORT="8500")
+    assert given.stdout.strip() == "8500 8432 http://127.0.0.1:8432", given.stderr
+    (tmp_path / "fake" / "state.txt").unlink()
+    fresh = _sh(tmp_path, show)
+    assert fresh.stdout.strip() == "8420 8422 http://127.0.0.1:8422", fresh.stderr
+
+
+def test_a_tailscale_serve_entry_on_port_80_keeps_palaias_port_number(tmp_path: Path) -> None:
+    """tailscaled answers its Serve ports on the tailnet address itself, so a
+    publish on port 80 there would never be reached."""
+    _server(tmp_path)
+    free = _sh(tmp_path, 'TS_LOOK="served_port=443"\nport80_free 100.64.0.7 && echo free\n')
+    assert free.stdout.strip() == "free", free.stderr
+    taken = _sh(
+        tmp_path, 'TS_LOOK="$(printf "served_port=80\\nx")"\nport80_free 100.64.0.7 || echo taken\n'
+    )
+    assert taken.stdout.strip() == "taken", taken.stderr
+
+
+CHECK_LOOK = (
+    "name=agents.tail1234.ts.net\nmagicdns=1\nserved_port=443\n"
+    "other_entry=https://agents.tail1234.ts.net:443/ -> http://127.0.0.1:3000 (Funnel on)\n"
+    "funnel_port=8443\n"
+)
+
+
+def test_the_check_says_what_runs_and_what_palaia_would_change(tmp_path: Path) -> None:
+    """A server running another agent platform (Docker, Tailscale with its
+    own Funnel, a program on 8420, an active firewall): the check names each,
+    says palaia shares and moves aside, and ends with the options to use."""
+    _server(
+        tmp_path,
+        listeners=("0.0.0.0:22 sshd", "0.0.0.0:8420 agentd", "100.64.0.7:41641 tailscaled"),
+        containers=("agents|running|example/agents:2|127.0.0.1:3000->3000/tcp",),
+        ufw="Status: active\n\nTo Action From\n-- ------ ----\n22/tcp ALLOW Anywhere\n",
+        tailscale_ip="100.64.0.7",
+    )
+    result = _sh(tmp_path, "check_report\n", look=CHECK_LOOK, PALAIA_TS_HOSTNAME="mcp")
+    assert result.returncode == 0, result.stderr
+    out = result.stdout
+    assert all(line.startswith("palaia check: ") for line in out.splitlines()), out
+    assert "this check changes nothing" in out
+    assert "palaia: not installed." in out
+    assert "container 'agents': running, image example/agents:2" in out
+    assert "on a tailnet as agents.tail1234.ts.net" in out
+    assert "keeps the name 'agents'" in out
+    assert "PALAIA_TS_HOSTNAME=mcp is not used: this server is already 'agents'" in out
+    assert "left as it is: https://agents.tail1234.ts.net:443/ -> http://127.0.0.1:3000" in out
+    assert "used by agentd on 0.0.0.0:8420" in out
+    assert "moves to port 8430 (PALAIA_INSTALL_PORT=8430)" in out
+    assert "http://agents:8430/" not in out  # port 80 is free on the tailnet address
+    assert "palaia opens as http://agents/" in out
+    assert "https://agents.tail1234.ts.net:8443 — port 443 is used by another" in out
+    assert "firewall (ufw): on; palaia adds only rules of its own" in out
+    assert "other programs listening: agentd on 0.0.0.0:8420; sshd on 0.0.0.0:22" in out
+    assert "tailscaled" not in out
+    assert out.splitlines()[-1] == "palaia check: options: PALAIA_INSTALL_PORT=8430"
+
+
+def test_the_check_finds_an_installed_palaia_and_its_data(tmp_path: Path) -> None:
+    _server(
+        tmp_path,
+        palaia={
+            "bindings": "8420/tcp 100.64.0.7 8420\n8422/tcp 127.0.0.1 8422\n",
+            "mounts": "palaia_home\n",
+            "state": "running ghcr.io/byte5ai/palaia:beta\n",
+        },
+        containers=("palaia|running|ghcr.io/byte5ai/palaia:beta|100.64.0.7:8420->8420/tcp",),
+        listeners=("100.64.0.7:8420 docker-proxy",),
+    )
+    result = _sh(tmp_path, "check_report\n")
+    assert result.returncode == 0, result.stderr
+    out = result.stdout
+    assert "palaia: installed, running (container 'palaia'" in out
+    assert "data in 'palaia_home'" in out
+    assert "updates it and keeps everything; PALAIA_FRESH=1 starts from scratch" in out
+    assert "Docker: installed, no other containers." in out
+    assert "port 8420 (palaia's setup page and dashboard): free." in out
+    assert out.splitlines()[-1] == "palaia check: options: none"
+    # Its data without a container still counts as palaia being there.
+    (tmp_path / "fake" / "state.txt").unlink()
+    (tmp_path / "fake" / "volume-palaia_home").write_text("/x\n", encoding="utf-8")
+    again = _sh(tmp_path, "check_report\n")
+    assert "not running, but its data 'palaia_home' is still here" in again.stdout
+
+
+UPDATE_LOOK = "name=palaia.tail1234.ts.net\nmagicdns=1\ncloud_url=https://palaia.tail1234.ts.net\n"
+
+
+def test_the_check_on_an_update_keeps_the_address_without_a_port(tmp_path: Path) -> None:
+    """palaia already answers on port 80 of the tailnet address: that is its
+    own container, which the update replaces, so http://palaia/ stays; a
+    container of another service on port 80 does take it."""
+    palaia = {
+        "bindings": (
+            "8420/tcp 100.64.0.7 8420\n8420/tcp 100.64.0.7 80\n"
+            "8420/tcp 127.0.0.1 8420\n8422/tcp 127.0.0.1 8422\n"
+        ),
+        "mounts": "palaia_home\n",
+        "state": "running ghcr.io/byte5ai/palaia:beta\n",
+    }
+    own = "palaia|running|ghcr.io/byte5ai/palaia:beta|100.64.0.7:80->8420/tcp"
+    _server(
+        tmp_path,
+        palaia=palaia,
+        containers=(own,),
+        listeners=("100.64.0.7:80 docker-proxy", "100.64.0.7:8420 docker-proxy"),
+        tailscale_ip="100.64.0.7",
+    )
+    update = _sh(tmp_path, "check_report\n", look=UPDATE_LOOK)
+    assert update.returncode == 0, update.stderr
+    assert "port 80 on the tailnet address: free, so palaia opens as http://palaia/." in (
+        update.stdout
+    )
+    assert "used by" not in update.stdout
+    assert "other programs listening: none." in update.stdout
+    _server(
+        tmp_path,
+        palaia=palaia,
+        containers=(own, "web|running|nginx:1|0.0.0.0:80->80/tcp"),
+        listeners=("0.0.0.0:80 docker-proxy", "100.64.0.7:8420 docker-proxy"),
+        tailscale_ip="100.64.0.7",
+    )
+    other = _sh(tmp_path, "check_report\n", look=UPDATE_LOOK)
+    assert (
+        "port 80 on the tailnet address: used by container 'web', so palaia's address"
+        " keeps its port number: http://palaia:8420/." in other.stdout
+    ), other.stdout
+
+
+def test_the_check_without_a_tailnet_name_gives_the_number_address(tmp_path: Path) -> None:
+    """On a tailnet, but Tailscale's settings unread or MagicDNS off: no empty
+    name, no http:/// — the address is the tailnet IP with palaia's port."""
+    _server(tmp_path, tailscale_ip="100.64.0.7")
+    for look in ("", "name=box.tail1234.ts.net\nmagicdns=0\nfunnel_port=443\n"):
+        out = _sh(tmp_path, "check_report\n", look=look).stdout
+        assert "palaia's address: http://100.64.0.7:8420/ (MagicDNS is off or not known" in out
+        assert "''" not in out
+        assert "http:///" not in out
+        assert "https://." not in out
+    unread = _sh(tmp_path, "check_report\n").stdout
+    assert "Tailscale's settings could not be read" in unread
+    assert "cloud access: not known here" in unread
+
+
+def test_all_funnel_ports_taken_says_cloud_access_is_not_possible(tmp_path: Path) -> None:
+    _server(tmp_path, tailscale_ip="100.64.0.7")
+    look = "name=box.tail1234.ts.net\nmagicdns=1\nfunnel_port=\n"
+    result = _sh(tmp_path, "check_report\n", look=look)
+    assert "cloud access: not possible here — all three ports Funnel offers" in result.stdout
+
+
+SNAPSHOT_SERVER = {
+    "listeners": ("0.0.0.0:22 sshd", "0.0.0.0:80 nginx"),
+    "containers": ("agents|running|example/agents:2|0.0.0.0:80->80/tcp",),
+    "ufw": "Status: active\n\nTo Action From\n-- ------ ----\n22/tcp ALLOW 203.0.113.7\n",
+}
+
+
+def test_other_services_unchanged_after_the_install_say_so(tmp_path: Path) -> None:
+    """palaia's own additions — its container, docker-proxy, its firewall rule,
+    its Funnel — do not count as a change to the others."""
+    _server(tmp_path, **SNAPSHOT_SERVER)  # type: ignore[arg-type]
+    look = "name=agents.tail1234.ts.net\nother_entry=https://agents:443/ -> http://127.0.0.1:3000\n"
+    before = _sh(tmp_path, "others_snapshot\n", look=look)
+    assert before.returncode == 0, before.stderr
+    assert "container agents|running|example/agents:2|0.0.0.0:80->80/tcp" in before.stdout
+    assert "listening sshd on 0.0.0.0:22" in before.stdout
+    assert "tailscale name agents.tail1234.ts.net" in before.stdout
+    assert "tailscale serve https://agents:443/ -> http://127.0.0.1:3000" in before.stdout
+    assert "firewall rule 22/tcp ALLOW 203.0.113.7" in before.stdout
+    _server(
+        tmp_path,
+        listeners=(*SNAPSHOT_SERVER["listeners"], "100.64.0.7:8420 docker-proxy"),
+        containers=(*SNAPSHOT_SERVER["containers"], "palaia|running|ghcr.io/byte5ai/palaia:beta|"),
+        ufw=SNAPSHOT_SERVER["ufw"] + "8420/tcp on tailscale0 ALLOW Anywhere\n",  # type: ignore[operator]
+    )
+    after = _sh(
+        tmp_path,
+        "report_others\n",
+        look=look + "other_entry=\n",
+        OTHERS_BEFORE=before.stdout,
+    )
+    assert after.returncode == 0, after.stderr
+    assert "other services: as before ✓" in after.stdout
+    assert "WARNING" not in after.stdout
+
+
+def test_a_changed_service_is_named_after_the_install(tmp_path: Path) -> None:
+    _server(tmp_path, **SNAPSHOT_SERVER)  # type: ignore[arg-type]
+    look = "name=agents.tail1234.ts.net\nother_entry=https://agents:443/ -> http://127.0.0.1:3000\n"
+    before = _sh(tmp_path, "others_snapshot\n", look=look).stdout
+    _server(
+        tmp_path,
+        listeners=("0.0.0.0:22 sshd",),
+        containers=("agents|exited|example/agents:2|",),
+        ufw="Status: active\n\nTo Action From\n-- ------ ----\n",
+    )
+    after = _sh(
+        tmp_path, "report_others\n", look="name=palaia.tail1234.ts.net\n", OTHERS_BEFORE=before
+    )
+    out = after.stdout
+    assert "WARNING: other services: these were here before the install" in out
+    for gone in (
+        "container agents|running|example/agents:2|0.0.0.0:80->80/tcp",
+        "listening nginx on 0.0.0.0:80",
+        "tailscale name agents.tail1234.ts.net",
+        "tailscale serve https://agents:443/ -> http://127.0.0.1:3000",
+        "firewall rule 22/tcp ALLOW 203.0.113.7",
+    ):
+        assert f"palaia:     {gone}" in out, gone
+    assert "listening sshd" not in out
+
+
+def _firewall(tmp_path: Path, status: str, **env: str) -> list[str]:
+    calls = tmp_path / "ufw-calls.log"
+    _stub(
+        tmp_path,
+        "ufw",
+        f'if [ "$1" = status ]; then printf "%s" "{status}"; exit 0; fi\n'
+        f'echo "ufw $*" >> "{calls}"\n',
+    )
+    _ss(tmp_path, [])
+    result = _run(
+        HELPERS + _function("ufw_state") + _function("firewall_rules") + "firewall_rules\n",
+        {"SUDO": "", "PORT": "8420", **env},
+        tmp_path,
+    )
+    assert result.returncode == 0, result.stderr
+    return calls.read_text(encoding="utf-8").splitlines() if calls.exists() else []
+
+
+def test_an_active_firewall_gets_palaias_own_rule_and_nothing_else(tmp_path: Path) -> None:
+    """#706: an active ufw is someone's choice. Adding "allow OpenSSH" to it
+    would open SSH to everyone on a server that allowed it from one address."""
+    calls = _firewall(tmp_path, "Status: active\\n", PALAIA_FIREWALL="on")
+    assert calls == [
+        "ufw allow in on tailscale0 to any port 8420 proto tcp comment palaia hub, tailnet only"
+    ]
+
+
+def test_an_inactive_firewall_is_switched_on_only_when_asked(tmp_path: Path) -> None:
+    assert _firewall(tmp_path, "Status: inactive\\n") == []
+    calls = _firewall(tmp_path, "Status: inactive\\n", PALAIA_FIREWALL="on")
+    assert calls[0] == "ufw allow OpenSSH"
+    assert calls[-1] == "ufw --force enable"
+
+
+def test_a_server_on_a_tailnet_keeps_its_name(tmp_path: Path) -> None:
+    """#701/#706: a name asked for does not rename a machine another service
+    is reached at; the installer says that it keeps the name."""
+    _server(tmp_path)
+    body = _function("note_kept_name") + 'TS_LOOK="name=agents.tail1234.ts.net"\nnote_kept_name\n'
+    other = _sh(tmp_path, body, PALAIA_TS_HOSTNAME="mcp")
+    assert "it is on it as 'agents'" in other.stdout, other.stderr
+    assert "(PALAIA_TS_HOSTNAME=mcp is not used)" in other.stdout
+    same = _sh(tmp_path, body, PALAIA_TS_HOSTNAME="agents")
+    assert same.stdout == ""
+
+
+def _fresh(tmp_path: Path, *, tar_ok: bool = True) -> tuple[subprocess.CompletedProcess[str], Path]:
+    data = tmp_path / "volume-data"
+    data.mkdir(exist_ok=True)
+    (data / "config.yaml").write_text("owner: me\n", encoding="utf-8")
+    fake = _server(
+        tmp_path,
+        palaia={"mounts": "palaia_home\n", "state": "running x\n", "bindings": ""},
+    )
+    (fake / "volume-palaia_home").write_text(f"{data}\n", encoding="utf-8")
+    if not tar_ok:
+        _stub(tmp_path, "tar", "exit 2\n")
+    backups = tmp_path / "backups"
+    body = _function("start_fresh") + 'start_fresh\necho "volume=$VOLUME"\n'
+    return _sh(tmp_path, body, DOCKER="docker", FRESH_BACKUP_DIR=str(backups)), backups
+
+
+def _docker_calls(tmp_path: Path) -> list[str]:
+    log = tmp_path / "fake" / "calls.log"
+    return log.read_text(encoding="utf-8").splitlines() if log.exists() else []
+
+
+def test_a_fresh_start_backs_up_first_then_deletes_only_palaias_data(tmp_path: Path) -> None:
+    result, backups = _fresh(tmp_path)
+    assert result.returncode == 0, result.stderr
+    files = list(backups.iterdir())
+    assert len(files) == 1 and files[0].name.startswith("palaia-")
+    assert stat.S_IMODE(backups.stat().st_mode) == 0o700
+    assert stat.S_IMODE(files[0].stat().st_mode) == 0o600
+    listing = subprocess.run(
+        ["tar", "-tzf", str(files[0])], capture_output=True, text=True, check=True
+    ).stdout
+    assert "./config.yaml" in listing
+    assert _docker_calls(tmp_path) == [
+        "docker stop palaia",
+        "docker rm -f palaia",
+        "docker volume rm palaia_home",
+    ]
+    assert f"backed up to {files[0]}" in result.stdout
+    assert result.stdout.strip().endswith("volume=palaia_home")
+
+
+def test_a_failed_backup_deletes_nothing_and_palaia_runs_on(tmp_path: Path) -> None:
+    result, _ = _fresh(tmp_path, tar_ok=False)
+    assert result.returncode == 1
+    assert "the backup did not work, so nothing was deleted" in result.stderr
+    assert _docker_calls(tmp_path) == ["docker stop palaia", "docker start palaia"]
+
+
+def test_a_fresh_start_without_palaia_data_just_installs(tmp_path: Path) -> None:
+    _server(tmp_path)
+    result = _sh(tmp_path, _function("start_fresh") + "start_fresh\n", DOCKER="docker")
+    assert result.returncode == 0, result.stderr
+    assert "no palaia data on this server; installing as new" in result.stdout
+    assert _docker_calls(tmp_path) == []
+
+
+def test_the_check_runs_here_and_starts_no_install(tmp_path: Path) -> None:
+    """PALAIA_CHECK=1: the install text runs in this session with only the
+    check's options — never the setup code — and no service, log file or
+    status file is made."""
+    payload = _payload(
+        tmp_path,
+        'echo "check=${PALAIA_CHECK:-} port=${PALAIA_INSTALL_PORT:-}'
+        ' code=${PALAIA_SETUP_CODE:-none}"\n',
+    )
+    env = {
+        **_launch_env(tmp_path, payload, systemd_run=False),
+        "PALAIA_CHECK": "1",
+        "PALAIA_INSTALL_PORT": "8430",
+        "PALAIA_SETUP_CODE": "ABCD-EFGH-JKLM",
+    }
+    result = subprocess.run(
+        ["sh", "-c", _launcher(tmp_path)], env=env, capture_output=True, text=True, timeout=60
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "check=1 port=8430 code=none"
+    assert not (tmp_path / "install.log").exists()
+    assert sorted(p.name for p in (tmp_path / "run").iterdir()) == []
+
+
+#: Commands the install may run in check mode: each only reads.
+READ_ONLY_CALLS = re.compile(
+    r"^(docker (ps|inspect|volume inspect) .*|ss .*|ps .*|tailscale (ip|status).*"
+    r"|ufw status.*|python3 - look .*)$"
+)
+
+
+def test_the_real_install_text_in_check_mode_only_reads(tmp_path: Path) -> None:
+    """The install text itself, run as root with PALAIA_CHECK=1 and every
+    command that could change the server standing in: it reports and stops
+    before Docker, Tailscale, systemd, the firewall or a file is touched."""
+    text = SCRIPT.read_text(encoding="utf-8")
+    install = re.search(r"<<'PALAIA_INSTALLER'\n(.*?)^PALAIA_INSTALLER$", text, re.S | re.M)
+    assert install
+    calls = tmp_path / "calls.log"
+    _server(
+        tmp_path,
+        listeners=("0.0.0.0:22 sshd", "0.0.0.0:8420 agentd"),
+        containers=("agents|running|example/agents:2|127.0.0.1:3000->3000/tcp",),
+        ufw="Status: active\n\nTo Action From\n-- ------ ----\n22/tcp ALLOW Anywhere\n",
+        tailscale_ip="100.64.0.7",
+    )
+    log = f'printf "%s\\n" "$(basename "$0") $*" >> "{calls}"\n'
+    bindir = tmp_path / "bin"
+    for name in ("docker", "ss", "ps", "tailscale", "ufw"):
+        stub = bindir / name
+        stub.write_text(
+            stub.read_text(encoding="utf-8").replace("#!/bin/sh\n", "#!/bin/sh\n" + log, 1)
+        )
+    _stub(
+        tmp_path,
+        "python3",
+        log
+        + "cat >/dev/null\n"
+        + "printf 'name=agents.tail1234.ts.net\\nmagicdns=1\\nfunnel_port=443\\n'\n",
+    )
+    _stub(tmp_path, "id", "echo 0\n")
+    for name in (
+        "systemctl",
+        "curl",
+        "apt-get",
+        "nft",
+        "sudo",
+        "mkdir",
+        "tee",
+        "chmod",
+        "chown",
+        "install",
+        "cp",
+        "mv",
+        "rm",
+        "ln",
+        "mktemp",
+        "tar",
+        "sysctl",
+        "modprobe",
+        "useradd",
+    ):
+        _stub(tmp_path, name, log)
+    script = tmp_path / "installer.sh"
+    script.write_text(install.group(1), encoding="utf-8")
+    result = _run(
+        f'sh "{script}"',
+        {"PALAIA_CHECK": "1", "FAKE": str(tmp_path / "fake"), "HOME": str(tmp_path)},
+        tmp_path,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout.splitlines()[-1] == "palaia check: options: PALAIA_INSTALL_PORT=8430"
+    made = calls.read_text(encoding="utf-8").splitlines()
+    assert any(line.startswith("python3 - look") for line in made)
+    assert [line for line in made if not READ_ONLY_CALLS.match(line)] == []

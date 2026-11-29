@@ -63,15 +63,17 @@ palaia's setup opens by itself and walks you through, one step at a time:
 2. **Your first memory** — a name such as `work`. What it's for is
    optional; AI apps read it to pick the right memory.
 3. **Your account** — a username and a password of at least 12 characters.
-   Needed for ChatGPT and Claude; optional when palaia stays private.
+   Needed for ChatGPT and Claude; optional when palaia stays private. Your
+   usual browser's password manager can make and keep a strong one.
 4. **Cloud access** — only for ChatGPT and Claude: palaia's public `https://`
    address. palaia restarts once, asks you to sign in, then checks that
    address the way ChatGPT and Claude reach it.
 5. **Connect an AI app** — the steps for the app you use, ending when
    palaia receives its first request.
 
-Setup remembers where you are: after a reload or a restart it continues at
-the first step that is still open. See [Connect your AI](/connect/) for
+Setup remembers where you are: after a reload, a restart or in another
+browser at the same address, it continues at the first step that is still
+open. See [Connect your AI](/connect/) for
 every app.
 
 Installing on a Linux server instead? [Get palaia running](/onboarding/)

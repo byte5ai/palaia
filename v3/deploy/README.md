@@ -94,8 +94,8 @@ hand-typed one.
 boot, so pasting `cloud-init.yaml` into a box that is already running does
 nothing. For that case the universal installer
 [`get-palaia.sh`](get-palaia.sh) — served at `get.palaia.ai` — does the same
-install over SSH (Docker, Tailscale, the tailnet-only firewall and the hardened
-container), ending at the identical hub. The setup file in fact runs this same
+install over SSH (Docker, Tailscale and the hardened container, reachable on the
+tailnet only), ending at the identical hub. The setup file in fact runs this same
 installer. On the server:
 
 ```bash
@@ -104,7 +104,8 @@ curl -fsSL https://get.palaia.ai | sh
 
 Plain POSIX `sh`, so `| sh` and `| bash` both work, on a fresh server and on
 one that already runs Docker or is already on your tailnet (both are kept).
-Without a key it opens the same one-time setup page and prints its address
+`PALAIA_TS_HOSTNAME=<name>` names palaia in your tailnet (default `palaia`); a
+server already on a tailnet keeps the name it has there. Without a key it opens the same one-time setup page and prints its address
 and code (or uses `PALAIA_SETUP_CODE`). The page then offers **cloud access**:
 Tailscale Funnel forwards palaia's *cloud entry* — the AI-connection routes
 only, never the dashboard or its API — so ChatGPT and Claude reach the hub over
@@ -121,8 +122,43 @@ not stop it. The command shows its progress while it runs, and the same lines
 go to `/var/log/palaia-install.log` (root only). Run the command again while an
 install is still running and it starts no second one: it shows the running
 one's progress from its start and ends with it, with its exit status. A setup
-page that an earlier, stopped run left open is closed for a fresh one; another
-program on port 8420 stops the install with its name.
+page that an earlier, stopped run left open is closed for a fresh one.
+
+**Next to other services** (issue #706). On a server that already runs other
+things, palaia moves aside, never they. It shares Docker and the server's
+Tailscale connection and name (never `tailscale up --reset`), adds only Serve
+and Funnel entries and firewall rules of its own, and never stops, resets or
+deletes anything else. To see first what it would do, run the check; it only
+looks and changes nothing:
+
+```bash
+curl -fsSL https://get.palaia.ai | PALAIA_CHECK=1 sh
+```
+
+It lists palaia if it is there already (and its data), other containers and
+listening programs, Tailscale with its name and its other Serve or Funnel
+entries, the firewall, and what that means for palaia: the port it would use,
+its address, its cloud address, and the options to add (its `options:` line).
+The install looks at the same things before it starts and again at the end,
+and its last lines say whether the other services are as before, naming any
+that are not. Ports: another program, another container or a Tailscale Serve
+entry on palaia's port (`PALAIA_INSTALL_PORT`, default 8420; its cloud entry
+`PALAIA_CLOUD_PORT`, default 8422) stops the install before the hub starts,
+with its name and a free port to run the line again with; a Serve entry on the
+tailnet's port 80 keeps the port number in palaia's address. A run on a server
+that has palaia keeps the ports it was installed with. Cloud access uses
+Funnel's port 443, or 8443 or 10000 when another entry has 443 (the address
+then ends in that port and the installer says why), and is skipped when all
+three are taken.
+
+**Update or start fresh.** Running the line again updates palaia and keeps
+its data. `PALAIA_FRESH=1` starts from scratch instead: it stops palaia, backs
+up its data volume to `/var/backups/palaia/` (a `tar.gz` only root can read,
+checked before anything is deleted), then deletes palaia's container and its
+data volume, and nothing else; if the backup fails, nothing is deleted and
+palaia runs on. A data folder instead of a volume is refused before anything
+changes. The backup restores like any other (see the docs' "Back up and
+restore").
 
 A key instead of the page: put the auth key in a file only root can read and
 pass `PALAIA_TSKEY_FILE=/path`. Tailscale reads it from there
@@ -141,10 +177,11 @@ The dashboard port is published on the tailnet address only (8420, and port 80
 there too when it is free — see "Opening it by name" below), plus two
 loopback-only ports for a tunnel on the server itself: `127.0.0.1:8422`, the
 cloud entry, and `127.0.0.1:8420`, the whole hub (for the deliberate "open"
-mode). An active `ufw` gets a rule for the tailnet; an inactive one is switched
-on only with `PALAIA_FIREWALL=on` (the setup file sets it), because on a server
-that already runs other services it would cut them off. SSH stays open either
-way. The installer counts as done only when the hub's own health check answers
+mode). An active `ufw` gets palaia's own rule for the tailnet and no other
+change. An inactive one is switched on only with `PALAIA_FIREWALL=on` (the
+setup file sets it, on a server that runs nothing else yet), because on a
+server that already runs other services it would cut them off; SSH is let in
+first. The installer counts as done only when the hub's own health check answers
 through the container's front door; otherwise it prints the hub's last log lines.
 The hub is reachable from your own devices on the tailnet and nowhere else;
 with cloud access on, the internet sees the AI connection only.
@@ -153,20 +190,39 @@ with cloud access on, the internet sees the AI connection only.
 setup page's "Done" screen give palaia's address on the tailnet as a name, not
 a number. With MagicDNS on (the default for Tailscale networks created since
 October 2022) that is the
-machine's tailnet name — `palaia`, or `palaia-1` when the name is
-taken. The installer also publishes the hub on port 80 of the tailnet address
+machine's tailnet name — the one given with `PALAIA_TS_HOSTNAME` (default
+`palaia`), or `palaia-1` when the name is taken; a server that was on the
+tailnet before keeps its own. The installer also publishes the hub on port 80 of the tailnet address
 (`-p <tailnet-address>:80:8420`, next to `:8420`), so the address is
 `http://palaia/`; the full name (`palaia.<tailnet>.ts.net`) is printed
 next to it. Docker forwards the port in the kernel, so each caller keeps its
 own tailnet address (see the next paragraph) and the container needs no
 extra permission for it. It does so only when nothing listens on port 80 there
 yet (checked with `ss` before the start; a listener on every address counts,
-one on another single address such as `127.0.0.1:80` does not). When port 80 is
+one on another single address such as `127.0.0.1:80` does not, and a Tailscale
+Serve or Funnel entry on port 80 counts too). When port 80 is
 taken, the address keeps its port (`http://palaia:8420/`) and the installer
 says why; with MagicDNS off it is the tailnet IP and port, with the reason too.
 The boot unit below starts the same container, so the publish survives reboots.
 Open that address for the first sign-in: palaia issues its sign-in for the
 address it was first set up at.
+
+**Another name** (issue #701). Only on a server palaia joined to the tailnet
+itself: one that was on it before keeps its name, since other services are
+reached by it (the installer never renames it). And only before palaia's
+browser setup has finished: once cloud access is on there, its sign-in is tied
+to the address, and palaia's stale Funnel entry would push the new name's cloud
+address to another port. On the server, in this order:
+
+1. `sudo tailscale funnel status` lists the Serve and Funnel entries. Find
+   palaia's own: the one that forwards to `http://127.0.0.1:8422` (palaia's
+   cloud entry; the `PALAIA_CLOUD_PORT` it was installed with instead of
+   8422). Every other entry belongs to another service and stays.
+2. Only if palaia has one: `sudo tailscale funnel --https=<port> off`, with the
+   port its address ends in (443 when it ends in none). That removes every
+   entry on that port, so if another service has one there too, stop: rename
+   nothing.
+3. `sudo tailscale set --hostname=<name>`, then the installer line again.
 
 **Each device keeps its own address** (issue #621). Tailscale marks every
 packet it forwards from `tailscale0` and masquerades marked packets on the way

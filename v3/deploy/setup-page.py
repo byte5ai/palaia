@@ -23,8 +23,16 @@
 #
 # `setup-page.py cloud --target URL` runs only the cloud step, without a page:
 # it prints Tailscale's link if one is needed, waits, and ends with a line
-# `cloud_url=https://...` (exit 0) or `cloud_url=` (exit 3: not set up);
-# `--check-only` just reports.
+# `cloud_url=https://...` (exit 0) or `cloud_url=` (exit 3: not set up), then
+# `cloud_note=` saying why the address carries a port number, if it does;
+# `--check-only` just reports. Funnel takes 443 when it is free; a port another
+# Serve or Funnel entry of this machine uses is never touched (issue #706).
+#
+# `setup-page.py look --target URL` only reads Tailscale's settings, for the
+# installer's check of what else runs on this server (#706): this machine's
+# tailnet name, every port Serve or Funnel answers on (Tailscale takes those
+# connections on the tailnet address before any program listening there),
+# the entries of other services, and the cloud address palaia would get.
 #
 # palaia's private address is a name, not a number (issues #619, #620): with
 # MagicDNS on, the machine's tailnet name — and no port number when the
@@ -77,10 +85,11 @@ NO_TUN_CAUSE = (
     "panel, or use a VM-based (KVM) server."
 )
 SETTINGS_CAUSE = (
-    "Tailscale on this server already has settings of its own, and palaia does not "
-    "change them. Join it to your tailnet yourself with the command Tailscale names "
-    "above (or 'tailscale up --reset' to drop those settings), then run the installer "
-    "again: it then skips the join."
+    "Tailscale on this server already has settings of its own, which another service "
+    "may rely on, and palaia changes none of them. Whoever set Tailscale up here "
+    "connects it again with those settings (the command Tailscale names above keeps "
+    "them), then run the installer again: palaia then shares that connection. Never "
+    "use '--reset' here: it drops those settings."
 )
 DAEMON_CAUSE = (
     "Tailscale's background service (tailscaled) is not running; "
@@ -151,10 +160,31 @@ def _proxies(web_entry):
     return {str(h.get("Proxy") or "") for h in handlers.values() if isinstance(h, dict)}
 
 
+def serve_config():
+    """This machine's Serve and Funnel entries: `tailscale serve status --json`
+    with the entries of its foreground sessions merged in.
+
+    A `tailscale serve` or `tailscale funnel` run without `--bg` lands in the
+    config's `Foreground` map (one config per session, ipn.ServeConfig) and
+    holds its port just the same. Tailscale Services (`Services`) answer on
+    their own addresses, not this machine's, so they hold none of its ports.
+    """
+    config = tailscale_json("serve", "status")
+    merged = {"TCP": {}, "Web": {}, "AllowFunnel": {}}
+    layers = [config, *((config.get("Foreground") or {}).values())]
+    for layer in layers:
+        if not isinstance(layer, dict):
+            continue
+        for part, entries in merged.items():
+            for key, value in (layer.get(part) or {}).items():
+                entries.setdefault(str(key), value)
+    return merged
+
+
 def funnel_url(target):
     """The public https URL Funnel already serves `target` at, or None."""
     name = dns_name()
-    config = tailscale_json("serve", "status")
+    config = serve_config()
     for port in FUNNEL_PORTS:
         key = f"{name}:{port}"
         on = (config.get("AllowFunnel") or {}).get(key)
@@ -171,7 +201,7 @@ def free_funnel_port(target):
     name = dns_name()
     if not name:
         return None
-    config = tailscale_json("serve", "status")
+    config = serve_config()
     for port in FUNNEL_PORTS:
         web = (config.get("Web") or {}).get(f"{name}:{port}")
         tcp = (config.get("TCP") or {}).get(str(port))
@@ -180,6 +210,86 @@ def free_funnel_port(target):
         if web is not None and _proxies(web) == {target}:
             return port
     return None
+
+
+FUNNEL_PORTS_TAKEN = (
+    "all three ports Funnel offers (443, 8443 and 10000) are already used by other "
+    "Serve or Funnel entries of this machine, and palaia leaves those as they are"
+)
+
+
+def funnel_note(url):
+    """Why palaia's cloud address carries a port number, or "" when it does not.
+
+    Funnel takes 443 when it is free; it moves to another port only because
+    another Serve or Funnel entry of this machine already holds 443 (issue #706).
+    """
+    port = urlparse(url or "").port
+    if not port or port == 443:
+        return ""
+    return (
+        "Port 443 of this machine's Tailscale name is already used by another Serve or "
+        f"Funnel entry, which palaia leaves as it is, so its cloud address ends in :{port}."
+    )
+
+
+def served_ports(config):
+    """Every TCP port Serve or Funnel answers on this machine's tailnet address.
+
+    tailscaled takes the connections to those ports itself (netstack), before
+    a program listening on the same port of the tailnet address sees them, so
+    for palaia such a port is taken.
+    """
+    ports = {str(port) for port in (config.get("TCP") or {})}
+    ports |= {key.rsplit(":", 1)[-1] for key in (config.get("Web") or {})}
+    return sorted((int(port) for port in ports if port.isdigit()), key=int)
+
+
+def other_entries(config, target):
+    """The Serve and Funnel entries that are not palaia's own, one line each,
+    e.g. `https://box.tail1234.ts.net:443/ -> http://127.0.0.1:3000 (Funnel on)`."""
+    funnel = config.get("AllowFunnel") or {}
+    tcp = config.get("TCP") or {}
+    lines = []
+    for key, web in (config.get("Web") or {}).items():
+        if _proxies(web) == {target}:
+            continue
+        on = " (Funnel on)" if funnel.get(key) else ""
+        port = tcp.get(key.rsplit(":", 1)[-1])
+        scheme = "http" if isinstance(port, dict) and port.get("HTTP") else "https"
+        handlers = (web or {}).get("Handlers") or {}
+        for mount, handler in handlers.items():
+            handler = handler if isinstance(handler, dict) else {}
+            what = handler.get("Proxy") or handler.get("Path") or "text"
+            lines.append(f"{scheme}://{key}{mount} -> {what}{on}")
+    for port, handler in (config.get("TCP") or {}).items():
+        forward = (handler or {}).get("TCPForward") if isinstance(handler, dict) else None
+        if forward:
+            lines.append(f"tcp port {port} -> {forward}")
+    return sorted(lines)
+
+
+def look_main(args):
+    """Only reads: prints `name=`, `magicdns=`, a `served_port=` line per port,
+    an `other_entry=` line per entry of another service, then `cloud_url=` when
+    palaia's Funnel is on already, else `funnel_port=` (empty: none is free)."""
+    status = tailscale_json("status")
+    name = str((status.get("Self") or {}).get("DNSName") or "").rstrip(".")
+    magic = bool((status.get("CurrentTailnet") or {}).get("MagicDNSEnabled"))
+    config = serve_config()
+    print(f"name={name}", flush=True)
+    print(f"magicdns={1 if magic else 0}", flush=True)
+    for port in served_ports(config):
+        print(f"served_port={port}", flush=True)
+    for entry in other_entries(config, args.target):
+        print(f"other_entry={entry}", flush=True)
+    url = funnel_url(args.target)
+    if url:
+        print(f"cloud_url={url}", flush=True)
+    else:
+        port = free_funnel_port(args.target)
+        print(f"funnel_port={port or ''}", flush=True)
+    return 0
 
 
 class Cloud:
@@ -200,7 +310,7 @@ class Cloud:
             return
         port = free_funnel_port(self.target)
         if port is None:
-            self.result = "this machine's Tailscale HTTPS ports are already in use"
+            self.result = FUNNEL_PORTS_TAKEN
             return
         cmd = ["tailscale", "funnel", "--bg", "--yes", f"--https={port}", self.target]
         try:
@@ -298,6 +408,7 @@ def cloud_main(args):
         cloud.run(args.wait)
     if cloud.url:
         print(f"cloud_url={cloud.url}", flush=True)
+        print(f"cloud_note={funnel_note(cloud.url)}", flush=True)
         return 0
     log(f"cloud access is not set up: {str(cloud.result).rstrip('.')}.")
     print("cloud_url=", flush=True)
@@ -554,9 +665,11 @@ def done_body(state):
     if cloud is None:
         cloud_line = ""
     elif cloud.url:
+        note = funnel_note(cloud.url)
         cloud_line = (
             '<p class="ok">Cloud access is ready at '
             f"<code>{html.escape(cloud.url)}</code> — you finish it in palaia.</p>"
+            + (f'<p class="muted">{html.escape(note)}</p>' if note else "")
         )
     elif cloud.result == "skipped":
         cloud_line = '<p class="muted">Cloud access is off. You can turn it on later.</p>'
@@ -754,6 +867,10 @@ def main(argv=None):
         parser.add_argument("--wait", type=int, default=600, help="seconds to wait for approval")
         parser.add_argument("--check-only", action="store_true", help="only report, change nothing")
         return cloud_main(parser.parse_args(argv[1:]))
+    if argv[:1] == ["look"]:
+        parser = argparse.ArgumentParser(description="Report Tailscale's settings; change nothing.")
+        parser.add_argument("--target", required=True, help="palaia's cloud entry")
+        return look_main(parser.parse_args(argv[1:]))
     port_80_help = "1 when the hub is also published on port 80 of the tailnet address"
     if argv[:1] == ["address"]:
         parser = argparse.ArgumentParser(description="Print palaia's private address.")

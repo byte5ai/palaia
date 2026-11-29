@@ -41,7 +41,7 @@
   },
   "existing": {
     "h2": "¿Ya tienes un servidor? Un comando por SSH",
-    "body": "El archivo de arriba solo se ejecuta en el <em>primer</em> arranque de un servidor, así que pegarlo en una máquina que ya está en marcha no hace nada. Para un servidor que ya tienes, entra por SSH y ejecuta esta línea: el instalador configura Docker, Tailscale, el cortafuegos solo para la tailnet y el hub reforzado, y luego abre la misma página de configuración de un solo uso y muestra su dirección y su código:"
+    "body": "El archivo de arriba solo se ejecuta en el <em>primer</em> arranque de un servidor, así que pegarlo en una máquina que ya está en marcha no hace nada. Para un servidor que ya tienes, entra por SSH y ejecuta esta línea: el instalador configura Docker, Tailscale y el hub reforzado, accesible solo desde tu tailnet, deja todo lo demás del servidor como está, y luego abre la misma página de configuración de un solo uso y muestra su dirección y su código:"
   },
   "owned": {
     "h2": "O una máquina que ya tienes",

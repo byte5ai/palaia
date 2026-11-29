@@ -79,8 +79,13 @@ MAX_BODY_LINES = 300
 #: cannot move detail into reference files the way the ceiling above asks;
 #: everything it needs has to be in that page. It reached 300 lines with the
 #: desktop-app and Windows routes of issue #653 and the local-browser route
-#: of #654 still to add; this leaves room for those and no more.
-MAX_BODY_LINES_FOR: dict[str, int] = {"palaia-install": 330}
+#: of #654 still to add; that took it to 330. Issues #699, #701, #702 and #706
+#: then added what a non-technical person was missing: the rules every message
+#: follows (their language, one action, prepare the screen first, ask before
+#: anything on their server goes), palaia's name, the Tailscale self-check and
+#: the look-first step for a server that runs other things or palaia already.
+#: This leaves room for those and no more.
+MAX_BODY_LINES_FOR: dict[str, int] = {"palaia-install": 380}
 
 _FRONTMATTER_RE = re.compile(r"\A---\n(?P<yaml>.*?)\n---\n(?P<body>.*)\Z", re.DOTALL)
 
