@@ -6,10 +6,13 @@ the one thing no scripted runner can: that the configured command, the
 generated strict MCP config and the curator profile actually fit together —
 a real model, over real HTTP, curating one real capture.
 
-Run it with::
+The session runs the real CLI with a throwaway Claude Code configuration
+(``server/tests/claude_sandbox.py``, issue #715), so it needs a credential of
+its own: ``CLAUDE_CODE_OAUTH_TOKEN`` (from ``claude setup-token``) or
+``ANTHROPIC_API_KEY``. Run it with::
 
-    PALAIA_CURATOR_SMOKE=1 uv run pytest \\
-        server/tests/curator/test_real_runner_smoke.py -q -s
+    PALAIA_CURATOR_SMOKE=1 CLAUDE_CODE_OAUTH_TOKEN=... uv run pytest \\
+        server/tests/curator/test_real_runner_smoke.py -q -s -rs
 
 The assertion is deliberately weak: the *outcome* of a model session is not
 deterministic, so what is asserted is that the session ran, that the guards
@@ -21,7 +24,6 @@ smoke test is not a failing policy.
 from __future__ import annotations
 
 import os
-import shutil
 import socket
 import subprocess
 import sys
@@ -32,6 +34,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from claude_sandbox import ClaudeSandbox, dropped_variables
 
 from palaia_hub.config import HubConfig
 from palaia_hub.curator.profile import allowed_tool_specs
@@ -43,13 +46,10 @@ from palaia_hub.vault import VaultEngine
 
 ENV_FLAG = "PALAIA_CURATOR_SMOKE"
 
-pytestmark = [
-    pytest.mark.skipif(
-        os.environ.get(ENV_FLAG) != "1",
-        reason=f"real-runner smoke test: set {ENV_FLAG}=1 to run it (spends model calls)",
-    ),
-    pytest.mark.skipif(shutil.which("claude") is None, reason="the `claude` CLI is not on PATH"),
-]
+pytestmark = pytest.mark.skipif(
+    os.environ.get(ENV_FLAG) != "1",
+    reason=f"real-runner smoke test: set {ENV_FLAG}=1 to run it (spends model calls)",
+)
 
 _HUB_SCRIPT = Path(__file__).parent / "support" / "curator_hub.py"
 
@@ -90,9 +90,16 @@ def running_hub(tmp_path: Path) -> Iterator[tuple[str, Path]]:
 
 @pytest.mark.anyio
 async def test_a_real_session_curates_one_capture(
+    claude_model_sandbox: ClaudeSandbox,
     running_hub: tuple[str, Path],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     base, root = running_hub
+    # The session runner hands the child this process's environment plus
+    # ``env``: drop the inherited Claude Code variables, point the rest at
+    # the sandbox, and run the sandbox's binary in place of a bare `claude`.
+    for name in dropped_variables(os.environ):
+        monkeypatch.delenv(name)
     engine = VaultEngine(root, name="work")
     await engine.open(purpose="Smoke-test vault for the curator.", create=False)
     service = EngineVaultService(engine)
@@ -103,10 +110,14 @@ async def test_a_real_session_curates_one_capture(
     )
     mount = VaultMountConfig(key="work", name="work", purpose="Smoke-test vault.")
     settings = HubConfig().curator
+    program, *arguments = settings.runner_command
+    assert program == "claude", settings.runner_command
     runner = CuratorRunner(
         engine,
         session_runner=SubprocessSessionRunner(
-            command=list(settings.runner_command), timeout=settings.session_timeout
+            command=[claude_model_sandbox.binary, *arguments],
+            timeout=settings.session_timeout,
+            env=claude_model_sandbox.overrides(),
         ),
         endpoint=f"{base}/mcp/curator",
         allowed_tools=allowed_tool_specs([mount]),

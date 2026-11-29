@@ -13,7 +13,11 @@ once, then read back by **two differently-authenticated real clients**:
    scripted ``fastmcp.Client`` carrying a real SPEC-108 ``plt_`` token
    against the ``mobile`` profile — zero client-side tool configuration
    either way; the tool the marketplace install added is simply *there*.
-   Needs the real ``claude`` CLI on PATH; skipped, not failed, otherwise.
+   The CLI runs with a throwaway configuration and its own credential
+   (``CLAUDE_CODE_OAUTH_TOKEN`` or ``ANTHROPIC_API_KEY``; see
+   ``server/tests/claude_sandbox.py``, issue #715); skipped, not failed,
+   without the CLI, the credential, or where managed Claude Code settings
+   refuse the test's MCP server.
 
 2. :func:`test_the_install_is_visible_through_the_mcpb_stdio_proxy_without_bundle_changes`
    — the exact same install, read a third way: the real
@@ -58,8 +62,8 @@ from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import pytest
+from claude_sandbox import ClaudeSandbox
 
-_CLAUDE = shutil.which("claude")
 _NODE = shutil.which("node")
 
 _HUB_SCRIPT = Path(__file__).parent / "support" / "hub_server_market.py"
@@ -377,16 +381,17 @@ def _get_real_access_token(base_url: str, profile: str) -> str:
     return str(tokens.json()["access_token"])
 
 
-def _run_claude(args: list[str], *, cwd: Path) -> subprocess.CompletedProcess[str]:
-    assert _CLAUDE is not None
-    return subprocess.run(
-        [_CLAUDE, *args], cwd=cwd, capture_output=True, text=True, timeout=_CLAUDE_TIMEOUT
-    )
+def _run_claude(
+    claude: ClaudeSandbox, args: list[str], *, cwd: Path
+) -> subprocess.CompletedProcess[str]:
+    return claude.run(args, cwd=cwd, timeout=_CLAUDE_TIMEOUT)
 
 
-def _claude_call_tool_text(server_name: str, full_tool: str, prompt: str, cwd: Path) -> str:
+def _claude_call_tool_text(
+    claude: ClaudeSandbox, server_name: str, full_tool: str, prompt: str, cwd: Path
+) -> str:
     result = _run_claude(
-        ["-p", prompt, "--allowedTools", full_tool, "--output-format", "json"], cwd=cwd
+        claude, ["-p", prompt, "--allowedTools", full_tool, "--output-format", "json"], cwd=cwd
     )
     assert result.returncode == 0, result.stderr
     payload = json.loads(result.stdout)
@@ -397,14 +402,14 @@ def _claude_call_tool_text(server_name: str, full_tool: str, prompt: str, cwd: P
 # ------------------------------------------------------------------ tests
 
 
-@pytest.mark.skipif(_CLAUDE is None, reason="claude CLI not on PATH")
 def test_one_install_answers_on_two_differently_authenticated_clients(
-    market_hub: MarketHub, tmp_path: Path
+    claude_model_sandbox: ClaudeSandbox, market_hub: MarketHub, tmp_path: Path
 ) -> None:
     """SPEC-308's exit criterion, literally: one marketplace install,
     reachable by two differently-authenticated real clients on two
     different profiles, with zero client-side tool configuration on
     either one."""
+    claude = claude_model_sandbox
     install_body = _install_once(market_hub.base_url, market_hub.entry_id, ["default", "mobile"])
     tool_name = f"{_tool_namespace(install_body)}_echo"
 
@@ -439,6 +444,7 @@ def test_one_install_answers_on_two_differently_authenticated_clients(
     mcp_url = f"{market_hub.base_url}/mcp/default/"
 
     add_result = _run_claude(
+        claude,
         [
             "mcp",
             "add",
@@ -456,11 +462,12 @@ def test_one_install_answers_on_two_differently_authenticated_clients(
     assert add_result.returncode == 0, add_result.stderr
 
     try:
-        get_result = _run_claude(["mcp", "get", server_name], cwd=work_dir)
+        get_result = _run_claude(claude, ["mcp", "get", server_name], cwd=work_dir)
         assert "Connected" in get_result.stdout, get_result.stdout
 
         full_tool = f"mcp__{server_name}__{tool_name}"
         cli_reply = _claude_call_tool_text(
+            claude,
             server_name,
             full_tool,
             f"Call the {full_tool} tool with text='hello from claude CLI' and reply with "
@@ -469,7 +476,7 @@ def test_one_install_answers_on_two_differently_authenticated_clients(
         )
         assert "hello from claude CLI" in cli_reply
     finally:
-        _run_claude(["mcp", "remove", server_name, "-s", "local"], cwd=work_dir)
+        _run_claude(claude, ["mcp", "remove", server_name, "-s", "local"], cwd=work_dir)
 
 
 @pytest.mark.skipif(_NODE is None, reason="node is not on PATH")
