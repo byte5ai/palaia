@@ -117,7 +117,7 @@ describe("where each Claude client reads skills from (issue 385)", () => {
       throw new Error("expected support");
     expect(desktop.install.steps.join(" ")).not.toContain("~/.claude/skills");
     expect(desktop.install.steps.join(" ")).toContain(
-      "Settings → Capabilities → Skills",
+      "Customize → Skills",
     );
     expect(cli.install.steps.join(" ")).toContain("~/.claude/skills");
   });

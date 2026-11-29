@@ -52,6 +52,10 @@ capability a user would notice.
 
 ### Fixed
 
+- **The skill upload steps for the Claude apps name today's menu.** The
+  dashboard and the docs sent you to Settings → Capabilities → Skills,
+  which Claude no longer has. They now say Customize → Skills, then
+  + → Create skill → Upload a skill.
 - **Searching by meaning works in the Docker install.** The model palaia
   needs for it could not be downloaded in the container, because the
   download wrote to a folder the container does not allow writes to. Every
