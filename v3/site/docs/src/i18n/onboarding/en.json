@@ -41,7 +41,7 @@
   },
   "existing": {
     "h2": "Already have a server? One command over SSH",
-    "body": "The file above only runs on a server's <em>first</em> boot, so pasting it into a box that is already running does nothing. For a server you already have, SSH in and run this one line — the installer sets up Docker, Tailscale, the tailnet-only firewall and the hardened hub, then opens the same one-time setup page and prints its address and code:"
+    "body": "The file above only runs on a server's <em>first</em> boot, so pasting it into a box that is already running does nothing. For a server you already have, SSH in and run this one line — the installer sets up Docker, Tailscale and the hardened hub, reachable only on your tailnet, and leaves everything else on the server as it is, then opens the same one-time setup page and prints its address and code:"
   },
   "owned": {
     "h2": "Or a machine you already own",

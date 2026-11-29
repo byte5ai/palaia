@@ -41,7 +41,7 @@
   },
   "existing": {
     "h2": "Vous avez déjà un serveur ? Une commande via SSH",
-    "body": "Le fichier ci-dessus ne s'exécute qu'au <em>premier</em> démarrage d'un serveur : le coller dans une machine déjà en marche ne fait rien. Pour un serveur existant, connectez-vous en SSH et lancez cette ligne — l'installateur met en place Docker, Tailscale, le pare-feu limité au tailnet et le hub durci, puis ouvre la même page de configuration à usage unique et affiche son adresse et son code :"
+    "body": "Le fichier ci-dessus ne s'exécute qu'au <em>premier</em> démarrage d'un serveur : le coller dans une machine déjà en marche ne fait rien. Pour un serveur existant, connectez-vous en SSH et lancez cette ligne — l'installateur met en place Docker, Tailscale et le hub durci, joignable seulement depuis votre tailnet, laisse tout le reste du serveur tel quel, puis ouvre la même page de configuration à usage unique et affiche son adresse et son code :"
   },
   "owned": {
     "h2": "Ou une machine que vous possédez déjà",

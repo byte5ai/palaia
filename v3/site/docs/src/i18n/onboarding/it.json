@@ -41,7 +41,7 @@
   },
   "existing": {
     "h2": "Hai già un server? Un comando via SSH",
-    "body": "Il file qui sopra viene eseguito solo al <em>primo</em> avvio di un server: incollarlo in una macchina già in funzione non fa nulla. Per un server che hai già, accedi via SSH ed esegui questa riga: l'installer configura Docker, Tailscale, il firewall solo-tailnet e l'hub protetto, poi apre la stessa pagina di configurazione monouso e ne mostra indirizzo e codice:"
+    "body": "Il file qui sopra viene eseguito solo al <em>primo</em> avvio di un server: incollarlo in una macchina già in funzione non fa nulla. Per un server che hai già, accedi via SSH ed esegui questa riga: l'installer configura Docker, Tailscale e l'hub protetto, raggiungibile solo dalla tua tailnet, lascia com'è tutto il resto del server, poi apre la stessa pagina di configurazione monouso e ne mostra indirizzo e codice:"
   },
   "owned": {
     "h2": "Oppure una macchina che possiedi già",

@@ -41,7 +41,7 @@
   },
   "existing": {
     "h2": "Schon einen Server? Ein Befehl über SSH",
-    "body": "Die Datei oben läuft nur beim <em>ersten</em> Start eines Servers — in einen Server, der schon läuft, einzufügen, bewirkt nichts. Für einen Server, den Du schon hast, melde Dich per SSH an und führe diese eine Zeile aus. Der Installer richtet Docker, Tailscale, die Tailnet-only-Firewall und den gehärteten Hub ein, öffnet dann dieselbe einmalige Einrichtungsseite und zeigt ihre Adresse und den Code an:"
+    "body": "Die Datei oben läuft nur beim <em>ersten</em> Start eines Servers — in einen Server, der schon läuft, einzufügen, bewirkt nichts. Für einen Server, den Du schon hast, melde Dich per SSH an und führe diese eine Zeile aus. Der Installer richtet Docker, Tailscale und den gehärteten Hub ein, nur in Deinem Tailnet erreichbar, lässt alles andere auf dem Server, wie es ist, öffnet dann dieselbe einmalige Einrichtungsseite und zeigt ihre Adresse und den Code an:"
   },
   "owned": {
     "h2": "Oder eine Maschine, die Du schon hast",
