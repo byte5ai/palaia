@@ -50,6 +50,7 @@ from typing import Any
 
 import httpx
 import pytest
+from simulator import SimulatedClient
 
 from palaia_hub.market.docker_runtime import docker_available
 
@@ -87,6 +88,20 @@ _HARDENING_FLAGS = [
 
 def _docker_ready() -> bool:
     return asyncio.run(docker_available())
+
+
+def _wait_for_health(deadline_seconds: float = 30) -> None:
+    deadline = time.monotonic() + deadline_seconds
+    last_error: Exception | None = None
+    while time.monotonic() < deadline:
+        try:
+            resp = httpx.get(f"http://127.0.0.1:{HOST_PORT}/api/health", timeout=1.0)
+            if resp.status_code == 200:
+                return
+        except httpx.HTTPError as exc:
+            last_error = exc
+        time.sleep(1)
+    raise AssertionError(f"container never answered /api/health: {last_error}")
 
 
 def test_hardening_flags_match_install_sh_verbatim() -> None:
@@ -154,24 +169,15 @@ def running_container(built_image: str) -> Iterator[str]:
         )
         assert result.returncode == 0, result.stdout + result.stderr
 
-        deadline = time.monotonic() + 30
-        last_error: Exception | None = None
-        ready = False
-        while time.monotonic() < deadline:
-            try:
-                resp = httpx.get(f"http://127.0.0.1:{HOST_PORT}/api/health", timeout=1.0)
-                if resp.status_code == 200:
-                    ready = True
-                    break
-            except httpx.HTTPError as exc:
-                last_error = exc
-            time.sleep(1)
-        assert ready, f"container never answered /api/health: {last_error}"
+        _wait_for_health()
 
         yield CONTAINER_NAME
     finally:
+        # `-v`: the anonymous /data volume goes too — it holds a downloaded
+        # embedding model by then (issue #698), and a smoke run leaves no
+        # state behind.
         subprocess.run(  # noqa: S603 - fixed argv, no shell
-            ["docker", "rm", "-f", CONTAINER_NAME], capture_output=True, check=False
+            ["docker", "rm", "-f", "-v", CONTAINER_NAME], capture_output=True, check=False
         )
 
 
@@ -380,3 +386,159 @@ def test_a_redirect_from_the_hub_keeps_the_published_port(running_container: str
     assert resp.status_code in (307, 308), resp.status_code
     location = resp.headers["location"]
     assert location.startswith(f"http://127.0.0.1:{HOST_PORT}/mcp/default/"), location
+
+
+# ------------------------------------------------- semantic search (#698)
+#
+# These run last in this module: the second one restarts the shared
+# container.
+
+_SEARCH_VAULT = "semantic"
+_SEARCH_NOTE = {
+    "title": "Staging deploy",
+    "body": "The staging server deploys from the release branch every night.",
+}
+#: Shares no word with the note but "staging", so a hit needs the model.
+_SEARCH_QUERY = "when does staging get its new version"
+
+#: The default model's weights inside the hub home (`index/embeddings.py`,
+#: `model_cache_dir`): fastembed keeps it in the Hugging Face cache layout.
+_MODEL_GLOB = "/data/models/fastembed/models--Qdrant--all-MiniLM-L6-v2-onnx/snapshots/*/model.onnx"
+
+
+def _exec(container: str, script: str, timeout: float = 30) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(  # noqa: S603 - fixed argv, no shell on the host
+        ["docker", "exec", container, "sh", "-c", script],
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+    )
+
+
+def _search_token(container: str) -> str:
+    """A token for the `semantic` vault, issued by the image's own CLI. The
+    value is never put into an assertion message."""
+    result = subprocess.run(  # noqa: S603 - fixed argv, no shell
+        [
+            "docker",
+            "exec",
+            container,
+            "palaia",
+            "token",
+            "create",
+            "--name",
+            "smoke-search",
+            "--profile",
+            "default",
+            "--scope",
+            f"vault:{_SEARCH_VAULT}:read",
+            "--scope",
+            f"vault:{_SEARCH_VAULT}:write",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
+    token = result.stdout.strip().splitlines()[-1].strip()
+    assert token.startswith("plt_"), "token create printed no token on its last line"
+    return token
+
+
+def _wait_until_embedded(deadline_seconds: float) -> dict[str, Any]:
+    """Poll the index status until every chunk has a vector. The first call
+    downloads the model (about 90 MB)."""
+    deadline = time.monotonic() + deadline_seconds
+    embeds: dict[str, Any] = {}
+    while time.monotonic() < deadline:
+        resp = httpx.get(
+            f"http://127.0.0.1:{HOST_PORT}/api/vaults/{_SEARCH_VAULT}/index_status",
+            timeout=5.0,
+        )
+        assert resp.status_code == 200, resp.text
+        embeds = resp.json()["embeds"]
+        if embeds["available"] and embeds["total"] > 0 and embeds["ready"] == embeds["total"]:
+            return embeds
+        time.sleep(2)
+    raise AssertionError(f"embeddings never became ready: {embeds}")
+
+
+async def _hybrid_search(token: str, *, write_first: bool) -> dict[str, Any]:
+    url = f"http://127.0.0.1:{HOST_PORT}/mcp/default/"
+    async with SimulatedClient(url, client_name="docker-smoke", token=token) as client:
+        if write_first:
+            await client.call_tool_ok(f"{_SEARCH_VAULT}_memory_write", _SEARCH_NOTE)
+        result = await client.call_tool_ok(
+            f"{_SEARCH_VAULT}_memory_search", {"query": _SEARCH_QUERY}
+        )
+    assert isinstance(result.structured, dict), result.text
+    return result.structured
+
+
+def _assert_semantic(response: dict[str, Any]) -> None:
+    assert response["effective_mode"] == "hybrid", response
+    assert response["degraded"] is False, response
+    # Found by the vector side too, not only by full-text search.
+    assert any(
+        hit["permalink"] == "staging-deploy" and hit["vector_rank"] is not None
+        for hit in response["hits"]
+    ), response
+
+
+def _model_file_identity(container: str) -> str:
+    result = _exec(container, f"stat -L -c '%i %Y %s' {_MODEL_GLOB}")
+    assert result.returncode == 0, result.stdout + result.stderr
+    return result.stdout.strip()
+
+
+def _assert_no_cache_outside_data(container: str) -> None:
+    """The model is not in fastembed's default temp folder, and nothing in
+    the hub's log says a write hit the read-only root filesystem."""
+    tmp = _exec(container, "test ! -e /tmp/fastembed_cache && test -d /data/models/huggingface")
+    assert tmp.returncode == 0, "model cache is not (only) under /data/models"
+    logs = subprocess.run(  # noqa: S603 - fixed argv, no shell
+        ["docker", "logs", container], capture_output=True, text=True, timeout=30
+    )
+    combined = logs.stdout + logs.stderr
+    for needle in ("Read-only file system", "os error 30"):
+        lines = [line for line in combined.splitlines() if needle in line]
+        assert not lines, lines[:5]
+
+
+def test_hybrid_search_downloads_the_model_into_the_data_volume(running_container: str) -> None:
+    """Issue #698: in the hardened container the model download wrote to the
+    read-only home folder and failed, so every search ran full-text only.
+    The model now downloads into `/data` and search is hybrid."""
+    created = httpx.post(
+        f"http://127.0.0.1:{HOST_PORT}/api/vaults", json={"key": _SEARCH_VAULT}, timeout=30.0
+    )
+    assert created.status_code == 200, created.text
+    token = _search_token(running_container)
+
+    response = asyncio.run(_hybrid_search(token, write_first=True))
+    # The first search may run while the model is still downloading; it
+    # must say so, then the backlog must clear.
+    if response["degraded"]:
+        _wait_until_embedded(deadline_seconds=300)
+        response = asyncio.run(_hybrid_search(token, write_first=False))
+    _assert_semantic(response)
+    _model_file_identity(running_container)
+    _assert_no_cache_outside_data(running_container)
+
+
+def test_the_model_survives_a_restart_without_a_new_download(running_container: str) -> None:
+    """After `docker restart` (the tmpfs mounts start empty again) the hub
+    loads the model from `/data`: the weights file is the same file, not a
+    new download, and search is hybrid again."""
+    before = _model_file_identity(running_container)
+    restarted = subprocess.run(  # noqa: S603 - fixed argv, no shell
+        ["docker", "restart", running_container], capture_output=True, text=True, timeout=60
+    )
+    assert restarted.returncode == 0, restarted.stdout + restarted.stderr
+    _wait_for_health()
+    _wait_until_embedded(deadline_seconds=120)
+
+    token = _search_token(running_container)
+    _assert_semantic(asyncio.run(_hybrid_search(token, write_first=False)))
+    assert _model_file_identity(running_container) == before
+    _assert_no_cache_outside_data(running_container)
