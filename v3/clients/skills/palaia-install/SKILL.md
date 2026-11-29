@@ -205,7 +205,8 @@ and palaia's address, with MagicDNS on then a `full name:` line.
 ## Step 4 — The setup page: private network and cloud access
 
 palaia joins the person's own private network (Tailscale), reachable only from their
-devices. The setup page does that in the browser, with no key to copy.
+devices. The setup page does that in the browser, with no key to copy. It and
+palaia follow their browser's language: on a German page, use each label's "de:" form.
 
 **A browser on their computer.** If you can work one (the Claude app's built-in browser
 or Claude in Chrome; the ChatGPT app's built-in browser or its browser extension), open
@@ -221,13 +222,17 @@ say it is done. Without such a browser, ask what the page shows.
 1. They open the address the installer printed after "Open", usually
    `http://<address>:8420/` (the server's public address). Not there yet? Wait a minute
    and reload; the server is still installing.
-2. They type the setup code, click **Connect with Tailscale** and log in.
-3. **Cloud access.** For the cloud setup the page continues by itself. If it says
-   **Let ChatGPT and Claude reach palaia**, their Tailscale network must allow it once:
-   **Allow in Tailscale**, confirm, come back. **Keep it private** skips it. Explain
-   before they choose; it can be turned on later.
-4. The page says "Done", shows palaia's address (a name, usually http://palaia/; a
-   number only with MagicDNS off, and then it says how to turn it on) and closes.
+2. They type the setup code, click **Connect with Tailscale**
+   (de: **Mit Tailscale verbinden**) and log in.
+3. **Cloud access** (de: **Cloud-Zugang**). For the cloud setup the page continues by
+   itself. If it says **Let ChatGPT and Claude reach palaia**
+   (de: **Lass ChatGPT und Claude palaia erreichen**), their Tailscale network must
+   allow it once: **Allow in Tailscale** (de: **In Tailscale erlauben**), confirm, come
+   back. **Keep it private** (de: **Privat lassen**) skips it. Explain before they
+   choose; it can be turned on later.
+4. The page says "Done" (de: "Fertig"), shows palaia's address (a name, usually
+   http://palaia/; a number only with MagicDNS off, and then it says how to turn it on)
+   and closes.
 
 Already on their Tailscale network: no page; for cloud access the installer may
 print a `login.tailscale.com` link to allow it — give it to them, same explanation.
@@ -268,30 +273,37 @@ first sign-in is tied to it); its setup opens by itself and resumes after a relo
 restart or in another browser. Open it yourself where Step 4 says you can; otherwise ask
 what it shows; never read palaia's code to guess. One step at a time, in this order:
 
-1. **How you'll use palaia** — their Step 2 choice ("With ChatGPT and Claude" = cloud).
-2. **Your first memory** — *Name* is required (lowercase, e.g. `work`). *What it's for*
-   is optional: AI apps read it to pick the right memory, so ask them; never invent it,
-   empty is fine. *More options* can stay as they are.
-3. **Your account** — a username and a password of 12+ characters, typed by them in the
-   page, never in the chat. Needed for cloud access; optional on a private hub (Skip).
-   Suggest their usual browser for it, whose password manager saves a strong password:
-   the same address there resumes at this step.
-4. **Cloud access** — filled in when the setup page turned on Funnel. Otherwise, with a
-   shell on the server, run `sudo tailscale funnel --bg http://127.0.0.1:8422` and use
-   the `https://` address it shows. Without one, they paste the plain installer line,
+1. **How you'll use palaia** (de: **Wie du palaia nutzt**) — their Step 2 choice; cloud
+   is "With ChatGPT and Claude" (de: "Mit ChatGPT und Claude").
+2. **Your first memory** (de: **Dein erstes Gedächtnis**) — *Name* is required
+   (lowercase, e.g. `work`). *What it's for* (de: *Wofür es da ist*) is optional: AI
+   apps read it to pick the right memory, so ask them; never invent it, empty is fine.
+   *More options* (de: *Weitere Optionen*) can stay as they are.
+3. **Your account** (de: **Dein Konto**) — a username and a password of 12+ characters,
+   typed by them in the page, never in the chat. Needed for cloud access; optional on a
+   private hub: **Skip** (de: **Überspringen**). Suggest their usual browser for it,
+   whose password manager saves a strong password: the same address there resumes at
+   this step.
+4. **Cloud access** (de: **Cloud-Zugang**) — filled in when the setup page turned on
+   Funnel. Otherwise, with a shell on the server, run
+   `sudo tailscale funnel --bg http://127.0.0.1:8422` and use the `https://` address it
+   shows. Without one, they paste the plain installer line,
    `curl -fsSL https://get.palaia.ai | sh`, into the provider's web console again: it
    keeps their data, opens only the AI connection, restarts palaia, and the address is
    filled in after a reload. If it prints a `login.tailscale.com` link they cannot open:
    in Tailscale's admin console, **DNS** → **Enable HTTPS**, then **Access controls** →
-   **Add Funnel to policy**, and the line again. Before **Turn on cloud access** and
-   **Restart palaia**, say palaia restarts once and then asks them to sign in with the
-   new account — expected. All four checks must pass.
-5. **Connect an AI app** — first the one you run in (you know it; the Claude app is not
-   Claude Code). The Claude app (desktop, phone, claude.ai) uses the prefilled
-   **Add to Claude** button, or the exact address the page shows, copied; never type one.
-   Claude Desktop on a private hub has an extension download. Claude Code: its lines go
-   into a terminal, for all folders; with cloud access they open a browser sign-in, else
-   they hold a key (never in chat). "Connected" follows the first request or sign-in.
+   **Add Funnel to policy**, and the line again. Before **Turn on cloud access**
+   (de: **Cloud-Zugang einschalten**) and **Restart palaia**
+   (de: **palaia neu starten**), say palaia restarts once and then asks them to sign in
+   with the new account — expected. All four checks must pass.
+5. **Connect an AI app** (de: **Eine KI-App verbinden**) — first the one you run in (you
+   know it; the Claude app is not Claude Code). The Claude app (desktop, phone,
+   claude.ai) uses the prefilled **Add to Claude** (de: **Zu Claude hinzufügen**)
+   button, or the exact address the page shows, copied; never type one. Claude Desktop
+   on a private hub has an extension download. Claude Code: its lines go into a
+   terminal, for all folders; with cloud access they open a browser sign-in, else they
+   hold a key (never in chat). "Connected" (de: "Verbunden") follows the first request
+   or sign-in.
 
    For ChatGPT on their computer, choose ChatGPT desktop / Codex to connect over their
    private network. Create an access key and put it in their local settings. Paste only
@@ -319,7 +331,8 @@ Name the likely cause in plain words.
 - **Does not open after five minutes** — a provider firewall may block it. Ask them
   to allow the address's port (8420 or the `PALAIA_INSTALL_PORT` used) there for now
   (Hetzner: "Firewalls"), or use a key.
-- **"That code is not right."** — a typo; dashes and case do not matter.
+- **"That code is not right."** (de: **"Dieser Code stimmt nicht."**) — a typo; dashes
+  and case do not matter.
 - **Closed before they finished** — it gives up after 30 minutes. Run the
   installer line again; setup file: they restart the server in the provider's
   control panel. A fresh page opens a few minutes later, same code.

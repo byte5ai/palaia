@@ -20,6 +20,9 @@ about a file that can change underneath it, so this module checks every one:
 - the image tag is never hardcoded — the skill derives it from
   ``v3/VERSION`` the same way the onboarding page and
   ``test_version_drift.py`` do;
+- every palaia label Steps 4-6 quote is named in each language its page
+  shows (the setup page's ``TEXT``, the dashboard's catalogs), read from
+  those catalogs, so renaming a label in any language turns this red;
 - the setup-code substitution the skill prescribes (SPEC-605), applied to
   the real ``cloud-init.yaml``, yields a cloud-config that still parses and
   whose "forgot to fill it in" guard lets it through — executed, not just
@@ -28,6 +31,8 @@ about a file that can change underneath it, so this module checks every one:
 
 from __future__ import annotations
 
+import ast
+import json
 import re
 import shutil
 import subprocess
@@ -613,7 +618,11 @@ _TAILSCALE_LABELS = frozenset({"Generate auth key", "Reusable", "Ephemeral", "au
 )
 #: Bold lead-ins that title a paragraph or item of the skill itself.
 _SKILL_TITLES = frozenset(
-    {"A browser on their computer", "For technical people only — a key instead of the page"}
+    {
+        "A browser on their computer",
+        "For technical people only — a key instead of the page",
+        "ChatGPT on the web",
+    }
 )
 _EMPHASIS_RE = re.compile(r"(?<![*\w])(\*\*?)([^*\n]+?)\1(?![*\w])")
 
@@ -674,6 +683,136 @@ def test_every_label_the_browser_steps_name_is_on_the_page() -> None:
     source = _ui_source()
     missing = sorted(label for label in labels if not _shows_label(label, source))
     assert not missing, f"Steps 4-5 name labels no page shows: {missing}"
+
+
+# --- every label in the language the page shows (#713) -----------------------
+
+_SETUP_PAGE = DEPLOY_ROOT / "setup-page.py"
+_ONBOARDING_TEXTS = _ONBOARDING / "Onboarding.messages.tsx"
+_COMPONENTS = WEB_SRC / "components"
+
+#: Each palaia label Steps 4-6 quote, and the texts that show it: a key of the
+#: setup page's ``TEXT`` or of a dashboard catalog. The labels' words in every
+#: language are read from there, never from here.
+_LABEL_SOURCES: dict[str, tuple[tuple[Path, str], ...]] = {
+    "Connect with Tailscale": ((_SETUP_PAGE, "join_button"),),
+    "Cloud access": ((_SETUP_PAGE, "step_cloud"), (_ONBOARDING_TEXTS, "stepCloud")),
+    "Let ChatGPT and Claude reach palaia": ((_SETUP_PAGE, "cloud_title"),),
+    "Allow in Tailscale": ((_SETUP_PAGE, "cloud_allow"),),
+    "Keep it private": ((_SETUP_PAGE, "cloud_skip"),),
+    "Done": ((_SETUP_PAGE, "step_done"), (_SETUP_PAGE, "done_title")),
+    "That code is not right.": ((_SETUP_PAGE, "wrong_code"),),
+    "How you'll use palaia": ((_ONBOARDING_TEXTS, "stepGoal"),),
+    "With ChatGPT and Claude": ((_ONBOARDING_TEXTS, "goalCloudTitle"),),
+    "Your first memory": ((_ONBOARDING_TEXTS, "stepMemory"),),
+    "Name": ((_ONBOARDING_TEXTS, "nameLabel"),),
+    "What it's for": ((_ONBOARDING_TEXTS, "purposeLabel"),),
+    "More options": ((_ONBOARDING_TEXTS, "moreOptions"),),
+    "Your account": ((_ONBOARDING_TEXTS, "stepAccount"),),
+    "Skip": ((_ONBOARDING_TEXTS, "skip"),),
+    "Turn on cloud access": ((_CLOUD_STEP_TEXTS, "turnOn"),),
+    "Restart palaia": ((_COMPONENTS / "RestartHub.messages.tsx", "restart"),),
+    "Connect an AI app": ((_ONBOARDING_TEXTS, "stepConnect"),),
+    "Add to Claude": ((_COMPONENTS / "AddToClaudeButton.messages.ts", "label"),),
+    "Connected": ((_CONNECT_STEP_TEXTS, "connected"), (_CONNECT_PANEL_TEXTS, "connected")),
+}
+
+#: A label as the skill writes it: bold, italic or quoted, its text optionally
+#: in quotes too (a message the page shows), then the same label in another
+#: language: `**Skip** (de: **Überspringen**)`.
+_TRANSLATED_RE = re.compile(
+    r'(?P<m>\*\*|\*|")"?(?P<label>[^*"]+?)"?(?P=m) '
+    r'\((?P<lang>[a-z]{2}): (?P=m)"?(?P<text>[^*"]+?)"?(?P=m)\)'
+)
+_CATALOG_LOCALE_RE = re.compile(r"^  ([a-z]{2}): \{", re.MULTILINE)
+_CATALOG_TEXT_RE = re.compile(r'(\w+): "((?:[^"\\]|\\.)*)"(?=\s*[,}])')
+
+
+def _setup_page_texts() -> dict[str, dict[str, str]]:
+    """The setup page's ``TEXT``, per language: every key with a plain text."""
+    for node in ast.parse(_SETUP_PAGE.read_text(encoding="utf-8")).body:
+        if isinstance(node, ast.Assign) and any(
+            isinstance(target, ast.Name) and target.id == "TEXT" for target in node.targets
+        ):
+            assert isinstance(node.value, ast.Dict)
+            texts: dict[str, dict[str, str]] = {}
+            for lang, table in zip(node.value.keys, node.value.values, strict=True):
+                assert isinstance(lang, ast.Constant) and isinstance(lang.value, str)
+                assert isinstance(table, ast.Dict)
+                entries = texts.setdefault(lang.value, {})
+                for key, value in zip(table.keys, table.values, strict=True):
+                    if isinstance(key, ast.Constant) and isinstance(value, ast.Constant):
+                        if isinstance(key.value, str) and isinstance(value.value, str):
+                            entries[key.value] = value.value
+            return texts
+    raise AssertionError("setup-page.py no longer has its TEXT table")
+
+
+def _web_catalog(path: Path) -> dict[str, dict[str, str]]:
+    """A dashboard catalog (``defineMessages``), per language: every key whose
+    value is one plain string."""
+    source = path.read_text(encoding="utf-8")
+    starts = list(_CATALOG_LOCALE_RE.finditer(source))
+    assert starts, f"{path.name} has no language blocks"
+    catalog: dict[str, dict[str, str]] = {}
+    for start, end in zip(starts, [*starts[1:], None], strict=True):
+        block = source[start.end() : end.start() if end else len(source)]
+        catalog[start.group(1)] = {
+            key: json.loads(f'"{text}"') for key, text in _CATALOG_TEXT_RE.findall(block)
+        }
+    return catalog
+
+
+def _label_texts(label: str) -> dict[str, set[str]]:
+    """What the pages show for ``label``, per language, from its sources."""
+    texts: dict[str, set[str]] = {}
+    for path, key in _LABEL_SOURCES[label]:
+        catalog = _setup_page_texts() if path == _SETUP_PAGE else _web_catalog(path)
+        for lang, entries in catalog.items():
+            assert key in entries, f"{path.name} has no plain {lang!r} text {key!r}"
+            texts.setdefault(lang, set()).add(entries[key])
+    return texts
+
+
+def test_the_skill_names_every_label_in_each_language_the_page_shows() -> None:
+    """palaia's pages follow the browser's language (#704), so the person
+    sees the setup page and palaia's setup in German or English. Wherever
+    Steps 4-6 name a palaia label, the skill also gives it in every other
+    language its page has, as that page's catalog says it, so the assistant
+    names what is on their screen (#713). A label that reads the same in a
+    language needs no second name there."""
+    body = _skill_body()
+    steps = body[body.index("## Step 4") : body.index("## Per-model notes")]
+    prose = " ".join(_INLINE_CODE_RE.sub("", _FENCE_RE.sub("", steps)).split())
+    named: dict[str, dict[str, set[str]]] = {}
+    for match in _TRANSLATED_RE.finditer(prose):
+        named.setdefault(match["label"], {}).setdefault(match["lang"], set()).add(match["text"])
+    translations = {text for langs in named.values() for texts in langs.values() for text in texts}
+    # Every palaia label Steps 4 and 5 put in bold or italics has its sources.
+    emphasis = _INLINE_CODE_RE.sub("", _FENCE_RE.sub("", _steps_4_and_5()))
+    quoted = {m.group(2).strip().rstrip(".") for m in _EMPHASIS_RE.finditer(emphasis)}
+    quoted -= _TAILSCALE_LABELS | _SKILL_TITLES | translations
+    unlisted = sorted(quoted - set(_LABEL_SOURCES))
+    assert not unlisted, f"Steps 4-5 name labels without their page's texts: {unlisted}"
+    assert set(named) <= set(_LABEL_SOURCES), sorted(set(named) - set(_LABEL_SOURCES))
+    for label in _LABEL_SOURCES:
+        texts = _label_texts(label)
+        assert texts.pop("en") == {label}, f"the page no longer says {label!r} in English"
+        assert texts, f"{label!r} has no other language to check"
+        for lang, shown in texts.items():
+            given = named.get(label, {}).get(lang, set())
+            if shown == {label}:
+                assert not given, f"{label!r} reads the same in {lang!r}; the skill says {given}"
+                continue
+            assert len(shown) == 1, f"the pages show {label!r} in {lang!r} as {sorted(shown)}"
+            assert given == shown, (
+                f"the skill names {label!r} in {lang!r} as {sorted(given)}; "
+                f"the page shows {sorted(shown)}"
+            )
+            # Every place that names it, not one of them.
+            plain = re.escape(label)
+            places = re.findall(rf'(?:\*\*|\*|")"?{plain}"?(?:\*\*|\*|")( \({lang}: )?', prose)
+            assert all(places), f"a place in Steps 4-6 names {label!r} without its {lang!r} text"
 
 
 def test_the_browser_paragraph_leaves_every_secret_to_the_person() -> None:
@@ -912,8 +1051,9 @@ def test_step5_keeps_one_address_and_suggests_the_usual_browser() -> None:
 def test_the_claude_app_connects_with_the_button_or_the_exact_address() -> None:
     body = " ".join(_skill_body().split())
     step5 = body[body.index("## Step 5") : body.index("## Step 6")]
+    # The button's German name sits between these two (#713).
     assert (
-        "The Claude app (desktop, phone, claude.ai) uses the prefilled **Add to Claude** "
-        "button, or the exact address the page shows, copied; never type one." in step5
+        "The Claude app (desktop, phone, claude.ai) uses the prefilled **Add to Claude** " in step5
     )
+    assert "button, or the exact address the page shows, copied; never type one." in step5
     assert "with cloud access at least the Claude app on desktop, phone and web" in step5

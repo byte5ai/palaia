@@ -84,8 +84,11 @@ MAX_BODY_LINES = 300
 #: follows (their language, one action, prepare the screen first, ask before
 #: anything on their server goes), palaia's name, the Tailscale self-check and
 #: the look-first step for a server that runs other things or palaia already.
+#: Issue #713 added the German name next to each palaia label Steps 4-6 quote,
+#: since the pages follow the browser's language (13 lines; a separate
+#: English-German list would repeat every English label and cost more).
 #: This leaves room for those and no more.
-MAX_BODY_LINES_FOR: dict[str, int] = {"palaia-install": 380}
+MAX_BODY_LINES_FOR: dict[str, int] = {"palaia-install": 393}
 
 _FRONTMATTER_RE = re.compile(r"\A---\n(?P<yaml>.*?)\n---\n(?P<body>.*)\Z", re.DOTALL)
 
