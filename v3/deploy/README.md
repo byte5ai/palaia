@@ -207,12 +207,22 @@ The boot unit below starts the same container, so the publish survives reboots.
 Open that address for the first sign-in: palaia issues its sign-in for the
 address it was first set up at.
 
-**Another name** (issue #701). Rename only before palaia's browser setup has
-finished: once cloud access is on there, its sign-in is tied to the address,
-and a stale Funnel entry on port 443 would push the new name's cloud address
-to `:8443`. On the server, in this order: `sudo tailscale funnel --https=443
-off` (or the port the cloud address ends in), `sudo tailscale set
---hostname=<name>`, then the installer line again.
+**Another name** (issue #701). Only on a server palaia joined to the tailnet
+itself: one that was on it before keeps its name, since other services are
+reached by it (the installer never renames it). And only before palaia's
+browser setup has finished: once cloud access is on there, its sign-in is tied
+to the address, and palaia's stale Funnel entry would push the new name's cloud
+address to another port. On the server, in this order:
+
+1. `sudo tailscale funnel status` lists the Serve and Funnel entries. Find
+   palaia's own: the one that forwards to `http://127.0.0.1:8422` (palaia's
+   cloud entry; the `PALAIA_CLOUD_PORT` it was installed with instead of
+   8422). Every other entry belongs to another service and stays.
+2. Only if palaia has one: `sudo tailscale funnel --https=<port> off`, with the
+   port its address ends in (443 when it ends in none). That removes every
+   entry on that port, so if another service has one there too, stop: rename
+   nothing.
+3. `sudo tailscale set --hostname=<name>`, then the installer line again.
 
 **Each device keeps its own address** (issue #621). Tailscale marks every
 packet it forwards from `tailscale0` and masquerades marked packets on the way

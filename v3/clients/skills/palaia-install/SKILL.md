@@ -78,9 +78,9 @@ already or is about to be created:
   commands. Step 2a.
 - **Already created** — Step 3, also when it runs things that must keep running.
 
-**palaia's name.** Unless they named one already, ask: "What should palaia be called in
-your network? Without a preference: palaia." It becomes its address (`http://<name>/`):
-lowercase letters, digits and dashes.
+**palaia's name** (an existing server: in 3d, after the check). Unless they named one
+already, ask: "What should palaia be called in your network? Without a preference:
+palaia." It becomes its address (`http://<name>/`): lowercase letters, digits, dashes.
 
 **The setup code.** The setup page (Step 4) opens only with a one-time code. Make one
 up: 12 capital letters and digits without 0, O, 1 or I, in three groups like
@@ -90,12 +90,12 @@ up: 12 capital letters and digits without 0, O, 1 or I, in three groups like
 account at tailscale.com and the Tailscale app, signed in, on the device they will open
 palaia from: the setup page waits only 30 minutes once the server is up. With a shell
 there, check it yourself: `tailscale status` (Mac:
-`/Applications/Tailscale.app/Contents/MacOS/Tailscale status`) lists this device, or says
-"Logged out." or "Tailscale is stopped.".
+`/Applications/Tailscale.app/Contents/MacOS/Tailscale status`) lists this device or says
+"Logged out." or "Tailscale is stopped." (sign in, turn on); an error: install or open it.
 
 ### Step 2a — Not yet created: the setup file
 
-1. Take `v3/deploy/cloud-init.yaml` exactly as it is and change one line:
+1. Take `v3/deploy/cloud-init.yaml` exactly as it is and change only these lines:
    `PALAIA_SETUP_CODE="setup-code-REPLACE_ME"` becomes `PALAIA_SETUP_CODE="<code>"`, in
    both places it appears (the explanation at the top and where it is set); likewise
    `PALAIA_TS_HOSTNAME="palaia"` becomes `PALAIA_TS_HOSTNAME="<name>"` for another name.
@@ -113,8 +113,8 @@ there and nothing they type reaches you. Then move the server part to a desktop 
 runs commands on their computer (checked 2026-11-26): the Claude app's **Code** tab, at
 the top of the sidebar, in a local session (Pro plan or higher), or **Codex** in the
 ChatGPT app for Mac or Windows, working locally (every plan, Free included). Give them
-one message to paste there: read `https://get.palaia.ai/skill` and continue at Step 3,
-with the server address, setup code, palaia's name and their Step 2 choice.
+one message to paste there: read `https://get.palaia.ai/skill`, continue at Step 3, with
+the server address, setup code, palaia's name if given, and their Step 2 choice.
 Neither app: 3c. A key you cannot see does not mean they have none; never move a secret
 via such a folder.
 
@@ -181,10 +181,11 @@ curl -fsSL https://get.palaia.ai | PALAIA_CHECK=1 sh
   palaia's memories, settings and account; a backup file comes first)?" Add
   `PALAIA_FRESH=1` only after a yes to exactly that, and name the backup it reports.
 - **Other programs run there:** they keep running unchanged and palaia moves aside. Say
-  what palaia shares (Docker, Tailscale and its name) and what changes for palaia, with
-  the check's reason; add its `options:` line to the installer line. Never add
-  `PALAIA_FIREWALL=on` there without asking.
-- **Already on a Tailscale network:** it keeps its name; skip the name question.
+  what it shares (Docker, Tailscale) and what changes for it, with the check's reason;
+  add its `options:` line to the installer line. Never add `PALAIA_FIREWALL=on` there
+  without asking.
+- **Already on a Tailscale network:** it keeps the name the check shows (other services
+  use it): ask none, say why a name they gave is unused. Else ask Step 2's name question.
 
 The installer line is the first one in `v3/deploy/get-palaia.sh`,
 `curl -fsSL https://get.palaia.ai | sh`. Run it with your setup code and palaia's name:
@@ -315,8 +316,9 @@ Name the likely cause in plain words.
 
 **The setup page:**
 
-- **Does not open after five minutes** — a provider firewall may block it. Ask
-  them to allow port 8420 there for now (Hetzner: "Firewalls"), or use a key.
+- **Does not open after five minutes** — a provider firewall may block it. Ask them
+  to allow the address's port (8420 or the `PALAIA_INSTALL_PORT` used) there for now
+  (Hetzner: "Firewalls"), or use a key.
 - **"That code is not right."** — a typo; dashes and case do not matter.
 - **Closed before they finished** — it gives up after 30 minutes. Run the
   installer line again; setup file: they restart the server in the provider's
@@ -337,7 +339,8 @@ saying what to do. Translate:
 - `is used by` — another program holds palaia's port: run the line again with the
   `PALAIA_INSTALL_PORT=<port>` it names; never stop the other program.
 - `WARNING: other services` — tell them what is not as before; undo nothing yourself.
-- Another name: only before Step 5 is done, as `v3/deploy/README.md` says, after asking.
+- Another name: only if palaia joined the server to Tailscale, before Step 5 is done,
+  after asking, as `v3/deploy/README.md` says.
 
 **When the login fails** (3a or 3b):
 

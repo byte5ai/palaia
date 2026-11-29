@@ -409,12 +409,15 @@ ufw_allows_everyone() {
 # exist yet) only the every-address listeners count. A Tailscale Serve or
 # Funnel entry on port 80 takes it too (TS_LOOK, issue #706): tailscaled
 # answers those connections itself, before Docker's publish would see them.
+# The listeners in OWN_PORT80 are palaia's own (the check sets it from the
+# container an update replaces; the install removes that container first).
 port80_free() {
     if has_line "${TS_LOOK:-}" "served_port=80"; then
         return 1
     fi
     listeners="$($SUDO ss -Hltn "sport = :80" 2>/dev/null | awk '{print $4}')" || listeners=""
     for listener in $listeners; do
+        case " ${OWN_PORT80:-} " in *" ${listener} "*) continue ;; esac
         case "$listener" in
             "0.0.0.0:80"|"*:80"|"[::]:80") return 1 ;;
         esac
@@ -1487,11 +1490,17 @@ palaia_data() {
     echo "$data"
 }
 
+# The ports palaia's own container publishes, one line each:
+# "<container port> <host address, * for every one> <host port>".
+palaia_bindings() {
+    # shellcheck disable=SC2016
+    docker_q inspect --format '{{range $p, $b := .HostConfig.PortBindings}}{{range $b}}{{$p}} {{if .HostIp}}{{.HostIp}}{{else}}*{{end}} {{.HostPort}}{{"\n"}}{{end}}{{end}}' "$CONTAINER_NAME" || true
+}
+
 # Running again, palaia keeps the ports it has — one installed with
 # PALAIA_INSTALL_PORT beside another program, say — unless they are given.
 adopt_installed_ports() {
-    # shellcheck disable=SC2016
-    bound="$(docker_q inspect --format '{{range $p, $b := .HostConfig.PortBindings}}{{range $b}}{{$p}} {{if .HostIp}}{{.HostIp}}{{else}}*{{end}} {{.HostPort}}{{"\n"}}{{end}}{{end}}' "$CONTAINER_NAME")" || bound=""
+    bound="$(palaia_bindings)"
     [ -n "$bound" ] || return 0
     if [ -z "${PALAIA_INSTALL_PORT:-}" ]; then
         hub="$(printf '%s\n' "$bound" | awk '!f && $1 == "8420/tcp" && $2 == "127.0.0.1" { print $3; f = 1 }')"
@@ -1558,9 +1567,14 @@ check_report() {
         echo "palaia check: Tailscale: installed, not on a tailnet; the installer joins this server to yours as '${HOSTNAME_TS}' and changes no setting Tailscale already has."
     elif ! command -v python3 >/dev/null 2>&1; then
         echo "palaia check: Tailscale: on a tailnet (${ts_ip}); palaia shares that connection and keeps the server's name there. python3 is missing, so Tailscale's Serve and Funnel entries were not read."
+    elif [ -z "$ts_name" ]; then
+        echo "palaia check: Tailscale: on a tailnet (${ts_ip}); palaia shares that connection and keeps the server's name there. Tailscale's settings could not be read, so its name and its Serve and Funnel entries are not known; the installer reads them again."
     else
         short="${ts_name%%.*}"
-        echo "palaia check: Tailscale: on a tailnet as ${ts_name:-$ts_ip}; palaia shares that connection and keeps the name '${short}' (it adds only Serve and Funnel entries of its own)."
+        echo "palaia check: Tailscale: on a tailnet as ${ts_name}; palaia shares that connection and keeps the name '${short}' (it adds only Serve and Funnel entries of its own)."
+        if [ -n "${PALAIA_TS_HOSTNAME:-}" ] && [ "$PALAIA_TS_HOSTNAME" != "$short" ]; then
+            echo "palaia check:   PALAIA_TS_HOSTNAME=${PALAIA_TS_HOSTNAME} is not used: this server is already '${short}' on the tailnet, and renaming it would change that address for everything else on it."
+        fi
         printf '%s\n' "$TS_LOOK" | sed -n 's/^other_entry=/palaia check:   Serve or Funnel entry of another service, left as it is: /p'
     fi
     hub_port="$PORT"
@@ -1586,15 +1600,25 @@ check_report() {
         echo "palaia check: port ${CLOUD_PORT} on 127.0.0.1 (palaia's cloud entry): used by $(one_line "$taken"), which palaia leaves running; it moves to ${cloud_free:-another free port} (PALAIA_CLOUD_PORT=${cloud_free:-<port>})."
     fi
     if [ "${PALAIA_NO_TAILSCALE:-0}" != "1" ]; then
-        if port80_free "$ts_ip"; then
+        # On an update palaia's own container holds port 80 there; the
+        # install replaces it, so that is no conflict.
+        OWN_PORT80="$(palaia_bindings | awk '$3 == "80" { printf "%s:80 ", ($2 == "*" ? "0.0.0.0" : $2) }')"
+        if [ -n "$ts_ip" ] && { [ -z "$ts_name" ] || has_line "$TS_LOOK" "magicdns=0"; }; then
+            # Without MagicDNS (or its answer) palaia opens at the tailnet
+            # address with its port, as setup-page.py's `address` says.
+            echo "palaia check: palaia's address: http://${ts_ip}:${hub_port}/ (MagicDNS is off or not known here, so the address is a number; the installer says how to turn MagicDNS on)."
+        elif port80_free "$ts_ip"; then
             echo "palaia check: port 80 on the tailnet address: free, so palaia opens as http://${short}/."
         else
-            echo "palaia check: port 80 on the tailnet address: used by $(one_line "$(port_users 80)"), so palaia's address keeps its port number: http://${short}:${hub_port}/."
+            users="$(port_users 80)"
+            echo "palaia check: port 80 on the tailnet address: used by $(one_line "${users:-another program}"), so palaia's address keeps its port number: http://${short}:${hub_port}/."
         fi
         cloud_url="$(printf '%s\n' "$TS_LOOK" | sed -n 's/^cloud_url=//p')"
         funnel_port="$(printf '%s\n' "$TS_LOOK" | sed -n 's/^funnel_port=//p')"
         if [ -n "$cloud_url" ]; then
             echo "palaia check: cloud access: on, at ${cloud_url} (palaia's own)."
+        elif [ -n "$ts_ip" ] && [ -z "$ts_name" ]; then
+            echo "palaia check: cloud access: not known here (Tailscale's settings could not be read); the installer checks it again."
         elif [ -z "$ts_name" ]; then
             echo "palaia check: cloud access: once the server is on your tailnet, at https://${short}.<your tailnet>.ts.net"
         elif [ "$funnel_port" = "443" ]; then
@@ -1614,7 +1638,11 @@ check_report() {
         case ",${names}," in *,docker-proxy,*|*,tailscaled,*) continue ;; esac
         echo "${names} on ${local}"
     done | sort -u)"
-    echo "palaia check: other programs listening: $(one_line "$programs"); palaia leaves them running."
+    if [ -z "$programs" ]; then
+        echo "palaia check: other programs listening: none."
+    else
+        echo "palaia check: other programs listening: $(one_line "$programs"); palaia leaves them running."
+    fi
     echo "palaia check: options: ${options:-none}"
 }
 

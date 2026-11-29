@@ -33,12 +33,13 @@ capability a user would notice.
 - **You name palaia.** The guide asks once what palaia should be called in
   your network (default: palaia) and passes it as `PALAIA_TS_HOSTNAME`; the
   setup file has a line for it too. A server already on a tailnet keeps its
-  name. The deploy notes say how to rename before setup has finished. (#701)
+  name, and the guide says so instead of asking. The deploy notes say how to
+  rename a server palaia joined itself, before setup has finished. (#701)
 - **No more "reset Tailscale".** When Tailscale on a server has settings of
   its own, the installer and the setup page no longer suggest resetting
   them; whoever set Tailscale up connects it again with them. When port 443
   of the server's Tailscale name is taken, the cloud address ends in its
-  port (`:8443`) and the installer says why. (#702)
+  port (`:8443`) and the installer says why. (#706)
 - **The setup guide prepares the screen.** The assistant writes in your
   language in every message, asks for one action at a time, opens and
   brings to the front what you need before asking, reads the page you have

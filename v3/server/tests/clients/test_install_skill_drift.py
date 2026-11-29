@@ -758,13 +758,22 @@ _NAME_LINE_FILLED = 'PALAIA_TS_HOSTNAME="<name>"'
 
 
 def test_step2_asks_palaias_name_once() -> None:
+    """A new server is named in Step 2; an existing one only after the check,
+    which shows whether it is on a tailnet already and keeps that name — and
+    then the person hears why a name they gave is not used."""
     body = " ".join(_skill_body().split())
     step2 = body[body.index("## Step 2") : body.index("### Step 2a")]
     assert '"What should palaia be called in your network? Without a preference: palaia."' in step2
     assert "Unless they named one already" in step2
+    assert "(an existing server: in 3d, after the check)" in step2
     step3 = " ".join(_step3().split())
-    assert "palaia's name and their Step 2 choice" in step3
-    assert "**Already on a Tailscale network:** it keeps its name; skip the name question" in step3
+    assert "palaia's name if given, and their Step 2 choice" in step3
+    d = step3[step3.index("**3d") :]
+    named = d.index(
+        "**Already on a Tailscale network:** it keeps the name the check shows (other services"
+        " use it): ask none, say why a name they gave is unused. Else ask Step 2's name question."
+    )
+    assert d.index("PALAIA_CHECK=1 sh") < named < d.index("PALAIA_TS_HOSTNAME=<name> sh")
 
 
 def test_the_installer_line_carries_the_name_and_the_installer_reads_it() -> None:
