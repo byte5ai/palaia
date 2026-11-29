@@ -191,7 +191,33 @@ describe("AI apps › Apps (report §3.5)", () => {
     expect(screen.getByText(`1 of ${CLIENTS.length} connected`)).toBeInTheDocument();
     expect(screen.getAllByRole("rowheader")[1]).toHaveAccessibleName("Claude Code CLI");
     const panel = await openApp("Claude Code CLI");
-    expect(await within(panel).findByText("Signed in 3 min ago.")).toBeInTheDocument();
+    expect(await within(panel).findByText("Signed in 3 min ago")).toBeInTheDocument();
+  });
+
+  it("moves a signed-out Claude Code back to the available apps", async () => {
+    stub({
+      mode: "cloud",
+      issuer: "https://palaia.example.com",
+      signIns: [
+        {
+          client_id: CLAUDE_CODE_CLIENT_ID,
+          client_name: "Claude Code",
+          profile: "default",
+          signed_in_at: new Date(Date.now() - 180_000).toISOString(),
+        },
+      ],
+    });
+    vi.spyOn(api, "revokeSignIn").mockResolvedValue({ revoked: 1 });
+    mount();
+    await waitFor(() => expect(row("Claude Code CLI")).toHaveTextContent("Connected"));
+
+    const panel = await openApp("Claude Code CLI");
+    fireEvent.click(await within(panel).findByRole("button", { name: "Sign out" }));
+    const confirm = screen.getByRole("dialog", { name: "Sign Claude Code CLI out?" });
+    fireEvent.click(within(confirm).getByRole("button", { name: "Sign out" }));
+
+    await waitFor(() => expect(row("Claude Code CLI")).not.toHaveTextContent("Connected"));
+    expect(screen.getByText(`0 of ${CLIENTS.length} connected`)).toBeInTheDocument();
   });
 
   it("offers Claude Code the sign-in only under an https sign-in address", async () => {
@@ -202,6 +228,8 @@ describe("AI apps › Apps (report §3.5)", () => {
       // (The matcher reads the command's line breaks as spaces.)
       await within(panel).findByText(/claude mcp add --transport http --scope user palaia https:\/\/palaia\.example\.com\/mcp\/default\/ claude mcp login palaia$/),
     ).toBeInTheDocument();
+    // An entry from the old command, for one folder, wins there: the page says so.
+    expect(within(panel).getByText(/for one folder only\? Paste this once in that folder too/)).toBeInTheDocument();
     first.unmount();
 
     vi.restoreAllMocks();

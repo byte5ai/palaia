@@ -179,7 +179,7 @@ describe("one step at a time (issue 703)", () => {
 
     mount();
 
-    expect(await screen.findByText("Last request 2 min ago.")).toBeInTheDocument();
+    expect(await screen.findByText("Last request 2 min ago")).toBeInTheDocument();
     expect(screen.getByText("Connected", { selector: ".pill" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Replace access key" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Revoke access" })).toBeInTheDocument();
@@ -397,7 +397,7 @@ describe("revoking and replacing (report §5.5)", () => {
     vi.spyOn(api, "revokeToken").mockResolvedValue(undefined);
 
     mount();
-    expect(await screen.findByText("Last request 2 min ago.")).toBeInTheDocument();
+    expect(await screen.findByText("Last request 2 min ago")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Replace access key" }));
     // From here on palaia lists the old key — revoked, but with its last
     // request — and the new one, not used yet.
@@ -500,7 +500,7 @@ describe("signing in with the palaia account (issue 703)", () => {
     await act(() => vi.advanceTimersByTimeAsync(10_000));
 
     expect(await screen.findByText("Connected", { selector: ".pill" })).toBeInTheDocument();
-    expect(screen.getByText("Signed in 1 min ago.")).toBeInTheDocument();
+    expect(screen.getByText("Signed in 1 min ago")).toBeInTheDocument();
     expect(screen.queryByText(/Waiting for/)).not.toBeInTheDocument();
     expect(screen.queryByText(/^add /)).not.toBeInTheDocument();
     expect(onSignedIn).toHaveBeenCalledWith(mine);
@@ -542,6 +542,69 @@ describe("signing in with the palaia account (issue 703)", () => {
     expect(await screen.findByText(/^add /)).toBeInTheDocument();
   });
 
+  it("offers Connect again for a sign-in it finds, and then waits for a newer one", async () => {
+    // palaia cannot see Claude Code drop its sign-in (removing palaia there
+    // tells it nothing), so an earlier sign-in must not stand in for the
+    // one on another computer, or a second paste on this one.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.spyOn(api, "listTokens").mockResolvedValue([]);
+    vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([DEFAULT_PROFILE]);
+    const earlier = signedIn({ signed_in_at: new Date(Date.now() - 5 * 86_400_000).toISOString() });
+    const look = vi.spyOn(api, "listSignIns").mockResolvedValue([earlier]);
+
+    mount({ client: SIGNING_CLIENT, signInIssuer: ISSUER });
+    expect(await screen.findByText("Signed in 5 d ago")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Connect again" }));
+
+    const command = await screen.findByText(/^add /);
+    expect(command.textContent).toBe(`add ${ISSUER}/mcp/default/\nlogin`);
+    expect(screen.getByText("Waiting for Test Client …")).toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+    expect(look.mock.calls.length).toBeGreaterThan(1);
+    expect(screen.queryByText("Connected", { selector: ".pill" })).not.toBeInTheDocument();
+
+    look.mockResolvedValue([signedIn({ signed_in_at: new Date().toISOString() }), earlier]);
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    expect(await screen.findByText("Connected", { selector: ".pill" })).toBeInTheDocument();
+    expect(screen.queryByText(/^add /)).not.toBeInTheDocument();
+  });
+
+  it("signs the app out of this tool set and goes back to the paste", async () => {
+    vi.spyOn(api, "listTokens").mockResolvedValue([]);
+    vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([DEFAULT_PROFILE]);
+    const look = vi.spyOn(api, "listSignIns").mockResolvedValue([signedIn()]);
+    const revoke = vi.spyOn(api, "revokeSignIn").mockImplementation(async () => {
+      look.mockResolvedValue([]);
+      return { revoked: 1 };
+    });
+    const onSignedOut = vi.fn();
+
+    mount({ client: SIGNING_CLIENT, signInIssuer: ISSUER, onSignedOut });
+    fireEvent.click(await screen.findByRole("button", { name: "Sign out" }));
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveTextContent("Sign Test Client out?");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Sign out" }));
+
+    expect(await screen.findByText("Test Client is signed out.")).toBeInTheDocument();
+    expect(revoke).toHaveBeenCalledWith(SIGN_IN_ID, "default");
+    expect(onSignedOut).toHaveBeenCalledWith(SIGN_IN_ID, "default");
+    expect(await screen.findByText(/^add /)).toBeInTheDocument();
+    expect(screen.getByText("Waiting for Test Client …")).toBeInTheDocument();
+  });
+
+  it("does not stay with a key the app never used: the sign-in needs none", async () => {
+    vi.spyOn(api, "listTokens").mockResolvedValue([KEY]);
+    vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([DEFAULT_PROFILE]);
+    vi.spyOn(api, "listSignIns").mockResolvedValue([]);
+
+    mount({ client: SIGNING_CLIENT, signInIssuer: ISSUER });
+
+    expect(await screen.findByText(/^add /)).toBeInTheDocument();
+    expect(atAGlance()).not.toMatch(/Replace access key/);
+    fireEvent.click(within(openMore()).getByRole("button", { name: "Use an access key instead" }));
+    expect(await screen.findByText("Already set up Test Client? Then try it")).toBeInTheDocument();
+  });
+
   it("stays with a key the app already has", async () => {
     vi.spyOn(api, "listTokens").mockResolvedValue([
       { ...KEY, last_used_at: new Date(Date.now() - 120_000).toISOString() },
@@ -551,7 +614,7 @@ describe("signing in with the palaia account (issue 703)", () => {
 
     mount({ client: SIGNING_CLIENT, signInIssuer: ISSUER });
 
-    expect(await screen.findByText("Last request 2 min ago.")).toBeInTheDocument();
+    expect(await screen.findByText("Last request 2 min ago")).toBeInTheDocument();
     expect(screen.queryByText(/^add /)).not.toBeInTheDocument();
   });
 });

@@ -43,7 +43,8 @@ escape hatch, 5-minute install / 2-minute connect targets).
       this mode/phase" with a truthful explanation)
 - [ ] connect page detects and shows a client's first successful connection:
       the first request with its access key, or its finished browser sign-in
-      (issue 703)
+      (issue 703; after "Connect again", only a sign-in newer than the one
+      shown counts, and the owner can sign the app out there)
 - [ ] no dead-end screens: every empty state teaches the next action
 - [ ] owner UX pass recorded in the PR
 

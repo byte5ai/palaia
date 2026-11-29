@@ -90,12 +90,15 @@ capability a user would notice.
   folder it ran in, and running it again with a new key failed because
   palaia was already there. It now adds palaia for every folder, first
   removes an earlier palaia entry, and ends by checking the connection.
-  (#703)
+  Where palaia was added before for one folder only, the page says to paste
+  the lines there once too. (#703)
 - **Claude Code can sign in with your palaia account.** With cloud access
   on, the connect page offers Claude Code a browser sign-in first: paste the
   lines into a terminal, sign in and allow it, with no key to copy. The page
-  says "Connected" once the sign-in is done. Access keys stay the way in
-  without cloud access. (#703)
+  says "Connected" once the sign-in is done. When Claude Code is already
+  signed in, the page says since when and offers "Connect again" (for
+  another computer, or after removing palaia from Claude Code) and "Sign
+  out". Access keys stay the way in without cloud access. (#703)
 - **One step at a time on the connect page.** Each app shows only its next
   step and one status line, "Waiting for Claude Code …" until it is
   connected. Permissions, the request to paste to the app itself, and

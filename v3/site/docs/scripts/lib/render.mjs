@@ -109,6 +109,7 @@ function renderSignInSection(client, signInAddress) {
       "A browser window opens: sign in and choose **Allow**. If none opens, the terminal shows the link to open yourself.",
     "",
     ...(client.terminalHint ? [client.terminalHint, ""] : []),
+    ...(client.earlierSetupHint ? [client.earlierSetupHint, ""] : []),
   ].join("\n");
 }
 
@@ -153,6 +154,7 @@ export function renderGuidedPage(client, skillSupport, signInAddress) {
     TOKEN_NOTE,
     "",
     ...(client.terminalHint ? [client.terminalHint, ""] : []),
+    ...(client.earlierSetupHint ? [client.earlierSetupHint, ""] : []),
   );
   if (!desktop) parts.push(
     "## Or just ask it",

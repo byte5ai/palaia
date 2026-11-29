@@ -1338,6 +1338,13 @@ export const api = {
   /** Issue #703: the apps signed in through the browser; 404 on a hub
    * without a sign-in server, where nothing can be signed in. */
   listSignIns: () => getJson<SignedInApp[]>("/api/auth/sign-ins"),
+  /** Issue #703: sign an app out of one tool set — its sign-ins there are
+   * revoked, so it cannot renew them. */
+  revokeSignIn: (clientId: string, profile: string) =>
+    postJson<{ revoked: number }>("/api/auth/sign-ins/revoke", {
+      client_id: clientId,
+      profile,
+    }),
 
   // ---- SPEC-201's webhook surface ----
   listHooks: () => getJson<HookInfo[]>("/api/hooks"),

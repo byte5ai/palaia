@@ -486,8 +486,20 @@ export function Clients() {
     setTokens((prev) => [...(prev ?? []).filter((t) => t.id !== info.id), info]);
   }
 
+  // One entry per app and tool set, as the hub lists them.
   function markSignedIn(signIn: SignedInApp) {
-    setSignIns((prev) => [signIn, ...prev.filter((entry) => entry.client_id !== signIn.client_id)]);
+    setSignIns((prev) => [
+      signIn,
+      ...prev.filter(
+        (entry) => entry.client_id !== signIn.client_id || entry.profile !== signIn.profile,
+      ),
+    ]);
+  }
+
+  function markSignedOut(clientId: string, profile: string) {
+    setSignIns((prev) =>
+      prev.filter((entry) => entry.client_id !== clientId || entry.profile !== profile),
+    );
   }
 
   function markRevoked(ids: string[]) {
@@ -657,6 +669,7 @@ export function Clients() {
               onTokenIssued={upsert}
               onTokenRevoked={markRevoked}
               onSignedIn={markSignedIn}
+              onSignedOut={markSignedOut}
             />
           ) : selected.kind === "download" ? (
             <DesktopCard

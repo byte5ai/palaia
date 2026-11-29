@@ -346,6 +346,7 @@ describe("client integration catalog", () => {
       if (client.kind === "guided") {
         strings.push(client.estimate);
         if (client.terminalHint) strings.push(client.terminalHint);
+        if (client.earlierSetupHint) strings.push(client.earlierSetupHint);
         snippets.push(
           client.command(origin, profile),
           client.prompt(origin, profile),

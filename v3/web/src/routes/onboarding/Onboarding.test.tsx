@@ -606,7 +606,7 @@ describe("first-run setup", () => {
     renderWizard("/onboarding?step=connect");
     await screen.findByRole("heading", { name: /connect your ai app/i });
     fireEvent.click(screen.getByRole("radio", { name: /^Claude Code CLI/ }));
-    expect(await screen.findByText("Last request 2 min ago.")).toBeInTheDocument();
+    expect(await screen.findByText("Last request 2 min ago")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Replace access key" }));
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Replace access key" }));
@@ -996,6 +996,36 @@ describe("first-run setup in the browser's language (issue 704)", () => {
     expect(await screen.findByRole("heading", { name: "Alles eingerichtet" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /palaia öffnen/i })).toBeInTheDocument();
     expectNoEnglish();
+  });
+
+  it("says in German how long ago the key was used, with one period", async () => {
+    // German `timeAgo` ends in an abbreviation ("vor 2 Min."): the status
+    // line must not add a second period after it.
+    prefer(["de"]);
+    const hub = fakeHub(
+      freshStatus({
+        goal: "private",
+        vaults: ["work"],
+        profiles: ["default"],
+        skipped: ["account"],
+      }),
+    );
+    hub.state.tokens = [
+      {
+        id: "tok_used",
+        name: "Claude Code CLI",
+        profile: "default",
+        scopes: [],
+        created_at: "2026-11-29T09:00:00Z",
+        revoked_at: null,
+        last_used_at: new Date(Date.now() - 120_000).toISOString(),
+      },
+    ];
+    renderWizard("/onboarding?step=connect");
+    await screen.findByRole("heading", { name: "Verbinde deine KI-App" });
+    fireEvent.click(screen.getByRole("radio", { name: /^Claude Code CLI/ }));
+    const line = await screen.findByText(/^Letzte Anfrage vor 2 Min/);
+    expect(line.textContent).toBe("Letzte Anfrage vor 2 Min.");
   });
 
   it("speaks German for every app on the private network, through creating its key", async () => {

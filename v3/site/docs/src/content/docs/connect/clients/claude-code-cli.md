@@ -20,7 +20,9 @@ claude mcp login palaia
 
 The dashboard's connect page shows it with your hub's public address in place of `https://palaia.example.com`. A browser window opens: sign in and choose **Allow**. If none opens, the terminal shows the link to open yourself.
 
-Lines saying "No MCP server named palaia" are fine. No terminal open? In the Claude app's Code tab, Terminal (Ctrl+`) opens one.
+Lines saying "No MCP server named palaia" are fine. No terminal open? In the Claude app's Code tab, choose Terminal (Ctrl+`). It says "command not found: claude"? Then install Claude Code for the terminal first: code.claude.com/docs/en/setup
+
+Added palaia to Claude Code before, for one folder only? Paste this once in that folder too, or Claude Code keeps the old setup there.
 
 ## Or use an access key
 
@@ -35,7 +37,9 @@ claude mcp get palaia
 
 Replace `<paste-your-token>` with the key the dashboard shows when you click **Create access key** on its connect page — it is shown once, so copy it then. Every request needs it; without it the hub turns the tool away.
 
-Lines saying "No MCP server named palaia" are fine. No terminal open? In the Claude app's Code tab, Terminal (Ctrl+`) opens one.
+Lines saying "No MCP server named palaia" are fine. No terminal open? In the Claude app's Code tab, choose Terminal (Ctrl+`). It says "command not found: claude"? Then install Claude Code for the terminal first: code.claude.com/docs/en/setup
+
+Added palaia to Claude Code before, for one folder only? Paste this once in that folder too, or Claude Code keeps the old setup there.
 
 ## Or just ask it
 

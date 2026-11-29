@@ -12,9 +12,13 @@
  * Two ways in:
  * - Sign-in, for an app that can sign in with the owner's palaia account in
  *   the browser (`client.signIn`, Claude Code) while this palaia's sign-in
- *   is on (`signInIssuer`). It is offered first: the paste carries no
- *   secret, and the panel is connected once the app finished signing in
- *   (`GET /api/auth/sign-ins`).
+ *   is on (`signInIssuer`). It is offered first, unless the app already has
+ *   a key that worked: the paste carries no secret, and the panel is
+ *   connected once the app finished signing in (`GET /api/auth/sign-ins`).
+ *   palaia cannot see the app drop its sign-in (removing palaia from Claude
+ *   Code does not tell it), so a sign-in found on opening says when it
+ *   happened and offers both ways on: Connect again (the paste, waiting for
+ *   a sign-in newer than that one) and Sign out (revoked on the hub).
  * - An access key, everywhere else and as the fallback: create it, paste
  *   the command that carries it, and the panel is connected once palaia
  *   sees that key in use. The status belongs to the key on screen: after a
@@ -68,6 +72,7 @@ import { useToast } from "./Toast";
 
 type DesktopTab = "file" | "command";
 type Way = "signIn" | "key";
+type Confirm = "revoke" | "replace" | "signOut";
 
 /**
  * Choose a tool set — only ones that exist. Shown wherever an app's
@@ -152,6 +157,7 @@ export function ConnectPanel({
   onTokenIssued,
   onTokenRevoked,
   onSignedIn,
+  onSignedOut,
 }: {
   client: GuidedClient;
   defaultProfile?: string;
@@ -168,6 +174,8 @@ export function ConnectPanel({
   onTokenRevoked?: (ids: string[]) => void;
   /** Called once the app is seen signed in (the sign-in way). */
   onSignedIn?: (signIn: SignedInApp) => void;
+  /** Called once the app was signed out of a tool set here. */
+  onSignedOut?: (clientId: string, profile: string) => void;
 }) {
   const toast = useToast();
   const t = useMessages(connectPanelMessages);
@@ -183,7 +191,7 @@ export function ConnectPanel({
   const [desktopTab, setDesktopTab] = useState<DesktopTab>("file");
   const [error, setError] = useState<string | null>(null);
   const [profiles, setProfiles] = useState<GatewayProfile[] | null>(null);
-  const [confirm, setConfirm] = useState<"revoke" | "replace" | null>(null);
+  const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [busy, setBusy] = useState(false);
   // Every box a person explicitly *un*checked, as `memory:read` /
   // `memory:write`. Absence means checked — so a memory this panel never
@@ -191,6 +199,9 @@ export function ConnectPanel({
   const [unchecked, setUnchecked] = useState<Set<string>>(new Set());
   const [wayChoice, setWayChoice] = useState<Way | null>(null);
   const [signIn, setSignIn] = useState<SignedInApp | null>(null);
+  // "Connect again": the sign-in shown until then is not the new one, so
+  // only a sign-in after it counts (issue 703, as a new key after Replace).
+  const [signedInBefore, setSignedInBefore] = useState<string | null>(null);
 
   // Look for a live key for this app on mount, scoped to `client.name`, so a
   // panel opened again does not create a second key.
@@ -241,6 +252,7 @@ export function ConnectPanel({
     setPreviousChoice(profileChoice);
     setUnchecked(new Set());
     setSignIn(null);
+    setSignedInBefore(null);
   }
 
   // Only a tool set that exists: when the suggested one is not among them,
@@ -278,10 +290,13 @@ export function ConnectPanel({
     : [];
   const wouldGrantNothing = pickerTouched && explicitScopes.length === 0;
 
-  // Sign-in first where the app and this palaia both can; a key already
-  // made for the app keeps the panel on the key, unless the person switches.
+  // Sign-in first where the app and this palaia both can; a key the app
+  // already used keeps the panel on the key, unless the person switches. A
+  // key that never worked does not: the sign-in needs none.
   const signInSetup = client.signIn && signInIssuer ? client.signIn : null;
-  const way: Way = signInSetup ? (wayChoice ?? (token ? "key" : "signIn")) : "key";
+  const way: Way = signInSetup
+    ? (wayChoice ?? (token?.last_used_at ? "key" : "signIn"))
+    : "key";
   const signInUrl = signInSetup && signInIssuer ? signInAddress(signInIssuer, toolSet) : null;
 
   const origin = typeof window !== "undefined" ? window.location.origin : "";
@@ -438,12 +453,14 @@ export function ConnectPanel({
   }, [way, tokenId, keyUsedAt]);
 
   // The sign-in way: look now and then until the app has signed in for
-  // this tool set. A palaia without a sign-in server answers 404 — nothing
-  // can sign in there, so stop asking.
+  // this tool set (after `signedInBefore`, on Connect again). A palaia
+  // without a sign-in server answers 404 — nothing can sign in there, so
+  // stop asking.
   const signInClientId = signInSetup?.clientId ?? null;
   const signedIn = signIn !== null;
   useEffect(() => {
     if (way !== "signIn" || !signInClientId || signedIn) return;
+    const after = signedInBefore ? Date.parse(signedInBefore) : null;
     let cancelled = false;
     let delay = POLL_INITIAL_MS;
     let timer = 0;
@@ -453,7 +470,10 @@ export function ConnectPanel({
         .then((list) => {
           if (cancelled) return;
           const mine = list.find(
-            (entry) => entry.client_id === signInClientId && entry.profile === toolSet,
+            (entry) =>
+              entry.client_id === signInClientId &&
+              entry.profile === toolSet &&
+              (after === null || Date.parse(entry.signed_in_at) > after),
           );
           if (mine) {
             setSignIn(mine);
@@ -476,7 +496,31 @@ export function ConnectPanel({
       window.clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [way, signInClientId, signedIn, toolSet]);
+  }, [way, signInClientId, signedIn, toolSet, signedInBefore]);
+
+  function connectAgain() {
+    if (!signIn) return;
+    setSignedInBefore(signIn.signed_in_at);
+    setSignIn(null);
+  }
+
+  async function signOut() {
+    if (!signInClientId) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.revokeSignIn(signInClientId, toolSet);
+      setSignIn(null);
+      setSignedInBefore(null);
+      onSignedOut?.(signInClientId, toolSet);
+      toast.show(t.signedOut(app));
+    } catch (err) {
+      setError(describeApiError(err, locale));
+    } finally {
+      setBusy(false);
+      setConfirm(null);
+    }
+  }
 
   // Works on the plain-HTTP dashboard too, where `navigator.clipboard` is
   // missing (issue 703): see lib/clipboard.ts.
@@ -491,6 +535,9 @@ export function ConnectPanel({
 
   const idPrefix = `connect-${client.id}`;
   const terminalHint = client.terminalHint ? clientText(client.terminalHint, ct) : null;
+  const earlierSetup = client.earlierSetupHint ? (
+    <p className="t-sm t-muted">{clientText(client.earlierSetupHint, ct)}</p>
+  ) : null;
 
   function snippet(text: string, what: string) {
     return (
@@ -562,6 +609,17 @@ export function ConnectPanel({
       >
         <p>{t.replaceBody(app)}</p>
       </ConfirmDialog>
+      <ConfirmDialog
+        open={confirm === "signOut"}
+        onCancel={() => setConfirm(null)}
+        onConfirm={() => void signOut()}
+        title={t.signOutTitle(app)}
+        confirmLabel={t.signOut}
+        destructive
+        busy={busy}
+      >
+        <p>{t.signOutBody(app)}</p>
+      </ConfirmDialog>
     </>
   );
 
@@ -573,6 +631,7 @@ export function ConnectPanel({
     const more = (
       <Disclosure summary={t.more}>
         <div className="stack stack--4">
+          {earlierSetup}
           {promptBlock(signInSetup.prompt(signInUrl, ct))}
           {toolSetPicker}
           <div className="stack stack--2">
@@ -590,15 +649,32 @@ export function ConnectPanel({
       <Card>
         <CardHeader title={title} description={t.signInIntro(app)} />
         {signIn ? (
-          <CardBody className="stack stack--3">
-            <StatusLine
-              connectedAt={signIn.signed_in_at}
-              waitingFor={t.waitingFor(app)}
-              describe={t.signedInAgo}
-            />
-            <p className="t-sm t-muted">{t.askIt(app)}</p>
-            {more}
-          </CardBody>
+          <>
+            <CardBody className="stack stack--3">
+              <StatusLine
+                connectedAt={signIn.signed_in_at}
+                waitingFor={t.waitingFor(app)}
+                describe={t.signedInAgo}
+              />
+              <p className="t-sm t-muted">{t.askIt(app)}</p>
+              <p className="t-sm t-muted">{t.connectAgainHint(app)}</p>
+              {errorLine}
+              {more}
+            </CardBody>
+            <CardFoot>
+              <Button size="sm" onClick={connectAgain} disabled={busy}>
+                {t.connectAgain}
+              </Button>
+              <Button
+                size="sm"
+                variant="destructive"
+                onClick={() => setConfirm("signOut")}
+                disabled={busy}
+              >
+                {t.signOut}
+              </Button>
+            </CardFoot>
+          </>
         ) : (
           <div className="connect-step">
             <StepNumber n={1} />
@@ -608,10 +684,12 @@ export function ConnectPanel({
               <p className="t-sm t-muted">{t.signInNext}</p>
               {terminalHint ? <p className="t-sm t-muted">{terminalHint}</p> : null}
               <StatusLine connectedAt={null} waitingFor={t.waitingFor(app)} describe={t.signedInAgo} />
+              {errorLine}
               {more}
             </div>
           </div>
         )}
+        {dialogs}
       </Card>
     );
   }
@@ -847,6 +925,7 @@ export function ConnectPanel({
           {errorLine}
           <Disclosure summary={t.more}>
             <div className="stack stack--4">
+              {earlierSetup}
               {!desktop ? promptBlock(prompt) : null}
               {!desktop && configFile && configFileHref ? (
                 <div className="row row--wrap">

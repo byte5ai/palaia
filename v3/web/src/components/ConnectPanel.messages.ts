@@ -16,8 +16,18 @@ export const connectPanelMessages = defineMessages("connectPanel", {
     revoked: (app: string) => `${app} can no longer use palaia.`,
     more: "More options",
     waitingFor: (app: string) => `Waiting for ${app} …`,
-    lastRequest: (ago: string) => `Last request ${ago}.`,
-    signedInAgo: (ago: string) => `Signed in ${ago}.`,
+    lastRequest: (ago: string) => `Last request ${ago}`,
+    signedInAgo: (ago: string) => `Signed in ${ago}`,
+    connectAgainHint: (app: string) =>
+      `Setting up ${app} on another computer, or again on this one? Connect again.`,
+    connectAgain: "Connect again",
+    signOut: "Sign out",
+    signOutTitle: (app: string) => `Sign ${app} out?`,
+    signOutBody: (app: string) =>
+      `${app} can no longer renew its sign-in. It stops reading and saving your memories ` +
+      "once the current one runs out, within 15 minutes by default. To connect it again, " +
+      "paste the command again.",
+    signedOut: (app: string) => `${app} is signed out.`,
     signInIntro: (app: string) =>
       `${app} signs in with your palaia account, so there is no access key to copy.`,
     pasteInTerminal: "Paste this into a terminal and press Enter",
@@ -97,8 +107,19 @@ export const connectPanelMessages = defineMessages("connectPanel", {
     revoked: (app: string) => `${app} kann palaia nicht mehr nutzen.`,
     more: "Weitere Optionen",
     waitingFor: (app: string) => `Warte auf ${app} …`,
-    lastRequest: (ago: string) => `Letzte Anfrage ${ago}.`,
-    signedInAgo: (ago: string) => `Angemeldet ${ago}.`,
+    lastRequest: (ago: string) => `Letzte Anfrage ${ago}`,
+    signedInAgo: (ago: string) => `Angemeldet ${ago}`,
+    connectAgainHint: (app: string) =>
+      `${app} auf einem anderen Computer oder hier noch einmal einrichten? Verbinde neu.`,
+    connectAgain: "Neu verbinden",
+    signOut: "Abmelden",
+    signOutTitle: (app: string) => `${app} abmelden?`,
+    signOutBody: (app: string) =>
+      `${app} kann seine Anmeldung nicht mehr erneuern. Sobald die aktuelle abläuft, ` +
+      "standardmäßig nach höchstens 15 Minuten, kann die App deine Gedächtnisse nicht mehr " +
+      "lesen und nichts mehr darin speichern. Um sie wieder zu verbinden, füg den Befehl " +
+      "noch einmal ein.",
+    signedOut: (app: string) => `${app} ist abgemeldet.`,
     signInIntro: (app: string) =>
       `${app} meldet sich mit deinem palaia-Konto an, du musst also keinen Zugangsschlüssel ` +
       "kopieren.",

@@ -34,6 +34,9 @@ describe("the app list in the page's language", () => {
           expect(held.has(client.estimate), client.id).toBe(true);
         }
         if (client.terminalHint) expect(held.has(client.terminalHint), client.id).toBe(true);
+        if (client.earlierSetupHint) {
+          expect(held.has(client.earlierSetupHint), client.id).toBe(true);
+        }
       }
     }
   });

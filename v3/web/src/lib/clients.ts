@@ -79,6 +79,10 @@ export interface GuidedClient {
    * person sees there and where to find one (an English `CLIENT_TEXTS`
    * value, so the page can show it in its own language). */
   terminalHint?: string;
+  /** Issue 703: what to do where an earlier setup of the app still sits in
+   * one folder and would win over the new one there (a `CLIENT_TEXTS`
+   * value, like `terminalHint`). */
+  earlierSetupHint?: string;
   /** Issue 703: the app can sign in with the owner's palaia account in the
    * browser instead of using an access key. Offered first wherever this
    * palaia's sign-in is on; the access key stays the way in without it. */
@@ -187,7 +191,11 @@ export const CLIENT_TEXTS = {
     `Then run a test recall and tell me what you found.`,
   claudeCodeTerminal:
     'Lines saying "No MCP server named palaia" are fine. No terminal open? In the Claude app\'s ' +
-    "Code tab, Terminal (Ctrl+`) opens one.",
+    'Code tab, choose Terminal (Ctrl+`). It says "command not found: claude"? Then install ' +
+    "Claude Code for the terminal first: code.claude.com/docs/en/setup",
+  claudeCodeEarlierFolder:
+    "Added palaia to Claude Code before, for one folder only? Paste this once in that folder " +
+    "too, or Claude Code keeps the old setup there.",
   claudeCodeKeyPrompt: (commands: string) =>
     "Please connect Claude Code to my palaia memory for all my folders. Run these commands " +
     `in a terminal, one after the other (a "No MCP server named palaia" message is fine):\n` +
@@ -322,7 +330,16 @@ export const CLIENTS: ClientEntry[] = [
     icon: SparkleIcon,
     estimate: CLIENT_TEXTS.onePaste,
     // The integrated terminal: code.claude.com/docs/en/desktop, "Terminal".
+    // The integrated terminal of the desktop app's Code tab
+    // (code.claude.com/docs/en/desktop, "Terminal"). The docs do not say
+    // the app puts a `claude` command there, and install the terminal
+    // version separately (code.claude.com/docs/en/setup), so the hint says
+    // where to get it.
     terminalHint: CLIENT_TEXTS.claudeCodeTerminal,
+    // A folder's own entry (local scope) wins over the one for every folder
+    // (code.claude.com/docs/en/mcp, "Scope hierarchy and precedence"), and
+    // the paste can only remove the entry of the folder it runs in.
+    earlierSetupHint: CLIENT_TEXTS.claudeCodeEarlierFolder,
     // `--header` is how the CLI attaches the token
     // (client-matrix-results.md §2.1/§7.2). Issue 703: the same paste works
     // the first time, the second time, and after a new key — see
