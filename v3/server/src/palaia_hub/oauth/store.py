@@ -781,7 +781,11 @@ class OAuthStore:
         return True
 
     def get_refresh_token(self, presented: str) -> RefreshRow | None:
-        """Read a refresh token's row by its plaintext (tests and diagnostics)."""
+        """Read a refresh token's row by its plaintext, without spending it.
+
+        The token endpoint reads the client a token belongs to before it
+        rotates the token (issue #717); tests and diagnostics use it too.
+        """
         with self._lock:
             row = self._db.execute(
                 "SELECT * FROM refresh_tokens WHERE token_hash = ?", (hash_secret(presented),)

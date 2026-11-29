@@ -136,8 +136,9 @@ def narrow_grant_types(declared: Any) -> tuple[tuple[str, ...], tuple[str, ...]]
     gives a self-registering client no grant beyond these two: it refuses
     every other grant type, and ``client_credentials`` needs an
     operator-provisioned machine client with its secret. Within the two,
-    the code exchange issues a refresh token whether or not the client
-    listed ``refresh_token``, as it did before this narrowing.
+    the token endpoint issues and accepts a refresh token only when ``kept``
+    includes ``refresh_token`` (issue #717) — which the default does, so a
+    client that lists no grant types still refreshes.
 
     Raises:
         OAuthError: ``invalid_client_metadata`` when ``grant_types`` is not
