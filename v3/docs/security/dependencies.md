@@ -182,30 +182,28 @@ and no `@astrojs/node`. `npm audit fix` moves `astro` to 7.4.12 (floor raised
 to `^7.4.12`) and, within their declared ranges, rolldown 1.2.19, Vite 8.3.8,
 eslint 10.15.0 and typescript-eslint 8.72.2. Lint, typecheck, the
 generated-page check, the tests and the build pass; the build still logs the
-two Astro content notices. What is left in the docs site is the minimatch
-advisory below (7 moderate entries).
+two Astro content notices. What was left in the docs site was the minimatch
+advisory below (7 moderate entries), resolved on 2026-11-30.
 
-### Open: minimatch, GHSA-g3hv-75wg-m249 (moderate) — dashboard and docs site
+### Resolved: minimatch, GHSA-g3hv-75wg-m249 (moderate) — dashboard and docs site
 
 Denial of service through glob-part amplification for an attacker-controlled
-pattern; fixed only in `minimatch` 11.0.1 (published 2026-10-30). All 11
-entries in each project are this one advisory, reached through the lint and
-type-generation tooling:
+pattern, in `minimatch` 7.0.0 up to 11.0.0; fixed in 11.0.1 (published
+2026-10-30). It reached both projects only through their lint tooling:
+`eslint` and `@eslint/config-array`, and `typescript-eslint` →
+`@typescript-eslint/typescript-estree`, all on `minimatch` 10.2.6. The
+patterns come from this repository's own ESLint and TypeScript configuration,
+at development time; none of it is in the dashboard bundle, the image or the
+docs site's output. The dashboard's `openapi-typescript` → `@redocly/openapi-core`
+path resolves `minimatch` 5.1.9, which the advisory does not cover.
 
-- `eslint` 10.14.0 and `@eslint/config-array` → `minimatch` 10.2.6;
-  `typescript-eslint` 8.72.1 → `@typescript-eslint/typescript-estree` →
-  `minimatch` 10.2.6 (both projects);
-- dashboard only: `openapi-typescript` 7.13.0 → `@redocly/openapi-core`
-  1.34.22 → `minimatch` 5.1.9.
-
-These are the newest releases, and each still requires `minimatch` below 11
-(`openapi-typescript` requires `@redocly/openapi-core` ^1.34). The patterns
-they match come from this repository's own ESLint, TypeScript and OpenAPI
-configuration, at development time; none of it is in the dashboard bundle, the
-image or the docs site's output. No override: forcing `minimatch` 11 under
-ESLint would put an untested major beneath the tool that decides which files
-get linted. **Recheck** when ESLint, typescript-eslint or openapi-typescript
-take `minimatch` ≥ 11.0.1, or at the next sweep.
+`eslint` 10.16.0 (2026-11-27), `@eslint/config-array` 0.23.7 and
+`typescript-eslint` 8.74.0 (2026-11-23) take `minimatch` ^11.0.1. On
+2026-11-30, before `3.0.0-rc13`, `npm audit fix` moved both lockfiles within
+the declared ranges (dashboard: `eslint` 10.16.0, `minimatch` 11.0.9; docs
+site: `minimatch` 11.0.8, `typescript-eslint` 8.74.0), with no override.
+Lint, tests and build pass in both projects, and `npm audit` reports nothing
+for either.
 
 ### Open: zod, GHSA-mrhx-c7xc-m3w5 (high) — extension tooling
 
