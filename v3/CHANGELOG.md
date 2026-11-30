@@ -10,6 +10,21 @@ ADRs, phase-gate records, SPEC index docs, CI and release plumbing) are left
 out on purpose; they moved the project forward but nothing in them is a
 capability a user would notice.
 
+## Unreleased
+
+### Install
+
+- **The server password goes into a password window.** For a server you
+  log in to with a password, the setup guide starts the key step itself
+  and your computer shows a palaia password window (macOS, Windows with
+  Git Bash, a Linux desktop): no terminal, no Run button. If your app first
+  asks whether the guide may run a command, the guide tells you to allow
+  it. Cancel stops it and changes nothing. The password is used once and
+  saved nowhere. Where no window can be shown, or none showed, the step
+  asks in the terminal as before (`PALAIA_KEY_TERMINAL=1` skips the
+  window). Windows without Git Bash still types the password at ssh's own
+  prompt. (#700)
+
 ## 3.0.0-rc13 — 2026-11-30 (release candidate)
 
 Setup in German, palaia next to the services already on a server, and the
@@ -53,16 +68,6 @@ pre-release — the `:beta` channel.
   usual browser with its password manager for the account step, and
   connects the Claude app with the prefilled **Add to Claude** button or
   the exact address palaia shows. (#699, #702, #704, #705)
-- **The server password goes into a password window.** For a server you
-  log in to with a password, the setup guide starts the key step itself
-  and your computer shows a palaia password window (macOS, Windows with
-  Git Bash, a Linux desktop): no terminal, no Run button. If your app first
-  asks whether the guide may run a command, the guide tells you to allow
-  it. Cancel stops it and changes nothing. The password is used once and
-  saved nowhere. Where no window can be shown, or none showed, the step
-  asks in the terminal as before (`PALAIA_KEY_TERMINAL=1` skips the
-  window). Windows without Git Bash still types the password at ssh's own
-  prompt. (#700)
 
 ### Fixed
 
