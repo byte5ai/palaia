@@ -41,7 +41,7 @@ Think Home Assistant, for your AI tools.
 </p>
 
 > [!NOTE]
-> **palaia v3 is a release candidate (`3.0.0-rc12`).** Everything below works and is
+> **palaia v3 is a release candidate (`3.0.0-rc13`).** Everything below works and is
 > tested. Try it, keep backups, and [tell us what breaks](https://github.com/byte5ai/palaia/issues).
 > palaia v2 is [retired](#already-using-palaia-v2) and gets critical fixes only.
 
@@ -95,6 +95,7 @@ in the dashboard.
 | A Synology NAS | Paste one file into Container Manager, no terminal: [step-by-step guide](v3/site/docs/src/content/docs/install-synology.md) |
 | A Raspberry Pi | The command above works on 64-bit Raspberry Pi OS with Docker. A ready-to-flash card image is [in progress](v3/deploy/pi-image/) |
 | A rented server (Hetzner, DigitalOcean, AWS, …) | Paste [`cloud-init.yaml`](v3/deploy/cloud-init.yaml) into your provider's user-data field. It installs everything and keeps the hub off the open internet |
+| A Linux server you already use | Over SSH, run `curl -fsSL https://get.palaia.ai \| sh`. It shares Docker and Tailscale and leaves your other services running; `PALAIA_CHECK=1` before `sh` only shows what it would change ([details](v3/site/docs/src/content/docs/install.md#on-a-server-that-already-runs-other-things)) |
 | Umbrel, CasaOS, Runtipi, TrueNAS SCALE | [Packages are ready](v3/deploy/stores/); until they are in the official catalogs, use the command above |
 | Docker Compose or Portainer | [`docker-compose.yml`](v3/deploy/docker-compose.yml) |
 
@@ -143,7 +144,7 @@ Everything is managed from a dashboard in your browser:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="v3/docs/assets/readme/dashboard-apps-dark.png">
-  <img src="v3/docs/assets/readme/dashboard-apps-light.png" alt="AI apps: connect Claude Code, Codex, ChatGPT and others, each with its own access key">
+  <img src="v3/docs/assets/readme/dashboard-apps-light.png" alt="AI apps: connect Claude Code, Codex, ChatGPT and others, each with its own sign-in or access key">
 </picture>
 
 <p align="center"><b>AI apps</b></p>

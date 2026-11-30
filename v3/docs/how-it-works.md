@@ -8,7 +8,7 @@ to understand it before they trust it.
 ## What you get, in detail
 
 Grouped by what it does for you, not by what module it lives in. Every item below
-ships in `3.0.0-rc12` unless it says it is planned; the full list is in
+ships in `3.0.0-rc13` unless it says it is planned; the full list is in
 [`CHANGELOG.md`](../CHANGELOG.md).
 
 ### Memory that outlives the session
@@ -26,7 +26,9 @@ ships in `3.0.0-rc12` unless it says it is planned; the full list is in
 - **Looking something up costs no model call.** Recall is an index query — full-text,
   vectors, and a rank fusion over the two — not a second AI deciding what to fetch.
   There is no extra API request and no token bill beyond the text you get back, and
-  once the local embedding model is cached, it keeps working with the network off.
+  once the local embedding model is downloaded, it keeps working with the network off.
+  The model is downloaded once into the hub's data folder (`/data/models` in Docker)
+  and loaded from there after a restart; backups leave it out.
   (Filing what an agent learned is the other half, and that one *does* use a model:
   the curator, asynchronously, off the request path.)
 - **Temporary memories for one task.** Give a trip, a report or a migration its
@@ -58,6 +60,15 @@ ships in `3.0.0-rc12` unless it says it is planned; the full list is in
 - **Real auth, not a shared secret.** Sign in with GitHub, Google or any OIDC
   provider, plus a full OAuth 2.1 authorization server (dynamic client registration,
   PKCE, token rotation), plus per-client tokens for tools that don't do OAuth.
+  An app can also sign in with its published client identity, as Claude and ChatGPT
+  do by default (the ChatGPT sign-in is not yet checked with ChatGPT
+  itself).
+- **Claude Code signs in with your palaia account.** With cloud access on, its connect
+  page gives one paste for every folder and a browser sign-in, with no key to copy,
+  and says when it is connected; it also offers "Connect again" and "Sign out".
+  Without cloud access, the same paste carries an access key. For apps on your
+  network, the connect page shows only the next step and one status line; the rest
+  is under "More options".
 - **Per-client tool profiles.** Give your phone's assistant a narrow tool set and
   your desktop everything, from one place, with zero client-side config. Each profile
   is its own endpoint URL.
@@ -100,6 +111,18 @@ ships in `3.0.0-rc12` unless it says it is planned; the full list is in
   marketplace, profile editor, health, and a command palette (Ctrl+K / ⌘K) that
   reaches every page and finds a note in any memory. Three in-chat MCP Apps (hub status, recall
   explorer, review queue) cover the everyday checks without a browser tab.
+- **Setup in German or English.** The page that joins a server to your tailnet and
+  the first-run setup, up to connecting your first AI app, follow the browser's
+  language (English for any other); the rest of the dashboard is in English.
+- **An installer that moves aside for what already runs.**
+  `curl -fsSL https://get.palaia.ai | sh` sets up Docker, Tailscale and the hub on a
+  new server or one in use. It shares Docker and the server's Tailscale connection
+  and name, never stops, resets or deletes anything else, stops with a free port to
+  use when palaia's is taken, and says at the end whether the other services are as
+  before.
+  `PALAIA_CHECK=1` only looks, `PALAIA_FRESH=1` backs palaia's data up and starts
+  from scratch, and `PALAIA_TS_HOSTNAME` names palaia in the tailnet
+  ([install](../site/docs/src/content/docs/install.md#on-a-server-that-already-runs-other-things)).
 - **One-click backup** of the entire hub home, and a documented offline restore
   ([backup & restore](backup-restore.md)). Backups can also run **on a schedule**
   into folders you name, shown under Settings › Backups, and a memory can be

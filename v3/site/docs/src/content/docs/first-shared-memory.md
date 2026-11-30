@@ -18,24 +18,21 @@ assumes you named it something you'll recognize, like "work" or "home".
 
 Pick one from [Connect your AI](/connect/) — [Claude Code
 CLI](/connect/clients/claude-code-cli/) is a good first choice if you
-already have it installed. Open a terminal where it's set up and paste
-this to it directly, letting it configure itself:
+already have it installed. In the dashboard, open **AI apps** and click
+**Connect** next to Claude Code CLI. The panel shows one step at a time,
+already filled in with your own hub's address:
 
-```text
-Please connect yourself to my palaia hub as an MCP server:
-http://palaia.local:8420/mcp/default
-Send the header "Authorization: Bearer <paste-your-token>" with every request.
-Then run a test recall and tell me what you found.
-```
+- **With cloud access on**, Claude Code signs in with your palaia account.
+  Paste the lines the panel shows into a terminal and press Enter. Your
+  browser opens: sign in and click **Allow**. There is no key to copy.
+- **Without cloud access**, click **Create access key**, then paste the
+  command the panel shows into a terminal. The key is already in it, and
+  palaia shows it only once.
 
-(Replace `<paste-your-token>` with the token the dashboard shows when you
-click **Issue token** for this tool on its connect page — it is shown once,
-and every request needs it. Replace the address with your own hub's, too:
-the dashboard's connect page shows the exact one, starting with the address
-you opened it at — for a server set up with the `get.palaia.ai` command
-usually `http://palaia/`.) It should report
-back that the connection worked and that your memory is currently empty —
-that's expected, you haven't saved anything yet.
+The panel says "Waiting for Claude Code CLI …" until palaia hears from it,
+then **Connected**. Now ask Claude Code what it finds in your palaia
+memory. It should say that the connection works and that your memory is
+still empty — that's expected, you haven't saved anything yet.
 
 Now give it something worth keeping:
 
@@ -52,9 +49,10 @@ asking it to. If it doesn't, you can ask directly: "please save that."
 This is the part that matters — a memory only one tool uses is just that
 tool's notes. Pick a *different* tool from the same list —
 [Codex](/connect/clients/codex/) is a natural second if the first one was
-Claude Code, or use anything else on the list. Same pattern: paste the same
-kind of self-configuring message (each tool's page has its own exact
-wording), swapping in your address.
+Claude Code, or use anything else on the list. Same pattern: click
+**Connect** next to it on the **AI apps** page and follow the step the
+panel shows (each tool's page under [Connect your AI](/connect/) has the
+details).
 
 Then ask it something the first tool was never told directly:
 

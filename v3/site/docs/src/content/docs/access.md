@@ -61,6 +61,22 @@ laptop — a shared service, something you're trying out — where you'd
 rather it could look things up but never write anything. Revoking one
 connection takes effect immediately and doesn't touch any of the others.
 
+## Apps that sign in with your account
+
+Apps that connect from the internet, such as Claude and ChatGPT, sign in
+with your palaia account instead of using a key. Once cloud access is on,
+Claude Code can do the same, through palaia's cloud address (see
+[Claude Code CLI](/connect/clients/claude-code-cli/)). Such a sign-in has
+no key to revoke. For Claude Code, its panel on the **AI apps** page says
+when it signed in and offers **Sign out**. After that, Claude Code can no longer renew its
+sign-in and stops reading and saving once the current one runs out,
+within 15 minutes by default.
+
+An app stays signed in only if it asked for that when it first connected,
+or named no sign-in methods at all. Claude, Claude Code, Codex and the
+Claude Desktop extension stay signed in. An app that did not ask signs in
+again each time its access runs out, after 15 minutes by default.
+
 ## If something looks wrong
 
 A tool's connection status is checked independently by that tool and by

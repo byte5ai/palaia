@@ -10,7 +10,11 @@ ADRs, phase-gate records, SPEC index docs, CI and release plumbing) are left
 out on purpose; they moved the project forward but nothing in them is a
 capability a user would notice.
 
-## Unreleased
+## 3.0.0-rc13 — 2026-11-30 (release candidate)
+
+Setup in German, palaia next to the services already on a server, and the
+Claude apps and ChatGPT connect with their default settings. Still a
+pre-release — the `:beta` channel.
 
 ### Install
 

@@ -20,13 +20,15 @@ claude mcp login palaia
 
 The dashboard's connect page shows it with your hub's public address in place of `https://palaia.example.com`. A browser window opens: sign in and choose **Allow**. If none opens, the terminal shows the link to open yourself.
 
+The connect page says "Waiting for Claude Code CLI …" until the sign-in is done, then **Connected** with the time Claude Code CLI signed in. From then on it offers **Connect again**, for another computer or after you removed palaia from Claude Code CLI, and **Sign out**.
+
 Lines saying "No MCP server named palaia" are fine. No terminal open? In the Claude app's Code tab, choose Terminal (Ctrl+`). It says "command not found: claude"? Then install Claude Code for the terminal first: code.claude.com/docs/en/setup
 
 Added palaia to Claude Code before, for one folder only? Paste this once in that folder too, or Claude Code keeps the old setup there.
 
 ## Or use an access key
 
-Without cloud access, or if you would rather use a key, paste this into a terminal instead. Like the sign-in paste, it first removes an earlier palaia entry, so it works again for a new key.
+Without cloud access, or if you would rather use a key, paste this into a terminal instead. Like the sign-in paste, it first removes an earlier palaia entry, so it works again for a new key. With cloud access on, the connect page has the key under **More options** › **Use an access key instead**.
 
 ```bash
 claude mcp remove --scope local palaia
