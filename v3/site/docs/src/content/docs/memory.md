@@ -128,6 +128,12 @@ when it checks your memory before answering something on your behalf; see
 [Your first shared memory](/first-shared-memory/) for what that looks
 like from the AI's side.
 
+Finding notes by meaning needs a small model (about 90 MB). palaia
+downloads it once, the first time it needs it, into its own data folder
+(`/data/models` in the Docker install), and loads it from there after
+every restart. Until the model is there, for example while the machine has
+no internet, search finds notes by their words only and says so.
+
 To search every memory at once, press Ctrl+K (⌘K on a Mac) or `/` anywhere
 in the dashboard, or use the search field at the top of the sidebar. Type a
 few letters and pick a note: it opens in its memory. The same field takes

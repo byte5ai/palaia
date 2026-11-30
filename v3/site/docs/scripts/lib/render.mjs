@@ -108,6 +108,10 @@ function renderSignInSection(client, signInAddress) {
     `The dashboard's connect page shows it with your hub's public address in place of \`${PLACEHOLDER_ISSUER}\`. ` +
       "A browser window opens: sign in and choose **Allow**. If none opens, the terminal shows the link to open yourself.",
     "",
+    `The connect page says "Waiting for ${client.name} …" until the sign-in is done, then **Connected** with ` +
+      `the time ${client.name} signed in. From then on it offers **Connect again**, for another computer or after ` +
+      `you removed palaia from ${client.name}, and **Sign out**.`,
+    "",
     ...(client.terminalHint ? [client.terminalHint, ""] : []),
     ...(client.earlierSetupHint ? [client.earlierSetupHint, ""] : []),
   ].join("\n");
@@ -146,7 +150,8 @@ export function renderGuidedPage(client, skillSupport, signInAddress) {
     "",
     client.signIn
       ? "Without cloud access, or if you would rather use a key, paste this into a terminal instead. " +
-          "Like the sign-in paste, it first removes an earlier palaia entry, so it works again for a new key."
+          "Like the sign-in paste, it first removes an earlier palaia entry, so it works again for a new key. " +
+          "With cloud access on, the connect page has the key under **More options** › **Use an access key instead**."
       : "Paste this into a terminal where the tool is already set up. It adds the connection; nothing else changes.",
     "",
     fence("bash", command).trimEnd(),
