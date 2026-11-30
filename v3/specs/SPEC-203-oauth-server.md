@@ -19,9 +19,13 @@ advice. **Fable security review is mandatory before merge.**
 ## Deliverables
 1. **Endpoints**: `/.well-known/oauth-authorization-server`,
    `/.well-known/oauth-protected-resource/<profile>` (one per mounted MCP
-   profile), `/authorize`, `/token`, `/revoke`, `/register` (DCR fallback),
+   profile; the same document also at the RFC 9728 path-inserted address
+   `/.well-known/oauth-protected-resource/mcp/<profile>`), `/authorize`,
+   `/token`, `/revoke`, `/register` (DCR fallback),
    `/login` (local admin account this SPEC; IdPs are SPEC-204). Authorization
-   Code + PKCE (S256) for interactive clients; `client_credentials` for
+   Code + PKCE (S256) for interactive clients, with refresh tokens issued and
+   accepted only for a client registered for the `refresh_token` grant
+   (`unauthorized_client` otherwise, RFC 6749 §5.2); `client_credentials` for
    machine clients (admin-provisioned only, no refresh tokens).
 2. **Client registration**: CIMD-first (validate client-id metadata documents,
    SSRF-safe fetch), RFC 7591 DCR as legacy fallback; **registered-client GC**

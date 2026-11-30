@@ -41,6 +41,23 @@ standard `OAuth 2.1` flow with dynamic client registration — again, not a
 palaia invention, so any client library that already speaks it works
 without palaia-specific code.
 
+A few details a client author runs into:
+
+- A client can also sign in with a client ID that is the `https://`
+  address of its own published metadata, the way Claude, Claude Code and
+  ChatGPT do.
+- Every client signs in as a public client, with `PKCE` and no secret or
+  key of its own. A metadata document must offer `none` among its
+  `token_endpoint_auth_methods_supported`; a sign-in request that sends a
+  secret anyway gets `invalid_client`.
+- palaia issues and accepts a `refresh_token` only for a client whose
+  registration includes that grant, or names no `grant_types` at all.
+  Without it, the client signs in again when its access token runs out
+  (after 15 minutes by default).
+- The sign-in details for a connection address are published at
+  `/.well-known/oauth-protected-resource/mcp/<profile>`, and every
+  connection address answers with or without a slash at the end.
+
 ## Building an add-on
 
 The marketplace's tools are built against a small, independently

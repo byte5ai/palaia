@@ -1,7 +1,7 @@
 {
   "name": "palaia-v3-web",
   "private": true,
-  "version": "3.0.0-rc12",
+  "version": "3.0.0-rc13",
   "type": "module",
   "engines": {
     "node": ">=26"

@@ -17,7 +17,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { connectPanelMessages } from "../../components/ConnectPanel.messages";
 import { ToastProvider } from "../../components/Toast";
-import type { SetupStatus, TokenInfo } from "../../lib/api/client";
+import type { SetupStatus, SignedInApp, TokenInfo } from "../../lib/api/client";
+import { CLAUDE_CODE_CLIENT_ID } from "../../lib/clients";
 import { clientMessages } from "../../lib/clients.messages";
 import { formatMessages } from "../../lib/format.messages";
 import { cloudStepMessages } from "./CloudStep.messages";
@@ -65,7 +66,12 @@ interface Call {
 function fakeHub(initial: SetupStatus) {
   // `unreachable`: how many self-tests fail before the address answers (a
   // new tunnel or Funnel address that is not reachable yet).
-  const state = { status: initial, unreachable: 0, tokens: [] as TokenInfo[] };
+  const state = {
+    status: initial,
+    unreachable: 0,
+    tokens: [] as TokenInfo[],
+    signIns: [] as SignedInApp[],
+  };
   const calls: Call[] = [];
   const json = (body: unknown, status = 200) =>
     Promise.resolve(
@@ -106,6 +112,8 @@ function fakeHub(initial: SetupStatus) {
         return json({ restarting: true }, 202);
       case "GET /api/auth/tokens":
         return json(state.tokens);
+      case "GET /api/auth/sign-ins":
+        return s.sign_in_active ? json(state.signIns) : json({ detail: "Not Found" }, 404);
       case "POST /api/auth/tokens": {
         const info: TokenInfo = {
           id: `tok_${state.tokens.length + 1}`,
@@ -117,7 +125,7 @@ function fakeHub(initial: SetupStatus) {
           last_used_at: null,
         };
         state.tokens.push(info);
-        return json({ info, token: "plt_test_key" }, 201);
+        return json({ info, token: `plt_test_key${state.tokens.length > 1 ? state.tokens.length : ""}` }, 201);
       }
       case "GET /api/gateway/profiles":
         return json([
@@ -173,6 +181,13 @@ function fakeHub(initial: SetupStatus) {
           ],
         });
       default:
+        if (method === "DELETE" && url.pathname.startsWith("/api/auth/tokens/")) {
+          const id = decodeURIComponent(url.pathname.split("/").pop()!);
+          state.tokens = state.tokens.map((t) =>
+            t.id === id ? { ...t, revoked_at: "2026-11-29T10:05:00Z" } : t,
+          );
+          return Promise.resolve(new Response(null, { status: 204 }));
+        }
         return json({ detail: "not in this fake" }, 404);
     }
   });
@@ -462,7 +477,9 @@ describe("first-run setup", () => {
     expect(apps[1]).toMatch(/^ChatGPT/);
     expect(apps.some((a) => /Claude Code CLI/.test(a))).toBe(true);
     expect(screen.getByText(`${PUBLIC}/mcp/default`)).toBeInTheDocument();
-    expect(screen.getByText(/settings → connectors/i)).toBeInTheDocument();
+    // Issue 714: Claude's menu as Anthropic's help pages name it today.
+    expect(screen.getByText(/open customize → connectors\./i)).toBeInTheDocument();
+    expect(screen.queryByText(/settings → connectors/i)).not.toBeInTheDocument();
 
     // Issue 648: ChatGPT's steps follow OpenAI's current flow (Plugins, no
     // developer mode) and say up front which plans can save notes.
@@ -507,6 +524,102 @@ describe("first-run setup", () => {
     );
     // The copy-the-address way stays beside it.
     expect(screen.getByText(`${PUBLIC}/mcp/default`)).toBeInTheDocument();
+  });
+
+  // Issue 703: Claude Code signs in with the palaia account once cloud
+  // access works, so the person pastes no key at all.
+  it("lets Claude Code sign in with the palaia account once cloud access works", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const hub = fakeHub(
+        freshStatus({
+          goal: "cloud",
+          vaults: ["work"],
+          profiles: ["default"],
+          owner_configured: true,
+          mode: "cloud",
+          configured_mode: "cloud",
+          sign_in_active: true,
+          configured_sign_in: true,
+          issuer: PUBLIC,
+          configured_issuer: PUBLIC,
+          public_url: PUBLIC,
+          cloud_ready: true,
+          cloud_verified: true,
+        }),
+      );
+      renderWizard();
+      await screen.findByRole("heading", { name: /connect your ai app/i });
+      fireEvent.click(screen.getByRole("radio", { name: /^Claude Code CLI/ }));
+
+      const command = await screen.findByText(/^claude mcp remove --scope local palaia/);
+      expect(command.textContent).toBe(
+        [
+          "claude mcp remove --scope local palaia",
+          "claude mcp remove --scope user palaia",
+          `claude mcp add --transport http --scope user palaia ${PUBLIC}/mcp/default/`,
+          "claude mcp login palaia",
+        ].join("\n"),
+      );
+      expect(screen.getByText("Waiting for Claude Code CLI …")).toBeInTheDocument();
+      expect(hub.calls.some((c) => c.method === "POST" && c.path === "/api/auth/tokens")).toBe(false);
+
+      // Claude Code finishes signing in.
+      hub.state.signIns = [
+        {
+          client_id: CLAUDE_CODE_CLIENT_ID,
+          client_name: "Claude Code",
+          profile: "default",
+          signed_in_at: new Date().toISOString(),
+        },
+      ];
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(await screen.findByText("Connected", { selector: ".pill" })).toBeInTheDocument();
+      expect(screen.queryByText(/Waiting for/)).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // Issue 703: palaia had seen a request (the hub-wide "first request"
+  // milestone stays set), and the old key's last request said "Connected"
+  // while the replaced key never arrived. The step now waits for the new key.
+  it("after replacing Claude Code's key, waits for the new key, not the old request", async () => {
+    const hub = fakeHub(
+      freshStatus({
+        goal: "private",
+        vaults: ["work"],
+        profiles: ["default"],
+        skipped: ["account"],
+        client_connected: true,
+      }),
+    );
+    hub.state.tokens = [
+      {
+        id: "tok_old",
+        name: "Claude Code CLI",
+        profile: "default",
+        scopes: [],
+        created_at: "2026-11-29T09:00:00Z",
+        revoked_at: null,
+        last_used_at: new Date(Date.now() - 120_000).toISOString(),
+      },
+    ];
+    renderWizard("/onboarding?step=connect");
+    await screen.findByRole("heading", { name: /connect your ai app/i });
+    fireEvent.click(screen.getByRole("radio", { name: /^Claude Code CLI/ }));
+    expect(await screen.findByText("Last request 2 min ago")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Replace access key" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Replace access key" }));
+
+    const command = await screen.findByText(/^claude mcp remove[^]*Bearer plt_test_key2"/);
+    expect(command.textContent).toMatch(/^claude mcp remove --scope local palaia\nclaude mcp remove --scope user palaia\n/);
+    expect(screen.getByText("Waiting for Claude Code CLI …")).toBeInTheDocument();
+    expect(screen.queryByText("Connected", { selector: ".pill" })).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(hub.state.tokens.find((t) => t.id === "tok_old")?.revoked_at).not.toBeNull(),
+    );
   });
 
   it("shows no Add to Claude link while cloud access is off", async () => {
@@ -887,6 +1000,36 @@ describe("first-run setup in the browser's language (issue 704)", () => {
     expectNoEnglish();
   });
 
+  it("says in German how long ago the key was used, with one period", async () => {
+    // German `timeAgo` ends in an abbreviation ("vor 2 Min."): the status
+    // line must not add a second period after it.
+    prefer(["de"]);
+    const hub = fakeHub(
+      freshStatus({
+        goal: "private",
+        vaults: ["work"],
+        profiles: ["default"],
+        skipped: ["account"],
+      }),
+    );
+    hub.state.tokens = [
+      {
+        id: "tok_used",
+        name: "Claude Code CLI",
+        profile: "default",
+        scopes: [],
+        created_at: "2026-11-29T09:00:00Z",
+        revoked_at: null,
+        last_used_at: new Date(Date.now() - 120_000).toISOString(),
+      },
+    ];
+    renderWizard("/onboarding?step=connect");
+    await screen.findByRole("heading", { name: "Verbinde deine KI-App" });
+    fireEvent.click(screen.getByRole("radio", { name: /^Claude Code CLI/ }));
+    const line = await screen.findByText(/^Letzte Anfrage vor 2 Min/);
+    expect(line.textContent).toBe("Letzte Anfrage vor 2 Min.");
+  });
+
   it("speaks German for every app on the private network, through creating its key", async () => {
     prefer(["de-DE", "de"]);
     fakeHub(
@@ -902,7 +1045,7 @@ describe("first-run setup in the browser's language (issue 704)", () => {
     const cards = () => screen.getAllByRole("radio");
     const names = cards().map((card) => card.textContent ?? "");
     expect(names).toContain("Eine andere KI-Appein paar Minuten");
-    expect(names).toContain("Claude Code CLIein Befehl · 1 Min.");
+    expect(names).toContain("Claude Code CLIeinmal einfügen · 1 Min.");
     expect(names.some((name) => name.startsWith("ChatGPT Desktop / Codex"))).toBe(true);
 
     for (const name of names) {
@@ -914,7 +1057,7 @@ describe("first-run setup in the browser's language (issue 704)", () => {
       await screen.findByText(/^Gedächtnis$/); // the tool set's memories have loaded
       expectNoEnglish();
       fireEvent.click(create);
-      await screen.findByText("Verbindung testen");
+      await screen.findByText(/^Warte auf .* …$/);
       expectNoEnglish();
       for (const tab of screen.queryAllByRole("tab")) {
         fireEvent.click(tab);
@@ -938,9 +1081,10 @@ describe("first-run setup in the browser's language (issue 704)", () => {
 
     fireEvent.click(screen.getByRole("radio", { name: /^Claude Code CLI/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Zugangsschlüssel erstellen" }));
-    fireEvent.click(await screen.findByRole("tab", { name: "Prompt" }));
-    const prompt = screen.getByText(/Bitte verbinde dich als MCP-Server/).textContent ?? "";
-    expect(prompt).toContain("/mcp/default");
+    fireEvent.click(await screen.findByText("Weitere Optionen", { selector: "summary" }));
+    const prompt =
+      screen.getByText(/^Bitte verbinde Claude Code für alle meine Ordner/).textContent ?? "";
+    expect(prompt).toContain(`--scope user palaia ${window.location.origin}/mcp/default/`);
     expect(prompt).toContain('"Authorization: Bearer plt_test_key"');
 
     fireEvent.click(screen.getByRole("radio", { name: /^ChatGPT Desktop \/ Codex/ }));
@@ -981,6 +1125,8 @@ describe("first-run setup in the browser's language (issue 704)", () => {
     );
     renderWizard("/onboarding?step=connect");
     await screen.findByRole("heading", { name: "Verbinde deine KI-App" });
+    // Claude's own menu in German (issue 714).
+    expect(screen.getByText(/Anpassen → Connectors\./)).toBeInTheDocument();
     expectNoEnglish();
     fireEvent.click(screen.getAllByRole("radio").find((r) => /^ChatGPT(?! Desktop)/.test(r.textContent ?? ""))!);
     expect(await screen.findByText(/^Damit ChatGPT im Browser Notizen speichern kann/)).toBeInTheDocument();

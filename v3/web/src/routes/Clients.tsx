@@ -22,7 +22,7 @@ import { ErrorState, LoadingState } from "../components/EmptyState";
 import { SkillPanel } from "../components/SkillPanel";
 import { StatusPill, type StatusTone } from "../components/StatusPill";
 import { useToast } from "../components/Toast";
-import type { GatewayProfile, TokenInfo } from "../lib/api/client";
+import type { GatewayProfile, SignedInApp, TokenInfo } from "../lib/api/client";
 import { api, ApiError } from "../lib/api/client";
 import {
   CLIENTS,
@@ -51,6 +51,15 @@ interface AppStatus {
    * in plain text instead of repeating a pill on every such row. */
   untouched: boolean;
   lastUsed: string | null;
+  /** Issue 703: signed in with the owner's account (no access key), since when. */
+  signedInAt: string | null;
+}
+
+/** When the app last signed in with the owner's account, if it did. */
+function signedInAt(client: ClientEntry, signIns: SignedInApp[]): string | null {
+  if (client.kind !== "guided" || !client.signIn) return null;
+  const id = client.signIn.clientId;
+  return signIns.find((entry) => entry.client_id === id)?.signed_in_at ?? null;
 }
 
 /** The live keys of an app, newest use first. */
@@ -69,10 +78,11 @@ function statusOf(
   keys: TokenInfo[],
   mode: HubMode | null,
   cloudReady: boolean,
+  signIns: SignedInApp[] = [],
 ): AppStatus {
   const lastUsed = keys.find((k) => k.last_used_at)?.last_used_at ?? null;
   if (client.kind === "notYet") {
-    const base = { how: "Connects from the internet", untouched: false, lastUsed: null };
+    const base = { how: "Connects from the internet", untouched: false, lastUsed: null, signedInAt: null };
     if (cloudReady && client.oauthConnect) {
       return {
         ...base,
@@ -93,8 +103,20 @@ function statusOf(
   }
   const how = client.kind === "download" ? "One-click download"
     : client.desktopSetup ? "On your private network" : capitalize(client.estimate);
+  const signedIn = signedInAt(client, signIns);
   if (lastUsed) {
-    return { tone: "ok", label: "Connected", line: `Last request ${timeAgo(lastUsed)}`, how, untouched: false, lastUsed };
+    return { tone: "ok", label: "Connected", line: `Last request ${timeAgo(lastUsed)}`, how, untouched: false, lastUsed, signedInAt: signedIn };
+  }
+  if (signedIn) {
+    return {
+      tone: "ok",
+      label: "Connected",
+      line: `Signed in ${timeAgo(signedIn)}`,
+      how: "Signs in with your palaia account",
+      untouched: false,
+      lastUsed,
+      signedInAt: signedIn,
+    };
   }
   if (keys.length > 0) {
     return {
@@ -104,9 +126,10 @@ function statusOf(
       how,
       untouched: false,
       lastUsed,
+      signedInAt: null,
     };
   }
-  return { tone: "neutral", label: "Ready to connect", line: how, how, untouched: true, lastUsed };
+  return { tone: "neutral", label: "Ready to connect", line: how, how, untouched: true, lastUsed, signedInAt: null };
 }
 
 /** Two letters that stand for an app in its row. Not a logo: palaia shows no
@@ -120,7 +143,7 @@ function monogram(client: ClientEntry): string {
 
 /** What a row's button says: what opening the panel is for. */
 function actionLabel(client: ClientEntry, keys: TokenInfo[], status: AppStatus): string {
-  if (keys.length > 0) return "Manage";
+  if (keys.length > 0 || status.signedInAt) return "Manage";
   if (client.kind === "notYet" && !status.untouched) return "How to connect";
   return "Connect";
 }
@@ -384,6 +407,8 @@ export function Clients() {
   const [keyStoreMissing, setKeyStoreMissing] = useState(false);
   const [profiles, setProfiles] = useState<GatewayProfile[]>([]);
   const [attempt, setAttempt] = useState(0);
+  // Issue 703: apps signed in with the owner's account instead of a key.
+  const [signIns, setSignIns] = useState<SignedInApp[]>([]);
 
   useEffect(() => {
     let cancelled = false;
@@ -409,6 +434,15 @@ export function Clients() {
       })
       .catch(() => {
         // No gateway: every address uses the default tool set.
+      });
+    api
+      .listSignIns()
+      .then((list) => {
+        if (!cancelled) setSignIns(list);
+      })
+      .catch(() => {
+        // No sign-in server (404), or a passing failure: no app is shown as
+        // signed in.
       });
     return () => {
       cancelled = true;
@@ -450,6 +484,22 @@ export function Clients() {
 
   function upsert(info: TokenInfo) {
     setTokens((prev) => [...(prev ?? []).filter((t) => t.id !== info.id), info]);
+  }
+
+  // One entry per app and tool set, as the hub lists them.
+  function markSignedIn(signIn: SignedInApp) {
+    setSignIns((prev) => [
+      signIn,
+      ...prev.filter(
+        (entry) => entry.client_id !== signIn.client_id || entry.profile !== signIn.profile,
+      ),
+    ]);
+  }
+
+  function markSignedOut(clientId: string, profile: string) {
+    setSignIns((prev) =>
+      prev.filter((entry) => entry.client_id !== clientId || entry.profile !== profile),
+    );
   }
 
   function markRevoked(ids: string[]) {
@@ -496,16 +546,20 @@ export function Clients() {
   const cloudReady = issuer !== null;
   const selected = CLIENTS.find((c) => c.id === params.get("app")) ?? null;
   const keysOf = (client: ClientEntry) => liveKeys(tokens ?? [], client.name);
-  const statusFor = (client: ClientEntry) => statusOf(client, keysOf(client), mode, cloudReady);
+  const statusFor = (client: ClientEntry) => statusOf(client, keysOf(client), mode, cloudReady, signIns);
   const rows = CLIENTS.map((client) => {
     const keys = keysOf(client);
-    return { client, keys, status: statusOf(client, keys, mode, cloudReady) };
+    return { client, keys, status: statusOf(client, keys, mode, cloudReady, signIns) };
   });
-  const connectedCount = rows.filter((row) => row.status.lastUsed).length;
+  const connectedCount = rows.filter((row) => row.status.lastUsed || row.status.signedInAt).length;
+  const inUse = (row: (typeof rows)[number]) => row.keys.length > 0 || row.status.signedInAt !== null;
   const groups = [
-    { title: "In use", empty: "No app connected yet. Pick one below.", rows: rows.filter((row) => row.keys.length > 0) },
-    { title: "Available", empty: "Every supported app is in use.", rows: rows.filter((row) => row.keys.length === 0) },
+    { title: "In use", empty: "No app connected yet. Pick one below.", rows: rows.filter(inUse) },
+    { title: "Available", empty: "Every supported app is in use.", rows: rows.filter((row) => !inUse(row)) },
   ];
+  // Issue 703: an app that can sign in (Claude Code) does so through the
+  // public sign-in address, which has to be https.
+  const signInIssuer = issuer?.startsWith("https://") ? issuer : null;
   const selectedStatus = selected ? statusFor(selected) : null;
 
   return (
@@ -611,8 +665,11 @@ export function Clients() {
               // Remounted per app: the panel reads its starting state once.
               key={selected.id}
               client={selected}
+              signInIssuer={signInIssuer}
               onTokenIssued={upsert}
               onTokenRevoked={markRevoked}
+              onSignedIn={markSignedIn}
+              onSignedOut={markSignedOut}
             />
           ) : selected.kind === "download" ? (
             <DesktopCard

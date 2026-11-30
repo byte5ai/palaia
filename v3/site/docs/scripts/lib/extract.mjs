@@ -79,6 +79,7 @@ export async function loadCatalog() {
     const mod = await import(pathToFileURL(tmpFile).href);
     return {
       clients: mod.clientsModule.CLIENTS,
+      signInAddress: mod.clientsModule.signInAddress,
       skills: mod.skillsModule.SKILLS,
       skillSupportFor: mod.skillsModule.skillSupportFor,
       frontmatterValue: mod.skillsModule.frontmatterValue,

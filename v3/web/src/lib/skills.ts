@@ -108,7 +108,7 @@ const CLAUDE_SKILLS_FOLDER: SkillInstall = {
 // Code's `~/.claude/skills/` folder (issue 385).
 const CLAUDE_APP_SKILLS_STEPS = [
   "Download SKILL.md and zip its folder (the folder name must match the skill's name).",
-  "In claude.ai, open Settings → Capabilities → Skills and upload the zip.",
+  "In claude.ai, open Customize → Skills, click + → Create skill → Upload a skill, and choose the zip.",
 ];
 
 const SKILL_SUPPORT: Record<string, SkillSupport> = {
@@ -117,7 +117,7 @@ const SKILL_SUPPORT: Record<string, SkillSupport> = {
     kind: "supported",
     install: {
       headline:
-        "Add it as a capability in your account settings — Claude Desktop uses them too.",
+        "Add it as a skill to your Claude account — Claude Desktop uses it too.",
       steps: [
         ...CLAUDE_APP_SKILLS_STEPS,
         "Claude Desktop picks it up with the same account — the memory itself still needs the bundle above.",
@@ -127,7 +127,7 @@ const SKILL_SUPPORT: Record<string, SkillSupport> = {
   "claude-ai": {
     kind: "supported",
     install: {
-      headline: "Add it as a capability in your account settings.",
+      headline: "Add it as a skill to your Claude account.",
       steps: [
         ...CLAUDE_APP_SKILLS_STEPS,
         "It then applies to web, desktop, mobile and Cowork — the memory itself still needs the connector below.",

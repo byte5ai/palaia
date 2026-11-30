@@ -1,13 +1,16 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  CLAUDE_CODE_CLIENT_ID,
   CLIENTS,
   CODEX_TOKEN_ENV,
   claudeInstallLink,
+  signInAddress,
   TOKEN_PLACEHOLDER,
   guidedClients,
   wizardClients,
 } from "./clients";
+import { clientMessages } from "./clients.messages";
 
 describe("client integration catalog", () => {
   it("has one entry per MASTERPLAN §6 client", () => {
@@ -57,10 +60,29 @@ describe("client integration catalog", () => {
       return client;
     };
 
-    it("Claude Code CLI attaches it with --header, the literal form the matrix ran", () => {
+    // Issue 703, every line checked against Claude Code 2.1.332: `remove`
+    // without a match prints "No MCP server named …" and changes nothing;
+    // `add` for a name that exists fails ("already exists in … config"), so
+    // the removes come first; `--scope user` reaches every folder; and
+    // `mcp get` connects once, which is the key's first use.
+    it("Claude Code CLI: removes palaia first, adds it for every folder with --header, then connects", () => {
       expect(guided("claude-code-cli").command(origin, profile, token)).toBe(
-        `claude mcp add --transport http palaia ${url} --header "Authorization: Bearer ${token}"`,
+        [
+          "claude mcp remove --scope local palaia",
+          "claude mcp remove --scope user palaia",
+          `claude mcp add --transport http --scope user palaia ${url}/ --header "Authorization: Bearer ${token}"`,
+          "claude mcp get palaia",
+        ].join("\n"),
       );
+    });
+
+    it("Claude Code CLI's prompt asks for exactly that command", () => {
+      const claude = guided("claude-code-cli");
+      for (const texts of [undefined, clientMessages.byLocale.de]) {
+        expect(claude.prompt(origin, profile, token, texts)).toContain(
+          claude.command(origin, profile, token),
+        );
+      }
     });
 
     it("Codex CLI uses the shell environment while desktop settings supply the header directly", () => {
@@ -122,6 +144,59 @@ describe("client integration catalog", () => {
           TOKEN_PLACEHOLDER,
         );
       }
+    });
+  });
+
+  // Issue 703: Claude Code signs in with the owner's palaia account instead
+  // of a key, through the public sign-in address.
+  describe("signing in instead of an access key (issue 703)", () => {
+    const claude = CLIENTS.find((c) => c.id === "claude-code-cli");
+    if (claude?.kind !== "guided" || !claude.signIn) throw new Error("expected Claude Code to sign in");
+    const signIn = claude.signIn;
+
+    it("adds palaia by the sign-in address, ending in a slash", () => {
+      // Claude Code refuses to sign in when its address is shorter than the
+      // one palaia names for itself (`/mcp/<profile>/`).
+      expect(signInAddress("https://hub.example.com", "default")).toBe(
+        "https://hub.example.com/mcp/default/",
+      );
+      expect(signInAddress("https://hub.example.com/", "work")).toBe(
+        "https://hub.example.com/mcp/work/",
+      );
+    });
+
+    it("removes palaia first, adds it for every folder without a key, then signs in", () => {
+      const url = signInAddress("https://hub.example.com", "default");
+      expect(signIn.command(url)).toBe(
+        [
+          "claude mcp remove --scope local palaia",
+          "claude mcp remove --scope user palaia",
+          `claude mcp add --transport http --scope user palaia ${url}`,
+          "claude mcp login palaia",
+        ].join("\n"),
+      );
+      expect(signIn.command(url)).not.toMatch(/Authorization|header/i);
+    });
+
+    it("its prompt carries the same address and no key, in the language it is given", () => {
+      const url = signInAddress("https://hub.example.com", "default");
+      const english = signIn.prompt(url);
+      const german = signIn.prompt(url, clientMessages.byLocale.de);
+      for (const prompt of [english, german]) {
+        expect(prompt).toContain(`claude mcp add --transport http --scope user palaia ${url}`);
+        expect(prompt).toContain("/mcp");
+        expect(prompt).not.toMatch(/Authorization|Bearer/);
+      }
+      expect(german).not.toBe(english);
+    });
+
+    it("is recognised by Claude Code's public sign-in id", () => {
+      expect(signIn.clientId).toBe(CLAUDE_CODE_CLIENT_ID);
+      expect(CLAUDE_CODE_CLIENT_ID).toBe("https://claude.ai/oauth/claude-code-client-metadata");
+    });
+
+    it("no other app claims to sign in", () => {
+      expect(guidedClients().filter((c) => c.signIn).map((c) => c.id)).toEqual(["claude-code-cli"]);
     });
   });
 
@@ -270,10 +345,16 @@ describe("client integration catalog", () => {
       const snippets: string[] = [];
       if (client.kind === "guided") {
         strings.push(client.estimate);
+        if (client.terminalHint) strings.push(client.terminalHint);
+        if (client.earlierSetupHint) strings.push(client.earlierSetupHint);
         snippets.push(
           client.command(origin, profile),
           client.prompt(origin, profile),
         );
+        if (client.signIn) {
+          const url = signInAddress(origin, profile);
+          snippets.push(client.signIn.command(url), client.signIn.prompt(url));
+        }
       } else if (client.kind === "download") {
         strings.push(client.subtitle);
       } else {

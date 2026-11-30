@@ -15,10 +15,10 @@ The Claude app on a computer in your private network — a one-click extension d
 
 ## Teach it to look things up and save things on its own
 
-Add it as a capability in your account settings — Claude Desktop uses them too.
+Add it as a skill to your Claude account — Claude Desktop uses it too.
 
 1. Download SKILL.md and zip its folder (the folder name must match the skill's name).
-2. In claude.ai, open Settings → Capabilities → Skills and upload the zip.
+2. In claude.ai, open Customize → Skills, click + → Create skill → Upload a skill, and choose the zip.
 3. Claude Desktop picks it up with the same account — the memory itself still needs the bundle above.
 
 ## Check it worked

@@ -46,6 +46,15 @@ Three things, building on each other:
    document) and ``FASTMCP_SSRF_TRUST_PROXY=1`` in an egress-proxied
    environment (see the hub fixture); skipped, not failed, when that
    network path is not available.
+
+Every test runs the CLI with a throwaway configuration (the
+``claude_sandbox`` fixtures, ``server/tests/claude_sandbox.py``, issue
+#715), never the developer's own. Tests 1 and 3 run model turns and need
+``CLAUDE_CODE_OAUTH_TOKEN`` (from ``claude setup-token``) or
+``ANTHROPIC_API_KEY``; test 2 needs no credential. All of them skip where
+managed Claude Code settings refuse the MCP servers they add. Run them with::
+
+    CLAUDE_CODE_OAUTH_TOKEN=... uv run pytest server/tests/e2e/test_spec209_client_matrix.py -v -rs
 """
 
 from __future__ import annotations
@@ -57,7 +66,6 @@ import json
 import os
 import re
 import select
-import shutil
 import socket
 import subprocess
 import sys
@@ -69,9 +77,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import pytest
-
-_CLAUDE = shutil.which("claude")
-pytestmark = pytest.mark.skipif(_CLAUDE is None, reason="claude CLI not on PATH")
+from claude_sandbox import ClaudeSandbox
 
 _SCRIPT = Path(__file__).parent / "support" / "hub_server_oauth.py"
 _STARTUP_TIMEOUT = 20.0
@@ -106,17 +112,18 @@ def _wait_for_health(port: int, timeout: float = _STARTUP_TIMEOUT) -> None:
     raise RuntimeError(f"oauth hub did not become healthy within {timeout}s: {last_error}")
 
 
-def _run_claude(args: list[str], *, cwd: Path) -> subprocess.CompletedProcess[str]:
-    assert _CLAUDE is not None
-    return subprocess.run(
-        [_CLAUDE, *args], cwd=cwd, capture_output=True, text=True, timeout=_CLAUDE_TIMEOUT
-    )
+def _run_claude(
+    claude: ClaudeSandbox, args: list[str], *, cwd: Path
+) -> subprocess.CompletedProcess[str]:
+    return claude.run(args, cwd=cwd, timeout=_CLAUDE_TIMEOUT)
 
 
-def _claude_call_tool_text(server_name: str, tool: str, prompt: str, cwd: Path) -> str:
+def _claude_call_tool_text(
+    claude: ClaudeSandbox, server_name: str, tool: str, prompt: str, cwd: Path
+) -> str:
     full_tool = f"mcp__{server_name}__{tool}"
     result = _run_claude(
-        ["-p", prompt, "--allowedTools", full_tool, "--output-format", "json"], cwd=cwd
+        claude, ["-p", prompt, "--allowedTools", full_tool, "--output-format", "json"], cwd=cwd
     )
     assert result.returncode == 0, result.stderr
     payload = json.loads(result.stdout)
@@ -228,12 +235,18 @@ class _PtySession:
     ("stdin isn't a terminal") unless it believes it is talking to one.
     """
 
-    def __init__(self, argv: list[str], *, cwd: Path) -> None:
+    def __init__(self, claude: ClaudeSandbox, args: list[str], *, cwd: Path) -> None:
         import pty
 
         self._master, slave = pty.openpty()
         self.process = subprocess.Popen(  # noqa: S603 - fixed argv, no shell
-            argv, stdin=slave, stdout=slave, stderr=slave, cwd=cwd, close_fds=True
+            claude.argv(args),
+            stdin=slave,
+            stdout=slave,
+            stderr=slave,
+            cwd=cwd,
+            env=claude.environment(),
+            close_fds=True,
         )
         os.close(slave)
 
@@ -332,8 +345,9 @@ def oauth_hub(tmp_path: Path):  # noqa: ANN201 - yields a bare port int
 
 
 def test_a_real_oauth_token_lets_claude_code_round_trip_write_search_read(
-    oauth_hub: int, tmp_path: Path
+    claude_model_sandbox: ClaudeSandbox, oauth_hub: int, tmp_path: Path
 ) -> None:
+    claude = claude_model_sandbox
     port = oauth_hub
     base_url = f"http://127.0.0.1:{port}"
     access_token = _get_real_access_token(base_url)
@@ -344,6 +358,7 @@ def test_a_real_oauth_token_lets_claude_code_round_trip_write_search_read(
     mcp_url = f"{base_url}/mcp/default/"
 
     add_result = _run_claude(
+        claude,
         [
             "mcp",
             "add",
@@ -361,10 +376,11 @@ def test_a_real_oauth_token_lets_claude_code_round_trip_write_search_read(
     assert add_result.returncode == 0, add_result.stderr
 
     try:
-        get_result = _run_claude(["mcp", "get", server_name], cwd=work_dir)
+        get_result = _run_claude(claude, ["mcp", "get", server_name], cwd=work_dir)
         assert "Connected" in get_result.stdout, get_result.stdout
 
         write_reply = _claude_call_tool_text(
+            claude,
             server_name,
             "work_memory_write",
             "Call the mcp__palaia-spec209-e2e__work_memory_write tool with "
@@ -375,6 +391,7 @@ def test_a_real_oauth_token_lets_claude_code_round_trip_write_search_read(
         assert "OAuth E2E" in write_reply
 
         search_reply = _claude_call_tool_text(
+            claude,
             server_name,
             "work_memory_search",
             "Call the mcp__palaia-spec209-e2e__work_memory_search tool with "
@@ -385,6 +402,7 @@ def test_a_real_oauth_token_lets_claude_code_round_trip_write_search_read(
         assert "OAuth E2E" in search_reply
 
         read_reply = _claude_call_tool_text(
+            claude,
             server_name,
             "work_memory_read",
             "Call the mcp__palaia-spec209-e2e__work_memory_read tool with "
@@ -394,12 +412,12 @@ def test_a_real_oauth_token_lets_claude_code_round_trip_write_search_read(
         )
         assert "real oauth token round trip" in read_reply
     finally:
-        _run_claude(["mcp", "remove", server_name, "-s", "local"], cwd=work_dir)
+        _run_claude(claude, ["mcp", "remove", server_name, "-s", "local"], cwd=work_dir)
 
 
 @pytest.mark.parametrize("slash", ["", "/"], ids=["handed-out-address", "with-slash"])
 def test_claude_mcp_get_does_not_report_a_resource_mismatch(
-    oauth_hub: int, tmp_path: Path, slash: str
+    claude_sandbox: ClaudeSandbox, oauth_hub: int, tmp_path: Path, slash: str
 ) -> None:
     """byte5ai/palaia#232, fixed: the advertised `resource` is the mount URL.
 
@@ -415,6 +433,7 @@ def test_claude_mcp_get_does_not_report_a_resource_mismatch(
     palaia hands out, and it must pass Claude Code's check for both
     spellings of the address the owner may have added.
     """
+    claude = claude_sandbox
     port = oauth_hub
     server_name = "palaia-spec209-status"
     work_dir = tmp_path / "claude-project-status"
@@ -428,24 +447,26 @@ def test_claude_mcp_get_does_not_report_a_resource_mismatch(
     assert metadata["resource"] == advertised, metadata
 
     add_result = _run_claude(
+        claude,
         ["mcp", "add", "--transport", "http", server_name, mcp_url, "--scope", "local"],
         cwd=work_dir,
     )
     assert add_result.returncode == 0, add_result.stderr
 
     try:
-        get_result = _run_claude(["mcp", "get", server_name], cwd=work_dir)
+        get_result = _run_claude(claude, ["mcp", "get", server_name], cwd=work_dir)
         assert "does not match expected" not in get_result.stdout, get_result.stdout
     finally:
-        _run_claude(["mcp", "remove", server_name, "-s", "local"], cwd=work_dir)
+        _run_claude(claude, ["mcp", "remove", server_name, "-s", "local"], cwd=work_dir)
 
 
 def test_claude_code_cli_native_oauth_login_completes_on_the_default_path(
-    oauth_hub: int, tmp_path: Path
+    claude_model_sandbox: ClaudeSandbox, oauth_hub: int, tmp_path: Path
 ) -> None:
     """byte5ai/palaia#233, fixed: the default zero-flag CIMD login completes
     (part 1), and the fixed-port DCR escape hatch keeps working (part 2).
     """
+    claude = claude_model_sandbox
     if not _claude_ai_cimd_reachable():
         pytest.skip("no outbound network path to claude.ai's real CIMD document")
 
@@ -461,12 +482,13 @@ def test_claude_code_cli_native_oauth_login_completes_on_the_default_path(
     # RFC 8252 §7.3 loopback-port exemption, so the login completes.
     server_name = "palaia-spec209-cimd"
     add_result = _run_claude(
+        claude,
         ["mcp", "add", "--transport", "http", server_name, mcp_url, "--scope", "local"],
         cwd=work_dir,
     )
     assert add_result.returncode == 0, add_result.stderr
 
-    session = _PtySession([_CLAUDE, "mcp", "login", server_name, "--no-browser"], cwd=work_dir)  # type: ignore[list-item]
+    session = _PtySession(claude, ["mcp", "login", server_name, "--no-browser"], cwd=work_dir)
     try:
         url_re = re.compile(r"(http://127\.0\.0\.1:\d+/oauth/authorize\?[^\s\x1b\x07]+)")
         output = session.read_until(url_re, _LOGIN_TIMEOUT)
@@ -487,7 +509,7 @@ def test_claude_code_cli_native_oauth_login_completes_on_the_default_path(
         assert session.process.wait(timeout=10) == 0
     finally:
         session.close()
-        _run_claude(["mcp", "remove", server_name, "-s", "local"], cwd=work_dir)
+        _run_claude(claude, ["mcp", "remove", server_name, "-s", "local"], cwd=work_dir)
 
     # --- part 2: the documented CLI escape hatch (--client-id +
     # --callback-port) for an authorization server whose exact-match has
@@ -507,6 +529,7 @@ def test_claude_code_cli_native_oauth_login_completes_on_the_default_path(
 
     workaround_name = "palaia-spec209-workaround"
     add_result = _run_claude(
+        claude,
         [
             "mcp",
             "add",
@@ -525,10 +548,7 @@ def test_claude_code_cli_native_oauth_login_completes_on_the_default_path(
     )
     assert add_result.returncode == 0, add_result.stderr
 
-    session = _PtySession(
-        [_CLAUDE, "mcp", "login", workaround_name, "--no-browser"],  # type: ignore[list-item]
-        cwd=work_dir,
-    )
+    session = _PtySession(claude, ["mcp", "login", workaround_name, "--no-browser"], cwd=work_dir)
     try:
         url_re = re.compile(r"(http://127\.0\.0\.1:\d+/oauth/authorize\?[^\s\x1b\x07]+)")
         output = session.read_until(url_re, _LOGIN_TIMEOUT)
@@ -551,10 +571,11 @@ def test_claude_code_cli_native_oauth_login_completes_on_the_default_path(
         session.close()
 
     try:
-        get_result = _run_claude(["mcp", "get", workaround_name], cwd=work_dir)
+        get_result = _run_claude(claude, ["mcp", "get", workaround_name], cwd=work_dir)
         assert "Connected" in get_result.stdout, get_result.stdout
 
         write_reply = _claude_call_tool_text(
+            claude,
             workaround_name,
             "work_memory_write",
             "Call the mcp__palaia-spec209-workaround__work_memory_write tool with "
@@ -565,4 +586,4 @@ def test_claude_code_cli_native_oauth_login_completes_on_the_default_path(
         )
         assert "Native Login E2E" in write_reply
     finally:
-        _run_claude(["mcp", "remove", workaround_name, "-s", "local"], cwd=work_dir)
+        _run_claude(claude, ["mcp", "remove", workaround_name, "-s", "local"], cwd=work_dir)

@@ -64,7 +64,10 @@ palaia's setup opens by itself and walks you through, one step at a time:
    optional; AI apps read it to pick the right memory.
 3. **Your account** — a username and a password of at least 12 characters.
    Needed for ChatGPT and Claude; optional when palaia stays private. Your
-   usual browser's password manager can make and keep a strong one.
+   usual browser's password manager can make and keep a strong one. No
+   password manager? **Suggest a password** puts a long, easy-to-read
+   password into both fields and shows it, with a **Copy** button. Save it
+   before you continue: palaia can't show it again.
 4. **Cloud access** — only for ChatGPT and Claude: palaia's public `https://`
    address. palaia restarts once, asks you to sign in, then checks that
    address the way ChatGPT and Claude reach it.
@@ -76,8 +79,13 @@ browser at the same address, it continues at the first step that is still
 open. See [Connect your AI](/connect/) for
 every app.
 
+Setup shows German or English, whichever your browser prefers (English for
+any other language). The rest of the dashboard is in English.
+
 Installing on a Linux server instead? [Get palaia running](/onboarding/)
 has the one command that also sets up Docker and Tailscale.
+[On a server that already runs other things](#on-a-server-that-already-runs-other-things)
+below says what it changes there, and its options.
 
 ## Prefer a config file, or already run other containers?
 
@@ -100,6 +108,99 @@ curl -fsSL https://get.palaia.ai/docker | bash
 
 None of these three paths is more "correct" than another — pick whichever
 fits how you already manage containers.
+
+## On a server that already runs other things
+
+On a Linux server you log in to over SSH, one line installs Docker and
+Tailscale if they are missing, joins the server to your tailnet unless it
+is on one already, and starts palaia there:
+
+```bash
+curl -fsSL https://get.palaia.ai | sh
+```
+
+On a server that already runs other services, palaia moves aside, never
+they. It shares Docker and the server's Tailscale connection and name,
+adds only Tailscale entries of its own, and never stops, resets or deletes
+anything else. An active firewall gets palaia's own rule and no other
+change. At the end, the installer says whether the other services are as
+before, and names any that are not.
+
+When the server is not on your tailnet yet, the installer opens the same
+one-time setup page as a new cloud server, at
+`http://<server-address>:8420/`, and prints its address and code. That
+page shows German or English, whichever your browser prefers.
+
+### Check first
+
+To see what the installer would do, run the check. It only looks and
+changes nothing:
+
+```bash
+curl -fsSL https://get.palaia.ai | PALAIA_CHECK=1 sh
+```
+
+It lists whether palaia is there already, the other containers and
+programs, Tailscale with its name and entries, and the firewall. Then it
+says what palaia would use: its port, its address and its cloud address.
+Its last line names the options to add to the install line, or says
+`options: none`. The AI-guided setup on [Get palaia running](/onboarding/)
+runs this check first.
+
+### Options
+
+An option goes right before `sh`, the way the check above does it. Several
+go side by side, for example
+`curl -fsSL https://get.palaia.ai | PALAIA_TS_HOSTNAME=memory PALAIA_INSTALL_PORT=8430 sh`.
+
+- **`PALAIA_TS_HOSTNAME=<name>`** — palaia's name in your tailnet, and so
+  its address: `http://<name>/`. The default is `palaia`. A server that is
+  already on your tailnet keeps the name it has there, since other services
+  are reached by it; the installer says so. In the setup file for a new
+  cloud server, the `PALAIA_TS_HOSTNAME` line does the same. Renaming a
+  server later is possible only before palaia's setup has finished; the
+  [deploy notes](https://github.com/byte5ai/palaia/blob/main/v3/deploy/README.md)
+  have the steps.
+- **`PALAIA_INSTALL_PORT=<port>`** — palaia's port for its setup page and
+  dashboard. The default is `8420`.
+- **`PALAIA_FRESH=1`** — start from scratch instead of updating (see
+  below).
+- **`PALAIA_CLOUD=0`** — keep palaia private: no cloud access for ChatGPT
+  and Claude.
+
+The comment at the top of the
+[installer](https://github.com/byte5ai/palaia/blob/main/v3/deploy/get-palaia.sh)
+lists every option.
+
+### When a port is taken
+
+When another program, container or Tailscale entry already uses palaia's
+port, the installer stops before it starts palaia. It names what uses the
+port, and a free port to use. Run the line again with that port, for
+example `curl -fsSL https://get.palaia.ai | PALAIA_INSTALL_PORT=8430 sh`;
+palaia's setup page and address then use it. When something else uses
+port 80 on the tailnet, palaia's address keeps its port number, for
+example `http://palaia:8420/`.
+
+Cloud access goes through Tailscale on port 443 of the server's name. When
+another service already has that port, palaia uses 8443 or 10000, and its
+cloud address ends in that port, for example
+`https://palaia.<your-tailnet>.ts.net:8443`. The installer says why. When
+all three are taken, palaia skips cloud access and works on your private
+network only.
+
+### Update or start fresh
+
+Running the line again on a server that has palaia updates it. It keeps
+palaia's data, its ports and its name. When palaia is already there, the
+AI-guided setup asks whether to update or to start fresh.
+
+To start from scratch instead, add `PALAIA_FRESH=1`. The installer stops
+palaia and backs up its data to `/var/backups/palaia/`, in a file only
+root can read. Only when that backup worked does it delete palaia's
+container and data, and nothing else. If the backup fails, nothing is
+deleted and palaia keeps running. To bring that data back later, see
+[Back up & restore](/backup-restore/#restore).
 
 ## Finding it on your network: `palaia.local`
 
@@ -134,6 +235,9 @@ in-place update:
 docker pull ghcr.io/byte5ai/palaia:stable
 docker compose up -d   # or the equivalent docker run, after docker rm
 ```
+
+On a server set up with the `get.palaia.ai` line, running that line again
+updates palaia too (see [Update or start fresh](#update-or-start-fresh)).
 
 Your data lives in the named volume, not the container, so this is safe —
 pulling a newer image and recreating the container keeps everything. The

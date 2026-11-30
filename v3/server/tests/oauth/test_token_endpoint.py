@@ -8,6 +8,8 @@ status code or a missing ``no-store`` would matter.
 
 from __future__ import annotations
 
+import base64
+
 import httpx
 import pytest
 
@@ -330,6 +332,40 @@ async def test_a_machine_client_authenticates_with_http_basic_too(
                 "/oauth/token",
                 data={"grant_type": "client_credentials"},
                 auth=(provisioned.client.client_id, provisioned.client_secret),
+            )
+
+    assert response.status_code == 200, response.text
+
+
+def _percent_encode_every_byte(value: str) -> str:
+    return "".join(f"%{byte:02X}" for byte in value.encode("utf-8"))
+
+
+@pytest.mark.anyio
+async def test_a_machine_client_s_http_basic_credentials_are_form_decoded(
+    harness: Harness,
+) -> None:
+    """RFC 6749 §2.3.1: the Basic user and password are form-urlencoded
+    client id and secret. Encoding every byte is valid and must decode to
+    the same credentials; the generated id and secret are URL-safe, so a
+    client that encodes them (or does not) sends the same thing."""
+    provisioned = provision_machine_client(
+        harness.store,
+        client_name="job",
+        audience=harness.audience("alpha"),
+        scopes=SCOPES,
+        now=harness.clock(),
+    )
+    user = _percent_encode_every_byte(provisioned.client.client_id)
+    password = _percent_encode_every_byte(provisioned.client_secret)
+    header = base64.b64encode(f"{user}:{password}".encode()).decode()
+
+    async with harness.app.router.lifespan_context(harness.app):
+        async with _http(harness) as http:
+            response = await http.post(
+                "/oauth/token",
+                data={"grant_type": "client_credentials"},
+                headers={"Authorization": f"Basic {header}"},
             )
 
     assert response.status_code == 200, response.text

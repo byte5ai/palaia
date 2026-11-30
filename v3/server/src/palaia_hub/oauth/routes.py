@@ -35,7 +35,7 @@ import html
 import logging
 from secrets import compare_digest
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import unquote_plus, urlsplit
 
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
@@ -75,6 +75,11 @@ NO_STORE = {"Cache-Control": "no-store", "Pragma": "no-cache"}
 METADATA_PATH = "/.well-known/oauth-authorization-server"
 OIDC_METADATA_PATH = "/.well-known/openid-configuration"
 PROTECTED_RESOURCE_PATH = "/.well-known/oauth-protected-resource/{profile}"
+#: The same document at the address RFC 9728 §3.1 derives from the resource
+#: it names: ``resource`` is ``<issuer>/mcp/<profile>``
+#: (:meth:`palaia_hub.oauth.resources.ResourceRegistry.resource_url`), and the
+#: well-known segment goes between the origin and that path (issue #717).
+MCP_PROTECTED_RESOURCE_PATH = "/.well-known/oauth-protected-resource/mcp/{profile}"
 LOGOUT_PATH = "/oauth/logout"
 
 
@@ -89,6 +94,16 @@ def _error_response(exc: OAuthError) -> JSONResponse:
 def _basic_auth(request: Request) -> tuple[str, str] | None:
     """Parse an HTTP Basic ``Authorization`` header, or ``None``.
 
+    RFC 6749 §2.3.1: the client id and the secret are each
+    ``application/x-www-form-urlencoded`` before they become the Basic
+    user and password, so both are decoded here. An encoded part holds no
+    raw ``:``, so the separator is the last one. Splitting there also reads
+    a client that sends an https ``client_id`` unencoded, as many HTTP
+    libraries do, instead of cutting it after ``https`` and taking the rest
+    for a secret (issue #726). No secret this hub issues contains ``:``,
+    ``%`` or ``+`` (:func:`palaia_hub.oauth.secrets_util.new_secret` is
+    URL-safe base64), so decoding leaves every one unchanged.
+
     A malformed header is treated as absent rather than as an error: the
     caller then falls through to ``client_secret_post``, and an unauthenticated
     request ends in the same ``invalid_client`` either way.
@@ -99,12 +114,15 @@ def _basic_auth(request: Request) -> tuple[str, str] | None:
         return None
     try:
         decoded = base64.b64decode(value, validate=True).decode("utf-8")
+        client_id, sep, client_secret = decoded.rpartition(":")
+        if not sep:
+            return None
+        return (
+            unquote_plus(client_id, errors="strict"),
+            unquote_plus(client_secret, errors="strict"),
+        )
     except (binascii.Error, UnicodeDecodeError, ValueError):
         return None
-    client_id, sep, client_secret = decoded.partition(":")
-    if not sep:
-        return None
-    return client_id, client_secret
 
 
 #: Path prefixes a ``next`` may never point at. These are backend surfaces,
@@ -225,13 +243,34 @@ def build_oauth_router(server: AuthorizationServer) -> APIRouter:
         """The public signing key (RFC 7517)."""
         return JSONResponse(server.jwks())
 
-    @router.get(PROTECTED_RESOURCE_PATH)
-    async def protected_resource_metadata(profile: str) -> Response:
-        """RFC 9728 protected-resource metadata for one MCP profile."""
+    def _protected_resource(profile: str) -> Response:
         try:
             return JSONResponse(server.protected_resource_metadata(profile))
         except OAuthError as exc:
             return JSONResponse(exc.body(), status_code=404)
+
+    @router.get(PROTECTED_RESOURCE_PATH)
+    async def protected_resource_metadata(profile: str) -> Response:
+        """RFC 9728 protected-resource metadata for one MCP profile.
+
+        The address every 401's ``resource_metadata`` pointer names.
+        """
+        return _protected_resource(profile)
+
+    @router.get(MCP_PROTECTED_RESOURCE_PATH)
+    async def mcp_protected_resource_metadata(profile: str) -> Response:
+        """The same document at the RFC 9728 path-inserted address (issue #717).
+
+        A client that has no 401 pointer at hand looks here first: the MCP
+        TypeScript SDK's ``auth()`` does whenever it runs without a
+        ``resourceMetadataUrl`` and without stored discovery state, and
+        Claude Code starts a sign-in from ``/mcp`` that way when it has no
+        pointer stored from an earlier connection. Without this route the
+        SDK took the hub's origin for the authorization server and asked for
+        a code without a ``resource``, which a hub serving several profiles
+        refuses (``invalid_target``).
+        """
+        return _protected_resource(profile)
 
     # ------------------------------------------------------------- authorize
 
@@ -788,6 +827,7 @@ _PAGE_TEMPLATE = (
 
 __all__ = [
     "LOGOUT_PATH",
+    "MCP_PROTECTED_RESOURCE_PATH",
     "METADATA_PATH",
     "OIDC_METADATA_PATH",
     "PROTECTED_RESOURCE_PATH",

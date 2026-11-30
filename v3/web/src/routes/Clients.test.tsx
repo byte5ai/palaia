@@ -4,9 +4,9 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ToastProvider } from "../components/Toast";
-import type { GatewayProfile, ModeStatus, TokenInfo } from "../lib/api/client";
+import type { GatewayProfile, ModeStatus, SignedInApp, TokenInfo } from "../lib/api/client";
 import { api, ApiError } from "../lib/api/client";
-import { CHATGPT_DESKTOP_LABEL, CLIENTS } from "../lib/clients";
+import { CHATGPT_DESKTOP_LABEL, CLAUDE_CODE_CLIENT_ID, CLIENTS } from "../lib/clients";
 import { Clients } from "./Clients";
 
 const DEFAULT_PROFILE: GatewayProfile = {
@@ -42,12 +42,20 @@ function stub({
   issuer = null,
   tokens = [],
   profiles = [DEFAULT_PROFILE],
+  signIns = null,
 }: {
   mode?: "locked" | "cloud" | "open";
   issuer?: string | null;
   tokens?: TokenInfo[] | Error;
   profiles?: GatewayProfile[];
+  /** `null`: a palaia without a sign-in server (the route answers 404). */
+  signIns?: SignedInApp[] | null;
 } = {}) {
+  if (signIns === null) {
+    vi.spyOn(api, "listSignIns").mockRejectedValue(new ApiError("/api/auth/sign-ins", 404, {}));
+  } else {
+    vi.spyOn(api, "listSignIns").mockResolvedValue(signIns);
+  }
   vi.spyOn(api, "mode").mockResolvedValue({
     active_mode: mode,
     configured_mode: mode,
@@ -145,9 +153,91 @@ describe("AI apps › Apps (report §3.5)", () => {
     mount();
     await openApp("ChatGPT");
     fireEvent.click(screen.getByRole("link", { name: CHATGPT_DESKTOP_LABEL }));
-    expect(await screen.findByRole("tab", { name: "Desktop settings", selected: true })).toBeInTheDocument();
-    expect(screen.getByText(/Search my palaia memory/)).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: `Connect ${CHATGPT_DESKTOP_LABEL}` })).toBeInTheDocument();
+    // Its read-only key exists already: the next thing is the test prompt that only reads.
+    expect(await screen.findByText(/^Search my palaia memory/)).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Set up Cloud mode" })).not.toBeInTheDocument();
+  });
+
+  it("sets up the desktop app's settings once its key is created", async () => {
+    stub();
+    vi.spyOn(api, "createToken").mockResolvedValue({ info: key("Codex"), token: "plt_desk" });
+    mount("/apps?app=codex");
+    fireEvent.click(await screen.findByRole("button", { name: "Create access key" }));
+    expect(await screen.findByRole("tab", { name: "Desktop settings", selected: true })).toBeInTheDocument();
+    expect(screen.getByText(/http_headers = \{ Authorization = "Bearer plt_desk" \}/)).toBeInTheDocument();
+    expect(screen.getByText("Waiting for Codex …")).toBeInTheDocument();
+  });
+
+  // Issue 703: Claude Code signs in with the palaia account where this
+  // palaia's sign-in is on — and its row says so, though it has no key.
+  it("lets Claude Code sign in on a palaia with sign-in, and shows it connected", async () => {
+    stub({
+      mode: "cloud",
+      issuer: "https://palaia.example.com",
+      signIns: [
+        {
+          client_id: CLAUDE_CODE_CLIENT_ID,
+          client_name: "Claude Code",
+          profile: "default",
+          signed_in_at: new Date(Date.now() - 180_000).toISOString(),
+        },
+      ],
+    });
+    mount();
+
+    await waitFor(() => expect(row("Claude Code CLI")).toHaveTextContent("Connected"));
+    expect(row("Claude Code CLI")).toHaveTextContent("Signs in with your palaia account");
+    expect(screen.getByText(`1 of ${CLIENTS.length} connected`)).toBeInTheDocument();
+    expect(screen.getAllByRole("rowheader")[1]).toHaveAccessibleName("Claude Code CLI");
+    const panel = await openApp("Claude Code CLI");
+    expect(await within(panel).findByText("Signed in 3 min ago")).toBeInTheDocument();
+  });
+
+  it("moves a signed-out Claude Code back to the available apps", async () => {
+    stub({
+      mode: "cloud",
+      issuer: "https://palaia.example.com",
+      signIns: [
+        {
+          client_id: CLAUDE_CODE_CLIENT_ID,
+          client_name: "Claude Code",
+          profile: "default",
+          signed_in_at: new Date(Date.now() - 180_000).toISOString(),
+        },
+      ],
+    });
+    vi.spyOn(api, "revokeSignIn").mockResolvedValue({ revoked: 1 });
+    mount();
+    await waitFor(() => expect(row("Claude Code CLI")).toHaveTextContent("Connected"));
+
+    const panel = await openApp("Claude Code CLI");
+    fireEvent.click(await within(panel).findByRole("button", { name: "Sign out" }));
+    const confirm = screen.getByRole("dialog", { name: "Sign Claude Code CLI out?" });
+    fireEvent.click(within(confirm).getByRole("button", { name: "Sign out" }));
+
+    await waitFor(() => expect(row("Claude Code CLI")).not.toHaveTextContent("Connected"));
+    expect(screen.getByText(`0 of ${CLIENTS.length} connected`)).toBeInTheDocument();
+  });
+
+  it("offers Claude Code the sign-in only under an https sign-in address", async () => {
+    stub({ mode: "cloud", issuer: "https://palaia.example.com", signIns: [] });
+    const first = mount("/apps?app=claude-code-cli");
+    const panel = await screen.findByRole("dialog", { name: "Claude Code CLI" });
+    expect(
+      // (The matcher reads the command's line breaks as spaces.)
+      await within(panel).findByText(/claude mcp add --transport http --scope user palaia https:\/\/palaia\.example\.com\/mcp\/default\/ claude mcp login palaia$/),
+    ).toBeInTheDocument();
+    // An entry from the old command, for one folder, wins there: the page says so.
+    expect(within(panel).getByText(/for one folder only\? Paste this once in that folder too/)).toBeInTheDocument();
+    first.unmount();
+
+    vi.restoreAllMocks();
+    stub({ mode: "cloud", issuer: "http://palaia.local:8420", signIns: [] });
+    mount("/apps?app=claude-code-cli");
+    const keyPanel = await screen.findByRole("dialog", { name: "Claude Code CLI" });
+    expect(await within(keyPanel).findByRole("button", { name: "Create access key" })).toBeInTheDocument();
+    expect(within(keyPanel).queryByText(/claude mcp login/)).not.toBeInTheDocument();
   });
 
   it("gives a cloud app its address once Cloud mode has sign-in for AI apps", async () => {
@@ -340,18 +430,31 @@ describe("AI apps copy — no jargon in the surface", () => {
 });
 
 describe("AI apps accessibility", () => {
+  async function seriousViolations(): Promise<string[]> {
+    const results = await axe.run(document.body, { rules: { "color-contrast": { enabled: false } } });
+    const serious = results.violations.filter((v) => v.impact === "serious" || v.impact === "critical");
+    return serious.map((v) => `${v.id}: ${v.nodes.map((n) => n.html).join(" | ")}`);
+  }
+
   it("the table and the connect panel have no serious axe-core violations", async () => {
-    stub({
-      tokens: [key("Codex")],
-      profiles: [DEFAULT_PROFILE, CODEX_ONLY_PROFILE],
-    });
+    stub({ profiles: [DEFAULT_PROFILE, CODEX_ONLY_PROFILE] });
+    vi.spyOn(api, "createToken").mockResolvedValue({ info: key("Codex"), token: "plt_desk" });
     mount();
     await screen.findByRole("rowheader", { name: CHATGPT_DESKTOP_LABEL });
     fireEvent.click(within(row(CHATGPT_DESKTOP_LABEL)).getByRole("button"));
+    fireEvent.click(await screen.findByRole("button", { name: "Create access key" }));
     await screen.findByRole("tablist");
+    fireEvent.click(screen.getByText("More options", { selector: "summary" }));
 
-    const results = await axe.run(document.body, { rules: { "color-contrast": { enabled: false } } });
-    const serious = results.violations.filter((v) => v.impact === "serious" || v.impact === "critical");
-    expect(serious.map((v) => `${v.id}: ${v.nodes.map((n) => n.html).join(" | ")}`)).toEqual([]);
+    expect(await seriousViolations()).toEqual([]);
+  });
+
+  it("the sign-in panel has no serious axe-core violations", async () => {
+    stub({ mode: "cloud", issuer: "https://palaia.example.com", signIns: [] });
+    mount("/apps?app=claude-code-cli");
+    await screen.findByText(/claude mcp login palaia$/);
+    fireEvent.click(screen.getByText("More options", { selector: "summary" }));
+
+    expect(await seriousViolations()).toEqual([]);
   });
 });

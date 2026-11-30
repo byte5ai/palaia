@@ -16,7 +16,7 @@ http://palaia.local:8420/mcp/default
 Authorization: Bearer <paste-your-token>
 ```
 
-Replace `<paste-your-token>` with the token the dashboard shows when you click **Issue token** on its connect page — it is shown once, so copy it then. Every request needs it; without it the hub turns the tool away.
+Replace `<paste-your-token>` with the key the dashboard shows when you click **Create access key** on its connect page — it is shown once, so copy it then. Every request needs it; without it the hub turns the tool away.
 
 ## Or just ask it
 
@@ -29,7 +29,7 @@ Send the header "Authorization: Bearer <paste-your-token>" with every request.
 Then run a test recall and tell me what you found.
 ```
 
-Same here: replace `<paste-your-token>` with your token.
+Same here: replace `<paste-your-token>` with your key.
 
 ## Teach it to look things up and save things on its own
 

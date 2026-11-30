@@ -49,6 +49,8 @@ Public surface:
   confidential (secret-bearing, audience-pinned) client comes into existence.
 - :func:`~palaia_hub.oauth.login.set_owner_password` — the local owner
   account behind ``/oauth/login``.
+- :func:`~palaia_hub.oauth.sign_ins_api.build_sign_ins_router` — the
+  dashboard's read-only list of apps signed in right now (issue #703).
 """
 
 from __future__ import annotations
@@ -75,6 +77,7 @@ from .models import (
     ProvisionedMachineClient,
     PruneReport,
     RotationOutcome,
+    SignedInApp,
 )
 from .owner_api import build_owner_router
 from .resources import ResourceRegistry, normalize_issuer
@@ -86,6 +89,7 @@ from .service import (
     AuthorizeRedirect,
     LoginRequired,
 )
+from .sign_ins_api import build_sign_ins_router
 from .store import OAuthStore
 from .verifier import (
     OnOAuthVerified,
@@ -102,6 +106,7 @@ __all__ = [
     "IDP_START_PATH",
     "AuthorizationServer",
     "build_owner_router",
+    "build_sign_ins_router",
     "AuthorizeRedirect",
     "CimdFetcher",
     "ClientInfo",
@@ -122,6 +127,7 @@ __all__ = [
     "PruneReport",
     "ResourceRegistry",
     "RotationOutcome",
+    "SignedInApp",
     "SigningKey",
     "StaticCimdFetcher",
     "StaticIdpHttp",

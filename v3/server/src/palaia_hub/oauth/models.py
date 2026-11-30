@@ -208,6 +208,26 @@ class ClientInfo(BaseModel):
         )
 
 
+class SignedInApp(BaseModel):
+    """One app signed in to this hub through the browser (issue #703).
+
+    What the dashboard shows as "Connected" for an app that signs in rather
+    than using an access key: which app (its OAuth ``client_id``, public by
+    design, RFC 6749 §2.2, and the name it registered), for which tool set,
+    and since when. No grant id, no token, nothing a caller could use.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    client_id: str
+    client_name: str
+    #: The tool set (gateway profile) it signed in for; ``None`` for a
+    #: resource this hub no longer serves.
+    profile: str | None
+    #: ISO 8601, UTC: when the app finished signing in (its newest live sign-in).
+    signed_in_at: str
+
+
 __all__ = [
     "ClientInfo",
     "ClientRow",
@@ -219,4 +239,5 @@ __all__ = [
     "PruneReport",
     "RefreshRow",
     "RotationOutcome",
+    "SignedInApp",
 ]

@@ -33,7 +33,7 @@ export PALAIA_TOKEN=<paste-your-token>
 codex mcp add palaia --url http://palaia.local:8420/mcp/default --bearer-token-env-var PALAIA_TOKEN
 ```
 
-Replace `<paste-your-token>` with the token the dashboard shows when you click **Create access key** on its connect page — it is shown once, so copy it then. Every request needs it; without it the hub turns the tool away.
+Replace `<paste-your-token>` with the key the dashboard shows when you click **Create access key** on its connect page — it is shown once, so copy it then. Every request needs it; without it the hub turns the tool away.
 
 ## Teach it to look things up and save things on its own
 

@@ -10,7 +10,11 @@ ADRs, phase-gate records, SPEC index docs, CI and release plumbing) are left
 out on purpose; they moved the project forward but nothing in them is a
 capability a user would notice.
 
-## Unreleased
+## 3.0.0-rc13 — 2026-11-30 (release candidate)
+
+Setup in German, palaia next to the services already on a server, and the
+Claude apps and ChatGPT connect with their default settings. Still a
+pre-release — the `:beta` channel.
 
 ### Install
 
@@ -62,6 +66,10 @@ capability a user would notice.
 
 ### Fixed
 
+- **The skill upload steps for the Claude apps name today's menu.** The
+  dashboard and the docs sent you to Settings → Capabilities → Skills,
+  which Claude no longer has. They now say Customize → Skills, then
+  + → Create skill → Upload a skill.
 - **Searching by meaning works in the Docker install.** The model palaia
   needs for it could not be downloaded in the container, because the
   download wrote to a folder the container does not allow writes to. Every
@@ -75,6 +83,17 @@ capability a user would notice.
   private network and palaia's first-run setup, up to connecting your first
   AI app, now show German or English, whichever your browser prefers
   (English for any other language). (#704)
+- **The setup guide names the buttons you see in German too.** The setup
+  page and palaia's setup follow your browser's language, but the
+  assistant guiding you still named their buttons and steps in English. It
+  now names each one as your page shows it, for example "Mit Tailscale
+  verbinden" instead of "Connect with Tailscale". (#713)
+- **The steps for adding palaia to Claude by hand match Claude again.**
+  They sent you to Settings → Connectors, which Claude no longer has. They
+  now say Customize → Connectors, then Add and Add custom connector (or
+  Custom → Web), as Anthropic's help pages describe it today, and in German
+  Claude's German menu names (Anpassen → Connectors, Hinzufügen). The Add
+  to Claude button works as before. (#714)
 - **palaia suggests a password for your account.** For browsers without a
   password manager of their own, "Create your account" has a "Suggest a
   password" button: it puts a long, easy-to-read password into both password
@@ -95,6 +114,49 @@ capability a user would notice.
   `invalid_client_metadata`: Claude's identity lists one more sign-in method
   than palaia allows. palaia now accepts such an app with the two methods it
   allows and never grants it more. (#705)
+- **An app stays signed in only if it asked to.** palaia let every app
+  renew its sign-in, also one that registered without asking for that. It
+  now does so only for an app that asks for it or names no sign-in methods
+  at all. Claude, Claude Code and Codex ask for it, and the Claude Desktop
+  extension names none, so they stay signed in as before; an app that did
+  not ask signs in again when its access runs out (after 15 minutes by
+  default). (#717)
+- **Apps find palaia's sign-in details at the standard address.** An app
+  that looks them up at the standard address for its connection address
+  (`/.well-known/oauth-protected-resource/mcp/<profile>`), as Claude Code
+  does when it starts a sign-in without palaia's first answer at hand, found
+  nothing there. It then asked to sign in without saying which tool set it
+  wanted, and a hub with more than one tool set refused. palaia now answers
+  at that address too. (#717)
+- **Claude Code connects for all your folders, and a new key works the
+  first time.** The command on the connect page added palaia only for the
+  folder it ran in, and running it again with a new key failed because
+  palaia was already there. It now adds palaia for every folder, first
+  removes an earlier palaia entry, and ends by checking the connection.
+  Where palaia was added before for one folder only, the page says to paste
+  the lines there once too. (#703)
+- **Claude Code can sign in with your palaia account.** With cloud access
+  on, the connect page offers Claude Code a browser sign-in first: paste the
+  lines into a terminal, sign in and allow it, with no key to copy. The page
+  says "Connected" once the sign-in is done. When Claude Code is already
+  signed in, the page says since when and offers "Connect again" (for
+  another computer, or after removing palaia from Claude Code) and "Sign
+  out". Access keys stay the way in without cloud access. (#703)
+- **One step at a time on the connect page.** Each app shows only its next
+  step and one status line, "Waiting for Claude Code …" until it is
+  connected. Permissions, the request to paste to the app itself, and
+  replacing or revoking a key are under "More options". After you replace a
+  key, the page waits for the new key instead of still calling the app
+  connected. (#703)
+- **ChatGPT signs in with its default settings.** Adding palaia as an app
+  in ChatGPT ended at sign-in with `invalid_client_metadata`. ChatGPT's
+  published identity names two ways to sign in: with a key of its own,
+  which it prefers, or without one, with PKCE, the way palaia signs in
+  every app. palaia looked only at the preference. It now signs ChatGPT in
+  the way both support, and ChatGPT stays signed in. An app that offers
+  only a key or a secret is still refused, and a sign-in request that
+  sends one anyway gets `invalid_client`. Not yet checked with ChatGPT
+  itself. (#726)
 
 ## 3.0.0-rc12 — 2026-11-28 (release candidate)
 

@@ -199,6 +199,13 @@ settings as before and keeps the restored data. If you kept palaia private
 during the first install, run it the same way again
 (`curl -fsSL https://get.palaia.ai | PALAIA_CLOUD=0 sh`).
 
+Started palaia fresh with `PALAIA_FRESH=1` (see
+[Install it](/install/#update-or-start-fresh))? Its backup of the old data
+is in `/var/backups/palaia/`, named `palaia-<date>-<time>.tar.gz`, and only
+root can read it. It restores with the same steps: run them as root
+(`sudo -i`) from that folder, with that file's name in place of
+`palaia-backup-YOUR-FILE.tar.gz`.
+
 If you installed with the one-line command from [Install it](/install/):
 
 ```bash
