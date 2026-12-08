@@ -22,9 +22,9 @@ Then the documented export step, once per owner:
 
 ```python
 result = m.get_all(filters={"user_id": "alex"}, top_k=1000, show_expired=True)
-json.dump(result, f, indent=2, ensure_ascii=False)   # mem0-alex.json
+json.dump(result, f, indent=2, ensure_ascii=False)  # mem0-alex.json
 result = m.get_all(filters={"agent_id": "support-bot"}, top_k=1000, show_expired=True)
-json.dump(result, f, indent=2, ensure_ascii=False)   # mem0-support-bot.json
+json.dump(result, f, indent=2, ensure_ascii=False)  # mem0-support-bot.json
 ```
 
 `fixture.json` dates the export 2026-12-08T19:36:00Z, so the memory that

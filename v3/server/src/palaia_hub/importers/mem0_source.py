@@ -297,7 +297,9 @@ class Mem0Source:
             return SkippedItem(
                 where,
                 f"Mem0 replaced memory {memory_id} with {replaced_by.strip()}; skipped as "
-                f"superseded. Fix: import it anyway with --option {OPTION_SUPERSEDED}=include.",
+                f"superseded. Fix: import it anyway with the option "
+                f"{OPTION_SUPERSEDED}=include (--option {OPTION_SUPERSEDED}=include on the "
+                f"command line).",
             )
         expires = _day(record.get("expiration_date"))
         # Mem0's own rule (_payload_is_expired): hidden once the day is past.
@@ -306,8 +308,9 @@ class Mem0Source:
             return SkippedItem(
                 where,
                 f"Mem0 memory {memory_id} expired on {expires.isoformat()}, before the export "
-                f"({reference}); skipped. Fix: import it anyway with "
-                f"--option {OPTION_EXPIRED}=include.",
+                f"({reference}); skipped. Fix: import it anyway with the option "
+                f"{OPTION_EXPIRED}=include (--option {OPTION_EXPIRED}=include on the command "
+                f"line).",
             )
 
         owners = _scope(record, export.scope)

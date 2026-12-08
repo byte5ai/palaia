@@ -53,7 +53,7 @@
   "skipped": [
     {
       "source_path": "mem0-alex.json#9a5ee3b3-25f2-4fac-bffe-294c08a5fc5a",
-      "reason": "Mem0 memory 9a5ee3b3-25f2-4fac-bffe-294c08a5fc5a expired on 2026-03-31, before the export (2026-12-08); skipped. Fix: import it anyway with --option expired=include."
+      "reason": "Mem0 memory 9a5ee3b3-25f2-4fac-bffe-294c08a5fc5a expired on 2026-03-31, before the export (2026-12-08); skipped. Fix: import it anyway with the option expired=include (--option expired=include on the command line)."
     }
   ]
 }

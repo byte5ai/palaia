@@ -50,7 +50,7 @@ from __future__ import annotations
 import json
 import re
 import unicodedata
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -283,6 +283,25 @@ def _gap_skip(pages: Sequence[_Page]) -> SkippedItem | None:
     )
 
 
+def _covered(complete: set[str]) -> Callable[[str], bool]:
+    """Whether the export holds every fact of a subject (by canonical name):
+    a complete listing of the whole graph, or of that entity's own facts."""
+    if "all" in complete:
+        return lambda canonical: True
+    names = {canonical_name(entity) for entity in complete}
+    return lambda canonical: canonical in names
+
+
+def _incomplete_note_reason(subject: str) -> str:
+    return (
+        f"no note about {subject}: the export lacks part of its facts (no complete "
+        f"{TIMELINE_TOOL} listing of the whole graph or of {subject}), and a note "
+        f"imported once is not completed by a later import. Fix: export the whole "
+        f"timeline as docs/import-mappings.md ('MemPalace knowledge graph') shows and "
+        f"import again, or import the facts as captures (the default) instead of notes."
+    )
+
+
 def _validity(fact: Fact) -> str:
     """One plain sentence on when the fact holds."""
     start, end = fact.valid_from, fact.valid_to
@@ -356,11 +375,14 @@ class MemPalaceSource:
         for page in pages:
             listings.setdefault(page.entity, []).append(page)
         facts: dict[str, Fact] = {}
+        complete: set[str] = set()
         for entity in sorted(listings):
             listing = sorted(listings[entity], key=lambda page: (page.offset, page.path))
             gap = _gap_skip(listing)
             if gap is not None:
                 yield gap
+            else:
+                complete.add(entity)
             for page in listing:
                 for fact in page.facts:
                     facts.setdefault(fact.key, fact)
@@ -371,7 +393,9 @@ class MemPalaceSource:
             for fact in facts.values():
                 yield self._capture(fact, by_path[fact.path], options)
         else:
-            yield from self._entity_notes(list(facts.values()), by_path, options)
+            yield from self._entity_notes(
+                list(facts.values()), by_path, options, _covered(complete)
+            )
 
     def _capture(self, fact: Fact, item: SourceItem, options: ImportOptions) -> MappedNote:
         subject = _plain(fact.subject)
@@ -415,12 +439,18 @@ class MemPalaceSource:
         facts: Sequence[Fact],
         by_path: dict[str, SourceItem],
         options: ImportOptions,
-    ) -> Iterator[MappedNote]:
+        covered: Callable[[str], bool],
+    ) -> Iterator[MappedNote | SkippedItem]:
         entities: dict[str, list[Fact]] = {}
         for fact in facts:
             entities.setdefault(canonical_name(fact.subject), []).append(fact)
         for canonical, group in entities.items():
             subject = _plain(group[0].subject)
+            if not covered(canonical):
+                # A note imported once is never completed by a later import,
+                # so a note that may lack facts is not written at all.
+                yield SkippedItem(group[0].path, _incomplete_note_reason(subject))
+                continue
             current = [fact for fact in group if fact.current]
             ended = [fact for fact in group if not fact.current]
             lines = [f"What the MemPalace knowledge graph records about {subject}.", ""]

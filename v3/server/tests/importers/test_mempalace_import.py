@@ -132,6 +132,48 @@ async def test_a_missing_page_is_reported_and_the_rest_imported(tmp_path: Path) 
     assert "mempalace_kg_timeline" in gap.reason
 
 
+async def test_notes_wait_until_the_export_holds_every_fact_of_their_subject(
+    tmp_path: Path,
+) -> None:
+    # A note imported once is never completed later, so a note that may lack
+    # facts is held back with the reason instead of written incomplete.
+    service, _ = await _service(tmp_path)
+    notes = ImportOptions(destination="note")
+    load = _load(PAGES)
+    without_middle = LoadResult(
+        items=[item for item in load.items if item.path != "kg-timeline-004.json"]
+    )
+
+    gapped = await service.preview(without_middle, source="mempalace", vault="work", options=notes)
+
+    assert gapped.created_count == 0
+    assert "misses 4 of the 10 facts" in gapped.skipped[0].reason
+    held = [skip.reason for skip in gapped.skipped[1:]]
+    assert held and all(reason.startswith("no note about ") for reason in held)
+
+    # One entity's own listing (named in another spelling) is complete for
+    # that entity only; a subject listed there in passing waits.
+    kai_only = _items(
+        (
+            "kai.json",
+            _page(
+                0,
+                2,
+                _fact("Kai", "works_on", "Vega", "2026-03-02"),
+                _fact("Maya", "reports_to", "Kai", "2026-01-10"),
+                entity="kai ",
+            ),
+        )
+    )
+
+    partial = await service.preview(kai_only, source="mempalace", vault="work", options=notes)
+
+    assert [item.permalink for item in partial.items] == ["imported/mempalace/kai-noahbiccfh"]
+    [maya] = partial.skipped
+    assert maya.reason.startswith("no note about Maya: ")
+    assert "as captures" in maya.reason
+
+
 async def test_overlapping_pages_import_each_fact_once(tmp_path: Path) -> None:
     service, _ = await _service(tmp_path)
     facts = [_fact("Kai", "works_on", "Vega", "2026-03-02"), _fact("Vega", "depends_on", "Orion")]

@@ -78,9 +78,11 @@ would write. Both take the same arguments:
 `import_apply` writes. A batch is a self-contained import: an export larger
 than one batch is sent as several, and since idempotence is per item,
 repeating a batch (after a timeout, say) only reports `already-imported`.
-This holds because both current sources map file by file; a future source
-that needs the whole export at once to map it would not fit batches and
-would need the CLI or the dashboard.
+This holds because the sources map file by file or, for Mem0, memory by
+memory. MemPalace captures are per fact too, but a batch should carry
+every page of one timeline listing: pages missing from the batch are
+reported as missing, and MemPalace notes (`destination` `note`) are written
+only from a complete listing.
 No MCP App (MASTERPLAN §4 rule 8): the report is text plus structured
 content, and the dashboard is the visual surface for people.
 
@@ -217,8 +219,11 @@ same rule `mempalace kg import-legacy` uses. A re-run finds every fact
 again; a fact that ended since the last import, or a new fact, is new. A
 fact listed on two overlapping pages is imported once. With `--as note` an
 entity note is one item: a re-run does not add facts learned since to a
-note already imported (import is not a sync), so export every page before
-importing as notes.
+note already imported (import is not a sync). So a note is written only
+when the export holds every fact of its subject — a complete listing of
+the whole graph, or of that entity (`entity` set to its name); otherwise
+the report names the subject and the fix instead of writing a note that
+would stay incomplete for good.
 
 **Lost on the way** (the timeline does not carry them): the triple id,
 `confidence`, `source_closet`, `source_file`, `source_drawer_id`,
@@ -298,7 +303,8 @@ Then `palaia import mem0 mem0-export --vault <root> --dry-run`, and without
 | `replaced_by` set | skipped as superseded | `--option superseded=include` imports it, with "Mem0 replaced this memory with …". |
 | `expiration_date` before the export day | skipped as expired | The export day is `--exported-at`, else the file's time. Mem0's own rule: a memory still holds on its expiration day. `--option expired=include` imports it, with "Mem0 expired this memory on …". |
 
-Options (`--option KEY=VALUE`): `expired` and `superseded`, each `skip`
+Options (`--option KEY=VALUE` on the command line, `options` in the MCP
+tools; the dashboard takes none): `expired` and `superseded`, each `skip`
 (default) or `include`; any other value is reported and the default kept.
 
 **Reported, not imported:** a record without `id` or `memory`; a memory
