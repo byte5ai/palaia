@@ -28,6 +28,25 @@ capability a user would notice.
   computer is set to German, the key step's window, its terminal question
   and every message it prints are in German, matching the window's own
   buttons; English otherwise. (#700)
+- **The setup page's address and code right away.** The setup guide no
+  longer waits for the installer, which ends only once setup on that page
+  is done: it tells you the address and code as soon as they appear. It
+  says only what the installer reports, such as since when the page is
+  ready and how long it stays open, and never "finished" before it is.
+  (#733)
+- **A name you gave is used.** When you already named palaia's server, for
+  example as its hostname, the guide uses that name and does not ask
+  again. (#733)
+- **Plain words in your language.** Every message is in your language, also
+  right after the guide read an English page, and asks you to click
+  something without technical reasons or terms such as "fallback mode".
+  (#733)
+- **The final test comes back as one block.** The guide says why the test
+  runs in a new chat; the test prompt ends with a short block (result,
+  memory, the text saved and read back, any error) that you copy back, so
+  the guide never takes it for your own words. Afterwards it offers only
+  apps not connected yet: the Claude connector already covers claude.ai,
+  the desktop app and the phone. (#733)
 
 ## 3.0.0-rc13 — 2026-11-30 (release candidate)
 
