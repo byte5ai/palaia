@@ -36,7 +36,13 @@ async def _hub(tmp_path: Path) -> ProductionApp:
     registry = VaultRegistry(tmp_path)
     await registry.create("work", tmp_path / "vaults" / "work", purpose="Work vault.")
     config = load_config(home=tmp_path)
-    return await build_production_app(config, home=tmp_path)
+    production = await build_production_app(config, home=tmp_path)
+    # Issue #735: the install refuses a package whose runner the hub lacks.
+    # These tests stub every runner as present; the spawn itself is never
+    # reached for a package listing here.
+    assert production.install_service is not None
+    production.install_service.market_service.have_runner = lambda runner: True
+    return production
 
 
 @asynccontextmanager

@@ -16,7 +16,7 @@ from palaia_hub.market.models import ManualEntryCreate, MarketEntry, SourceLocat
 from palaia_hub.market.service import MarketService
 from palaia_hub.registry.client import RegistryClient
 
-from .conftest import dump, make_document
+from .conftest import AllReachable, dump, make_document
 
 _REGISTRY_PAGE = {
     "servers": [
@@ -75,7 +75,10 @@ def market_service(
         )
     )
     return MarketService(
-        registry_client=registry_client, curated_client=curated_client, manual_store=manual_store
+        registry_client=registry_client,
+        curated_client=curated_client,
+        manual_store=manual_store,
+        reachability=AllReachable(),
     )
 
 

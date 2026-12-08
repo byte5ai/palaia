@@ -535,7 +535,10 @@ function BrowseView({
             </a>
           }
         >
-          <p>The list comes from the public registry, where anyone can publish.</p>
+          <p>
+            The list comes from the public registry, where anyone can publish. It shows only
+            add-ons palaia can run on this server.
+          </p>
           <Disclosure summary="For the server admin">
             <p>{plain(notes.curated)}</p>
           </Disclosure>

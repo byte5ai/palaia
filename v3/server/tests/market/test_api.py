@@ -12,6 +12,7 @@ from fastapi import FastAPI
 from palaia_hub.market.api import build_market_router
 from palaia_hub.market.curated import CuratedIndexClient
 from palaia_hub.market.manual import ManualEntryStore
+from palaia_hub.market.reachability import RemoteReachability
 from palaia_hub.market.service import MarketService
 from palaia_hub.registry.client import RegistryClient
 
@@ -46,7 +47,11 @@ def app(tmp_path: Path) -> FastAPI:
     )
     manual_store = ManualEntryStore(tmp_path / "manual.sqlite3")
     service = MarketService(
-        registry_client=registry_client, curated_client=curated_client, manual_store=manual_store
+        registry_client=registry_client,
+        curated_client=curated_client,
+        manual_store=manual_store,
+        # The registry here is empty, so no address is ever checked.
+        reachability=RemoteReachability(cache_dir=tmp_path / "reachability"),
     )
     fastapi_app = FastAPI()
     fastapi_app.include_router(build_market_router(service))

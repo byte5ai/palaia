@@ -26,6 +26,7 @@ from .install import (
 from .installed_store import InstalledAddonRecord, InstalledAddonStore
 from .manual import ManualEntryError, ManualEntryStore
 from .models import EntryKind, ManualEntryCreate, MarketEntry, Provenance, SourceLocator
+from .reachability import ReachResult, RemoteReachability
 from .service import MarketSearchResult, MarketService
 
 __all__ = [
@@ -48,6 +49,8 @@ __all__ = [
     "MarketSearchResult",
     "MarketService",
     "Provenance",
+    "ReachResult",
+    "RemoteReachability",
     "SourceLocator",
     "build_market_install_router",
     "build_market_router",

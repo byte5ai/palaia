@@ -66,6 +66,16 @@ def _server_from_raw(raw: dict[str, Any]) -> RegistryServer:
     )
 
 
+def _payload_items(payload: Any) -> tuple[list[Any], str | None]:
+    """A cached payload: the item list plus the next-page cursor. Caches
+    written before issue #735 hold the bare list."""
+    if isinstance(payload, dict):
+        items = payload.get("servers")
+        cursor = payload.get("next_cursor")
+        return (items if isinstance(items, list) else []), (str(cursor) if cursor else None)
+    return (payload if isinstance(payload, list) else []), None
+
+
 def _is_latest(server: RegistryServer) -> bool:
     meta = server.raw.get("_meta", {}) if isinstance(server.raw, dict) else {}
     official = meta.get("io.modelcontextprotocol.registry/official", {})
@@ -116,9 +126,13 @@ class RegistryClient:
         cache_key = f"{self.base_url}{path}?{sorted(params.items())}"
         cached = self._cache.get(cache_key)
         if cached is not None and cached.age_seconds < self.ttl_seconds:
-            servers = tuple(_server_from_raw(item) for item in cached.payload)
+            cached_items, cached_cursor = _payload_items(cached.payload)
             return RegistrySearchResult(
-                servers=servers, stale=False, offline=False, fetched_at=cached.fetched_at
+                servers=tuple(_server_from_raw(item) for item in cached_items),
+                stale=False,
+                offline=False,
+                fetched_at=cached.fetched_at,
+                next_cursor=cached_cursor,
             )
 
         try:
@@ -153,14 +167,22 @@ class RegistryClient:
         except ValueError:
             return self._fallback(cached, cache_key, "registry returned invalid JSON")
 
+        cursor: str | None = None
         if single:
             items = [] if not isinstance(body, dict) else [body]
+        elif isinstance(body, dict):
+            items = body.get("servers") or []
+            metadata = body.get("metadata")
+            if isinstance(metadata, dict) and metadata.get("nextCursor"):
+                cursor = str(metadata["nextCursor"])
         else:
-            items = body.get("servers", body if isinstance(body, list) else [])
+            items = body if isinstance(body, list) else []
         now = time.time()
-        self._cache.set(cache_key, items, fetched_at=now)
+        self._cache.set(cache_key, {"servers": items, "next_cursor": cursor}, fetched_at=now)
         servers = tuple(_server_from_raw(item) for item in items)
-        return RegistrySearchResult(servers=servers, stale=False, offline=False, fetched_at=now)
+        return RegistrySearchResult(
+            servers=servers, stale=False, offline=False, fetched_at=now, next_cursor=cursor
+        )
 
     def _fallback(self, cached: Any, cache_key: str, reason: str) -> RegistrySearchResult:
         if cached is None:
@@ -171,22 +193,27 @@ class RegistryClient:
             cached.age_seconds,
             reason,
         )
-        servers = tuple(_server_from_raw(item) for item in cached.payload)
+        items, cursor = _payload_items(cached.payload)
         return RegistrySearchResult(
-            servers=servers,
+            servers=tuple(_server_from_raw(item) for item in items),
             stale=True,
             offline=True,
             fetched_at=cached.fetched_at,
             note=reason,
+            next_cursor=cursor,
         )
 
-    async def search(self, query: str = "", *, limit: int = 30) -> RegistrySearchResult:
+    async def search(
+        self, query: str = "", *, limit: int = 30, cursor: str | None = None
+    ) -> RegistrySearchResult:
         # `version=latest`: one item per server instead of one per published
         # version. Deduplicated again below, for a cache written before this
         # parameter or a registry that ignores it.
         params: dict[str, Any] = {"limit": limit, "version": "latest"}
         if query:
             params["search"] = query
+        if cursor:
+            params["cursor"] = cursor
         result = await self._fetch("/v0/servers", params)
         return dataclasses.replace(result, servers=_one_per_server(result.servers))
 

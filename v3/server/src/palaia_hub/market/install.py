@@ -78,6 +78,13 @@ from . import docker_runtime
 from .curated import CuratedIndexResult
 from .installed_store import InstalledAddonRecord, InstalledAddonStore
 from .models import EntryKind, MarketEntry
+from .registry_compat import (
+    RegistryTargetError,
+    check_listing,
+    choose_remote,
+    server_body,
+    stdio_command,
+)
 from .service import MarketService
 
 logger = logging.getLogger("palaia_hub.market.install")
@@ -236,44 +243,6 @@ class InstallPlan:
     plain_env: dict[str, str] = field(default_factory=dict)
 
 
-def _resolve_stdio_command(package: dict[str, Any]) -> tuple[str, list[str]]:
-    """The command line for one official-registry package entry.
-
-    Only npm (``npx``), pypi (``uvx``) and nuget (``dnx``) packages are
-    resolved — every other ``registry_type``/``runtime_hint`` combination
-    is refused with a plain reason (deliverable #1's "stdio command
-    entries") rather than guessed at.
-    """
-    registry_type = str(package.get("registry_type", "")).lower()
-    identifier = str(package.get("identifier", ""))
-    version = package.get("version")
-    ref = f"{identifier}@{version}" if version else identifier
-    runtime_hint = str(package.get("runtime_hint", "")).lower()
-    if not runtime_hint:
-        runtime_hint = {"npm": "npx", "pypi": "uvx", "nuget": "dnx"}.get(registry_type, "")
-    if runtime_hint not in ("npx", "uvx", "dnx") or not identifier:
-        label = registry_type or "this"
-        raise MarketInstallError(
-            f"palaia does not know how to run a {label!r} package yet — only npm "
-            "(npx), pypi (uvx) and nuget (dnx) packages install automatically."
-        )
-    if identifier.startswith("-") or ref.startswith("-") or any(c.isspace() for c in ref):
-        # Registry content is unverified: a "package name" of `--flag` would
-        # become an option to the package runner, not a package (issue #349).
-        raise MarketInstallError(
-            f"the registry lists {identifier!r} as the package to run, which is not a "
-            f"package name {runtime_hint} would accept. Fix: this listing cannot be "
-            "installed automatically; add the server by hand if you trust it."
-        )
-    base_args = ["-y", ref] if runtime_hint == "npx" else [ref]
-    extra_args = [
-        str(arg.get("value"))
-        for arg in (package.get("package_arguments") or [])
-        if isinstance(arg, dict) and arg.get("value")
-    ]
-    return runtime_hint, [*base_args, *extra_args]
-
-
 @dataclass(frozen=True, slots=True)
 class _RegistryTarget:
     """What a ``registry_ref`` resolves to: a remote address, or a command."""
@@ -300,21 +269,19 @@ async def _resolve_registry_target(
         ) from exc
     if server is None:
         raise MarketInstallError(f"the registry no longer lists {registry_id!r}.")
-    raw = server.raw.get("server", server.raw)
-    remotes = raw.get("remotes") or []
-    if remotes:
-        url = str(remotes[0].get("url", ""))
-        if not url:
-            raise MarketInstallError(f"{entry.name!r}'s registry listing has no usable address.")
-        return _RegistryTarget(url=url)
-
-    packages = raw.get("packages") or []
-    if not packages:
-        raise MarketInstallError(
-            f"{entry.name!r} declares neither a remote address nor a runnable "
-            "package — palaia does not know how to install it yet."
-        )
-    command, args = _resolve_stdio_command(packages[0])
+    # Issue #735: the same check that decides whether the marketplace lists
+    # this entry decides whether it installs, and picks the same target.
+    verdict = check_listing(server.raw, have_runner=market_service.have_runner)
+    if verdict.blocker:
+        raise MarketInstallError(f"{entry.name!r} cannot be installed: {verdict.blocker}")
+    body = server_body(server.raw)
+    remote = choose_remote(body)
+    if remote is not None:
+        return _RegistryTarget(url=str(remote["url"]))
+    try:
+        command, args = stdio_command((body.get("packages") or [])[0])
+    except RegistryTargetError as exc:
+        raise MarketInstallError(str(exc)) from exc
     return _RegistryTarget(command=command, args=tuple(args))
 
 

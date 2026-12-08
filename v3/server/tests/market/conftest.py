@@ -5,7 +5,7 @@ import json
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -14,6 +14,7 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from palaia_hub.market.curated import canonical_bytes
+from palaia_hub.market.reachability import ReachResult
 
 #: The same fixture MCP server ``tests/upstream`` uses — referenced by
 #: path rather than by importing that package's own ``conftest.py``
@@ -23,6 +24,19 @@ from palaia_hub.market.curated import canonical_bytes
 _UPSTREAM_HTTP_SERVER = (
     Path(__file__).resolve().parent.parent / "upstream" / "fixture_http_server.py"
 )
+
+
+class AllReachable:
+    """A reachability check that finds every address usable, so tests
+    about the merged read model never contact the network (issue #735)."""
+
+    def __init__(self) -> None:
+        self.checked: list[str] = []
+
+    async def check_many(self, urls: Iterable[str], *, deadline: float) -> dict[str, ReachResult]:
+        listed = list(urls)
+        self.checked.extend(listed)
+        return {url: ReachResult(usable=True) for url in listed}
 
 
 @pytest.fixture

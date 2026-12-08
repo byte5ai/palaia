@@ -29,6 +29,23 @@ capability a user would notice.
   and every message it prints are in German, matching the window's own
   buttons; English otherwise. (#700)
 
+### Add-ons
+
+- **Browse shows only add-ons that work.** The public MCP registry lists
+  thousands of servers, and most of them need something palaia cannot
+  supply yet: a sign-in, a key in a header, or a program your server does
+  not have. Browse now leaves those out. Your server sends each listed
+  address one test request (never to an address inside your network) and
+  remembers the answer for up to a day. A search reads further registry
+  pages, so the list stays full. (#735)
+
+### Fixed
+
+- **Registry packages are read correctly.** palaia read the registry's
+  package fields in a spelling the live registry does not use, so every
+  npm, PyPI or NuGet listing was refused at install and container images
+  were never recognized. (#735)
+
 ## 3.0.0-rc13 — 2026-11-30 (release candidate)
 
 Setup in German, palaia next to the services already on a server, and the

@@ -79,7 +79,8 @@ ships in `3.0.0-rc13` unless it says it is planned; the full list is in
 ### A marketplace, and automations
 
 - **Install a tool once; every connected AI has it.** A one-click marketplace in
-  the dashboard that lists the official MCP registry and add-ons you add by hand,
+  the dashboard that lists the servers from the official MCP registry that palaia
+  can run, and add-ons you add by hand,
   plus support for any [external MCP server](external-servers.md) with its
   credentials in an encrypted store: entered once, never again in a client config
   file. A curated add-on index from palaia is planned
