@@ -71,6 +71,7 @@ from .gateway.mounts import mount_mcp
 from .gateway.stash_tools import build_stash_gateway
 from .gateway.wiring import EngineVaultService
 from .hooks import OUTBOX_RELATIVE_PATH, HookDispatcher, HookOutbox, HookStore, build_hooks_router
+from .import_api import build_import_router
 from .index import VaultIndex
 from .logging import setup_logging
 from .market import (
@@ -1028,6 +1029,8 @@ def create_app(
                 attribution=client_attribution(token_store),
             )
         )
+        # Issue #739: the dashboard's zip import, into any of these vaults.
+        app.include_router(build_import_router(vault_registry))
 
     # SPEC-301 deliverable #2: the runtime profile-editor REST surface.
     # Needs a live gateway to apply an edit to and `home` to persist it to

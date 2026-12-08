@@ -39,8 +39,9 @@ Python core of the palaia v3 hub daemon.
 
 `palaia_hub.gateway` builds the streamable-HTTP MCP endpoint: one memory
 tool family (`search`/`read`/`write`/`edit`/`move`/`delete`/`list`/
-`recent_activity`, plus `capture`/`inbox_status` from SPEC-107 and
-`recall`/`build_context` from SPEC-106) per configured vault, mounted into one
+`recent_activity`, plus `capture`/`inbox_status` from SPEC-107,
+`recall`/`build_context` from SPEC-106 and `import_preview`/`import_apply`
+from #739) per configured vault, mounted into one
 or more addressable profiles (`/mcp/<profile>`). It is written against a narrow
 `VaultService` protocol, not against SPEC-102's vault engine directly (the
 two lanes run in parallel; real wiring is SPEC-113's job) — tests use the

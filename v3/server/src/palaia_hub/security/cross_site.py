@@ -17,7 +17,10 @@ never grants one: it sends no CORS headers at all. So:
 * ``POST``, ``PUT`` and ``PATCH`` must say ``Content-Type: application/json``
   (415 otherwise), with or without a body. That is what the dashboard sends
   (``web/src/lib/api/client.ts``: every write is a JSON ``fetch``, and a write
-  that takes no input sends ``{}``) and what an API client sends anyway.
+  that takes no input sends ``{}``) and what an API client sends anyway. The
+  one exception is ``application/zip``, the body of the dashboard's import
+  upload (issue #739, :mod:`palaia_hub.import_api`): it is not a type a
+  browser sends across sites without a preflight either.
   ``DELETE`` is exempt: the dashboard sends it with no body, and no browser
   sends a cross-site ``DELETE`` without the preflight.
 * A ``Sec-Fetch-Site`` other than ``same-origin`` or ``none`` (typed or
@@ -61,6 +64,12 @@ STATE_CHANGING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 #: module docstring.
 JSON_METHODS = frozenset({"POST", "PUT", "PATCH"})
 
+#: The content types those methods may carry. Neither is one a browser sends
+#: across sites without a CORS preflight (only form encodings and
+#: ``text/plain`` are), and this hub grants none. ``application/zip`` is the
+#: body of the dashboard's import upload, sent as the file itself.
+ACCEPTED_CONTENT_TYPES = frozenset({"application/json", "application/zip"})
+
 #: ``Sec-Fetch-Site`` values a browser sends for this hub's own pages
 #: (``same-origin``) or for an address typed or bookmarked (``none``).
 OWN_FETCH_SITES = frozenset({"same-origin", "none"})
@@ -98,7 +107,7 @@ def refusal(scope: Scope) -> tuple[int, str] | None:
         return 403, CROSS_SITE_DETAIL
     if method in JSON_METHODS:
         content_type = (_header(scope, b"content-type") or "").split(";")[0].strip().lower()
-        if content_type != "application/json":
+        if content_type not in ACCEPTED_CONTENT_TYPES:
             return 415, NOT_JSON_DETAIL
     return None
 
@@ -131,6 +140,7 @@ class CrossSiteRequestGuard:
 
 
 __all__ = [
+    "ACCEPTED_CONTENT_TYPES",
     "CROSS_SITE_DETAIL",
     "GUARDED_PREFIX",
     "JSON_METHODS",

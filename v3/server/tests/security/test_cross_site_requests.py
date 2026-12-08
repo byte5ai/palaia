@@ -168,6 +168,14 @@ OTHER_SITE_SENDS = [
         CROSS_SITE_DETAIL,
         id="JSON from a neighbouring host",
     ),
+    pytest.param(
+        STATE_CHANGING_METHODS,
+        {"content": b"PK\x05\x06" + b"\0" * 18},
+        {"origin": ELSEWHERE, "sec-fetch-site": "cross-site", "content-type": "application/zip"},
+        403,
+        CROSS_SITE_DETAIL,
+        id="a zip from another site",
+    ),
 ]
 
 
@@ -288,12 +296,19 @@ async def test_the_dashboards_own_requests_pass(
         setup = await client.put("/api/setup", json={"goal": "private"}, headers=own)
         delete = await client.delete("/api/hooks/placeholder", headers=own)
         restart = await client.post("/api/hub/restart", json={}, headers=own)
+        # Issue #739: the import upload is the zip itself, not JSON.
+        upload = await client.post(
+            "/api/vaults/placeholder/import/preview",
+            content=b"PK\x05\x06" + b"\0" * 18,
+            headers={**own, "content-type": "application/zip"},
+        )
     assert read_all.status_code == 200, read_all.text
     assert setup.status_code == 200, setup.text
     # The routes' own answers: the hook does not exist, and nothing would
     # start this hub again after a restart here.
     assert delete.status_code == 404, delete.text
     assert restart.status_code == 409, restart.text
+    assert upload.status_code == 404, upload.text  # no memory of that name
 
 
 @pytest.mark.anyio
