@@ -47,8 +47,9 @@ MEMORY_SECTION_HEADER = "## Gemini Added Memories"
 
 #: Saved memories or the private memory folder: only Gemini CLI writes them.
 MEMORY_SCORE = 87
-#: Context files only: the shared level of the tools' project files.
-INSTRUCTIONS_SCORE = 60
+#: Context files only: the shared level of the tools' project files, below
+#: the note apps' own markers (see ``claude_code_source.INSTRUCTIONS_SCORE``).
+INSTRUCTIONS_SCORE = 40
 
 _ITEM_RE = re.compile(r"^\s*[-*]\s+(?P<text>.+?)\s*$")
 
@@ -77,6 +78,10 @@ def split_added_memories(body: str) -> tuple[str, list[str]]:
 
 def _where(path: str) -> str:
     where = folder(path)
+    # ``.gemini/GEMINI.md``, sent with its path from the home folder, is the
+    # global file: titled like a bare ``GEMINI.md`` imported from ``~/.gemini``.
+    if where == ".gemini" or where.endswith("/.gemini"):
+        where = where.removesuffix(".gemini").rstrip("/")
     return f" for {where}" if where else ""
 
 
