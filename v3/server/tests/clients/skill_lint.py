@@ -87,8 +87,10 @@ MAX_BODY_LINES = 300
 #: Issue #713 added the German name next to each palaia label Steps 4-6 quote,
 #: since the pages follow the browser's language (13 lines; a separate
 #: English-German list would repeat every English label and cost more).
+#: Issue #700 made the key step speak the computer's language, so 3b names
+#: the German form of each message it reacts to (1 line).
 #: This leaves room for those and no more.
-MAX_BODY_LINES_FOR: dict[str, int] = {"palaia-install": 393}
+MAX_BODY_LINES_FOR: dict[str, int] = {"palaia-install": 394}
 
 _FRONTMATTER_RE = re.compile(r"\A---\n(?P<yaml>.*?)\n---\n(?P<body>.*)\Z", re.DOTALL)
 

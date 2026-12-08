@@ -22,6 +22,10 @@
 # guide removes the key from the server and here once setup is done
 # (SKILL.md, Step 3).
 #
+# The window and every line it prints speak the computer's language: German
+# when the computer is set to German, English otherwise (issue #700), so the
+# text matches the window's own buttons. Only the usage line stays English.
+#
 # Exit status: 0 key added; 1 no key added (the login failed, or the window
 # was cancelled or left open too long); 2 usage; 3 there is nowhere to ask
 # for the password here (no window and no terminal).
@@ -36,6 +40,10 @@ WINDOW_SECONDS=300
 # The password, once a window or the terminal gave it. A plain shell
 # variable: never exported, so no other process sees it.
 PW=""
+
+# The person's language, de or en; ui_language sets it before anything is
+# shown, and on Windows the window's own answer may correct it.
+UI_LANG=en
 
 usage() {
     echo "Usage: curl -fsSL https://get.palaia.ai/key | bash -s <user>@<address>" >&2
@@ -65,15 +73,84 @@ read_hidden() {
     printf '%s' "${s}"
 }
 
+# Everything the person reads, in English and German: msg <language> <name>
+# [<user>@<address>]. window is the text above a window's password field,
+# title zenity's title (its password window has no text of its own).
+msg() {
+    case "$1:$2" in
+        en:window) printf 'Server password for %s. palaia uses it once to add a setup key and does not save it.' "$3" ;;
+        de:window) printf 'Server-Passwort für %s. palaia nutzt es einmal für einen Setup-Schlüssel und speichert es nicht.' "$3" ;;
+        en:title) printf 'palaia: server password for %s' "$3" ;;
+        de:title) printf 'palaia: Server-Passwort für %s' "$3" ;;
+        en:prompt) printf 'Server password for %s: ' "$3" ;;
+        de:prompt) printf 'Server-Passwort für %s: ' "$3" ;;
+        en:no_password) printf 'No password was given, so no key was added. Nothing was saved.' ;;
+        de:no_password) printf 'Kein Passwort eingegeben, also kein Schlüssel hinzugefügt. Es wurde nichts gespeichert.' ;;
+        en:no_window) printf 'No password window can be shown here, so the password is asked in the terminal.' ;;
+        de:no_window) printf 'Hier kann kein Passwortfenster angezeigt werden, also wird das Passwort im Terminal abgefragt.' ;;
+        en:no_terminal) printf 'There is no terminal here to type the password into either. Run this line in a terminal.' ;;
+        de:no_terminal) printf 'Hier gibt es auch kein Terminal, in das du das Passwort eingeben kannst. Führ diese Zeile in einem Terminal aus.' ;;
+        en:added) printf 'Key added. Your password was not saved.' ;;
+        de:added) printf 'Der Schlüssel wurde hinzugefügt. Dein Passwort wurde nicht gespeichert.' ;;
+        en:not_added) printf 'No key added. Nothing was saved.' ;;
+        de:not_added) printf 'Kein Schlüssel hinzugefügt. Es wurde nichts gespeichert.' ;;
+    esac
+}
+
+# Prints the line <name> in the person's language.
+say() {
+    msg "${UI_LANG}" "$1"
+    printf '\n'
+}
+
+# macOS: the first of the preferred languages (System Settings, Language &
+# Region), which the system dialog's own buttons follow. defaults prints the
+# list as an old-style property list, quoting only entries that are not
+# plain letters and digits:
+#   (
+#       "de-DE",
+#       "en-DE"
+#   )
+apple_language() {
+    command -v defaults >/dev/null 2>&1 || return 1
+    local list
+    list="$(defaults read NSGlobalDomain AppleLanguages </dev/null 2>/dev/null)" || return 1
+    list=${list//[[:space:]\"]/}
+    list=${list#\(}
+    list=${list%%[,\)]*}
+    [ -n "${list}" ] || return 1
+    printf '%s' "${list}"
+}
+
+# Elsewhere: the language gettext picks for programs' messages, the first
+# entry of LANGUAGE, unless the locale is C, which ignores it; else the
+# locale from LC_ALL, LC_MESSAGES or LANG, the first one set and not empty.
+env_language() {
+    local name="${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" first="${LANGUAGE:-}"
+    first="${first%%:*}"
+    case "${name}" in
+        "" | C | C.* | POSIX) ;;
+        *) [ -z "${first}" ] || name="${first}" ;;
+    esac
+    printf '%s' "${name}"
+}
+
+# Sets UI_LANG once: German for de, de-* and de_*, English for anything else.
+# Windows tells its display language only in the window's own PowerShell
+# (window_windows), which saves a second, slow PowerShell start.
+ui_language() {
+    local name
+    name="$(apple_language)" || name="$(env_language)"
+    case "${name}" in
+        de | de[-_.@]*) UI_LANG=de ;;
+        *) UI_LANG=en ;;
+    esac
+}
+
 # Each window_* function takes the target, asks for its password in a window
 # and returns 0 with PW set, 1 when the person cancelled, closed the window or
 # let it time out, or 3 when this computer cannot show that window. The window
 # prints the password on its stdout, which only this script reads.
-
-# What a window says, above its password field.
-window_text() {
-    printf 'Server password for %s. palaia uses it once to add a setup key and does not save it.' "$1"
-}
 
 # macOS: a system dialog with a hidden field (AppleScript's display dialog,
 # StandardAdditions). activate brings osascript itself to the front first, so
@@ -96,7 +173,7 @@ window_macos() {
         -e 'if gave up of r then return "cancel:"' \
         -e 'return "ok:" & (text returned of r)' \
         -e 'end run' \
-        "$(window_text "$1")" "${WINDOW_SECONDS}" </dev/null 2>/dev/null)" || return 3
+        "$(msg "${UI_LANG}" window "$1")" "${WINDOW_SECONDS}" </dev/null 2>/dev/null)" || return 3
     case "${out}" in
         ok:*) PW="${out#ok:}" ;;
         cancel:) return 1 ;;
@@ -108,19 +185,31 @@ window_macos() {
 # 5.1, which every Windows 10 and 11 has. Not Get-Credential: its dialog
 # returns nothing both on Cancel and when it finds no window to belong to,
 # as in a shell an app started, so a cancel could not be told from a window
-# that never showed; and in PowerShell 6+ it asks in the console. The text
-# comes in through an environment variable, so the command stays fixed. It
-# writes the password Base64-encoded as UTF-8, so no console code page
-# changes a character on the way; base64 -d decodes it from a pipe. The
+# that never showed; and in PowerShell 6+ it asks in the console. It reads
+# the display language (Get-UICulture) and shows the text and the Cancel
+# button in German or English by it; its answer starts with that language,
+# de or en, which the lines after the window then use. Both texts come in
+# through environment variables, so the command stays fixed, Base64-encoded
+# as UTF-8 like the password it writes back, so no code page changes a
+# character on the way; base64 -d decodes the password from a pipe. The
 # command holds no slash and no double quote, which Git Bash would rewrite
 # on the way to a Windows program.
 window_windows() {
     command -v powershell.exe >/dev/null 2>&1 || return 3
     command -v base64 >/dev/null 2>&1 || return 3
-    local ps out
+    local ps out lang en de
     IFS= read -r -d '' ps <<'POWERSHELL'
 $ErrorActionPreference = 'Stop'
+$lang = ''
 try {
+  $lang = 'en'
+  $text = $env:PALAIA_KEY_TEXT_EN
+  $cancel = 'Cancel'
+  if ((Get-UICulture).Name -match '^de(-|$)') {
+    $lang = 'de'
+    $text = $env:PALAIA_KEY_TEXT_DE
+    $cancel = 'Abbrechen'
+  }
   Add-Type -AssemblyName System.Windows.Forms
   Add-Type -AssemblyName System.Drawing
   $f = New-Object Windows.Forms.Form
@@ -132,7 +221,7 @@ try {
   $f.TopMost = $true
   $f.ClientSize = New-Object Drawing.Size(380, 140)
   $l = New-Object Windows.Forms.Label
-  $l.Text = $env:PALAIA_KEY_TEXT
+  $l.Text = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($text))
   $l.SetBounds(12, 12, 356, 40)
   $t = New-Object Windows.Forms.TextBox
   $t.UseSystemPasswordChar = $true
@@ -142,7 +231,7 @@ try {
   $ok.DialogResult = 'OK'
   $ok.SetBounds(212, 100, 75, 26)
   $no = New-Object Windows.Forms.Button
-  $no.Text = 'Cancel'
+  $no.Text = $cancel
   $no.DialogResult = 'Cancel'
   $no.SetBounds(293, 100, 75, 26)
   $f.Controls.AddRange(@($l, $t, $ok, $no))
@@ -153,17 +242,26 @@ try {
   $timer.Add_Tick({ $f.DialogResult = 'Cancel'; $f.Close() })
   $f.Add_Shown({ $f.Activate(); $t.Focus(); $timer.Start() })
   if ($f.ShowDialog() -eq 'OK') {
-    [Console]::Out.Write('ok:' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($t.Text)))
+    [Console]::Out.Write($lang + ':ok:' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($t.Text)))
   } else {
-    [Console]::Out.Write('cancel:')
+    [Console]::Out.Write($lang + ':cancel:')
   }
 } catch {
-  [Console]::Out.Write('none:')
+  [Console]::Out.Write($lang + ':none:')
 }
 POWERSHELL
-    out="$(PALAIA_KEY_TEXT="$(window_text "$1")" PALAIA_KEY_SECONDS="${WINDOW_SECONDS}" \
+    en="$(msg en window "$1" | base64)" && de="$(msg de window "$1" | base64)" || return 3
+    out="$(PALAIA_KEY_TEXT_EN="${en//$'\n'/}" PALAIA_KEY_TEXT_DE="${de//$'\n'/}" \
+        PALAIA_KEY_SECONDS="${WINDOW_SECONDS}" \
         powershell.exe -NoProfile -NoLogo -Command "${ps}" </dev/null 2>/dev/null)" || return 3
     out="${out%$'\r'}"
+    # <language>:<answer>; the language is empty when PowerShell could not
+    # tell it, and then the one ui_language found stays.
+    lang="${out%%:*}"
+    out="${out#*:}"
+    case "${lang}" in
+        de | en) UI_LANG="${lang}" ;;
+    esac
     case "${out}" in
         ok:*) PW="$(printf '%s' "${out#ok:}" | base64 -d)" || return 3 ;;
         cancel:) return 1 ;;
@@ -181,15 +279,16 @@ window_linux() {
     local out rc
     if command -v zenity >/dev/null 2>&1; then
         # zenity's password window has no text of its own, only a title.
-        out="$(zenity --password --title="palaia: server password for $1" \
+        out="$(zenity --password --title="$(msg "${UI_LANG}" title "$1")" \
             --timeout="${WINDOW_SECONDS}" </dev/null 2>/dev/null)"
         rc=$?
     elif command -v kdialog >/dev/null 2>&1; then
         if command -v timeout >/dev/null 2>&1; then
             out="$(timeout "${WINDOW_SECONDS}" kdialog --title palaia \
-                --password "$(window_text "$1")" </dev/null 2>/dev/null)"
+                --password "$(msg "${UI_LANG}" window "$1")" </dev/null 2>/dev/null)"
         else
-            out="$(kdialog --title palaia --password "$(window_text "$1")" </dev/null 2>/dev/null)"
+            out="$(kdialog --title palaia --password "$(msg "${UI_LANG}" window "$1")" \
+                </dev/null 2>/dev/null)"
         fi
         rc=$?
     else
@@ -221,6 +320,7 @@ main() {
         ?*@?*) ;;
         *) usage ;;
     esac
+    ui_language
 
     local asked=3
     if [ "${PALAIA_KEY_TERMINAL:-}" != 1 ]; then
@@ -230,23 +330,23 @@ main() {
     case "${asked}" in
         0) ;;
         1)
-            echo "No password was given, so no key was added. Nothing was saved."
+            say no_password
             exit 1
             ;;
         *)
             if [ "${PALAIA_KEY_TERMINAL:-}" != 1 ]; then
-                echo "No password window can be shown here, so the password is asked in the terminal."
+                say no_window
             fi
             if ! { exec 3<>/dev/tty; } 2>/dev/null; then
-                echo "There is no terminal here to type the password into either. Run this line in a terminal." >&2
+                say no_terminal >&2
                 exit 3
             fi
-            PW="$(read_hidden "Server password for ${target}: ")"
+            PW="$(read_hidden "$(msg "${UI_LANG}" prompt "${target}")")"
             exec 3>&-
             ;;
     esac
     if [ -z "${PW}" ]; then
-        echo "No password was given, so no key was added. Nothing was saved."
+        say no_password
         exit 1
     fi
 
@@ -269,9 +369,9 @@ main() {
     fi
     PW=""
     if [ "${added}" -eq 0 ]; then
-        echo "Key added. Your password was not saved."
+        say added
     else
-        echo "No key added. Nothing was saved."
+        say not_added
         exit 1
     fi
 }
