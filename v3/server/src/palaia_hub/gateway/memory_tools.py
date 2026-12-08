@@ -8,6 +8,11 @@ server — ``capture`` and ``inbox_status`` (the inbox/capture contract,
 :mod:`palaia_hub.gateway.inbox`. SPEC-106 adds two more — ``recall`` and
 ``build_context`` — backed by :mod:`palaia_hub.recall`; both are read-only,
 and both take the same ergonomics treatment as everything else here.
+Issue #739 adds ``import_preview`` and ``import_apply``: a connected agent
+sends another tool's exported files in batches, and the import core
+(:mod:`palaia_hub.importers`, behind
+:meth:`~palaia_hub.gateway.vault_protocol.VaultService.import_files`) maps
+and writes them, exactly as for the CLI and the dashboard upload.
 Deliverable #4 (tool ergonomics) is implemented here directly on each tool:
 
 - **Behavior annotations** (``readOnlyHint``/``destructiveHint``/
@@ -77,6 +82,8 @@ from .naming import compose_tool_name
 from .vault_protocol import (
     CaptureResult,
     EffectiveSearchMode,
+    ImportFile,
+    ImportReportResult,
     InboxStatusResult,
     NoteFindingHit,
     NoteRecord,
@@ -163,6 +170,81 @@ ModelParam = Annotated[
         ),
     ),
 ]
+
+
+# Issue #739's import parameters, shared by import_preview and import_apply.
+#: The batch size an agent is told up front. Kept in step with the import
+#: core's ``BATCH_LIMITS`` by ``tests/gateway/test_import_tools.py`` (this
+#: module does not import the core, see wiring.py's ``import_files``).
+IMPORT_BATCH_HINT = "at most 200 files and 4 MB per call"
+ImportFilesParam = Annotated[
+    list[ImportFile],
+    Field(description=f"This batch's files, {IMPORT_BATCH_HINT}."),
+]
+ImportSourceParam = Annotated[
+    str,
+    Field(
+        description=(
+            "The tool the files come from, as an import source name (e.g. 'v2', "
+            "'basic-memory'), or 'auto' to detect it from the files. An unknown "
+            "name is answered with the list of known ones."
+        )
+    ),
+]
+ExportedAtParam = Annotated[
+    str,
+    Field(
+        description=(
+            "When the user made the export, ISO 8601 (e.g. '2026-12-01'); "
+            "recorded with every imported note. Empty if unknown."
+        )
+    ),
+]
+DestinationParam = Annotated[
+    Literal["note", "capture"] | None,
+    Field(
+        description=(
+            "Override where the items land, for sources that offer the choice: "
+            "'note' (filed under imported/<source>/) or 'capture' (the inbox, "
+            "for the curator to review). Omit to keep the source's default."
+        )
+    ),
+]
+ImportOptionsParam = Annotated[
+    dict[str, str] | None,
+    Field(description="Source-specific options; each source documents the keys it reads."),
+]
+
+
+def import_report_text(report: ImportReportResult, *, apply_tool: str) -> str:
+    """The import report as the model reads it: what happened (or would),
+    where, and every file that was not taken, each with its reason."""
+    detected = ", detected from the files" if report.detected else ""
+    notes = sum(1 for i in report.items if i.outcome == "created" and i.destination == "note")
+    captures = sum(1 for i in report.items if i.outcome == "created" and i.destination == "capture")
+    verb = "would create" if report.dry_run else "created"
+    lines = [
+        f"{'Import preview for' if report.dry_run else 'Import of'} {report.total} file(s) "
+        f"from {report.source_path} (source {report.source!r}{detected}) into memory "
+        f"{report.vault!r}:",
+        f"- {verb}: {report.created} ({notes} note(s) under imported/{report.source}/, "
+        f"{captures} inbox capture(s))",
+        f"- already imported, skipped: {report.already_imported}",
+        f"- cannot import: {report.unmappable}",
+    ]
+    not_written = [i for i in report.items if i.outcome == "skipped"]
+    if report.skipped:
+        lines.append("Cannot import:")
+        lines.extend(f"- {skip.source_path}: {skip.reason}" for skip in report.skipped)
+    if not_written:
+        lines.append("Not written:")
+        lines.extend(f"- {item.source_path}: {item.detail}" for item in not_written)
+    if report.dry_run:
+        lines.append(
+            f"Nothing was written. To import, call {apply_tool} with the same "
+            "arguments once the user agrees."
+        )
+    return "\n".join(lines)
 
 
 class SearchResult(BaseModel):
@@ -348,6 +430,7 @@ def build_vault_server(
     # namespace-composed one.
     recall_pick_tool_name = compose_tool_name(vault.namespace, "recall_pick")
     review_decide_tool_name = compose_tool_name(vault.namespace, "review_decide")
+    import_apply_tool_name = compose_tool_name(vault.namespace, "import_apply")
 
     @server.tool(
         name="search",
@@ -835,6 +918,100 @@ def build_vault_server(
         text = f"picked {len(notes)} note(s) for context"
         return _ok("recall_pick", text, RecallPickResult(notes=notes))
 
+    # Issue #739: bring another tool's memory in through the import core.
+    # MASTERPLAN §4 rule 8 (MCP App?): not for now. The preview is a report
+    # the model reads to the user before asking for a go — counts plus a
+    # list of what cannot be taken — and that reads fine as text with
+    # structured content beside it. The dashboard's import screen is the
+    # visual surface for people; an app would duplicate it.
+    async def _import(
+        action: str,
+        *,
+        files: list[ImportFile],
+        source: str,
+        exported_at: str,
+        destination: Literal["note", "capture"] | None,
+        options: dict[str, str] | None,
+    ) -> ToolResult:
+        if (err := scope_error(action)) is not None:
+            return err
+        try:
+            report = await service.import_files(
+                files,
+                source=source.strip() or "auto",
+                dry_run=action == "import_preview",
+                exported_at=exported_at.strip() or None,
+                destination=destination,
+                options=options or {},
+            )
+        except VaultServiceError as exc:
+            return _error_result(exc)
+        return _ok(action, import_report_text(report, apply_tool=import_apply_tool_name), report)
+
+    @server.tool(
+        name="import_preview",
+        description=desc(
+            "Preview importing memory exported from another tool (a palaia v2 "
+            "store, a basic-memory vault, ...) into this memory: which notes and "
+            "inbox captures an import would create, which files were imported "
+            "before, and every file it cannot take, with the reason. Writes "
+            "nothing. Send the export's files in batches of "
+            f"{IMPORT_BATCH_HINT}; with source 'auto' the answer names the "
+            "detected source, so pass that name in the following batches. Show "
+            "the user the preview and import only with their go."
+        ),
+        annotations=ToolAnnotations(
+            readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False
+        ),
+    )
+    async def import_preview(
+        files: ImportFilesParam,
+        source: ImportSourceParam = "auto",
+        exported_at: ExportedAtParam = "",
+        destination: DestinationParam = None,
+        options: ImportOptionsParam = None,
+    ) -> ToolResult:
+        return await _import(
+            "import_preview",
+            files=files,
+            source=source,
+            exported_at=exported_at,
+            destination=destination,
+            options=options,
+        )
+
+    @server.tool(
+        name="import_apply",
+        description=desc(
+            "Import memory exported from another tool into this memory, after "
+            "the user saw the preview and agreed. Notes the user wrote land under "
+            "imported/<source>/, unreviewed claims (a chat app's remembered "
+            "facts) as inbox captures for the curator; nothing already in this "
+            "memory is changed. One commit per file. A file imported before is "
+            "reported as already imported and not written again, so repeating a "
+            "batch is safe. Same arguments as the preview; batches of "
+            f"{IMPORT_BATCH_HINT}."
+        ),
+        annotations=ToolAnnotations(
+            readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False
+        ),
+    )
+    async def import_apply(
+        files: ImportFilesParam,
+        source: ImportSourceParam = "auto",
+        exported_at: ExportedAtParam = "",
+        destination: DestinationParam = None,
+        options: ImportOptionsParam = None,
+    ) -> ToolResult:
+        return await _import(
+            "import_apply",
+            files=files,
+            source=source,
+            exported_at=exported_at,
+            destination=destination,
+            options=options,
+        )
+
     @server.resource(
         f"guide://{vault.key}/ai_assistant_guide",
         name="ai_assistant_guide",
@@ -870,7 +1047,12 @@ def build_vault_server(
             "7. **review_queue** lists curator proposals awaiting a human "
             "decision (format spec §8); **review_decide** and **recall_pick** "
             "are app-only helpers for the review-queue and recall-explorer "
-            "MCP Apps, not something you would normally call directly.\n\n"
+            "MCP Apps, not something you would normally call directly.\n"
+            "8. **import_preview** / **import_apply** bring in memory the user "
+            "exported from another tool (a palaia v2 store, a basic-memory "
+            "vault, ...): send the files in batches, show the user the "
+            "preview, and apply only with their go. Repeating a batch is "
+            "safe; what was imported before is skipped.\n\n"
             "## Reading a search result\n"
             "`search` tells you *how* every hit was found, so you can weigh "
             "it: each hit's `matched` lists its retrieval channel(s) — "
@@ -903,7 +1085,7 @@ def build_vault_server(
     return server
 
 
-__all__ = ["build_vault_server", "vault_identity_block"]
+__all__ = ["build_vault_server", "import_report_text", "vault_identity_block"]
 
 # Re-exported for callers that want the result-model shapes without reaching
 # into this module's internals (e.g. tests asserting structured_content).
@@ -919,4 +1101,6 @@ _RESULT_MODELS: dict[str, type[Any]] = {
     "review_queue": ReviewQueueResult,
     "review_decide": ReviewDecideResult,
     "recall_pick": RecallPickResult,
+    "import_preview": ImportReportResult,
+    "import_apply": ImportReportResult,
 }

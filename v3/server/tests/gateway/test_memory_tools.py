@@ -16,6 +16,7 @@ from palaia_hub.gateway.fake_vault import FakeVaultService
 from palaia_hub.gateway.memory_tools import build_vault_server
 from palaia_hub.gateway.vault_protocol import (
     APP_TOOL_ACTIONS,
+    IMPORT_TOOL_ACTIONS,
     INBOX_TOOL_ACTIONS,
     MEMORY_TOOL_ACTIONS,
     RECALL_TOOL_ACTIONS,
@@ -45,12 +46,14 @@ async def test_every_action_is_exposed_as_a_tool(server) -> None:  # noqa: ANN00
     # and SPEC-208 adds review_queue/review_decide/recall_pick to the same
     # server as the original eight memory actions (see
     # vault_protocol.INBOX_TOOL_ACTIONS's comment for why each is a separate
-    # tuple rather than folded into MEMORY_TOOL_ACTIONS).
+    # tuple rather than folded into MEMORY_TOOL_ACTIONS); issue #739 adds
+    # import_preview/import_apply.
     assert names == (
         set(MEMORY_TOOL_ACTIONS)
         | set(INBOX_TOOL_ACTIONS)
         | set(RECALL_TOOL_ACTIONS)
         | set(APP_TOOL_ACTIONS)
+        | set(IMPORT_TOOL_ACTIONS)
     )
 
 

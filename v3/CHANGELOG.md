@@ -106,10 +106,28 @@ capability a user would notice.
   a capture; it now carries the capture id the curator needs, so the
   curator files it instead of skipping it. Running the import again never
   brings back a capture the curator has already filed. (#739)
+- **Import in the dashboard.** Memories › Import takes a zip of up to
+  16 MB from another tool, lets you pick the memory and say where the files
+  come from (or let palaia recognise it), and first shows what would be
+  created and every file it cannot take, with the reason. Only your go
+  imports; a progress count runs while it does. In English and German.
+  (#739)
+- **Your AI tool can import for you.** Each memory has two new tools for a
+  connected AI tool: one previews an import, the other imports, in batches
+  of up to 200 files. Both need a connection that may write; the preview
+  says which memory it would write into. Sending a batch twice imports
+  nothing twice. (#739)
+- **`palaia import` in the Docker install.** The deploy guide shows how to
+  copy an export into the container and run the import there, for exports
+  too big for the dashboard. (#739)
+- **No import into a memory palaia cannot write.** A memory made by a newer
+  palaia is refused already at the preview, with what to do, instead of
+  failing at the first note. (#739)
 - **Bring along what claude.ai, ChatGPT and Gemini remember about you.**
   These apps give no file of their memory, so palaia gives you a prompt for
-  each: paste it into a chat there and import the answer (`palaia import
-  claude-ai|chatgpt|gemini-app`, or `auto`). Every memory lands in the inbox
+  each: paste it into a chat there and import the answer through your AI
+  tool, the dashboard or `palaia import claude-ai|chatgpt|gemini-app` (or
+  `auto`). Every memory lands in the inbox
   for the curator, with the app, its category and the date it was saved.
   Lines that are no memory are listed with the reason, and importing the
   same answer again adds nothing. The prompts are in

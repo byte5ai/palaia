@@ -23,9 +23,10 @@ format spec §7) to this same protocol, kept as their own
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from typing import Literal, Protocol
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from palaia_hub.recall.models import ContextResult, RecallResult
 
@@ -64,6 +65,12 @@ RECALL_TOOL_ACTIONS: tuple[str, ...] = ("recall", "build_context")
 # proposal's frontmatter status and is deliberately left off that allow-list
 # so it falls through to the fail-closed "write" default.
 APP_TOOL_ACTIONS: tuple[str, ...] = ("review_queue", "review_decide", "recall_pick")
+
+# Issue #739's two import actions, same separate-tuple reasoning as above.
+# Neither is on palaia_hub.auth.scopes.READ_ACTIONS, so both need the write
+# scope (the fail-closed default): a preview writes nothing, but it exists
+# only to prepare a write, and a read-only token has no write to prepare.
+IMPORT_TOOL_ACTIONS: tuple[str, ...] = ("import_preview", "import_apply")
 
 
 class NoteSummary(BaseModel):
@@ -296,6 +303,77 @@ class VaultStatus(BaseModel):
     search_note: str = ""
 
 
+# Issue #739: the import tools' input and result. The docstrings below are
+# published in the tools' schemas, so they speak to the calling agent.
+class ImportFile(BaseModel):
+    """One file of an import batch."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    path: str = Field(
+        description=(
+            "The file's path inside the exported folder, relative and '/'-separated, "
+            "exactly as the tool stores it (e.g. 'hot/1f3c.md', 'notes/api.md'). "
+            "It identifies the file: sent again, it is reported as already imported."
+        )
+    )
+    text: str | None = Field(
+        default=None, description="The file's content as text. Give text or base64, not both."
+    )
+    base64: str | None = Field(
+        default=None,
+        description="The file's bytes, base64-encoded, when it is not plain UTF-8 text.",
+    )
+    modified: str | None = Field(
+        default=None,
+        description=(
+            "When the file was last changed, ISO 8601 with time zone "
+            "(e.g. '2026-03-01T09:30:00Z'). Used only when the file names no date itself."
+        ),
+    )
+
+
+class ImportReportEntry(BaseModel):
+    """One source file's outcome in an import report."""
+
+    source_path: str
+    #: Where it lands (or landed): ``imported/<source>/...`` or ``inbox/...``.
+    permalink: str
+    destination: Literal["note", "capture"]
+    outcome: Literal["created", "already-imported", "skipped"]
+    detail: str = ""
+    #: The commit that wrote it; ``None`` in a preview and when nothing was written.
+    commit: str | None = None
+
+
+class ImportSkip(BaseModel):
+    """A file the import could not take, with the reason."""
+
+    source_path: str
+    reason: str
+
+
+class ImportReportResult(BaseModel):
+    """What an import preview or apply answers: the import core's report
+    (``ImportReport.to_json()``, SPEC-111), the same for every transport."""
+
+    #: The source that read the files, e.g. ``v2``.
+    source: str
+    #: What was imported, as the transport names it (a folder, a zip, a batch).
+    source_path: str
+    #: The memory the import writes into.
+    vault: str | None
+    #: True when the source was detected from the files, not named.
+    detected: bool
+    dry_run: bool
+    created: int
+    already_imported: int
+    unmappable: int
+    total: int
+    items: list[ImportReportEntry] = Field(default_factory=list)
+    skipped: list[ImportSkip] = Field(default_factory=list)
+
+
 class VaultServiceError(RuntimeError):
     """Raised by a :class:`VaultService` implementation for a caller-facing failure.
 
@@ -483,5 +561,25 @@ class VaultService(Protocol):
         is not a ``type: proposal`` note, or is not currently ``status:
         proposed`` (format spec §8: "every apply run ends in a terminal
         status" — a decided proposal is not redecided).
+        """
+        ...
+
+    async def import_files(
+        self,
+        files: Sequence[ImportFile],
+        *,
+        source: str,
+        dry_run: bool,
+        exported_at: str | None = None,
+        destination: Literal["note", "capture"] | None = None,
+        options: Mapping[str, str] | None = None,
+    ) -> ImportReportResult:
+        """Preview (``dry_run``) or apply an import of ``files`` into this vault.
+
+        ``source`` is an import source's name or ``"auto"`` (issue #739,
+        SPEC-111's import core). Raises :class:`VaultServiceError` for the
+        caller's input — an unreadable file entry, a cap, an unknown,
+        undetectable or ambiguous source — always before anything is
+        written; the message says what to do.
         """
         ...

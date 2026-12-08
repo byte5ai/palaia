@@ -12,6 +12,7 @@ import {
   Clients,
   Explorer,
   Exposure,
+  ImportMemories,
   Marketplace,
   Memories,
   Onboarding,
@@ -79,6 +80,13 @@ export const routes: RouteObject[] = [
               { index: true, element: <Explorer /> },
               { path: "review", element: <ReviewQueue /> },
             ],
+          },
+          {
+            // Issue 739: its own page, not a tab, because it speaks the
+            // browser's language and the Memories tabs do not yet.
+            path: "memories/import",
+            element: <ImportMemories />,
+            ...page("Import memory"),
           },
           {
             path: "apps",

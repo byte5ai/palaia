@@ -148,6 +148,73 @@ export interface CloseVaultResult {
   archived_to: string;
 }
 
+/** `GET /api/vaults/import-sources` — `palaia_hub.import_api.ImportSourcesOut`
+ * (issue 739): the tools an import can read, and the upload cap in bytes. */
+export interface ImportSources {
+  sources: { name: string; label: string }[];
+  max_upload_bytes: number;
+}
+
+/** One source file's outcome — `palaia_hub.gateway.vault_protocol.
+ * ImportReportEntry`. */
+export interface ImportReportItem {
+  source_path: string;
+  permalink: string;
+  destination: "note" | "capture";
+  outcome: "created" | "already-imported" | "skipped";
+  detail: string;
+  commit: string | null;
+}
+
+/** `POST /api/vaults/{key}/import` — `palaia_hub.gateway.vault_protocol.
+ * ImportReportResult`, the import core's report (the same JSON the CLI and
+ * the MCP tools give). */
+export interface ImportReport {
+  source: string;
+  source_path: string;
+  vault: string | null;
+  detected: boolean;
+  dry_run: boolean;
+  created: number;
+  already_imported: number;
+  unmappable: number;
+  total: number;
+  items: ImportReportItem[];
+  skipped: { source_path: string; reason: string }[];
+}
+
+/** What a 409 from the import says: the files match these sources equally
+ * well, so the person picks one. */
+export interface ImportAmbiguity {
+  detail: string;
+  candidates: { name: string; label: string }[];
+}
+
+/** The choices an import upload carries as query parameters. */
+export interface ImportChoice {
+  source: string;
+  filename?: string;
+}
+
+/** One line of the apply's stream: progress, the report, or a failure. */
+type ImportStreamLine =
+  | { done: number; total: number }
+  | { report: ImportReport }
+  | { error: string };
+
+/** The apply's stream ended without a report: the hub failed half-way
+ * (`reason` says how), or the connection dropped (`reason` is null; the hub
+ * may still be importing). Items written before stay imported. */
+export class ImportInterruptedError extends Error {
+  readonly reason: string | null;
+
+  constructor(reason: string | null) {
+    super(reason ?? "the import's connection ended before its report");
+    this.name = "ImportInterruptedError";
+    this.reason = reason;
+  }
+}
+
 export interface NoteSummary {
   permalink: string;
   title: string;
@@ -973,6 +1040,9 @@ function redirectToSignIn(signInUrl: string): void {
 interface RequestOptions {
   method?: string;
   body?: unknown;
+  /** A file sent as the body itself, with its own content type, instead of
+   * JSON (the import's zip, issue 739). */
+  upload?: { data: Blob; contentType: string };
   /** Set false for a call with no response body to parse (a 204 DELETE). */
   expectJson?: boolean;
   /** Issue 384: lets a screen cancel a request its next keystroke made stale. */
@@ -985,6 +1055,67 @@ function signInUrlFrom(body: unknown): string | null {
   return typeof candidate === "string" && candidate ? candidate : null;
 }
 
+/** Turn a refused call into an `ApiError` carrying the hub's JSON body; a
+ * 401 that names the sign-in page sends the browser there. */
+async function failWith(path: string, response: Response): Promise<never> {
+  let body: unknown;
+  try {
+    body = await response.json();
+  } catch {
+    body = "";
+  }
+  if (response.status === 401) {
+    const signInUrl = signInUrlFrom(body);
+    if (signInUrl) redirectToSignIn(signInUrl);
+  }
+  throw new ApiError(path, response.status, body);
+}
+
+/**
+ * Send a file as the body and read the answer as JSON lines, handing each to
+ * `onLine` as it arrives (the import's apply streams its progress, issue
+ * 739). Refusals throw `ApiError` like every other call.
+ */
+async function postFileForLines(
+  path: string,
+  upload: { data: Blob; contentType: string },
+  onLine: (line: unknown) => void,
+): Promise<void> {
+  const headers: Record<string, string> = {
+    Accept: "application/x-ndjson",
+    "Content-Type": upload.contentType,
+  };
+  const token = readCookie(CSRF_COOKIE);
+  if (token) headers[CSRF_HEADER] = token;
+  const response = await fetch(`${API_BASE}${path}`, {
+    method: "POST",
+    headers,
+    body: upload.data,
+  });
+  if (!response.ok) await failWith(path, response);
+  let buffer = "";
+  const take = (final: boolean) => {
+    const parts = buffer.split("\n");
+    buffer = final ? "" : (parts.pop() ?? "");
+    for (const part of parts) if (part.trim()) onLine(JSON.parse(part));
+  };
+  const reader = response.body?.getReader();
+  if (!reader) {
+    buffer = await response.text();
+    take(true);
+    return;
+  }
+  const decoder = new TextDecoder();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    take(false);
+  }
+  buffer += decoder.decode();
+  take(true);
+}
+
 async function request<T>(
   path: string,
   options: RequestOptions = {},
@@ -992,6 +1123,7 @@ async function request<T>(
   const method = (options.method ?? "GET").toUpperCase();
   const headers: Record<string, string> = { Accept: "application/json" };
   if (options.body !== undefined) headers["Content-Type"] = "application/json";
+  if (options.upload) headers["Content-Type"] = options.upload.contentType;
   if (!SAFE_METHODS.has(method)) {
     const token = readCookie(CSRF_COOKIE);
     if (token) headers[CSRF_HEADER] = token;
@@ -1000,23 +1132,13 @@ async function request<T>(
     method,
     headers,
     ...(options.signal ? { signal: options.signal } : {}),
-    ...(options.body === undefined
-      ? {}
-      : { body: JSON.stringify(options.body) }),
+    ...(options.upload
+      ? { body: options.upload.data }
+      : options.body === undefined
+        ? {}
+        : { body: JSON.stringify(options.body) }),
   });
-  if (!response.ok) {
-    let body: unknown;
-    try {
-      body = await response.json();
-    } catch {
-      body = "";
-    }
-    if (response.status === 401) {
-      const signInUrl = signInUrlFrom(body);
-      if (signInUrl) redirectToSignIn(signInUrl);
-    }
-    throw new ApiError(path, response.status, body);
-  }
+  if (!response.ok) await failWith(path, response);
   if (options.expectJson === false) return undefined as T;
   return (await response.json()) as T;
 }
@@ -1045,19 +1167,7 @@ function filenameFrom(disposition: string | null): string | null {
  */
 async function requestBlob(path: string): Promise<DownloadedFile> {
   const response = await fetch(`${API_BASE}${path}`);
-  if (!response.ok) {
-    let body: unknown;
-    try {
-      body = await response.json();
-    } catch {
-      body = "";
-    }
-    if (response.status === 401) {
-      const signInUrl = signInUrlFrom(body);
-      if (signInUrl) redirectToSignIn(signInUrl);
-    }
-    throw new ApiError(path, response.status, body);
-  }
+  if (!response.ok) await failWith(path, response);
   const headers: Headers | undefined = response.headers;
   return {
     blob: await response.blob(),
@@ -1261,6 +1371,40 @@ export const api = {
     ),
   indexStatus: (vaultKey: string) =>
     getJson<IndexStatus>(`/api/vaults/${seg(vaultKey)}/index_status`),
+  /** Issue 739: the import screen's choices — sources and upload cap. */
+  importSources: () => getJson<ImportSources>("/api/vaults/import-sources"),
+  /** Issue 739: what importing this zip into `vaultKey` would do; writes
+   * nothing. 409 carries an `ImportAmbiguity`, 413 says the zip is too big. */
+  importPreview: (vaultKey: string, file: Blob, options: ImportChoice) =>
+    request<ImportReport>(
+      `/api/vaults/${seg(vaultKey)}/import/preview${queryString({ ...options })}`,
+      { method: "POST", upload: { data: file, contentType: "application/zip" } },
+    ),
+  /** Issue 739: import it. `onProgress` hears each item as the hub writes it;
+   * the promise ends with the report. Refused like the preview; a stream
+   * that ends without a report throws `ImportInterruptedError`. */
+  importApply: async (
+    vaultKey: string,
+    file: Blob,
+    options: ImportChoice,
+    onProgress?: (done: number, total: number) => void,
+  ): Promise<ImportReport> => {
+    const path = `/api/vaults/${seg(vaultKey)}/import/apply${queryString({ ...options })}`;
+    let report: ImportReport | null = null;
+    let failure: string | null = null;
+    await postFileForLines(
+      path,
+      { data: file, contentType: "application/zip" },
+      (line) => {
+        const value = line as ImportStreamLine;
+        if ("report" in value) report = value.report;
+        else if ("error" in value) failure = value.error;
+        else onProgress?.(value.done, value.total);
+      },
+    );
+    if (report) return report;
+    throw new ImportInterruptedError(failure);
+  },
 
   // ---- SPEC-504: the local-only first-run funnel ----
   funnelStatus: () => getJson<FunnelStatus>("/api/funnel/status"),

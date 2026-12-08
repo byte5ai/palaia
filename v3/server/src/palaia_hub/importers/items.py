@@ -269,6 +269,42 @@ def check_limits(load: LoadResult, limits: ImportLimits) -> None:
     _check_total(load.total_bytes, limits)
 
 
+def items_from_batch(
+    files: Iterable[tuple[str, bytes, datetime | None]],
+    *,
+    limits: ImportLimits = BATCH_LIMITS,
+) -> LoadResult:
+    """A batch of ``(path, content, mtime)`` one call carried, as a :class:`LoadResult`.
+
+    For transports that receive the files themselves (a connected agent's
+    MCP batch): every file passes :func:`make_item`, and the count cap
+    counts every file sent, readable or not, since the call already carried
+    them all. Items come back sorted by path, like the other loaders'.
+    """
+    result = LoadResult()
+    for count, (path, content, mtime) in enumerate(files, start=1):
+        _check_count(count, limits)
+        if _ignored_raw(path):
+            continue
+        outcome = make_item(path, content, mtime, limits=limits)
+        if isinstance(outcome, SkippedItem):
+            result.skipped.append(outcome)
+        else:
+            result.items.append(outcome)
+    _check_total(result.total_bytes, limits)
+    result.items.sort(key=lambda item: path_sort_key(item.path))
+    return result
+
+
+def _ignored_raw(path: str) -> bool:
+    """:func:`is_ignored` for a path not normalised yet; an unsafe one is
+    never ignored, so it is reported."""
+    try:
+        return is_ignored(normalize_item_path(path))
+    except UnsafePathError:
+        return False
+
+
 def items_from_directory(
     root: Path,
     *,
@@ -525,6 +561,7 @@ __all__ = [
     "check_limits",
     "is_ignored",
     "item_from_text",
+    "items_from_batch",
     "items_from_directory",
     "items_from_zip",
     "make_item",

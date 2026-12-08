@@ -34,10 +34,12 @@ of ``config.yaml``. Omitting it uses
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 from palaia_hub.events.schema import HubEventHook
 from palaia_hub.index import SearchFilters, VaultIndex
@@ -70,6 +72,8 @@ from palaia_hub.vault import permalink as pl
 from . import inbox as inbox_shape
 from .vault_protocol import (
     CaptureResult,
+    ImportFile,
+    ImportReportResult,
     InboxStatusResult,
     NoteFindingHit,
     NoteRecord,
@@ -874,6 +878,104 @@ class EngineVaultService:
             raise VaultServiceError(str(exc)) from exc
         assert result.note is not None
         return ReviewDecideResult(permalink=result.note.permalink or permalink, status=decision)
+
+    async def import_files(
+        self,
+        files: Sequence[ImportFile],
+        *,
+        source: str,
+        dry_run: bool,
+        exported_at: str | None = None,
+        destination: Literal["note", "capture"] | None = None,
+        options: Mapping[str, str] | None = None,
+    ) -> ImportReportResult:
+        """Issue #739: one agent batch through the import core's service.
+
+        The files become source items through the core's own batch loader
+        (caps, path safety, text check); the source choice, the mapping and
+        the writes are :class:`~palaia_hub.importers.ImportService`'s, the
+        same as for the CLI and the dashboard upload. Writes are committed as
+        ``palaia-import`` with ``import`` provenance, not as the calling app.
+        """
+        # Imported here, not at module level: the import core's runner uses
+        # this package's `inbox` module, so a module-level import would make
+        # `import palaia_hub.importers` circular.
+        from palaia_hub.importers import (
+            BATCH_LIMITS,
+            IMPORT_INPUT_ERRORS,
+            ImportOptions,
+            ImportService,
+            items_from_batch,
+        )
+
+        caller_errors: tuple[type[Exception], ...] = (ImportFileError, *IMPORT_INPUT_ERRORS)
+        try:
+            load = items_from_batch(
+                [_import_file_entry(file) for file in files], limits=BATCH_LIMITS
+            )
+            report = await ImportService(self._import_engine, limits=BATCH_LIMITS).run(
+                load,
+                source=source,
+                vault=self._engine.name,
+                options=ImportOptions(
+                    exported_at=exported_at or None,
+                    destination=destination,
+                    extra=dict(options or {}),
+                ),
+                origin="",
+                dry_run=dry_run,
+            )
+        except caller_errors as exc:
+            raise VaultServiceError(str(exc)) from exc
+        return ImportReportResult.model_validate(report.to_json())
+
+    async def _import_engine(self, name: str) -> VaultEngine:
+        if name != self._engine.name:  # pragma: no cover - the service passes ours
+            raise VaultServiceError(f"this tool family imports into {self._engine.name!r} only")
+        return self._engine
+
+
+class ImportFileError(ValueError):
+    """An import batch entry that cannot be read (both or neither of text
+    and base64, broken base64, an unreadable ``modified`` time)."""
+
+
+def _import_file_entry(file: ImportFile) -> tuple[str, bytes, datetime | None]:
+    """``(path, content, mtime)`` of one batch entry, for the core's loader."""
+    if (file.text is None) == (file.base64 is None):
+        raise ImportFileError(
+            f"import file {file.path!r}: give its content as either text or base64, "
+            f"exactly one of them"
+        )
+    if file.text is not None:
+        content = file.text.encode("utf-8")
+    else:
+        assert file.base64 is not None
+        try:
+            content = base64.b64decode(file.base64, validate=True)
+        except (binascii.Error, ValueError) as exc:
+            raise ImportFileError(
+                f"import file {file.path!r}: base64 content does not decode ({exc})"
+            ) from exc
+    return file.path, content, _import_mtime(file)
+
+
+def _import_mtime(file: ImportFile) -> datetime | None:
+    if not file.modified:
+        return None
+    try:
+        parsed = datetime.fromisoformat(file.modified.strip().replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise ImportFileError(
+            f"import file {file.path!r}: modified {file.modified!r} is not an ISO 8601 "
+            f"time. Fix: send e.g. '2026-03-01T09:30:00Z', or leave it out."
+        ) from exc
+    if parsed.utcoffset() is None:
+        raise ImportFileError(
+            f"import file {file.path!r}: modified {file.modified!r} names no time zone. "
+            f"Fix: add one, e.g. 'Z' for UTC, or leave it out."
+        )
+    return parsed.astimezone(UTC)
 
 
 if TYPE_CHECKING:

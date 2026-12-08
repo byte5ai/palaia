@@ -4,8 +4,8 @@ One pipeline for every source and every transport:
 
 1. a transport loads the input into :class:`~.items.SourceItem` s — a
    folder (:func:`~.items.items_from_directory`), a zip
-   (:func:`~.items.items_from_zip`), an agent's MCP batch or pasted text
-   (:func:`~.items.make_item`);
+   (:func:`~.items.items_from_zip`), an agent's MCP batch
+   (:func:`~.items.items_from_batch`) or pasted text (:func:`~.items.make_item`);
 2. :class:`~.service.ImportService` checks the caps, picks the source (by
    name, or auto-detected through :mod:`.registry`) and the target memory;
 3. the source (:class:`~.registry.ImportSource`) maps each item to a
@@ -33,6 +33,7 @@ from .items import (
     LoadResult,
     SourceItem,
     item_from_text,
+    items_from_batch,
     items_from_directory,
     items_from_zip,
     make_item,
@@ -56,11 +57,12 @@ from .registry import (
     get_source,
     sources,
 )
-from .runner import ImportContractError, ImportRunner
-from .service import ImportService, UnknownVaultError
+from .runner import ImportContractError, ImportRunner, ProgressHook
+from .service import IMPORT_INPUT_ERRORS, ImportService, ReadOnlyVaultError, UnknownVaultError
 
 __all__ = [
     "AUTO",
+    "IMPORT_INPUT_ERRORS",
     "BATCH_LIMITS",
     "CLI_LIMITS",
     "UPLOAD_LIMITS",
@@ -79,6 +81,8 @@ __all__ = [
     "LoadResult",
     "MappedNote",
     "NoSourceDetectedError",
+    "ProgressHook",
+    "ReadOnlyVaultError",
     "SkippedItem",
     "SourceItem",
     "UnknownSourceError",
@@ -86,6 +90,7 @@ __all__ = [
     "detect_source",
     "get_source",
     "item_from_text",
+    "items_from_batch",
     "items_from_directory",
     "items_from_zip",
     "make_item",

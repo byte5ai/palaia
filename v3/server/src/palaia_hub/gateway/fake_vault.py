@@ -19,10 +19,10 @@ search. Ordering here is retrieval order; the real adapter's is decay-ranked.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from palaia_hub.recall import budget as bg
 from palaia_hub.recall.embeds import SourceNote, resolve_references
@@ -53,6 +53,8 @@ from palaia_hub.vault.parse import ParsedNote, Relation, parse_note
 from . import inbox as inbox_shape
 from .vault_protocol import (
     CaptureResult,
+    ImportFile,
+    ImportReportResult,
     InboxStatusResult,
     NoteFindingHit,
     NoteRecord,
@@ -345,6 +347,26 @@ class FakeVaultService:
         updated = note.model_copy(update={"status": decision, "modified": _now()})
         self._notes[permalink] = updated
         return ReviewDecideResult(permalink=permalink, status=decision)
+
+    # ------------------------------------------------------- import (#739)
+
+    async def import_files(
+        self,
+        files: Sequence[ImportFile],
+        *,
+        source: str,
+        dry_run: bool,
+        exported_at: str | None = None,
+        destination: Literal["note", "capture"] | None = None,
+        options: Mapping[str, str] | None = None,
+    ) -> ImportReportResult:
+        """Not served here: an import is the import core's work over a real
+        vault engine (git history, one commit per item), which this fake has
+        none of. Tests of the import tools run against
+        :class:`~palaia_hub.gateway.wiring.EngineVaultService`."""
+        raise VaultServiceError(
+            "this in-memory test vault cannot import; the import tools need a real vault"
+        )
 
     # -------------------------------------------------------- recall (SPEC-106)
 

@@ -22,6 +22,7 @@ from pathlib import Path
 import pytest
 
 from palaia_hub.importers import (
+    IMPORT_INPUT_ERRORS,
     AmbiguousSourceError,
     ImportContractError,
     ImportLimitError,
@@ -32,6 +33,7 @@ from palaia_hub.importers import (
     LoadResult,
     MappedNote,
     NoSourceDetectedError,
+    ReadOnlyVaultError,
     SkippedItem,
     SourceItem,
     UnknownSourceError,
@@ -169,6 +171,31 @@ async def test_note_and_capture_are_written_with_the_contract(
     assert [commit.sha[: len(short)] for commit, short in zip(log, newest_first, strict=False)] == (
         newest_first
     )
+
+
+async def test_progress_counts_every_item_once_the_files_are_mapped(
+    tmp_path: Path, fake: FakeSource
+) -> None:
+    """Issue #739: what the dashboard's streamed apply shows; files the
+    source could not map are not counted, they are never written."""
+    engine = await _engine(tmp_path)
+    heard: list[tuple[int, int]] = []
+
+    async def progress(done: int, total: int) -> None:
+        heard.append((done, total))
+
+    report = await _service(engine).run(
+        _items(*SAMPLE),
+        source="fake",
+        vault="work",
+        options=None,
+        origin="",
+        dry_run=False,
+        progress=progress,
+    )
+
+    assert heard == [(1, 3), (2, 3), (3, 3)]
+    assert report.created_count == 3
 
 
 async def test_rerun_is_a_no_op_for_both_destinations(tmp_path: Path, fake: FakeSource) -> None:
@@ -328,6 +355,28 @@ async def test_caps_raise_before_anything_is_written(tmp_path: Path, fake: FakeS
         await _service(engine, tight).apply(_items(*SAMPLE), source="fake", vault="work")
     await engine.refresh()
     assert list(engine.catalog) == ["meta/vault.md"]
+
+
+async def test_a_read_only_memory_is_refused_by_the_preview_too(
+    tmp_path: Path, fake: FakeSource
+) -> None:
+    """Issue #739: a memory whose folder declares a newer vault format is
+    refused before anything is written, and the preview does not promise an
+    import the apply could not make."""
+    engine = await _engine(tmp_path)
+    manifest = engine.root / "meta/vault.md"
+    manifest.write_text(
+        manifest.read_text(encoding="utf-8").replace("vault_format: 1", "vault_format: 99"),
+        encoding="utf-8",
+    )
+    future = VaultEngine(engine.root, "work")
+    await future.open()
+    head = future.git.head()
+    for run in (_service(future).preview, _service(future).apply):
+        with pytest.raises(ReadOnlyVaultError, match="read-only.*Fix: update palaia"):
+            await run(_items(*SAMPLE), source="fake", vault="work")
+    assert future.git.head() == head
+    assert ReadOnlyVaultError in IMPORT_INPUT_ERRORS
 
 
 async def test_loader_skips_reach_the_report(tmp_path: Path, fake: FakeSource) -> None:

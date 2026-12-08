@@ -26,7 +26,10 @@ Regenerate the snapshot after an intentional change with::
         async with Client(server) as client:
             tools = await client.list_tools()
         print(json.dumps(tool_schema_snapshot(tools), indent=2, sort_keys=True))
-    "
+    asyncio.run(main())
+    " > golden_tools_snapshot.json
+
+(run from ``server/tests/e2e``, where ``simulator`` lives).
 """
 
 from __future__ import annotations

@@ -117,16 +117,50 @@ must not bring them back. A dry run takes every step but the write, so its
 outcomes equal the apply's.
 
 **Service** (`service.py`). `ImportService(engine_for, limits=)` with
-`preview(load, source=, vault=, options=, origin=)` and `apply(...)`, used
-by every transport (CLI, MCP tools, dashboard upload): checks the caps,
-resolves the source (name or `"auto"`), filters by `wants`, opens the target
-memory through `engine_for(name)` (an unknown memory fails before any write)
-and returns the `ImportReport` (`to_json()`: `source`, `source_path`,
+`preview(load, source=, vault=, options=, origin=)` and `apply(...)` (both
+`run(..., dry_run=, progress=)`), used by every transport (CLI, MCP tools,
+dashboard upload): checks the caps, resolves the source (name or `"auto"`),
+filters by `wants`, opens the target memory through `engine_for(name)` (an
+unknown memory fails before any write; a read-only one, format spec §1.1,
+raises `ReadOnlyVaultError`, the preview too) and returns the `ImportReport` (`to_json()`: `source`, `source_path`,
 `vault`, `detected`, `dry_run`, counts, every item with `destination` and
 outcome, every skipped item with its reason). The CLI offers one
 subcommand per registered source plus `auto`: `palaia import
 <source>|auto <folder or .zip> --vault <root> [--dry-run] [--json]
 [--exported-at <ISO 8601>] [--as note|capture] [--option KEY=VALUE]`.
+`IMPORT_INPUT_ERRORS` lists every error `run` raises for the caller's input
+(a cap, the source choice, a read-only memory), always before any write; a
+transport shows its message as it is. `progress(done, total)` is awaited
+after each item once the source has mapped the files (`total` counts the
+items that reach the runner).
+
+**Transports** (issue #739). Each only loads files and renders the report:
+
+- *CLI* — `palaia import` as above, `CLI_LIMITS`. In the Docker install it
+  runs in the container (`deploy/README.md`).
+- *MCP tools* — `import_preview` and `import_apply` in every vault's tool
+  family (`gateway/memory_tools.py`), both needing the write scope. Arguments:
+  `files: [{path, text | base64, modified}]` (`ImportFile`, exactly one of
+  `text`/`base64`, `modified` ISO 8601 with a zone), `source` (default
+  `"auto"`), `exported_at`, `destination`, `options`. The batch is loaded with
+  `items_from_batch(files, limits=BATCH_LIMITS)` — the same item rules as the
+  other loaders, every file counted against the cap, ignored paths dropped —
+  and a bad entry fails the whole batch before any write. A larger export is
+  sent as several batches; idempotence per item makes a repeated batch
+  harmless. The result is `ImportReportResult` (the report's JSON) plus a
+  text summary that names the target memory and, for a preview, the apply
+  tool. No MCP App (MASTERPLAN §4 rule 8): the dashboard is the visual
+  surface.
+- *Dashboard* — `import_api.py`: `GET /api/vaults/import-sources`;
+  `POST /api/vaults/{key}/import/preview` and `/import/apply` with the zip as
+  the body (`application/zip`, at most `MAX_UPLOAD_BYTES` = 16 MB, 413
+  above), `source`, `exported_at`, `destination` and `filename` as query
+  parameters, `UPLOAD_LIMITS` on the content. Errors before any write: 404
+  unknown memory, 409 ambiguous source (`{detail, candidates: [{name,
+  label}]}`), 400 any other input error. The apply answers NDJSON:
+  `{"done", "total"}` per item, then `{"report": …}` or `{"error": …}`; it
+  runs as its own task, so a browser that goes away does not stop it. The
+  screen is `web/src/routes/ImportMemories.tsx` (Memories › Import).
 
 **Golden fixtures.** `server/tests/fixtures/import-<name>/source/` (the
 export as the tool writes it), `expected/vault/` (every file the import
