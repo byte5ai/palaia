@@ -132,6 +132,16 @@ capability a user would notice.
   history, and memories Mem0 replaced or let expire are left out unless you
   ask for them. Your Mem0 API key stays on your computer. Running the
   import again brings only what is new. (#742)
+- **Bring along what claude.ai, ChatGPT and Gemini remember about you.**
+  These apps give no file of their memory, so palaia gives you a prompt for
+  each: paste it into a chat there and import the answer through your AI
+  tool, the dashboard or `palaia import claude-ai|chatgpt|gemini-app` (or
+  `auto`). Every memory lands in the inbox for the curator, with the app,
+  its category and the date it was saved. Lines that are no memory are
+  listed with the reason, and importing the same answer again adds
+  nothing. The prompts are in
+  `docs/import-mappings.md`, which also says plainly that Copilot and
+  Windsurf memories have no way out. (#741)
 - **Import from Evernote, Roam Research and Notion.** `palaia import
   evernote|roam|notion` (or `auto`, or Memories › Import) reads an Evernote
   `.enex` file, a Roam "Export All → JSON" and a Notion "Markdown & CSV"

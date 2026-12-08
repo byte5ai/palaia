@@ -3,6 +3,9 @@
 Each export must be recognised by its own source alone, with every other
 source scoring strictly lower: a tie would make ``import auto`` ask the
 user, and a wrong winner would import the files with the wrong mapping.
+An export its own source deliberately does not recognise (a chat app's
+answer without palaia's header) must not be claimed by any other source
+either, so ``import auto`` asks for the source instead of guessing.
 A Notion export is Markdown, so the Markdown-reading sources are the
 neighbours this guards against.
 """
@@ -32,11 +35,14 @@ def _fixtures() -> list[tuple[Path, str]]:
 
 
 @pytest.mark.parametrize(("fixture", "expected"), _fixtures(), ids=lambda value: str(value))
-def test_each_export_is_detected_as_its_own_source_without_a_tie(
+def test_no_other_source_ties_or_outscores_the_exports_own_source(
     fixture: Path, expected: str
 ) -> None:
     items = items_from_directory(fixture / "source").items
-    assert detect_source(items).name == expected
     scores = {name: source.detect(items) for name, source in sources().items()}
-    winner = scores.pop(expected)
-    assert all(score < winner for score in scores.values()), scores
+    own = scores.pop(expected)
+    if own:
+        assert detect_source(items).name == expected
+        assert all(score < own for score in scores.values()), scores
+    else:
+        assert all(score == 0 for score in scores.values()), scores
