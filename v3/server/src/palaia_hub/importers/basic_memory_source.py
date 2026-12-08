@@ -41,15 +41,15 @@ from __future__ import annotations
 
 import hashlib
 import re
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
 from palaia_hub.vault import frontmatter as fm
 from palaia_hub.vault import permalink as pl
 
-from .models import MappedNote, SkippedItem
+from .items import SourceItem, path_sort_key
+from .models import ImportOptions, MappedNote, SkippedItem
 
 IMPORT_FOLDER = "imported/basic-memory"
 
@@ -77,46 +77,49 @@ class BMSourceEntry:
     malformed_frontmatter: bool = False
 
 
-def iter_source_entries(vault_root: Path) -> Iterator[BMSourceEntry]:
-    """Yield every file in a basic-memory vault, sorted, skipping ``.obsidian``/VCS dirs."""
-    ignored_dirs = {".obsidian", ".git", ".basic-memory", ".trash"}
-    paths: list[Path] = []
-    stack = [vault_root]
-    while stack:
-        current = stack.pop()
-        try:
-            children = list(current.iterdir())
-        except OSError:
+#: Folders that are tool state, not notes (Obsidian, VCS, basic-memory, trash).
+IGNORED_FOLDERS = frozenset({".obsidian", ".git", ".basic-memory", ".trash"})
+
+
+def wants_path(path: str) -> bool:
+    """Every file except those inside a tool-state folder."""
+    return not any(part in IGNORED_FOLDERS for part in path.split("/")[:-1])
+
+
+def entries_from_items(items: Sequence[SourceItem]) -> list[BMSourceEntry]:
+    """Every wanted item as a raw entry, sorted by path (folder by folder)."""
+    entries: list[BMSourceEntry] = []
+    for item in sorted(items, key=lambda item: path_sort_key(item.path)):
+        if not wants_path(item.path):
             continue
-        for child in children:
-            if child.is_dir():
-                if child.name not in ignored_dirs:
-                    stack.append(child)
-                continue
-            paths.append(child)
-    for path in sorted(paths):
-        relative = path.relative_to(vault_root).as_posix()
-        if path.suffix.lower() != ".md":
-            yield BMSourceEntry(source_path=relative, is_markdown=False, frontmatter={}, body="")
+        if item.suffix != ".md":
+            entries.append(
+                BMSourceEntry(source_path=item.path, is_markdown=False, frontmatter={}, body="")
+            )
             continue
         try:
-            text = path.read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError):
-            yield BMSourceEntry(
-                source_path=relative,
-                is_markdown=True,
-                frontmatter={"__undecodable__": True},
-                body="",
+            text = item.text
+        except UnicodeDecodeError:
+            entries.append(
+                BMSourceEntry(
+                    source_path=item.path,
+                    is_markdown=True,
+                    frontmatter={"__undecodable__": True},
+                    body="",
+                )
             )
             continue
         parsed = fm.parse(text)
-        yield BMSourceEntry(
-            source_path=relative,
-            is_markdown=True,
-            frontmatter=parsed.frontmatter,
-            body=parsed.body,
-            malformed_frontmatter=parsed.malformed,
+        entries.append(
+            BMSourceEntry(
+                source_path=item.path,
+                is_markdown=True,
+                frontmatter=parsed.frontmatter,
+                body=parsed.body,
+                malformed_frontmatter=parsed.malformed,
+            )
         )
+    return entries
 
 
 def map_bm_entry(entry: BMSourceEntry) -> MappedNote | SkippedItem:
@@ -242,4 +245,50 @@ def _rewrite_line(line: str) -> str:
     return f"{indent}{mark} [note] {rest}"
 
 
-__all__ = ["IMPORT_FOLDER", "BMSourceEntry", "iter_source_entries", "map_bm_entry"]
+class BasicMemorySource:
+    """basic-memory as an :class:`~.registry.ImportSource` (name ``basic-memory``)."""
+
+    name = "basic-memory"
+    label = "basic-memory"
+
+    def wants(self, path: str) -> bool:
+        return wants_path(path)
+
+    def detect(self, items: Sequence[SourceItem]) -> int:
+        # basic-memory writes a `permalink` into every entity it creates;
+        # other Markdown tools rarely do. Strong, but shareable evidence.
+        markdown = [item for item in items if item.suffix == ".md" and wants_path(item.path)]
+        if not markdown:
+            return 0
+        with_permalink = 0
+        for item in markdown:
+            try:
+                parsed = fm.parse(item.text)
+            except UnicodeDecodeError:
+                continue
+            if isinstance(parsed.frontmatter.get("permalink"), str):
+                with_permalink += 1
+        if with_permalink * 2 >= len(markdown):
+            return 50
+        return 20 if with_permalink else 0
+
+    def map(
+        self, items: Sequence[SourceItem], options: ImportOptions
+    ) -> Iterator[MappedNote | SkippedItem]:
+        for entry in entries_from_items(items):
+            yield map_bm_entry(entry)
+
+
+SOURCE = BasicMemorySource()
+
+
+__all__ = [
+    "IGNORED_FOLDERS",
+    "IMPORT_FOLDER",
+    "SOURCE",
+    "BMSourceEntry",
+    "BasicMemorySource",
+    "entries_from_items",
+    "map_bm_entry",
+    "wants_path",
+]

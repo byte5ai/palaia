@@ -30,15 +30,119 @@ user's own files has no license implications — ADR-002.)
    idempotent re-run (stable IDs, no duplicates); import runs into a dedicated
    folder + git commit series for easy review/rollback.
 5. Golden fixtures: a frozen mini v2 store and mini basic-memory vault under
-   `v3/tests/fixtures/` with expected v3 output checked in.
-   *(Fixture creation is a good Sonnet 4 / low sub-task.)*
+   `server/tests/fixtures/import-<source>/` with expected v3 output checked in
+   (convention below).
+6. **One import core for every source and transport** (issue #739, owner's
+   order of 2026-12-08 for 3.0.0-rc14) — the contract below. The v2 and
+   basic-memory importers run on it; the Markdown profiles (#740), chat-app
+   exports (#741), database/API exports (#742) and structured note exports
+   (#743) plug into it.
+
+## Import core (contract)
+
+Package `server/src/palaia_hub/importers/`. One pipeline:
+transport → `SourceItem`s → `ImportService` → source `map` → `ImportRunner`.
+
+**Items** (`items.py`). `SourceItem(path: str, content: bytes, mtime:
+datetime | None)` — frozen; `path` relative, `/`-separated, as the source
+names it (it is the identity of path-based items, so every transport must
+deliver the same path for the same file); `mtime` timezone-aware. Loaders:
+`items_from_directory(root, limits=, wants=)`, `items_from_zip(data, limits=,
+wants=, strip_common_root=True)`, `make_item(path, content, mtime, limits=)`
+(one file from an MCP batch), `item_from_text(...)` (pasted text). Every
+loader returns a `LoadResult(items, skipped)`: absolute and `..` paths,
+symbolic links (on disk and in zips), binary or non-UTF-8 files and files
+over the per-file cap become `SkippedItem`s with a reason; VCS folders and
+OS clutter are left out silently; a zip that is the zip of one folder gives
+the same paths as that folder. Caps are `ImportLimits(max_items,
+max_item_bytes, max_total_bytes)` per transport (`CLI_LIMITS`,
+`BATCH_LIMITS`, `UPLOAD_LIMITS`); over a count or total cap is an
+`ImportLimitError` that says how to split the import — never a silent cut.
+
+**Sources** (`registry.py`). A source is an object satisfying
+`ImportSource`: `name` (slug; also the `imported/<name>/` folder, the CLI
+subcommand and the MCP `source` argument), `label`, `wants(path) -> bool`
+(files outside the source are dropped silently), `detect(items) -> int`
+(0 = not this source; ~100 a marker only this tool writes, ~50 strong but
+shareable evidence, ~10 a generic fallback) and `map(items, options) ->
+Iterable[MappedNote | SkippedItem]` (pure: no filesystem, network or vault
+access). Registration: one line in `SOURCE_MODULES`; the module defines a
+module-level `SOURCE`. Auto-detection (`source="auto"`) takes the single
+highest score; a shared highest score raises `AmbiguousSourceError` naming
+the candidates (the caller asks the user), no score raises
+`NoSourceDetectedError`.
+
+**Mapped items** (`models.py`, `compose.py`, `timestamps.py`).
+`MappedNote` carries `destination`: `"note"` (a finished note; its
+permalink MUST be under `imported/<source>/`) or `"capture"` (an inbox
+capture, format spec §7, for unreviewed claims such as chat-app memory
+exports or machine-extracted facts; permalink MUST be under `inbox/`). A
+source should build items with `build_item(...)`, which supplies:
+
+- the permalink — `import_permalink(source, path, key=)`:
+  `imported/<source>/<folder slugs>/<file slug>-<digest>`, the digest from
+  the item's identity (`key`, default the path); `capture_permalink(source,
+  key, subject)`: `inbox/<source>-<subject slug>-<digest>`. Both
+  deterministic and volatility-free (§4.1);
+- a writer-safe title (`safe_title`), the original kept as an
+  `- [imported-title]` line;
+- `import` provenance in frontmatter: `source`, `source_path`, `source_key`
+  (when the identity is not the path), `exported` (the export date when the
+  user gave one), plus source-specific keys;
+- original times (`source_times`): created from frontmatter `created`/`date`
+  → the tool's own field → a date in the file name → mtime; updated from
+  `updated`/`modified` → tool field → file name → mtime; normalised to ISO
+  8601 UTC; the original text kept as `import.created_original` /
+  `updated_original` when the conversion assumed a zone or time of day,
+  `import.*_from` naming a guessed origin (file name, mtime), unreadable
+  values under `import.unparsed_times`;
+- for a capture, the §7 body: summary line, `[entity]`, `[why]`, `[raw]`
+  (all lines kept), `[source]`.
+
+`ImportOptions(exported_at, destination, extra)` carries the user's choices;
+`destination` overrides a source's default where the source offers both.
+
+**Runner** (`runner.py`). Per item: contract check (folder per
+destination; a violation is `ImportContractError`, a code bug), the
+writer's own name checks, a within-run duplicate check, the idempotence
+check, then — unless dry run — one `write_note(..., must_create=True)`, so
+one attributed commit (`origin: {client: palaia-import}`) per item. The
+original times become the note's `created`/`modified` (git records the
+import time). A capture additionally gets `type: capture`, `status:
+uncurated`, `inbox` in `tags` and `capture_id = "cap-" +
+sha256(permalink)[:10]`. Idempotence: a note is already imported when its
+permalink resolves (also after a move); a capture also when its path is in
+the vault's git history — the curator deletes filed captures and a re-run
+must not bring them back. A dry run takes every step but the write, so its
+outcomes equal the apply's.
+
+**Service** (`service.py`). `ImportService(engine_for, limits=)` with
+`preview(load, source=, vault=, options=, origin=)` and `apply(...)`, used
+by every transport (CLI, MCP tools, dashboard upload): checks the caps,
+resolves the source (name or `"auto"`), filters by `wants`, opens the target
+memory through `engine_for(name)` (an unknown memory fails before any write)
+and returns the `ImportReport` (`to_json()`: `source`, `source_path`,
+`vault`, `detected`, `dry_run`, counts, every item with `destination` and
+outcome, every skipped item with its reason). The CLI offers one
+subcommand per registered source plus `auto`: `palaia import
+<source>|auto <folder or .zip> --vault <root> [--dry-run] [--json]
+[--exported-at <ISO 8601>] [--as note|capture] [--option KEY=VALUE]`.
+
+**Golden fixtures.** `server/tests/fixtures/import-<name>/source/` (the
+export as the tool writes it), `expected/vault/` (every file the import
+writes, byte for byte), `expected/report.json`, optional `fixture.json`
+(`source`, `exported_at`, `destination`, `extra`). `test_golden.py` runs
+each fixture with a frozen clock and pinned mtimes, compares byte for byte
+and re-runs for idempotence; every registered source must have one.
+Regenerate with `PALAIA_UPDATE_GOLDEN=1` and review the diff.
 
 ## Acceptance criteria
-- [ ] golden fixtures round-trip byte-stable (expected output committed)
+- [x] golden fixtures round-trip byte-stable (expected output committed)
 - [ ] re-running an import creates zero new notes (idempotence test)
 - [ ] dry-run report lists counts + every unmappable item with a reason
 - [ ] imported notes pass the SPEC-103 conformance parser without warnings
 - [ ] tier/decay seeding documented and tested
 
 ## Non-goals
-Live sync with either source; importing Claude/ChatGPT exports (later, own spec).
+Live sync with any source. Further sources (#740–#743) are their own work
+items on top of the import core.

@@ -1,0 +1,55 @@
+{
+  "source": "v2",
+  "source_path": "fixture",
+  "vault": "golden",
+  "detected": false,
+  "dry_run": false,
+  "created": 4,
+  "already_imported": 0,
+  "unmappable": 2,
+  "total": 6,
+  "items": [
+    {
+      "source_path": "hot/a1111111-1111-4111-8111-111111111111.md",
+      "permalink": "imported/v2/notes/rate-limit-chosen-deliberately-a1111111-111",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "v2 memory (hot) -> imported/v2/notes/rate-limit-chosen-deliberately-a1111111-111",
+      "commit": true
+    },
+    {
+      "source_path": "warm/b2222222-2222-4222-8222-222222222222.md",
+      "permalink": "imported/v2/processes/onboarding-a-new-client-b2222222-222",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "v2 process (warm) -> imported/v2/processes/onboarding-a-new-client-b2222222-222",
+      "commit": true
+    },
+    {
+      "source_path": "warm/c3333333-3333-4333-8333-333333333333.md",
+      "permalink": "inbox/rotate-the-staging-database-credentials-c3333333-333",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "v2 task (warm) -> inbox/rotate-the-staging-database-credentials-c3333333-333",
+      "commit": true
+    },
+    {
+      "source_path": "cold/d4444444-4444-4444-8444-444444444444.md",
+      "permalink": "imported/v2/notes/imported-v2-entry-d4444444-d4444444-444",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "v2 memory (cold) -> imported/v2/notes/imported-v2-entry-d4444444-d4444444-444",
+      "commit": true
+    }
+  ],
+  "skipped": [
+    {
+      "source_path": "hot/f6666666-6666-4666-8666-666666666666.md",
+      "reason": "entry body is empty; nothing to import"
+    },
+    {
+      "source_path": "cold/no-id-entry.md",
+      "reason": "missing or non-string 'id' field in frontmatter; cannot derive a stable identity"
+    }
+  ]
+}

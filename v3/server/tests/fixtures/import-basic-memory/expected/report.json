@@ -1,0 +1,47 @@
+{
+  "source": "basic-memory",
+  "source_path": "fixture",
+  "vault": "golden",
+  "detected": false,
+  "dry_run": false,
+  "created": 3,
+  "already_imported": 0,
+  "unmappable": 2,
+  "total": 5,
+  "items": [
+    {
+      "source_path": "notes/api-gateway.md",
+      "permalink": "imported/basic-memory/api-gateway-592bf3bb26",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "basic-memory note -> imported/basic-memory/api-gateway-592bf3bb26",
+      "commit": true
+    },
+    {
+      "source_path": "notes/onboarding-checklist.md",
+      "permalink": "imported/basic-memory/onboarding-checklist-9a797f5185",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "basic-memory note -> imported/basic-memory/onboarding-checklist-9a797f5185",
+      "commit": true
+    },
+    {
+      "source_path": "notes/release-2026-5-7.md",
+      "permalink": "imported/basic-memory/imported-basic-memory-note-ca6b6426-ca6b6426b9",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "basic-memory note -> imported/basic-memory/imported-basic-memory-note-ca6b6426-ca6b6426b9",
+      "commit": true
+    }
+  ],
+  "skipped": [
+    {
+      "source_path": "assets/diagram.png",
+      "reason": "non-markdown attachment; v3 import does not ingest attachments yet"
+    },
+    {
+      "source_path": "notes/broken-frontmatter.md",
+      "reason": "frontmatter fence present but unparseable; fix the source YAML and re-run"
+    }
+  ]
+}

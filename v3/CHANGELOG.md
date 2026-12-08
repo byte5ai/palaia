@@ -95,6 +95,18 @@ capability a user would notice.
   every npm, PyPI or NuGet listing was refused and container images were
   never recognized. (#735)
 
+### Import
+
+- **`palaia import` tells where your files come from.** `palaia import
+  auto <folder or .zip>` recognises a palaia v2 store or a basic-memory
+  vault on its own; when the files fit two tools equally well, it asks you
+  to name the source instead of guessing. Every import also takes a .zip of
+  the folder. (#739)
+- **Imported v2 tasks reach the curator.** A v2 task lands in the inbox as
+  a capture; it now carries the capture id the curator needs, so the
+  curator files it instead of skipping it. Running the import again never
+  brings back a capture the curator has already filed. (#739)
+
 ## 3.0.0-rc13 — 2026-11-30 (release candidate)
 
 Setup in German, palaia next to the services already on a server, and the

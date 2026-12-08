@@ -1,0 +1,212 @@
+"""Shared mapping helpers: permalinks, titles, timestamps (SPEC-111 import core)."""
+
+from __future__ import annotations
+
+from datetime import UTC, date, datetime
+
+import pytest
+
+from palaia_hub.importers import ImportOptions, SourceItem
+from palaia_hub.importers.compose import (
+    build_item,
+    capture_permalink,
+    import_permalink,
+    safe_title,
+)
+from palaia_hub.importers.timestamps import normalize_time, source_times
+from palaia_hub.vault import permalink as pl
+
+# ------------------------------------------------------------- permalinks
+
+
+def test_import_permalink_is_deterministic_and_under_the_source_folder() -> None:
+    first = import_permalink("obsidian", "Projects/API Gateway.md")
+    assert first == import_permalink("obsidian", "Projects/API Gateway.md")
+    assert first.startswith("imported/obsidian/projects/api-gateway-")
+    assert pl.is_canonical(first)
+
+
+def test_import_permalink_keeps_paths_apart_that_slugify_alike() -> None:
+    names = ["Notes/Foo Bar.md", "notes/foo-bar.md", "notes/foo_bar.md"]
+    assert len({import_permalink("md", name) for name in names}) == 3
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "memory/2026-12-08.md",
+        "journals/2026_12_08.md",
+        "releases/v2.1/notes 2026-05.md",
+        "rooms/room-1234.md",
+        "1234/56.md",
+    ],
+)
+def test_import_permalink_is_volatility_free(path: str) -> None:
+    permalink = import_permalink("openclaw", path)
+    assert pl.volatility_violations(permalink) == []
+    assert pl.is_canonical(permalink)
+
+
+def test_dated_files_differ_by_their_identity_digest() -> None:
+    one = import_permalink("openclaw", "memory/2026-12-08.md")
+    two = import_permalink("openclaw", "memory/2026-12-09.md")
+    assert one != two
+    assert one.startswith("imported/openclaw/memory/entry-")
+
+
+def test_key_sets_identity_and_path_only_the_readable_part() -> None:
+    by_key = import_permalink("notion", "Page.md", key="Page 0123abcd.md")
+    assert by_key != import_permalink("notion", "Page.md")
+    assert by_key.startswith("imported/notion/page-")
+
+
+def test_capture_permalink_lives_in_the_inbox() -> None:
+    permalink = capture_permalink("claude-ai", "export.txt#3", "Prefers dark mode since 2025-01")
+    assert permalink.startswith("inbox/claude-ai-prefers-dark-mode-since-")
+    assert pl.volatility_violations(permalink) == []
+
+
+# ----------------------------------------------------------------- titles
+
+
+def test_safe_title_cuts_volatile_tokens_or_falls_back() -> None:
+    assert safe_title("API Gateway", fallback="x") == ("API Gateway", None)
+    assert safe_title("Standup 2026-12-08", fallback="x") == ("Standup", "Standup 2026-12-08")
+    assert safe_title("2026-12-08", fallback="Daily note") == ("Daily note", "2026-12-08")
+    assert safe_title("", fallback="Untitled") == ("Untitled", None)
+
+
+# ------------------------------------------------------------- timestamps
+
+
+@pytest.mark.parametrize(
+    ("raw", "value", "ambiguous"),
+    [
+        ("2026-12-08T10:30:00+02:00", "2026-12-08T08:30:00Z", False),
+        ("2026-12-08T08:30:00Z", "2026-12-08T08:30:00Z", False),
+        (datetime(2026, 12, 8, 8, 30, tzinfo=UTC), "2026-12-08T08:30:00Z", False),
+        ("2026-12-08 10:30", "2026-12-08T10:30:00Z", True),
+        ("2026-12-08", "2026-12-08T00:00:00Z", True),
+        (date(2026, 12, 8), "2026-12-08T00:00:00Z", True),
+        ("2026/12/08", "2026-12-08T00:00:00Z", True),
+        (1_609_459_200_000, "2021-01-01T00:00:00Z", False),
+        (1_609_459_200, "2021-01-01T00:00:00Z", False),
+        ("Tue, 08 Dec 2026 10:30:00 +0100", "2026-12-08T09:30:00Z", False),
+        ("last Tuesday", None, False),
+        (True, None, False),
+    ],
+)
+def test_normalize_time(raw: object, value: str | None, ambiguous: bool) -> None:
+    assert normalize_time(raw) == (value, ambiguous)
+
+
+MTIME = datetime(2026, 1, 1, tzinfo=UTC)
+
+
+def _item(path: str = "notes/a.md") -> SourceItem:
+    return SourceItem(path=path, content=b"x", mtime=MTIME)
+
+
+def test_frontmatter_time_wins_over_everything() -> None:
+    times = source_times(
+        _item("memory/2026-12-08.md"),
+        {"created": "2025-05-05T05:05:05Z", "updated": "2025-06-06T06:06:06Z"},
+        tool_created=("filed_at", "2024-01-01T00:00:00Z"),
+    )
+    assert times.created is not None and times.created.value == "2025-05-05T05:05:05Z"
+    assert times.created.origin == "frontmatter:created"
+    assert times.updated is not None and times.updated.value == "2025-06-06T06:06:06Z"
+
+
+def test_order_is_tool_field_then_filename_then_mtime() -> None:
+    tool = source_times(_item("memory/2026-12-08.md"), {}, tool_created=("filed_at", 1_609_459_200))
+    assert tool.created is not None and tool.created.origin == "tool:filed_at"
+
+    named = source_times(_item("memory/2026-12-08.md"))
+    assert named.created is not None
+    assert (named.created.value, named.created.origin) == ("2026-12-08T00:00:00Z", "filename")
+    assert named.created.original == "2026-12-08"
+
+    plain = source_times(_item("notes/plain.md"))
+    assert plain.created is not None
+    assert (plain.created.value, plain.created.origin) == ("2026-01-01T00:00:00Z", "mtime")
+
+
+def test_unreadable_time_is_kept_and_the_order_moves_on() -> None:
+    times = source_times(_item("notes/a.md"), {"created": "sometime last spring"})
+    assert times.created is not None and times.created.origin == "mtime"
+    assert times.unparsed == {"frontmatter:created": "sometime last spring"}
+    assert times.provenance()["unparsed_times"] == {"frontmatter:created": "sometime last spring"}
+
+
+def test_ambiguous_time_keeps_the_original_in_provenance() -> None:
+    times = source_times(_item(), {"date": "2025-03-04 09:00"})
+    assert times.created is not None and times.created.value == "2025-03-04T09:00:00Z"
+    assert times.provenance()["created_original"] == "2025-03-04 09:00"
+
+
+def test_updated_never_predates_created() -> None:
+    times = source_times(_item(), {"created": "2026-06-01T00:00:00Z"})
+    # Updated falls back to the mtime (January), before the creation.
+    assert times.updated == times.created
+
+
+# ------------------------------------------------------------- build_item
+
+
+def test_build_item_note_carries_provenance_and_times() -> None:
+    item = _item("projects/Gateway.md")
+    note = build_item(
+        "obsidian",
+        label="Obsidian",
+        path=item.path,
+        title="Gateway",
+        body="Fronts every service.",
+        options=ImportOptions(exported_at="2026-12-01T00:00:00Z"),
+        tags=["infra"],
+        times=source_times(item, {"created": "2025-01-01T00:00:00Z"}),
+    )
+    assert note.destination == "note"
+    assert note.permalink == import_permalink("obsidian", "projects/Gateway.md")
+    assert note.frontmatter["import"] == {
+        "source": "obsidian",
+        "source_path": "projects/Gateway.md",
+        "exported": "2026-12-01T00:00:00Z",
+        "updated_from": "mtime",
+    }
+    assert note.created is not None and note.created.value == "2025-01-01T00:00:00Z"
+
+
+def test_build_item_capture_has_the_inbox_shape() -> None:
+    capture = build_item(
+        "chatgpt",
+        label="ChatGPT",
+        path="memories.txt",
+        key="memories.txt#line-4",
+        title="Prefers short answers",
+        body="User prefers short answers.\nSecond line kept.",
+        options=ImportOptions(),
+        destination="capture",
+    )
+    assert capture.destination == "capture"
+    assert capture.permalink.startswith("inbox/chatgpt-prefers-short-answers-")
+    assert capture.frontmatter["type"] == "capture"
+    assert capture.frontmatter["status"] == "uncurated"
+    assert "- [entity] Prefers short answers" in capture.body
+    assert "- [why] Imported from ChatGPT; unreviewed." in capture.body
+    assert "- [raw] User prefers short answers.\n  Second line kept.\n" in capture.body
+    assert "- [source] ChatGPT import, memories.txt" in capture.body
+    assert capture.frontmatter["import"]["source_key"] == "memories.txt#line-4"
+
+
+def test_build_item_refuses_engine_owned_keys() -> None:
+    with pytest.raises(ValueError, match="import core"):
+        build_item(
+            "x",
+            label="X",
+            path="a.md",
+            title="A",
+            body="",
+            options=ImportOptions(),
+            frontmatter={"created": "2020"},
+        )

@@ -1,0 +1,339 @@
+"""The import contract end to end: runner, service, registry (SPEC-111 import core).
+
+Acceptance criteria covered here:
+
+- both destinations are written idempotently — a note under
+  ``imported/<source>/``, a capture in ``inbox/`` with the §7 keys — and a
+  capture stays imported after the curator removed it;
+- original times land in ``created``/``modified``, provenance under
+  ``import``, one commit per item;
+- a dry run reports exactly the outcomes an apply produces, and writes
+  nothing;
+- auto-detection picks the single best source and refuses to choose
+  between two equally likely ones;
+- the caps raise a clear error before anything is written.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator, Sequence
+from pathlib import Path
+
+import pytest
+
+from palaia_hub.importers import (
+    AmbiguousSourceError,
+    ImportContractError,
+    ImportLimitError,
+    ImportLimits,
+    ImportOptions,
+    ImportRunner,
+    ImportService,
+    LoadResult,
+    MappedNote,
+    NoSourceDetectedError,
+    SkippedItem,
+    SourceItem,
+    UnknownSourceError,
+    items_from_directory,
+    registry,
+)
+from palaia_hub.importers.compose import build_item
+from palaia_hub.importers.timestamps import source_times
+from palaia_hub.vault import parse as vparse
+from palaia_hub.vault.engine import VaultEngine
+
+pytestmark = pytest.mark.anyio
+
+FIXTURES = Path(__file__).parent.parent / "fixtures"
+
+
+class FakeSource:
+    """A minimal source: ``*.md`` → notes, ``*.txt`` lines → captures."""
+
+    def __init__(self, name: str = "fake", score: int = 10) -> None:
+        self.name = name
+        self.label = name.title()
+        self.score = score
+
+    def wants(self, path: str) -> bool:
+        return path.endswith((".md", ".txt"))
+
+    def detect(self, items: Sequence[SourceItem]) -> int:
+        return self.score if any(self.wants(item.path) for item in items) else 0
+
+    def map(
+        self, items: Sequence[SourceItem], options: ImportOptions
+    ) -> Iterator[MappedNote | SkippedItem]:
+        for item in items:
+            if item.path.endswith(".txt"):
+                for number, line in enumerate(item.text.splitlines(), start=1):
+                    if not line.strip():
+                        continue
+                    yield build_item(
+                        self.name,
+                        label=self.label,
+                        path=item.path,
+                        key=f"{item.path}#{line.strip()}",
+                        title=line.strip()[:40],
+                        body=line.strip(),
+                        options=options,
+                        destination="capture",
+                        provenance={"line": number},
+                    )
+                continue
+            if not item.text.strip():
+                yield SkippedItem(item.path, "empty file")
+                continue
+            yield build_item(
+                self.name,
+                label=self.label,
+                path=item.path,
+                title=item.name.removesuffix(".md"),
+                body=item.text,
+                options=options,
+                times=source_times(item, {"created": "2025-02-03T04:05:06Z"}),
+            )
+
+
+def _items(*pairs: tuple[str, str]) -> LoadResult:
+    return LoadResult(items=[SourceItem(path=path, content=text.encode()) for path, text in pairs])
+
+
+async def _engine(tmp_path: Path) -> VaultEngine:
+    engine = VaultEngine(tmp_path / "vault", "work")
+    await engine.open()
+    return engine
+
+
+def _service(engine: VaultEngine, limits: ImportLimits | None = None) -> ImportService:
+    async def engine_for(name: str) -> VaultEngine:
+        if name != engine.name:
+            raise LookupError(f"no memory {name!r}")
+        return engine
+
+    return ImportService(engine_for, limits=limits) if limits else ImportService(engine_for)
+
+
+@pytest.fixture
+def fake(monkeypatch: pytest.MonkeyPatch) -> FakeSource:
+    source = FakeSource()
+    monkeypatch.setattr(registry, "sources", lambda: {source.name: source})
+    return source
+
+
+SAMPLE = (
+    ("Gateway.md", "The gateway fronts every service.\n"),
+    ("empty.md", "   \n"),
+    ("chat.txt", "Prefers short answers\nWorks in Berlin\n"),
+)
+
+
+async def test_note_and_capture_are_written_with_the_contract(
+    tmp_path: Path, fake: FakeSource
+) -> None:
+    engine = await _engine(tmp_path)
+    report = await _service(engine).apply(_items(*SAMPLE), source="fake", vault="work")
+
+    assert report.vault == "work"
+    assert report.created_count == 3
+    assert [skip.source_path for skip in report.skipped] == ["empty.md"]
+    note_item, *capture_items = report.items
+    assert note_item.destination == "note"
+    assert note_item.permalink.startswith("imported/fake/gateway-")
+    assert {item.destination for item in capture_items} == {"capture"}
+
+    note = await engine.read_note(note_item.permalink)
+    assert note.frontmatter["created"] == "2025-02-03T04:05:06Z"
+    assert note.frontmatter["modified"] == "2025-02-03T04:05:06Z"
+    assert note.frontmatter["import"]["source"] == "fake"
+    assert note.frontmatter["import"]["source_path"] == "Gateway.md"
+    assert note.frontmatter["origin"] == {"client": "palaia-import"}
+    assert vparse.parse_note(note.text, note.path).warnings == ()
+
+    capture = await engine.read_note(capture_items[0].permalink)
+    assert capture.path.startswith("inbox/")
+    assert capture.frontmatter["type"] == "capture"
+    assert capture.frontmatter["status"] == "uncurated"
+    assert "inbox" in capture.frontmatter["tags"]
+    assert capture.frontmatter["capture_id"].startswith("cap-")
+    assert "- [entity] Prefers short answers" in capture.body
+    assert "- [why] " in capture.body
+    assert vparse.parse_note(capture.text, capture.path).warnings == ()
+
+    # One attributed commit per written item.
+    assert all(item.commit for item in report.items)
+    assert len({item.commit for item in report.items}) == 3
+    log = engine.git.log(None, limit=10)
+    newest_first = [str(item.commit) for item in reversed(report.items)]
+    assert [commit.sha[: len(short)] for commit, short in zip(log, newest_first, strict=False)] == (
+        newest_first
+    )
+
+
+async def test_rerun_is_a_no_op_for_both_destinations(tmp_path: Path, fake: FakeSource) -> None:
+    engine = await _engine(tmp_path)
+    service = _service(engine)
+    first = await service.apply(_items(*SAMPLE), source="fake", vault="work")
+    await engine.refresh()
+    files = set(engine.catalog)
+    head = engine.git.head()
+
+    second = await service.apply(_items(*SAMPLE), source="fake", vault="work")
+
+    assert second.created_count == 0
+    assert second.already_imported_count == first.created_count == 3
+    await engine.refresh()
+    assert set(engine.catalog) == files
+    assert engine.git.head() == head
+
+
+async def test_curated_capture_is_not_imported_again(tmp_path: Path, fake: FakeSource) -> None:
+    engine = await _engine(tmp_path)
+    service = _service(engine)
+    chat = _items(("chat.txt", "Works in Berlin\n"))
+    first = await service.apply(chat, source="fake", vault="work")
+    capture = first.items[0].permalink
+    # The curator files a capture and deletes it (format spec §7 lifecycle).
+    await engine.delete_note(capture)
+
+    again = await service.apply(chat, source="fake", vault="work")
+
+    assert again.created_count == 0
+    assert again.items[0].outcome == "already-imported"
+    assert "curated or removed" in again.items[0].detail
+    assert engine.path_for_permalink(capture) is None
+
+
+async def test_moved_note_still_counts_as_imported(tmp_path: Path, fake: FakeSource) -> None:
+    engine = await _engine(tmp_path)
+    service = _service(engine)
+    first = await service.apply(_items(SAMPLE[0]), source="fake", vault="work")
+    await engine.move_note(first.items[0].permalink, "topics/gateway.md")
+
+    again = await service.apply(_items(SAMPLE[0]), source="fake", vault="work")
+    assert again.items[0].outcome == "already-imported"
+
+
+async def test_dry_run_reports_what_apply_does_and_writes_nothing(
+    tmp_path: Path, fake: FakeSource
+) -> None:
+    engine = await _engine(tmp_path)
+    service = _service(engine)
+    load = _items(*SAMPLE, ("again/Gateway.md", "x"))
+    head = engine.git.head()
+
+    preview = await service.preview(load, source="fake", vault="work")
+    await engine.refresh()
+    assert list(engine.catalog) == ["meta/vault.md"]
+    assert engine.git.head() == head
+
+    applied = await service.apply(load, source="fake", vault="work")
+
+    def outcomes(report: object) -> list[tuple[str, str, str]]:
+        return [(i.source_path, i.permalink, i.outcome) for i in report.items]  # type: ignore[attr-defined]
+
+    assert preview.dry_run and not applied.dry_run
+    assert outcomes(preview) == outcomes(applied)
+    assert preview.skipped == applied.skipped
+
+
+async def test_same_permalink_twice_in_one_run_keeps_the_first(tmp_path: Path) -> None:
+    engine = await _engine(tmp_path)
+    note = build_item(
+        "fake", label="Fake", path="a.md", title="A", body="a", options=ImportOptions()
+    )
+    twin = MappedNote(**{**_fields(note), "source_path": "b.md"})
+    for dry_run in (True, False):
+        report = await ImportRunner(engine).run("fake", "x", [note, twin], dry_run=dry_run)
+        assert [item.outcome for item in report.items][1] == "skipped"
+        assert "same permalink as 'a.md'" in report.items[1].detail
+
+
+def _fields(note: MappedNote) -> dict[str, object]:
+    return {name: getattr(note, name) for name in MappedNote.__dataclass_fields__}
+
+
+async def test_items_outside_their_folder_break_the_contract(tmp_path: Path) -> None:
+    engine = await _engine(tmp_path)
+    note = build_item(
+        "fake", label="Fake", path="a.md", title="A", body="a", options=ImportOptions()
+    )
+    with pytest.raises(ImportContractError, match="imported/other/"):
+        await ImportRunner(engine).run("other", "x", [note], dry_run=True)
+    stray = MappedNote(**{**_fields(note), "destination": "capture"})
+    with pytest.raises(ImportContractError, match="inbox/"):
+        await ImportRunner(engine).run("fake", "x", [stray], dry_run=True)
+
+
+async def test_volatile_title_is_reported_in_dry_run_like_apply(tmp_path: Path) -> None:
+    engine = await _engine(tmp_path)
+    note = build_item(
+        "fake", label="Fake", path="a.md", title="A", body="a", options=ImportOptions()
+    )
+    volatile = MappedNote(**{**_fields(note), "title": "Release 2026-12-08"})
+    for dry_run in (True, False):
+        report = await ImportRunner(engine).run("fake", "x", [volatile], dry_run=dry_run)
+        assert report.items[0].outcome == "skipped"
+        assert "volatile" in report.items[0].detail
+
+
+# ------------------------------------------------------------ detection
+
+
+async def test_auto_detects_the_v2_and_basic_memory_fixtures(tmp_path: Path) -> None:
+    engine = await _engine(tmp_path)
+    for fixture, expected in (("import-v2", "v2"), ("import-basic-memory", "basic-memory")):
+        load = items_from_directory(FIXTURES / fixture / "source")
+        report = await _service(engine).preview(load, source="auto", vault="work")
+        assert (report.source, report.detected) == (expected, True)
+
+
+async def test_equal_detection_scores_ask_instead_of_picking(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    engine = await _engine(tmp_path)
+    one, two, weak = FakeSource("one", 50), FakeSource("two", 50), FakeSource("weak", 10)
+    monkeypatch.setattr(registry, "sources", lambda: {s.name: s for s in (one, two, weak)})
+    with pytest.raises(AmbiguousSourceError) as caught:
+        await _service(engine).preview(_items(SAMPLE[0]), source="auto", vault="work")
+    assert {source.name for source in caught.value.candidates} == {"one", "two"}
+    assert "ask the user" in str(caught.value)
+
+    monkeypatch.setattr(registry, "sources", lambda: {s.name: s for s in (one, weak)})
+    report = await _service(engine).preview(_items(SAMPLE[0]), source="auto", vault="work")
+    assert report.source == "one"
+
+
+async def test_nothing_detected_and_unknown_source_are_clear_errors(
+    tmp_path: Path, fake: FakeSource
+) -> None:
+    engine = await _engine(tmp_path)
+    with pytest.raises(NoSourceDetectedError, match="name the source"):
+        await _service(engine).preview(_items(("a.json", "{}")), source="auto", vault="work")
+    with pytest.raises(UnknownSourceError, match="Known sources: fake"):
+        await _service(engine).preview(_items(SAMPLE[0]), source="nope", vault="work")
+
+
+# ------------------------------------------------------------------ caps
+
+
+async def test_caps_raise_before_anything_is_written(tmp_path: Path, fake: FakeSource) -> None:
+    engine = await _engine(tmp_path)
+    limits = ImportLimits(max_items=2, max_item_bytes=1000, max_total_bytes=1000)
+    with pytest.raises(ImportLimitError, match="more than 2 files"):
+        await _service(engine, limits).apply(_items(*SAMPLE), source="fake", vault="work")
+    tight = ImportLimits(max_items=10, max_item_bytes=1000, max_total_bytes=20)
+    with pytest.raises(ImportLimitError, match="split it"):
+        await _service(engine, tight).apply(_items(*SAMPLE), source="fake", vault="work")
+    await engine.refresh()
+    assert list(engine.catalog) == ["meta/vault.md"]
+
+
+async def test_loader_skips_reach_the_report(tmp_path: Path, fake: FakeSource) -> None:
+    engine = await _engine(tmp_path)
+    load = _items(SAMPLE[0])
+    load.skipped.append(SkippedItem("img.md", "cannot decode file as UTF-8 text"))
+    load.skipped.append(SkippedItem("ignored.bin", "not wanted by the source"))
+    report = await _service(engine).preview(load, source="fake", vault="work")
+    assert [skip.source_path for skip in report.skipped] == ["img.md"]

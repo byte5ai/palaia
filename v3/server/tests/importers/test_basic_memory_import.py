@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from palaia_hub.importers import ImportRunner
-from palaia_hub.importers.basic_memory_source import iter_source_entries, map_bm_entry
+from palaia_hub.importers import ImportOptions, ImportRunner, items_from_directory
+from palaia_hub.importers.basic_memory_source import SOURCE
 from palaia_hub.importers.models import MappedNote, SkippedItem
 from palaia_hub.vault import parse as vparse
 from palaia_hub.vault.engine import VaultEngine
@@ -23,7 +23,9 @@ async def _open(tmp_path: Path) -> VaultEngine:
 
 
 def _mapped(vault_root: Path) -> list[MappedNote | SkippedItem]:
-    return [map_bm_entry(entry) for entry in iter_source_entries(vault_root)]
+    # The loader reports the binary attachment; the source reports the rest.
+    load = items_from_directory(vault_root, wants=SOURCE.wants)
+    return [*load.skipped, *SOURCE.map(load.items, ImportOptions())]
 
 
 async def _find_note(engine: VaultEngine, prefix: str) -> Note:

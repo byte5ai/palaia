@@ -64,7 +64,7 @@ def _notes(count: int) -> list[MappedNote]:
     return [
         MappedNote(
             source_path=f"source/{i:03d}.md",
-            permalink=f"imported/note-{i:03d}",
+            permalink=f"imported/v2/note-{i:03d}",
             title=f"Imported Note {i:03d}",
             body=f"Body text for imported note number {i:03d}, about topic {i % 5}.",
             frontmatter={},

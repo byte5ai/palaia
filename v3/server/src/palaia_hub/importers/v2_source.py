@@ -21,7 +21,8 @@ Mapping (format spec §11, "palaia v2 import"):
 - v2 ``type: process`` → v3 ``type: process``
 - v2 ``type: task`` → dropped into ``inbox/`` as a v3 ``capture`` for the
   curator to file (v2 tasks have no v3 equivalent type; the inbox contract
-  is the closest fit and keeps them out of ordinary recall until curated)
+  is the closest fit and keeps them out of ordinary recall until curated);
+  the runner gives it the ``capture_id`` the curator needs
 - any other/unknown ``type`` → v3 ``type: note`` (warn-first: an unexpected
   legacy type is imported, not rejected)
 - v2 ``tier`` (``hot``/``warm``/``cold``) → an ``import.decay_seed`` frontmatter
@@ -36,7 +37,7 @@ Mapping (format spec §11, "palaia v2 import"):
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -44,7 +45,8 @@ from typing import Any
 from palaia_hub.vault import frontmatter as fm
 from palaia_hub.vault import permalink as pl
 
-from .models import MappedNote, SkippedItem
+from .items import SourceItem
+from .models import ImportOptions, MappedNote, SkippedItem
 
 #: v2 tier directories, in the order the store creates them (palaia/store.py TIERS).
 V2_TIERS: tuple[str, ...] = ("hot", "warm", "cold")
@@ -91,29 +93,49 @@ def find_store_root(path: Path) -> Path:
     return path
 
 
-def iter_source_entries(store_root: Path) -> Iterator[V2SourceEntry]:
-    """Yield every entry file under ``hot/``, ``warm/`` and ``cold/``, sorted."""
-    for tier in V2_TIERS:
-        tier_dir = store_root / tier
-        if not tier_dir.is_dir():
-            continue
-        for path in sorted(tier_dir.glob("*.md")):
-            try:
-                data = path.read_bytes()
-            except OSError:
-                continue
-            relative = f"{tier}/{path.name}"
-            try:
-                text = data.decode("utf-8")
-            except UnicodeDecodeError:
-                yield V2SourceEntry(
-                    source_path=relative, tier=tier, frontmatter={"__undecodable__": True}, body=""
+def tier_of(path: str) -> str | None:
+    """The v2 tier of an item path, or ``None`` when it is no v2 entry file.
+
+    Entry files sit directly in a tier folder: ``hot/<id>.md``, or
+    ``.palaia/hot/<id>.md`` when the project folder around the store was
+    given (v2's own resolution order, ``palaia/config.py``).
+    """
+    parts = path.split("/")
+    if parts[0] == ".palaia":
+        parts = parts[1:]
+    if len(parts) != 2 or parts[0] not in V2_TIERS or not parts[1].endswith(".md"):
+        return None
+    return parts[0]
+
+
+def entries_from_items(items: Sequence[SourceItem]) -> list[V2SourceEntry]:
+    """Every entry file among ``items``, in v2's tier order (hot, warm, cold)."""
+    tiered = [(tier_of(item.path), item) for item in items]
+    ordered = sorted(
+        ((tier, item) for tier, item in tiered if tier is not None),
+        key=lambda pair: (V2_TIERS.index(pair[0]), pair[1].name, pair[1].path),
+    )
+    entries: list[V2SourceEntry] = []
+    for tier, item in ordered:
+        try:
+            text = item.text
+        except UnicodeDecodeError:
+            entries.append(
+                V2SourceEntry(
+                    source_path=item.path,
+                    tier=tier,
+                    frontmatter={"__undecodable__": True},
+                    body="",
                 )
-                continue
-            parsed = fm.parse(text)
-            yield V2SourceEntry(
-                source_path=relative, tier=tier, frontmatter=parsed.frontmatter, body=parsed.body
             )
+            continue
+        parsed = fm.parse(text)
+        entries.append(
+            V2SourceEntry(
+                source_path=item.path, tier=tier, frontmatter=parsed.frontmatter, body=parsed.body
+            )
+        )
+    return entries
 
 
 def map_v2_entry(entry: V2SourceEntry) -> MappedNote | SkippedItem:
@@ -199,6 +221,7 @@ def map_v2_entry(entry: V2SourceEntry) -> MappedNote | SkippedItem:
         body=body,
         frontmatter=frontmatter,
         describe=describe,
+        destination="capture" if v2_type == "task" else "note",
     )
 
 
@@ -235,12 +258,47 @@ def _string_list(value: Any) -> list[str]:
     return [str(value)]
 
 
+class V2Source:
+    """palaia v2 as an :class:`~.registry.ImportSource` (registry name ``v2``)."""
+
+    name = "v2"
+    label = "palaia v2"
+
+    def wants(self, path: str) -> bool:
+        return tier_of(path) is not None
+
+    def detect(self, items: Sequence[SourceItem]) -> int:
+        # A tier folder of entry files carrying a v2 `id` is unmistakable.
+        for item in items:
+            if tier_of(item.path) is None:
+                continue
+            try:
+                frontmatter = fm.parse(item.text).frontmatter
+            except UnicodeDecodeError:
+                continue
+            if isinstance(frontmatter.get("id"), str):
+                return 100
+        return 0
+
+    def map(
+        self, items: Sequence[SourceItem], options: ImportOptions
+    ) -> Iterator[MappedNote | SkippedItem]:
+        for entry in entries_from_items(items):
+            yield map_v2_entry(entry)
+
+
+SOURCE = V2Source()
+
+
 __all__ = [
     "IMPORT_FOLDER",
+    "SOURCE",
     "TIER_DECAY_SEED",
     "V2SourceEntry",
+    "V2Source",
     "V2_TIERS",
+    "entries_from_items",
     "find_store_root",
-    "iter_source_entries",
     "map_v2_entry",
+    "tier_of",
 ]
