@@ -57,11 +57,11 @@ it's worth keeping, the actual content, and where it came from. Think of
 this as a stack of quick, unreviewed entries rather than a finished
 document.
 
-A background process, the curator, reads that stack and does one of two
-things. It runs an AI model, so it is off until it is turned on
-(`curator.enabled` in the hub's `config.yaml`), and the Docker image does
-not include the model runner it starts; until it runs, the entries wait in
-the inbox, shown as **To file** under Memories. When it runs, it:
+A background process reads that stack and does one of two things. It runs
+an AI model, so it is off until it is turned on (`curator.enabled` in the
+hub's `config.yaml`), and the Docker image does not include the program it
+starts; until it runs, the entries wait under **To file** in Memories. When
+it runs, it:
 
 - **Files it away on its own**, when the job is simple: create a new note,
   or add a new detail to a note that already exists. This happens without

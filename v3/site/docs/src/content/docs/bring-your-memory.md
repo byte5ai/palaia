@@ -28,12 +28,12 @@ you don't need to know the details below.
   titles. Nothing is written until you say yes.
 - **It only adds.** Notes land in their own folder, `imported/<source>/`,
   in the memory you chose. What a chat app or a memory service remembered
-  about you (claude.ai, ChatGPT, Gemini, MemPalace's facts, Mem0) comes in
-  as short entries in the memory's inbox, shown as **To file** under
-  Memories, for palaia's curator to file into notes (see
-  [Your memory](/memory/)). The curator runs an AI model, so it is off
-  unless you turn it on, and the Docker image does not include the model
-  runner it starts; until it runs, these entries stay in the inbox.
+  about you (claude.ai, ChatGPT, Gemini, MemPalace, Mem0) comes in as
+  short entries listed under **To file** in Memories, for a background
+  process to file into notes (see [Your memory](/memory/)). That process
+  runs an AI model, so it is off unless you turn it on, and the Docker
+  image does not include the program it starts; until it runs, these
+  entries stay under **To file**.
 - **Running it again is safe.** What came in before is skipped, so you can
   repeat an import after adding to the old tool.
 - **Passwords and keys stay with you.** Where a tool needs a key to export,
