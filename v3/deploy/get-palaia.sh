@@ -485,12 +485,21 @@ setup_page_source() {
 # can reach it over HTTPS. If the tailnet has not allowed Funnel yet, the page
 # shows Tailscale's own "allow" link; "Keep it private" skips the step.
 #
+# The page closes itself once nothing has happened on it for its time limit
+# (--timeout, default 30 minutes). Each step behind the code — the code
+# entered, "Connect with Tailscale" or "Allow in Tailscale" clicked — gives
+# it its full time again, so it never closes on someone who is using it; the
+# page shows the time it has left and warns in its last five minutes (#732).
+# Nothing without the code keeps it open.
+#
 # Exit status: 0 once the server is on the tailnet (cloud access on or not),
-# 1 on timeout (default 30 minutes), 4 when another program holds the port,
-# 5 when `tailscale up` fails: then Tailscale's own lines and the likely cause
-# go to stderr (issue #647). Either way the port is closed again the moment it
-# exits; the installer then starts the hub bound to the private-network
-# address only.
+# 1 when the page closed without the join, 4 when another program holds the
+# port, 5 when `tailscale up` fails: then Tailscale's own lines and the likely
+# cause go to stderr (issue #647), 6 when the server joined only as the page
+# closed (a login at Tailscale finished in its last seconds): it is on the
+# tailnet, but the page could no longer ask about cloud access (#732). Either
+# way the port is closed again the moment it exits; the installer then starts
+# the hub bound to the private-network address only.
 #
 # `setup-page.py cloud --target URL` runs only the cloud step, without a page:
 # it prints Tailscale's link if one is needed, waits, and ends with a line
@@ -530,6 +539,7 @@ import argparse
 import hmac
 import html
 import json
+import math
 import os
 import re
 import secrets
@@ -577,6 +587,7 @@ PORT_80_BUSY_NOTE = (
 )
 CLOUD_TIMEOUT = "nobody allowed cloud access in time"
 CLOUD_NOT_ON = "Tailscale did not turn on Funnel"
+WARN_BEFORE = 300  # seconds: the page warns this long before it closes (#732)
 
 
 def log(message):
@@ -602,6 +613,12 @@ def public_address():
             return sock.getsockname()[0]
     except OSError:
         return "<this server's address>"
+
+
+def countdown(seconds):
+    """A function that says how many of `seconds`, counted from now, are left."""
+    end = time.monotonic() + seconds
+    return lambda: end - time.monotonic()
 
 
 def tailscale_json(*args):
@@ -789,6 +806,11 @@ class Cloud:
         self.proc = None
 
     def run(self, wait):
+        """Turns Funnel on; if Tailscale asks the owner to allow it first,
+        waits `wait` seconds for that — or, when `wait` is a function, as long
+        as it says time is left: the setup page's own limit, which each step
+        on the page extends (#732)."""
+        left = wait if callable(wait) else countdown(wait)
         self.url = funnel_url(self.target)
         if self.url:
             self.result = "on"
@@ -805,9 +827,8 @@ class Cloud:
         except OSError as exc:
             self.result = f"could not start tailscale: {exc}"
             return
-        timer = threading.Timer(wait, self.stop)
-        timer.daemon = True
-        timer.start()
+        ended = threading.Event()
+        threading.Thread(target=self.watch, args=(left, ended), daemon=True).start()
         for line in self.proc.stdout:
             line = line.strip()
             match = LINK_RE.search(line)
@@ -820,7 +841,7 @@ class Cloud:
             elif line:
                 self.text.append(line)
         self.proc.wait()
-        timer.cancel()
+        ended.set()
         if self.result == "skipped":
             return
         self.url = funnel_url(self.target)
@@ -828,6 +849,14 @@ class Cloud:
             self.result = "on"
         elif self.result is None:
             self.result = " ".join(self.text[-3:]) or CLOUD_NOT_ON
+
+    def watch(self, left, ended):
+        """Stops the waiting `tailscale funnel` once no time is left; looks
+        again every second, since the time left can grow."""
+        while not ended.wait(min(1.0, max(0.0, left()))):
+            if left() <= 0:
+                self.stop()
+                return
 
     def stop(self):
         if self.result is None:
@@ -906,9 +935,12 @@ def cloud_main(args):
 
 
 class State:
-    def __init__(self, code, port):
+    def __init__(self, code, port, timeout=1800, clock=time.monotonic):
         self.code = normalise(code)
         self.port = port
+        self.timeout = timeout  # seconds the page stays open after a step on it
+        self.clock = clock
+        self.deadline = clock() + timeout
         self.login_url = None
         self.ip = None
         self.address = None  # (address, full address, note key) once joined
@@ -923,6 +955,17 @@ class State:
 
     def code_ok(self, given):
         return hmac.compare_digest(normalise(given).encode(), self.code.encode())
+
+    def touch(self):
+        """A step behind the code happened: the page stays open its full time
+        from now (#732). Only callers that checked the code call this, so
+        nobody without it can keep the page open."""
+        with self.lock:
+            self.deadline = max(self.deadline, self.clock() + self.timeout)
+
+    def left(self):
+        """Seconds until the page closes, never below 0."""
+        return max(0.0, self.deadline - self.clock())
 
 
 def tailscale_cause(lines, tun_present):
@@ -1127,6 +1170,10 @@ TEXT = {
         ),
         "full_name": "Full name: {name}",
         "closes": "This setup page closes itself now.",
+        "left_open": "This page stays open for another {minutes} minutes.",
+        "left_soon": (
+            "This page closes in {time}. Take the next step now: each one keeps it open longer."
+        ),
         "note_no_magicdns": NO_MAGICDNS_NOTE,
         "note_port_80_busy": PORT_80_BUSY_NOTE,
         "cause_no_tun": NO_TUN_CAUSE,
@@ -1201,6 +1248,11 @@ TEXT = {
         ),
         "full_name": "Vollständiger Name: {name}",
         "closes": "Diese Einrichtungsseite schließt sich jetzt von selbst.",
+        "left_open": "Diese Seite bleibt noch {minutes} Minuten offen.",
+        "left_soon": (
+            "Diese Seite schließt sich in {time}. Mach jetzt den nächsten Schritt: Jeder hält "
+            "sie länger offen."
+        ),
         "note_no_magicdns": (
             "In deinem Tailscale-Netzwerk ist MagicDNS ausgeschaltet. Deshalb hat palaia "
             "dort keinen Namen und öffnet sich über seine Nummer. Schalte MagicDNS in der "
@@ -1277,7 +1329,7 @@ def steps(active, t):
     return '<div class="steps">' + "".join(marks) + "</div>"
 
 
-def code_form(t, error=""):
+def code_form(t, error="", left=None):
     hint = f'<p class="err" role="alert">{html.escape(error)}</p>' if error else ""
     return (
         steps(0, t) + f"<h1>{t['code_title']}</h1>"
@@ -1287,18 +1339,55 @@ def code_form(t, error=""):
         '<input id="code" name="code" autocomplete="off" autofocus required '
         'placeholder="XXXX-XXXX-XXXX"><div class="row">'
         f'<button type="submit">{t["continue"]}</button>'
-        "</div></form>"
+        "</div></form>" + ("" if left is None else time_left(left, t))
+    )
+
+
+def left_text(left, t):
+    """What the page says about the `left` seconds it has: (CSS class, text).
+
+    Whole minutes while there is plenty, minutes and seconds as a warning in
+    the last WARN_BEFORE seconds (#732). The script from time_left() counts
+    down in the browser the same way.
+    """
+    seconds = math.ceil(left)
+    if seconds <= 0:
+        return "muted", t["closes"]
+    if seconds > WARN_BEFORE:
+        return "muted", t["left_open"].format(minutes=math.ceil(seconds / 60))
+    return "err", t["left_soon"].format(time=f"{seconds // 60}:{seconds % 60:02d}")
+
+
+def time_left(left, t):
+    """The line saying how long the page stays open, and the script that
+    counts it down; poll_script() moves its end when a step on the page —
+    perhaps in another tab — gave the page more time."""
+    css, text = left_text(left, t)
+    words = json.dumps(
+        {"open": t["left_open"], "soon": t["left_soon"], "over": t["closes"]}, ensure_ascii=False
+    ).replace("<", "\\u003c")
+    return (
+        f'<p class="{css}" id="left">{text}</p>'
+        f"<script>const T={words},W={WARN_BEFORE};let end=Date.now()+{round(left * 1000)};"
+        "function setLeft(s){end=Date.now()+s*1000;show();}"
+        "function show(){const e=document.getElementById('left'),"
+        "s=Math.max(0,Math.ceil((end-Date.now())/1000));"
+        "e.className=s>0&&s<=W?'err':'muted';"
+        "e.textContent=s<=0?T.over:s>W?T.open.replace('{minutes}',Math.ceil(s/60))"
+        ":T.soon.replace('{time}',Math.floor(s/60)+':'+String(s%60).padStart(2,'0'));}"
+        "setInterval(show,1000);</script>"
     )
 
 
 def poll_script(code, shown):
     """Reload once the phase differs from the one this page shows — also when
-    it changed between rendering and the first poll."""
+    it changed between rendering and the first poll; otherwise keep the time
+    line to the page's own time."""
     status_url = "/status?code=" + html.escape(normalise(code))
     return (
         f'<script>const p="{html.escape(shown)}";setInterval(async()=>{{try{{'
         f'const r=await fetch("{status_url}");const s=await r.json();'
-        "if(s.phase!==p)location.reload();}catch(e){}},2500)</script>"
+        "if(s.phase!==p)location.reload();else setLeft(s.left);}catch(e){}},2500)</script>"
     )
 
 
@@ -1326,43 +1415,38 @@ def failure_text(state, t):
 
 
 def connect_body(state, code, t):
+    """The screen behind the code. Its Tailscale buttons lead through the
+    page (/login, /allow), so opening one counts as a step on it (#732)."""
     current = phase(state)
     safe_code = html.escape(normalise(code))
     if current == "failed":
         reason = failure_text(state, t)
         return steps(1, t) + f'<p class="err">{t["failed"].format(reason=reason)}</p>'
+    if current == "done":
+        return done_body(state, t)
+    waiting = time_left(state.left(), t) + poll_script(code, current)
     if current == "preparing":
-        return (
-            steps(1, t)
-            + f"<h1>{t['preparing_title']}</h1><p>{t['few_seconds']}</p>"
-            + poll_script(code, current)
-        )
+        return steps(1, t) + f"<h1>{t['preparing_title']}</h1><p>{t['few_seconds']}</p>" + waiting
     if current == "join":
         return (
             steps(1, t) + f"<h1>{t['join_title']}</h1>"
             f"<p>{t['join_text']}</p>"
-            f'<div class="row"><a class="btn" href="{html.escape(state.login_url)}" '
+            f'<div class="row"><a class="btn" href="/login?code={safe_code}" '
             f'target="_blank" rel="noopener">{t["join_button"]}</a></div>'
-            f'<p class="muted">{t["join_moves_on"]}</p>' + poll_script(code, current)
+            f'<p class="muted">{t["join_moves_on"]}</p>' + waiting
         )
     if current == "cloud-check":
-        return (
-            steps(2, t)
-            + f"<h1>{t['cloud_check_title']}</h1><p>{t['few_seconds']}</p>"
-            + poll_script(code, current)
-        )
-    if current == "cloud-link":
-        return (
-            steps(2, t) + f"<h1>{t['cloud_title']}</h1>"
-            f"<p>{t['cloud_text']}</p>"
-            f"<p>{t['cloud_allow_text']}</p>"
-            f'<div class="row"><a class="btn" href="{html.escape(state.cloud.link)}" '
-            f'target="_blank" rel="noopener">{t["cloud_allow"]}</a>'
-            f'<form method="post" action="/skip?code={safe_code}">'
-            f'<button class="ghost" type="submit">{t["cloud_skip"]}</button></form></div>'
-            f'<p class="muted">{t["cloud_later"]}</p>' + poll_script(code, current)
-        )
-    return done_body(state, t)
+        return steps(2, t) + f"<h1>{t['cloud_check_title']}</h1><p>{t['few_seconds']}</p>" + waiting
+    return (
+        steps(2, t) + f"<h1>{t['cloud_title']}</h1>"
+        f"<p>{t['cloud_text']}</p>"
+        f"<p>{t['cloud_allow_text']}</p>"
+        f'<div class="row"><a class="btn" href="/allow?code={safe_code}" '
+        f'target="_blank" rel="noopener">{t["cloud_allow"]}</a>'
+        f'<form method="post" action="/skip?code={safe_code}">'
+        f'<button class="ghost" type="submit">{t["cloud_skip"]}</button></form></div>'
+        f'<p class="muted">{t["cloud_later"]}</p>' + waiting
+    )
 
 
 def done_body(state, t):
@@ -1392,6 +1476,17 @@ def done_body(state, t):
         + (f'<p class="muted">{t[note]}</p>' if note else "")
         + f'<p class="muted">{t["closes"]}</p>'
     )
+
+
+def tailscale_link(state, path):
+    """Where "Connect with Tailscale" (/login) or "Allow in Tailscale"
+    (/allow) leads while its screen is current; None once it is not."""
+    current = phase(state)
+    if path == "/login" and current == "join":
+        return state.login_url
+    if path == "/allow" and current == "cloud-link":
+        return state.cloud.link
+    return None
 
 
 class BoundedServer(ThreadingHTTPServer):
@@ -1460,23 +1555,34 @@ def make_handler(state):
                 self.send(403, json.dumps({"joined": False}), "application/json")
             else:
                 t = TEXT[self.lang()]
-                self.page(403, code_form(t, t["wrong_code"]))
+                self.page(403, code_form(t, t["wrong_code"], state.left()))
             return None, None
 
         def do_GET(self):
             path = urlparse(self.path).path
             t = TEXT[self.lang()]
             if path == "/":
-                return self.page(200, code_form(t))
-            if path not in ("/connect", "/status"):
+                return self.page(200, code_form(t, left=state.left()))
+            if path not in ("/connect", "/status", "/login", "/allow"):
                 return self.page(404, f"<p>{t['not_found']}</p>")
             path, code = self.checked()
+            if path is None:
+                return None
             if path == "/status":
-                answer = {"joined": bool(state.ip), "phase": phase(state)}
+                # An open page polls this by itself: no step, so no more time.
+                answer = {
+                    "joined": bool(state.ip),
+                    "phase": phase(state),
+                    "left": math.ceil(state.left()),
+                }
                 return self.send(200, json.dumps(answer), "application/json")
+            # The code entered, or a Tailscale link opened: a step on the page.
+            state.touch()
             if path == "/connect":
                 return self.page(200, connect_body(state, code, t))
-            return None
+            return self.send(
+                303, "", location=tailscale_link(state, path) or f"/connect?code={normalise(code)}"
+            )
 
         def do_POST(self):
             if urlparse(self.path).path != "/skip":
@@ -1497,7 +1603,7 @@ def page_main(args):
         log("ERROR: PALAIA_SETUP_CODE is shorter than 8 characters.")
         return 2
 
-    state = State(code, args.hub_port)
+    state = State(code, args.hub_port, args.timeout)
     if tailnet_ip():
         log("this server is already on a tailnet — nothing to set up.")
         return 0
@@ -1531,11 +1637,14 @@ def page_main(args):
         flush=True,
     )
 
-    deadline = time.monotonic() + args.timeout
     try:
-        while time.monotonic() < deadline and not state.failed:
+        # The tailnet is checked before the time is: a login finished in the
+        # page's last moment still counts (#732).
+        while not state.failed:
             ip = tailnet_ip()
             if ip:
+                # Joining is a step too: the cloud step gets the full time.
+                state.touch()
                 # The address first: setting state.ip shows "Done", and that
                 # screen must name palaia's address, not just its number.
                 state.address = private_address(args.hub_port, args.port_80)
@@ -1543,11 +1652,14 @@ def page_main(args):
                 log(f"joined the tailnet as {ip}; palaia's address: {state.address[0]}")
                 if args.cloud_target:
                     state.cloud = Cloud(args.cloud_target)
-                    state.cloud.run(max(1, int(deadline - time.monotonic())))
+                    state.cloud.run(state.left)
                     log(f"cloud access: {state.cloud.url or state.cloud.result}.")
                 time.sleep(args.linger)
                 return 0
-            time.sleep(2)
+            left = state.left()
+            if left <= 0:
+                break
+            time.sleep(min(2.0, left))
     finally:
         state.stopping = True
         server.shutdown()
@@ -1563,15 +1675,24 @@ def page_main(args):
         # Its last word first: a `tailscale up` that failed on its own says
         # so before the page reports how it ended.
         joiner.join(timeout=15)
-        if not state.ip:
-            # Drop the pending login, so the link can no longer be used by
-            # anyone to pull this server into their network.
+        # A login finished at Tailscale while the page closed has joined the
+        # server: no failure, and a logout would undo it (#732).
+        late_ip = None if state.ip else tailnet_ip()
+        if not state.ip and not late_ip:
+            # Drop the pending login. While it still waits for the person at
+            # Tailscale the server has no node key yet, and `tailscale logout`
+            # then leaves it be (Tailscale's LocalBackend.Logout), so a login
+            # finished later still joins the server; the installer checks the
+            # tailnet before it reports a failure.
             try:
                 subprocess.run(
                     ["tailscale", "logout"], capture_output=True, timeout=30, check=False
                 )
             except (OSError, subprocess.TimeoutExpired):
                 log("could not reset the pending Tailscale login — run 'tailscale logout'.")
+    if late_ip:
+        log(f"the Tailscale login finished as the page closed: joined the tailnet as {late_ip}.")
+        return 6
     log(f"ERROR: {state.failed or 'nobody completed the setup page in time'} — the page is closed.")
     return 5 if state.failed else 1
 
@@ -1952,6 +2073,25 @@ report_others() {
     fi
 }
 
+# What the setup page's exit status ($1, setup-page.py's header lists them)
+# means for the install; sets CLOUD_ASKED=1 when the page asked about cloud
+# access. Before a page that closed counts as a failure, the tailnet is
+# checked the way a rerun checks it: a login finished at Tailscale just as the
+# page closed joins the server all the same, and that is no failure (#732).
+setup_page_ended() {
+    case "$1" in
+        0) CLOUD_ASKED=1 ;;
+        4) port_taken "$PORT" "another program" ;;
+        5) die "Tailscale could not join this server (what it said and the likely cause are above)." ;;
+        *)
+            if $SUDO tailscale ip -4 </dev/null >/dev/null 2>&1; then
+                log "the setup page has closed, and this server is on the tailnet: going on."
+            else
+                die "the setup page closed without joining the tailnet. Run this command again for a new page and code."
+            fi ;;
+    esac
+}
+
 # A server already on a tailnet keeps its name there: palaia shares the
 # connection, and renaming the machine would change another service's
 # address. Says so when PALAIA_TS_HOSTNAME asked for another name.
@@ -2172,7 +2312,7 @@ PALAIA_START_ON_TAILNET
             && ! ufw_allows_everyone "$PORT"; then
             $SUDO ufw allow "${PORT}/tcp" comment 'palaia setup page, temporary' >/dev/null && UFW_OPENED=1
         fi
-        log "starting the setup page (closes itself after 30 minutes) ..."
+        log "starting the setup page (it closes itself once nothing has happened on it for 30 minutes) ..."
         # The code travels in the environment, never as a command argument.
         # stdin is detached: when this script arrives through `| sh`, its own
         # text is what stdin carries.
@@ -2192,13 +2332,7 @@ PALAIA_START_ON_TAILNET
         $SUDO python3 /opt/palaia/setup-page.py \
             --port "$PORT" --hub-port "$PORT" --port-80 "$PAGE_PORT80" --hostname "$HOSTNAME_TS" $LOGIN_ARG $CLOUD_ARG </dev/null || PAGE_STATUS=$?
         cleanup
-        case "$PAGE_STATUS" in
-            0) ;;
-            4) port_taken "$PORT" "another program" ;;
-            5) die "Tailscale could not join this server (what it said and the likely cause are above)." ;;
-            *) die "the setup page closed without joining the tailnet. Run this command again for a new page and code." ;;
-        esac
-        CLOUD_ASKED=1
+        setup_page_ended "$PAGE_STATUS"
     fi
     cleanup
     BIND_ADDR="$($SUDO tailscale ip -4 2>/dev/null | head -n1)"

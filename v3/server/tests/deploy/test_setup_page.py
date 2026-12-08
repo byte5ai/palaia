@@ -11,7 +11,9 @@ promises the SPEC makes:
 - with it, the page offers "Connect with Tailscale" with that link;
 - once the server has its tailnet address the page says done and the
   program exits 0, so the installer can continue;
-- on timeout it exits 1 and the port is closed;
+- on timeout it exits 1 and the port is closed; each step behind the code
+  gives the page its full time again, and a login that finishes as the page
+  closes is no failure (#732);
 - a page that is stopped (SIGTERM) or ends on its own leaves nothing it
   started running; every test checks that for each page it started (#716);
 - the copy embedded in ``get-palaia.sh`` is the same file, byte for byte
@@ -20,6 +22,8 @@ promises the SPEC makes:
 
 from __future__ import annotations
 
+import http.client
+import json
 import os
 import re
 import signal
@@ -49,7 +53,8 @@ FAKE_TAILSCALE = textwrap.dedent(
     #!/bin/sh
     # Fake tailscale: `up` prints a login link and waits for the marker;
     # `ip -4` answers only once the marker exists; with an `up-fails` file
-    # `up` prints that file and fails. `status` reports MagicDNS
+    # `up` prints that file and fails; with a `join-on-stop` file the login
+    # finishes just as the page stops `up` (#732). `status` reports MagicDNS
     # on only when the `magicdns` file exists (it holds the machine's name).
     # Any `serve` or `funnel` call is logged: the address step must not
     # change Tailscale's settings.
@@ -60,6 +65,9 @@ FAKE_TAILSCALE = textwrap.dedent(
         if [ -f "$FAKE_TS_DIR/up-fails" ]; then
           cat "$FAKE_TS_DIR/up-fails" >&2
           exit 1
+        fi
+        if [ -f "$FAKE_TS_DIR/join-on-stop" ]; then
+          trap 'touch "$marker"; exit 143' TERM
         fi
         printf '\\nTo authenticate, visit:\\n\\n\\t@LOGIN_URL@\\n\\n' >&2
         while [ ! -f "$marker" ]; do sleep 0.2; done
@@ -107,6 +115,19 @@ def _get_with_headers(url: str, language: str | None = None) -> tuple[int, str, 
             return resp.status, resp.read().decode(), dict(resp.headers)
     except urllib.error.HTTPError as err:
         return err.code, err.read().decode(), dict(err.headers)
+
+
+def _redirect(port: int, path: str) -> tuple[int, str | None]:
+    """Status and Location of a request, not followed: the page's Tailscale
+    buttons lead on to tailscale.com, which no test opens."""
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    try:
+        conn.request("GET", path)
+        resp = conn.getresponse()
+        resp.read()
+        return resp.status, resp.getheader("Location")
+    finally:
+        conn.close()
 
 
 def _wait_for_port(port: int, proc: subprocess.Popen[str]) -> None:
@@ -275,6 +296,7 @@ def test_a_wrong_code_never_gets_the_link(running) -> None:
     status, body = _get(f"http://127.0.0.1:{port}/status?code=WRONG-CODE-0000")
     assert status == 403
     assert "tailscale.com/a/" not in body
+    assert _redirect(port, "/login?code=WRONG-CODE-0000") == (403, None)
 
 
 def test_the_right_code_shows_connect_and_the_login_link(running) -> None:
@@ -283,7 +305,26 @@ def test_the_right_code_shows_connect_and_the_login_link(running) -> None:
     status, body = _connect_page(port, "abcdefghjklm")
     assert status == 200
     assert "Connect with Tailscale" in body
-    assert LOGIN_URL in body
+    # The button leads through the page, so opening it counts as a step on
+    # it (#732), and from there to Tailscale's login link.
+    assert 'href="/login?code=ABCDEFGHJKLM"' in body
+    assert _redirect(port, "/login?code=abcd-efgh-jklm") == (303, LOGIN_URL)
+
+
+def test_the_page_shows_the_time_it_has_left(running) -> None:
+    """#732: every screen before "Done" says how long the page stays open;
+    this page has a minute, so it warns already. The status an open page
+    polls carries the same time, so its countdown follows a step taken in
+    another tab."""
+    _, port = running
+    _, start = _get(f"http://127.0.0.1:{port}/")
+    assert re.search(r'id="left">This page closes in [01]:\d\d\.', start)
+    status, body = _connect_page(port, CODE)
+    assert status == 200
+    assert re.search(r'id="left">This page closes in [01]:\d\d\.', body)
+    assert "else setLeft(s.left)" in body
+    status, answer = _get(f"http://127.0.0.1:{port}/status?code={CODE}")
+    assert status == 200 and 1 <= json.loads(answer)["left"] <= 60
 
 
 def test_a_german_browser_gets_the_page_in_german(running) -> None:
@@ -301,7 +342,8 @@ def test_a_german_browser_gets_the_page_in_german(running) -> None:
     assert "tailscale.com/a/" not in body
     status, body = _connect_page(port, CODE, german)
     assert status == 200
-    assert "Mit Tailscale verbinden" in body and LOGIN_URL in body
+    assert "Mit Tailscale verbinden" in body and 'href="/login?code=ABCDEFGHJKLM"' in body
+    assert "Diese Seite schließt sich in" in body
     status, body = _get(f"http://127.0.0.1:{port}/", "fr-FR,fr;q=0.9")
     assert '<html lang="en">' in body and "Setup code" in body
 
@@ -430,6 +472,40 @@ def test_timeout_exits_one_closes_the_port_and_drops_the_pending_login(fake_ts: 
         assert sock.connect_ex(("127.0.0.1", port)) != 0
     # The login link must not stay usable after the page is gone.
     assert (fake_ts / "logged-out").exists()
+
+
+def test_a_step_behind_the_code_keeps_the_page_open_past_its_time(fake_ts: Path) -> None:
+    """#732: the page closed 30 minutes after it opened, even while someone
+    was using it. Entering the code gives it its full time again — here 10 s
+    from second 5 — so at second 13.5 it is still open, past the 10 s it had
+    from the start and the 2 s between its checks; then it closes by itself."""
+    port = _free_port()
+    began = time.monotonic()
+    proc = _start(fake_ts, port, timeout=10)
+    _wait_for_port(port, proc)
+    time.sleep(max(0.0, began + 5 - time.monotonic()))
+    status, body = _connect_page(port, CODE)
+    assert status == 200 and "Connect with Tailscale" in body
+    time.sleep(max(0.0, began + 13.5 - time.monotonic()))
+    assert proc.poll() is None, "the page closed although the code was entered 8.5 s ago"
+    with socket.socket() as sock:
+        assert sock.connect_ex(("127.0.0.1", port)) == 0
+    assert proc.wait(timeout=30) == 1
+
+
+def test_a_login_that_finishes_as_the_page_closes_is_no_failure(fake_ts: Path) -> None:
+    """#732: the time ran out while the person logged in at Tailscale; the
+    login finished as the page closed, and the page reported a failure
+    although the server had joined. Here the login finishes the moment the
+    page stops `tailscale up`: the page says the server joined (status 6,
+    no error) and does not log it out again."""
+    (fake_ts / "join-on-stop").touch()
+    proc = _start(fake_ts, _free_port(), timeout=2)
+    out, _ = proc.communicate(timeout=60)
+    assert proc.returncode == 6, out
+    assert "joined the tailnet as 100.64.0.7" in out
+    assert "ERROR" not in out
+    assert not (fake_ts / "logged-out").exists()
 
 
 def test_a_timeout_is_not_reported_as_a_tailscale_failure(fake_ts: Path) -> None:

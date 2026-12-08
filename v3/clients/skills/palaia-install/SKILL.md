@@ -196,7 +196,7 @@ curl -fsSL https://get.palaia.ai | PALAIA_SETUP_CODE=<code> PALAIA_TS_HOSTNAME=<
 ```
 
 For **private only** (Step 2), add `PALAIA_CLOUD=0` before `sh`. It installs what is
-missing, opens the setup page and waits up to 30 minutes, running on the server on its
+missing, opens the setup page and waits up to 30 minutes from the last step on it, running on the server on its
 own: start it in your tool's background mode, read its output, go to Step 4. Ended early
 (timeout, lost connection)? The same line again shows the running install from its start
 to its end, never a second one; once it ended, read `/var/log/palaia-install.log`. Near
@@ -334,7 +334,7 @@ Name the likely cause in plain words.
   (Hetzner: "Firewalls"), or use a key.
 - **"That code is not right."** (de: **"Dieser Code stimmt nicht."**) — a typo; dashes
   and case do not matter.
-- **Closed before they finished** — it gives up after 30 minutes. Run the
+- **Closed before they finished** — it gives up after 30 minutes without a step on it. Run the
   installer line again; setup file: they restart the server in the provider's
   control panel. A fresh page opens a few minutes later, same code.
 

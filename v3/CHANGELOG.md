@@ -28,6 +28,15 @@ capability a user would notice.
   computer is set to German, the key step's window, its terminal question
   and every message it prints are in German, matching the window's own
   buttons; English otherwise. (#700)
+- **The setup page no longer closes on you while you use it.** It used to
+  close 30 minutes after it opened, even in the middle of the Tailscale
+  login, and the installer then reported a failure although the server had
+  joined your private network. Now each step on the page (entering the
+  code, clicking "Connect with Tailscale" or "Allow in Tailscale") gives it
+  another 30 minutes, the page shows how long it stays open and warns in
+  its last five minutes, and the installer checks whether the server is on
+  your private network before it reports a failure: a login that finished
+  just as the page closed carries on with the install. (#732)
 
 ## 3.0.0-rc13 — 2026-11-30 (release candidate)
 

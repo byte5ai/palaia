@@ -27,7 +27,8 @@ server joins their private network. No key to create, copy or paste.
   stops again. No image change, so the path is testable from `main`
   (get.palaia.ai serves `main`) without a release.
 - **Short, guarded exposure.** The public port is open only while the
-  helper runs, with a hard timeout (30 minutes). Every request needs the
+  helper runs: it closes once nothing has happened on it for 30 minutes
+  (each step behind the code restarts that, #732). Every request needs the
   one-time code; a wrong code gets nothing (no login link, no hint). After
   the server has joined the tailnet, or on timeout, the helper exits and the
   public port is closed; the installer then continues exactly as today
