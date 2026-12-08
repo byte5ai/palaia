@@ -50,7 +50,7 @@ from .apps.review_app import RESOURCE_URI as REVIEW_QUEUE_URI
 from .apps.review_app import render_review_queue_html
 from .config import CURATOR_PROFILE_PATH, GatewayConfig, ProfileConfig
 from .directory_tools import build_directory_server
-from .memory_tools import build_vault_server, vault_identity_block
+from .memory_tools import build_vault_server, migration_pointer, vault_identity_block
 from .messenger_tools import build_messenger_server
 from .naming import resolve_tool_names
 from .semantic_routing import build_semantic_routing_server
@@ -204,6 +204,10 @@ def _build_profile_server(
         (upstream_mounts or {})[key] for key in profile.upstreams if key in (upstream_mounts or {})
     ]
     identity_blocks = [vault_identity_block(v) for v in vault_configs]
+    # Issue #744: one pointer to the migration guide per profile, not one per
+    # vault. Not on the curator's path: its session curates, never imports.
+    if vault_configs and profile.path != CURATOR_PROFILE_PATH:
+        identity_blocks.append(migration_pointer(vault_configs))
     identity_blocks += [upstream_identity_block(m.config) for m in mounted_upstreams]
     instructions = "\n\n".join(identity_blocks) if identity_blocks else None
     # `auth` (SPEC-108): a TokenVerifier here makes FastMCP wrap this

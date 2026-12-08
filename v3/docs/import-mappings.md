@@ -8,6 +8,13 @@
 > `server/tests/fixtures/import-<source>/` — the export in `source/`, the
 > byte-exact vault output and report in `expected/` — exercised by
 > `server/tests/importers/`.
+>
+> Agents learn these facts from the migration guide,
+> `server/src/palaia_hub/importers/migration_guide.md` (SPEC-111 deliverable
+> 7), and people from the docs page "Bring your existing memory". A new
+> source updates both in the same change;
+> `server/tests/importers/test_migration_guide.py` fails until it does, and
+> checks the guide's export commands against the blocks on this page.
 
 Sections: [palaia v2](#palaia-v2--v3), [basic-memory](#basic-memory--v3),
 the [Markdown memories of other tools](#markdown-memories-from-other-tools-740)

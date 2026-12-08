@@ -17,9 +17,10 @@ vendor-specific — [Agent Skills](https://agentskills.io) (`SKILL.md`), with
 | [`skills/palaia-memory`](skills/palaia-memory/SKILL.md) | the default | Both halves: recall before deciding, resume with `build_context`, which memory to use, and the capture discipline. |
 | [`skills/palaia-capture`](skills/palaia-capture/SKILL.md) | constrained agents | Saving only — the 4-field contract and drop-and-move-on, nothing about looking things up. |
 | [`skills/palaia-messenger`](skills/palaia-messenger/SKILL.md) | any agent working alongside others | Register on start, check before picking up a task, reply-or-decline, and keeping a message short with a reference instead of pasted content. See [`docs/messenger.md`](../docs/messenger.md) for the full contract. |
+| [`skills/palaia-migrate`](skills/palaia-migrate/SKILL.md) | an agent bringing an old memory in | What to ask, where each tool keeps its memory and how to get it out, which way to import it, and a preview before anything is written. Its body is the hub's migration guide verbatim (`server/src/palaia_hub/importers/migration_guide.md`, also served as each memory's `import_guide` tool); edit the guide and rewrite it with `PALAIA_UPDATE_GUIDE=1 uv run pytest server/tests/importers/test_migration_guide.py`. |
 | [`skills/palaia-install`](skills/palaia-install/SKILL.md) | an assistant setting palaia up, before any hub exists | A guided, plain-language install: where it should live, the Tailscale key, the ready-to-paste cloud-config or the one-line installer, and reading `/var/log/cloud-init-output.log` when it does not come up. |
 
-All four carry a `## Per-model notes` section, written with the vault
+All five carry a `## Per-model notes` section, written with the vault
 format's own variant markers (`[anthropic]`, `[openai]`, `[google]`) — the
 same idea as per-model observation variants in a note, applied to skill
 prose.

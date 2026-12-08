@@ -161,6 +161,14 @@ capability a user would notice.
   files become one note per entry, and settings, persona and generated
   files are reported instead of imported. `auto` recognises the tool and
   asks when a folder fits two. (#740)
+- **Ask your AI to bring your old memory along.** Say "bring my old memory
+  into palaia" (or "Hol mein altes Gedächtnis nach palaia") to any
+  connected AI tool: it asks which tools held your memory, where it is and
+  which palaia memory it goes into, says how to get each one out, and shows
+  the preview before importing. Each memory serves this guide as the
+  `import_guide` tool and the `migration_guide` resource; the new
+  `palaia-migrate` skill carries the same text. The docs page "Bring your
+  existing memory" lists every source with its status. (#744)
 - **Setup asks about the memory you already have.** At its end, once an AI
   app has saved and found a note and your apps are connected, the setup
   guide asks once whether you keep notes or an AI memory somewhere else

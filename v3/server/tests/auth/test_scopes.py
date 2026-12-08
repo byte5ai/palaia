@@ -59,5 +59,15 @@ def test_both_import_tools_need_the_write_scope() -> None:
     """Issue #739: a preview writes nothing, but it only prepares a write."""
     from palaia_hub.gateway.vault_protocol import IMPORT_TOOL_ACTIONS
 
-    for action in IMPORT_TOOL_ACTIONS:
+    for action in ("import_preview", "import_apply"):
+        assert action in IMPORT_TOOL_ACTIONS
         assert required_scope_for_action("work", action) == "vault:work:write"
+
+
+def test_the_migration_guide_needs_only_the_read_scope() -> None:
+    """Issue #744: the guide reads nothing from the vault, and a connection
+    that may not import still needs it to send the user to the dashboard."""
+    from palaia_hub.gateway.vault_protocol import IMPORT_TOOL_ACTIONS
+
+    assert "import_guide" in IMPORT_TOOL_ACTIONS
+    assert required_scope_for_action("work", "import_guide") == "vault:work:read"
