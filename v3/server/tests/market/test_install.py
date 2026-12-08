@@ -17,6 +17,7 @@ from fastmcp import Client
 
 from palaia_hub.config import load_config
 from palaia_hub.market.docker_runtime import DockerError
+from palaia_hub.market.reachability import ReachResult
 from palaia_hub.registry.client import RegistryOfflineError
 from palaia_hub.registry.models import RegistryServer
 from palaia_hub.serve import ProductionApp, build_production_app
@@ -36,7 +37,13 @@ async def _hub(tmp_path: Path) -> ProductionApp:
     registry = VaultRegistry(tmp_path)
     await registry.create("work", tmp_path / "vaults" / "work", purpose="Work vault.")
     config = load_config(home=tmp_path)
-    return await build_production_app(config, home=tmp_path)
+    production = await build_production_app(config, home=tmp_path)
+    # Issue #735: the install refuses a package whose runner the hub lacks.
+    # These tests stub every runner as present; the spawn itself is never
+    # reached for a package listing here.
+    assert production.install_service is not None
+    production.install_service.market_service.have_runner = lambda runner: True
+    return production
 
 
 @asynccontextmanager
@@ -664,3 +671,54 @@ async def test_a_failure_after_registration_rolls_the_registration_back(
             json={"consent_token": token, "profiles": ["default"]},
         )
         assert ok.status_code == 200, ok.text
+
+
+async def test_a_registry_server_that_wants_a_sign_in_is_refused_when_opened(
+    tmp_path: Path,
+) -> None:
+    """Issue #735: whether a public-registry server wants a sign-in is asked
+    when the owner opens it, and such a server is not offered for install."""
+
+    class _SignInWall:
+        def __init__(self) -> None:
+            self.checked: list[str] = []
+
+        async def check(self, url: str) -> ReachResult:
+            self.checked.append(url)
+            return ReachResult(False, "it needs a sign-in palaia cannot do yet.")
+
+    production = await _hub(tmp_path)
+    async with _running(production) as http:
+        assert production.install_service is not None
+        market = production.install_service.market_service
+        wall = _SignInWall()
+        market.reachability = wall
+        market.registry_client = _FakeRegistryDetail(  # type: ignore[assignment]
+            RegistryServer(
+                id="io.example/locked",
+                name="io.example/locked",
+                description="A server behind a sign-in.",
+                version="1.0.0",
+                raw={
+                    "server": {
+                        "remotes": [
+                            {"type": "streamable-http", "url": "https://locked.example.com/mcp"}
+                        ]
+                    }
+                },
+            )
+        )
+
+        # Registry ids contain `/`; the dashboard sends it encoded, and the
+        # entry routes must still find the entry (they all answered 404).
+        entry = await http.get("/api/market/entry/io.example%2Flocked")
+        assert entry.status_code == 200, entry.text
+        assert entry.json()["id"] == "io.example/locked"
+
+        plan = await http.get("/api/market/entry/io.example%2Flocked/plan")
+        assert plan.status_code == 400, plan.text
+        assert "needs a sign-in" in plan.json()["detail"]
+        assert "needs a sign-in" in await _consent_refused(http, "io.example%2Flocked")
+
+    assert wall.checked == ["https://locked.example.com/mcp"] * 2
+    assert production.dynamic_gateway.config.upstreams == []

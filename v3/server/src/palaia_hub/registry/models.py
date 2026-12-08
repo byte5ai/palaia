@@ -44,6 +44,9 @@ class RegistrySearchResult:
     #: Empty when the call reflects a live fetch; otherwise the honest
     #: reason a cache/fallback was used instead (never a generic "failed").
     note: str = ""
+    #: The registry's cursor for the next page of a list call (issue #735);
+    #: ``None`` on the last page and for a detail call.
+    next_cursor: str | None = None
 
 
 __all__ = ["RegistryServer", "RegistrySearchResult"]

@@ -29,6 +29,7 @@ from palaia_hub.gateway.apps.market_app import (
 from palaia_hub.market.curated import CuratedIndexClient
 from palaia_hub.market.manual import ManualEntryStore
 from palaia_hub.market.models import ManualEntryCreate, SourceLocator
+from palaia_hub.market.reachability import RemoteReachability
 from palaia_hub.market.service import MarketService
 from palaia_hub.registry.client import RegistryClient
 
@@ -68,7 +69,11 @@ def _market_service(tmp_path: Path) -> MarketService:
             )
         )
     return MarketService(
-        registry_client=registry_client, curated_client=curated_client, manual_store=manual_store
+        registry_client=registry_client,
+        curated_client=curated_client,
+        manual_store=manual_store,
+        # The registry here is empty, so no address is ever checked.
+        reachability=RemoteReachability(cache_dir=tmp_path / "reachability"),
     )
 
 

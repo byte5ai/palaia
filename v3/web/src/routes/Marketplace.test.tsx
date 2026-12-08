@@ -9,7 +9,7 @@ import type {
   MarketEntry,
   PlanPreview,
 } from "../lib/api/client";
-import { api } from "../lib/api/client";
+import { api, ApiError } from "../lib/api/client";
 import { Marketplace } from "./Marketplace";
 
 const FETCH_ENTRY: MarketEntry = {
@@ -280,6 +280,41 @@ describe("Add-ons (SPEC-304, issue 570)", () => {
     expect(
       screen.getByRole("button", { name: /install add-on/i }),
     ).toBeEnabled();
+  });
+
+  it("asks a public-registry server about a sign-in only when it is opened", async () => {
+    const remote: MarketEntry = {
+      ...REGISTRY_ENTRY,
+      id: "io.example/locked",
+      source: { type: "url", value: "https://locked.example.com/mcp" },
+    };
+    vi.spyOn(api, "searchMarket").mockResolvedValue({
+      entries: [remote],
+      stale: false,
+      notes: {},
+    });
+    vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([DEFAULT_PROFILE]);
+    vi.spyOn(api, "listInstalledAddons").mockResolvedValue([]);
+    const planSpy = vi.spyOn(api, "getMarketPlan").mockRejectedValue(
+      new ApiError("/api/market/entry/io.example%2Flocked/plan", 400, {
+        detail: "'locked' cannot be installed: it needs a sign-in palaia cannot do yet.",
+      }),
+    );
+
+    mount();
+    await screen.findByRole("button", { name: /details/i });
+    // Browsing alone never asks the listed server anything.
+    expect(planSpy).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: /details/i }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /can't install it.*needs a sign-in/i,
+    );
+    expect(planSpy).toHaveBeenCalledWith("io.example/locked");
+    expect(
+      screen.getByRole("button", { name: /install add-on/i }),
+    ).toBeDisabled();
   });
 
   it("hands off a skill entry to the AI apps page instead of installing it", async () => {

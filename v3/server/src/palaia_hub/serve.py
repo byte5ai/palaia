@@ -56,7 +56,13 @@ from .gateway.settings_bridge import (
 from .gateway.wiring import EngineVaultService
 from .hooks import HookStore
 from .index import VaultIndex
-from .market import CuratedIndexClient, InstallService, ManualEntryStore, MarketService
+from .market import (
+    CuratedIndexClient,
+    InstallService,
+    ManualEntryStore,
+    MarketService,
+    RemoteReachability,
+)
 from .messenger.refs import build_vault_ref_validator
 from .messenger.service import MessengerService
 from .messenger.store import MessengerStore
@@ -242,6 +248,12 @@ async def build_production_app(
             last_good_path=home / "market_curated_index.json" if home else None, **market_kwargs
         ),
         manual_store=ManualEntryStore(home / "market_manual.sqlite3" if home else None),
+        # Issue #735: registry listings are shown only when their server
+        # answers without a sign-in; results are cached next to the
+        # registry cache.
+        reachability=RemoteReachability(
+            cache_dir=(home or palaia_home()) / "registry_cache" / "reachability"
+        ),
     )
     indexes: dict[str, VaultIndex] = {}
     watchers: dict[str, VaultWatcher] = {}

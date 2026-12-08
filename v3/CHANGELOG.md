@@ -74,6 +74,27 @@ capability a user would notice.
   a memory, and that it includes all your memories unless you change that
   under Settings › Advanced. (#734)
 
+### Add-ons
+
+- **Browse leaves out add-ons palaia cannot run.** The public MCP registry
+  lists thousands of servers, and many need something palaia cannot
+  supply yet: a key in a header, or a program your server does not have.
+  Browse now leaves those out, judged from the listing alone, so browsing
+  contacts none of the listed servers. Whether a server wants a sign-in
+  palaia cannot do yet is checked when you open it: palaia asks that one
+  server (never an address inside your network), says so, and offers no
+  install. A search reads further registry pages, so the list stays full.
+  (#735)
+
+### Fixed
+
+- **Add-ons from the public registry install again.** Their names contain
+  a `/`, so opening, consenting to and installing one answered "not found";
+  palaia also asked the registry for a listing at an address it no longer
+  serves, and read its package fields in a spelling it does not use, so
+  every npm, PyPI or NuGet listing was refused and container images were
+  never recognized. (#735)
+
 ## 3.0.0-rc13 — 2026-11-30 (release candidate)
 
 Setup in German, palaia next to the services already on a server, and the

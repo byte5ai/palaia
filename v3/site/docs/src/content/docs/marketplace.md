@@ -21,6 +21,16 @@ it comes from, and, for anything that runs its own program rather than just
 connecting to an address, exactly what it can touch on your machine. You
 confirm before anything is added.
 
+Besides palaia's reviewed add-ons, Browse lists tools from the public MCP
+registry, where anyone can publish. From there it leaves out what palaia can
+tell from the listing it cannot run: a tool that needs a key palaia cannot
+ask for yet, or a program your server cannot start. Browsing contacts none
+of the listed tools. Whether a tool on the internet wants a sign-in, which
+palaia cannot do for it yet, shows only when you open it: your server then
+sends that one tool a test request, and if it wants a sign-in, palaia says
+so and does not offer to install it. Addresses inside your own network are
+never contacted this way.
+
 <!-- screenshot: the install confirmation screen for a container-based tool,
      showing its declared permissions -->
 

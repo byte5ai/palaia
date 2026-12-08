@@ -16,7 +16,7 @@ from palaia_hub.market.models import ManualEntryCreate, MarketEntry, SourceLocat
 from palaia_hub.market.service import MarketService
 from palaia_hub.registry.client import RegistryClient
 
-from .conftest import dump, make_document
+from .conftest import AllReachable, dump, make_document
 
 _REGISTRY_PAGE = {
     "servers": [
@@ -38,7 +38,7 @@ _REGISTRY_DETAIL = _REGISTRY_PAGE["servers"][0]
 def _registry_handler(request: httpx.Request) -> httpx.Response:
     if request.url.path == "/v0/servers":
         return httpx.Response(200, json=_REGISTRY_PAGE)
-    if request.url.path == "/v0/servers/weather-123":
+    if request.url.path == "/v0/servers/weather-123/versions/latest":
         return httpx.Response(200, json=_REGISTRY_DETAIL)
     return httpx.Response(404)
 
@@ -75,7 +75,10 @@ def market_service(
         )
     )
     return MarketService(
-        registry_client=registry_client, curated_client=curated_client, manual_store=manual_store
+        registry_client=registry_client,
+        curated_client=curated_client,
+        manual_store=manual_store,
+        reachability=AllReachable(),
     )
 
 

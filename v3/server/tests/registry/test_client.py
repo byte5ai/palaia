@@ -60,7 +60,7 @@ async def test_search_returns_mapped_servers_fresh_and_not_stale(tmp_path: Path)
 @pytest.mark.anyio
 async def test_detail_returns_the_single_server(tmp_path: Path) -> None:
     def handler(request: httpx.Request) -> httpx.Response:
-        assert request.url.path == "/v0/servers/weather-123"
+        assert request.url.path == "/v0/servers/weather-123/versions/latest"
         return httpx.Response(200, json=_DETAIL_PAGE)
 
     async with _client_for(httpx.MockTransport(handler)) as http:
@@ -182,7 +182,7 @@ async def test_detail_encodes_the_server_id_into_the_path(tmp_path: Path) -> Non
         client = RegistryClient(client=http, cache_dir=tmp_path)
         await client.detail("io.example/odd?id")
 
-    assert seen == ["/v0/servers/io.example%2Fodd%3Fid"]
+    assert seen == ["/v0/servers/io.example%2Fodd%3Fid/versions/latest"]
 
 
 def _version(version: str, *, latest: bool) -> dict[str, object]:

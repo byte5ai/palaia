@@ -29,7 +29,7 @@ def build_market_router(service: MarketService) -> APIRouter:
         result = await service.search(q, source=source)
         return SearchResponse(entries=list(result.entries), stale=result.stale, notes=result.notes)
 
-    @router.get("/entry/{entry_id}", response_model=MarketEntry)
+    @router.get("/entry/{entry_id:path}", response_model=MarketEntry)
     async def get_entry(entry_id: str) -> MarketEntry:
         entry = await service.get_entry(entry_id)
         if entry is None:
