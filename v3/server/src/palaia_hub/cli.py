@@ -58,13 +58,10 @@ from .gateway.settings_bridge import GatewaySettingsError, resolve_full_gateway_
 from .importers import AUTO as IMPORT_AUTO
 from .importers import (
     CLI_LIMITS,
-    AmbiguousSourceError,
-    ImportLimitError,
+    IMPORT_INPUT_ERRORS,
     ImportOptions,
     ImportReport,
     ImportService,
-    NoSourceDetectedError,
-    UnknownSourceError,
     items_from_directory,
     items_from_zip,
     v2_source,
@@ -885,12 +882,9 @@ class ImportOptionError(ValueError):
     """A malformed ``--option`` argument."""
 
 
-_IMPORT_INPUT_ERRORS = (
+_IMPORT_INPUT_ERRORS: tuple[type[Exception], ...] = (
     ImportOptionError,
-    ImportLimitError,
-    UnknownSourceError,
-    NoSourceDetectedError,
-    AmbiguousSourceError,
+    *IMPORT_INPUT_ERRORS,
     FileNotFoundError,
     NotADirectoryError,
 )

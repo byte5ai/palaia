@@ -14,10 +14,22 @@ from collections.abc import Awaitable, Callable
 
 from palaia_hub.vault.engine import VaultEngine
 
-from .items import BATCH_LIMITS, UNSAFE_PATH_REASON, ImportLimits, LoadResult, check_limits
+from .items import (
+    BATCH_LIMITS,
+    UNSAFE_PATH_REASON,
+    ImportLimitError,
+    ImportLimits,
+    LoadResult,
+    check_limits,
+)
 from .models import ImportOptions, ImportReport
-from .registry import resolve_source
-from .runner import ImportRunner
+from .registry import (
+    AmbiguousSourceError,
+    NoSourceDetectedError,
+    UnknownSourceError,
+    resolve_source,
+)
+from .runner import ImportRunner, ProgressHook
 
 #: Opens the engine of a memory by name; raises :class:`UnknownVaultError`
 #: (or any ``LookupError``) for a name the hub does not serve.
@@ -26,6 +38,23 @@ EngineFor = Callable[[str], Awaitable[VaultEngine]]
 
 class UnknownVaultError(LookupError):
     """The target memory of an import does not exist."""
+
+
+class ReadOnlyVaultError(ValueError):
+    """The target memory cannot be written: its folder declares a vault format
+    newer than this hub writes (format spec §1.1)."""
+
+
+#: Every error :meth:`ImportService.run` raises for the caller's input (a cap,
+#: the source choice), always before anything is written. Each message says
+#: what to do; a transport shows it as it is, without a traceback.
+IMPORT_INPUT_ERRORS: tuple[type[Exception], ...] = (
+    ImportLimitError,
+    UnknownSourceError,
+    NoSourceDetectedError,
+    AmbiguousSourceError,
+    ReadOnlyVaultError,
+)
 
 
 class ImportService:
@@ -72,15 +101,19 @@ class ImportService:
         options: ImportOptions | None,
         origin: str,
         dry_run: bool,
+        progress: ProgressHook | None = None,
     ) -> ImportReport:
-        """Check caps, pick the source, map and run.
+        """Check caps, pick the source, map and run; ``progress`` hears
+        ``(done, total)`` after each item.
 
         Raises :class:`~.items.ImportLimitError` over a cap,
         :class:`~.registry.UnknownSourceError` /
         :class:`~.registry.NoSourceDetectedError` /
         :class:`~.registry.AmbiguousSourceError` for the source choice, and
-        whatever ``engine_for`` raises for an unknown memory — all before
-        anything is written.
+        whatever ``engine_for`` raises for an unknown memory, and
+        :class:`ReadOnlyVaultError` for a memory this hub cannot write (the
+        preview too, so it never promises what the apply cannot do) — all
+        before anything is written.
         """
         check_limits(load, self.limits)
         chosen, detected = resolve_source(source, load.items)
@@ -92,16 +125,28 @@ class ImportService:
             if skip.reason == UNSAFE_PATH_REASON or chosen.wants(skip.source_path)
         ]
         engine = await self._engine_for(vault)
+        if not engine.writable:
+            raise ReadOnlyVaultError(
+                f"memory {vault!r} is read-only: its folder declares a newer vault format "
+                f"than this hub writes. Fix: update palaia, or import into another memory."
+            )
         report = await ImportRunner(engine).run(
             chosen.name,
             origin or chosen.label,
             chosen.map(items, options or ImportOptions()),
             dry_run=dry_run,
             vault=vault,
+            progress=progress,
         )
         report.skipped[:0] = loader_skips
         report.detected = detected
         return report
 
 
-__all__ = ["EngineFor", "ImportService", "UnknownVaultError"]
+__all__ = [
+    "IMPORT_INPUT_ERRORS",
+    "EngineFor",
+    "ImportService",
+    "ReadOnlyVaultError",
+    "UnknownVaultError",
+]

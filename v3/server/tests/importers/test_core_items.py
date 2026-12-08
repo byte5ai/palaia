@@ -24,6 +24,7 @@ from palaia_hub.importers.items import (
     UNDECODABLE_REASON,
     UNSAFE_PATH_REASON,
     UnsafePathError,
+    items_from_batch,
     items_from_directory,
     items_from_zip,
     make_item,
@@ -231,3 +232,41 @@ def test_damaged_zip_entry_is_reported_and_the_rest_read() -> None:
 def test_not_a_zip_is_a_clear_error() -> None:
     with pytest.raises(ImportLimitError, match="not a readable zip"):
         items_from_zip(b"definitely not a zip", limits=ROOMY)
+
+
+# ------------------------------------------------------------ MCP batch (#739)
+
+
+def test_batch_reads_like_the_other_loaders() -> None:
+    when = datetime(2026, 3, 1, 9, 30, tzinfo=UTC)
+    load = items_from_batch(
+        [
+            ("notes/b.md", b"# B\n", None),
+            ("notes/a.md", b"# A\n", when),
+            (".git/config", b"[core]\n", None),
+            (".DS_Store", b"\0\0", None),
+            ("../escape.md", b"x", None),
+            ("pic.png", PNG, None),
+        ],
+        limits=ROOMY,
+    )
+
+    assert [(item.path, item.mtime) for item in load.items] == [
+        ("notes/a.md", when),
+        ("notes/b.md", None),
+    ]
+    assert {(skip.source_path, skip.reason) for skip in load.skipped} == {
+        ("../escape.md", UNSAFE_PATH_REASON),
+        ("pic.png", ATTACHMENT_REASON),
+    }
+
+
+def test_batch_cap_counts_every_file_sent() -> None:
+    """The call already carried them all, ignored clutter included."""
+    files = [("a.md", b"a", None), (".DS_Store", b"\0", None), ("b.md", b"b", None)]
+    tight = ImportLimits(max_items=2, max_item_bytes=64, max_total_bytes=100)
+
+    with pytest.raises(ImportLimitError, match="more than 2 files"):
+        items_from_batch(files, limits=tight)
+    with pytest.raises(ImportLimitError, match="split it"):
+        items_from_batch([("a.md", b"a" * 60, None), ("b.md", b"b" * 60, None)], limits=SMALL)

@@ -44,6 +44,56 @@ Both importers:
   line — volatility rules bind titles/permalinks/link targets, never body
   content, so nothing is lost.
 
+## Ways to run an import
+
+Three ways in (issue #739), all through the same import core: the same
+notes, the same report, the same idempotence. A file imported one way is
+`already-imported` the other ways, so a person can check in the dashboard
+and an agent can finish the job, or the other way round.
+
+| Way | Who uses it | How much at once |
+|---|---|---|
+| `palaia import <source\|auto> <path> --vault <root>` | someone with a shell on the hub's machine | an export folder or zip; `CLI_LIMITS` (200,000 files, 2 GB) |
+| the MCP tools `<memory>_memory_import_preview` / `_import_apply` | a connected agent | batches of 200 files / 4 MB (`BATCH_LIMITS`) |
+| the dashboard, **Memories › Import** | a person in the browser | one zip of up to 16 MB, unpacked at most 20,000 files / 256 MB (`UPLOAD_LIMITS`) |
+
+**The CLI** prints the report, or `--json`; `--dry-run` writes nothing. In
+the Docker install it runs inside the container; the steps (copy the zip
+into the data volume, `docker exec palaia palaia import …`) are in
+[`deploy/README.md`](../deploy/README.md#importing-memory-from-another-tool-issue-739).
+
+**The MCP tools** belong to each memory's tool family and need the write
+scope, the preview too: a read-only token never learns what an import
+would write. Both take the same arguments:
+
+| Argument | Meaning |
+|---|---|
+| `files` | the batch: `[{path, text \| base64, modified?}]`. `path` is the file's path inside the export (the source reads structure from it, e.g. v2's `hot/`); `text` for UTF-8 files, `base64` for anything else (a binary file is reported, not imported); `modified` the file's modification time, ISO 8601 with a time zone, which a source may use as the note's date |
+| `source` | a registered source name, or `auto` (default) to detect it from the batch; the answer names the detected source, which the agent passes on in the following batches |
+| `exported_at` | when the export was made, recorded in each note's provenance |
+| `destination` | `note` or `capture`, for sources that offer the choice |
+| `options` | source-specific options |
+
+`import_preview` writes nothing and says which memory it would write into;
+`import_apply` writes. A batch is a self-contained import: an export larger
+than one batch is sent as several, and since idempotence is per item,
+repeating a batch (after a timeout, say) only reports `already-imported`.
+This holds because both current sources map file by file; a future source
+that needs the whole export at once to map it would not fit batches and
+would need the CLI or the dashboard.
+No MCP App (MASTERPLAN §4 rule 8): the report is text plus structured
+content, and the dashboard is the visual surface for people.
+
+**The dashboard** uploads the zip twice: `POST /api/vaults/{key}/import/preview`
+answers with the report (counts plus every file that will not be imported,
+with the reason), and `POST /api/vaults/{key}/import/apply` imports and
+streams its progress as NDJSON (`{"done", "total"}` per item, then
+`{"report": …}`, or `{"error": …}` when it stops half-way), so a large
+import is not cut off by a proxy timeout. `GET /api/vaults/import-sources`
+lists the sources for the picker and the upload limit. The body is capped
+at 16 MB (`import_api.MAX_UPLOAD_BYTES`; nginx's `client_max_body_size` is
+at least that), answered with 413 and a fix that points to the CLI.
+
 ## palaia v2 → v3
 
 Source: a v2 `.palaia/` store — `hot/`, `warm/`, `cold/` tier directories of

@@ -194,6 +194,234 @@
       "type": "object"
     }
   },
+  "import_apply": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "A palaia memory vault.\n\nImport memory exported from another tool into this memory, after the user saw the preview and agreed. Notes the user wrote land under imported/<source>/, unreviewed claims (a chat app's remembered facts) as inbox captures for the curator; nothing already in this memory is changed. One commit per file. A file imported before is reported as already imported and not written again, so repeating a batch is safe. Same arguments as the preview; batches of at most 200 files and 4 MB per call.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "destination": {
+          "anyOf": [
+            {
+              "enum": [
+                "note",
+                "capture"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Override where the items land, for sources that offer the choice: 'note' (filed under imported/<source>/) or 'capture' (the inbox, for the curator to review). Omit to keep the source's default."
+        },
+        "exported_at": {
+          "default": "",
+          "description": "When the user made the export, ISO 8601 (e.g. '2026-12-01'); recorded with every imported note. Empty if unknown.",
+          "type": "string"
+        },
+        "files": {
+          "description": "This batch's files, at most 200 files and 4 MB per call.",
+          "items": {
+            "additionalProperties": false,
+            "description": "One file of an import batch.",
+            "properties": {
+              "base64": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "The file's bytes, base64-encoded, when it is not plain UTF-8 text."
+              },
+              "modified": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "When the file was last changed, ISO 8601 with time zone (e.g. '2026-03-01T09:30:00Z'). Used only when the file names no date itself."
+              },
+              "path": {
+                "description": "The file's path inside the exported folder, relative and '/'-separated, exactly as the tool stores it (e.g. 'hot/1f3c.md', 'notes/api.md'). It identifies the file: sent again, it is reported as already imported.",
+                "type": "string"
+              },
+              "text": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "The file's content as text. Give text or base64, not both."
+              }
+            },
+            "required": [
+              "path"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "options": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Source-specific options; each source documents the keys it reads."
+        },
+        "source": {
+          "default": "auto",
+          "description": "The tool the files come from, as an import source name (e.g. 'v2', 'basic-memory'), or 'auto' to detect it from the files. An unknown name is answered with the list of known ones.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "files"
+      ],
+      "type": "object"
+    }
+  },
+  "import_preview": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": null
+    },
+    "description": "A palaia memory vault.\n\nPreview importing memory exported from another tool (a palaia v2 store, a basic-memory vault, ...) into this memory: which notes and inbox captures an import would create, which files were imported before, and every file it cannot take, with the reason. Writes nothing. Send the export's files in batches of at most 200 files and 4 MB per call; with source 'auto' the answer names the detected source, so pass that name in the following batches. Show the user the preview and import only with their go.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "destination": {
+          "anyOf": [
+            {
+              "enum": [
+                "note",
+                "capture"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Override where the items land, for sources that offer the choice: 'note' (filed under imported/<source>/) or 'capture' (the inbox, for the curator to review). Omit to keep the source's default."
+        },
+        "exported_at": {
+          "default": "",
+          "description": "When the user made the export, ISO 8601 (e.g. '2026-12-01'); recorded with every imported note. Empty if unknown.",
+          "type": "string"
+        },
+        "files": {
+          "description": "This batch's files, at most 200 files and 4 MB per call.",
+          "items": {
+            "additionalProperties": false,
+            "description": "One file of an import batch.",
+            "properties": {
+              "base64": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "The file's bytes, base64-encoded, when it is not plain UTF-8 text."
+              },
+              "modified": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "When the file was last changed, ISO 8601 with time zone (e.g. '2026-03-01T09:30:00Z'). Used only when the file names no date itself."
+              },
+              "path": {
+                "description": "The file's path inside the exported folder, relative and '/'-separated, exactly as the tool stores it (e.g. 'hot/1f3c.md', 'notes/api.md'). It identifies the file: sent again, it is reported as already imported.",
+                "type": "string"
+              },
+              "text": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "The file's content as text. Give text or base64, not both."
+              }
+            },
+            "required": [
+              "path"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "options": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Source-specific options; each source documents the keys it reads."
+        },
+        "source": {
+          "default": "auto",
+          "description": "The tool the files come from, as an import source name (e.g. 'v2', 'basic-memory'), or 'auto' to detect it from the files. An unknown name is answered with the list of known ones.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "files"
+      ],
+      "type": "object"
+    }
+  },
   "inbox_status": {
     "annotations": {
       "destructiveHint": false,
