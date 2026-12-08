@@ -16,9 +16,9 @@ def anyio_backend() -> str:
 
 @pytest.fixture
 def v2_store_fixture() -> Path:
-    return FIXTURES / "import-v2"
+    return FIXTURES / "import-v2" / "source"
 
 
 @pytest.fixture
 def bm_vault_fixture() -> Path:
-    return FIXTURES / "import-basic-memory"
+    return FIXTURES / "import-basic-memory" / "source"

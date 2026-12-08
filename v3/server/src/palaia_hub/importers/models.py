@@ -1,16 +1,30 @@
-"""Shared value types for the v2 and basic-memory importers.
+"""Shared value types of the import core (SPEC-111).
 
-Both source readers (:mod:`.v2_source`, :mod:`.basic_memory_source`) produce
-the same two outcomes for every source item: a :class:`MappedNote` ready to
-write, or a :class:`SkippedItem` naming a reason a human can act on. Neither
-type does any I/O; :class:`~palaia_hub.importers.runner.ImportRunner` is
+Every import source turns :class:`~.items.SourceItem` s into the same two
+outcomes per item: a :class:`MappedNote` ready to write, or a
+:class:`SkippedItem` naming a reason a human can act on. None of these
+types does any I/O; :class:`~palaia_hub.importers.runner.ImportRunner` is
 what actually talks to the vault engine.
 """
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
+
+if TYPE_CHECKING:
+    from .timestamps import SourceTime
+
+#: Where a mapped item lands (vault-format §7 for ``capture``):
+#:
+#: - ``note`` — a finished note under ``imported/<source>/``, for content
+#:   the user wrote or curated themselves (a note app, a memory folder);
+#: - ``capture`` — an uncurated inbox capture under ``inbox/``, for
+#:   unreviewed claims (chat-app memory exports, machine-extracted facts)
+#:   that the curator files, merges or drops.
+Destination = Literal["note", "capture"]
+DESTINATIONS: tuple[Destination, ...] = ("note", "capture")
 
 
 @dataclass(frozen=True, slots=True)
@@ -22,6 +36,11 @@ class MappedNote:
     unchanged source always proposes the same permalink — the basis of
     idempotence (:class:`~palaia_hub.importers.runner.ImportRunner` skips a
     permalink that already exists in the vault).
+
+    ``created`` / ``updated`` are the item's original times
+    (:func:`~.timestamps.source_times`); the runner writes them as the
+    note's ``created`` / ``modified``. ``None`` leaves both to the engine
+    (import time), as the v2 and basic-memory mappings always have.
     """
 
     source_path: str
@@ -31,6 +50,9 @@ class MappedNote:
     frontmatter: dict[str, Any]
     #: One-line human-readable description of what this item is, for reports.
     describe: str
+    destination: Destination = "note"
+    created: SourceTime | None = None
+    updated: SourceTime | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,6 +61,23 @@ class SkippedItem:
 
     source_path: str
     reason: str
+
+
+@dataclass(frozen=True, slots=True)
+class ImportOptions:
+    """What the user chose for one import, beyond source and target memory.
+
+    ``extra`` carries source-specific options; each source documents the
+    keys it reads (``docs/import-mappings.md``) and ignores the rest.
+    """
+
+    #: When the user made the export (ISO 8601), recorded as ``import.exported``.
+    exported_at: str | None = None
+    #: The user's choice of destination, for sources that offer one (#742:
+    #: machine-extracted facts land as captures "unless the user chooses
+    #: otherwise"). ``None`` keeps the source's default.
+    destination: Destination | None = None
+    extra: Mapping[str, str] = field(default_factory=dict)
 
 
 ImportOutcome = Literal["created", "already-imported", "skipped"]
@@ -53,6 +92,7 @@ class ImportedItem:
     outcome: ImportOutcome
     detail: str = ""
     commit: str | None = None
+    destination: Destination = "note"
 
 
 @dataclass(slots=True)
@@ -70,6 +110,10 @@ class ImportReport:
     dry_run: bool
     items: list[ImportedItem] = field(default_factory=list)
     skipped: list[SkippedItem] = field(default_factory=list)
+    #: The memory (vault) the import writes into, named in every report.
+    vault: str | None = None
+    #: True when the source was auto-detected rather than named.
+    detected: bool = False
 
     @property
     def created_count(self) -> int:
@@ -89,24 +133,32 @@ class ImportReport:
 
     def summary(self) -> str:
         mode = "would create" if self.dry_run else "created"
+        target = f" into memory {self.vault!r}" if self.vault else ""
         lines = [
-            f"import {self.source} from {self.source_path} "
+            f"import {self.source} from {self.source_path}{target} "
             f"({'dry-run' if self.dry_run else 'apply'}):",
             f"  {mode}: {self.created_count}",
             f"  already imported (skipped, idempotent): {self.already_imported_count}",
             f"  unmappable: {self.unmappable_count}",
             f"  total considered: {self.total_count}",
         ]
+        not_written = [item for item in self.items if item.outcome == "skipped"]
         if self.skipped:
             lines.append("unmappable items:")
-            for item in self.skipped:
-                lines.append(f"  - {item.source_path}: {item.reason}")
+            for skipped in self.skipped:
+                lines.append(f"  - {skipped.source_path}: {skipped.reason}")
+        if not_written:
+            lines.append("not written:")
+            for item in not_written:
+                lines.append(f"  - {item.source_path}: {item.detail}")
         return "\n".join(lines)
 
     def to_json(self) -> dict[str, Any]:
         return {
             "source": self.source,
             "source_path": self.source_path,
+            "vault": self.vault,
+            "detected": self.detected,
             "dry_run": self.dry_run,
             "created": self.created_count,
             "already_imported": self.already_imported_count,
@@ -116,6 +168,7 @@ class ImportReport:
                 {
                     "source_path": item.source_path,
                     "permalink": item.permalink,
+                    "destination": item.destination,
                     "outcome": item.outcome,
                     "detail": item.detail,
                     "commit": item.commit,

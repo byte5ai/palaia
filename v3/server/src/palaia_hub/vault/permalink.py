@@ -92,6 +92,18 @@ def volatility_violations(text: str) -> list[str]:
     return [name for name, pattern in _VOLATILE_PATTERNS if pattern.search(text)]
 
 
+def strip_volatile(text: str) -> str:
+    """Return ``text`` with every volatility token (§4.1) cut out.
+
+    Importers use it to derive a stable name from a source name that
+    carries a date or version (``2026-12-08 standup`` → `` standup``); the
+    caller re-slugifies or trims the result.
+    """
+    for _, pattern in _VOLATILE_PATTERNS:
+        text = pattern.sub(" ", text)
+    return text
+
+
 def describe_violations(kind: str, value: str, violations: list[str]) -> str:
     """Build the writer's rejection message for a volatile name."""
     joined = ", ".join(violations)

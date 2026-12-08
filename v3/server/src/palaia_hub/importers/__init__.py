@@ -1,27 +1,93 @@
-"""Importers: palaia v2 stores and basic-memory vaults (SPEC-111).
+"""The import core (SPEC-111): bring existing memory into a palaia vault.
 
-Nobody starts from zero: :mod:`.v2_source` reads a palaia v2 ``.palaia/``
-store and :mod:`.basic_memory_source` reads a basic-memory vault; both map
-their entries into format-spec-valid v3 notes with preserved metadata (see
-``docs/import-mappings.md``). :mod:`.runner` drives either source through a
-:class:`palaia_hub.vault.engine.VaultEngine`, in dry-run or apply mode.
+One pipeline for every source and every transport:
 
+1. a transport loads the input into :class:`~.items.SourceItem` s — a
+   folder (:func:`~.items.items_from_directory`), a zip
+   (:func:`~.items.items_from_zip`), an agent's MCP batch or pasted text
+   (:func:`~.items.make_item`);
+2. :class:`~.service.ImportService` checks the caps, picks the source (by
+   name, or auto-detected through :mod:`.registry`) and the target memory;
+3. the source (:class:`~.registry.ImportSource`) maps each item to a
+   :class:`~.models.MappedNote` — a note under ``imported/<source>/`` or an
+   inbox capture — or a :class:`~.models.SkippedItem` with a reason, using
+   the shared helpers in :mod:`.compose` and :mod:`.timestamps`;
+4. :class:`~.runner.ImportRunner` writes them: one commit per item,
+   idempotent, dry-run identical except for the write.
+
+Sources: :mod:`.v2_source` (palaia v2 stores), :mod:`.basic_memory_source`
+(basic-memory vaults); ``docs/import-mappings.md`` documents each mapping.
 Reading a user's own files has no license implications (ADR-002) — but no
-code from either source project is imported or copied; both readers are
-clean-room re-implementations of the on-disk formats, referencing only this
-repository's v2 tree (as an on-disk format reference, never as a dependency)
-and the public concept dossier in ``v3/research/basic-memory.md``.
+code from any source project is imported or copied; readers are clean-room
+re-implementations of the on-disk formats.
 """
 
 from __future__ import annotations
 
-from .models import ImportOutcome, ImportReport, MappedNote, SkippedItem
-from .runner import ImportRunner
+from .items import (
+    BATCH_LIMITS,
+    CLI_LIMITS,
+    UPLOAD_LIMITS,
+    ImportLimitError,
+    ImportLimits,
+    LoadResult,
+    SourceItem,
+    item_from_text,
+    items_from_directory,
+    items_from_zip,
+    make_item,
+)
+from .models import (
+    Destination,
+    ImportedItem,
+    ImportOptions,
+    ImportOutcome,
+    ImportReport,
+    MappedNote,
+    SkippedItem,
+)
+from .registry import (
+    AUTO,
+    AmbiguousSourceError,
+    ImportSource,
+    NoSourceDetectedError,
+    UnknownSourceError,
+    detect_source,
+    get_source,
+    sources,
+)
+from .runner import ImportContractError, ImportRunner
+from .service import ImportService, UnknownVaultError
 
 __all__ = [
+    "AUTO",
+    "BATCH_LIMITS",
+    "CLI_LIMITS",
+    "UPLOAD_LIMITS",
+    "AmbiguousSourceError",
+    "Destination",
+    "ImportContractError",
+    "ImportLimitError",
+    "ImportLimits",
+    "ImportOptions",
     "ImportOutcome",
     "ImportReport",
     "ImportRunner",
+    "ImportService",
+    "ImportSource",
+    "ImportedItem",
+    "LoadResult",
     "MappedNote",
+    "NoSourceDetectedError",
     "SkippedItem",
+    "SourceItem",
+    "UnknownSourceError",
+    "UnknownVaultError",
+    "detect_source",
+    "get_source",
+    "item_from_text",
+    "items_from_directory",
+    "items_from_zip",
+    "make_item",
+    "sources",
 ]

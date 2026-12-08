@@ -1,10 +1,12 @@
 # Import mappings — palaia v2 and basic-memory
 
 > Companion to [`vault-format.md`](vault-format.md) §11 (Interop notes) and
-> [SPEC-111](../specs/SPEC-111-importers.md). Implemented in
-> `server/src/palaia_hub/importers/`; golden fixtures and their expected
-> output live in `server/tests/fixtures/import-v2/` and
-> `server/tests/fixtures/import-basic-memory/`, exercised by
+> [SPEC-111](../specs/SPEC-111-importers.md), whose "Import core" section is
+> the contract every source follows (items, registry, destinations,
+> provenance, timestamps, idempotence). Implemented in
+> `server/src/palaia_hub/importers/`; each source's golden fixture is
+> `server/tests/fixtures/import-<source>/` — the export in `source/`, the
+> byte-exact vault output and report in `expected/` — exercised by
 > `server/tests/importers/`.
 
 Both importers are read-only clean-room re-implementations of the source
@@ -56,7 +58,7 @@ directories covers both backends without touching either one's database.
 |---|---|---|
 | `type: memory` | `type: note`, folder `imported/v2/notes/` | — |
 | `type: process` | `type: process`, folder `imported/v2/processes/` | — |
-| `type: task` | `type: capture`, folder `inbox/` | No v3 type matches a v2 task; routed through the inbox contract (format spec §7) so a curator files or discards it. Body becomes a capture's `[entity]`/`[why]`/`[raw]` shape; `status`/`priority`/`assignee` are folded into the `[raw]` text rather than invented v3 frontmatter keys. |
+| `type: task` | `type: capture`, folder `inbox/` | No v3 type matches a v2 task; routed through the inbox contract (format spec §7) so a curator files or discards it. Body becomes a capture's `[entity]`/`[why]`/`[raw]` shape; `status`/`priority`/`assignee` are folded into the `[raw]` text rather than invented v3 frontmatter keys. The capture gets its `capture_id` (without one the curator skips it). |
 | other/unknown `type` | `type: note` + an `- [import-note]` body line naming the original type | Warn-first: an unexpected legacy type is imported, not rejected. |
 | `tier` (`hot`/`warm`/`cold`) | `import.tier` + `import.decay_seed` (`1.0`/`0.5`/`0.1`) | A **documented seed**, not SPEC-104's live decay model (not merged yet) — a future reindex is expected to recompute real scores from access history. |
 | `scope` (`team`/`private`/`public`) | v3 `scope` (`project`/`private`/`shared`) | Closest match to MASTERPLAN §5.1's three-scope model. |
@@ -126,7 +128,10 @@ index existed and was removed (issue #398); an old vault may still carry
 the file, which nothing reads.
 
 Idempotence is by **exact permalink**: a source item whose mapped permalink
-already exists in the vault is skipped as `already-imported`. Titles and
+already exists in the vault is skipped as `already-imported`. An inbox
+capture (a v2 task) also counts as imported once its path is in the
+vault's git history: the curator deletes a capture after filing it, and a
+re-run must not bring it back. Titles and
 aliases do not count (issue #398 — a pre-existing note merely *titled* like
 an import permalink used to cause a silent skip). Note that the v2 mapping's
 `hash8` suffix is `slugify(source_id)[:12]`, which folds case and

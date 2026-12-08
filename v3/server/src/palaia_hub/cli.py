@@ -20,6 +20,7 @@ import asyncio
 import getpass
 import json
 import sys
+import zipfile
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
@@ -54,8 +55,23 @@ from .doctor import (
 )
 from .gateway.config import DEFAULT_GATEWAY_PROFILE, ProfileConfig, VaultMountConfig
 from .gateway.settings_bridge import GatewaySettingsError, resolve_full_gateway_profiles
-from .importers import ImportReport, ImportRunner, v2_source
-from .importers import basic_memory_source as bm_source
+from .importers import AUTO as IMPORT_AUTO
+from .importers import (
+    CLI_LIMITS,
+    AmbiguousSourceError,
+    ImportLimitError,
+    ImportOptions,
+    ImportReport,
+    ImportService,
+    NoSourceDetectedError,
+    UnknownSourceError,
+    items_from_directory,
+    items_from_zip,
+    v2_source,
+)
+from .importers import get_source as get_import_source
+from .importers import sources as import_sources
+from .importers.models import DESTINATIONS as IMPORT_DESTINATIONS
 from .index import VaultIndex, embed_progress
 from .oauth import (
     AuthorizationServer,
@@ -179,14 +195,21 @@ def _build_parser() -> argparse.ArgumentParser:
 
     import_parser = subparsers.add_parser("import", help="Import notes from another store")
     import_subparsers = import_parser.add_subparsers(dest="import_source", required=True)
-
-    v2_parser = import_subparsers.add_parser("v2", help="Import a palaia v2 .palaia/ store")
-    v2_parser.add_argument("path", help="Path to the v2 store (.palaia/ dir, or its parent)")
-    _add_import_args(v2_parser)
-
-    bm_parser = import_subparsers.add_parser("basic-memory", help="Import a basic-memory vault")
-    bm_parser.add_argument("path", help="Path to the basic-memory vault directory")
-    _add_import_args(bm_parser)
+    # One subcommand per registered import source (importers/registry.py),
+    # plus `auto`: a new source is usable from the CLI without touching it.
+    for source in import_sources().values():
+        source_help, path_help = _IMPORT_HELP.get(
+            source.name,
+            (f"Import from {source.label}", "Path to the export folder, or a .zip of it"),
+        )
+        source_parser = import_subparsers.add_parser(source.name, help=source_help)
+        source_parser.add_argument("path", help=path_help)
+        _add_import_args(source_parser)
+    auto_parser = import_subparsers.add_parser(
+        IMPORT_AUTO, help="Detect the source from the files, then import"
+    )
+    auto_parser.add_argument("path", help="Path to the export folder, or a .zip of it")
+    _add_import_args(auto_parser)
 
     return parser
 
@@ -298,6 +321,16 @@ def _add_curator_common_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--json", action="store_true", help="Print the report as JSON")
 
 
+#: Help texts of the original two import subcommands, kept as they were.
+_IMPORT_HELP: dict[str, tuple[str, str]] = {
+    "v2": (
+        "Import a palaia v2 .palaia/ store",
+        "Path to the v2 store (.palaia/ dir, or its parent)",
+    ),
+    "basic-memory": ("Import a basic-memory vault", "Path to the basic-memory vault directory"),
+}
+
+
 def _add_import_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--vault", required=True, help="Destination v3 vault root (created if absent)"
@@ -311,6 +344,26 @@ def _add_import_args(parser: argparse.ArgumentParser) -> None:
         help="Report what would be imported without writing anything",
     )
     parser.add_argument("--json", action="store_true", help="Print the report as JSON")
+    parser.add_argument(
+        "--exported-at",
+        default=None,
+        help="When the export was made (ISO 8601); recorded in each note's provenance",
+    )
+    parser.add_argument(
+        "--as",
+        dest="destination",
+        choices=list(IMPORT_DESTINATIONS),
+        default=None,
+        help="Land items as finished notes or as inbox captures, for sources that offer both",
+    )
+    parser.add_argument(
+        "--option",
+        dest="options",
+        action="append",
+        default=[],
+        metavar="KEY=VALUE",
+        help="A source-specific option (see docs/import-mappings.md); repeatable",
+    )
 
 
 def serve(host: str | None = None, port: int | None = None) -> None:
@@ -743,27 +796,44 @@ async def _index_status_line(index: VaultIndex | None) -> str | None:
     )
 
 
-async def _run_v2_import(
-    source_path: str, vault_root: str, vault_name: str, *, dry_run: bool
+async def _run_import(
+    source_name: str,
+    source_path: str,
+    vault_root: str,
+    vault_name: str,
+    *,
+    dry_run: bool,
+    options: ImportOptions,
 ) -> tuple[ImportReport, str | None]:
+    """Load ``source_path`` (a folder or a .zip) and import it through the
+    same :class:`ImportService` the MCP tools and the dashboard use."""
+    path = Path(source_path)
+    if source_name == "v2":
+        path = v2_source.find_store_root(path)
+    wants = None if source_name == IMPORT_AUTO else get_import_source(source_name).wants
+    if path.is_file() and zipfile.is_zipfile(path):
+        load = items_from_zip(path, limits=CLI_LIMITS, wants=wants)
+    else:
+        load = items_from_directory(path, limits=CLI_LIMITS, wants=wants)
     engine, index = await _open_engine_and_index(vault_root, vault_name, dry_run=dry_run)
-    store_root = v2_source.find_store_root(Path(source_path))
-    entries = v2_source.iter_source_entries(store_root)
-    mapped = (v2_source.map_v2_entry(entry) for entry in entries)
-    runner = ImportRunner(engine)
-    report = await runner.run("v2", str(store_root), mapped, dry_run=dry_run)
-    return report, await _index_status_line(index)
 
+    async def engine_for(_name: str) -> VaultEngine:
+        return engine
 
-async def _run_bm_import(
-    source_path: str, vault_root: str, vault_name: str, *, dry_run: bool
-) -> tuple[ImportReport, str | None]:
-    engine, index = await _open_engine_and_index(vault_root, vault_name, dry_run=dry_run)
-    vault_path = Path(source_path)
-    entries = bm_source.iter_source_entries(vault_path)
-    mapped = (bm_source.map_bm_entry(entry) for entry in entries)
-    runner = ImportRunner(engine)
-    report = await runner.run("basic-memory", str(vault_path), mapped, dry_run=dry_run)
+    service = ImportService(engine_for, limits=CLI_LIMITS)
+    try:
+        report = await service.run(
+            load,
+            source=source_name,
+            vault=engine.name,
+            options=options,
+            origin=str(path),
+            dry_run=dry_run,
+        )
+    except BaseException:
+        if index is not None:
+            await index.close()
+        raise
     return report, await _index_status_line(index)
 
 
@@ -779,18 +849,51 @@ def _print_report(report: ImportReport, index_status_line: str | None, *, as_jso
             print(index_status_line)
 
 
-def _import_v2(args: argparse.Namespace) -> None:
-    report, index_status_line = asyncio.run(
-        _run_v2_import(args.path, args.vault, args.vault_name, dry_run=args.dry_run)
-    )
+def _import_options(args: argparse.Namespace) -> ImportOptions:
+    extra: dict[str, str] = {}
+    for raw in args.options:
+        key, sep, value = raw.partition("=")
+        if not sep or not key.strip():
+            raise ImportOptionError(f"--option {raw!r} is not KEY=VALUE")
+        extra[key.strip()] = value
+    return ImportOptions(exported_at=args.exported_at, destination=args.destination, extra=extra)
+
+
+def _import(args: argparse.Namespace) -> None:
+    try:
+        options = _import_options(args)
+        report, index_status_line = asyncio.run(
+            _run_import(
+                args.import_source,
+                args.path,
+                args.vault,
+                args.vault_name,
+                dry_run=args.dry_run,
+                options=options,
+            )
+        )
+    except _IMPORT_INPUT_ERRORS as exc:
+        # Unknown/ambiguous/undetected source, a cap, a missing folder: the
+        # message says what to do; no traceback for a user's input mistake
+        # (same one-line boundary as `main`, issue #396).
+        print(f"palaia: import: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
     _print_report(report, index_status_line, as_json=args.json)
 
 
-def _import_basic_memory(args: argparse.Namespace) -> None:
-    report, index_status_line = asyncio.run(
-        _run_bm_import(args.path, args.vault, args.vault_name, dry_run=args.dry_run)
-    )
-    _print_report(report, index_status_line, as_json=args.json)
+class ImportOptionError(ValueError):
+    """A malformed ``--option`` argument."""
+
+
+_IMPORT_INPUT_ERRORS = (
+    ImportOptionError,
+    ImportLimitError,
+    UnknownSourceError,
+    NoSourceDetectedError,
+    AmbiguousSourceError,
+    FileNotFoundError,
+    NotADirectoryError,
+)
 
 
 def _update_compose(channel: str | None, file_path: str) -> None:
@@ -1022,10 +1125,7 @@ def _dispatch(args: argparse.Namespace) -> None:
     elif args.command == "doctor":
         _doctor(args)
     elif args.command == "import":
-        if args.import_source == "v2":
-            _import_v2(args)
-        elif args.import_source == "basic-memory":
-            _import_basic_memory(args)
+        _import(args)
     elif args.command == "update":
         _update_compose(args.channel, args.file)
     elif args.command == "backup":

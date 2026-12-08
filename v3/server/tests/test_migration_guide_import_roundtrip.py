@@ -1,6 +1,6 @@
 """SPEC-505 acceptance criterion: "migration guide's import command
 round-trips a real v2 fixture store" — reuses SPEC-111's golden fixtures
-(``server/tests/fixtures/import-v2``, the same store ``test_v2_import.py``
+(``server/tests/fixtures/import-v2/source``, the same store ``test_v2_import.py``
 and ``test_cli_import.py`` exercise) and runs the exact command line
 published in ``docs/migrate-from-v2.md``, byte for byte, so the doc can
 never drift from what the CLI actually accepts.
@@ -22,7 +22,7 @@ import pytest
 from palaia_hub.cli import main
 
 DOC = Path(__file__).resolve().parents[2] / "docs" / "migrate-from-v2.md"
-FIXTURE = Path(__file__).resolve().parent / "fixtures" / "import-v2"
+FIXTURE = Path(__file__).resolve().parent / "fixtures" / "import-v2" / "source"
 
 #: Pulled out of the doc itself (inside its fenced ```bash block) rather than
 #: retyped here, so a change to the published command is caught the moment
