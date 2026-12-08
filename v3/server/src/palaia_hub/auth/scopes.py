@@ -55,6 +55,11 @@ READ_ACTIONS: frozenset[str] = frozenset(
         # NOT listed — it creates a note, so it falls through to `write`
         # (issue #323 closed the gap where neither tool asked at all).
         "inbox_status",
+        # Issue #744's `import_guide` returns the migration guide, the same
+        # text for every caller; it reads nothing from the vault. A
+        # connection that may not import still needs it: the guide's
+        # dashboard route works without the connection's write access.
+        "import_guide",
     }
 )
 WRITE_ACTIONS: frozenset[str] = frozenset({"write", "edit", "move", "delete"})

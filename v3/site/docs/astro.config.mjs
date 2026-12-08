@@ -90,6 +90,9 @@ export default defineConfig({
             // v3/deploy/docker-compose.yml, never a hand-typed copy.
             { label: "Synology (no terminal)", slug: "install-synology" },
             { label: "Your first shared memory", slug: "first-shared-memory" },
+            // Issue 744: every source and its status, kept in step with the
+            // hub's migration guide by server/tests/importers/test_migration_guide.py.
+            { label: "Bring your existing memory", slug: "bring-your-memory" },
             {
               label: "Moving from v2?",
               // The guide itself lives with the rest of the engineering docs

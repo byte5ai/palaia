@@ -30,7 +30,9 @@ naming rules that are product identity (MASTERPLAN §5.1/§5.2).
    (`readOnlyHint`/`destructiveHint`) on every tool; alias absorption for
    common LLM parameter misses (`folder/dir/path`, `q/query/text`); dual
    text/json output; server `instructions` with an IDENTITY line per vault; an
-   `ai_assistant_guide` MCP resource.
+   `ai_assistant_guide` MCP resource; a `migration_guide` resource and
+   `import_guide` tool for bringing an old memory in, named in the
+   instructions (SPEC-111 deliverable 7, issue #744).
 5. MCP protocol: **2025-11-25 via FastMCP 3.x** (gate decision — see MASTERPLAN
    §5.2 and spike FINDINGS; 2026-07-28 arrives with stable FastMCP 4.x).
 

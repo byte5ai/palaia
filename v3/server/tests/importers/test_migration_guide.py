@@ -1,0 +1,196 @@
+"""The migration guide for agents stays true to the importers (issue #744).
+
+One text (``palaia_hub/importers/migration_guide.md``) reaches agents three
+ways: the hub's ``migration_guide`` resource and ``import_guide`` tool, and
+the ``palaia-migrate`` skill. These tests hold it to what the hub really
+does, so a guide that drifts fails here instead of in a user's chat:
+
+- its source table names every registered source (``SOURCE_MODULES``) as
+  ``supported`` and nothing else, so a source moves from ``planned`` to
+  ``supported`` in the PR that registers it;
+- the chat-app export prompts are the sources' own, the export commands are
+  the ones ``docs/import-mappings.md`` documents, and the limits it quotes
+  are the import core's;
+- the skill carries the guide verbatim, and the docs site's "Bring your
+  existing memory" page lists the same sources with the same status.
+
+After editing the guide, rewrite the skill's body from it with::
+
+    PALAIA_UPDATE_GUIDE=1 uv run pytest server/tests/importers/test_migration_guide.py
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import textwrap
+from pathlib import Path
+
+import pytest
+
+from palaia_hub.import_api import MAX_UPLOAD_BYTES
+from palaia_hub.importers import BATCH_LIMITS, CLI_LIMITS, UPLOAD_LIMITS, registry
+from palaia_hub.importers.chat_memory import ChatMemorySource
+from palaia_hub.importers.guide import migration_guide
+
+V3 = Path(__file__).resolve().parents[3]
+SKILL_PATH = V3 / "clients" / "skills" / "palaia-migrate" / "SKILL.md"
+DOCS_PAGE = V3 / "site" / "docs" / "src" / "content" / "docs" / "bring-your-memory.md"
+MAPPINGS = V3 / "docs" / "import-mappings.md"
+UPDATE = os.environ.get("PALAIA_UPDATE_GUIDE") == "1"
+
+#: The statuses the guide's table may give a source.
+STATUSES = frozenset({"supported", "planned", "on demand", "no way out"})
+_MB = 1024 * 1024
+
+_FRONTMATTER_RE = re.compile(r"\A(---\n.*?\n---\n)(.*)\Z", re.DOTALL)
+_FENCE_RE = re.compile(r"^```(?P<info>[^\n]*)\n(?P<body>.*?)^```$", re.MULTILINE | re.DOTALL)
+_SOURCE_CELL_RE = re.compile(r"^`(?P<name>[a-z0-9]+(?:-[a-z0-9]+)*)`$")
+
+
+def _section(text: str, heading: str) -> str:
+    """The body of the ``## heading`` section, up to the next ``## ``."""
+    start = text.index(f"\n## {heading}\n")
+    end = text.find("\n## ", start + 1)
+    return text[start : end if end != -1 else len(text)]
+
+
+def _rows(text: str, header: str) -> list[list[str]]:
+    """The cells of every row of the Markdown table whose header row starts
+    with ``header``, in order."""
+    lines = text.splitlines()
+    start = next(i for i, line in enumerate(lines) if line.startswith(header))
+    rows: list[list[str]] = []
+    for line in lines[start + 2 :]:
+        if not line.startswith("|"):
+            break
+        rows.append([cell.strip() for cell in line.strip().strip("|").split("|")])
+    return rows
+
+
+def _guide_table() -> list[tuple[str, str, str | None]]:
+    """``(source label, status, source name or None)`` per row of the guide's
+    source table."""
+    entries: list[tuple[str, str, str | None]] = []
+    for cells in _rows(_section(migration_guide(), "Sources"), "| Source | Status |"):
+        assert len(cells) == 5, f"a source row needs five cells: {cells}"
+        label, status, name_cell = cells[0], cells[1], cells[2]
+        match = _SOURCE_CELL_RE.match(name_cell)
+        entries.append((label, status, match.group("name") if match else None))
+    return entries
+
+
+# ------------------------------------------------------------------ sources
+
+
+def test_every_row_has_a_known_status_and_a_source_name_where_one_exists() -> None:
+    entries = _guide_table()
+    assert len(entries) >= len(registry.SOURCE_MODULES)
+    for label, status, name in entries:
+        assert status in STATUSES, f"{label}: unknown status {status!r}"
+        if status in {"supported", "planned"}:
+            assert name, f"{label}: a {status} source names its `source`"
+        else:
+            assert name is None, f"{label}: a source that cannot be imported has no name"
+
+
+def test_every_registered_source_is_supported_and_nothing_else_is() -> None:
+    """The issue's rule: a source moves from planned to supported in the PR
+    that ships its importer, and the guide never promises one that is not."""
+    registered = set(registry.source_names())
+    supported = {name for _, status, name in _guide_table() if status == "supported"}
+    assert registered - supported == set(), "registered but not supported in the guide"
+    assert supported - registered == set(), "supported in the guide but not registered"
+
+
+def test_a_registered_source_is_never_listed_as_planned() -> None:
+    registered = set(registry.source_names())
+    planned = {
+        (label, name) for label, status, name in _guide_table() if status == "planned"
+    }
+    stale = {(label, name) for label, name in planned if name in registered}
+    assert stale == set(), "these importers shipped: mark them supported"
+
+
+def test_the_guide_carries_each_chat_apps_export_prompt_verbatim() -> None:
+    blocks = [m.group("body") for m in _FENCE_RE.finditer(migration_guide())]
+    chat_sources = [s for s in registry.sources().values() if isinstance(s, ChatMemorySource)]
+    assert chat_sources
+    for source in chat_sources:
+        assert f"{source.export_prompt}\n" in blocks, f"{source.name}: prompt differs"
+
+
+def test_every_export_command_is_the_one_the_mapping_doc_documents() -> None:
+    # The mapping doc indents its blocks inside list items: compare dedented.
+    documented = {
+        textwrap.dedent(body)
+        for _, body in re.findall(
+            r"^( *)```(?:bash|python)\n(.*?)^\1```$",
+            MAPPINGS.read_text(encoding="utf-8"),
+            re.MULTILINE | re.DOTALL,
+        )
+    }
+    commands = [
+        m.group("body")
+        for m in _FENCE_RE.finditer(migration_guide())
+        if m.group("info").strip() in {"bash", "python"}
+    ]
+    assert len(commands) == 3, "the MemPalace loop and the two Mem0 scripts"
+    for command in commands:
+        assert command in documented, command
+
+
+def test_the_limits_the_guide_quotes_are_the_import_cores() -> None:
+    guide = migration_guide()
+    batch = (
+        f"at most {BATCH_LIMITS.max_items} files and "
+        f"{BATCH_LIMITS.max_total_bytes // _MB} MB per call, "
+        f"{BATCH_LIMITS.max_item_bytes // _MB} MB per file"
+    )
+    upload = (
+        f"one zip up to {MAX_UPLOAD_BYTES // _MB} MB, at most "
+        f"{UPLOAD_LIMITS.max_item_bytes // _MB} MB per file in it"
+    )
+    assert batch in guide
+    assert upload in guide
+    assert f"use the shell ({CLI_LIMITS.max_item_bytes // _MB} MB)" in guide
+
+
+# ------------------------------------------------------------------- skill
+
+
+def test_the_skill_carries_the_guide_verbatim() -> None:
+    text = SKILL_PATH.read_text(encoding="utf-8")
+    match = _FRONTMATTER_RE.match(text)
+    assert match is not None, "palaia-migrate/SKILL.md has no frontmatter"
+    expected = f"\n{migration_guide()}"
+    if UPDATE and match.group(2) != expected:
+        SKILL_PATH.write_text(match.group(1) + expected, encoding="utf-8")
+        pytest.skip("rewrote palaia-migrate/SKILL.md from the guide: review the diff")
+    assert match.group(2) == expected, (
+        "palaia-migrate/SKILL.md differs from the guide; rewrite it with "
+        "PALAIA_UPDATE_GUIDE=1 (see this module's docstring)"
+    )
+
+
+# --------------------------------------------------------------- docs page
+
+
+def _docs_table() -> list[tuple[str, str]]:
+    text = DOCS_PAGE.read_text(encoding="utf-8")
+    entries: list[tuple[str, str]] = []
+    for cells in _rows(text, "| Source | Status |"):
+        assert len(cells) == 3, f"a docs row needs three cells: {cells}"
+        entries.append((cells[0], cells[1].lower()))
+    return entries
+
+
+def test_the_docs_page_lists_every_source_with_the_guides_status() -> None:
+    guide = sorted((label, status) for label, status, _ in _guide_table())
+    assert sorted(_docs_table()) == guide
+
+
+def test_the_docs_page_says_the_easiest_way_is_to_ask_an_ai() -> None:
+    text = DOCS_PAGE.read_text(encoding="utf-8")
+    assert "bring my old memory into palaia" in text
+    assert "Hol mein altes Gedächtnis nach palaia" in text

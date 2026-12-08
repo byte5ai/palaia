@@ -70,7 +70,10 @@ APP_TOOL_ACTIONS: tuple[str, ...] = ("review_queue", "review_decide", "recall_pi
 # Neither is on palaia_hub.auth.scopes.READ_ACTIONS, so both need the write
 # scope (the fail-closed default): a preview writes nothing, but it exists
 # only to prepare a write, and a read-only token has no write to prepare.
-IMPORT_TOOL_ACTIONS: tuple[str, ...] = ("import_preview", "import_apply")
+# Issue #744's `import_guide` (the migration guide an agent follows to get
+# there) is on READ_ACTIONS: it reads nothing from the vault, and its
+# dashboard route works for a connection that may not import.
+IMPORT_TOOL_ACTIONS: tuple[str, ...] = ("import_guide", "import_preview", "import_apply")
 
 
 class NoteSummary(BaseModel):

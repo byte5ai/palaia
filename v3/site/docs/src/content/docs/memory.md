@@ -205,11 +205,13 @@ All of it happens on the dashboard's **Memories** page:
 
 ## Starting from something, instead of nothing
 
-If you're moving from an existing setup rather than starting empty, an
-importer can read your old palaia notes, or notes from other markdown-based
-note tools, and bring them in with their original dates and tags intact. It
-runs from the command line on the machine that hosts your hub (`palaia
-import v2 …` or `palaia import basic-memory …`, each with a `--dry-run`
-that only reports); the dashboard has no import screen yet. [For
+If you're moving from an existing setup rather than starting empty, palaia
+can bring in what your old tools remember: your v2 palaia notes, several
+memory services, the memory of claude.ai, ChatGPT and Gemini, and exports of
+Notion, Evernote and Roam Research. Ask any connected AI to "bring my old
+memory into palaia": it shows you a preview first and changes nothing in the
+old tool. [Bring your existing memory](/bring-your-memory/) lists every
+source with its status and the three ways in (your AI, a zip upload under
+**Memories › Import**, or the command line on your hub). [For
 developers](/developers/) has the technical detail on the file format itself,
 for anyone who wants to script against it directly.

@@ -30,6 +30,7 @@ describe("skill catalog", () => {
       "palaia-memory",
       "palaia-capture",
       "palaia-messenger",
+      "palaia-migrate",
     ]);
   });
 

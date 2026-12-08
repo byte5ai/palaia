@@ -308,6 +308,21 @@
       "type": "object"
     }
   },
+  "import_guide": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": null
+    },
+    "description": "A palaia memory vault.\n\nHow to bring the user's existing memory from another tool or app into palaia (Claude Code, ChatGPT, claude.ai, Obsidian, Notion, Mem0, a palaia v2 store and more): what to ask first, where each tool keeps its data and how to get it out, which way to import it, what gets lost, and the export prompts for chat apps. Call it before the first import, whenever the user wants to move, import or bring along an old memory or notes. Writes nothing.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    }
+  },
   "import_preview": {
     "annotations": {
       "destructiveHint": false,
@@ -316,7 +331,7 @@
       "readOnlyHint": true,
       "title": null
     },
-    "description": "A palaia memory vault.\n\nPreview importing memory exported from another tool (a palaia v2 store, a basic-memory vault, ...) into this memory: which notes and inbox captures an import would create, which files were imported before, and every file it cannot take, with the reason. Writes nothing. Send the export's files in batches of at most 200 files and 4 MB per call; with source 'auto' the answer names the detected source, so pass that name in the following batches. Show the user the preview and import only with their go.",
+    "description": "A palaia memory vault.\n\nPreview importing memory exported from another tool (a palaia v2 store, a basic-memory vault, ...) into this memory: which notes and inbox captures an import would create, which files were imported before, and every file it cannot take, with the reason. Writes nothing. Send the export's files in batches of at most 200 files and 4 MB per call; with source 'auto' the answer names the detected source, so pass that name in the following batches. Show the user the preview and import only with their go. Before the first import, call work_memory_import_guide: it says where each tool keeps its data and how to get it out.",
     "input_schema": {
       "additionalProperties": false,
       "properties": {
