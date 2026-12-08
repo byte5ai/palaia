@@ -78,9 +78,11 @@ would write. Both take the same arguments:
 `import_apply` writes. A batch is a self-contained import: an export larger
 than one batch is sent as several, and since idempotence is per item,
 repeating a batch (after a timeout, say) only reports `already-imported`.
-This holds because both current sources map file by file; a future source
-that needs the whole export at once to map it would not fit batches and
-would need the CLI or the dashboard.
+This holds because the sources map file by file or, for Mem0, memory by
+memory. MemPalace captures are per fact too, but a batch should carry
+every page of one timeline listing: pages missing from the batch are
+reported as missing, and MemPalace notes (`destination` `note`) are written
+only from a complete listing.
 No MCP App (MASTERPLAN §4 rule 8): the report is text plus structured
 content, and the dashboard is the visual surface for people.
 
@@ -162,6 +164,153 @@ sides), and anything inside a fenced code block or a blockquote.
 file (basic-memory indexes attachments as opaque entities; v3 import does
 not ingest attachments in v1); a file whose frontmatter fence is present but
 unparseable YAML; a file that cannot be decoded as UTF-8.
+
+## MemPalace knowledge graph → v3
+
+Source name `mempalace`. MemPalace keeps its temporal knowledge graph in
+SQLite (`knowledge_graph.sqlite3` in the palace, or
+`~/.mempalace/knowledge_graph.sqlite3`); `mempalace export` writes the
+drawers as Markdown (the Markdown importer's job) and leaves the graph out.
+The importer reads what MemPalace's own MCP tool `mempalace_kg_timeline`
+returns, never the database file. Format from MemPalace **v3.12.0** (tag
+`v3.12.0`): `mempalace/mcp_server/tools_kg.py`, `mempalace/knowledge_graph.py`
+(`timeline`), `mempalace/mcp_server/schemas.py`,
+`mempalace/mcp_server/protocol.py`. The golden fixtures were produced by
+that release (`server/tests/fixtures/import-mempalace/README.md`).
+
+**Getting the export.** Either route gives `.json`/`.jsonl` files; put them
+in one folder (or a .zip of it) and nothing else of MemPalace's.
+
+- *An agent connected to MemPalace* calls `mempalace_kg_timeline` without
+  `entity`, with `limit` 100 and `offset` 0, 100, 200, … until `offset`
+  reaches the `total` in the answer, and saves each answer's text unchanged
+  as its own file (`kg-timeline-000.json`, `kg-timeline-100.json`, …).
+- *A shell* on the machine with MemPalace runs one stdio session of its MCP
+  server (no network listener); the loop asks for up to 10,000 facts, raise
+  the `9900` for a bigger graph:
+
+  ```bash
+  mkdir -p mempalace-kg
+  {
+    echo '{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"palaia-export","version":"1"}}}'
+    for offset in $(seq 0 100 9900); do
+      echo "{\"jsonrpc\":\"2.0\",\"id\":$((offset + 1)),\"method\":\"tools/call\",\"params\":{\"name\":\"mempalace_kg_timeline\",\"arguments\":{\"limit\":100,\"offset\":$offset}}}"
+    done
+  } | python -m mempalace.mcp_server > mempalace-kg/kg-timeline.jsonl
+  ```
+
+  `python` is the interpreter MemPalace is installed in; add `--palace
+  <path>` after `mempalace.mcp_server` for a palace other than the default.
+
+Then `palaia import mempalace mempalace-kg --vault <root> --dry-run`, and
+without `--dry-run` once the counts look right.
+
+| MemPalace (timeline entry) | v3 | Notes |
+|---|---|---|
+| one fact (`subject`, `predicate`, `object`) | one inbox capture (default) | Machine-extracted, so it waits for the curator (issue #742). `[entity]` is the subject; `[raw]` is `subject predicate object` plus a line saying since when it holds. |
+| `valid_to` set (`current: false`) | a capture worded as history | "Valid from … until …; no longer true. History, not a current fact." Never presented as a current fact. |
+| `valid_from`, `valid_to`, the three names | `import.valid_from`, `import.valid_to`, `import.subject`/`predicate`/`object`, `import.current` | — |
+| `--as note` | one note per subject under `imported/mempalace/` | Current facts become relation lines (`- works_on [[Vega]] (since 2026-03-02)`; a predicate outside `[a-z_]` is quoted, `- "reports-to" [[Kai]]`); a name a link cannot carry (`#`, `|`, brackets, or a date/version token such as `gpt-5.6`) becomes `- [fact] uses_model gpt-5.6 (since …)`; ended facts become `- [history] works_on Orion (2025-06-01 to 2026-03-01)`, never relations. |
+| created / modified | the export file's date (file name, else its time) | The timeline records no time a fact was written down; `valid_from` is when it became true, so it stays provenance. |
+
+Identity: subject, predicate, object and validity window, with names in
+MemPalace's canonical form (NFC, lower case, whitespace collapsed) — the
+same rule `mempalace kg import-legacy` uses. A re-run finds every fact
+again; a fact that ended since the last import, or a new fact, is new. A
+fact listed on two overlapping pages is imported once. With `--as note` an
+entity note is one item: a re-run does not add facts learned since to a
+note already imported (import is not a sync). So a note is written only
+when the export holds every fact of its subject — a complete listing of
+the whole graph, or of that entity (`entity` set to its name); otherwise
+the report names the subject and the fix instead of writing a note that
+would stay incomplete for good.
+
+**Lost on the way** (the timeline does not carry them): the triple id,
+`confidence`, `source_closet`, `source_file`, `source_drawer_id`,
+`extracted_at`, and entity types and properties.
+
+**Reported, not imported:** pages missing from the export (the report
+names the positions to fetch); a timeline entry without subject, predicate
+or object; an error answer of the server or the tool; any file that is not
+a timeline page.
+
+## Mem0 → v3
+
+Source name `mem0`. Mem0 keeps memories in a vector store (open source) or
+behind its platform API. The export runs on the user's machine, where the
+API key or the store is, and writes what Mem0's own listing returns into
+JSON; only those files reach the hub, never a key. Mem0's platform "memory
+export" (`/v1/exports/`) reshapes data through a model and is not used.
+Format from **mem0ai 2.2.1** (tag `v2.2.1`: `mem0/memory/main.py`
+`get_all`, `mem0/client/main.py` `get_all`, `docs/openapi.json` `POST
+/v3/memories/`) and **mem0-cli 0.2.13** (commit `50d6f44` on `main`:
+`cli/python/src/mem0_cli/commands/memory.py` `cmd_list`,
+`cli/python/src/mem0_cli/output.py`). The open-source fixture was produced
+by mem0ai 2.2.1 itself (`server/tests/fixtures/import-mem0/README.md`).
+
+**Getting the export.** Put the files in one folder (or a .zip of it).
+
+- *Open source* (`from mem0 import Memory`), with the same config the app
+  uses; `top_k` defaults to 20, so pass more than the store holds, and
+  `show_expired=True` only if expired memories should be offered too:
+
+  ```python
+  import json
+  from mem0 import Memory
+
+  m = Memory.from_config(config)  # the config your app uses
+  for user in ["alice"]:  # every user_id (or agent_id / run_id) to bring
+      result = m.get_all(filters={"user_id": user}, top_k=100000)
+      with open(f"mem0-export/{user}.json", "w", encoding="utf-8") as f:
+          json.dump(result, f, ensure_ascii=False, indent=2)
+  ```
+
+- *Platform*, Python SDK (the key comes from `MEM0_API_KEY` on that
+  machine); each page is one file:
+
+  ```python
+  import json
+  from mem0 import MemoryClient
+
+  client = MemoryClient()
+  page = 1
+  while True:
+      result = client.get_all(filters={"user_id": "alice"}, page=page, page_size=100)
+      with open(f"mem0-export/alice-{page:03d}.json", "w", encoding="utf-8") as f:
+          json.dump(result, f, ensure_ascii=False, indent=2)
+      if not result.get("next"):
+          break
+      page += 1
+  ```
+
+- *Platform*, Mem0 CLI: `mem0 list --user-id alice --page 1 --page-size 100
+  --output json > mem0-export/alice-001.json`, then page 2, … until a page
+  holds fewer than 100. The CLI keeps only `id`, `memory`, `created_at`,
+  `categories` and `expiration_date` of each memory; the SDK route keeps
+  more (`updated_at`, `metadata`, the owner ids).
+
+Then `palaia import mem0 mem0-export --vault <root> --dry-run`, and without
+`--dry-run` once the counts look right.
+
+| Mem0 record | v3 | Notes |
+|---|---|---|
+| one memory (`id`, `memory`) | one inbox capture (default); `--as note`: a note under `imported/mem0/users/<user_id>/` (or `agents/`, `apps/`, `runs/`; top level when no owner is named) | Mem0 extracts memories with a model, so they wait for the curator. `[entity]`/title is the memory's first line (cut at 80 characters), `[raw]` the whole memory. |
+| `id` | `import.source_key` | The identity: a re-run finds the memory again whatever its position or file. |
+| `created_at`, `updated_at` | `created`, `modified` | — |
+| `categories` | `tags` (slugified) | Platform and CLI only. |
+| `user_id`, `agent_id`, `app_id`, `run_id`/`session_id` | `import.*`, named in `[why]`/`[source]` | The CLI envelope's `scope` fills them for its records. |
+| `metadata`, `role`, `actor_id`, `attributed_to`, `immutable`, `synthesized`, `expiration_date`, `replaced_by` | `import.*` | Kept as they are. `hash`, `structured_attributes` (values Mem0 derives itself) are not kept. |
+| `replaced_by` set | skipped as superseded | `--option superseded=include` imports it, with "Mem0 replaced this memory with …". |
+| `expiration_date` before the export day | skipped as expired | The export day is `--exported-at`, else the file's time. Mem0's own rule: a memory still holds on its expiration day. `--option expired=include` imports it, with "Mem0 expired this memory on …". |
+
+Options (`--option KEY=VALUE` on the command line, `options` in the MCP
+tools; the dashboard takes none): `expired` and `superseded`, each `skip`
+(default) or `include`; any other value is reported and the default kept.
+
+**Reported, not imported:** a record without `id` or `memory`; a memory
+with empty text; a CLI error envelope (with its message); a file that is
+not one of the shapes above. A memory that appears in several files (say
+one per user and one per run) is imported once.
 
 ## Embedding after an import
 
