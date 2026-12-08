@@ -6,6 +6,9 @@ Listings mirror the live registry's shape (``server.json`` schema
 
 from __future__ import annotations
 
+import ipaddress
+import zlib
+from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from typing import Any
 
@@ -195,7 +198,7 @@ async def test_the_probe_sends_an_initialize_and_reads_the_status(tmp_path: Path
 
     def handler(request: httpx.Request) -> httpx.Response:
         seen.append(request)
-        if request.url.host == "locked.example.com":
+        if request.headers["host"] == "locked.example.com":
             return httpx.Response(401)
         return httpx.Response(200, json={"jsonrpc": "2.0", "id": 1, "result": {}})
 
@@ -230,7 +233,7 @@ async def test_the_probe_never_contacts_a_non_public_address(tmp_path: Path, add
 @pytest.mark.anyio
 async def test_a_redirect_to_a_private_address_is_not_followed(tmp_path: Path) -> None:
     def handler(request: httpx.Request) -> httpx.Response:
-        if request.url.host == "public.example.com":
+        if request.headers["host"] == "public.example.com":
             return httpx.Response(307, headers={"location": "http://internal.example.com/mcp"})
         raise AssertionError(f"followed to {request.url}")  # pragma: no cover
 
@@ -250,7 +253,7 @@ async def test_a_result_is_cached_and_not_checked_again(tmp_path: Path) -> None:
     calls: list[str] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
-        calls.append(str(request.url))
+        calls.append(request.headers["host"] + request.url.path)
         return httpx.Response(200, json={})
 
     probe = _probe(tmp_path, handler, {"open.example.com": ["93.184.215.14"]})
@@ -260,7 +263,136 @@ async def test_a_result_is_cached_and_not_checked_again(tmp_path: Path) -> None:
     again = await probe.check(url)
 
     assert again.usable is True
-    assert calls == [url]
+    assert calls == ["open.example.com/mcp"]
+
+
+class _Network:
+    """The internet as the probe's requests meet it.
+
+    ``dns`` gives each name its answers in turn, one address list per
+    lookup (the last one repeats). The probe's own check and the connection
+    both look a name up here: a request addressed to a name is resolved
+    again when it connects, as a real transport does, while one addressed to
+    an address goes straight there. ``reached`` records each request with
+    the address it reached; ``answer`` replies, or raises to refuse the
+    connection.
+    """
+
+    def __init__(
+        self,
+        dns: dict[str, list[list[str]]],
+        answer: Callable[[httpx.Request, str], httpx.Response],
+    ) -> None:
+        self._dns = {name: list(answers) for name, answers in dns.items()}
+        self._answer = answer
+        self.reached: list[tuple[str, httpx.Request]] = []
+
+    async def resolve(self, host: str, port: int) -> list[str]:
+        answers = self._dns[host]
+        return answers.pop(0) if len(answers) > 1 else answers[0]
+
+    async def _connect(self, request: httpx.Request) -> httpx.Response:
+        host = request.url.host
+        try:
+            address = str(ipaddress.ip_address(host))
+        except ValueError:
+            address = (await self.resolve(host, request.url.port or 443))[0]
+        self.reached.append((address, request))
+        return self._answer(request, address)
+
+    def probe(self, tmp_path: Path) -> RemoteReachability:
+        return RemoteReachability(
+            cache_dir=tmp_path / "reach",
+            client=httpx.AsyncClient(transport=httpx.MockTransport(self._connect)),
+            resolver=self.resolve,
+        )
+
+
+@pytest.mark.anyio
+async def test_a_name_that_turns_internal_after_the_check_is_not_contacted(
+    tmp_path: Path,
+) -> None:
+    """DNS rebinding: a listed server redirects to a name that answers a
+    public address for the check and an internal one a moment later. Every
+    request, the session's closing one included, goes to an address that was
+    checked; the name travels in the Host header and in TLS."""
+
+    def answer(request: httpx.Request, address: str) -> httpx.Response:
+        if request.headers["host"] == "public.example.com":
+            return httpx.Response(307, headers={"location": "http://rebind.example.com/mcp"})
+        return httpx.Response(200, headers={"mcp-session-id": "s-1"}, json={})
+
+    net = _Network(
+        {
+            "public.example.com": [["93.184.215.14"]],
+            "rebind.example.com": [["93.184.215.20"], ["10.0.0.5"]],
+        },
+        answer,
+    )
+
+    result = await net.probe(tmp_path).check("https://public.example.com/mcp")
+
+    assert [(address, r.method) for address, r in net.reached] == [
+        ("93.184.215.14", "POST"),
+        ("93.184.215.20", "POST"),
+        ("93.184.215.20", "DELETE"),
+    ]
+    assert result.usable is True
+    first, hop, end = (request for _, request in net.reached)
+    assert first.extensions.get("sni_hostname") == "public.example.com"
+    assert [hop.headers["host"], end.headers["host"]] == ["rebind.example.com"] * 2
+    assert end.headers["mcp-session-id"] == "s-1"
+
+
+@pytest.mark.anyio
+async def test_the_next_checked_address_is_tried_when_one_does_not_connect(
+    tmp_path: Path,
+) -> None:
+    """A name with an IPv6 and an IPv4 address still answers from a hub
+    without IPv6: the probe moves on to the next checked address."""
+
+    def answer(request: httpx.Request, address: str) -> httpx.Response:
+        if address == "2606:2800:220:1::1":
+            raise httpx.ConnectError("network is unreachable")
+        return httpx.Response(200, json={})
+
+    net = _Network({"open.example.com": [["2606:2800:220:1::1", "93.184.215.14"]]}, answer)
+
+    result = await net.probe(tmp_path).check("https://open.example.com/mcp")
+
+    assert result.usable is True
+    assert [address for address, _ in net.reached] == ["2606:2800:220:1::1", "93.184.215.14"]
+
+
+@pytest.mark.parametrize("encoding", ["identity", "gzip"])
+@pytest.mark.anyio
+async def test_ending_the_session_does_not_read_its_answer(tmp_path: Path, encoding: str) -> None:
+    """A listed server answers the closing DELETE with 64 MiB, plain or
+    as a small gzip stream. The probe reads at most one 1 MiB piece of it."""
+    pulled = 0
+
+    async def huge() -> AsyncIterator[bytes]:
+        nonlocal pulled
+        packer = zlib.compressobj(wbits=31)  # gzip framing
+        for _ in range(64):
+            pulled += 1
+            piece = bytes(1 << 20)
+            if encoding == "gzip":
+                piece = packer.compress(piece) + packer.flush(zlib.Z_SYNC_FLUSH)
+            yield piece
+
+    def answer(request: httpx.Request, address: str) -> httpx.Response:
+        if request.method == "POST":
+            return httpx.Response(200, headers={"mcp-session-id": "s-1"}, json={})
+        return httpx.Response(200, headers={"content-encoding": encoding}, content=huge())
+
+    net = _Network({"open.example.com": [["93.184.215.14"]]}, answer)
+
+    result = await net.probe(tmp_path).check("https://open.example.com/mcp")
+
+    assert result.usable is True
+    assert [r.method for _, r in net.reached] == ["POST", "DELETE"]
+    assert pulled <= 1
 
 
 def test_a_camel_case_npm_listing_resolves_to_its_command() -> None:
