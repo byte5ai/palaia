@@ -31,7 +31,7 @@ own (issue #398).
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Iterable
+from collections.abc import Awaitable, Callable, Iterable
 from typing import Any
 
 from palaia_hub.gateway import inbox as inbox_shape
@@ -45,6 +45,10 @@ from .models import ImportedItem, ImportReport, MappedNote, SkippedItem
 
 #: The attribution every import commit carries (vault-format.md §2.1 origin).
 IMPORT_ATTRIBUTION = Attribution(client="palaia-import")
+
+#: Told ``(done, total)`` after each mapped item, so a transport can show
+#: how far a long apply is (the dashboard streams it, issue #739).
+ProgressHook = Callable[[int, int], Awaitable[None]]
 
 
 class ImportContractError(ValueError):
@@ -66,17 +70,22 @@ class ImportRunner:
         *,
         dry_run: bool,
         vault: str | None = None,
+        progress: ProgressHook | None = None,
     ) -> ImportReport:
         report = ImportReport(
             source=source_name, source_path=source_path, dry_run=dry_run, vault=vault
         )
+        entries = list(mapped)
+        total = sum(1 for entry in entries if not isinstance(entry, SkippedItem))
         seen: dict[str, str] = {}
-        for item in mapped:
+        for item in entries:
             if isinstance(item, SkippedItem):
                 report.skipped.append(item)
                 continue
             _check_contract(item, source_name)
             report.items.append(await self._one(item, seen, dry_run=dry_run))
+            if progress is not None:
+                await progress(len(report.items), total)
         return report
 
     async def _one(self, note: MappedNote, seen: dict[str, str], *, dry_run: bool) -> ImportedItem:
@@ -185,4 +194,4 @@ def _frontmatter(note: MappedNote) -> dict[str, Any]:
     return frontmatter
 
 
-__all__ = ["IMPORT_ATTRIBUTION", "ImportContractError", "ImportRunner"]
+__all__ = ["IMPORT_ATTRIBUTION", "ImportContractError", "ImportRunner", "ProgressHook"]

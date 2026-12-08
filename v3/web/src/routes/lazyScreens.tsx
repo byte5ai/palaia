@@ -29,6 +29,9 @@ export const Explorer = lazy(() =>
 export const Exposure = lazy(() =>
   import("./Exposure").then((m) => ({ default: m.Exposure })),
 );
+export const ImportMemories = lazy(() =>
+  import("./ImportMemories").then((m) => ({ default: m.ImportMemories })),
+);
 export const Marketplace = lazy(() =>
   import("./Marketplace").then((m) => ({ default: m.Marketplace })),
 );

@@ -194,3 +194,76 @@ describe("path parameters are encoded (issue 399)", () => {
     expect(urls[1]).toBe("/api/auth/tokens/tok%2F1");
   });
 });
+
+describe("the import upload (issue 739)", () => {
+  const zip = new Blob(["PK"], { type: "application/zip" });
+  const REPORT = { created: 2, items: [] };
+
+  /** A streamed answer, cut into chunks that split lines anywhere. */
+  function streamOf(chunks: string[]): Response {
+    const encoder = new TextEncoder();
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const chunk of chunks) controller.enqueue(encoder.encode(chunk));
+        controller.close();
+      },
+    });
+    return { ok: true, status: 200, body } as unknown as Response;
+  }
+
+  it("sends the zip itself, with its type and the token", async () => {
+    fetchMock.mockImplementation(async () => jsonResponse(REPORT));
+
+    await api.importPreview("work", zip, { source: "auto", filename: "a b.zip" });
+
+    const [url, init] = fetchMock.mock.calls[0]! as [string, RequestInit];
+    expect(url).toBe("/api/vaults/work/import/preview?source=auto&filename=a+b.zip");
+    expect(init.body).toBe(zip);
+    expect(headersOf(fetchMock.mock.calls[0]!)["Content-Type"]).toBe("application/zip");
+    expect(headersOf(fetchMock.mock.calls[0]!)[CSRF_HEADER]).toBe("token-from-the-cookie");
+  });
+
+  it("reads the apply's lines as they come, however the chunks fall", async () => {
+    fetchMock.mockImplementation(async () =>
+      streamOf([
+        '{"done": 1, "tot',
+        'al": 2}\n{"done": 2, "total": 2}\n{"rep',
+        `ort": ${JSON.stringify(REPORT)}}\n`,
+      ]),
+    );
+    const heard: [number, number][] = [];
+
+    const report = await api.importApply("work", zip, { source: "v2" }, (done, total) =>
+      heard.push([done, total]),
+    );
+
+    expect(heard).toEqual([
+      [1, 2],
+      [2, 2],
+    ]);
+    expect(report).toEqual(REPORT);
+    expect(headersOf(fetchMock.mock.calls[0]!)[CSRF_HEADER]).toBe("token-from-the-cookie");
+  });
+
+  it("names a failure half-way, and a stream cut off without a report", async () => {
+    fetchMock.mockImplementationOnce(async () =>
+      streamOf(['{"done": 1, "total": 2}\n{"error": "the import stopped half-way: disk full"}\n']),
+    );
+    fetchMock.mockImplementationOnce(async () => streamOf(['{"done": 1, "total": 2}\n']));
+
+    await expect(api.importApply("work", zip, { source: "v2" })).rejects.toMatchObject({
+      name: "ImportInterruptedError",
+      reason: "the import stopped half-way: disk full",
+    });
+    await expect(api.importApply("work", zip, { source: "v2" })).rejects.toMatchObject({
+      name: "ImportInterruptedError",
+      reason: null,
+    });
+  });
+
+  it("refuses like every other call", async () => {
+    fetchMock.mockImplementation(async () => jsonResponse({ detail: "too big" }, 413));
+
+    await expect(api.importApply("work", zip, { source: "v2" })).rejects.toBeInstanceOf(ApiError);
+  });
+});
