@@ -259,7 +259,7 @@ by mem0ai 2.2.1 itself (`server/tests/fixtures/import-mem0/README.md`).
   from mem0 import Memory
 
   m = Memory.from_config(config)  # the config your app uses
-  for user in ["alice"]:          # every user_id (or agent_id / run_id) to bring
+  for user in ["alice"]:  # every user_id (or agent_id / run_id) to bring
       result = m.get_all(filters={"user_id": user}, top_k=100000)
       with open(f"mem0-export/{user}.json", "w", encoding="utf-8") as f:
           json.dump(result, f, ensure_ascii=False, indent=2)
