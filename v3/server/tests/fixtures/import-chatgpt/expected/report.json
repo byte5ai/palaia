@@ -1,0 +1,135 @@
+{
+  "source": "chatgpt",
+  "source_path": "fixture",
+  "vault": "golden",
+  "detected": false,
+  "dry_run": false,
+  "created": 13,
+  "already_imported": 0,
+  "unmappable": 4,
+  "total": 17,
+  "items": [
+    {
+      "source_path": "chatgpt-memory.md",
+      "permalink": "inbox/chatgpt-always-answer-in-german-unless-i-write-jbnfjilgnm",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "ChatGPT memory capture -> inbox/chatgpt-always-answer-in-german-unless-i-write-jbnfjilgnm",
+      "commit": true
+    },
+    {
+      "source_path": "chatgpt-memory.md",
+      "permalink": "inbox/chatgpt-keep-answers-short-no-filler-flolkhgbhp",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "ChatGPT memory capture -> inbox/chatgpt-keep-answers-short-no-filler-flolkhgbhp",
+      "commit": true
+    },
+    {
+      "source_path": "chatgpt-memory.md",
+      "permalink": "inbox/chatgpt-never-use-emojis-jmpjhlgopm",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "ChatGPT memory capture -> inbox/chatgpt-never-use-emojis-jmpjhlgopm",
+      "commit": true
+    },
+    {
+      "source_path": "chatgpt-memory.md",
+      "permalink": "inbox/chatgpt-name-is-mara-lindqvist-lives-in-leipzig-keegcmnjcd",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "ChatGPT memory capture -> inbox/chatgpt-name-is-mara-lindqvist-lives-in-leipzig-keegcmnjcd",
+      "commit": true
+    },
+    {
+      "source_path": "chatgpt-memory.md",
+      "permalink": "inbox/chatgpt-works-as-a-backend-developer-at-a-jfehlnlild",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "ChatGPT memory capture -> inbox/chatgpt-works-as-a-backend-developer-at-a-jfehlnlild",
+      "commit": true
+    },
+    {
+      "source_path": "chatgpt-memory.md",
+      "permalink": "inbox/chatgpt-has-a-dog-named-juno-jbbbpeocjl",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "ChatGPT memory capture -> inbox/chatgpt-has-a-dog-named-juno-jbbbpeocjl",
+      "commit": true
+    },
+    {
+      "source_path": "chatgpt-memory.md",
+      "permalink": "inbox/chatgpt-building-routenplaner-an-internal-route-coelcogopi",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "ChatGPT memory capture -> inbox/chatgpt-building-routenplaner-an-internal-route-coelcogopi",
+      "commit": true
+    },
+    {
+      "source_path": "chatgpt-memory.md",
+      "permalink": "inbox/chatgpt-goal-give-a-talk-at-a-go-meetup-in-hiipblagcd",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "ChatGPT memory capture -> inbox/chatgpt-goal-give-a-talk-at-a-go-meetup-in-hiipblagcd",
+      "commit": true
+    },
+    {
+      "source_path": "chatgpt-memory.md",
+      "permalink": "inbox/chatgpt-uses-go-and-postgresql-16-at-work-iibjhjpepi",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "ChatGPT memory capture -> inbox/chatgpt-uses-go-and-postgresql-16-at-work-iibjhjpepi",
+      "commit": true
+    },
+    {
+      "source_path": "chatgpt-memory.md",
+      "permalink": "inbox/chatgpt-prefers-neovim-over-vs-code-aoeobckhhm",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "ChatGPT memory capture -> inbox/chatgpt-prefers-neovim-over-vs-code-aoeobckhhm",
+      "commit": true
+    },
+    {
+      "source_path": "chatgpt-memory.md",
+      "permalink": "inbox/chatgpt-mag-keine-marketing-sprache-in-texten-hojcgjokbm",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "ChatGPT memory capture -> inbox/chatgpt-mag-keine-marketing-sprache-in-texten-hojcgjokbm",
+      "commit": true
+    },
+    {
+      "source_path": "chatgpt-memory.md",
+      "permalink": "inbox/chatgpt-corrected-me-the-team-uses-trunk-based-odpkhjklcc",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "ChatGPT memory capture -> inbox/chatgpt-corrected-me-the-team-uses-trunk-based-odpkhjklcc",
+      "commit": true
+    },
+    {
+      "source_path": "chatgpt-memory.md",
+      "permalink": "inbox/chatgpt-wants-code-review-comments-as-a-kfplbliipp",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "ChatGPT memory capture -> inbox/chatgpt-wants-code-review-comments-as-a-kfplbliipp",
+      "commit": true
+    }
+  ],
+  "skipped": [
+    {
+      "source_path": "chatgpt-memory.md",
+      "reason": "line 1: the app's own remark, not a memory: \"Here's everything I have saved about you. I kept your wordi…\""
+    },
+    {
+      "source_path": "chatgpt-memory.md",
+      "reason": "line 19: the same memory as line 18; imported once: '[2025-03-14] - Prefers Neovim over VS Code.'"
+    },
+    {
+      "source_path": "chatgpt-memory.md",
+      "reason": "line 25: a placeholder for an empty category: '(none)'"
+    },
+    {
+      "source_path": "chatgpt-memory.md",
+      "reason": "line 28: the app's own remark, not a memory: \"That's the complete set — no entries remain. Let me know if…\""
+    }
+  ]
+}

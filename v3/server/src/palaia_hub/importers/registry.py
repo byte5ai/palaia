@@ -34,6 +34,9 @@ SOURCE_MODULES: tuple[str, ...] = (
     "basic_memory_source",
     "mempalace_source",
     "mem0_source",
+    "claude_ai_source",
+    "chatgpt_source",
+    "gemini_app_source",
 )
 
 #: The name callers pass to let the hub detect the source.

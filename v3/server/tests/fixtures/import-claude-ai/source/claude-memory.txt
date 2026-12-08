@@ -1,0 +1,11 @@
+palaia-export: claude-ai
+## Work: Routenplaner service
+[2025-06-20] - Mara leads the Routenplaner rewrite in Go; the first milestone is the depot import.
+[2025-08-12] - The team deploys on Fly.io and keeps staging in Frankfurt.
+### History
+[2025-01-15] - Was evaluating Rust for the service before choosing Go.
+## Writing preferences
+[unknown] - Wants plain, short sentences and no marketing language.
+[2025-02-11] - Antworten bitte auf Deutsch, Code-Kommentare auf Englisch.
+## Personal context
+[unknown] - Lives in Leipzig with her dog Juno.
