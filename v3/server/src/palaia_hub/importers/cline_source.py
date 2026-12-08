@@ -39,8 +39,9 @@ RULE_FOLDERS = ((".clinerules",), (".cline", "rules"))
 LEGACY_RULES_FILE = ".clinerules"
 
 #: The shared level of the tools' project files: a project with several
-#: tools' files is a question to ask.
-SCORE = 60
+#: tools' files is a question to ask; below the note apps' own markers (see
+#: ``claude_code_source.INSTRUCTIONS_SCORE``).
+SCORE = 40
 
 NOT_MEMORY_REASON = "not part of a Cline Memory Bank or Cline rules"
 

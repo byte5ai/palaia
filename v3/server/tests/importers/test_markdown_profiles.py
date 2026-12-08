@@ -35,6 +35,7 @@ from palaia_hub.importers import (
     LoadResult,
     SourceItem,
     get_source,
+    items_from_batch,
     items_from_directory,
     items_from_zip,
 )
@@ -97,6 +98,13 @@ def test_auto_detection_picks_the_profile_of_each_fixture(name: str) -> None:
 
 
 OBSIDIAN_CONFIG = {".obsidian/app.json": "{}\n"}
+NOTES = {"notes/a.md": "# A\n", "notes/b.md": "B\n"}
+#: basic-memory writes a permalink into every note it creates.
+BM_NOTES = {
+    "notes/a.md": "---\ntitle: A\npermalink: notes/a\n---\nA\n",
+    "notes/b.md": "---\ntitle: B\npermalink: notes/b\n---\nB\n",
+    "notes/c.md": "---\ntitle: C\npermalink: notes/c\n---\nC\n",
+}
 
 
 @pytest.mark.parametrize(
@@ -176,6 +184,60 @@ OBSIDIAN_CONFIG = {".obsidian/app.json": "{}\n"}
             id="letta-memory-next-to-claude-shape",
         ),
         pytest.param({"notes/a.md": "# A\n", "notes/b.md": "b\n"}, "markdown", id="plain-folder"),
+        pytest.param(
+            {
+                "MEMORY.md": "- [Role](role.md)\n",
+                "role.md": "---\nname: Role\ndescription: d\nmetadata:\n  type: user\n---\nx\n",
+            },
+            "claude-code",
+            id="claude-memory-folder-as-the-import-root",
+        ),
+        # Note apps type their notes too (`type: project`, `reference`):
+        # without Claude's MEMORY.md index next to it, a typed note is the
+        # vault's, and the vault imports whole.
+        pytest.param(
+            {**OBSIDIAN_CONFIG, **NOTES, "Orion.md": "---\ntype: project\n---\nOrion\n"},
+            "obsidian",
+            id="obsidian-vault-with-a-project-note",
+        ),
+        pytest.param(
+            {**BM_NOTES, "Orion.md": "---\ntype: project\npermalink: orion\n---\nOrion\n"},
+            "basic-memory",
+            id="basic-memory-vault-with-a-project-note",
+        ),
+        pytest.param(
+            {**NOTES, "Orion.md": "---\ntype: reference\n---\nOrion\n"},
+            "markdown",
+            id="plain-folder-with-a-reference-note",
+        ),
+        pytest.param(
+            {**OBSIDIAN_CONFIG, **NOTES, "memory/orion.md": "---\ntype: project\n---\nx\n"},
+            "obsidian",
+            id="obsidian-vault-with-a-typed-note-in-memory",
+        ),
+        # A notes vault that also holds an AI tool's project file (Claude
+        # Code or Gemini CLI run in the vault, a note named like a Cline
+        # core file) is still the vault.
+        pytest.param(
+            {**OBSIDIAN_CONFIG, **NOTES, "CLAUDE.md": "# Instructions\n"},
+            "obsidian",
+            id="obsidian-vault-with-claude-md",
+        ),
+        pytest.param(
+            {**BM_NOTES, "CLAUDE.md": "# Instructions\n"},
+            "basic-memory",
+            id="basic-memory-vault-with-claude-md",
+        ),
+        pytest.param(
+            {**OBSIDIAN_CONFIG, **NOTES, "GEMINI.md": "# Instructions\n"},
+            "obsidian",
+            id="obsidian-vault-with-gemini-md",
+        ),
+        pytest.param(
+            {**OBSIDIAN_CONFIG, **NOTES, "progress.md": "# Progress\n"},
+            "obsidian",
+            id="obsidian-vault-with-a-progress-note",
+        ),
     ],
 )
 def test_auto_detection_tells_neighbouring_tools_apart(
@@ -199,6 +261,30 @@ def test_files_two_ai_tools_write_ask_which_one(files: dict[str, str]) -> None:
     with pytest.raises(AmbiguousSourceError) as caught:
         detect_source(_items(files))
     assert {source.name for source in caught.value.candidates} == {"claude-code", "gemini-cli"}
+
+
+async def test_auto_imports_a_vault_with_a_project_note_whole(tmp_path: Path) -> None:
+    # A typed note at the top of a vault once made `auto` pick Claude Code,
+    # which skipped that note and left out every other one: nothing landed.
+    engine = VaultEngine(tmp_path / "vault", "t")
+    await engine.open()
+
+    async def engine_for(_name: str) -> VaultEngine:
+        return engine
+
+    load = LoadResult()
+    load.items.extend(
+        _items({**OBSIDIAN_CONFIG, **NOTES, "Orion.md": "---\ntype: project\n---\nOrion\n"})
+    )
+    report = await ImportService(engine_for, limits=CLI_LIMITS).preview(
+        load, source="auto", vault="t"
+    )
+    assert report.source == "obsidian"
+    assert [(item.source_path, item.outcome) for item in report.items] == [
+        ("Orion.md", "created"),
+        ("notes/a.md", "created"),
+        ("notes/b.md", "created"),
+    ]
 
 
 # ------------------------------------------------------- links in the vault
@@ -435,6 +521,49 @@ def test_a_zip_upload_maps_like_the_folder(name: str) -> None:
     from_folder = _pinned(items_from_directory(root))
     assert _mapped(name, from_zip) == _mapped(name, from_folder)
     assert _mapped(name, from_folder)
+
+
+def test_ai_tool_files_keep_their_paths_from_the_home_folder_in_every_transport(
+    tmp_path: Path,
+) -> None:
+    # The guide sends Claude Code's files with paths from the home folder, so
+    # the user's folder and each project never share one (two CLAUDE.md). An
+    # agent's batch, the CLI on a folder holding them under those paths and a
+    # zip of that folder must all keep them, and give the same notes.
+    files = {
+        ".claude/CLAUDE.md": "# User\n",
+        ".claude/projects/-home-u-code-app/memory/MEMORY.md": "- [Role](role.md)\n",
+        ".claude/projects/-home-u-code-app/memory/role.md": (
+            "---\nname: Role\ndescription: d\nmetadata:\n  type: user\n---\nx\n"
+        ),
+        "code/app/CLAUDE.md": "# App\n",
+        "code/app/.claude/rules/style.md": "# Style\n",
+    }
+    folder = tmp_path / "palaia-export"
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for path, text in files.items():
+            (folder / path).parent.mkdir(parents=True, exist_ok=True)
+            (folder / path).write_text(text, encoding="utf-8")
+            archive.write(folder / path, f"palaia-export/{path}")
+    loads = [
+        items_from_batch([(path, text.encode(), PINNED) for path, text in files.items()]),
+        items_from_directory(folder),
+        items_from_zip(buffer.getvalue(), limits=CLI_LIMITS),
+    ]
+    batch, from_folder, from_zip = (_mapped("claude-code", _pinned(load)) for load in loads)
+    assert batch == from_folder == from_zip
+    assert len({permalink for permalink, _, _ in batch}) == len(files)
+
+
+def test_gemini_cli_global_file_from_the_home_folder_is_the_users() -> None:
+    items = _items({".gemini/GEMINI.md": "# Mine\n\n## Gemini Added Memories\n- A fact\n"})
+    titles = [
+        entry.title
+        for entry in get_source("gemini-cli").map(items, ImportOptions())
+        if isinstance(entry, MappedNote)
+    ]
+    assert titles == ["Gemini CLI instructions", "Gemini added memories"]
 
 
 def test_cli_imports_a_profile_by_name_and_by_detection(

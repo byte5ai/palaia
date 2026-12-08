@@ -87,7 +87,7 @@ would write. Both take the same arguments:
 
 | Argument | Meaning |
 |---|---|
-| `files` | the batch: `[{path, text \| base64, modified?}]`. `path` is the file's path inside the export (the source reads structure from it, e.g. v2's `hot/`); `text` for UTF-8 files, `base64` for anything else (a binary file is reported, not imported); `modified` the file's modification time, ISO 8601 with a time zone, which a source may use as the note's date |
+| `files` | the batch: `[{path, text \| base64, modified?}]`. `path` is the file's path inside the export (the source reads structure from it, e.g. v2's `hot/`), for the AI tools from a fixed folder ([below](#ai-tools)); it is the file's identity, so it stays the same in every batch; `text` for UTF-8 files, `base64` for anything else (a binary file is reported, not imported); `modified` the file's modification time, ISO 8601 with a time zone, which a source may use as the note's date |
 | `source` | a registered source name, or `auto` (default) to detect it from the batch; the answer names the detected source, which the agent passes on in the following batches |
 | `exported_at` | when the export was made, recorded in each note's provenance |
 | `destination` | `note` or `capture`, for sources that offer the choice |
@@ -291,15 +291,15 @@ to the user (`AmbiguousSourceError`), never a guess. The levels:
 | `codex` | `raw_memories.md` starting `# Raw Memories`, `memory_summary.md`, or a rollout summary starting `thread_id:` | 92 |
 | `hermes` | a `§` delimiter line in `MEMORY.md`/`USER.md`; else only those two files in a `memories/` folder | 91; 61 |
 | `openclaw` | `SOUL.md` or `IDENTITY.md` next to `MEMORY.md`, `USER.md` or `memory/` | 89 |
-| `claude-code` | an auto-memory file with a memory `type`; else `CLAUDE.md`, `CLAUDE.local.md`, `.claude/rules/` or a bare `memory/MEMORY.md` | 88; 60 |
-| `gemini-cli` | `## Gemini Added Memories` in a `GEMINI.md`, or `tmp/<project>/memory/MEMORY.md`; else a `GEMINI.md` or a bare `memory/MEMORY.md` | 87; 60 |
+| `claude-code` | an auto-memory file with a memory `type` next to its `MEMORY.md` index; else `CLAUDE.md`, `CLAUDE.local.md`, `.claude/rules/` or a bare `memory/MEMORY.md` | 88; 40 |
+| `gemini-cli` | `## Gemini Added Memories` in a `GEMINI.md`, or `tmp/<project>/memory/MEMORY.md`; else a `GEMINI.md` or a bare `memory/MEMORY.md` | 87; 40 |
 | `letta` | a frontmatter-free `MEMORY.md` index next to files with exactly `name` and `description` (older format: `system/` files with a `description`) | 86 |
 | `foam` | `.foam/` or a `.vscode/extensions.json` recommending `foam.foam-vscode` | 84 |
-| `cline` | a Memory Bank core file or Cline rules | 60 |
-| `cursor` | a `.mdc` rule or `.cursorrules` | 60 |
 | `joplin` | Joplin's `YYYY-MM-DD HH:mm:ssZ` dates in frontmatter, or links into `../_resources/` | 52 |
 | `basic-memory` | half the notes or more with a `permalink`; some | 50; 20 |
 | `obsidian` | an `.obsidian/` folder next to notes | 45 |
+| `cline` | a Memory Bank core file or Cline rules | 40 |
+| `cursor` | a `.mdc` rule or `.cursorrules` | 40 |
 | `markdown` | any Markdown file | 10 |
 
 So a basic-memory vault opened in Obsidian is basic-memory, an Obsidian
@@ -309,11 +309,34 @@ and an OpenClaw workspace with a `CLAUDE.md` is OpenClaw's. Project
 instruction files share one level on purpose: a folder holding `CLAUDE.md`
 and `GEMINI.md` (or a Memory Bank and `.cursor/rules/`) is a question, and
 so is a bare `memory/MEMORY.md`, which Claude Code and Gemini CLI both
-write. `server/tests/importers/test_markdown_profiles.py` pins these cases.
+write. That level is below the note apps' own markers, since a notes vault
+often holds such a file: an Obsidian or basic-memory vault with a
+`CLAUDE.md`, a `GEMINI.md` or a note named `progress.md` is the vault, and
+so is one whose notes carry `type: project` or `reference` (Claude Code's
+memory types), which count for Claude Code only next to its `MEMORY.md`
+index. `server/tests/importers/test_markdown_profiles.py` pins these cases.
 
 ### AI tools
 
-**Claude Code** (`claude-code`; `~/.claude/` or a project). `CLAUDE.md`,
+**Paths.** A file's path is its identity in the import (it makes the
+permalink), and the AI tools keep files of the same name in several
+folders: `~/.claude/CLAUDE.md` and every project's `CLAUDE.md`, one OpenClaw
+workspace or Letta agent next to the other. Imported relative to each
+folder, two of them share a path, and the second is reported as already
+imported and left out. So their files go in with paths from one fixed
+folder, the same in every import: the home folder for Claude Code, Gemini
+CLI, Cline and Cursor, whose files sit in the user folder and in each
+project (`.claude/CLAUDE.md`, `.claude/projects/<project>/memory/…`,
+`code/app/CLAUDE.md`, `code/app/.claude/rules/…`; a project outside the
+home folder by its full path without the leading `/`), the tool's own
+folder for Codex, OpenClaw, Hermes and Letta (`memories/…` from `~/.codex`,
+`workspace-ops/MEMORY.md` from `~/.openclaw`). A connected agent sends them
+so, in as many batches as it needs, each folder's files in one batch (the
+migration guide tells it how). For the CLI or the dashboard, copy them into
+one folder under those paths and import that folder, or a zip of the folder
+itself (a zip's single top folder is dropped, the paths below it stay).
+
+**Claude Code** (`claude-code`; `~/.claude/` and projects). `CLAUDE.md`,
 `.claude/CLAUDE.md`, `CLAUDE.local.md` (also in subfolders) become `rule`
 notes titled "Claude Code instructions" (`… for <folder>`, "local"
 instructions for `CLAUDE.local.md`); `.claude/rules/**/*.md` become `rule`
@@ -338,7 +361,7 @@ these files are generated state without a documented schema; the profile
 reads the layout the current source writes. *Skipped*: `skills/` (the
 memory agent's procedures); other files are not memory.
 
-**Gemini CLI** (`gemini-cli`; `~/.gemini/` or a project). A `GEMINI.md` is
+**Gemini CLI** (`gemini-cli`; `~/.gemini/` and projects). A `GEMINI.md` is
 a `rule` note "Gemini CLI instructions" (`… for <folder>`); its
 `## Gemini Added Memories` section (the old `save_memory` tool's facts)
 becomes a note of its own, "Gemini added memories", each fact a
