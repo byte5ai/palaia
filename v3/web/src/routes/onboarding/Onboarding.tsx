@@ -661,6 +661,7 @@ function DoneStep({
           </li>
         ))}
       </ul>
+      <p className="t-sm t-muted">{t.migrateHint(t.migratePhrase)}</p>
     </StepperPanel>
   );
 }

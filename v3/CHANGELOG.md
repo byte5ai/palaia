@@ -151,6 +151,15 @@ capability a user would notice.
   become searchable fields. Attachments are not imported yet: each one is
   named in its note and in the report. For Logseq, Bear, Joplin and Apple
   Notes, `docs/import-mappings.md` says how to export Markdown. (#743)
+- **Setup asks about the memory you already have.** At its end, once an AI
+  app has saved and found a note and your apps are connected, the setup
+  guide asks once whether you keep notes or an AI memory somewhere else
+  (Claude, ChatGPT, Obsidian, another memory tool). Yes: it brings it in
+  with you, first a preview, then the import on your go. Not now: it tells
+  you how to start it any time, by telling any AI app connected to palaia
+  "bring my old memory into palaia" (German: "Hol mein altes Gedächtnis
+  nach palaia"). The setup's last page in the dashboard says the same, in
+  English and German. Nothing in the old tool is changed. (#745)
 
 ## 3.0.0-rc13 — 2026-11-30 (release candidate)
 

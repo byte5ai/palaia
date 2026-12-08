@@ -111,6 +111,12 @@ export const onboardingMessages = defineMessages("onboarding", {
     waitingFirst: "Waiting for the first request",
     pillDone: "Done",
     pillOpen: "Open",
+    // Issue 745: the sentence that starts bringing an existing memory in,
+    // the same one the install skill gives at its end.
+    migrateHint: (phrase: string) =>
+      `Have notes or an AI memory somewhere else? Any time, tell an AI app connected to ` +
+      `palaia “${phrase}”. Nothing in the old tool is changed.`,
+    migratePhrase: "bring my old memory into palaia",
     // RestartByHand
     restartByHandTitle: "Restart palaia on its server",
     restartByHandText: (command: ReactNode) => (
@@ -222,6 +228,10 @@ export const onboardingMessages = defineMessages("onboarding", {
     waitingFirst: "Wartet auf die erste Anfrage",
     pillDone: "Erledigt",
     pillOpen: "Offen",
+    migrateHint: (phrase: string) =>
+      `Notizen oder ein KI-Gedächtnis woanders? Sag jederzeit einer mit palaia verbundenen ` +
+      `KI-App „${phrase}“. Im alten Tool ändert sich nichts.`,
+    migratePhrase: "Hol mein altes Gedächtnis nach palaia",
     restartByHandTitle: "Starte palaia auf seinem Server neu",
     restartByHandText: (command: ReactNode) => (
       <>Dieses palaia kann sich hier nicht selbst neu starten. Führ {command} dort aus, wo es läuft.</>
