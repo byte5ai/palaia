@@ -151,6 +151,16 @@ capability a user would notice.
   become searchable fields. Attachments are not imported yet: each one is
   named in its note and in the report. For Logseq, Bear, Joplin and Apple
   Notes, `docs/import-mappings.md` says how to export Markdown. (#743)
+- **Memories from 14 more tools.** The import reads the memory files of
+  Claude Code, Codex, Gemini CLI, Cline, Cursor, OpenClaw, Hermes Agent,
+  Letta and MemPalace exports, the notes of Obsidian, Logseq, Foam,
+  Dendron and Joplin, and any folder of Markdown files. It knows each
+  tool's layout: titles, tags, aliases and the original dates land in the
+  note, links between the imported notes keep working, instruction files
+  such as `CLAUDE.md` or Cursor rules become rules, Hermes and MemPalace
+  files become one note per entry, and settings, persona and generated
+  files are reported instead of imported. `auto` recognises the tool and
+  asks when a folder fits two. (#740)
 
 ## 3.0.0-rc13 — 2026-11-30 (release candidate)
 

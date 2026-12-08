@@ -1,0 +1,3 @@
+- [User role](user_role.md) — Alex is a backend developer on the shop
+- [Testing feedback](feedback_testing.md) — integration tests hit a real database
+- [Release freeze](project_release.md) — merge freeze before the winter release

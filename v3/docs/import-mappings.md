@@ -9,6 +9,16 @@
 > byte-exact vault output and report in `expected/` — exercised by
 > `server/tests/importers/`.
 
+Sections: [palaia v2](#palaia-v2--v3), [basic-memory](#basic-memory--v3),
+the [Markdown memories of other tools](#markdown-memories-from-other-tools-740)
+(AI tools and note apps), the
+[MemPalace knowledge graph](#mempalace-knowledge-graph--v3),
+[Mem0](#mem0--v3), the
+[chat apps](#chat-apps-claudeai-chatgpt-gemini-app--v3),
+[Evernote](#evernote-enex--v3), [Roam Research](#roam-research-json--v3),
+[Notion](#notion-markdown--csv--v3) and
+[other note apps](#other-note-apps).
+
 The v2 and basic-memory importers are read-only clean-room
 re-implementations of the source on-disk format: neither imports code from
 the v2 `palaia/` package (the hard track-separation rule in
@@ -90,6 +100,11 @@ once: its links, databases and row pages are resolved across files, so a
 Notion export split over several batches imports with links and row
 properties left as written. Import a Notion export through the CLI or the
 dashboard.
+The Markdown profiles (#740) map file by file too, but read some things
+across files (links between notes, Logseq's settings, Letta's indexes):
+across batches those come out differently, so a note-app vault or any
+export larger than one batch goes through the CLI or the dashboard
+([details](#markdown-memories-from-other-tools-740)).
 No MCP App (MASTERPLAN §4 rule 8): the report is text plus structured
 content, and the dashboard is the visual surface for people.
 
@@ -172,6 +187,265 @@ file (basic-memory indexes attachments as opaque entities; v3 import does
 not ingest attachments in v1); a file whose frontmatter fence is present but
 unparseable YAML; a file that cannot be decoded as UTF-8.
 
+## Markdown memories from other tools (#740)
+
+Most memories people bring along are Markdown files on disk, each tool with
+its own dialect: folder layout, link syntax, metadata syntax, entry
+delimiters, timestamps. One generic Markdown importer
+(`importers/markdown.py`) does what they share; a **profile** per tool (one
+registered source, `importers/<tool>_source.py`) knows its tool's layout and
+dialect. Every format rule comes from the tool's own documentation or source
+code, named in the profile's module docstring and in its fixture's
+`README.md`; the tools' code is read as a format reference only, nothing of
+it is copied or vendored.
+
+### What every profile does
+
+- **Where notes land**: `imported/<source>/<folders>/<slug>-<digest>`, the
+  folders and slug from the source path (tool-specific parts such as the
+  time prefix of Codex's rollout summaries or Dendron's dotted names
+  cleaned up), the digest from the full source path, so two files never
+  collide and a re-run proposes the same permalinks. A file split into several notes (Hermes entries,
+  Codex threads, MemPalace drawers, Gemini's saved facts) gives each part a
+  key of its own, recorded as `import.source_key`.
+- **Frontmatter**: `title`, `tags`/`tag`, `aliases`/`alias` and a `type`
+  palaia knows (format spec §6) are read; any other `type` is kept as
+  `import.source_type`. Keys palaia gives a meaning of its own —
+  `permalink`, `origin`, `scope`, `status`, `capture_id`, `schema` — move
+  to `import.source_<key>` and are never applied (a source's
+  `scope: private` does not change who sees the note). Every other key is
+  kept verbatim (format spec §2); YAML dates in them become ISO 8601
+  strings.
+- **Dates**: frontmatter `created`/`date` and `updated`/`modified` → the
+  tool's own field (Dendron's millisecond timestamps, Codex's `updated_at`,
+  MemPalace's `filed_at`) → a date in the file name → the file's mtime,
+  normalised to ISO 8601 UTC. The note's `created`/`modified` carry the
+  result; `import.created_from`/`updated_from` mark a time taken from the
+  file name or mtime, and `import.created_original`/`updated_original`
+  keep the source's text when the conversion was ambiguous (a date without
+  time or zone).
+- **Titles**: as the profile says below. A title with a date or version
+  token (format spec §4.1, e.g. a daily note `2026-11-20`) loses the token,
+  or becomes `Imported <tool> entry <hash>` when nothing else is left; the
+  original stays in an `- [imported-title]` line.
+- **Links**: a wikilink or Markdown link to another imported note becomes
+  `[[<permalink>|<text as shown>]]` (`#heading` and `#^block` kept), an
+  embed `![[<permalink>]]`; it resolves by exact permalink (format spec
+  §3.2) and in Obsidian too. Markdown links become wikilinks because
+  palaia's graph reads wikilinks only (§5). A name two notes share links to
+  the one in the linking note's folder. Links to anything that is not
+  imported (attachments, pages the export does not have, URLs) stay as
+  written; code is never touched; in a table row the shown text is dropped,
+  since palaia's link grammar has no `\|`.
+- **Inline `#tags`**: the note apps (Obsidian, Logseq, Foam, Dendron, a
+  plain folder) count them as tags of the note, so they also go into
+  `tags`; they stay in the text.
+- **Skipped, with the reason in the report**: files that are not notes
+  (attachments and other binaries — v3 import does not take attachments
+  yet —, tool files such as canvases or schemas), empty files, broken YAML
+  frontmatter. Hidden folders (`.git`, `.trash`, a tool's settings) and
+  files a profile does not read at all (a tool's settings, caches, session
+  logs) are left out silently.
+- **Destination**: notes, except MemPalace drawers, which land in the inbox
+  as captures. `--as capture` (or `destination: capture`) sends any
+  profile's items through the curator instead; `--as note` files MemPalace
+  drawers as notes.
+
+**One import or several batches.** The Markdown profiles map their notes
+file by file, but some read one file to map another: links are rewritten
+only to notes of the same import, Logseq reads `logseq/config.edn` for its
+page names and resolves block references within the import, and Letta,
+Claude Code and Cline tell memory from other files by their index and core
+files. An agent's MCP batch is one import of its own, so across batches a
+wikilink stays as written (it still resolves by title or alias), a Markdown
+link stays a Markdown link, and a page or memory file may be named or
+sorted differently. A note-app vault, or any export larger than one batch,
+goes through the CLI or the dashboard, where the whole export is one import.
+
+### Auto-detection
+
+`auto` scores every source and takes the single best; a tie is a question
+to the user (`AmbiguousSourceError`), never a guess. The levels:
+
+| Source | Recognised by | Score |
+|---|---|---|
+| `mempalace` (#742) | a `mempalace_kg_timeline` result (`.json`/`.jsonl`) | 100 |
+| `mem0` (#742) | Mem0's CLI listing or `get_all` result; a bare list of Mem0 records | 100; 50 |
+| `claude-ai`, `chatgpt`, `gemini-app` (#741) | a pasted export starting `palaia-export: <app>`; else one text in the strict memory-line shape (all three, so `auto` asks) | 100; 40 |
+| `evernote`, `roam` (#743) | an `.enex` file; a Roam JSON export | 100 |
+| `notion` (#743) | half the `.md`/`.csv` names or more ending in Notion's 32-hex-digit ID; some | 100; 30 |
+| `logseq` | `logseq/config.edn` | 95 |
+| `dendron` | `dendron.yml` or a `*.schema.yml`; else most notes with an `id` and a millisecond `updated` | 94; 54 |
+| `mempalace-export` | a room file (`# wing / room` with `## <drawer>` sections) | 93 |
+| `codex` | `raw_memories.md` starting `# Raw Memories`, `memory_summary.md`, or a rollout summary starting `thread_id:` | 92 |
+| `hermes` | a `§` delimiter line in `MEMORY.md`/`USER.md`; else only those two files in a `memories/` folder | 91; 61 |
+| `openclaw` | `SOUL.md` or `IDENTITY.md` next to `MEMORY.md`, `USER.md` or `memory/` | 89 |
+| `claude-code` | an auto-memory file with a memory `type`; else `CLAUDE.md`, `CLAUDE.local.md`, `.claude/rules/` or a bare `memory/MEMORY.md` | 88; 60 |
+| `gemini-cli` | `## Gemini Added Memories` in a `GEMINI.md`, or `tmp/<project>/memory/MEMORY.md`; else a `GEMINI.md` or a bare `memory/MEMORY.md` | 87; 60 |
+| `letta` | a frontmatter-free `MEMORY.md` index next to files with exactly `name` and `description` (older format: `system/` files with a `description`) | 86 |
+| `foam` | `.foam/` or a `.vscode/extensions.json` recommending `foam.foam-vscode` | 84 |
+| `cline` | a Memory Bank core file or Cline rules | 60 |
+| `cursor` | a `.mdc` rule or `.cursorrules` | 60 |
+| `joplin` | Joplin's `YYYY-MM-DD HH:mm:ssZ` dates in frontmatter, or links into `../_resources/` | 52 |
+| `basic-memory` | half the notes or more with a `permalink`; some | 50; 20 |
+| `obsidian` | an `.obsidian/` folder next to notes | 45 |
+| `markdown` | any Markdown file | 10 |
+
+So a basic-memory vault opened in Obsidian is basic-memory, an Obsidian
+vault with a few permalinks is Obsidian, a Logseq graph, Foam workspace,
+Dendron vault, Joplin or Notion export opened in Obsidian is that tool's,
+and an OpenClaw workspace with a `CLAUDE.md` is OpenClaw's. Project
+instruction files share one level on purpose: a folder holding `CLAUDE.md`
+and `GEMINI.md` (or a Memory Bank and `.cursor/rules/`) is a question, and
+so is a bare `memory/MEMORY.md`, which Claude Code and Gemini CLI both
+write. `server/tests/importers/test_markdown_profiles.py` pins these cases.
+
+### AI tools
+
+**Claude Code** (`claude-code`; `~/.claude/` or a project). `CLAUDE.md`,
+`.claude/CLAUDE.md`, `CLAUDE.local.md` (also in subfolders) become `rule`
+notes titled "Claude Code instructions" (`… for <folder>`, "local"
+instructions for `CLAUDE.local.md`); `.claude/rules/**/*.md` become `rule`
+notes titled by their first heading, `paths` kept. Auto memory
+(`projects/<project>/memory/`): each memory file is a note titled by its
+`name` (else its file name); `feedback` memories (how to work) become
+`rule`, the other kinds `note`, the kind kept as `memory_type`;
+`modified` (top level, or nested under `metadata` as current Claude Code
+writes it) is the note's time. `MEMORY.md` becomes "Claude Code memory
+index for <project>", its links pointing at the imported memories.
+*Lossy*: `@path` imports stay as written (they name project files, not
+memory). *Skipped*: other files at the top of a folder that is not an
+auto-memory folder; `settings.json`, `commands/`, session logs are not
+read.
+
+**OpenAI Codex** (`codex`; `~/.codex/memories/` or `memories_v2/`). One
+note per thread of `raw_memories.md` (titled by the memory's
+`description`, the header lines as `codex_*` keys, `updated_at` as its
+time), one per rollout summary (titled by its heading), one per
+`# Task Group:` of `MEMORY.md`, one for `memory_summary.md`. *Lossy*:
+these files are generated state without a documented schema; the profile
+reads the layout the current source writes. *Skipped*: `skills/` (the
+memory agent's procedures); other files are not memory.
+
+**Gemini CLI** (`gemini-cli`; `~/.gemini/` or a project). A `GEMINI.md` is
+a `rule` note "Gemini CLI instructions" (`… for <folder>`); its
+`## Gemini Added Memories` section (the old `save_memory` tool's facts)
+becomes a note of its own, "Gemini added memories", each fact a
+`- [memory] …` observation. The private project memory
+(`tmp/<project>/memory/`) becomes notes, `MEMORY.md` titled "Gemini CLI
+project memory". *Lossy*: `@file` imports stay as written; a context file
+renamed through `context.fileName` (for example `AGENTS.md`) is not read
+— import it with the `markdown` profile.
+
+**Cline** (`cline`; a project). The six Memory Bank core files become
+notes titled by their role ("Project brief", "Product context", "Active
+context", "System patterns", "Tech context", "Progress"); other files in
+`memory-bank/` are notes titled by their heading. `.clinerules/`,
+`.cline/rules/` and an old single `.clinerules` file become `rule` notes.
+Dates: file mtime (the files carry none). *Skipped*: other project files.
+
+**Cursor** (`cursor`; a project). Each `.cursor/rules/**/*.mdc` rule is a
+`rule` note titled by its file name, `description`, `globs`, `alwaysApply`
+kept as keys; `.cursorrules` is the `rule` note "Cursor rules". A rule
+whose frontmatter YAML rejects (an unquoted `globs: *.ts`, which Cursor
+accepts) is read line by line. *Skipped*: `.md` files in `.cursor/rules/`
+(Cursor ignores them). Cursor's own Memories feature was removed in 2.1;
+nothing else to import.
+
+**OpenClaw** (`openclaw`; `~/.openclaw/workspace[-<agent>]`). `MEMORY.md`
+becomes "OpenClaw long-term memory", `USER.md` the `person` note "OpenClaw
+user profile", each daily note `memory/YYYY-MM-DD[-<slug>].md` a note
+dated by its name and titled by its heading, else its slug, else the
+import fallback. *Skipped*: `AGENTS.md`, `SOUL.md`, `IDENTITY.md`,
+`BOOT.md`, `BOOTSTRAP.md` (persona and instructions), `HEARTBEAT.md`,
+`TOOLS.md` (retired), `DREAMS.md` and `memory/dreaming/` (generated
+reports), `memory/imports/` (copies of other tools' memory: import those
+tools' own files).
+
+**Hermes Agent** (`hermes`; `~/.hermes/memories/` or a profile's). Each
+entry of `MEMORY.md` and `USER.md` — entries end at a line holding only
+`§` — becomes one note titled by its first line; duplicates count once, as
+in Hermes. An entry's identity is its file plus a hash of its text, so a
+re-run after Hermes added entries imports only the new ones. Dates: the
+file's mtime (entries carry none).
+
+**Letta** (`letta`; an agent's memory repo
+`~/.letta/agents/<id>/memory/`). Each memory file is a note titled by its
+`name` (else its label); `human` is a `person` note, `persona` (the
+agent's own instructions) a `rule`; `description`, `limit`, `read_only`
+kept. Index files become "Letta memory index" notes linking to the
+imported memories. *Lossy*: Letta keeps dates only in the repo's git
+history, so the times are the files' mtimes. *Skipped*: a file in a folder
+without its own `MEMORY.md` index (Letta does not load it); `skills/` is
+not read.
+
+**MemPalace export** (`mempalace-export`; the folder `mempalace export`
+writes; the knowledge graph is the `mempalace` source, #742). One
+inbox capture per drawer: `[entity]` the wing and room, `[raw]` the drawer
+text, `[source]` its source file and filing time, `filed_at` as its time,
+drawer id, wing, room and source file in `import`. `--as note` files
+drawers as notes under `imported/mempalace-export/<wing>/<room>`. *Skipped*:
+`index.md` (counts only).
+
+### Note apps
+
+**Obsidian** (`obsidian`; a vault). One note per `.md` file, titled by its
+`title` or file name. Properties as above (`cssclasses` and other keys
+kept), nested inline tags, `[[Note|Alias]]`, `[[Note#Heading]]`,
+`[[Note#^block]]`, `[[Folder/Note]]`, embeds and URL-encoded Markdown
+links all rewritten. Callouts, `%%comments%%` and block ids stay as
+written. *Lossy*: embeds of attachments stay as written (attachments are
+not imported). *Skipped*: `.canvas` and `.base` files (not notes),
+attachments; `.obsidian/` and `.trash/` are not read.
+
+**Logseq** (`logseq`; a file graph). One note per page and journal. A
+page's name comes from its file name as `config.edn` says
+(`:triple-lowbar`: `Orion___Release plan.md` is `Orion/Release plan`;
+otherwise the legacy rule), or its `title::` property; a journal
+`journals/2026_11_20.md` is dated by its name, keeps its Logseq title
+("Nov 20th, 2026") as an alias and gets the import fallback title. The
+first block's `key:: value` properties become frontmatter (`alias`,
+`tags` as above). A block with an `id::` gets a palaia block anchor
+(`^` and the uuid's 32 hex digits) instead of the `id::` line, and a
+`((uuid))` reference becomes a link to that anchor, shown as the block's
+text. `[[Page]]` and `#[[tag]]` references to imported pages become
+permalink links. *Lossy*: the outline stays a Markdown list; a reference
+to a page the graph has no file for stays as written. *Skipped*: Org-mode
+pages, whiteboards, attachments, `config.edn` (read, not imported). A
+Logseq DB-version graph is not a file graph: import its Markdown mirror.
+
+**Foam** (`foam`; a workspace). One note per file, titled by `title`,
+else the first heading, else the file name (Foam's own order);
+comma-separated `alias` read. The link reference definitions Foam appends
+for its wikilinks are dropped (kept, every link would appear twice); a
+definition the user wrote for a Markdown reference link stays.
+`journal/YYYY-MM-DD.md` is dated by its name.
+
+**Dendron** (`dendron`; a workspace or vault). The dotted name becomes
+folders: `project.orion.release.md` lands at
+`imported/dendron/<vault>/project/orion/release-…`. `title`, the
+millisecond `created`/`updated`, `#tags` with dots; `id`, `desc` and other
+keys kept. Alias-left wikilinks `[[shown|note.name]]` and cross-vault
+`[[dendron://vault/note]]` are rewritten. *Skipped*: `*.schema.yml`.
+
+**Joplin** (`joplin`; a "Markdown + Front Matter" or "Markdown" export).
+Notebook folders stay folders; `title`, `tags`, `created`, `updated` (UTC)
+read, `source`, `author`, location, `completed?`, `due` kept. Links to other
+exported notes (relative paths) are rewritten. *Lossy*: links into
+`_resources/` stay as written; a link to a note outside the export stays
+`:/<id>`. *Skipped*: `_resources/` (attachments), HTML notes; `_folder.yml`
+(a notebook icon) is not read. A "Markdown" export without frontmatter and
+without resources looks like any Markdown folder: name `joplin`
+explicitly.
+
+A **Notion** export has its own importer, [`notion`](#notion-markdown--csv--v3)
+(#743).
+
+**Any Markdown folder** (`markdown`; the fallback). Title from `title`,
+else the first heading, else the file name; tags from YAML and inline
+`#tags`; dates from frontmatter, a date in the file name, else the mtime;
+wikilinks by file name and relative Markdown links rewritten. *Skipped*:
+non-Markdown files, empty files, broken frontmatter.
 ## MemPalace knowledge graph → v3
 
 Source name `mempalace`. MemPalace keeps its temporal knowledge graph in

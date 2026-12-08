@@ -1,0 +1,51 @@
+{
+  "source": "logseq",
+  "source_path": "fixture",
+  "vault": "golden",
+  "detected": false,
+  "dry_run": false,
+  "created": 3,
+  "already_imported": 0,
+  "unmappable": 3,
+  "total": 6,
+  "items": [
+    {
+      "source_path": "journals/2026_11_20.md",
+      "permalink": "imported/logseq/journals/entry-bagfhfojgk",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Logseq graph note -> imported/logseq/journals/entry-bagfhfojgk",
+      "commit": true
+    },
+    {
+      "source_path": "pages/Orion___Release plan.md",
+      "permalink": "imported/logseq/pages/orion-release-plan-efbpedjace",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Logseq graph note -> imported/logseq/pages/orion-release-plan-efbpedjace",
+      "commit": true
+    },
+    {
+      "source_path": "pages/Project Orion.md",
+      "permalink": "imported/logseq/pages/project-orion-pfhhaeifmn",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Logseq graph note -> imported/logseq/pages/project-orion-pfhhaeifmn",
+      "commit": true
+    }
+  ],
+  "skipped": [
+    {
+      "source_path": "logseq/config.edn",
+      "reason": "Logseq settings; read for the page file name format, not imported"
+    },
+    {
+      "source_path": "pages/notes.org",
+      "reason": "Org-mode page; this import takes Markdown pages only"
+    },
+    {
+      "source_path": "whiteboards/board.edn",
+      "reason": "Logseq whiteboard, not a page"
+    }
+  ]
+}

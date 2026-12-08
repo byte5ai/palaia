@@ -1,0 +1,38 @@
+{
+  "source": "gemini-cli",
+  "source_path": "fixture",
+  "vault": "golden",
+  "detected": false,
+  "dry_run": false,
+  "created": 3,
+  "already_imported": 0,
+  "unmappable": 0,
+  "total": 3,
+  "items": [
+    {
+      "source_path": "GEMINI.md",
+      "permalink": "imported/gemini-cli/gemini-oemkonmink",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Gemini CLI memory rule -> imported/gemini-cli/gemini-oemkonmink",
+      "commit": true
+    },
+    {
+      "source_path": "GEMINI.md",
+      "permalink": "imported/gemini-cli/gemini-added-memories-olocdgilnh",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Gemini CLI memory note -> imported/gemini-cli/gemini-added-memories-olocdgilnh",
+      "commit": true
+    },
+    {
+      "source_path": "tmp/shop-app/memory/MEMORY.md",
+      "permalink": "imported/gemini-cli/tmp/shop-app/memory/memory-opgnfiplhn",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Gemini CLI memory note -> imported/gemini-cli/tmp/shop-app/memory/memory-opgnfiplhn",
+      "commit": true
+    }
+  ],
+  "skipped": []
+}
