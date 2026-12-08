@@ -1,0 +1,60 @@
+{
+  "results": [
+    {
+      "id": "3128459a-354c-4552-b4df-3b24f9fdb6c2",
+      "memory": "Release checklist:\n1. run the migrations\n2. tag the release\n3. post the notes",
+      "hash": "3845fbb0c918da00e3e0870f717e197c",
+      "metadata": {
+        "category": "process"
+      },
+      "created_at": "2026-12-08T19:35:38.109054+00:00",
+      "updated_at": "2026-12-08T19:35:38.109054+00:00",
+      "user_id": "alex",
+      "role": "user"
+    },
+    {
+      "id": "5e36d62c-6b0a-48fb-ae47-43d1fc4faccd",
+      "memory": "Works from the Lisbon office on Tuesdays",
+      "hash": "f38d6002b43d072f105b602f40924216",
+      "metadata": null,
+      "created_at": "2026-12-08T19:35:38.068732+00:00",
+      "updated_at": "2026-12-08T19:35:38.068732+00:00",
+      "user_id": "alex",
+      "role": "user"
+    },
+    {
+      "id": "9a5ee3b3-25f2-4fac-bffe-294c08a5fc5a",
+      "memory": "Is planning the team offsite for the third quarter",
+      "hash": "ca7fb64281a0b091ad18ec2340c83641",
+      "metadata": null,
+      "created_at": "2026-12-08T19:35:38.082004+00:00",
+      "updated_at": "2026-12-08T19:35:38.082004+00:00",
+      "user_id": "alex",
+      "role": "user",
+      "expiration_date": "2026-03-31"
+    },
+    {
+      "id": "ab8f696a-8ad6-4571-9a4c-8405553080b0",
+      "memory": "Wants a weekly summary every Friday",
+      "hash": "61cec58121e56219ad87f05f8aef3d85",
+      "metadata": null,
+      "created_at": "2026-12-08T19:35:38.094933+00:00",
+      "updated_at": "2026-12-08T19:35:38.094933+00:00",
+      "user_id": "alex",
+      "run_id": "onboarding",
+      "role": "user"
+    },
+    {
+      "id": "bb1fe169-ce2d-420d-910e-dc58d37f4f01",
+      "memory": "Prefers dark mode and vim keybindings",
+      "hash": "601230ac046ded9649d42a38243698b1",
+      "metadata": {
+        "source": "settings page"
+      },
+      "created_at": "2026-12-08T19:35:38.040378+00:00",
+      "updated_at": "2026-12-08T19:35:38.040378+00:00",
+      "user_id": "alex",
+      "role": "user"
+    }
+  ]
+}

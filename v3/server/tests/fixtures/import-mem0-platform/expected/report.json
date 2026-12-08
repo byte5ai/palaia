@@ -1,0 +1,30 @@
+{
+  "source": "mem0",
+  "source_path": "fixture",
+  "vault": "golden",
+  "detected": false,
+  "dry_run": false,
+  "created": 2,
+  "already_imported": 0,
+  "unmappable": 0,
+  "total": 2,
+  "items": [
+    {
+      "source_path": "page-1.json",
+      "permalink": "inbox/mem0-alex-is-planning-a-trip-to-san-jmiialcfdb",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "Mem0 capture -> inbox/mem0-alex-is-planning-a-trip-to-san-jmiialcfdb",
+      "commit": true
+    },
+    {
+      "source_path": "page-1.json",
+      "permalink": "inbox/mem0-alex-prefers-vegetarian-restaurants-oochaoogmb",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "Mem0 capture -> inbox/mem0-alex-prefers-vegetarian-restaurants-oochaoogmb",
+      "commit": true
+    }
+  ],
+  "skipped": []
+}

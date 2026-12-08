@@ -1,0 +1,59 @@
+{
+  "source": "mem0",
+  "source_path": "fixture",
+  "vault": "golden",
+  "detected": false,
+  "dry_run": false,
+  "created": 5,
+  "already_imported": 0,
+  "unmappable": 1,
+  "total": 6,
+  "items": [
+    {
+      "source_path": "mem0-alex.json",
+      "permalink": "inbox/mem0-release-checklist-hdhggphgeb",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "Mem0 capture -> inbox/mem0-release-checklist-hdhggphgeb",
+      "commit": true
+    },
+    {
+      "source_path": "mem0-alex.json",
+      "permalink": "inbox/mem0-works-from-the-lisbon-office-on-tuesdays-nmlbckconp",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "Mem0 capture -> inbox/mem0-works-from-the-lisbon-office-on-tuesdays-nmlbckconp",
+      "commit": true
+    },
+    {
+      "source_path": "mem0-alex.json",
+      "permalink": "inbox/mem0-wants-a-weekly-summary-every-friday-fmmdnhaalj",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "Mem0 capture -> inbox/mem0-wants-a-weekly-summary-every-friday-fmmdnhaalj",
+      "commit": true
+    },
+    {
+      "source_path": "mem0-alex.json",
+      "permalink": "inbox/mem0-prefers-dark-mode-and-vim-keybindings-cakjoihfio",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "Mem0 capture -> inbox/mem0-prefers-dark-mode-and-vim-keybindings-cakjoihfio",
+      "commit": true
+    },
+    {
+      "source_path": "mem0-support-bot.json",
+      "permalink": "inbox/mem0-answers-in-english-unless-the-customer-amamfnodpb",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "Mem0 capture -> inbox/mem0-answers-in-english-unless-the-customer-amamfnodpb",
+      "commit": true
+    }
+  ],
+  "skipped": [
+    {
+      "source_path": "mem0-alex.json#9a5ee3b3-25f2-4fac-bffe-294c08a5fc5a",
+      "reason": "Mem0 memory 9a5ee3b3-25f2-4fac-bffe-294c08a5fc5a expired on 2026-03-31, before the export (2026-12-08); skipped. Fix: import it anyway with --option expired=include."
+    }
+  ]
+}
