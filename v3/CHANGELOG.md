@@ -31,20 +31,24 @@ capability a user would notice.
 
 ### Add-ons
 
-- **Browse shows only add-ons that work.** The public MCP registry lists
-  thousands of servers, and most of them need something palaia cannot
-  supply yet: a sign-in, a key in a header, or a program your server does
-  not have. Browse now leaves those out. Your server sends each listed
-  address one test request (never to an address inside your network) and
-  remembers the answer for up to a day. A search reads further registry
-  pages, so the list stays full. (#735)
+- **Browse leaves out add-ons palaia cannot run.** The public MCP registry
+  lists thousands of servers, and many need something palaia cannot
+  supply yet: a key in a header, or a program your server does not have.
+  Browse now leaves those out, judged from the listing alone, so browsing
+  contacts none of the listed servers. Whether a server wants a sign-in
+  palaia cannot do yet is checked when you open it: palaia asks that one
+  server (never an address inside your network), says so, and offers no
+  install. A search reads further registry pages, so the list stays full.
+  (#735)
 
 ### Fixed
 
-- **Registry packages are read correctly.** palaia read the registry's
-  package fields in a spelling the live registry does not use, so every
-  npm, PyPI or NuGet listing was refused at install and container images
-  were never recognized. (#735)
+- **Add-ons from the public registry install again.** Their names contain
+  a `/`, so opening, consenting to and installing one answered "not found";
+  palaia also asked the registry for a listing at an address it no longer
+  serves, and read its package fields in a spelling it does not use, so
+  every npm, PyPI or NuGet listing was refused and container images were
+  never recognized. (#735)
 
 ## 3.0.0-rc13 — 2026-11-30 (release candidate)
 

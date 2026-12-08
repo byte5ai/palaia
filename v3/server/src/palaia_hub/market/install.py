@@ -658,6 +658,12 @@ class InstallService:
         """What installing ``entry`` would run — without installing, pulling
         or storing anything (issue #349)."""
         if entry.kind == "remote" and entry.source.type == "url":
+            # Issue #735: a public-registry server that wants a sign-in
+            # cannot work (no OAuth client for upstreams yet). Checked here,
+            # when the owner opens the entry, and so again before consent.
+            reach = await self.market_service.check_remote(entry)
+            if not reach.usable:
+                raise MarketInstallError(f"{entry.name!r} cannot be installed: {reach.reason}")
             return _preview("http", url=entry.source.value)
         if entry.kind == "remote" and entry.source.type == "registry_ref":
             target = await _resolve_registry_target(entry, market_service=self.market_service)
@@ -1013,16 +1019,16 @@ class InstallService:
 def build_market_install_router(service: InstallService) -> APIRouter:
     router = APIRouter(prefix="/api/market", tags=["market"])
 
-    @router.get("/entry/{entry_id}/plan", response_model=PlanPreview)
+    @router.get("/entry/{entry_id:path}/plan", response_model=PlanPreview)
     async def plan_preview(entry_id: str) -> PlanPreview:
         """What installing this entry would run — for the consent screen (#349)."""
         return await service.preview(entry_id)
 
-    @router.post("/entry/{entry_id}/consent", response_model=ConsentTokenOut)
+    @router.post("/entry/{entry_id:path}/consent", response_model=ConsentTokenOut)
     async def issue_consent(entry_id: str) -> ConsentTokenOut:
         return await service.issue_consent(entry_id)
 
-    @router.post("/entry/{entry_id}/install", response_model=InstalledAddonOut)
+    @router.post("/entry/{entry_id:path}/install", response_model=InstalledAddonOut)
     async def install_entry(entry_id: str, body: InstallRequest) -> InstalledAddonOut:
         return await service.install(entry_id, body)
 

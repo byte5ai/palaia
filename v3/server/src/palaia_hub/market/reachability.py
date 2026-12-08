@@ -2,9 +2,10 @@
 
 About half of the registry's remote servers answer an MCP ``initialize``
 with ``401``: they want an OAuth sign-in, which palaia cannot do for an
-upstream (SPEC-302 non-goal). Nothing in the listing says so, so the
-marketplace asks the server itself, the way palaia's own upstream client
-would, and hides it when it does not answer.
+upstream (SPEC-302 non-goal). Nothing in the listing says so, so when the
+owner opens such an entry, palaia asks that one server, the way its own
+upstream client would, and refuses the install when it wants a sign-in.
+Browsing never contacts a listed server.
 
 Every check is bounded and safe to run from a dashboard request:
 
@@ -12,12 +13,10 @@ Every check is bounded and safe to run from a dashboard request:
   that is or resolves to loopback, a private network, link-local (cloud
   metadata) or any other non-global address is never contacted. A redirect
   is followed only to another public address.
-- **Bounded.** Each request has a timeout, the body is never read, and a
-  batch stops at a deadline: whatever has not answered by then is hidden
-  this time and checked again next time.
-- **Cached.** A result is kept on disk (a day when the server answered, a
-  few hours when it did not), so browsing does not contact the same
-  servers again and again.
+- **Bounded.** Each request has a timeout and the body is never read.
+- **Cached.** A result is kept on disk (a day when the server answered,
+  five minutes when it did not, so a passing outage can be retried), so
+  opening an entry again does not contact its server again.
 """
 
 from __future__ import annotations
@@ -26,8 +25,7 @@ import asyncio
 import ipaddress
 import logging
 import socket
-import time
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
@@ -39,9 +37,8 @@ from ..registry.cache import DiskCache
 logger = logging.getLogger("palaia_hub.market.reachability")
 
 OK_TTL_SECONDS = 24 * 3600.0
-FAIL_TTL_SECONDS = 6 * 3600.0
+FAIL_TTL_SECONDS = 300.0
 DEFAULT_TIMEOUT_SECONDS = 5.0
-DEFAULT_CONCURRENCY = 32
 MAX_REDIRECTS = 3
 
 _INITIALIZE = {
@@ -95,14 +92,12 @@ class RemoteReachability:
         cache_dir: Path,
         client: httpx.AsyncClient | None = None,
         timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
-        concurrency: int = DEFAULT_CONCURRENCY,
         resolver: Resolver | None = None,
     ) -> None:
         self._cache = DiskCache(cache_dir)
         self._owns_client = client is None
         self._client = client or httpx.AsyncClient(timeout=timeout_seconds, follow_redirects=False)
         self._timeout = timeout_seconds
-        self._semaphore = asyncio.Semaphore(concurrency)
         self._resolve = resolver or _system_resolver
 
     async def aclose(self) -> None:
@@ -123,36 +118,12 @@ class RemoteReachability:
         cached = self.cached(url)
         if cached is not None:
             return cached
-        async with self._semaphore:
-            try:
-                result = await asyncio.wait_for(self._probe(url), timeout=self._timeout * 2)
-            except TimeoutError:
-                result = ReachResult(False, "it did not answer in time.")
+        try:
+            result = await asyncio.wait_for(self._probe(url), timeout=self._timeout * 2)
+        except TimeoutError:
+            result = ReachResult(False, "it did not answer in time.")
         self._cache.set(f"reach:{url}", {"usable": result.usable, "reason": result.reason})
         return result
-
-    async def check_many(self, urls: Iterable[str], *, deadline: float) -> dict[str, ReachResult]:
-        """Check every address; those not done by ``deadline`` (a
-        ``time.monotonic()`` value) are left out of the result, unchecked
-        and uncached, so the caller hides them this time only."""
-        unique = list(dict.fromkeys(urls))
-        results: dict[str, ReachResult] = {}
-        pending: dict[asyncio.Task[ReachResult], str] = {}
-        for url in unique:
-            hit = self.cached(url)
-            if hit is not None:
-                results[url] = hit
-            else:
-                pending[asyncio.ensure_future(self.check(url))] = url
-        if pending:
-            remaining = max(0.0, deadline - time.monotonic())
-            done, not_done = await asyncio.wait(pending, timeout=remaining)
-            for task in not_done:
-                task.cancel()
-            for task in done:
-                if not task.cancelled() and task.exception() is None:
-                    results[pending[task]] = task.result()
-        return results
 
     async def _public(self, url: str) -> str | None:
         """``None`` when ``url`` may be contacted, else the reason not."""

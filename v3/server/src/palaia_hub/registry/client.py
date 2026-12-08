@@ -3,7 +3,7 @@
 Talks to ``registry.modelcontextprotocol.io``'s API v0.1 — **frozen**, per
 ``v3/research/mcp-landscape-2026.md`` §4 ("no breaking changes" since
 2025-10-24) — using its ``GET /v0/servers`` (search/list) and
-``GET /v0/servers/{id}`` (detail) endpoints.
+``GET /v0/servers/{name}/versions/latest`` (detail) endpoints.
 
 Three properties this SPEC requires, all here:
 
@@ -219,7 +219,11 @@ class RegistryClient:
 
     async def detail(self, server_id: str) -> RegistryServer | None:
         # Issue #397: an id containing `/` or `?` must not rewrite the path.
-        result = await self._fetch(f"/v0/servers/{quote(server_id, safe='')}", {}, single=True)
+        # Issue #735: the registry answers one server's latest listing at
+        # `/v0/servers/{name}/versions/latest`; `/v0/servers/{name}` is 404.
+        result = await self._fetch(
+            f"/v0/servers/{quote(server_id, safe='')}/versions/latest", {}, single=True
+        )
         if not result.servers:
             return None
         return result.servers[0]

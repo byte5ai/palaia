@@ -1099,14 +1099,18 @@ def create_app(
         app.include_router(build_directory_router(directory_service))
     if messenger_service is not None:
         app.include_router(build_messenger_router(messenger_service))
-    if market_service is not None:
-        app.include_router(build_market_router(market_service))
+    # Issue #735: registry ids contain `/` (`ac.compare/air-conditioners`),
+    # so the entry routes take the id as a path. The install router's
+    # `/entry/{id}/plan|consent|install` must therefore be matched before
+    # the read router's catch-all `/entry/{id}`.
     if install_service is not None:
         app.include_router(build_market_install_router(install_service))
         # SPEC-304 deliverable #4: recompute every installed container's
         # update status whenever the curated index refreshes, and publish
         # `addon.update_available` for whichever just turned stale.
         wire_market_index_updates(event_bus, install_service)
+    if market_service is not None:
+        app.include_router(build_market_router(market_service))
     if hook_store is not None:
         assert outbox is not None  # built above, together with hook_store's dispatcher
         app.include_router(build_hooks_router(hook_store, outbox))

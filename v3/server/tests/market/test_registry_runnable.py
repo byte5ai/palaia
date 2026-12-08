@@ -6,8 +6,6 @@ Listings mirror the live registry's shape (``server.json`` schema
 
 from __future__ import annotations
 
-import time
-from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
@@ -89,13 +87,11 @@ class _FakeReach:
     def __init__(self) -> None:
         self.checked: list[str] = []
 
-    async def check_many(self, urls: Iterable[str], *, deadline: float) -> dict[str, ReachResult]:
-        listed = list(urls)
-        self.checked.extend(listed)
-        return {
-            url: ReachResult(usable=url != _SIGN_IN, reason="sign-in" if url == _SIGN_IN else "")
-            for url in listed
-        }
+    async def check(self, url: str) -> ReachResult:
+        self.checked.append(url)
+        if url == _SIGN_IN:
+            return ReachResult(False, "it needs a sign-in palaia cannot do yet.")
+        return ReachResult(True)
 
 
 def _service(tmp_path: Path, pages: list[list[dict[str, Any]]], reach: Any) -> MarketService:
@@ -132,28 +128,28 @@ async def test_only_runnable_listings_are_shown(tmp_path: Path) -> None:
 
     result = await service.search(source="registry")
 
+    # The sign-in server is listed: only opening it may ask it anything.
     assert {e.id for e in result.entries} == {
         "io.ok/open",
+        "io.no/sign-in",
         "io.ok/optional-header",
         "io.ok/npm",
     }
-    # Only remotes that passed the listing check are contacted.
-    assert sorted(reach.checked) == sorted([_OPEN, _SIGN_IN, "https://opt.example.com/mcp"])
+    assert reach.checked == []
 
 
 @pytest.mark.anyio
-async def test_a_remote_whose_check_did_not_finish_is_hidden(tmp_path: Path) -> None:
-    class _NoAnswer:
-        async def check_many(
-            self, urls: Iterable[str], *, deadline: float
-        ) -> dict[str, ReachResult]:
-            return {}
+async def test_opening_a_registry_remote_checks_only_that_server(tmp_path: Path) -> None:
+    reach = _FakeReach()
+    service = _service(tmp_path, [_LISTINGS], reach)
+    entries = {e.id: e for e in (await service.search(source="registry")).entries}
 
-    service = _service(tmp_path, [_LISTINGS], _NoAnswer())
+    locked = await service.check_remote(entries["io.no/sign-in"])
+    package = await service.check_remote(entries["io.ok/npm"])
 
-    result = await service.search(source="registry")
-
-    assert {e.id for e in result.entries} == {"io.ok/npm"}
+    assert locked == ReachResult(False, "it needs a sign-in palaia cannot do yet.")
+    assert package.usable is True
+    assert reach.checked == [_SIGN_IN]
 
 
 @pytest.mark.anyio
@@ -208,13 +204,8 @@ async def test_the_probe_sends_an_initialize_and_reads_the_status(tmp_path: Path
         handler,
         {"open.example.com": ["93.184.215.14"], "locked.example.com": ["93.184.215.15"]},
     )
-    results = await probe.check_many(
-        ["https://open.example.com/mcp", "https://locked.example.com/mcp"],
-        deadline=time.monotonic() + 5,
-    )
-
-    assert results["https://open.example.com/mcp"].usable is True
-    assert results["https://locked.example.com/mcp"] == ReachResult(
+    assert (await probe.check("https://open.example.com/mcp")).usable is True
+    assert await probe.check("https://locked.example.com/mcp") == ReachResult(
         False, "it needs a sign-in palaia cannot do yet."
     )
     assert all(r.method == "POST" and b'"initialize"' in r.content for r in seen)
@@ -265,33 +256,11 @@ async def test_a_result_is_cached_and_not_checked_again(tmp_path: Path) -> None:
     probe = _probe(tmp_path, handler, {"open.example.com": ["93.184.215.14"]})
     url = "https://open.example.com/mcp"
 
-    await probe.check_many([url], deadline=time.monotonic() + 5)
-    again = await probe.check_many([url], deadline=time.monotonic() + 5)
+    await probe.check(url)
+    again = await probe.check(url)
 
-    assert again[url].usable is True
+    assert again.usable is True
     assert calls == [url]
-
-
-@pytest.mark.anyio
-async def test_a_batch_stops_at_its_deadline(tmp_path: Path) -> None:
-    async def slow_resolver(host: str, port: int) -> list[str]:
-        import asyncio
-
-        await asyncio.sleep(10)
-        return ["93.184.215.14"]  # pragma: no cover
-
-    probe = RemoteReachability(cache_dir=tmp_path / "reach", resolver=slow_resolver)
-    started = time.monotonic()
-
-    results = await probe.check_many(
-        ["https://slow.example.com/mcp"], deadline=time.monotonic() + 0.2
-    )
-
-    assert results == {}
-    assert time.monotonic() - started < 2
-    # Unfinished means unknown: nothing was cached, so the next browse retries.
-    assert probe.cached("https://slow.example.com/mcp") is None
-    await probe.aclose()
 
 
 def test_a_camel_case_npm_listing_resolves_to_its_command() -> None:

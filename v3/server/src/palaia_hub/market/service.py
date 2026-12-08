@@ -10,8 +10,7 @@ from.
 from __future__ import annotations
 
 import logging
-import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -32,21 +31,18 @@ from .registry_compat import (
 logger = logging.getLogger("palaia_hub.market.service")
 
 #: Issue #735: how many runnable registry listings one search aims to show,
-#: how many listings it reads per registry page, how many pages at most,
-#: and how long all sign-in checks of one search may take together.
+#: how many listings it reads per registry page, and how many pages at most.
 REGISTRY_TARGET = 30
 REGISTRY_PAGE_SIZE = 100
 REGISTRY_MAX_PAGES = 3
-REACHABILITY_BUDGET_SECONDS = 10.0
 
 
 class ReachabilityCheck(Protocol):
     """What :class:`MarketService` needs from
-    :class:`~palaia_hub.market.reachability.RemoteReachability`."""
+    :class:`~palaia_hub.market.reachability.RemoteReachability`: the
+    sign-in check of one address, run only for an entry the owner opened."""
 
-    async def check_many(
-        self, urls: Iterable[str], *, deadline: float
-    ) -> dict[str, ReachResult]: ...
+    async def check(self, url: str) -> ReachResult: ...
 
 
 #: A hub subsystem that cannot depend on the event bus directly reports
@@ -177,15 +173,15 @@ class MarketService:
     async def _runnable_registry(self, query: str) -> tuple[list[RegistryServer], bool, str]:
         """Registry listings palaia can run on this hub (issue #735).
 
-        The registry is open and most listings need something palaia cannot
-        supply, so each one is checked: statically from its listing
-        (:func:`~palaia_hub.market.registry_compat.check_listing`), and a
-        remote one also live — it must answer without a sign-in. Pages are
-        read until :data:`REGISTRY_TARGET` listings pass or the bounded page
-        count runs out. Raises :class:`RegistryOfflineError` only when the
-        first page cannot be served at all.
+        The registry is open and many listings need something palaia cannot
+        supply; :func:`~palaia_hub.market.registry_compat.check_listing`
+        judges each from its listing alone — no listed server is contacted
+        while browsing. Whether a remote one wants a sign-in is checked only
+        when the owner opens it (:meth:`check_remote`). Pages are read until
+        :data:`REGISTRY_TARGET` listings pass or the bounded page count runs
+        out. Raises :class:`RegistryOfflineError` only when the first page
+        cannot be served at all.
         """
-        deadline = time.monotonic() + REACHABILITY_BUDGET_SECONDS
         runnable: list[RegistryServer] = []
         stale = False
         note = ""
@@ -202,24 +198,25 @@ class MarketService:
             if result.stale:
                 stale = True
                 note = note or result.note
-            remote_urls: dict[str, str] = {}
-            candidates: list[RegistryServer] = []
-            for server in result.servers:
-                verdict = check_listing(server.raw, have_runner=self.have_runner)
-                if verdict.blocker:
-                    continue
-                candidates.append(server)
-                if verdict.remote_url:
-                    remote_urls[server.id] = verdict.remote_url
-            reach = await self.reachability.check_many(remote_urls.values(), deadline=deadline)
-            for server in candidates:
-                url = remote_urls.get(server.id)
-                if url is None or (url in reach and reach[url].usable):
-                    runnable.append(server)
+            runnable.extend(
+                server
+                for server in result.servers
+                if not check_listing(server.raw, have_runner=self.have_runner).blocker
+            )
             cursor = result.next_cursor
             if len(runnable) >= REGISTRY_TARGET or not cursor:
                 break
         return runnable[:REGISTRY_TARGET], stale, note
+
+    async def check_remote(self, entry: MarketEntry) -> ReachResult:
+        """Whether a public-registry remote answers palaia without a sign-in.
+
+        Only the one server the owner opened is contacted (issue #735);
+        reviewed and hand-added entries are not checked.
+        """
+        if entry.provenance != "registry" or entry.kind != "remote" or entry.source.type != "url":
+            return ReachResult(usable=True)
+        return await self.reachability.check(entry.source.value)
 
     async def get_entry(
         self, entry_id: str, *, curated: CuratedIndexResult | None = None

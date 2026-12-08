@@ -26,12 +26,15 @@ the UI and install flows on top.
    **Runnable listings only** (issue #735, owner decision 2026-12-08): the
    registry is open and most listings need something palaia cannot supply,
    so search returns a registry listing only when this hub can install and
-   connect it — a streamable-HTTP remote without a required header or URL
-   placeholder that answers an unauthenticated MCP `initialize` (checked
-   live, public addresses only, cached), or a stdio package whose runner
-   (`npx`/`uvx`/`dnx`, `docker` for OCI) is on the hub and that needs no
-   required input. The install derives its target from the same check.
-   Search reads further registry pages (bounded) to fill its list.
+   connect it, judged from the listing alone (browsing contacts no listed
+   server): a streamable-HTTP remote without a required header or URL
+   placeholder, or a stdio package whose runner (`npx`/`uvx`/`dnx`,
+   `docker` for OCI) is on the hub and that needs no required input. The
+   install derives its target from the same check. Whether a remote wants
+   a sign-in is asked only when the owner opens it (plan preview: one
+   unauthenticated MCP `initialize` to that server, public addresses only,
+   cached); one that does is refused with that reason. Search reads further
+   registry pages (bounded) to fill its list.
 2. Curated palaia index: a **signed JSON document** (format fixed here:
    `{schema_version, generated_at, entries[]}`, each entry
    `{id, name, one_liner, kind: remote|container|mcpb|skill|plugin,

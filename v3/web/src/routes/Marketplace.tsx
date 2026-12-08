@@ -123,7 +123,12 @@ function InstallPanel({
   // Issue 349: a community listing resolves to a command only at install
   // time — show that command *before* asking for consent, derived by the
   // same code that will run it. Addresses and images are on the entry.
-  const needsPlan = entry.kind === "remote" && entry.source.type === "registry_ref";
+  // Issue 735: a public-registry address is asked once, when opened,
+  // whether it wants a sign-in palaia cannot do — browsing never asks.
+  const checksSignIn =
+    entry.provenance === "registry" && entry.kind === "remote" && entry.source.type === "url";
+  const needsPlan =
+    (entry.kind === "remote" && entry.source.type === "registry_ref") || checksSignIn;
   const [plan, setPlan] = useState<PlanPreview | null>(null);
   const [planError, setPlanError] = useState<string | null>(null);
   const mounts = declaredMounts(entry);
@@ -196,7 +201,7 @@ function InstallPanel({
               Runs on this server from <code>{entry.source.value}</code>
             </li>
           ) : null}
-          {entry.kind === "remote" && entry.source.type === "url" ? (
+          {entry.kind === "remote" && entry.source.type === "url" && !needsPlan ? (
             <li>
               Connects to <code>{entry.source.value}</code>
             </li>
@@ -211,12 +216,18 @@ function InstallPanel({
               Connects to <code>{plan.url}</code>
             </li>
           ) : null}
-          {needsPlan && !plan && !planError ? <li>Looking up what it would run…</li> : null}
+          {needsPlan && !plan && !planError ? (
+            <li>
+              {checksSignIn
+                ? "Checking whether it needs a sign-in…"
+                : "Looking up what it would run…"}
+            </li>
+          ) : null}
           {mounts.length > 0 ? <li>Folders it reads and writes: {mounts.join(", ")}</li> : null}
         </ul>
         {planError ? (
           <p className="field__error" role="alert">
-            Couldn't find out what it would run. {planError}
+            Can't install it: {planError}
           </p>
         ) : null}
       </div>
@@ -536,8 +547,8 @@ function BrowseView({
           }
         >
           <p>
-            The list comes from the public registry, where anyone can publish. It shows only
-            add-ons palaia can run on this server.
+            The list comes from the public registry, where anyone can publish. It leaves out
+            add-ons palaia can tell it cannot run on this server.
           </p>
           <Disclosure summary="For the server admin">
             <p>{plain(notes.curated)}</p>

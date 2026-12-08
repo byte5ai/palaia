@@ -5,7 +5,7 @@ import json
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -27,16 +27,15 @@ _UPSTREAM_HTTP_SERVER = (
 
 
 class AllReachable:
-    """A reachability check that finds every address usable, so tests
-    about the merged read model never contact the network (issue #735)."""
+    """A sign-in check that finds every address usable and records what it
+    was asked, so tests never contact the network (issue #735)."""
 
     def __init__(self) -> None:
         self.checked: list[str] = []
 
-    async def check_many(self, urls: Iterable[str], *, deadline: float) -> dict[str, ReachResult]:
-        listed = list(urls)
-        self.checked.extend(listed)
-        return {url: ReachResult(usable=True) for url in listed}
+    async def check(self, url: str) -> ReachResult:
+        self.checked.append(url)
+        return ReachResult(usable=True)
 
 
 @pytest.fixture

@@ -38,7 +38,7 @@ _REGISTRY_DETAIL = _REGISTRY_PAGE["servers"][0]
 def _registry_handler(request: httpx.Request) -> httpx.Response:
     if request.url.path == "/v0/servers":
         return httpx.Response(200, json=_REGISTRY_PAGE)
-    if request.url.path == "/v0/servers/weather-123":
+    if request.url.path == "/v0/servers/weather-123/versions/latest":
         return httpx.Response(200, json=_REGISTRY_DETAIL)
     return httpx.Response(404)
 
