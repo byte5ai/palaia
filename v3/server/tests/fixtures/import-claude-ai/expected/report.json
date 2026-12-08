@@ -1,0 +1,62 @@
+{
+  "source": "claude-ai",
+  "source_path": "fixture",
+  "vault": "golden",
+  "detected": false,
+  "dry_run": false,
+  "created": 6,
+  "already_imported": 0,
+  "unmappable": 0,
+  "total": 6,
+  "items": [
+    {
+      "source_path": "claude-memory.txt",
+      "permalink": "inbox/claude-ai-mara-leads-the-routenplaner-rewrite-in-kpdofelcnb",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "claude.ai memory capture -> inbox/claude-ai-mara-leads-the-routenplaner-rewrite-in-kpdofelcnb",
+      "commit": true
+    },
+    {
+      "source_path": "claude-memory.txt",
+      "permalink": "inbox/claude-ai-the-team-deploys-on-fly-io-and-keeps-blepmljlfn",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "claude.ai memory capture -> inbox/claude-ai-the-team-deploys-on-fly-io-and-keeps-blepmljlfn",
+      "commit": true
+    },
+    {
+      "source_path": "claude-memory.txt",
+      "permalink": "inbox/claude-ai-was-evaluating-rust-for-the-service-jepfoldogn",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "claude.ai memory capture -> inbox/claude-ai-was-evaluating-rust-for-the-service-jepfoldogn",
+      "commit": true
+    },
+    {
+      "source_path": "claude-memory.txt",
+      "permalink": "inbox/claude-ai-wants-plain-short-sentences-and-no-maahbadjmg",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "claude.ai memory capture -> inbox/claude-ai-wants-plain-short-sentences-and-no-maahbadjmg",
+      "commit": true
+    },
+    {
+      "source_path": "claude-memory.txt",
+      "permalink": "inbox/claude-ai-antworten-bitte-auf-deutsch-code-epnooedofm",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "claude.ai memory capture -> inbox/claude-ai-antworten-bitte-auf-deutsch-code-epnooedofm",
+      "commit": true
+    },
+    {
+      "source_path": "claude-memory.txt",
+      "permalink": "inbox/claude-ai-lives-in-leipzig-with-her-dog-juno-dhcjklkkoa",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "claude.ai memory capture -> inbox/claude-ai-lives-in-leipzig-with-her-dog-juno-dhcjklkkoa",
+      "commit": true
+    }
+  ],
+  "skipped": []
+}

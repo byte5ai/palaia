@@ -1,0 +1,24 @@
+Sure! Here is everything I remember about you:
+
+**Facts you asked me to remember**
+1. You are vegetarian.
+2. Your partner Ella's birthday is on November 3rd.
+3. **Annual review:** March 15th every year.
+
+**Instructions for Gemini**
+* Start all responses with a short summary.
+* Use bullet points for long paragraphs
+  and keep each bullet under two lines.
+* Explain technical topics with an example from logistics, because that is the domain you work in every day and it makes abstract ideas much easier for you to follow, especially when the example involves delivery routes, depots or warehouse scheduling.
+
+**Things I learned from our chats**
+- Projects:
+  - Routenplaner (route optimisation in Go)
+  - A talk for the Go meetup in Leipzig
+- Bevorzugt Neovim als Editor.
+- You are vegetarian.
+
+**Saved info**
+- None
+
+Would you like me to add or change anything?

@@ -261,6 +261,7 @@ to the user (`AmbiguousSourceError`), never a guess. The levels:
 |---|---|---|
 | `mempalace` (#742) | a `mempalace_kg_timeline` result (`.json`/`.jsonl`) | 100 |
 | `mem0` (#742) | Mem0's CLI listing or `get_all` result; a bare list of Mem0 records | 100; 50 |
+| `claude-ai`, `chatgpt`, `gemini-app` (#741) | a pasted export starting `palaia-export: <app>`; else one text in the strict memory-line shape (all three, so `auto` asks) | 100; 40 |
 | `logseq` | `logseq/config.edn` | 95 |
 | `dendron` | `dendron.yml` or a `*.schema.yml`; else most notes with an `id` and a millisecond `updated` | 94; 54 |
 | `mempalace-export` | a room file (`# wing / room` with `## <drawer>` sections) | 93 |
@@ -587,6 +588,186 @@ tools; the dashboard takes none): `expired` and `superseded`, each `skip`
 with empty text; a CLI error envelope (with its message); a file that is
 not one of the shapes above. A memory that appears in several files (say
 one per user and one per run) is imported once.
+
+## Chat apps: claude.ai, ChatGPT, Gemini app → v3
+
+Sources `claude-ai`, `chatgpt` and `gemini-app` (`importers/chat_memory.py`,
+issue #741). These apps keep a memory of their user but give no file palaia
+can read. The way out is an **export prompt**: the user pastes it into a new
+chat in the app, and the app writes its memory out as one code block in a
+fixed line format. The answer, pasted as text, is the import's one source
+item. Each memory becomes an **inbox capture** (format spec §7), not a
+finished note: these are unreviewed claims about the user, often terse or
+outdated, and the curator files, merges or drops them.
+
+### What each app offers (checked 2026-12-08)
+
+| App | Official way to see the memory | Official file export | palaia route |
+|---|---|---|---|
+| claude.ai | Settings > Your Claude > "Manage" next to Your memory (older layout: Settings > Memory): the memory as topics, each readable, editable, deletable. Each project has its own memory. Anthropic's help also suggests asking Claude "Write out your memories of me verbatim, exactly as they appear in your memory." | Settings > Privacy > Export data. Anthropic's help says the saved memory is included in data exports; the layout of that file is not documented, and palaia does not read it. | the `claude-ai` prompt, once in a chat outside any project and once in a chat inside each project whose memory should come along |
+| ChatGPT | Settings > Personalization > Memory: saved memories (the legacy list) and the memory summary (improved memory), to view, correct or delete. | Settings > Data controls > Export data: the help names chat history "and other relevant account data", not memories. Whether memories are in it is unverified. | the `chatgpt` prompt |
+| Gemini app | Settings > Personal Intelligence > Instructions for Gemini: your instructions, to view, edit or delete. For facts Gemini remembers from chats the help describes no list, only corrections in chat. | Google Takeout: "Gemini" holds Gems, My Activity > "Gemini Apps" holds chats. Memory and instructions are not named; whether they are in it is unverified. | the `gemini-app` prompt |
+| GitHub Copilot memory | Copilot settings > Memory: user-level preferences to view and delete. | None, and no API. | **No way out**: palaia cannot import it. |
+| Windsurf / Devin Desktop memories | Cascade's Customizations panel: memories to view and edit, per workspace. | None described. (Windsurf *rules* are Markdown files on disk: a Markdown folder import.) | **No way out** for memories. |
+
+Sources: [claude.ai memory import and export](https://support.claude.com/en/articles/12123587),
+[claude.ai memory and chat search](https://support.claude.com/en/articles/11817273),
+[claude.ai data export](https://support.claude.com/en/articles/9450526),
+[ChatGPT memory](https://help.openai.com/en/articles/8590148),
+[ChatGPT data export](https://help.openai.com/en/articles/7260999),
+[Gemini memory and instructions](https://support.google.com/gemini/answer/16598625),
+[Gemini data download](https://support.google.com/gemini/answer/16920332),
+[Copilot memory](https://docs.github.com/en/copilot/how-tos/use-copilot-agents/copilot-memory/manage-for-yourself),
+[Windsurf memories](https://docs.devin.ai/windsurf/plugins/cascade/memories).
+
+**Unverified**: the prompts below have not been run against real claude.ai,
+ChatGPT or Gemini accounts yet. The test exports follow the format the
+prompts ask for, plus the deviations chat apps are known to make; the
+parser reads both.
+
+### The export prompts
+
+Paste the prompt for the app into a new chat there, then import the answer,
+all of it or only the code block, one of the [ways to run an
+import](#ways-to-run-an-import):
+
+- *a connected AI tool* sends it as one file of a batch,
+  `files: [{"path": "chatgpt-memory.txt", "text": <the answer>}]`, to
+  `import_preview` and, with the user's go, `import_apply`;
+- *the dashboard* takes it as a `.txt` file inside a zip (Memories ›
+  Import);
+- *the CLI* reads it from a `.txt` file in an empty folder: `palaia import
+  chatgpt <folder> --vault <root> --dry-run`, then again without
+  `--dry-run`.
+
+With source `auto`, palaia recognises the app by the block's first line,
+`palaia-export: <app>`; without that line the three sources match equally
+and the import asks which app the text came from. The prompts are served
+by the sources themselves (`ChatMemorySource.export_prompt`); a test keeps
+this page in step with them.
+
+claude.ai (`claude-ai`):
+
+```text
+I'm moving my memory to palaia and need a complete export. Write out every memory you have about me verbatim, exactly as it appears in your memory, topic by topic, including the lines kept under a History heading, plus every instruction I have given you about how to respond. Preserve my words verbatim where possible. Do not summarize, merge or leave out any entry.
+
+Output everything in one single code block, in exactly this format:
+
+palaia-export: claude-ai
+## Category
+[YYYY-MM-DD] - memory
+
+Rules for the code block:
+- The first line is exactly "palaia-export: claude-ai".
+- Use the name of each memory topic as a heading on its own line starting with "## ". Put the lines a topic keeps under History below a line "### History" under that topic.
+- One memory per line. Never wrap a memory onto a second line, never nest lists, no blank lines between memories.
+- Start each memory line with the date it was saved, in square brackets as YYYY-MM-DD, or [unknown] when you do not know it, then " - ", then the memory.
+- Keep every memory in the language it was saved in.
+
+After the code block, say whether this is the complete set or whether any entries remain.
+```
+
+ChatGPT (`chatgpt`):
+
+```text
+I'm moving my memory to palaia and need a complete export. List every saved memory you have stored about me, everything you have learned about me from past conversations, and my custom instructions. Preserve my words verbatim where possible. Do not summarize, merge or leave out any entry.
+
+Output everything in one single code block, in exactly this format:
+
+palaia-export: chatgpt
+## Category
+[YYYY-MM-DD] - memory
+
+Rules for the code block:
+- The first line is exactly "palaia-export: chatgpt".
+- Group the memories under these headings, each on its own line starting with "## ": Instructions (how I want you to respond: tone, format, style, "always do X", "never do Y"), Personal details (name, location, job, family, interests), Projects and goals (including recurring topics), Tools and languages (including frameworks), Preferences and corrections (what I corrected in your behaviour), Other. Leave out a heading that has nothing under it.
+- One memory per line. Never wrap a memory onto a second line, never nest lists, no blank lines between memories.
+- Start each memory line with the date it was saved, in square brackets as YYYY-MM-DD, or [unknown] when you do not know it, then " - ", then the memory.
+- Keep every memory in the language it was saved in.
+
+After the code block, say whether this is the complete set or whether any entries remain.
+```
+
+Gemini app (`gemini-app`):
+
+```text
+I'm moving my memory to palaia and need a complete export. List everything you remember about me: every fact I asked you to remember or you learned from our past chats, and all of my instructions for Gemini. Preserve my words verbatim where possible. Do not summarize, merge or leave out any entry.
+
+Output everything in one single code block, in exactly this format:
+
+palaia-export: gemini-app
+## Category
+[YYYY-MM-DD] - memory
+
+Rules for the code block:
+- The first line is exactly "palaia-export: gemini-app".
+- Group the memories under these headings, each on its own line starting with "## ": Instructions (how I want you to respond: tone, format, style, "always do X", "never do Y"), Personal details (name, location, job, family, interests), Projects and goals (including recurring topics), Tools and languages (including frameworks), Preferences and corrections (what I corrected in your behaviour), Other. Leave out a heading that has nothing under it.
+- One memory per line. Never wrap a memory onto a second line, never nest lists, no blank lines between memories.
+- Start each memory line with the date it was saved, in square brackets as YYYY-MM-DD, or [unknown] when you do not know it, then " - ", then the memory.
+- Keep every memory in the language it was saved in.
+
+After the code block, say whether this is the complete set or whether any entries remain.
+```
+
+### Mapping
+
+| Export | v3 destination | Notes |
+|---|---|---|
+| one memory line | one capture at `inbox/<app>-<slug>-<digest>`: `type: capture`, `status: uncurated`, `inbox` tag, `capture_id` | `--as note` (or `destination: note`) files it as a note at `imported/<app>/<heading slugs>/<slug>-<digest>` instead. |
+| the memory's text | title and `[entity]` | At most 80 characters, cut at a word with `...`. A version or date token moves out of the title (format spec §4.1); the original stays as `- [imported-title]`. |
+| the original line | `[raw]`, verbatim | Continuation lines follow, indented. A misread date or heading never loses text. |
+| the app | `import.source`, the permalink prefix, `[why]`, `[source]` | |
+| the headings above the line | `import.category` (`Work / History`), named in `[why]` | |
+| the line number | `import.line`, named in `[source]` | |
+| the date | `created` and `modified` | The app names one date, so both get it. A bare date is read as midnight UTC, the date as written kept in `import.created_original`. A date in another form (`14.03.2025`, `March 14, 2025`) keeps the app's text in `import.saved`; an unreadable one (`Q3 2025`) goes to `import.unparsed_times`. Without a date: the file's time (`import.created_from: mtime`), else the import time. |
+| `--exported-at` | `import.exported`, named in `[source]` | |
+| identity | `import.source_key`: a digest of the memory's wording | Case, spacing, emphasis and trailing punctuation do not count. The same answer imported again, under any file name, or exported again with other dates or headings, is reported as already imported; a capture the curator has filed and deleted is not brought back. |
+
+### What the parser reads
+
+**Strictly**: the prompts' format. The header `palaia-export: <app>`, `## `
+and `### ` headings, and memory lines `[YYYY-MM-DD] - memory` or
+`[unknown] - memory`.
+
+**Besides**, because chat apps deviate:
+
+- *Code blocks*: when the text has one, only lines inside a block can be
+  memories; an unclosed block runs to the end. Without a block every line
+  counts.
+- *Remarks*: lines outside the code block, and without a block the lines
+  before the first and after the last list item or dated line that open
+  like an app's remark ("Here's everything…", "Let me know if you'd like
+  me to…", "Das ist alles…"). In the middle of an export a line is a memory,
+  whatever its first words.
+- *Headings*: `#` to `######`, a line that is bold as a whole, a short line
+  ending in a colon (up to 6 words). Nested headings form a path.
+- *Memory lines*: plain lines; bullets `-`, `*`, `+`, `•`, `–`; numbers `1.`,
+  `1)`, `(1)`; checkboxes `[ ]`, `[x]`. A list item ending in a colon with
+  indented items below heads those items. An indented line right below a
+  memory continues it.
+- *Dates*, in `[…]`, `(…)`, `**…**` or bare before ` - `, `:` or `|`: ISO
+  dates and times, `2025-03`, `2025`, `14.03.2025`, `14. März 2025`, `March
+  14, 2025`, `14 March 2025`, `Mar 2025`, `3/14/2025` (day and month told
+  apart only when one is over 12). `unknown`, `unbekannt`, `n/a` or the
+  prompt's own placeholder mean no date. A bracketed word that is no date,
+  `[Work] - …`, is a heading for that line.
+- *Header*: anywhere, in spellings such as `ChatGPT`, `claude.ai`,
+  `chatgpt-4o`, `Gemini`.
+- *File name*: `.txt`, `.text`, `.md`, `.markdown`, or none (pasted text).
+
+**Unmappable** (reported with the line, its number and the reason; nothing
+written): a remark; a line outside the code block; a placeholder for an
+empty category (`(none)`, `- Keine`); a question; an introduction ending in
+a colon; a heading with no memory under it; a memory repeated in the same
+export (the reason names the line it repeats); a date without text; an
+export whose header names another app (the reason names the source to use);
+a text without a single memory line.
+
+**Detection**: a header naming the app scores 100 (only these prompts write
+it). Without a header, one text whose lines are at least half, and at least
+two, in the strict shape scores 40 for all three sources, so `auto` asks
+which app it came from. Several files count only when every one carries
+the same app's header; an ordinary folder of notes never matches.
 
 ## Embedding after an import
 

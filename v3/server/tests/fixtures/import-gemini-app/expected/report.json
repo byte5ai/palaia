@@ -1,0 +1,103 @@
+{
+  "source": "gemini-app",
+  "source_path": "fixture",
+  "vault": "golden",
+  "detected": false,
+  "dry_run": false,
+  "created": 9,
+  "already_imported": 0,
+  "unmappable": 4,
+  "total": 13,
+  "items": [
+    {
+      "source_path": "gemini-memory.txt",
+      "permalink": "inbox/gemini-app-you-are-vegetarian-ofobkfgeem",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "Gemini app memory capture -> inbox/gemini-app-you-are-vegetarian-ofobkfgeem",
+      "commit": true
+    },
+    {
+      "source_path": "gemini-memory.txt",
+      "permalink": "inbox/gemini-app-your-partner-ella-s-birthday-is-on-cnghpgkjeo",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "Gemini app memory capture -> inbox/gemini-app-your-partner-ella-s-birthday-is-on-cnghpgkjeo",
+      "commit": true
+    },
+    {
+      "source_path": "gemini-memory.txt",
+      "permalink": "inbox/gemini-app-annual-review-march-15th-every-year-idcjabgilp",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "Gemini app memory capture -> inbox/gemini-app-annual-review-march-15th-every-year-idcjabgilp",
+      "commit": true
+    },
+    {
+      "source_path": "gemini-memory.txt",
+      "permalink": "inbox/gemini-app-start-all-responses-with-a-short-summary-cdhmmklodd",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "Gemini app memory capture -> inbox/gemini-app-start-all-responses-with-a-short-summary-cdhmmklodd",
+      "commit": true
+    },
+    {
+      "source_path": "gemini-memory.txt",
+      "permalink": "inbox/gemini-app-use-bullet-points-for-long-paragraphs-phmnjbogbk",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "Gemini app memory capture -> inbox/gemini-app-use-bullet-points-for-long-paragraphs-phmnjbogbk",
+      "commit": true
+    },
+    {
+      "source_path": "gemini-memory.txt",
+      "permalink": "inbox/gemini-app-explain-technical-topics-with-an-gdgpiihfio",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "Gemini app memory capture -> inbox/gemini-app-explain-technical-topics-with-an-gdgpiihfio",
+      "commit": true
+    },
+    {
+      "source_path": "gemini-memory.txt",
+      "permalink": "inbox/gemini-app-routenplaner-route-optimisation-in-go-hpjbfkdppc",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "Gemini app memory capture -> inbox/gemini-app-routenplaner-route-optimisation-in-go-hpjbfkdppc",
+      "commit": true
+    },
+    {
+      "source_path": "gemini-memory.txt",
+      "permalink": "inbox/gemini-app-a-talk-for-the-go-meetup-in-leipzig-hlaehechid",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "Gemini app memory capture -> inbox/gemini-app-a-talk-for-the-go-meetup-in-leipzig-hlaehechid",
+      "commit": true
+    },
+    {
+      "source_path": "gemini-memory.txt",
+      "permalink": "inbox/gemini-app-bevorzugt-neovim-als-editor-dnnhdeojjo",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "Gemini app memory capture -> inbox/gemini-app-bevorzugt-neovim-als-editor-dnnhdeojjo",
+      "commit": true
+    }
+  ],
+  "skipped": [
+    {
+      "source_path": "gemini-memory.txt",
+      "reason": "line 1: the app's own remark, not a memory: 'Sure! Here is everything I remember about you:'"
+    },
+    {
+      "source_path": "gemini-memory.txt",
+      "reason": "line 19: the same memory as line 4; imported once: '- You are vegetarian.'"
+    },
+    {
+      "source_path": "gemini-memory.txt",
+      "reason": "line 22: a placeholder for an empty category: '- None'"
+    },
+    {
+      "source_path": "gemini-memory.txt",
+      "reason": "line 24: a question, not a memory: 'Would you like me to add or change anything?'"
+    }
+  ]
+}

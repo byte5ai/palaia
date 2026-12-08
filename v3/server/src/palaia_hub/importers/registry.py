@@ -34,6 +34,9 @@ SOURCE_MODULES: tuple[str, ...] = (
     "basic_memory_source",
     "mempalace_source",
     "mem0_source",
+    "claude_ai_source",
+    "chatgpt_source",
+    "gemini_app_source",
     # Markdown profiles (#740): AI tools that keep memory as files, then
     # note apps, then any Markdown folder.
     "claude_code_source",

@@ -132,16 +132,26 @@ capability a user would notice.
   history, and memories Mem0 replaced or let expire are left out unless you
   ask for them. Your Mem0 API key stays on your computer. Running the
   import again brings only what is new. (#742)
+- **Bring along what claude.ai, ChatGPT and Gemini remember about you.**
+  These apps give no file of their memory, so palaia gives you a prompt for
+  each: paste it into a chat there and import the answer through your AI
+  tool, the dashboard or `palaia import claude-ai|chatgpt|gemini-app` (or
+  `auto`). Every memory lands in the inbox for the curator, with the app,
+  its category and the date it was saved. Lines that are no memory are
+  listed with the reason, and importing the same answer again adds
+  nothing. The prompts are in
+  `docs/import-mappings.md`, which also says plainly that Copilot and
+  Windsurf memories have no way out. (#741)
 - **Memories from 15 more tools.** The import reads the memory files of
   Claude Code, Codex, Gemini CLI, Cline, Cursor, OpenClaw, Hermes Agent,
-  Letta and MemPalace exports, the notes of Obsidian, Logseq, Foam, Dendron, Joplin
-  and Notion exports, and any folder of Markdown files. It knows each
-  tool's layout: titles, tags, aliases and the original dates land in the
-  note, links between the imported notes keep working, instruction files
-  such as `CLAUDE.md` or Cursor rules become rules, Hermes and MemPalace
-  files become one note per entry, and settings, persona and generated
-  files are reported instead of imported. `auto` recognises the tool and
-  asks when a folder fits two. (#740)
+  Letta and MemPalace exports, the notes of Obsidian, Logseq, Foam,
+  Dendron, Joplin and Notion exports, and any folder of Markdown files. It
+  knows each tool's layout: titles, tags, aliases and the original dates
+  land in the note, links between the imported notes keep working,
+  instruction files such as `CLAUDE.md` or Cursor rules become rules,
+  Hermes and MemPalace files become one note per entry, and settings,
+  persona and generated files are reported instead of imported. `auto`
+  recognises the tool and asks when a folder fits two. (#740)
 
 ## 3.0.0-rc13 — 2026-11-30 (release candidate)
 
