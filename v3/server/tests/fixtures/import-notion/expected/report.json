@@ -1,0 +1,51 @@
+{
+  "source": "notion",
+  "source_path": "fixture",
+  "vault": "golden",
+  "detected": false,
+  "dry_run": false,
+  "created": 3,
+  "already_imported": 0,
+  "unmappable": 3,
+  "total": 6,
+  "items": [
+    {
+      "source_path": "Export-d2b14fbf-86de-4508-a1b2-6515ff8d7aab/Home 2a889dba369b48709ec62508d5020d93/Project plan 152bb52ee2b580179846fd78b2b60ea9.md",
+      "permalink": "imported/notion/home/project-plan-omcdcflcap",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Notion export note -> imported/notion/home/project-plan-omcdcflcap",
+      "commit": true
+    },
+    {
+      "source_path": "Export-d2b14fbf-86de-4508-a1b2-6515ff8d7aab/Home 2a889dba369b48709ec62508d5020d93/Tasks c86dcb5c74ae4e5399086dd0b8272e87/Write spec 25592a85546546a48b02dfa4fb545e1d.md",
+      "permalink": "imported/notion/home/tasks/write-spec-apjlnmmdjj",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Notion export note -> imported/notion/home/tasks/write-spec-apjlnmmdjj",
+      "commit": true
+    },
+    {
+      "source_path": "Export-d2b14fbf-86de-4508-a1b2-6515ff8d7aab/Home 2a889dba369b48709ec62508d5020d93.md",
+      "permalink": "imported/notion/home-jblhjpjddl",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Notion export note -> imported/notion/home-jblhjpjddl",
+      "commit": true
+    }
+  ],
+  "skipped": [
+    {
+      "source_path": "Export-d2b14fbf-86de-4508-a1b2-6515ff8d7aab/Home 2a889dba369b48709ec62508d5020d93/Tasks c86dcb5c74ae4e5399086dd0b8272e87.csv",
+      "reason": "Notion database table (CSV); its row pages are imported as notes, the table itself is not (databases are a separate importer, issue #743)"
+    },
+    {
+      "source_path": "Export-d2b14fbf-86de-4508-a1b2-6515ff8d7aab/Home 2a889dba369b48709ec62508d5020d93/Tasks c86dcb5c74ae4e5399086dd0b8272e87_all.csv",
+      "reason": "Notion database table (CSV); its row pages are imported as notes, the table itself is not (databases are a separate importer, issue #743)"
+    },
+    {
+      "source_path": "Export-d2b14fbf-86de-4508-a1b2-6515ff8d7aab/index.html",
+      "reason": "Notion export index page (HTML), not a page"
+    }
+  ]
+}

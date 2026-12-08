@@ -1,0 +1,730 @@
+"""The generic Markdown-folder importer every Markdown source profile uses (#740).
+
+Most memories people bring along are Markdown files, but each tool writes its
+own dialect: folder layout, link syntax, metadata syntax, entry delimiters,
+timestamps. A *profile* (one ``<tool>_source.py`` module, one registered
+source) knows its tool's dialect and turns the tool's files into
+:class:`Doc` s; this module does everything the profiles share:
+
+- :func:`read_note` / :func:`absorb_frontmatter` — YAML frontmatter split
+  and mapped onto palaia's keys (title, tags, aliases, type); keys palaia
+  gives a meaning of its own (``scope``, ``status``, ``origin``, …) move to
+  ``import.source_<key>`` so a source value never changes access or
+  lifecycle semantics; every other key is kept verbatim (format spec §2);
+- :func:`inline_tags` — ``#tags`` in the text, for note apps where an inline
+  tag is a tag of the note (palaia reads note tags from frontmatter only);
+- :class:`LinkIndex` / :func:`rewrite_links` — links between imported notes
+  rewritten to the target's new permalink (``[[imported/obsidian/note-…|Note]]``),
+  which resolves in the vault (exact permalink, §3.2) and, as a path from
+  the vault root, in Obsidian too; Markdown links to imported notes become
+  wikilinks, because palaia's graph reads wikilinks only (§5);
+- :class:`MarkdownSource` — the ``map`` every profile shares: collect,
+  build each item with :func:`~.compose.build_item` (permalink, provenance,
+  original times, writer-safe title), rewrite links, in source order.
+
+Profiles stay pure (no filesystem, network or vault access), like every
+import source (SPEC-111 "Import core").
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import hashlib
+import posixpath
+import re
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import date, datetime
+from typing import Any
+from urllib.parse import unquote
+
+from palaia_hub.vault import frontmatter as fm
+
+from .compose import build_item
+from .items import SourceItem, path_sort_key
+from .models import Destination, ImportOptions, MappedNote, SkippedItem
+from .timestamps import SourceTimes, source_times
+
+#: Note types with a defined meaning in palaia (format spec §6); a source
+#: ``type`` outside this set is kept as ``import.source_type`` instead.
+TAXONOMY_TYPES = frozenset({"note", "decision", "rule", "process", "person", "project"})
+
+#: Frontmatter keys palaia gives a meaning of its own (access scope,
+#: lifecycle, inbox, identity, attribution). A source's value for one of
+#: them is kept as ``import.source_<key>`` rather than applied.
+SEMANTIC_KEYS = frozenset({"permalink", "origin", "scope", "status", "capture_id", "schema"})
+
+#: Keys :func:`absorb_frontmatter` maps itself.
+_MAPPED_KEYS = frozenset({"title", "tags", "tag", "aliases", "alias", "type", "import"})
+
+MARKDOWN_SUFFIXES = frozenset({".md", ".markdown"})
+
+NOT_A_NOTE_REASON = "not a Markdown note; this import takes Markdown notes only"
+EMPTY_REASON = "empty file; nothing to import"
+MALFORMED_REASON = "frontmatter fence present but unparseable; fix the source YAML and re-run"
+
+_FENCE_RE = re.compile(r"^\s{0,3}(`{3,}|~{3,})")
+_INLINE_CODE_RE = re.compile(r"`[^`\n]*`")
+_HEADING_RE = re.compile(r"^#\s+(.+?)\s*#*\s*$")
+# Obsidian's tag rule (help.obsidian.md "Tags"): letters, digits, `_`, `-`,
+# `/`, at least one non-digit, no spaces; a tag starts after whitespace.
+_INLINE_TAG_RE = re.compile(r"(?<![^\s(])#(?P<tag>[\w/-]*[^\W\d][\w/-]*)")
+_WIKI_RE = re.compile(r"(?P<bang>!?)\[\[(?P<inner>[^\[\]\n]+?)\]\]")
+_MDLINK_RE = re.compile(
+    r"(?P<bang>!?)\[(?P<text>[^\[\]\n]*)\]"
+    r"\((?P<href><[^<>\n]+>|[^()\s]+)(?P<title>\s+(?:\"[^\"\n]*\"|'[^'\n]*'))?\)"
+)
+_SCHEME_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
+
+
+# ----------------------------------------------------------------- documents
+
+
+@dataclass(slots=True)
+class Doc:
+    """One note a profile found, before the shared mapping.
+
+    ``path`` is the source path (the identity unless ``key`` is set: one
+    entry of a file that holds several); ``display_path`` the readable path
+    the permalink is built from when it differs (a Notion name without its
+    ID). ``link_names`` are the names other notes of the same source use to
+    link here (file name, page name, aliases); ``linkable=False`` for split
+    entries, which no link can address.
+    """
+
+    item: SourceItem
+    title: str
+    body: str
+    key: str | None = None
+    display_path: str | None = None
+    note_type: str = "note"
+    tags: list[str] = field(default_factory=list)
+    aliases: list[str] = field(default_factory=list)
+    frontmatter: dict[str, Any] = field(default_factory=dict)
+    provenance: dict[str, Any] = field(default_factory=dict)
+    times: SourceTimes | None = None
+    link_names: list[str] = field(default_factory=list)
+    linkable: bool = True
+    #: ``None`` follows the user's choice, then the source's default.
+    destination: Destination | None = None
+    #: Capture only: the ``[why]`` and ``[source]`` lines.
+    why: str | None = None
+    source_line: str | None = None
+    #: Blocks other notes can reference by a source-specific key (a Logseq
+    #: block uuid): key -> (palaia block anchor, the block's text).
+    blocks: dict[str, tuple[str, str]] = field(default_factory=dict)
+
+    @property
+    def path(self) -> str:
+        return self.item.path
+
+
+@dataclass(frozen=True, slots=True)
+class NoteFile:
+    """A Markdown file split into frontmatter and body."""
+
+    frontmatter: dict[str, Any]
+    body: str
+    malformed: bool
+
+
+def read_note(item: SourceItem) -> NoteFile:
+    """Split ``item`` into YAML frontmatter and body (LF line endings)."""
+    parsed = fm.parse(item.text)
+    return NoteFile(frontmatter=parsed.frontmatter, body=parsed.body, malformed=parsed.malformed)
+
+
+def normalized_text(item: SourceItem) -> str:
+    """The item's text with a BOM stripped and LF line endings."""
+    return fm.normalize_newlines(item.text)
+
+
+def is_markdown(path: str) -> bool:
+    name = path.rsplit("/", 1)[-1]
+    return "." in name and "." + name.rsplit(".", 1)[-1].lower() in MARKDOWN_SUFFIXES
+
+
+def stem(path: str) -> str:
+    """The file name without folders and without its last suffix."""
+    name = path.rsplit("/", 1)[-1]
+    return name.rsplit(".", 1)[0] if "." in name.lstrip(".") else name
+
+
+def folder(path: str) -> str:
+    return path.rsplit("/", 1)[0] if "/" in path else ""
+
+
+def in_hidden_folder(path: str) -> bool:
+    """True when a folder on ``path`` starts with ``.`` (tool state, VCS, trash)."""
+    return any(part.startswith(".") for part in path.split("/")[:-1])
+
+
+def first_heading(body: str) -> str | None:
+    """The text of the first level-1 ATX heading outside code, if any."""
+    for line in code_free_lines(body):
+        match = _HEADING_RE.match(line)
+        if match:
+            return match.group(1).strip()
+    return None
+
+
+def first_line(text: str, *, limit: int = 80) -> str:
+    """The first non-empty line, cut at a word boundary near ``limit``."""
+    for raw in text.split("\n"):
+        line = raw.strip().lstrip("#>-* ").strip()
+        if line:
+            if len(line) <= limit:
+                return line
+            cut = line[:limit].rsplit(" ", 1)[0].rstrip(" ,;:.")
+            return (cut or line[:limit]) + "…"
+    return ""
+
+
+def short_hash(text: str) -> str:
+    """A short, stable content hash for entry keys (``entry-<hash>``)."""
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
+
+
+def clean_tags(values: Iterable[str]) -> list[str]:
+    """Tags without ``#``, lower-cased, de-duplicated in order."""
+    seen: dict[str, None] = {}
+    for value in values:
+        tag = str(value).strip().lstrip("#").strip().lower()
+        if tag and " " not in tag:
+            seen.setdefault(tag, None)
+        elif tag:
+            seen.setdefault(re.sub(r"\s+", "-", tag), None)
+    return list(seen)
+
+
+def unique(values: Iterable[str]) -> list[str]:
+    """Non-empty strings, de-duplicated case-insensitively, in order."""
+    seen: dict[str, str] = {}
+    for value in values:
+        text = str(value).strip()
+        if text:
+            seen.setdefault(text.lower(), text)
+    return list(seen.values())
+
+
+# --------------------------------------------------------------- frontmatter
+
+
+def plain_value(value: Any) -> Any:
+    """``value`` with YAML dates and timestamps as ISO 8601 strings, nested too.
+
+    YAML reads ``due: 2026-12-15 17:00:00Z`` as a timestamp; dumped back it
+    would change its spelling (and, nested, gain a ``!!timestamp`` tag). As an
+    ISO string it stays readable and round-trips unchanged.
+    """
+    if isinstance(value, datetime):
+        text = value.isoformat()
+        return text[:-6] + "Z" if text.endswith("+00:00") else text
+    if isinstance(value, date):
+        return value.isoformat()
+    if isinstance(value, Mapping):
+        return {key: plain_value(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [plain_value(item) for item in value]
+    return value
+
+
+@dataclass(slots=True)
+class Absorbed:
+    """A source frontmatter mapped onto palaia's keys."""
+
+    title: str | None
+    tags: list[str]
+    aliases: list[str]
+    note_type: str | None
+    extra: dict[str, Any]
+    provenance: dict[str, Any]
+
+
+def absorb_frontmatter(
+    front: Mapping[str, Any],
+    times: SourceTimes | None = None,
+    *,
+    consumed: Iterable[str] = (),
+) -> Absorbed:
+    """Map a source frontmatter onto the note: what palaia reads, what is kept.
+
+    - ``title``, ``tags``/``tag``, ``aliases``/``alias`` (Obsidian's current
+      and deprecated names, help.obsidian.md "Properties") are read;
+    - ``type`` is the note type when palaia knows it, otherwise kept as
+      ``import.source_type``;
+    - the time keys :func:`~.timestamps.source_times` used become the note's
+      ``created``/``modified``; an unused ``created``/``modified`` (engine
+      owned) is kept as ``import.source_<key>``;
+    - :data:`SEMANTIC_KEYS` move to ``import.source_<key>``;
+    - ``consumed`` names keys the profile has already mapped itself;
+    - everything else is kept verbatim (format spec §2: unknown keys are
+      preserved and searchable).
+    """
+    used = set(consumed)
+    if times is not None:
+        for moment in (times.created, times.updated):
+            if moment is not None and moment.origin.startswith("frontmatter:"):
+                used.add(moment.origin.split(":", 1)[1])
+    title, _ = fm.string_value(front, "title")
+    tags = clean_tags([*fm.string_list(front.get("tags")), *fm.string_list(front.get("tag"))])
+    aliases = unique([*fm.string_list(front.get("aliases")), *fm.string_list(front.get("alias"))])
+    note_type: str | None = None
+    extra: dict[str, Any] = {}
+    provenance: dict[str, Any] = {}
+    raw_type = front.get("type")
+    if raw_type is not None and "type" not in used:
+        if str(raw_type) in TAXONOMY_TYPES:
+            note_type = str(raw_type)
+        else:
+            provenance["source_type"] = plain_value(raw_type)
+    if "import" in front:
+        provenance["source_import"] = plain_value(front["import"])
+    for key, value in front.items():
+        if key in used or key in _MAPPED_KEYS:
+            continue
+        if key in ("created", "modified") or key in SEMANTIC_KEYS:
+            provenance[f"source_{key}"] = plain_value(value)
+        else:
+            extra[key] = plain_value(value)
+    return Absorbed(
+        title=title.strip() if title and title.strip() else None,
+        tags=tags,
+        aliases=aliases,
+        note_type=note_type,
+        extra=extra,
+        provenance=provenance,
+    )
+
+
+def markdown_doc(
+    item: SourceItem,
+    *,
+    default_title: str | None = None,
+    title_from_heading: bool = False,
+    note_type: str = "note",
+    with_inline_tags: bool = False,
+    tag_pattern: re.Pattern[str] | None = None,
+    link_names: Sequence[str] = (),
+    display_path: str | None = None,
+    consumed: Iterable[str] = (),
+    tool_created: tuple[str, Any] | None = None,
+    tool_updated: tuple[str, Any] | None = None,
+    body: str | None = None,
+    front: Mapping[str, Any] | None = None,
+) -> Doc | SkippedItem:
+    """The common case: one Markdown file is one note.
+
+    Title order: frontmatter ``title`` → first ``# heading`` (when
+    ``title_from_heading``) → ``default_title`` → the file name.
+    """
+    if front is None or body is None:
+        parsed = read_note(item)
+        if parsed.malformed:
+            return SkippedItem(item.path, MALFORMED_REASON)
+        front = parsed.frontmatter if front is None else front
+        body = parsed.body if body is None else body
+    if not body.strip() and not front:
+        return SkippedItem(item.path, EMPTY_REASON)
+    times = source_times(item, front, tool_created=tool_created, tool_updated=tool_updated)
+    absorbed = absorb_frontmatter(front, times, consumed=consumed)
+    title = (
+        absorbed.title
+        or (first_heading(body) if title_from_heading else None)
+        or default_title
+        or stem(item.path)
+    )
+    tags = absorbed.tags
+    if with_inline_tags:
+        tags = clean_tags([*tags, *inline_tags(body, tag_pattern)])
+    return Doc(
+        item=item,
+        title=title,
+        body=body,
+        display_path=display_path,
+        note_type=absorbed.note_type or note_type,
+        tags=tags,
+        aliases=absorbed.aliases,
+        frontmatter=absorbed.extra,
+        provenance=absorbed.provenance,
+        times=times,
+        link_names=[*link_names, *absorbed.aliases],
+    )
+
+
+# ---------------------------------------------------------------- body text
+
+
+def code_free_lines(text: str) -> Iterator[str]:
+    """The lines of ``text`` outside fenced code blocks."""
+    fence: str | None = None
+    for line in text.split("\n"):
+        match = _FENCE_RE.match(line)
+        if fence is not None:
+            if match and match.group(1)[0] == fence[0] and len(match.group(1)) >= len(fence):
+                fence = None
+            continue
+        if match:
+            fence = match.group(1)
+            continue
+        yield line
+
+
+def _mask_code(line: str) -> str:
+    return _INLINE_CODE_RE.sub(lambda match: " " * len(match.group(0)), line)
+
+
+def inline_tags(body: str, pattern: re.Pattern[str] | None = None) -> list[str]:
+    """Inline ``#tags`` outside code and links (help.obsidian.md "Tags").
+
+    ``pattern`` replaces Obsidian's tag rule for a tool with its own (its
+    ``tag`` group is the tag).
+    """
+    regex = pattern or _INLINE_TAG_RE
+    found: list[str] = []
+    for line in code_free_lines(body):
+        masked = _mask_code(line)
+        masked = _WIKI_RE.sub(lambda m: " " * len(m.group(0)), masked)
+        masked = _MDLINK_RE.sub(lambda m: " " * len(m.group(0)), masked)
+        found.extend(match.group("tag").rstrip("/-.") for match in regex.finditer(masked))
+    return clean_tags(found)
+
+
+# --------------------------------------------------------------------- links
+
+
+@dataclass(frozen=True, slots=True)
+class LinkTarget:
+    path: str
+    permalink: str
+
+
+class LinkIndex:
+    """Where links between notes of one import resolve to.
+
+    Wikilinks resolve by path from the source root, by path relative to the
+    linking note, then by name (file name, page name, alias) — several
+    candidates prefer the linking note's own folder, then the shortest path
+    (Obsidian's "shortest path when possible", help.obsidian.md "Settings";
+    Foam resolves an ambiguous identifier alphabetically), then the
+    alphabetically first path. Markdown links resolve as relative paths.
+    """
+
+    def __init__(self) -> None:
+        self._paths: dict[str, LinkTarget] = {}
+        self._names: dict[str, list[LinkTarget]] = {}
+        self._blocks: dict[str, tuple[LinkTarget, str, str]] = {}
+
+    def add_blocks(self, path: str, blocks: Mapping[str, tuple[str, str]]) -> None:
+        """Register a note's addressable blocks (key -> (anchor, text))."""
+        target = self.note(path)
+        if target is None:
+            return
+        for key, (anchor, text) in blocks.items():
+            self._blocks.setdefault(key, (target, anchor, text))
+
+    def block(self, key: str) -> tuple[LinkTarget, str, str] | None:
+        """``(note, anchor, text)`` of a registered block, or ``None``."""
+        return self._blocks.get(key)
+
+    def note(self, path: str) -> LinkTarget | None:
+        """The imported note at source ``path``."""
+        return self._paths.get(path.lower())
+
+    def add(self, path: str, permalink: str, names: Iterable[str] = ()) -> None:
+        target = LinkTarget(path=path, permalink=permalink)
+        self._paths.setdefault(_strip_suffix(path).lower(), target)
+        self._paths.setdefault(path.lower(), target)
+        keys = {stem(path).lower(), *(str(name).strip().lower() for name in names)}
+        for key in sorted(key for key in keys if key):
+            bucket = self._names.setdefault(key, [])
+            if target not in bucket:
+                bucket.append(target)
+
+    def wiki(self, target: str, from_path: str) -> LinkTarget | None:
+        """The note a wikilink target names, or ``None``."""
+        name = target.strip().replace("\\", "/")
+        if not name:
+            return None
+        if name.startswith(("./", "../")):
+            return self.relative(name, from_path)
+        name = name.lstrip("/")
+        key = _strip_suffix(name).lower()
+        exact = self._paths.get(key)
+        if exact is not None:
+            return exact
+        relative = self.relative(name, from_path)
+        if relative is not None:
+            return relative
+        candidates = self._names.get(key, [])
+        if not candidates and "/" in key:
+            candidates = [
+                hit for path, hit in sorted(self._paths.items()) if path.endswith("/" + key)
+            ]
+        return _choose(candidates, from_path)
+
+    def relative(self, href: str, from_path: str) -> LinkTarget | None:
+        """The note a relative file path (already URL-decoded) names."""
+        joined = posixpath.normpath(posixpath.join(folder(from_path), href))
+        if joined.startswith("../") or joined == "..":
+            return None
+        return self._paths.get(_strip_suffix(joined).lower()) or self._paths.get(joined.lower())
+
+    def markdown(self, href: str, from_path: str) -> tuple[LinkTarget, str | None] | None:
+        """The note a Markdown link destination names, plus its ``#anchor``."""
+        raw = href[1:-1] if href.startswith("<") and href.endswith(">") else href
+        if _SCHEME_RE.match(raw) or raw.startswith("#"):
+            return None
+        path, _, anchor = raw.partition("#")
+        hit = self.relative(unquote(path), from_path)
+        if hit is None:
+            return None
+        return hit, (unquote(anchor) or None)
+
+
+def _strip_suffix(path: str) -> str:
+    lowered = path.lower()
+    for suffix in MARKDOWN_SUFFIXES:
+        if lowered.endswith(suffix):
+            return path[: -len(suffix)]
+    return path
+
+
+def _choose(candidates: Sequence[LinkTarget], from_path: str) -> LinkTarget | None:
+    if not candidates:
+        return None
+    if len(candidates) == 1:
+        return candidates[0]
+    here = folder(from_path)
+    same = [hit for hit in candidates if folder(hit.path) == here]
+    if len(same) == 1:
+        return same[0]
+    pool = same or list(candidates)
+    return min(pool, key=lambda hit: (hit.path.count("/"), hit.path))
+
+
+def rewrite_links(
+    body: str,
+    *,
+    wiki: Callable[[str], LinkTarget | None] | None,
+    markdown: Callable[[str], tuple[LinkTarget, str | None] | None] | None,
+    alias_left: bool = False,
+) -> str:
+    """Point links between imported notes at the target's new permalink.
+
+    ``[[Note#Heading|Shown]]`` → ``[[<permalink>#Heading|Shown]]``; without
+    display text the original target text is shown (``[[<permalink>|Note]]``).
+    ``[text](Other%20note.md)`` → ``[[<permalink>|text]]``. Embeds keep
+    their form (``![[<permalink>]]``). A link whose target is not part of
+    the import is left as written; code is never touched. ``alias_left``
+    reads Dendron's ``[[alias|note]]`` order. In a table row the display
+    text is dropped (an unescaped ``|`` would split the cell; palaia's link
+    grammar has no ``\\|``).
+    """
+    out: list[str] = []
+    fence: str | None = None
+    for line in body.split("\n"):
+        match = _FENCE_RE.match(line)
+        if fence is not None:
+            if match and match.group(1)[0] == fence[0] and len(match.group(1)) >= len(fence):
+                fence = None
+            out.append(line)
+            continue
+        if match:
+            fence = match.group(1)
+            out.append(line)
+            continue
+        out.append(_rewrite_line(line, wiki, markdown, alias_left))
+    return "\n".join(out)
+
+
+def _rewrite_line(
+    line: str,
+    wiki: Callable[[str], LinkTarget | None] | None,
+    markdown: Callable[[str], tuple[LinkTarget, str | None] | None] | None,
+    alias_left: bool,
+) -> str:
+    masked = _mask_code(line)
+    in_table = line.lstrip().startswith("|")
+    edits: list[tuple[int, int, str]] = []
+    if wiki is not None:
+        for match in _WIKI_RE.finditer(masked):
+            replacement = _rewrite_wiki(match, wiki, alias_left, in_table)
+            if replacement is not None:
+                edits.append((match.start(), match.end(), replacement))
+    if markdown is not None:
+        taken = [(start, end) for start, end, _ in edits]
+        for match in _MDLINK_RE.finditer(masked):
+            if any(start < match.end() and match.start() < end for start, end in taken):
+                continue
+            resolved = markdown(match.group("href"))
+            if resolved is None:
+                continue
+            hit, anchor = resolved
+            inner = hit.permalink + (f"#{anchor}" if anchor else "")
+            text = match.group("text").strip()
+            if match.group("bang"):
+                edits.append((match.start(), match.end(), f"![[{inner}]]"))
+            elif text and not in_table:
+                edits.append((match.start(), match.end(), f"[[{inner}|{_display(text)}]]"))
+            else:
+                edits.append((match.start(), match.end(), f"[[{inner}]]"))
+    if not edits:
+        return line
+    pieces: list[str] = []
+    cursor = 0
+    for start, end, value in sorted(edits):
+        pieces.append(line[cursor:start])
+        pieces.append(value)
+        cursor = end
+    pieces.append(line[cursor:])
+    return "".join(pieces)
+
+
+def _rewrite_wiki(
+    match: re.Match[str],
+    wiki: Callable[[str], LinkTarget | None],
+    alias_left: bool,
+    in_table: bool,
+) -> str | None:
+    inner = match.group("inner")
+    separator = "\\|" if "\\|" in inner else "|"
+    if separator in inner:
+        left, right = inner.split(separator, 1)
+        target_part, display = (right, left) if alias_left else (left, right)
+    else:
+        target_part, display = inner, None
+    target, hash_sign, anchor = target_part.partition("#")
+    hit = wiki(target.strip())
+    if hit is None:
+        return None
+    new_target = hit.permalink + (f"#{anchor}" if hash_sign else "")
+    if match.group("bang"):
+        return f"![[{new_target}]]"
+    shown = display.strip() if display and display.strip() else target_part.strip()
+    if in_table or not shown:
+        return f"[[{new_target}]]"
+    return f"[[{new_target}|{_display(shown)}]]"
+
+
+def _display(text: str) -> str:
+    return text.replace("[[", "").replace("]]", "").replace("|", "/").strip()
+
+
+# ------------------------------------------------------------------- source
+
+
+class MarkdownSource:
+    """Base of every Markdown profile: collect :class:`Doc` s, then map them.
+
+    A profile sets ``name``/``label`` and implements :meth:`wants`,
+    :meth:`detect` and :meth:`collect`; it may override :meth:`link_body`
+    for its own link syntax. ``default_destination`` is where items land
+    unless the user chose otherwise (``--as``).
+    """
+
+    name: str = "markdown"
+    label: str = "Markdown folder"
+    default_destination: Destination = "note"
+
+    def wants(self, path: str) -> bool:
+        raise NotImplementedError
+
+    def detect(self, items: Sequence[SourceItem]) -> int:
+        raise NotImplementedError
+
+    def collect(
+        self, items: Sequence[SourceItem], options: ImportOptions
+    ) -> Iterable[Doc | SkippedItem]:
+        raise NotImplementedError
+
+    def link_body(self, doc: Doc, body: str, index: LinkIndex) -> str:
+        """Rewrite the links in ``body`` (wikilinks and Markdown links)."""
+        return rewrite_links(
+            body,
+            wiki=lambda target: index.wiki(target, doc.path),
+            markdown=lambda href: index.markdown(href, doc.path),
+        )
+
+    def map(
+        self, items: Sequence[SourceItem], options: ImportOptions
+    ) -> Iterator[MappedNote | SkippedItem]:
+        ordered = sorted(items, key=lambda item: path_sort_key(item.path))
+        entries = list(self.collect(ordered, options))
+        built: list[tuple[Doc, MappedNote] | SkippedItem] = []
+        index = LinkIndex()
+        for entry in entries:
+            if isinstance(entry, SkippedItem):
+                built.append(entry)
+                continue
+            note = self._build(entry, options)
+            built.append((entry, note))
+            if entry.linkable and note.destination == "note":
+                index.add(entry.path, note.permalink, entry.link_names)
+                index.add_blocks(entry.path, entry.blocks)
+        for result in built:
+            if isinstance(result, SkippedItem):
+                yield result
+                continue
+            doc, note = result
+            body = self.link_body(doc, note.body, index)
+            yield note if body == note.body else dataclasses.replace(note, body=body)
+
+    def _build(self, doc: Doc, options: ImportOptions) -> MappedNote:
+        destination = doc.destination or options.destination or self.default_destination
+        aliases = [
+            alias for alias in unique(doc.aliases) if alias.lower() != doc.title.strip().lower()
+        ]
+        front = dict(doc.frontmatter)
+        if aliases and destination == "note":
+            front["aliases"] = aliases
+        return build_item(
+            self.name,
+            label=self.label,
+            path=doc.path,
+            title=doc.title,
+            body=doc.body,
+            options=options,
+            destination=destination,
+            note_type=doc.note_type,
+            tags=doc.tags,
+            frontmatter=front,
+            times=doc.times,
+            provenance=doc.provenance,
+            key=doc.key,
+            display_path=doc.display_path,
+            why=doc.why,
+            source_line=doc.source_line,
+        )
+
+
+__all__ = [
+    "EMPTY_REASON",
+    "MALFORMED_REASON",
+    "NOT_A_NOTE_REASON",
+    "SEMANTIC_KEYS",
+    "TAXONOMY_TYPES",
+    "Absorbed",
+    "Doc",
+    "LinkIndex",
+    "LinkTarget",
+    "MarkdownSource",
+    "NoteFile",
+    "absorb_frontmatter",
+    "clean_tags",
+    "code_free_lines",
+    "first_heading",
+    "first_line",
+    "folder",
+    "in_hidden_folder",
+    "inline_tags",
+    "is_markdown",
+    "markdown_doc",
+    "normalized_text",
+    "plain_value",
+    "read_note",
+    "rewrite_links",
+    "short_hash",
+    "stem",
+    "unique",
+]

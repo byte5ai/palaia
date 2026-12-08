@@ -1,0 +1,43 @@
+{
+  "source": "mempalace",
+  "source_path": "fixture",
+  "vault": "golden",
+  "detected": false,
+  "dry_run": false,
+  "created": 3,
+  "already_imported": 0,
+  "unmappable": 1,
+  "total": 4,
+  "items": [
+    {
+      "source_path": "alex/shop-backend.md",
+      "permalink": "inbox/mempalace-alex-shop-backend-fbbbeblicl",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "MemPalace export capture -> inbox/mempalace-alex-shop-backend-fbbbeblicl",
+      "commit": true
+    },
+    {
+      "source_path": "alex/shop-backend.md",
+      "permalink": "inbox/mempalace-alex-shop-backend-hgjpfmgnkn",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "MemPalace export capture -> inbox/mempalace-alex-shop-backend-hgjpfmgnkn",
+      "commit": true
+    },
+    {
+      "source_path": "project_orion/general.md",
+      "permalink": "inbox/mempalace-project-orion-general-lghlnnnlih",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "MemPalace export capture -> inbox/mempalace-project-orion-general-lghlnnnlih",
+      "commit": true
+    }
+  ],
+  "skipped": [
+    {
+      "source_path": "index.md",
+      "reason": "MemPalace export index (wing and room counts), no drawer content"
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+---
+description: Conventions for React components
+globs: src/components/**/*.tsx, src/pages/**/*.tsx
+alwaysApply: false
+---
+
+- One component per file.
+- Props interfaces end in `Props`.

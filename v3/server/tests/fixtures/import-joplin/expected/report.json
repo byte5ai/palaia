@@ -1,0 +1,47 @@
+{
+  "source": "joplin",
+  "source_path": "fixture",
+  "vault": "golden",
+  "detected": false,
+  "dry_run": false,
+  "created": 3,
+  "already_imported": 0,
+  "unmappable": 2,
+  "total": 5,
+  "items": [
+    {
+      "source_path": "Personal/Reading/Books.md",
+      "permalink": "imported/joplin/personal/reading/books-pgogfgmopp",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Joplin export note -> imported/joplin/personal/reading/books-pgogfgmopp",
+      "commit": true
+    },
+    {
+      "source_path": "Work/Orion kickoff.md",
+      "permalink": "imported/joplin/work/orion-kickoff-pdoiapldcg",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Joplin export note -> imported/joplin/work/orion-kickoff-pdoiapldcg",
+      "commit": true
+    },
+    {
+      "source_path": "Work/Release plan.md",
+      "permalink": "imported/joplin/work/release-plan-nbpdfcmpbo",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Joplin export note -> imported/joplin/work/release-plan-nbpdfcmpbo",
+      "commit": true
+    }
+  ],
+  "skipped": [
+    {
+      "source_path": "_resources/diagram.png",
+      "reason": "non-markdown attachment; v3 import does not ingest attachments yet"
+    },
+    {
+      "source_path": "Personal/Recipe.html",
+      "reason": "Joplin note in HTML markup; this import takes Markdown notes only"
+    }
+  ]
+}

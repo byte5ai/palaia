@@ -1,0 +1,67 @@
+{
+  "source": "codex",
+  "source_path": "fixture",
+  "vault": "golden",
+  "detected": false,
+  "dry_run": false,
+  "created": 6,
+  "already_imported": 0,
+  "unmappable": 1,
+  "total": 7,
+  "items": [
+    {
+      "source_path": "memories/MEMORY.md",
+      "permalink": "imported/codex/memories/task-groups-kkadoppjmh",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Codex memories note -> imported/codex/memories/task-groups-kkadoppjmh",
+      "commit": true
+    },
+    {
+      "source_path": "memories/MEMORY.md",
+      "permalink": "imported/codex/memories/task-groups-ecddpkdjip",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Codex memories note -> imported/codex/memories/task-groups-ecddpkdjip",
+      "commit": true
+    },
+    {
+      "source_path": "memories/memory_summary.md",
+      "permalink": "imported/codex/memories/memory-summary-lkmfnabmhh",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Codex memories note -> imported/codex/memories/memory-summary-lkmfnabmhh",
+      "commit": true
+    },
+    {
+      "source_path": "memories/raw_memories.md",
+      "permalink": "imported/codex/memories/raw-memories-kcajmkbamj",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Codex memories note -> imported/codex/memories/raw-memories-kcajmkbamj",
+      "commit": true
+    },
+    {
+      "source_path": "memories/raw_memories.md",
+      "permalink": "imported/codex/memories/raw-memories-flnkmokgck",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Codex memories note -> imported/codex/memories/raw-memories-flnkmokgck",
+      "commit": true
+    },
+    {
+      "source_path": "memories/rollout_summaries/2026-11-20T09-30-00-aB3x-fix_login_bug.md",
+      "permalink": "imported/codex/memories/rollout-summaries/ab3x-fix-login-bug-ojnphogioc",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Codex memories note -> imported/codex/memories/rollout-summaries/ab3x-fix-login-bug-ojnphogioc",
+      "commit": true
+    }
+  ],
+  "skipped": [
+    {
+      "source_path": "memories/skills/release-check/SKILL.md",
+      "reason": "Codex memory skill (a procedure the memory agent wrote), not a memory"
+    }
+  ]
+}

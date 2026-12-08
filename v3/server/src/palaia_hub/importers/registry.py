@@ -32,6 +32,24 @@ from .models import ImportOptions, MappedNote, SkippedItem
 SOURCE_MODULES: tuple[str, ...] = (
     "v2_source",
     "basic_memory_source",
+    # Markdown profiles (#740): AI tools that keep memory as files, then
+    # note apps, then any Markdown folder.
+    "claude_code_source",
+    "codex_source",
+    "gemini_cli_source",
+    "cline_source",
+    "cursor_source",
+    "openclaw_source",
+    "hermes_source",
+    "letta_source",
+    "mempalace_source",
+    "obsidian_source",
+    "logseq_source",
+    "foam_source",
+    "dendron_source",
+    "joplin_source",
+    "notion_source",
+    "markdown_folder_source",
 )
 
 #: The name callers pass to let the hub detect the source.

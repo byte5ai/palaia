@@ -1,0 +1,83 @@
+{
+  "source": "openclaw",
+  "source_path": "fixture",
+  "vault": "golden",
+  "detected": false,
+  "dry_run": false,
+  "created": 5,
+  "already_imported": 0,
+  "unmappable": 7,
+  "total": 12,
+  "items": [
+    {
+      "source_path": "MEMORY.md",
+      "permalink": "imported/openclaw/memory-lhcnammckh",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "OpenClaw workspace note -> imported/openclaw/memory-lhcnammckh",
+      "commit": true
+    },
+    {
+      "source_path": "USER.md",
+      "permalink": "imported/openclaw/user-nnlkfdfofj",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "OpenClaw workspace person -> imported/openclaw/user-nnlkfdfofj",
+      "commit": true
+    },
+    {
+      "source_path": "memory/2026-11-20.md",
+      "permalink": "imported/openclaw/memory/entry-adoiboioah",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "OpenClaw workspace note -> imported/openclaw/memory/entry-adoiboioah",
+      "commit": true
+    },
+    {
+      "source_path": "memory/2026-11-21-vendor-pitch.md",
+      "permalink": "imported/openclaw/memory/vendor-pitch-mckiiafika",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "OpenClaw workspace note -> imported/openclaw/memory/vendor-pitch-mckiiafika",
+      "commit": true
+    },
+    {
+      "source_path": "memory/2026-11-22-1430.md",
+      "permalink": "imported/openclaw/memory/1430-dlmldkdnen",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "OpenClaw workspace note -> imported/openclaw/memory/1430-dlmldkdnen",
+      "commit": true
+    }
+  ],
+  "skipped": [
+    {
+      "source_path": "AGENTS.md",
+      "reason": "OpenClaw operating instructions, not memory"
+    },
+    {
+      "source_path": "DREAMS.md",
+      "reason": "OpenClaw Dream Diary (generated review output), not memory"
+    },
+    {
+      "source_path": "HEARTBEAT.md",
+      "reason": "retired OpenClaw file that OpenClaw no longer reads"
+    },
+    {
+      "source_path": "IDENTITY.md",
+      "reason": "OpenClaw agent identity (name, vibe), not memory"
+    },
+    {
+      "source_path": "SOUL.md",
+      "reason": "OpenClaw persona, not memory"
+    },
+    {
+      "source_path": "memory/dreaming/light/2026-11-22.md",
+      "reason": "OpenClaw dreaming phase report (generated), not memory"
+    },
+    {
+      "source_path": "memory/imports/codex/MEMORY.md",
+      "reason": "copy of another tool's memory that OpenClaw imported; import that tool's own files instead"
+    }
+  ]
+}

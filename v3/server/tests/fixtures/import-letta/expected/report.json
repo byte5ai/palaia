@@ -1,0 +1,59 @@
+{
+  "source": "letta",
+  "source_path": "fixture",
+  "vault": "golden",
+  "detected": false,
+  "dry_run": false,
+  "created": 5,
+  "already_imported": 0,
+  "unmappable": 1,
+  "total": 6,
+  "items": [
+    {
+      "source_path": "MEMORY.md",
+      "permalink": "imported/letta/memory-cflmdnicjn",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Letta memory (MemFS) note -> imported/letta/memory-cflmdnicjn",
+      "commit": true
+    },
+    {
+      "source_path": "human.md",
+      "permalink": "imported/letta/human-femocgnapc",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Letta memory (MemFS) person -> imported/letta/human-femocgnapc",
+      "commit": true
+    },
+    {
+      "source_path": "persona.md",
+      "permalink": "imported/letta/persona-kifolhjcbm",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Letta memory (MemFS) rule -> imported/letta/persona-kifolhjcbm",
+      "commit": true
+    },
+    {
+      "source_path": "reference/MEMORY.md",
+      "permalink": "imported/letta/reference/memory-ingmegaiph",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Letta memory (MemFS) note -> imported/letta/reference/memory-ingmegaiph",
+      "commit": true
+    },
+    {
+      "source_path": "reference/project-notes.md",
+      "permalink": "imported/letta/reference/project-notes-jcaadeomno",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Letta memory (MemFS) note -> imported/letta/reference/project-notes-jcaadeomno",
+      "commit": true
+    }
+  ],
+  "skipped": [
+    {
+      "source_path": "drafts/idea.md",
+      "reason": "not memory for Letta: a folder on its path has no MEMORY.md index"
+    }
+  ]
+}
