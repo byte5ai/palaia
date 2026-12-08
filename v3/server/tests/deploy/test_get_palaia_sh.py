@@ -1017,6 +1017,69 @@ def test_a_free_setup_port_needs_nothing(tmp_path: Path) -> None:
     assert result.stdout.strip() == "after"
 
 
+# --- #732: a page that closed is checked against the tailnet first ----------
+
+
+def _page_ended(
+    tmp_path: Path, status: int, *, on_tailnet: bool
+) -> subprocess.CompletedProcess[str]:
+    """Run setup_page_ended() for a page that exited with ``status``, with a
+    `tailscale` whose `ip -4` answers only when the server is on a tailnet."""
+    answer = "echo 100.64.0.7; exit 0" if on_tailnet else "exit 1"
+    _stub(tmp_path, "tailscale", f'[ "$1 $2" = "ip -4" ] && {{ {answer}; }}\nexit 1\n')
+    return _run(
+        HELPERS
+        + _function("setup_page_ended")
+        + 'port_taken() { die "port $1 is taken"; }\n'
+        + f'setup_page_ended {status}\necho "went on; cloud asked: ${{CLOUD_ASKED:-0}}"\n',
+        {"SUDO": "", "PORT": "8420"},
+        tmp_path,
+    )
+
+
+@pytest.mark.parametrize(
+    ("status", "on_tailnet", "cloud_asked"),
+    [
+        (0, True, "1"),
+        # The page ran out of time, but a login finished at Tailscale just
+        # then: the install used to stop here, and a rerun found the server
+        # "already on a tailnet".
+        (1, True, "0"),
+        # The page saw the login finish as it closed (setup-page.py: 6).
+        (6, True, "0"),
+    ],
+)
+def test_a_page_that_ended_on_the_tailnet_goes_on(
+    tmp_path: Path, status: int, on_tailnet: bool, cloud_asked: str
+) -> None:
+    """Only a page that asked about cloud access (status 0) skips the
+    installer's own cloud step."""
+    result = _page_ended(tmp_path, status, on_tailnet=on_tailnet)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip().endswith(f"went on; cloud asked: {cloud_asked}")
+    assert "ERROR" not in result.stderr
+    if status != 0:
+        assert "this server is on the tailnet: going on" in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("status", "says"),
+    [
+        (1, "the setup page closed without joining the tailnet. Run this command again"),
+        (6, "the setup page closed without joining the tailnet. Run this command again"),
+        (5, "Tailscale could not join this server"),
+        (4, "port 8420 is taken"),
+    ],
+)
+def test_a_page_that_ended_off_the_tailnet_stops_the_install(
+    tmp_path: Path, status: int, says: str
+) -> None:
+    result = _page_ended(tmp_path, status, on_tailnet=False)
+    assert result.returncode == 1
+    assert says in result.stderr
+    assert "went on" not in result.stdout
+
+
 # --- #647: a failed join says what Tailscale said, and why ------------------
 
 

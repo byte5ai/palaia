@@ -347,7 +347,7 @@ Name the likely cause in plain words.
   (Hetzner: "Firewalls"), or use a key.
 - **"That code is not right."** (de: **"Dieser Code stimmt nicht."**) — a typo; dashes
   and case do not matter.
-- **Closed before they finished** — it gives up after 30 minutes. Run the
+- **Closed before they finished** — it gives up after 30 minutes without a step on it. Run the
   installer line again; setup file: they restart the server in the provider's
   control panel. A fresh page opens a few minutes later, same code.
 

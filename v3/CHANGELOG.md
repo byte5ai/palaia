@@ -47,6 +47,15 @@ capability a user would notice.
   the guide never takes it for your own words. Afterwards it offers only
   apps not connected yet: the Claude connector already covers claude.ai,
   the desktop app and the phone. (#733)
+- **The setup page no longer closes on you while you use it.** It used to
+  close 30 minutes after it opened, even in the middle of the Tailscale
+  login, and the installer then reported a failure although the server had
+  joined your private network. Now each step on the page (entering the
+  code, clicking "Connect with Tailscale" or "Allow in Tailscale") gives it
+  another 30 minutes, the page shows how long it stays open and warns in
+  its last five minutes, and the installer checks whether the server is on
+  your private network before it reports a failure: a login that finished
+  just as the page closed carries on with the install. (#732)
 
 ### Fixed
 

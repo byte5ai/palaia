@@ -21,9 +21,10 @@
 # enter that code and click "Connect with Tailscale" — the server joins your
 # private network (tailnet). The same page then offers cloud access for
 # ChatGPT and Claude, and closes itself (SPEC-605). Have your Tailscale
-# account and app ready first: the page waits 30 minutes. Missed it? Restart
-# the server (your provider's control panel has a button for it): until the
-# setup has finished, every start opens the page again, with the same code.
+# account and app ready first: the page waits 30 minutes for the code.
+# Missed it? Restart the server (your provider's control panel has a button
+# for it): until the setup has finished, every start opens the page again,
+# with the same code.
 #
 # Prefer a key? Instead fill in the TAILSCALE_AUTH_KEY line below with an
 # auth key from https://login.tailscale.com/admin/settings/keys; then no

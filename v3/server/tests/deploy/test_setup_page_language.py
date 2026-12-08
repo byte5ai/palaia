@@ -124,8 +124,9 @@ def _screens(page: ModuleType, lang: str) -> dict[str, str]:
         "done-cloud-tailscale": _state(page, **joined, cloud=_cloud(result="error: <oops>")),
     }
     screens = {name: page.connect_body(state, code, t) for name, state in states.items()}
-    screens["code"] = page.code_form(t)
-    screens["wrong-code"] = page.code_form(t, t["wrong_code"])
+    screens["code"] = page.code_form(t, left=1800)
+    screens["code-warning"] = page.code_form(t, left=120)
+    screens["wrong-code"] = page.code_form(t, t["wrong_code"], 1800)
     return {name: page.render(body, lang) for name, body in screens.items()}
 
 
@@ -162,7 +163,9 @@ def test_the_german_screens_say_what_they_should(page: ModuleType) -> None:
     assert "Setup-Code" in screens["code"] and ">Weiter</button>" in screens["code"]
     assert "Dieser Code stimmt nicht." in screens["wrong-code"]
     assert ">Mit Tailscale verbinden</a>" in screens["join"]
-    assert "https://login.tailscale.com/a/x" in screens["join"]
+    assert 'href="/login?code=ABCDEFGHJKLM"' in screens["join"]
+    assert "Diese Seite bleibt noch 30 Minuten offen." in screens["code"]
+    assert "Diese Seite schließt sich in 2:00." in screens["code-warning"]
     assert ">Privat lassen</button>" in screens["cloud-link"]
     assert ">In Tailscale erlauben</a>" in screens["cloud-link"]
     assert "MagicDNS ausgeschaltet" in screens["done-no-magicdns"]

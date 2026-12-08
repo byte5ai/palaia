@@ -1381,7 +1381,11 @@ def test_the_installer_is_never_waited_on_to_its_end(tmp_path: Path, shell: str)
         tmp_path / "page",
         [
             (0.2, "palaia: installing Docker ..."),
-            (0.2, "palaia: starting the setup page (closes itself after 30 minutes) ..."),
+            (
+                0.2,
+                "palaia: starting the setup page (it closes itself once nothing has happened "
+                "on it for 30 minutes) ...",
+            ),
             (0.0, "  ============================================================"),
             (0.0, out["Open"]),
             (0.0, out["Code"]),

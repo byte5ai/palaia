@@ -81,11 +81,12 @@ terminal session needed: a few minutes after boot, open
 `http://<server-address>:8420/`, enter the code and click "Connect with
 Tailscale" — a one-time setup page (SPEC-605,
 [`setup-page.py`](setup-page.py)) joins the server to your tailnet and
-closes itself. The page waits 30 minutes, so have the Tailscale account and
-app ready before creating the server. Missed it? Restart the server from the
-provider's control panel: until the setup has finished once, every start runs
-it again (a cloud-init per-boot script) and opens a fresh page with the same
-code; afterwards a start leaves it alone. Prefer a key? Fill in
+closes itself. The page waits 30 minutes for the code, so have the Tailscale
+account and app ready before creating the server; each step on the page then
+gives it 30 minutes again, and it shows how long it stays open. Missed it?
+Restart the server from the provider's control panel: until the setup has
+finished once, every start runs it again (a cloud-init per-boot script) and
+opens a fresh page with the same code; afterwards a start leaves it alone. Prefer a key? Fill in
 `TAILSCALE_AUTH_KEY` instead and no page is shown. The onboarding page's "A rented server" entry shows the same
 file with a copy button; this is the file it copies from — never a second,
 hand-typed one.
