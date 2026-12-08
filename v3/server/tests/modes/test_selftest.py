@@ -87,6 +87,15 @@ async def test_a_correct_cloud_setup_passes_every_check() -> None:
     assert result.error == ""
     assert result.status_code == 200
     assert result.latency_ms is not None
+    # Issue #734: each result also as a code the dashboard words in its language.
+    assert [(check.code, check.params) for check in result.checks] == [
+        ("signin_found", {"issuer": ISSUER}),
+        ("ai_connection_answers", {}),
+        ("stays_private", {}),
+        ("stays_private", {}),
+    ]
+    assert result.error_code is None
+    assert result.error_params == {}
 
 
 @pytest.mark.anyio
@@ -100,6 +109,11 @@ async def test_an_unrelated_page_that_answers_200_is_not_this_hub() -> None:
     discovery = result.checks[0]
     assert discovery.id == "discovery" and discovery.passed is False
     assert "not with this hub's sign-in details" in discovery.detail
+    assert (discovery.code, discovery.params) == (
+        "not_signin_details",
+        {"url": f"{ISSUER}/.well-known/oauth-authorization-server"},
+    )
+    assert (result.error_code, result.error_params) == (discovery.code, discovery.params)
 
 
 @pytest.mark.anyio
@@ -111,6 +125,8 @@ async def test_a_redirect_is_not_an_answer() -> None:
 
     assert result.reachable is False
     assert "redirects to https://login.example.com/" in result.error
+    assert result.error_code == "redirected"
+    assert result.error_params["location"] == "https://login.example.com/"
 
 
 @pytest.mark.anyio
@@ -133,6 +149,10 @@ async def test_a_redirect_at_the_ai_connection_address_fails() -> None:
     (mcp,) = [check for check in result.checks if check.id == "mcp"]
     assert mcp.passed is False
     assert "/mcp/default answered HTTP 307" in mcp.detail
+    assert (mcp.code, mcp.params) == (
+        "no_sign_in_request",
+        {"url": f"{ISSUER}/mcp/default", "status": "307"},
+    )
 
 
 @pytest.mark.anyio
@@ -146,6 +166,9 @@ async def test_another_hubs_sign_in_address_fails() -> None:
 
     assert result.reachable is False
     assert "https://other.example.test" in result.error
+    assert result.error_code == "other_issuer"
+    assert result.error_params["seen"] == "https://other.example.test"
+    assert result.error_params["issuer"] == ISSUER
 
 
 @pytest.mark.anyio
@@ -163,8 +186,8 @@ async def test_a_tunnel_pointed_at_the_dashboard_is_caught() -> None:
     result = await _run(handler)
 
     assert result.reachable is False
-    failed = {check.id for check in result.checks if not check.passed}
-    assert failed == {"admin_private", "dashboard_private"}
+    failed = {check.id: check.code for check in result.checks if not check.passed}
+    assert failed == {"admin_private": "exposed", "dashboard_private": "exposed"}
     assert "port 8422" in result.error
 
 
@@ -190,6 +213,7 @@ async def test_a_dead_backend_behind_a_live_proxy_fails() -> None:
 
     assert result.reachable is False
     assert "HTTP 502" in result.error
+    assert (result.error_code, result.error_params["status"]) == ("wrong_status", "502")
 
 
 @pytest.mark.anyio
@@ -202,6 +226,8 @@ async def test_nothing_listening_is_reported_once_with_the_reason() -> None:
     assert result.reachable is False
     assert len(result.checks) == 1
     assert "could not connect" in result.error
+    assert result.error_code == "connect_failed"
+    assert result.error_params["reason"] == "connection refused"
 
 
 @pytest.mark.anyio
@@ -233,10 +259,18 @@ async def test_a_sign_in_prompt_and_a_redirect_do_not_count_as_private() -> None
     result = await _run(handler)
 
     assert result.reachable is False
-    failed = {check.id: check.detail for check in result.checks if not check.passed}
+    failed = {check.id: check for check in result.checks if not check.passed}
     assert set(failed) == {"admin_private", "dashboard_private"}
-    assert "a sign-in prompt" in failed["admin_private"]
-    assert "a redirect to https://dash.example.test/" in failed["dashboard_private"]
+    assert "a sign-in prompt" in failed["admin_private"].detail
+    assert "a redirect to https://dash.example.test/" in failed["dashboard_private"].detail
+    assert (failed["admin_private"].code, failed["admin_private"].params) == (
+        "not_refused_sign_in",
+        {"url": f"{ISSUER}/api/info", "status": "401"},
+    )
+    assert (failed["dashboard_private"].code, failed["dashboard_private"].params) == (
+        "not_refused_redirect",
+        {"url": f"{ISSUER}/", "status": "302", "location": "https://dash.example.test/"},
+    )
 
 
 @pytest.mark.parametrize("status", [200, 500, 502])
@@ -255,6 +289,7 @@ async def test_any_other_answer_on_the_admin_side_does_not_count_as_private(stat
         "dashboard_private",
     }
     assert f"HTTP {status}" in result.error
+    assert result.error_code == "not_refused"
 
 
 @pytest.mark.anyio
@@ -268,6 +303,10 @@ async def test_no_answer_on_the_admin_side_is_not_proof_it_is_private() -> None:
 
     assert result.reachable is False
     assert "could not confirm that the admin API stays private" in result.error
+    assert (result.error_code, result.error_params["url"]) == (
+        "connect_failed",
+        f"{ISSUER}/api/info",
+    )
 
 
 @pytest.mark.parametrize("status", [403, 404])
@@ -298,6 +337,8 @@ async def test_only_an_https_address_is_fetched(url: str) -> None:
 
     assert result.reachable is False
     assert "not an https:// address" in result.error
+    assert (result.error_code, result.error_params) == ("not_https", {"address": url})
+    assert result.checks == ()
 
 
 @pytest.mark.parametrize(
@@ -324,6 +365,10 @@ async def test_a_name_that_leads_into_a_private_network_is_not_fetched(address: 
 
     assert result.reachable is False
     assert "not a public address" in result.error
+    assert (result.error_code, result.error_params) == (
+        "not_public",
+        {"host": "hub.example.test", "addresses": address},
+    )
 
 
 @pytest.mark.parametrize("address", ["100.101.102.103", "fd7a:115c:a1e0::1"])
@@ -345,6 +390,10 @@ async def test_a_name_that_does_not_resolve_yet_is_reported_plainly() -> None:
 
     assert result.reachable is False
     assert "does not lead anywhere yet" in result.error
+    assert (result.error_code, result.error_params) == (
+        "not_resolving",
+        {"host": "hub.example.test"},
+    )
 
 
 @pytest.mark.anyio
@@ -401,6 +450,10 @@ async def test_the_whole_check_has_one_deadline() -> None:
 
     assert result.reachable is False
     assert "took longer than" in result.error
+    assert (result.error_code, result.error_params) == (
+        "too_slow",
+        {"address": ISSUER, "seconds": "0"},
+    )
 
 
 # --------------------------------------------- the real hub behind the real rule
@@ -486,3 +539,4 @@ async def test_the_real_cloud_entry_is_closed_until_cloud_access_is_on(tmp_path:
 
     assert result.reachable is False
     assert "cloud access is off" in result.error
+    assert result.error_code == "cloud_access_off"

@@ -28,6 +28,25 @@ capability a user would notice.
   computer is set to German, the key step's window, its terminal question
   and every message it prints are in German, matching the window's own
   buttons; English otherwise. (#700)
+- **The setup page's address and code right away.** The setup guide no
+  longer waits for the installer, which ends only once setup on that page
+  is done: it tells you the address and code as soon as they appear. It
+  says only what the installer reports, such as since when the page is
+  ready and how long it stays open, and never "finished" before it is.
+  (#733)
+- **A name you gave is used.** When you already named palaia's server, for
+  example as its hostname, the guide uses that name and does not ask
+  again. (#733)
+- **Plain words in your language.** Every message is in your language, also
+  right after the guide read an English page, and asks you to click
+  something without technical reasons or terms such as "fallback mode".
+  (#733)
+- **The final test comes back as one block.** The guide says why the test
+  runs in a new chat; the test prompt ends with a short block (result,
+  memory, the text saved and read back, any error) that you copy back, so
+  the guide never takes it for your own words. Afterwards it offers only
+  apps not connected yet: the Claude connector already covers claude.ai,
+  the desktop app and the phone. (#733)
 - **The setup page no longer closes on you while you use it.** It used to
   close 30 minutes after it opened, even in the middle of the Tailscale
   login, and the installer then reported a failure although the server had
@@ -37,6 +56,23 @@ capability a user would notice.
   its last five minutes, and the installer checks whether the server is on
   your private network before it reports a failure: a login that finished
   just as the page closed carries on with the install. (#732)
+
+### Fixed
+
+- **The cloud check in setup speaks German too.** In the German setup,
+  step 4 named each check in German, but the result under it ("sign-in
+  details found for …") was still English. Each result, also the reason a
+  check failed, is now in the setup's language. (#734)
+- **The connect step says which app card is yours.** Every app card in
+  setup step 5 says in one sentence when to pick it. With cloud access on,
+  Claude says it covers the web, Claude Desktop and your phone, and the
+  Claude Desktop extension says it is only needed without cloud access. The
+  AI apps page says the same. (#734)
+- **The connect address explains its "default".** The address for Claude
+  and ChatGPT ends in `/default`, which read like the name of a memory. A
+  line under it now says that "default" is palaia's default tool set, not
+  a memory, and that it includes all your memories unless you change that
+  under Settings › Advanced. (#734)
 
 ## 3.0.0-rc13 — 2026-11-30 (release candidate)
 

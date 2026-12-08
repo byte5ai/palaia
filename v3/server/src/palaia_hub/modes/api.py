@@ -26,7 +26,7 @@ from .detect import detect_tunnels
 from .hardening import build_checklist
 from .patch import patch_config_values
 from .policy import ModeChangeError, build_candidate_config
-from .selftest import SelfTestResult, check_public_url
+from .selftest import SelfTestCode, SelfTestResult, check_public_url
 from .tunnel import cloudflared_guidance, default_local_port, tailscale_guidance
 
 if TYPE_CHECKING:
@@ -248,7 +248,12 @@ class SelfTestCheckOut(BaseModel):
 
     id: Literal["discovery", "mcp", "admin_private", "dashboard_private"]
     passed: bool
+    #: The result in English.
     detail: str
+    #: The same result as a stable code and the values it names, for a reader
+    #: that words it in its own language (issue #734) — see ``SelfTestCode``.
+    code: SelfTestCode
+    params: dict[str, str]
 
 
 class SelfTestOut(BaseModel):
@@ -258,7 +263,12 @@ class SelfTestOut(BaseModel):
     reachable: bool
     status_code: int | None
     latency_ms: float | None
+    #: Empty when reachable; otherwise the first failed check's result, or why
+    #: nothing could be checked, in English.
     error: str
+    #: ``error`` as a code and its values; ``null`` when reachable.
+    error_code: SelfTestCode | None
+    error_params: dict[str, str]
     checks: list[SelfTestCheckOut]
 
 
@@ -482,9 +492,17 @@ def build_modes_router(
             status_code=result.status_code,
             latency_ms=result.latency_ms,
             error=result.error,
+            error_code=result.error_code,
+            error_params=result.error_params,
             checks=[
                 SelfTestCheckOut.model_validate(
-                    {"id": check.id, "passed": check.passed, "detail": check.detail}
+                    {
+                        "id": check.id,
+                        "passed": check.passed,
+                        "detail": check.detail,
+                        "code": check.code,
+                        "params": check.params,
+                    }
                 )
                 for check in result.checks
             ],

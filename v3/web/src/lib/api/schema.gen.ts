@@ -472,6 +472,15 @@ export interface components {
             passed: boolean;
             /** Detail */
             detail: string;
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "signin_found" | "ai_connection_answers" | "stays_private" | "redirected" | "cloud_access_off" | "wrong_status" | "not_signin_details" | "other_issuer" | "no_sign_in_request" | "exposed" | "not_refused" | "not_refused_redirect" | "not_refused_sign_in" | "no_answer" | "too_slow" | "connect_failed" | "not_https" | "bad_port" | "not_resolving" | "not_public" | "nothing_to_check";
+            /** Params */
+            params: {
+                [key: string]: string;
+            };
         };
         /** SelfTestOut */
         SelfTestOut: {
@@ -485,6 +494,12 @@ export interface components {
             latency_ms: number | null;
             /** Error */
             error: string;
+            /** Error Code */
+            error_code: ("signin_found" | "ai_connection_answers" | "stays_private" | "redirected" | "cloud_access_off" | "wrong_status" | "not_signin_details" | "other_issuer" | "no_sign_in_request" | "exposed" | "not_refused" | "not_refused_redirect" | "not_refused_sign_in" | "no_answer" | "too_slow" | "connect_failed" | "not_https" | "bad_port" | "not_resolving" | "not_public" | "nothing_to_check") | null;
+            /** Error Params */
+            error_params: {
+                [key: string]: string;
+            };
             /** Checks */
             checks: components["schemas"]["SelfTestCheckOut"][];
         };

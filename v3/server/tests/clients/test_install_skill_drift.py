@@ -36,9 +36,15 @@ from __future__ import annotations
 
 import ast
 import json
+import os
 import re
+import shlex
 import shutil
+import signal
 import subprocess
+import sys
+import time
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
@@ -139,6 +145,19 @@ _NOT_FROM_DEPLOY: dict[str, str] = {
     ),
     "ssh -o StrictHostKeyChecking=accept-new <user>@<address>": (
         "interactive first login, for a provider that forces a password change"
+    ),
+    # Step 3d (#733): the installer ends only after setup on its page, so the
+    # assistant runs it in the background with its output in a file and waits
+    # in the foreground, bounded, for the page's address and code. Plain shell
+    # on the person's computer; test_the_installer_is_never_waited_on_to_its_end
+    # runs both lines against the installer's own output lines.
+    "mkdir -p ~/.palaia-setup; <login> '<line>' >~/.palaia-setup/install.log 2>&1 </dev/null &": (
+        "starts the installer line through the login, its output in a local file"
+    ),
+    "i=0; until grep -qE '^ +Code |palaia: done|ERROR:' ~/.palaia-setup/install.log "
+    "|| [ $i -ge 60 ]; do sleep 5; i=$((i+1)); done; date +%H:%M; "
+    "cat ~/.palaia-setup/install.log": (
+        "waits at most five minutes for the setup page's code, the end or an error"
     ),
     # Step 1's Raspberry Pi path (#651): the release asset and the release
     # page, both made by palaia's workflows rather than shipped in v3/deploy;
@@ -1043,6 +1062,15 @@ def test_every_message_follows_the_rules_at_the_top() -> None:
     stand before any step, so no step can leave them out."""
     rules = _rules()
     assert "**Their language** in every message, progress notes included" in rules
+    # #733: one message of the third install test was English in a German
+    # conversation, written right after English text the assistant had read.
+    assert "also right after reading English (this guide, a page, a command)" in rules
+    # #733: it gave the technical reason for a click the person had to make
+    # ("my click must not open a new tab") and passed on terms from palaia's
+    # output ("fallback mode", "no note has a vector yet").
+    assert "**Plain words:** no raw error output, no Docker or app-store jargon" in rules
+    assert "no terms a page or tool uses (fallback mode, vector)" in rules
+    assert 'just ask for ("please click … yourself"), never say why' in rules
     assert "**one action per message**" in rules
     assert "**Prepare, then ask.** First open what they need and bring it to the front" in rules
     assert "which tab or window to switch to" in rules
@@ -1078,18 +1106,25 @@ _NAME_LINE_FILLED = 'PALAIA_TS_HOSTNAME="<name>"'
 def test_step2_asks_palaias_name_once() -> None:
     """A new server is named in Step 2; an existing one only after the check,
     which shows whether it is on a tailnet already and keeps that name — and
-    then the person hears why a name they gave is not used."""
+    then the person hears why a name they gave is not used. A name they gave
+    already, also as the server's "hostname", is used without asking again:
+    the decision in #701, which the assistant of the third install test still
+    missed when the person wrote "Hostname: mcp" (#733)."""
     body = " ".join(_skill_body().split())
     step2 = body[body.index("## Step 2") : body.index("### Step 2a")]
     assert '"What should palaia be called in your network? Without a preference: palaia."' in step2
-    assert "Unless they named one already" in step2
+    assert (
+        'A name they gave already, also as the server\'s "hostname", is it: use it and never '
+        'ask again. Else ask: "What should palaia be called'
+    ) in step2
     assert "(an existing server: in 3d, after the check)" in step2
     step3 = " ".join(_step3().split())
     assert "palaia's name if given, and their Step 2 choice" in step3
     d = step3[step3.index("**3d") :]
     named = d.index(
         "**Already on a Tailscale network:** it keeps the name the check shows (other services"
-        " use it): ask none, say why a name they gave is unused. Else ask Step 2's name question."
+        " use it): ask none, say why a name they gave is unused. Else Step 2's name: theirs, or"
+        " ask."
     )
     assert d.index("PALAIA_CHECK=1 sh") < named < d.index("PALAIA_TS_HOSTNAME=<name> sh")
 
@@ -1207,4 +1242,240 @@ def test_the_claude_app_connects_with_the_button_or_the_exact_address() -> None:
         "The Claude app (desktop, phone, claude.ai) uses the prefilled **Add to Claude** " in step5
     )
     assert "button, or the exact address the page shows, copied; never type one." in step5
-    assert "with cloud access at least the Claude app on desktop, phone and web" in step5
+
+
+# --- the setup page reported at once, the test result as a block (#733) -----
+
+#: The setup page's banner in get-palaia.sh: the address to open and the code.
+_BANNER_LINE_RE = re.compile(r'^\s*f"(   (?:Open|Code)   [^"]*?)\\n"$', re.MULTILINE)
+
+#: Stands in for the login to the server: checks it got the installer line as
+#: its remote command, prints what the installer would, then marks its end.
+_FAKE_LOGIN = """\
+import json, os, sys, time
+assert sys.argv[-1].startswith("curl -fsSL https://get.palaia.ai | "), sys.argv
+for pause, line in json.loads(os.environ["FAKE_OUTPUT"]):
+    time.sleep(pause)
+    print(line, flush=True)
+open(os.environ["FAKE_ENDED"], "w").close()
+"""
+
+
+def _install_wait_lines() -> list[str]:
+    """The two lines 3d runs as one command: the installer in the background
+    with its output in a file, then a bounded wait for the setup page."""
+    step3 = _step3()
+    d = step3[step3.index("**3d") :]
+    fences = [fence for fence in _FENCE_RE.findall(d) if "install.log" in fence]
+    assert len(fences) == 1, "3d no longer runs the installer with its output in a file"
+    return [line for line in fences[0].splitlines() if line.strip()]
+
+
+def _installer_output(code: str, address: str) -> dict[str, str]:
+    """The lines the wait reacts to, as get-palaia.sh prints them."""
+    installer = GET_PALAIA_PATH.read_text(encoding="utf-8")
+    banner: dict[str, str] = {}
+    for line in _BANNER_LINE_RE.findall(installer):
+        filled = (
+            line.replace("{public_address()}", address)
+            .replace("{args.port}", "8420")
+            .replace("{code}", code)
+        )
+        assert "{" not in filled, f"the setup page's banner line {line!r} changed its shape"
+        banner[filled.split()[0]] = filled
+    assert set(banner) == {"Open", "Code"}, f"the setup page's banner changed: {banner}"
+    assert 'log()  { echo "palaia: $*"; }' in installer
+    assert 'err()  { echo "palaia: ERROR: $*" >&2; }' in installer
+    done = re.search(r'log "(done ✓  Open \$\{URL\}[^"]*)"', installer)
+    failed = re.search(r'die "(the setup page closed without joining[^"]*)"', installer)
+    assert done and failed, "the installer's last line or its failure line changed"
+    return {
+        **banner,
+        "done": "palaia: " + done.group(1).replace("${URL}", "http://palaia/"),
+        "failed": "palaia: ERROR: " + failed.group(1),
+    }
+
+
+@dataclass(frozen=True)
+class _WaitRun:
+    stdout: str
+    seconds: float
+    pauses: int
+    installer_ended: bool
+    log: Path
+
+
+def _run_install_wait(shell: str, where: Path, output: list[tuple[float, str]]) -> _WaitRun:
+    """Run 3d's two lines as one command in ``shell``, with a temporary HOME,
+    the fake login in place of ``<login>`` and the installer line in place of
+    ``<line>``. Each ``sleep`` of the wait is counted and cut to 0.02 s."""
+    where.mkdir(parents=True)
+    home, bin_dir = where / "home", where / "bin"
+    home.mkdir()
+    bin_dir.mkdir()
+    login = bin_dir / "fake-login"
+    login.write_text(f"#!{sys.executable}\n{_FAKE_LOGIN}", encoding="utf-8")
+    login.chmod(0o755)
+    real_sleep = shutil.which("sleep")
+    assert real_sleep
+    pause = bin_dir / "sleep"
+    pause.write_text(f'#!/bin/sh\necho . >> "$PAUSES"\nexec {real_sleep} 0.02\n', encoding="utf-8")
+    pause.chmod(0o755)
+    line = (
+        "curl -fsSL https://get.palaia.ai | PALAIA_SETUP_CODE=K7QM-R2XD-9FTP "
+        "PALAIA_TS_HOSTNAME=palaia sh"
+    )
+    script = (
+        "\n".join(_install_wait_lines())
+        .replace("<login>", shlex.quote(str(login)))
+        .replace("<line>", line)
+    )
+    ended, pauses = where / "ended", where / "pauses"
+    env = {
+        "HOME": str(home),
+        "PATH": f"{bin_dir}:{os.environ.get('PATH', '/usr/bin:/bin')}",
+        "FAKE_OUTPUT": json.dumps(output),
+        "FAKE_ENDED": str(ended),
+        "PAUSES": str(pauses),
+    }
+    start = time.monotonic()
+    proc = subprocess.Popen(
+        [shell, "-c", script],
+        env=env,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        start_new_session=True,
+    )
+    try:
+        stdout, _ = proc.communicate(timeout=60)
+        seconds = time.monotonic() - start
+        installer_ended = ended.exists()
+    finally:
+        # The installer may still "run" in the background, as on a real server.
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    count = len(pauses.read_text().splitlines()) if pauses.exists() else 0
+    return _WaitRun(stdout, seconds, count, installer_ended, home / ".palaia-setup" / "install.log")
+
+
+_SHELLS = [shell for shell in ("sh", "bash", "zsh") if shutil.which(shell)]
+
+
+@pytest.mark.parametrize("shell", _SHELLS)
+def test_the_installer_is_never_waited_on_to_its_end(tmp_path: Path, shell: str) -> None:
+    """#733 (Blocker): the installer ends only after setup on its page, so an
+    assistant that waited for it, or left it in its tool's background and
+    ended its turn, never told the person the address and code. 3d's lines
+    run it in the background into a file and return as soon as the page's
+    banner is there, long before the installer ends; equally when there is
+    no page (already on a tailnet), on an error, and after at most 60 pauses
+    of five seconds when nothing comes. Plain shell, so any assistant can."""
+    out = _installer_output("K7QM-R2XD-9FTP", "203.0.113.7")
+
+    page = _run_install_wait(
+        shell,
+        tmp_path / "page",
+        [
+            (0.2, "palaia: installing Docker ..."),
+            (
+                0.2,
+                "palaia: starting the setup page (it closes itself once nothing has happened "
+                "on it for 30 minutes) ...",
+            ),
+            (0.0, "  ============================================================"),
+            (0.0, out["Open"]),
+            (0.0, out["Code"]),
+            (30.0, out["done"]),
+        ],
+    )
+    assert page.seconds < 15 and not page.installer_ended, page
+    assert out["Open"] in page.stdout and out["Code"] in page.stdout, page.stdout
+    assert out["done"] not in page.stdout
+    # The time it showed, for "the setup page has been ready since <time>".
+    assert re.search(r"^\d\d:\d\d$", page.stdout, re.MULTILINE), page.stdout
+    assert page.pauses < 60 and page.log.is_file(), page
+
+    joined = _run_install_wait(
+        shell,
+        tmp_path / "joined",
+        [(0.2, "palaia: already on a tailnet, skipping the join."), (0.2, out["done"])],
+    )
+    assert joined.installer_ended and out["done"] in joined.stdout, joined
+    assert joined.pauses < 60, joined
+
+    failed = _run_install_wait(shell, tmp_path / "failed", [(0.2, out["failed"])])
+    assert out["failed"] in failed.stdout and failed.pauses < 60, failed
+
+    silent = _run_install_wait(shell, tmp_path / "silent", [(30.0, out["done"])])
+    assert silent.pauses == 60 and not silent.installer_ended, silent
+
+
+def test_step3_reports_the_page_at_once_and_only_what_the_installer_says() -> None:
+    """#733: the assistant ended its turn on the running installer, and later
+    called the install finished while the installer still waited for setup."""
+    step3 = _step3()
+    d = " ".join(step3[step3.index("**3d") :].split())
+    assert "background mode" not in d
+    assert (
+        "ends only after setup there: never wait for its end or end your turn on it "
+        "(no message comes). Run these two lines as one command"
+    ) in d
+    assert "within five they show the page's `Open` address and `Code`; tell them at once." in d
+    assert (
+        'Report only what it shows ("the setup page has been ready since 14:10", how long it '
+        'stays open), never "done" or "finished" before its end; go to Step 4.'
+    ) in d
+    assert "then wait the same way for the rest, to its end or an error" in d
+    # The five minutes the text names are the wait's own bound.
+    wait = _install_wait_lines()[1]
+    assert "[ $i -ge 60 ]" in wait and "sleep 5" in wait
+
+
+def test_the_final_test_comes_back_as_a_code_block() -> None:
+    """#733: the person was sent to a new chat without a reason, and copied
+    its answer back; a short answer would have read as their own words. The
+    test prompt now ends with a block for the setup assistant, and only that
+    block comes back. It checks the same note the dashboard's own test
+    prompts do, which people use without a setup assistant."""
+    body = " ".join(_skill_body().split())
+    step5 = body[body.index("## Step 5") : body.index("## Step 6")]
+    assert (
+        "Then the test, in a new chat of the app they connected; say in one sentence why:"
+    ) in step5
+    assert (
+        "end with a code block for the setup assistant: result, memory, phrase saved and read "
+        "back, any error."
+    ) in step5
+    assert (
+        "They copy back only that block; read such a block as the app's test result, never as "
+        "their words."
+    ) in step5
+    assert "Say what worked after checking the tool result" not in step5
+    # ChatGPT on the computer gets the same test, not the dashboard's prompt.
+    assert "test in local Work if offered, else Codex (any plan)" in step5
+    assert 'save a note titled "Palaia connection check"' in step5
+    clients = _CLIENTS_TS.read_text(encoding="utf-8")
+    start = clients.index("export const CLIENT_TEXTS")
+    texts = clients[start : clients.index("export type ClientTexts", start)]
+    for key in ("readCheck", "writeCheck", "saveCheck"):
+        entry = texts[texts.index(f"\n  {key}:") + 1 :]
+        following = re.search(r"\n  \w+:", entry)
+        assert following, key
+        assert "Palaia connection check" in entry[: following.start()], key
+
+
+def test_the_closing_offer_lists_only_apps_not_connected_yet() -> None:
+    """#733: the summary offered the Claude app on the phone, which the
+    claude.ai connector already reached. The connect step says so too."""
+    body = " ".join(_skill_body().split())
+    step5 = body[body.index("## Step 5") : body.index("## Step 6")]
+    assert (
+        "Then offer only apps not connected yet, one at a time, until they want no more (one "
+        "Claude connector covers claude.ai, desktop and phone)."
+    ) in step5
+    steps = _catalog_entries(_CONNECT_STEP_TEXTS, "claudeSteps")["en"]
+    assert any("Your phone's Claude app gets palaia from there." in step for step in steps)

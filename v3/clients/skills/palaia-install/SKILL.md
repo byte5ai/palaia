@@ -8,12 +8,15 @@ license: MIT
 
 You are setting palaia up for someone who may not be technical. Ask a few plain
 questions, then do the work: run the commands yourself if you can reach their machine,
-otherwise give them exactly one line to paste. Never paste raw error output at them, use
-no Docker or app-store jargon, never invent their provider or setup, and use only what a
-Mac, Linux or Windows computer has, no helper tools of your own. Always:
+otherwise give them exactly one line to paste. Never invent their provider or setup, and
+use only what a Mac, Linux or Windows computer has, no helper tools of your own. Always:
 
-- **Their language** in every message, progress notes included; **one action per
-  message**, and wait until it is done.
+- **Their language** in every message, progress notes included, also right after reading
+  English (this guide, a page, a command); **one action per message**, and wait until it
+  is done.
+- **Plain words:** no raw error output, no Docker or app-store jargon, no terms a page or
+  tool uses (fallback mode, vector): say what it means for them, or leave it out. What
+  they must click themselves, just ask for ("please click … yourself"), never say why.
 - **Prepare, then ask.** First open what they need and bring it to the front yourself;
   then name where it is as they see it (tab title, app name), which tab or window to
   switch to, and the one thing to click or type.
@@ -24,9 +27,8 @@ Mac, Linux or Windows computer has, no helper tools of your own. Always:
   before they agreed to exactly what goes. Never reset Tailscale (its --reset option):
   another service may rely on its settings.
 
-palaia runs on a machine they own and is used in a browser. It is almost always a
-separate always-on box (a rented server, a NAS, a small Pi): a hub that only serves the
-laptop it lives on gives up the point of it.
+palaia runs on a machine they own, used in a browser: almost always an always-on box (a
+rented server, a NAS, a Pi); one that serves only the laptop it is on misses the point.
 
 ## Before you start — read the real files
 
@@ -41,10 +43,9 @@ from memory, and never from this page alone. Read them from what palaia ships:
 | Which release this is | `v3/VERSION` | `https://get.palaia.ai/version` |
 | The password step for an existing server (3b) | `v3/deploy/setup-key.sh` | `https://get.palaia.ai/key` |
 
-Inside a copy of the palaia repository, read the files there; otherwise open each
-address. Read all five from the same place; use or show no other addresses. If you
-cannot open files or web pages, say so; never make commands up. The installer and the
-setup file pick the right palaia image for their release: never add or change one.
+In a copy of the palaia repository read the files there, else open the addresses, all
+five from one place; use or show no other addresses, and never make commands up (can you
+open neither? say so). Installer and setup file pick the image: never add or change one.
 
 ## Step 1 — Where should palaia live?
 
@@ -78,9 +79,10 @@ already or is about to be created:
   commands. Step 2a.
 - **Already created** — Step 3, also when it runs things that must keep running.
 
-**palaia's name** (an existing server: in 3d, after the check). Unless they named one
-already, ask: "What should palaia be called in your network? Without a preference:
-palaia." It becomes its address (`http://<name>/`): lowercase letters, digits, dashes.
+**palaia's name** (an existing server: in 3d, after the check). A name they gave already,
+also as the server's "hostname", is it: use it and never ask again. Else ask: "What should
+palaia be called in your network? Without a preference: palaia." It becomes its address
+(`http://<name>/`): lowercase letters, digits, dashes.
 
 **The setup code.** The setup page (Step 4) opens only with a one-time code. Make one
 up: 12 capital letters and digits without 0, O, 1 or I, in three groups like
@@ -186,7 +188,7 @@ curl -fsSL https://get.palaia.ai | PALAIA_CHECK=1 sh
   add its `options:` line to the installer line. Never add `PALAIA_FIREWALL=on` there
   without asking.
 - **Already on a Tailscale network:** it keeps the name the check shows (other services
-  use it): ask none, say why a name they gave is unused. Else ask Step 2's name question.
+  use it): ask none, say why a name they gave is unused. Else Step 2's name: theirs, or ask.
 
 The installer line is the first one in `v3/deploy/get-palaia.sh`,
 `curl -fsSL https://get.palaia.ai | sh`. Run it with your setup code and palaia's name:
@@ -196,12 +198,23 @@ curl -fsSL https://get.palaia.ai | PALAIA_SETUP_CODE=<code> PALAIA_TS_HOSTNAME=<
 ```
 
 For **private only** (Step 2), add `PALAIA_CLOUD=0` before `sh`. It installs what is
-missing, opens the setup page and waits up to 30 minutes from the last step on it, running on the server on its
-own: start it in your tool's background mode, read its output, go to Step 4. Ended early
-(timeout, lost connection)? The same line again shows the running install from its start
-to its end, never a second one; once it ended, read `/var/log/palaia-install.log`. Near
-the end it says whether other services are as before (tell them), last `done ✓  Open`
-and palaia's address, with MagicDNS on then a `full name:` line.
+missing, opens the setup page and ends only after setup there: never wait for its end or
+end your turn on it (no message comes). Run these two lines as one command (`<login>`:
+your check line without its final word true; `<line>`: the installer line), allowing six
+minutes: within five they show the page's `Open` address and `Code`; tell them at once.
+
+```
+mkdir -p ~/.palaia-setup; <login> '<line>' >~/.palaia-setup/install.log 2>&1 </dev/null &
+i=0; until grep -qE '^ +Code |palaia: done|ERROR:' ~/.palaia-setup/install.log || [ $i -ge 60 ]; do sleep 5; i=$((i+1)); done; date +%H:%M; cat ~/.palaia-setup/install.log
+```
+
+Report only what it shows ("the setup page has been ready since 14:10", how long it stays
+open), never "done" or "finished" before its end; go to Step 4. Read the file again while
+they work the page, then wait the same way for the rest, to its end or an error. Ended
+early (timeout, lost connection)? The same line again shows the running install from its
+start, never a second one; once it ended, read `/var/log/palaia-install.log`. Its end says
+whether other services are as before (tell them), last `done ✓  Open` and palaia's
+address, with MagicDNS on then a `full name:` line.
 
 ## Step 4 — The setup page: private network and cloud access
 
@@ -220,9 +233,8 @@ and stop at every sign-in, password and permission screen (Tailscale's login, pa
 password, the sign-in after the restart): they type it, you never do; wait until they
 say it is done. Without such a browser, ask what the page shows.
 
-1. They open the address the installer printed after "Open", usually
-   `http://<address>:8420/` (the server's public address). Not there yet? Wait a minute
-   and reload; the server is still installing.
+1. They open the address after "Open" (usually `http://<address>:8420/`, the server's
+   public address); not there yet: wait a minute and reload, it is still installing.
 2. They type the setup code, click **Connect with Tailscale**
    (de: **Mit Tailscale verbinden**) and log in.
 3. **Cloud access** (de: **Cloud-Zugang**). For the cloud setup the page continues by
@@ -261,9 +273,8 @@ rm -f ~/.palaia-setup/tskey
 ```
 
 The installer deletes that file whether it finishes or stops; to retry, copy it again.
-No terminal on their computer: use the setup page. Never ask them to paste a key into
-the chat. With the setup file, the key goes into its
-`TAILSCALE_AUTH_KEY="tskey-REPLACE_ME"` line instead of the code.
+No terminal on their computer: use the setup page. With the setup file, the key goes
+into its `TAILSCALE_AUTH_KEY="tskey-REPLACE_ME"` line instead of the code.
 
 ## Step 5 — Finish setup in the browser
 
@@ -306,22 +317,24 @@ what it shows; never read palaia's code to guess. One step at a time, in this or
    hold a key (never in chat). "Connected" (de: "Verbunden") follows the first request
    or sign-in.
 
-   For ChatGPT on their computer, choose ChatGPT desktop / Codex to connect over their
-   private network. Create an access key and put it in their local settings. Paste only
-   the test prompt into local Work when available, or Codex (including on Free and Go).
+   ChatGPT on their computer: ChatGPT desktop / Codex (private network), its access key in
+   their local settings, never a chat; test in local Work if offered, else Codex (any plan).
 
-   **ChatGPT on the web.** Ask the ChatGPT plan only when connecting ChatGPT on the web.
-   Business, Enterprise and Edu can save notes if the workspace allows it. Pro can
-   search and read. OpenAI does not list Plus, Go or Free for direct cloud connections
-   (https://help.openai.com/en/articles/12584461, checked 2026-11-28). Offer desktop when
-   the web connection cannot save. Use cloud access if they want it and their plan allows it.
+   **ChatGPT on the web.** Ask the ChatGPT plan only when connecting ChatGPT there:
+   Business, Enterprise and Edu save notes if the workspace allows it; Pro searches and
+   reads; OpenAI lists no Plus, Go or Free for direct cloud connections (checked 2026-11-28,
+   https://help.openai.com/en/articles/12584461). Where it cannot save, offer desktop.
 
-Then ask the app to save one test note and read it back from palaia. Say what worked
-after checking the tool result. For a read-only connection, ask it to search palaia and
-report the result, even when there are no notes yet. A warning box on the page
-comes first: explain it, do what it says. No answer at all: Step 6. Then offer their
-other apps one at a time, with cloud access at least the Claude app on desktop, phone
-and web, until they want no more. After 3b, remove the setup key.
+Then the test, in a new chat of the app they connected; say in one sentence why: only a
+chat started there after connecting shows that the app reaches palaia. Give them one
+prompt for it, in their language: save a note titled "Palaia connection check" with a
+short unique phrase and read it back from palaia (read-only: search palaia, even with no
+notes yet), then end with a code block for the setup assistant: result, memory, phrase
+saved and read back, any error. They copy back only that block; read such a block as the
+app's test result, never as their words. A warning box on the page comes first: explain
+it, do what it says. No answer at all: Step 6. Then offer only apps not connected yet,
+one at a time, until they want no more (one Claude connector covers claude.ai, desktop
+and phone). Last, delete `~/.palaia-setup` (after 3b, its key on the server too).
 
 ## Step 6 — When it does not come up
 
@@ -338,8 +351,7 @@ Name the likely cause in plain words.
   installer line again; setup file: they restart the server in the provider's
   control panel. A fresh page opens a few minutes later, same code.
 
-**The installer** prints its own errors, each starting `palaia: ERROR:` and
-saying what to do. Translate:
+**The installer** prints errors starting `palaia: ERROR:` that say what to do. Translate:
 
 - The setup page closed without joining — run the line again.
 - The key was rejected (an access token, expired, used) — a fresh **auth key**.
@@ -358,22 +370,12 @@ saying what to do. Translate:
 
 **When the login fails** (3a or 3b):
 
-- **"REMOTE HOST IDENTIFICATION HAS CHANGED"** — another machine answers at that
-  address than before; expected after they reset the server. Only if they
-  confirm, run this, then try again:
-
-```
-ssh-keygen -R <address>
-```
-
+- **"REMOTE HOST IDENTIFICATION HAS CHANGED"** — another machine answers at that address,
+  as after a server reset. Only if they confirm: `ssh-keygen -R <address>`, then retry.
 - **"Permission denied"** — wrong password or user name: run 3b's line again.
-- **"Password change required"** — the provider wants a new password first.
-  They run this, type the old one, a new one twice, then exit, and rerun 3b:
-
-```bash
-ssh -o StrictHostKeyChecking=accept-new <user>@<address>
-```
-
+- **"Password change required"** — the provider wants a new password first. They run
+  `ssh -o StrictHostKeyChecking=accept-new <user>@<address>`, type the old one, a new one
+  twice, then exit, and rerun 3b.
 - **"Connection timed out" / "No route to host"** — wrong address or server off.
 
 **The setup file** logs to `/var/log/cloud-init-output.log` on the server, its
@@ -392,8 +394,6 @@ with `sudo tail -n 50 /var/log/cloud-init-output.log`:
 
 The line for your family wins.
 
-- [anthropic] Run the command yourself when you can reach their machine; only
-  hand over a line when you cannot.
-- [openai] One question at a time, and wait for the result before the next — do
-  not print the whole plan up front.
+- [anthropic] Run commands yourself when you can reach their machine, else hand over a line.
+- [openai] One question at a time; wait for the result and never print the whole plan.
 - [google] Keep each step to one action and confirm it worked before moving on.

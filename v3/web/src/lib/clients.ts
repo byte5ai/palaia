@@ -56,7 +56,16 @@ export const TOKEN_PLACEHOLDER = "<paste-your-token>";
 /** The environment variable Codex reads the token from (`bearer_token_env_var`). */
 export const CODEX_TOKEN_ENV = "PALAIA_TOKEN";
 
-export interface GuidedClient {
+/** Issue 734: when to pick an app, in one sentence (an English
+ * `CLIENT_TEXTS` value, so a page can show it in its own language). The
+ * setup's app cards and the AI apps page show it; `whenCloudReady`, where
+ * set, replaces it once cloud access works. */
+interface WhenToUse {
+  when: string;
+  whenCloudReady?: string;
+}
+
+export interface GuidedClient extends WhenToUse {
   kind: "guided";
   id: string;
   name: string;
@@ -104,7 +113,7 @@ export interface SignInSetup {
   prompt: (mcpUrl: string, texts?: ClientTexts) => string;
 }
 
-export interface DownloadClient {
+export interface DownloadClient extends WhenToUse {
   kind: "download";
   id: string;
   name: string;
@@ -116,7 +125,7 @@ export interface DownloadClient {
   downloadUrl: (origin: string, profile: string) => string;
 }
 
-export interface NotYetClient {
+export interface NotYetClient extends WhenToUse {
   kind: "notYet";
   id: string;
   name: string;
@@ -140,6 +149,13 @@ export interface NotYetClient {
 }
 
 export type ClientEntry = GuidedClient | NotYetClient | DownloadClient;
+
+/** When to pick `client`, in English: with cloud access working, the Claude
+ * connector covers Claude Desktop too, so the extension says it is only
+ * needed without (issue 734). */
+export function whenToUse(client: ClientEntry, cloudReady: boolean): string {
+  return cloudReady && client.whenCloudReady ? client.whenCloudReady : client.when;
+}
 
 /**
  * Issue 648: which ChatGPT plans can use a custom MCP server, and how far.
@@ -173,6 +189,26 @@ export const CLIENT_TEXTS = {
     "Paste these settings into that file and save it. If palaia is already listed there, replace only its server entry.",
     "Restart the ChatGPT desktop app and start a chat that can use this computer. Use local Work when available, or choose Codex (including on Free and Go).",
   ] as readonly string[],
+  claudeWhen: "For Claude on the web, in Claude Desktop and on your phone.",
+  chatgptWhen: "For ChatGPT in the browser.",
+  grokWhen: "For Grok on the web, on iOS and on Android.",
+  claudeDesktopWhen: "For Claude Desktop without cloud access.",
+  claudeDesktopWhenCloud: "Only needed without cloud access.",
+  claudeCodeWhen: "For Claude Code in the terminal.",
+  codexWhen: "For the ChatGPT desktop app and Codex.",
+  geminiWhen: "For Antigravity and Gemini CLI.",
+  lmStudioWhen: "For local models in LM Studio.",
+  genericWhen: "For any app that can add a server by its address.",
+  /** Issue 734: the cloud address ends in the tool set's path, which people
+   * read as a memory's name. `default` is the tool set every memory joins
+   * when it is created (`palaia_hub.dashboard_api`'s `create_vault`); the
+   * owner can change it under Settings › Advanced. */
+  toolSetAddress: (path: string) =>
+    path === "default"
+      ? "“default” in the address is palaia's default tool set, not a memory. It includes all " +
+        "your memories, unless you change that under Settings › Advanced."
+      : `“${path}” in the address is a tool set, not a memory. Settings › Advanced shows which ` +
+        "memories it includes.",
   claudePlanNote: "Every plan (including Free) can add palaia as a custom connector.",
   chatgptPlanNote:
     "For the web connection, saving notes needs a ChatGPT Business, Enterprise or Edu workspace, where an admin may have " +
@@ -343,6 +379,7 @@ export const CLIENTS: ClientEntry[] = [
     name: "Claude Code CLI",
     icon: SparkleIcon,
     estimate: CLIENT_TEXTS.onePaste,
+    when: CLIENT_TEXTS.claudeCodeWhen,
     // The integrated terminal: code.claude.com/docs/en/desktop, "Terminal".
     // The integrated terminal of the desktop app's Code tab
     // (code.claude.com/docs/en/desktop, "Terminal"). The docs do not say
@@ -380,6 +417,7 @@ export const CLIENTS: ClientEntry[] = [
     name: "Codex",
     icon: ToolsIcon,
     estimate: CLIENT_TEXTS.oneCommand,
+    when: CLIENT_TEXTS.codexWhen,
     desktopSetup: {
       label: CLIENT_TEXTS.chatgptDesktopLabel,
       steps: CLIENT_TEXTS.codexDesktopSteps,
@@ -412,6 +450,8 @@ export const CLIENTS: ClientEntry[] = [
     icon: ExplorerIcon,
     subtitle:
       "The Claude app on a computer in your private network — a one-click extension download",
+    when: CLIENT_TEXTS.claudeDesktopWhen,
+    whenCloudReady: CLIENT_TEXTS.claudeDesktopWhenCloud,
     downloadUrl: (origin, profile) =>
       `${origin}/api/connect/mcpb?profile=${encodeURIComponent(profile)}&client_name=${encodeURIComponent(
         "Claude Desktop",
@@ -426,6 +466,7 @@ export const CLIENTS: ClientEntry[] = [
     icon: LinkIcon,
     subtitle:
       "The Claude app on Mac, Windows and phones, and claude.ai — a custom connector",
+    when: CLIENT_TEXTS.claudeWhen,
     ...CLOUD_CONNECTOR("Claude", CLIENT_TEXTS.claudePlanNote),
     oauthConnect: OAUTH_CONNECT("Claude", claudeInstallLink, CLAUDE_BY_HAND),
   },
@@ -435,6 +476,7 @@ export const CLIENTS: ClientEntry[] = [
     name: "ChatGPT",
     icon: LinkIcon,
     subtitle: "ChatGPT on the web connects through your own hub's cloud address.",
+    when: CLIENT_TEXTS.chatgptWhen,
     ...CLOUD_CONNECTOR("ChatGPT", CLIENT_TEXTS.chatgptPlanNote),
     oauthConnect: OAUTH_CONNECT("ChatGPT"),
   },
@@ -444,6 +486,7 @@ export const CLIENTS: ClientEntry[] = [
     name: "Antigravity / Gemini CLI",
     icon: ClientsIcon,
     estimate: CLIENT_TEXTS.oneCommand,
+    when: CLIENT_TEXTS.geminiWhen,
     // `mcpServers.*.headers` is Gemini CLI's documented way to attach a
     // header to an `httpUrl` server (client-matrix-results.md §3 confirmed
     // the `httpUrl` shape against geminicli.com/docs/tools/mcp-server).
@@ -477,6 +520,7 @@ export const CLIENTS: ClientEntry[] = [
     name: "Grok",
     icon: ClientsIcon,
     subtitle: "Custom (bring-your-own) MCP connectors — web/iOS/Android",
+    when: CLIENT_TEXTS.grokWhen,
     ...CLOUD_CONNECTOR("Grok", CLIENT_TEXTS.grokPlanNote),
     oauthConnect: OAUTH_CONNECT("Grok"),
   },
@@ -486,6 +530,7 @@ export const CLIENTS: ClientEntry[] = [
     name: "LM Studio",
     icon: ToolsIcon,
     estimate: CLIENT_TEXTS.oneCommand,
+    when: CLIENT_TEXTS.lmStudioWhen,
     // mcp.json's per-server `headers` object (lmstudio.ai/docs/app/mcp —
     // the same page client-matrix-results.md §3 corrected the shape against).
     command: (origin, profile, token) =>
@@ -517,6 +562,7 @@ export const CLIENTS: ClientEntry[] = [
     name: CLIENT_TEXTS.anyOtherApp,
     icon: ExplorerIcon,
     estimate: CLIENT_TEXTS.aFewMinutes,
+    when: CLIENT_TEXTS.genericWhen,
     // No vendor syntax to follow here: the address, and the one header
     // every request to it must carry.
     command: (origin, profile, token) =>

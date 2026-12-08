@@ -997,6 +997,40 @@
           "detail": {
             "type": "string",
             "title": "Detail"
+          },
+          "code": {
+            "type": "string",
+            "enum": [
+              "signin_found",
+              "ai_connection_answers",
+              "stays_private",
+              "redirected",
+              "cloud_access_off",
+              "wrong_status",
+              "not_signin_details",
+              "other_issuer",
+              "no_sign_in_request",
+              "exposed",
+              "not_refused",
+              "not_refused_redirect",
+              "not_refused_sign_in",
+              "no_answer",
+              "too_slow",
+              "connect_failed",
+              "not_https",
+              "bad_port",
+              "not_resolving",
+              "not_public",
+              "nothing_to_check"
+            ],
+            "title": "Code"
+          },
+          "params": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Params"
           }
         },
         "additionalProperties": false,
@@ -1004,7 +1038,9 @@
         "required": [
           "id",
           "passed",
-          "detail"
+          "detail",
+          "code",
+          "params"
         ],
         "title": "SelfTestCheckOut"
       },
@@ -1044,6 +1080,47 @@
             "type": "string",
             "title": "Error"
           },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "signin_found",
+                  "ai_connection_answers",
+                  "stays_private",
+                  "redirected",
+                  "cloud_access_off",
+                  "wrong_status",
+                  "not_signin_details",
+                  "other_issuer",
+                  "no_sign_in_request",
+                  "exposed",
+                  "not_refused",
+                  "not_refused_redirect",
+                  "not_refused_sign_in",
+                  "no_answer",
+                  "too_slow",
+                  "connect_failed",
+                  "not_https",
+                  "bad_port",
+                  "not_resolving",
+                  "not_public",
+                  "nothing_to_check"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "error_params": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Error Params"
+          },
           "checks": {
             "items": {
               "$ref": "#/components/schemas/SelfTestCheckOut"
@@ -1060,6 +1137,8 @@
           "status_code",
           "latency_ms",
           "error",
+          "error_code",
+          "error_params",
           "checks"
         ],
         "title": "SelfTestOut"

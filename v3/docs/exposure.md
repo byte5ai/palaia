@@ -129,6 +129,13 @@ them; a redirect, a sign-in prompt, an error or no answer does not count as
 private). Nothing in the wizard claims a public URL works without this check
 actually having passed.
 
+Each check's `detail`, and `error` when the test stopped, is an English
+sentence. Each also comes as a stable `code` with the values it names in
+`params` (`error_code` and `error_params` for `error`; the codes are
+`palaia_hub.modes.selftest.SelfTestCode`), so the dashboard words the
+result in the reader's language — the first-run setup in German or English
+(issue #734).
+
 The address comes from the request, so the hub fetches only an `https` URL
 whose host resolves to public addresses — or to Tailscale's, where MagicDNS
 answers a Funnel name with the node's own — and connects to the address it

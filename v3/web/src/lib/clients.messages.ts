@@ -26,6 +26,22 @@ export const clientMessages = defineMessages("clients", {
       "Starte die ChatGPT-Desktop-App neu und beginne einen Chat, der diesen Computer nutzen " +
         "darf. Nimm local Work, wenn es das gibt, sonst Codex (auch bei Free und Go).",
     ],
+    claudeWhen: "Für Claude im Browser, in Claude Desktop und auf dem Handy.",
+    chatgptWhen: "Für ChatGPT im Browser.",
+    grokWhen: "Für Grok im Browser, unter iOS und unter Android.",
+    claudeDesktopWhen: "Für Claude Desktop ohne Cloud-Zugang.",
+    claudeDesktopWhenCloud: "Nur ohne Cloud-Zugang nötig.",
+    claudeCodeWhen: "Für Claude Code im Terminal.",
+    codexWhen: "Für die ChatGPT-Desktop-App und Codex.",
+    geminiWhen: "Für Antigravity und Gemini CLI.",
+    lmStudioWhen: "Für lokale Modelle in LM Studio.",
+    genericWhen: "Für jede App, die einen Server über seine Adresse hinzufügen kann.",
+    toolSetAddress: (path: string) =>
+      path === "default"
+        ? "„default“ in der Adresse ist palaias Standard-Tool-Set, kein Gedächtnis. Es enthält " +
+          "alle deine Gedächtnisse, solange du das nicht unter Settings › Advanced änderst."
+        : `„${path}“ in der Adresse ist ein Tool-Set, kein Gedächtnis. Welche Gedächtnisse es ` +
+          "enthält, siehst du unter Settings › Advanced.",
     claudePlanNote:
       "Mit jedem Tarif (auch Free) kannst du palaia als benutzerdefinierten Connector " +
       "hinzufügen.",
