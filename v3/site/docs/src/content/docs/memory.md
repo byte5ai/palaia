@@ -206,10 +206,15 @@ All of it happens on the dashboard's **Memories** page:
 ## Starting from something, instead of nothing
 
 If you're moving from an existing setup rather than starting empty, an
-importer can read your old palaia notes, or notes from other markdown-based
-note tools, and bring them in with their original dates and tags intact. It
-runs from the command line on the machine that hosts your hub (`palaia
-import v2 …` or `palaia import basic-memory …`, each with a `--dry-run`
-that only reports); the dashboard has no import screen yet. [For
-developers](/developers/) has the technical detail on the file format itself,
-for anyone who wants to script against it directly.
+importer can bring along what you have: your old palaia notes, your
+basic-memory notes, the memory files of Claude Code, Codex, Gemini CLI,
+Cline, Cursor, OpenClaw, Hermes Agent, Letta and MemPalace, the notes of
+Obsidian, Logseq, Foam, Dendron, Joplin and Notion, or any folder of
+Markdown files. It recognises the tool on its own (and asks when a folder
+fits two), keeps titles, tags, links between the notes and their original
+dates, and first shows what it would create and what it cannot take. It
+runs on the dashboard (**Memories › Import**, with a zip of the folder),
+through your connected AI tool, or from the command line on the machine
+that hosts your hub (`palaia import auto <folder>`, with `--dry-run` to
+only report). [For developers](/developers/) has the technical detail on
+the file format itself, for anyone who wants to script against it directly.

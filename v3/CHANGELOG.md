@@ -123,6 +123,16 @@ capability a user would notice.
 - **No import into a memory palaia cannot write.** A memory made by a newer
   palaia is refused already at the preview, with what to do, instead of
   failing at the first note. (#739)
+- **Memories from 15 more tools.** The import reads the memory files of
+  Claude Code, Codex, Gemini CLI, Cline, Cursor, OpenClaw, Hermes Agent,
+  Letta and MemPalace, the notes of Obsidian, Logseq, Foam, Dendron, Joplin
+  and Notion exports, and any folder of Markdown files. It knows each
+  tool's layout: titles, tags, aliases and the original dates land in the
+  note, links between the imported notes keep working, instruction files
+  such as `CLAUDE.md` or Cursor rules become rules, Hermes and MemPalace
+  files become one note per entry, and settings, persona and generated
+  files are reported instead of imported. `auto` recognises the tool and
+  asks when a folder fits two. (#740)
 
 ## 3.0.0-rc13 — 2026-11-30 (release candidate)
 

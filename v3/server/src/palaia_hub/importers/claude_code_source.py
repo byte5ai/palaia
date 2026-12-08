@@ -126,6 +126,10 @@ class ClaudeCodeSource(MarkdownSource):
                 return MEMORY_SCORE
         if any(kind in ("instructions", "rule") for kind in kinds.values()):
             return INSTRUCTIONS_SCORE
+        # An index without typed memory files (older auto memory kept the
+        # memories in MEMORY.md itself) is as likely another tool's.
+        if any(kinds[item.path] == "memory" and item.name == MEMORY_INDEX for item in items):
+            return INSTRUCTIONS_SCORE
         return 0
 
     def collect(

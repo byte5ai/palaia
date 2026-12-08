@@ -185,10 +185,20 @@ def test_auto_detection_tells_neighbouring_tools_apart(
     assert detect_source(_items(files)).name == expected
 
 
-def test_project_files_of_two_ai_tools_ask_which_one() -> None:
-    items = _items({"CLAUDE.md": "# Claude\n", "GEMINI.md": "# Gemini\n", "src/app.ts": "x\n"})
+@pytest.mark.parametrize(
+    "files",
+    [
+        pytest.param(
+            {"CLAUDE.md": "# Claude\n", "GEMINI.md": "# Gemini\n", "src/app.ts": "x\n"},
+            id="claude-md-and-gemini-md",
+        ),
+        # Claude's projects/<p>/ and Gemini's tmp/<p>/ both hold memory/MEMORY.md.
+        pytest.param({"memory/MEMORY.md": "- a fact\n"}, id="a-bare-memory-index"),
+    ],
+)
+def test_files_two_ai_tools_write_ask_which_one(files: dict[str, str]) -> None:
     with pytest.raises(AmbiguousSourceError) as caught:
-        detect_source(items)
+        detect_source(_items(files))
     assert {source.name for source in caught.value.candidates} == {"claude-code", "gemini-cli"}
 
 

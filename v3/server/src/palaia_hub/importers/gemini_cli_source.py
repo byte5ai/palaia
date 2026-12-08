@@ -97,11 +97,18 @@ class GeminiCliSource(MarkdownSource):
     def detect(self, items: Sequence[SourceItem]) -> int:
         wanted = [item for item in items if self.wants(item.path)]
         for item in wanted:
-            if _in_memory_folder(item.path) and item.name == "MEMORY.md":
-                return MEMORY_SCORE
+            if item.name == "MEMORY.md" and item.parts[-4::2] == ("tmp", "memory"):
+                return MEMORY_SCORE  # ~/.gemini/tmp/<project>/memory/MEMORY.md
             if item.name == CONTEXT_FILE and MEMORY_SECTION_HEADER in item.text:
                 return MEMORY_SCORE
-        return INSTRUCTIONS_SCORE if any(item.name == CONTEXT_FILE for item in wanted) else 0
+        # A bare ``memory/MEMORY.md`` may as well be Claude Code's auto memory
+        # (``projects/<project>/memory/``): the shared level, so the user is asked.
+        bare_index = any(
+            item.name == "MEMORY.md" and _in_memory_folder(item.path) for item in wanted
+        )
+        if bare_index or any(item.name == CONTEXT_FILE for item in wanted):
+            return INSTRUCTIONS_SCORE
+        return 0
 
     def collect(
         self, items: Sequence[SourceItem], options: ImportOptions
