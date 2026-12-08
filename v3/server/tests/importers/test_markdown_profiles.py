@@ -42,7 +42,7 @@ from palaia_hub.importers.foam_source import strip_link_definitions
 from palaia_hub.importers.hermes_source import split_entries
 from palaia_hub.importers.items import make_item
 from palaia_hub.importers.markdown import LinkIndex, rewrite_links
-from palaia_hub.importers.models import Destination, MappedNote
+from palaia_hub.importers.models import Destination, MappedNote, SkippedItem
 from palaia_hub.importers.registry import detect_source
 from palaia_hub.vault.engine import VaultEngine
 from palaia_hub.vault.errors import NoteNotFoundError
@@ -317,6 +317,57 @@ def test_foam_link_definitions_go_but_a_users_reference_link_stays() -> None:
         "Read [[getting-started]] and the [docs][foam].\n\n"
         "[foam]: https://foambubble.github.io/foam\n"
     )
+
+
+# Files named CLAUDE.md or AGENTS.md cannot be fixture files: Claude Code and
+# Codex would load them as instructions for whoever works in this repository.
+# These tests build them in memory instead.
+
+
+def _map(name: str, files: dict[str, str]) -> dict[str, MappedNote | SkippedItem]:
+    source = get_source(name)
+    items = [item for item in _items(files) if source.wants(item.path)]
+    return {entry.source_path: entry for entry in source.map(items, ImportOptions())}
+
+
+def test_claude_code_instruction_files_become_rules() -> None:
+    mapped = _map(
+        "claude-code",
+        {
+            "CLAUDE.md": "# House rules\n\nSee @docs/style.md.\n",
+            "CLAUDE.local.md": "Use the staging database.\n",
+            ".claude/CLAUDE.md": "Run the tests first.\n",
+            "api/CLAUDE.md": "Keep handlers small.\n",
+        },
+    )
+    shown = {
+        path: (entry.title, entry.frontmatter.get("type"))
+        for path, entry in mapped.items()
+        if isinstance(entry, MappedNote)
+    }
+    assert shown == {
+        "CLAUDE.md": ("Claude Code instructions", "rule"),
+        "CLAUDE.local.md": ("Claude Code local instructions", "rule"),
+        ".claude/CLAUDE.md": ("Claude Code instructions", "rule"),
+        "api/CLAUDE.md": ("Claude Code instructions for api", "rule"),
+    }
+    first = mapped["CLAUDE.md"]
+    assert isinstance(first, MappedNote)
+    assert first.body == "# House rules\n\nSee @docs/style.md.\n"  # imports stay as written
+
+
+def test_openclaw_instructions_are_reported_not_imported() -> None:
+    mapped = _map(
+        "openclaw",
+        {
+            "AGENTS.md": "# AGENTS.md\n\nRead memory/ every session.\n",
+            "SOUL.md": "# Soul\n",
+            "MEMORY.md": "# Long-term memory\n\n- A fact.\n",
+        },
+    )
+    assert isinstance(mapped["AGENTS.md"], SkippedItem)
+    assert mapped["AGENTS.md"].reason == "OpenClaw operating instructions, not memory"
+    assert isinstance(mapped["MEMORY.md"], MappedNote)
 
 
 # ------------------------------------------------------------ destinations

@@ -4,19 +4,11 @@
   "vault": "golden",
   "detected": false,
   "dry_run": false,
-  "created": 6,
+  "created": 5,
   "already_imported": 0,
   "unmappable": 0,
-  "total": 6,
+  "total": 5,
   "items": [
-    {
-      "source_path": "CLAUDE.md",
-      "permalink": "imported/claude-code/claude-ehaoldnlej",
-      "destination": "note",
-      "outcome": "created",
-      "detail": "Claude Code memory rule -> imported/claude-code/claude-ehaoldnlej",
-      "commit": true
-    },
     {
       "source_path": "projects/-home-alex-code-shop/memory/MEMORY.md",
       "permalink": "imported/claude-code/projects/home-alex-code-shop/memory/memory-ldjacclddf",

@@ -6,8 +6,8 @@
   "dry_run": false,
   "created": 5,
   "already_imported": 0,
-  "unmappable": 7,
-  "total": 12,
+  "unmappable": 6,
+  "total": 11,
   "items": [
     {
       "source_path": "MEMORY.md",
@@ -51,10 +51,6 @@
     }
   ],
   "skipped": [
-    {
-      "source_path": "AGENTS.md",
-      "reason": "OpenClaw operating instructions, not memory"
-    },
     {
       "source_path": "DREAMS.md",
       "reason": "OpenClaw Dream Diary (generated review output), not memory"

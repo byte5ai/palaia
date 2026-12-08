@@ -8,3 +8,7 @@ and `memory/YYYY-MM-DD-<slug>.md`, the session-memory hook's
 `USER.md` and `IDENTITY.md` from docs/reference/templates; persona,
 instruction, retired, generated (`DREAMS.md`, `memory/dreaming/`) and copied
 (`memory/imports/`) files are reported; `skills/` is dropped.
+
+`AGENTS.md` is not part of this fixture: in the repository Codex would read
+such a file as instructions for whoever works here.
+`server/tests/importers/test_markdown_profiles.py` builds it in memory instead.
