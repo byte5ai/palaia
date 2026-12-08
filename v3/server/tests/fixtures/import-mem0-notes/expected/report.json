@@ -1,0 +1,62 @@
+{
+  "source": "mem0",
+  "source_path": "fixture",
+  "vault": "golden",
+  "detected": false,
+  "dry_run": false,
+  "created": 6,
+  "already_imported": 0,
+  "unmappable": 0,
+  "total": 6,
+  "items": [
+    {
+      "source_path": "mem0-alex.json",
+      "permalink": "imported/mem0/users/alex/release-checklist-hdhggphgeb",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Mem0 note -> imported/mem0/users/alex/release-checklist-hdhggphgeb",
+      "commit": true
+    },
+    {
+      "source_path": "mem0-alex.json",
+      "permalink": "imported/mem0/users/alex/works-from-the-lisbon-office-on-tuesdays-nmlbckconp",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Mem0 note -> imported/mem0/users/alex/works-from-the-lisbon-office-on-tuesdays-nmlbckconp",
+      "commit": true
+    },
+    {
+      "source_path": "mem0-alex.json",
+      "permalink": "imported/mem0/users/alex/is-planning-the-team-offsite-for-the-third-quarter-mfdheancei",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Mem0 note -> imported/mem0/users/alex/is-planning-the-team-offsite-for-the-third-quarter-mfdheancei",
+      "commit": true
+    },
+    {
+      "source_path": "mem0-alex.json",
+      "permalink": "imported/mem0/users/alex/wants-a-weekly-summary-every-friday-fmmdnhaalj",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Mem0 note -> imported/mem0/users/alex/wants-a-weekly-summary-every-friday-fmmdnhaalj",
+      "commit": true
+    },
+    {
+      "source_path": "mem0-alex.json",
+      "permalink": "imported/mem0/users/alex/prefers-dark-mode-and-vim-keybindings-cakjoihfio",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Mem0 note -> imported/mem0/users/alex/prefers-dark-mode-and-vim-keybindings-cakjoihfio",
+      "commit": true
+    },
+    {
+      "source_path": "mem0-support-bot.json",
+      "permalink": "imported/mem0/agents/support-bot/answers-in-english-unless-the-customer-writes-in-german-amamfnodpb",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Mem0 note -> imported/mem0/agents/support-bot/answers-in-english-unless-the-customer-writes-in-german-amamfnodpb",
+      "commit": true
+    }
+  ],
+  "skipped": []
+}
