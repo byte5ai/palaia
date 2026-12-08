@@ -11,7 +11,9 @@ import io
 import os
 import stat
 import struct
+import tracemalloc
 import zipfile
+import zlib
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -20,6 +22,7 @@ import pytest
 from palaia_hub.importers import ImportLimitError, ImportLimits, SkippedItem, SourceItem
 from palaia_hub.importers.items import (
     ATTACHMENT_REASON,
+    COMPRESSION_REASON,
     NESTED_ARCHIVE_REASON,
     SYMLINK_REASON,
     UNDECODABLE_REASON,
@@ -213,6 +216,59 @@ def test_zip_bomb_is_stopped_by_the_caps() -> None:
     many = _zip({f"n{index}.md": b"x" for index in range(4)})
     with pytest.raises(ImportLimitError):
         items_from_zip(many, limits=SMALL)
+
+
+@pytest.mark.parametrize("method", [zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA])
+def test_zip_entries_whose_unpacked_size_cannot_be_bounded_are_not_unpacked(method: int) -> None:
+    """zipfile inflates a bzip2 or LZMA entry without an output limit and cuts
+    it to the declared size only afterwards: a member a few KB long that
+    claims 10 bytes unpacks to gigabytes in memory (rc14 review)."""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("bomb.md", b"\0" * (16 * 1024 * 1024), compress_type=method)
+        archive.writestr("ok.md", b"fine", compress_type=zipfile.ZIP_DEFLATED)
+    data = bytearray(buffer.getvalue())
+    # The bomb (the first entry) claims 10 NUL bytes in both of its headers.
+    crc = zlib.crc32(b"\0" * 10)
+    local = data.index(b"PK\x03\x04")
+    struct.pack_into("<I", data, local + 14, crc)
+    struct.pack_into("<I", data, local + 22, 10)
+    central = data.index(b"PK\x01\x02")
+    struct.pack_into("<I", data, central + 16, crc)
+    struct.pack_into("<I", data, central + 24, 10)
+
+    tracemalloc.start()
+    try:
+        load = items_from_zip(bytes(data), limits=ROOMY)
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+
+    assert peak < 4 * 1024 * 1024
+    assert [item.path for item in load.items] == ["ok.md"]
+    assert [(skip.source_path, skip.reason) for skip in load.skipped] == [
+        ("bomb.md", COMPRESSION_REASON)
+    ]
+
+
+def test_a_top_level_folder_is_dropped_only_when_it_is_alone_at_the_top() -> None:
+    """A palaia v2 store zipped from its tier folders, warm and cold empty:
+    the empty folders are only directory entries, but they are part of the
+    top level, so ``hot/`` is no wrapper (rc14 review)."""
+    store = _zip({"hot/": b"", "hot/a.md": b"a", "warm/": b"", "cold/": b""})
+    assert [item.path for item in items_from_zip(store, limits=ROOMY).items] == ["hot/a.md"]
+
+    # A zipped folder carries directory entries of its own; it is still dropped.
+    folder = _zip(
+        {
+            "my-vault/": b"",
+            "my-vault/sub/": b"",
+            "my-vault/sub/b.md": b"b",
+            "__MACOSX/": b"",
+            "__MACOSX/my-vault/._b.md": b"x",
+        }
+    )
+    assert [item.path for item in items_from_zip(folder, limits=ROOMY).items] == ["sub/b.md"]
 
 
 def test_damaged_zip_entry_is_reported_and_the_rest_read() -> None:

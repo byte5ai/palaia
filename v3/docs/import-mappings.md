@@ -124,6 +124,10 @@ import is not cut off by a proxy timeout. `GET /api/vaults/import-sources`
 lists the sources for the picker and the upload limit. The body is capped
 at 16 MB (`import_api.MAX_UPLOAD_BYTES`; nginx's `client_max_body_size` is
 at least that), answered with 413 and a fix that points to the CLI.
+In any zip (dashboard or CLI), only stored and deflated files are unpacked,
+the compression every zip tool uses by default; a file packed with bzip2
+or LZMA is reported with a fix, because Python unpacks those without a
+size limit.
 
 ## palaia v2 → v3
 
