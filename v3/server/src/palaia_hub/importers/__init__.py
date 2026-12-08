@@ -17,7 +17,9 @@ One pipeline for every source and every transport:
 
 Sources: one module each, listed in :data:`.registry.SOURCE_MODULES`
 (palaia v2 stores, basic-memory vaults, the MemPalace knowledge graph, Mem0,
-…); ``docs/import-mappings.md`` documents each mapping.
+the Markdown profiles of AI tools and note apps on the generic Markdown
+importer :mod:`.markdown`, …); ``docs/import-mappings.md`` documents each
+mapping.
 Reading a user's own files has no license implications (ADR-002) — but no
 code from any source project is imported or copied; readers are clean-room
 re-implementations of the on-disk formats.

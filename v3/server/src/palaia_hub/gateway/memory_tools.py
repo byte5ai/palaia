@@ -355,8 +355,8 @@ def migration_pointer(vaults: Sequence[VaultMountConfig]) -> str:
     return (
         "MIGRATION: when the user wants to bring, import, migrate or move a "
         "memory or notes from another tool or app into palaia (for example "
-        "\"bring my old memory into palaia\", \"Hol mein altes Gedächtnis nach "
-        "palaia\", \"import my ChatGPT memory\", \"move my Obsidian notes over\"), "
+        '"bring my old memory into palaia", "Hol mein altes Gedächtnis nach '
+        'palaia", "import my ChatGPT memory", "move my Obsidian notes over"), '
         f"first call the {IMPORT_GUIDE_TOOL} tool of the memory it should go "
         f"into (e.g. {example}) and follow it; the {MIGRATION_GUIDE_RESOURCE} "
         "resource holds the same text. It says what to ask, where each tool "

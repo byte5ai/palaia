@@ -59,10 +59,13 @@ fits:
   `--dry-run`. In the Docker install it runs in the container (`docker exec
   palaia palaia import ...`, steps in palaia's `deploy/README.md`).
 
-Take the dashboard or the shell instead of the import tools when a file is
-over 1 MB, or when notes that link to each other (a note app's library, a
-Notion export, a Markdown folder) need more than one call: links are
-rewritten only within one import. If you can write files, zip it for them.
+Take the dashboard or the shell instead of the import tools for a note
+app's library (Obsidian, Logseq, Foam, Dendron, Joplin, Notion, a Markdown
+folder), for any export that does not fit one call, and for a file over
+1 MB. Each call is an import of its own: links between notes, Logseq's
+`logseq/config.edn` and the index files of Claude Code, Cline and Letta are
+read only within one import, so a split export comes out differently. If
+you can write files, zip the folder for them.
 
 ## 3. Send the files
 
@@ -82,10 +85,12 @@ with the same arguments:
 - `exported_at`: the date the user made the export, if known (`2026-12-08`).
 - `destination` and `options`: only where the table names them.
 
-Send only what the table names, one top folder per import (for Claude Code,
-`~/.claude` and each project are separate imports). A larger export goes in
-several calls; each stands on its own, so they add up, and repeating one
-after an error is harmless. A pasted chat-app answer is one file:
+Send only what the table names, one top folder per import and call (for
+Claude Code, `~/.claude` and each project are separate imports). Only
+exports read file by file (palaia v2, basic-memory, Evernote, Roam
+Research, Mem0, the chat apps) may take several calls: each stands on its
+own, so they add up, and repeating one after an error is harmless. A pasted
+chat-app answer is one file:
 `{"path": "chatgpt-memory.txt", "text": "<the whole answer>"}`. If a call is
 refused because your connection may not write, take the dashboard route.
 
@@ -102,48 +107,48 @@ refused because your connection may not write, take the dashboard route.
 
 ## Sources
 
-**supported**: palaia imports it under that `source` name. **planned**: an
-importer is being built; until it ships, say so. **on demand**: no importer
-yet, built when users ask. **no way out**: the tool has no export at all.
+**supported**: palaia imports it under that `source` name. **on demand**:
+no importer yet, built when users ask. **no way out**: the tool has no
+export at all.
 
 | Source | Status | `source` | Where it is, what to send | Notes |
 |---|---|---|---|---|
 | palaia v2 | supported | `v2` | The `.palaia/` folder: in the project or a folder above it, `~/.palaia`, `~/.openclaw/workspace/.palaia`, or where `PALAIA_HOME` points. Send `hot/`, `warm/` and `cold/` with their files. | v2 tasks become entries for review. An entry without `id` or with an empty body is reported. |
 | basic-memory | supported | `basic-memory` | The project folder, by default `~/basic-memory`; `basic-memory project list` shows each project's folder. Send the `.md` files. | Attachments and other non-Markdown files are reported, not imported. |
 | MemPalace facts (its knowledge graph) | supported | `mempalace` | The answers of MemPalace's `mempalace_kg_timeline` tool, saved as files: see "MemPalace facts" below. | Each fact becomes an entry for review; facts that ended come as history. `destination` `note` writes one note per subject, only from a complete listing. Lost: confidence, source drawer and file, extraction time, entity types. |
-| MemPalace drawers | planned | `mempalace-export` | The folder `mempalace export <folder>` writes. | Each drawer becomes an entry for review; `destination` `note` files them as notes. `index.md` is left out. |
+| MemPalace drawers | supported | `mempalace-export` | The folder `mempalace export <folder>` writes. | Each drawer becomes an entry for review; `destination` `note` files them as notes. `index.md` is left out. |
 | Mem0 | supported | `mem0` | JSON files of Mem0's own listing, made on the user's computer: see "Mem0" below. The API key stays there. | Each memory becomes an entry for review; `destination` `note` files them as notes. Replaced and expired memories are left out; `options` `{"superseded": "include"}` or `{"expired": "include"}` bring them (import tools and shell only, not the dashboard). |
 | Zep | on demand | — | Its API, per user graph. | No importer yet. |
 | Supermemory | on demand | — | Hosted, behind its API. | No importer yet. |
 | OpenClaw LanceDB memory (`memory-lancedb` plugin) | on demand | — | `~/.openclaw/memory/lancedb`; `openclaw ltm list` shows it. | No importer yet. The OpenClaw workspace files import with `openclaw`. |
 | Letta agent file (`.af`) | on demand | — | A legacy Letta export. | No importer yet. Current Letta keeps memory as files: `letta`. |
 | Hermes memory providers (Honcho, Hindsight, Supermemory, OpenViking, Holographic) | on demand | — | Each provider's own backend. | No importer yet. Hermes' own files import with `hermes`, its Mem0 provider with `mem0`. |
-| Claude Code | planned | `claude-code` | `~/.claude/`: `CLAUDE.md`, `rules/`, the auto memory in `projects/<project>/memory/`. In a project: `CLAUDE.md`, `.claude/CLAUDE.md`, `CLAUDE.local.md`, `.claude/rules/`. Markdown files only; never `settings.json`, session logs or credentials. | Instruction files become rule notes. `@path` imports stay as written. |
-| OpenAI Codex | planned | `codex` | `~/.codex/` (or `$CODEX_HOME`): the `memories/` or `memories_v2/` folder. | Generated files without a documented format, read as the current Codex writes them. `skills/` is left out. |
-| Gemini CLI | planned | `gemini-cli` | `~/.gemini/`: `GEMINI.md` and the project memories in `tmp/<project>/memory/`. In a project: `GEMINI.md`. | `@file` imports stay as written. A context file renamed through `context.fileName` (such as `AGENTS.md`) imports with `markdown`. |
-| Cline | planned | `cline` | In the project: `memory-bank/`, `.clinerules/` (or a `.clinerules` file), `.cline/rules/`. | Dates are the files' modification times. |
-| Cursor | planned | `cursor` | In the project: `.cursor/rules/**/*.mdc`, `.cursorrules`. | Cursor removed its own Memories in version 2.1: nothing else to import. |
-| OpenClaw | planned | `openclaw` | The workspace, `~/.openclaw/workspace` (other agents `~/.openclaw/workspace-<agent>`): `MEMORY.md`, `USER.md`, `memory/`. | Persona and instruction files (`AGENTS.md`, `SOUL.md`, `IDENTITY.md`, ...), dream reports and `memory/imports/` are left out. |
-| Hermes Agent | planned | `hermes` | `~/.hermes/memories/` (`MEMORY.md`, `USER.md`); profiles in `~/.hermes/profiles/<name>/memories/`. | One note per entry. Entries carry no dates: the files' times are used. |
-| Letta | planned | `letta` | The agent's memory folder, `~/.letta/agents/<id>/memory/`. | Dates are the files' times (Letta keeps them only in its git history). `skills/` is left out. |
-| Windsurf rules | planned | `markdown` | The rule files the user points you to (Markdown on disk). | Windsurf's memories have no way out (below). |
+| Claude Code | supported | `claude-code` | `~/.claude/`: `CLAUDE.md`, `rules/`, the auto memory in `projects/<project>/memory/`. In a project: `CLAUDE.md`, `.claude/CLAUDE.md`, `CLAUDE.local.md`, `.claude/rules/`. Markdown files only; never `settings.json`, session logs or credentials. | Instruction files become rule notes. `@path` imports stay as written. |
+| OpenAI Codex | supported | `codex` | `~/.codex/` (or `$CODEX_HOME`): the `memories/` or `memories_v2/` folder. | Generated files without a documented format, read as the current Codex writes them. `skills/` is left out. |
+| Gemini CLI | supported | `gemini-cli` | `~/.gemini/`: `GEMINI.md` and the project memories in `tmp/<project>/memory/`. In a project: `GEMINI.md`. | `@file` imports stay as written. A context file renamed through `context.fileName` (such as `AGENTS.md`) imports with `markdown`. |
+| Cline | supported | `cline` | In the project: `memory-bank/`, `.clinerules/` (or a `.clinerules` file), `.cline/rules/`. | Dates are the files' modification times. |
+| Cursor | supported | `cursor` | In the project: `.cursor/rules/**/*.mdc`, `.cursorrules`. | Cursor removed its own Memories in version 2.1: nothing else to import. |
+| OpenClaw | supported | `openclaw` | The workspace, `~/.openclaw/workspace` (other agents `~/.openclaw/workspace-<agent>`): `MEMORY.md`, `USER.md`, `memory/`. | Persona and instruction files (`AGENTS.md`, `SOUL.md`, `IDENTITY.md`, ...), dream reports and `memory/imports/` are left out. |
+| Hermes Agent | supported | `hermes` | `~/.hermes/memories/` (`MEMORY.md`, `USER.md`); profiles in `~/.hermes/profiles/<name>/memories/`. | One note per entry. Entries carry no dates: the files' times are used. |
+| Letta | supported | `letta` | The agent's memory folder, `~/.letta/agents/<id>/memory/`. | Dates are the files' times (Letta keeps them only in its git history). `skills/` is left out. |
+| Windsurf rules | supported | `markdown` | The rule files the user points you to (Markdown on disk). | Windsurf's memories have no way out (below). |
 | claude.ai | supported | `claude-ai` | The answer to the claude.ai export prompt (below), run once in a chat outside any project and once inside each project whose memory should come along. | Each memory becomes an entry for review. |
 | ChatGPT | supported | `chatgpt` | The answer to the ChatGPT export prompt (below). | Each memory becomes an entry for review. |
 | Gemini app | supported | `gemini-app` | The answer to the Gemini export prompt (below). | Each memory becomes an entry for review. |
 | GitHub Copilot memory | no way out | — | View and delete only, no export, no API. | Tell the user it cannot come along. |
 | Windsurf memories | no way out | — | View and edit only, per workspace. | Windsurf rules are files: see above. |
-| Obsidian | planned | `obsidian` | The library folder (it holds `.obsidian/`). | Attachments, `.canvas` and `.base` files are reported, not imported. |
-| Logseq | planned | `logseq` | The graph folder: `pages/`, `journals/` and `logseq/config.edn` (page names depend on it). | The outline stays a Markdown list. |
-| Logseq DB version | planned | `markdown` | In Logseq: Export graph, Export as standard Markdown (no block properties). | Logseq says this export has no timestamps and not all properties. |
-| Foam | planned | `foam` | The workspace folder. | |
-| Dendron | planned | `dendron` | The workspace or vault folder. | `*.schema.yml` is left out. |
-| Joplin | planned | `joplin` | An export as Markdown + Front Matter or Markdown (`export --format md_frontmatter` or `md` in the terminal app). Not JEX: export again as Markdown. | Attachments (`_resources/`) and HTML notes are left out. |
+| Obsidian | supported | `obsidian` | The library folder (it holds `.obsidian/`). | Attachments, `.canvas` and `.base` files are reported, not imported. |
+| Logseq | supported | `logseq` | The graph folder: `pages/`, `journals/` and `logseq/config.edn` (page names depend on it). | The outline stays a Markdown list. |
+| Logseq DB version | supported | `markdown` | In Logseq: Export graph, Export as standard Markdown (no block properties). | Logseq says this export has no timestamps and not all properties. |
+| Foam | supported | `foam` | The workspace folder. | |
+| Dendron | supported | `dendron` | The workspace or vault folder. | `*.schema.yml` is left out. |
+| Joplin | supported | `joplin` | An export as Markdown + Front Matter or Markdown (`export --format md_frontmatter` or `md` in the terminal app). Not JEX: export again as Markdown. | Attachments (`_resources/`) and HTML notes are left out. |
 | Notion | supported | `notion` | Notion's Export, Markdown & CSV: the zip it downloads, or its unzipped folder. | Needs the whole export in one import: dashboard or shell. Databases become tables, row properties searchable fields; attachments are reported. |
 | Evernote | supported | `evernote` | `.enex` files: in the Evernote desktop app select a notebook or notes, Export..., format ENEX. | Attachments are named in the note, not imported. A file over 1 MB cannot go through the import tools, over 8 MB not through the dashboard: export smaller selections (up to 100 notes each) or use the shell (16 MB). |
 | Roam Research | supported | `roam` | Export All, JSON: a zip with one `.json`. | Pages without text are left out; block times and editors are not kept. A graph over 1 MB: dashboard or shell. |
-| Bear | planned | `markdown` | Its notes exported as `.md` (also in the free version). | |
-| Apple Notes | planned | `markdown` | macOS 26 / iOS 26 and later export a note as Markdown; earlier versions have none. | |
-| Any Markdown folder | planned | `markdown` | Any folder of `.md` files. | Title from `title`, the first heading or the file name. Other files are left out. |
+| Bear | supported | `markdown` | Its notes exported as `.md` (also in the free version). | |
+| Apple Notes | supported | `markdown` | macOS 26 / iOS 26 and later export a note as Markdown; earlier versions have none. | |
+| Any Markdown folder | supported | `markdown` | Any folder of `.md` files. | Title from `title`, the first heading or the file name. Other files are left out. |
 
 ## Chat app export prompts
 

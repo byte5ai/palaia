@@ -1,0 +1,43 @@
+{
+  "source": "dendron",
+  "source_path": "fixture",
+  "vault": "golden",
+  "detected": false,
+  "dry_run": false,
+  "created": 3,
+  "already_imported": 0,
+  "unmappable": 1,
+  "total": 4,
+  "items": [
+    {
+      "source_path": "vault/project.orion.md",
+      "permalink": "imported/dendron/vault/project/orion-cdmcfdgkah",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Dendron vault note -> imported/dendron/vault/project/orion-cdmcfdgkah",
+      "commit": true
+    },
+    {
+      "source_path": "vault/project.orion.release.md",
+      "permalink": "imported/dendron/vault/project/orion/release-dmfebohclo",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Dendron vault note -> imported/dendron/vault/project/orion/release-dmfebohclo",
+      "commit": true
+    },
+    {
+      "source_path": "vault/root.md",
+      "permalink": "imported/dendron/vault/root-plkgijcgnc",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Dendron vault note -> imported/dendron/vault/root-plkgijcgnc",
+      "commit": true
+    }
+  ],
+  "skipped": [
+    {
+      "source_path": "vault/root.schema.yml",
+      "reason": "Dendron schema (a hierarchy template), not a note"
+    }
+  ]
+}

@@ -43,7 +43,10 @@ Your AI picks the one that fits; you can also take one yourself.
 
 - **Your AI reads the files.** When the AI can read files on the computer
   that holds your old memory (Claude Code, Codex, Gemini CLI and similar),
-  it reads them and sends them to palaia in batches.
+  it reads them and sends them to palaia. For a note app's library, or an
+  export too big for one go, it sends you to the dashboard or the command
+  line instead, which take the whole export at once so links between notes
+  keep working.
 - **Upload a zip in the dashboard.** When you use your AI only in a browser
   or on your phone, zip the export and upload it under **Memories ›
   Import**. You see the same preview and import with one click (a zip of up
@@ -60,48 +63,48 @@ you hand the answer back, and it goes through the same preview.
 
 ## Every source
 
-**Supported**: palaia imports it today. **Planned**: an importer is being
-built. **On demand**: no importer yet; it is built when people ask for it.
-**No way out**: the tool offers no export at all.
+**Supported**: palaia imports it today. **On demand**: no importer yet; it
+is built when people ask for it. **No way out**: the tool offers no export
+at all.
 
 | Source | Status | How to bring it in |
 |---|---|---|
 | palaia v2 | supported | The `.palaia/` folder of your v2 install. |
 | basic-memory | supported | Its project folder, by default `~/basic-memory`. |
 | MemPalace facts (its knowledge graph) | supported | A listing of its facts, which your AI makes with MemPalace's own tools. |
-| MemPalace drawers | planned | The folder `mempalace export` writes. |
+| MemPalace drawers | supported | The folder `mempalace export` writes. |
 | Mem0 | supported | A listing your AI helps you make on your own computer, so your key stays there. |
 | Zep | on demand | — |
 | Supermemory | on demand | — |
 | OpenClaw LanceDB memory (`memory-lancedb` plugin) | on demand | — |
 | Letta agent file (`.af`) | on demand | — |
 | Hermes memory providers (Honcho, Hindsight, Supermemory, OpenViking, Holographic) | on demand | — |
-| Claude Code | planned | Its memory and instruction files in `~/.claude/` and in your projects. |
-| OpenAI Codex | planned | Its memories in `~/.codex/`. |
-| Gemini CLI | planned | `GEMINI.md` and its memories in `~/.gemini/`. |
-| Cline | planned | The memory bank and rule files in your project. |
-| Cursor | planned | The rule files in your project. |
-| OpenClaw | planned | The memory files of its workspace, `~/.openclaw/workspace`. |
-| Hermes Agent | planned | Its memory files in `~/.hermes/memories/`. |
-| Letta | planned | The agent's memory folder in `~/.letta/agents/`. |
-| Windsurf rules | planned | The rule files, as plain Markdown. |
+| Claude Code | supported | Its memory and instruction files in `~/.claude/` and in your projects. |
+| OpenAI Codex | supported | Its memories in `~/.codex/`. |
+| Gemini CLI | supported | `GEMINI.md` and its memories in `~/.gemini/`. |
+| Cline | supported | The memory bank and rule files in your project. |
+| Cursor | supported | The rule files in your project. |
+| OpenClaw | supported | The memory files of its workspace, `~/.openclaw/workspace`. |
+| Hermes Agent | supported | Its memory files in `~/.hermes/memories/`. |
+| Letta | supported | The agent's memory folder in `~/.letta/agents/`. |
+| Windsurf rules | supported | The rule files, as plain Markdown. |
 | claude.ai | supported | Its answer to a request your AI gives you, once per project. |
 | ChatGPT | supported | Its answer to a request your AI gives you. |
 | Gemini app | supported | Its answer to a request your AI gives you. |
 | GitHub Copilot memory | no way out | — |
 | Windsurf memories | no way out | — |
-| Obsidian | planned | Your library folder. |
-| Logseq | planned | Your graph folder. |
-| Logseq DB version | planned | Its export as standard Markdown. |
-| Foam | planned | Your workspace folder. |
-| Dendron | planned | Your workspace folder. |
-| Joplin | planned | An export as Markdown (not JEX). |
+| Obsidian | supported | Your library folder. |
+| Logseq | supported | Your graph folder. |
+| Logseq DB version | supported | Its export as standard Markdown. |
+| Foam | supported | Your workspace folder. |
+| Dendron | supported | Your workspace folder. |
+| Joplin | supported | An export as Markdown (not JEX). |
 | Notion | supported | Notion's export as Markdown & CSV, in one import: the dashboard or the command line. |
 | Evernote | supported | `.enex` files exported from the Evernote desktop app. |
 | Roam Research | supported | Its JSON export. |
-| Bear | planned | Its notes exported as Markdown. |
-| Apple Notes | planned | Notes exported as Markdown (macOS 26 / iOS 26 and later). |
-| Any Markdown folder | planned | Any folder of `.md` files. |
+| Bear | supported | Its notes exported as Markdown. |
+| Apple Notes | supported | Notes exported as Markdown (macOS 26 / iOS 26 and later). |
+| Any Markdown folder | supported | Any folder of `.md` files. |
 
 Attachments (images, PDFs) don't come along; the preview names each one
 that is left out. [For developers](/developers/) and the [import

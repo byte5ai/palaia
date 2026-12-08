@@ -1,0 +1,54 @@
+{
+  "source": "claude-code",
+  "source_path": "fixture",
+  "vault": "golden",
+  "detected": false,
+  "dry_run": false,
+  "created": 5,
+  "already_imported": 0,
+  "unmappable": 0,
+  "total": 5,
+  "items": [
+    {
+      "source_path": "projects/-home-alex-code-shop/memory/MEMORY.md",
+      "permalink": "imported/claude-code/projects/home-alex-code-shop/memory/memory-ldjacclddf",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Claude Code memory note -> imported/claude-code/projects/home-alex-code-shop/memory/memory-ldjacclddf",
+      "commit": true
+    },
+    {
+      "source_path": "projects/-home-alex-code-shop/memory/feedback_testing.md",
+      "permalink": "imported/claude-code/projects/home-alex-code-shop/memory/feedback-testing-molfibjjlf",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Claude Code memory rule -> imported/claude-code/projects/home-alex-code-shop/memory/feedback-testing-molfibjjlf",
+      "commit": true
+    },
+    {
+      "source_path": "projects/-home-alex-code-shop/memory/project_release.md",
+      "permalink": "imported/claude-code/projects/home-alex-code-shop/memory/project-release-ffbjdmbgbe",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Claude Code memory note -> imported/claude-code/projects/home-alex-code-shop/memory/project-release-ffbjdmbgbe",
+      "commit": true
+    },
+    {
+      "source_path": "projects/-home-alex-code-shop/memory/user_role.md",
+      "permalink": "imported/claude-code/projects/home-alex-code-shop/memory/user-role-caahlehckc",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Claude Code memory note -> imported/claude-code/projects/home-alex-code-shop/memory/user-role-caahlehckc",
+      "commit": true
+    },
+    {
+      "source_path": "rules/testing.md",
+      "permalink": "imported/claude-code/rules/testing-djhfmpfngo",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Claude Code memory rule -> imported/claude-code/rules/testing-djhfmpfngo",
+      "commit": true
+    }
+  ],
+  "skipped": []
+}

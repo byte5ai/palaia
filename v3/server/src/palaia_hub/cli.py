@@ -5,8 +5,8 @@ graceful shutdown — in-flight requests drain on SIGTERM/SIGINT up to
 ``graceful_shutdown_timeout``), ``token`` (per-client bearer tokens),
 ``oauth`` (the OAuth 2.1 server's owner password, machine clients, GC),
 ``curator`` (inbox curation), ``doctor`` (check the whole hub and perform
-the safe repairs), ``import`` (v2 / basic-memory), ``update`` (switch the
-compose file's channel) and ``backup``.
+the safe repairs), ``import`` (one subcommand per import source, plus
+``auto``), ``update`` (switch the compose file's channel) and ``backup``.
 
 Every subcommand shares one error boundary in :func:`main`: a broken
 ``config.yaml`` or an unknown vault is a one-line ``palaia: …`` message

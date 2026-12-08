@@ -40,6 +40,23 @@ SOURCE_MODULES: tuple[str, ...] = (
     "evernote_source",
     "roam_source",
     "notion_source",
+    # Markdown profiles (#740): AI tools that keep memory as files, then
+    # note apps, then any Markdown folder (Notion is #743's notion_source).
+    "claude_code_source",
+    "codex_source",
+    "gemini_cli_source",
+    "cline_source",
+    "cursor_source",
+    "openclaw_source",
+    "hermes_source",
+    "letta_source",
+    "mempalace_export_source",
+    "obsidian_source",
+    "logseq_source",
+    "foam_source",
+    "dendron_source",
+    "joplin_source",
+    "markdown_folder_source",
 )
 
 #: The name callers pass to let the hub detect the source.

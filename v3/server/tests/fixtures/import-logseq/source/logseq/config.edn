@@ -1,0 +1,5 @@
+{:meta/version 1
+ :preferred-format :markdown
+ ;; :journal/page-title-format "MMM do, yyyy"
+ :journal/file-name-format "yyyy_MM_dd"
+ :file/name-format :triple-lowbar}

@@ -6,8 +6,9 @@ the ``palaia-migrate`` skill. These tests hold it to what the hub really
 does, so a guide that drifts fails here instead of in a user's chat:
 
 - its source table names every registered source (``SOURCE_MODULES``) as
-  ``supported`` and nothing else, so a source moves from ``planned`` to
-  ``supported`` in the PR that registers it;
+  ``supported`` and nothing else, so the PR that registers a source also
+  tells agents and people about it, and the guide never promises one that
+  palaia cannot import;
 - the chat-app export prompts are the sources' own, the export commands are
   the ones ``docs/import-mappings.md`` documents, and the limits it quotes
   are the import core's;
@@ -40,7 +41,7 @@ MAPPINGS = V3 / "docs" / "import-mappings.md"
 UPDATE = os.environ.get("PALAIA_UPDATE_GUIDE") == "1"
 
 #: The statuses the guide's table may give a source.
-STATUSES = frozenset({"supported", "planned", "on demand", "no way out"})
+STATUSES = frozenset({"supported", "on demand", "no way out"})
 _MB = 1024 * 1024
 
 _FRONTMATTER_RE = re.compile(r"\A(---\n.*?\n---\n)(.*)\Z", re.DOTALL)
@@ -88,28 +89,17 @@ def test_every_row_has_a_known_status_and_a_source_name_where_one_exists() -> No
     assert len(entries) >= len(registry.SOURCE_MODULES)
     for label, status, name in entries:
         assert status in STATUSES, f"{label}: unknown status {status!r}"
-        if status in {"supported", "planned"}:
-            assert name, f"{label}: a {status} source names its `source`"
+        if status == "supported":
+            assert name, f"{label}: a supported source names its `source`"
         else:
             assert name is None, f"{label}: a source that cannot be imported has no name"
 
 
 def test_every_registered_source_is_supported_and_nothing_else_is() -> None:
-    """The issue's rule: a source moves from planned to supported in the PR
-    that ships its importer, and the guide never promises one that is not."""
     registered = set(registry.source_names())
     supported = {name for _, status, name in _guide_table() if status == "supported"}
     assert registered - supported == set(), "registered but not supported in the guide"
     assert supported - registered == set(), "supported in the guide but not registered"
-
-
-def test_a_registered_source_is_never_listed_as_planned() -> None:
-    registered = set(registry.source_names())
-    planned = {
-        (label, name) for label, status, name in _guide_table() if status == "planned"
-    }
-    stale = {(label, name) for label, name in planned if name in registered}
-    assert stale == set(), "these importers shipped: mark them supported"
 
 
 def test_the_guide_carries_each_chat_apps_export_prompt_verbatim() -> None:

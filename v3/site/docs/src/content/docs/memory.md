@@ -206,12 +206,19 @@ All of it happens on the dashboard's **Memories** page:
 ## Starting from something, instead of nothing
 
 If you're moving from an existing setup rather than starting empty, palaia
-can bring in what your old tools remember: your v2 palaia notes, several
-memory services, the memory of claude.ai, ChatGPT and Gemini, and exports of
-Notion, Evernote and Roam Research. Ask any connected AI to "bring my old
-memory into palaia": it shows you a preview first and changes nothing in the
-old tool. [Bring your existing memory](/bring-your-memory/) lists every
-source with its status and the three ways in (your AI, a zip upload under
-**Memories › Import**, or the command line on your hub). [For
-developers](/developers/) has the technical detail on the file format itself,
-for anyone who wants to script against it directly.
+can bring along what you have: your old palaia notes, your basic-memory
+notes, the memory files of Claude Code, Codex, Gemini CLI, Cline, Cursor,
+OpenClaw, Hermes Agent, Letta and MemPalace, what claude.ai, ChatGPT,
+Gemini and Mem0 remember about you, the notes of Obsidian, Logseq, Foam,
+Dendron, Joplin, Notion, Evernote and Roam Research, or any folder of
+Markdown files, with their titles, tags, links between the notes and their
+original dates. The easiest way is to ask any connected AI to "bring my old
+memory into palaia": it asks where your memory is, shows you what it would
+create and what it cannot take, and imports only on your go. Nothing in the
+old tool changes. [Bring your existing memory](/bring-your-memory/) lists
+every source with its status and the three ways in: your AI tool, the
+dashboard (**Memories › Import**, with a zip of the folder), or the command
+line on the machine that hosts your hub (`palaia import auto <folder>`, with
+`--dry-run` to only report). [For developers](/developers/) has the
+technical detail on the file format itself, for anyone who wants to script
+against it directly.

@@ -218,11 +218,12 @@ not retry a third time and do not fall back to writing a note by hand.
 ## Bringing in an old memory
 
 When the person wants to bring a memory or notes from another tool or app into
-this one ("bring my old memory into palaia", "import my ChatGPT memory"), do
-not copy things over by hand and do not capture them one by one. Call the
-memory's `import_guide` tool (the `migration_guide` resource and the
-`palaia-migrate` skill carry the same text) and follow it: it says what to ask,
-where each tool keeps its data, and to preview before anything is written.
+this one ("bring my old memory into palaia", "Hol mein altes Gedächtnis nach
+palaia", "import my ChatGPT memory"), do not copy things over by hand and do
+not capture them one by one. Call the memory's `import_guide` tool (the
+`migration_guide` resource and the `palaia-migrate` skill carry the same text)
+and follow it: it says what to ask, where each tool keeps its data, and to
+preview before anything is written.
 
 ## Per-model notes
 

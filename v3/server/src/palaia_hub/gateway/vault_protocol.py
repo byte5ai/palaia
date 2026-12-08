@@ -66,10 +66,11 @@ RECALL_TOOL_ACTIONS: tuple[str, ...] = ("recall", "build_context")
 # so it falls through to the fail-closed "write" default.
 APP_TOOL_ACTIONS: tuple[str, ...] = ("review_queue", "review_decide", "recall_pick")
 
-# Issue #739's two import actions, same separate-tuple reasoning as above.
-# Neither is on palaia_hub.auth.scopes.READ_ACTIONS, so both need the write
-# scope (the fail-closed default): a preview writes nothing, but it exists
-# only to prepare a write, and a read-only token has no write to prepare.
+# Issue #739's import actions, same separate-tuple reasoning as above.
+# ``import_preview`` and ``import_apply`` are not on
+# palaia_hub.auth.scopes.READ_ACTIONS, so both need the write scope (the
+# fail-closed default): a preview writes nothing, but it exists only to
+# prepare a write, and a read-only token has no write to prepare.
 # Issue #744's `import_guide` (the migration guide an agent follows to get
 # there) is on READ_ACTIONS: it reads nothing from the vault, and its
 # dashboard route works for a connection that may not import.
