@@ -17,6 +17,7 @@
 import captureSource from "../../../clients/skills/palaia-capture/SKILL.md?raw";
 import memorySource from "../../../clients/skills/palaia-memory/SKILL.md?raw";
 import messengerSource from "../../../clients/skills/palaia-messenger/SKILL.md?raw";
+import migrateSource from "../../../clients/skills/palaia-migrate/SKILL.md?raw";
 
 export interface SkillInstall {
   /** One line: how this client takes a skill. */
@@ -75,6 +76,10 @@ export const SKILLS: SkillPackage[] = [
   pkg(
     messengerSource,
     "For an agent working alongside other AI sessions on the same work: register, check in before starting, and reply or decline.",
+  ),
+  pkg(
+    migrateSource,
+    "For bringing an old memory over once: where each tool keeps it, how to get it out, and a preview before anything is written.",
   ),
 ];
 

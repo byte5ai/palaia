@@ -69,7 +69,9 @@ app = create_app(HubConfig(), gateway=gateway)  # /mcp/default now live
 Building blocks: `gateway/vault_protocol.py` (the protocol + result types),
 `gateway/memory_tools.py` (one vault's tool family — annotations, alias
 absorption, dual text/json output, IDENTITY instructions,
-`ai_assistant_guide` resource), `gateway/naming.py` (tool-name
+`ai_assistant_guide` resource, and the migration guide as the
+`migration_guide` resource and `import_guide` tool, text in
+`importers/migration_guide.md`), `gateway/naming.py` (tool-name
 sanitization and the FastMCP `mount()` pre-namespace rename composition
 rule — see its module docstring), `gateway/build.py` (assembles
 per-profile `FastMCP` instances + combined lifespans per

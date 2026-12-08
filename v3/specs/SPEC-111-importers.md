@@ -37,6 +37,31 @@ user's own files has no license implications — ADR-002.)
    basic-memory importers run on it; the Markdown profiles (#740), chat-app
    exports (#741), database/API exports (#742) and structured note exports
    (#743) plug into it.
+7. **A migration guide for agents** (issue #744): one text,
+   `server/src/palaia_hub/importers/migration_guide.md`, telling a connected
+   agent what to ask, where each tool keeps its memory and how to get it out,
+   which transport to take, and to preview before importing. It reaches an
+   agent three ways: the per-memory resource `guide://<vault key>/
+   migration_guide` next to `ai_assistant_guide` (a profile mounts it as
+   `guide://<namespace>/<vault key>/migration_guide`), the read-only tool
+   `<ns>_import_guide` (the same text; a model reaches tools in every
+   client, resources only where the app hands them over), and the skill
+   `clients/skills/palaia-migrate`, whose body is the guide verbatim. The
+   server instructions carry a MIGRATION paragraph that names the tool and
+   the resource in the words a user says it, in English and German ("bring
+   my old memory into palaia", "Hol mein altes Gedächtnis nach palaia"); not
+   on the curator profile. The docs page "Bring your existing memory"
+   (`site/docs/src/content/docs/bring-your-memory.md`) lists the same
+   sources with the same status. `server/tests/importers/test_migration_guide.py`
+   holds them together: every registered source is `supported` in the guide
+   and nothing else is, the chat-app prompts are the sources' own
+   `export_prompt`, the export commands are the ones `docs/import-mappings.md`
+   documents, the quoted limits are the core's, the skill equals the guide
+   (`PALAIA_UPDATE_GUIDE=1` rewrites it) and the docs page carries the same
+   (source, status) pairs. A new source updates the guide's table and the
+   docs page in the same change. No MCP App (MASTERPLAN §4 rule 8): the guide
+   is instructions the model reads; the dashboard's import screen is the
+   visual surface.
 
 ## Import core (contract)
 

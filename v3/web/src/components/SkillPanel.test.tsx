@@ -37,14 +37,15 @@ describe("SkillPanel", () => {
     expect(more.open).toBe(false);
     expect(more).toHaveTextContent("palaia-capture");
     expect(more).toHaveTextContent("palaia-messenger");
+    expect(more).toHaveTextContent("palaia-migrate");
     expect(more).not.toHaveTextContent("palaia-memory");
-    expect(screen.getAllByRole("link", { name: /download skill\.md/i })).toHaveLength(3);
+    expect(screen.getAllByRole("link", { name: /download skill\.md/i })).toHaveLength(4);
   });
 
   it("keeps the skill's real text, frontmatter and all, one click away", () => {
     mount("claude-code-cli");
 
-    expect(screen.getAllByText("Show the skill text", { selector: "summary" })).toHaveLength(3);
+    expect(screen.getAllByText("Show the skill text", { selector: "summary" })).toHaveLength(4);
     expect(screen.getByText(/name: palaia-memory/)).toBeInTheDocument();
   });
 
@@ -62,6 +63,6 @@ describe("SkillPanel", () => {
 
     expect(screen.getByText(/if your tool reads skill\.md folders/i)).toBeInTheDocument();
     // Unverified is not unsupported: the files are still offered.
-    expect(screen.getAllByRole("link", { name: /download skill\.md/i })).toHaveLength(3);
+    expect(screen.getAllByRole("link", { name: /download skill\.md/i })).toHaveLength(4);
   });
 });

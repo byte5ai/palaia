@@ -161,6 +161,14 @@ capability a user would notice.
   files become one note per entry, and settings, persona and generated
   files are reported instead of imported. `auto` recognises the tool and
   asks when a folder fits two. (#740)
+- **Ask your AI to bring your old memory along.** Say "bring my old memory
+  into palaia" (or "Hol mein altes Gedächtnis nach palaia") to any
+  connected AI tool: it asks which tools held your memory, where it is and
+  which palaia memory it goes into, says how to get each one out, and shows
+  the preview before importing. Each memory serves this guide as the
+  `import_guide` tool and the `migration_guide` resource; the new
+  `palaia-migrate` skill carries the same text. The docs page "Bring your
+  existing memory" lists every source with its status. (#744)
 
 ## 3.0.0-rc13 — 2026-11-30 (release candidate)
 
