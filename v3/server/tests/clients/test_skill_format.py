@@ -327,4 +327,4 @@ def test_overlong_body_is_reported_and_only_palaia_install_gets_more_room(
         ),
         encoding="utf-8",
     )
-    assert any("over the 393 max" in issue.message for issue in lint_skills(install_root))
+    assert any("over the 394 max" in issue.message for issue in lint_skills(install_root))

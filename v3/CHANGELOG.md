@@ -24,6 +24,10 @@ capability a user would notice.
   asks in the terminal as before (`PALAIA_KEY_TERMINAL=1` skips the
   window). Windows without Git Bash still types the password at ssh's own
   prompt. (#700)
+- **The password window speaks your computer's language.** When your
+  computer is set to German, the key step's window, its terminal question
+  and every message it prints are in German, matching the window's own
+  buttons; English otherwise. (#700)
 
 ## 3.0.0-rc13 — 2026-11-30 (release candidate)
 

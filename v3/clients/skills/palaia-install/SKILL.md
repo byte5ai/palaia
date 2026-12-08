@@ -135,8 +135,9 @@ ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 <u
 **3b — With a password**, used once for a setup key, never saved. Say "If your app asks
 whether I may run a command, allow it. Then a palaia password window opens: type your
 server password there and click OK." Run this line yourself, allowing ten minutes
-(Codex: outside its sandbox), until "Key added". "No password was given": offer it again
-if the window showed, else 3c. "No password window can be shown here": 3c.
+(Codex: outside its sandbox), until "Key added" (de: "Schlüssel wurde hinzugefügt").
+"No password was given" (de: "Kein Passwort eingegeben"): offer it again if the window
+showed, else 3c. "No password window can be shown here" (de: "kein Passwortfenster"): 3c.
 
 ```
 curl -fsSL https://get.palaia.ai/key | bash -s <user>@<address>

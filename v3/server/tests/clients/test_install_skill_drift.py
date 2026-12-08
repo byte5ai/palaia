@@ -978,7 +978,9 @@ def test_step3b_runs_the_shipped_key_script_and_shows_only_a_password_window() -
     the script says no window can be shown, or none showed, does the person
     get the line with a Run button (3c), then with the script's switch that
     skips the windows. Each message the skill reacts to is one the script
-    prints, so rewording one there turns this red until the skill follows."""
+    prints, so rewording one there turns this red until the skill follows;
+    the script prints them in German on a German computer (#700), so the
+    skill names each in German too."""
     step3 = _step3()
     b = step3[step3.index("**3b") : step3.index("**On Windows**")]
     fences = [line for line in _quoted_literals(b) if not line.startswith("ssh ")]
@@ -995,13 +997,21 @@ def test_step3b_runs_the_shipped_key_script_and_shows_only_a_password_window() -
         'window opens: type your server password there and click OK."'
     ) in flat
     assert "(Codex: outside its sandbox)" in flat
-    for message in ("Key added", "No password was given", "No password window can be shown here"):
-        assert message in flat, f"3b no longer reacts to {message!r}"
+    for message, german in (
+        ("Key added", "Schlüssel wurde hinzugefügt"),
+        ("No password was given", "Kein Passwort eingegeben"),
+        ("No password window can be shown here", "kein Passwortfenster"),
+    ):
+        assert f'"{message}" (de: "{german}")' in flat, f"3b no longer reacts to {message!r}"
         assert message in script, f"setup-key.sh no longer prints {message!r}"
+        assert german in script, f"setup-key.sh no longer prints {german!r}"
     # A window that opened where nobody saw it also ends in "No password was
     # given"; offering it again would loop, so that goes to 3c too.
-    assert '"No password was given": offer it again if the window showed, else 3c.' in flat
-    assert '"No password window can be shown here": 3c.' in flat
+    assert (
+        '"No password was given" (de: "Kein Passwort eingegeben"): offer it again if the '
+        "window showed, else 3c."
+    ) in flat
+    assert '"No password window can be shown here" (de: "kein Passwortfenster"): 3c.' in flat
     # The Run button comes only in 3c; 3b itself shows the person no line to run.
     assert "Click Run" not in flat
     c = " ".join(step3[step3.index("**3c") : step3.index("**3d")].split())
