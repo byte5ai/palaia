@@ -4,48 +4,88 @@
   "vault": "golden",
   "detected": false,
   "dry_run": false,
-  "created": 3,
+  "created": 8,
   "already_imported": 0,
   "unmappable": 3,
-  "total": 6,
+  "total": 11,
   "items": [
     {
-      "source_path": "Export-d2b14fbf-86de-4508-a1b2-6515ff8d7aab/Home 2a889dba369b48709ec62508d5020d93/Project plan 152bb52ee2b580179846fd78b2b60ea9.md",
-      "permalink": "imported/notion/home/project-plan-omcdcflcap",
+      "source_path": "Projects/Apollo launch 31f2385ba9cc65dba7ccb9aa5c5b7600.md",
+      "permalink": "imported/notion/projects/apollo-launch-ooekmehdep",
       "destination": "note",
       "outcome": "created",
-      "detail": "Notion export note -> imported/notion/home/project-plan-omcdcflcap",
+      "detail": "Notion (Markdown & CSV export) note -> imported/notion/projects/apollo-launch-ooekmehdep",
       "commit": true
     },
     {
-      "source_path": "Export-d2b14fbf-86de-4508-a1b2-6515ff8d7aab/Home 2a889dba369b48709ec62508d5020d93/Tasks c86dcb5c74ae4e5399086dd0b8272e87/Write spec 25592a85546546a48b02dfa4fb545e1d.md",
-      "permalink": "imported/notion/home/tasks/write-spec-apjlnmmdjj",
+      "source_path": "Projects/Website refresh d1befa03c79ca0b84ecc488dea96bc68.md",
+      "permalink": "imported/notion/projects/website-refresh-gaaiiacgej",
       "destination": "note",
       "outcome": "created",
-      "detail": "Notion export note -> imported/notion/home/tasks/write-spec-apjlnmmdjj",
+      "detail": "Notion (Markdown & CSV export) note -> imported/notion/projects/website-refresh-gaaiiacgej",
       "commit": true
     },
     {
-      "source_path": "Export-d2b14fbf-86de-4508-a1b2-6515ff8d7aab/Home 2a889dba369b48709ec62508d5020d93.md",
-      "permalink": "imported/notion/home-jblhjpjddl",
+      "source_path": "Projects 35a2864c314e4367eb1684bfe126a967.md",
+      "permalink": "imported/notion/projects-gogcdnpkgg",
       "destination": "note",
       "outcome": "created",
-      "detail": "Notion export note -> imported/notion/home-jblhjpjddl",
+      "detail": "Notion (Markdown & CSV export) note -> imported/notion/projects-gogcdnpkgg",
+      "commit": true
+    },
+    {
+      "source_path": "Tasks/Check the embargo ebfcd3d15f316c4cd68a52b3835c0568.md",
+      "permalink": "imported/notion/tasks/check-the-embargo-akghlpabgi",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Notion (Markdown & CSV export) note -> imported/notion/tasks/check-the-embargo-akghlpabgi",
+      "commit": true
+    },
+    {
+      "source_path": "Tasks/Write the announcement 9c94241f2fb8159c308097f47d7931d4.md",
+      "permalink": "imported/notion/tasks/write-the-announcement-fjlmnpcnml",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Notion (Markdown & CSV export) note -> imported/notion/tasks/write-the-announcement-fjlmnpcnml",
+      "commit": true
+    },
+    {
+      "source_path": "Tasks 2cb1ad4f3eb0ea704c74a73689ad1654.md",
+      "permalink": "imported/notion/tasks-emecfkeepi",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Notion (Markdown & CSV export) note -> imported/notion/tasks-emecfkeepi",
+      "commit": true
+    },
+    {
+      "source_path": "Team Wiki/Onboarding 5dac94ca66357ecd380f91050b01449e.md",
+      "permalink": "imported/notion/team-wiki/onboarding-bpenmhoedl",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Notion (Markdown & CSV export) note -> imported/notion/team-wiki/onboarding-bpenmhoedl",
+      "commit": true
+    },
+    {
+      "source_path": "Team Wiki d54b7ba27571a2f00b38ed9273b974f2.md",
+      "permalink": "imported/notion/team-wiki-dcefgnijag",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Notion (Markdown & CSV export) note -> imported/notion/team-wiki-dcefgnijag",
       "commit": true
     }
   ],
   "skipped": [
     {
-      "source_path": "Export-d2b14fbf-86de-4508-a1b2-6515ff8d7aab/Home 2a889dba369b48709ec62508d5020d93/Tasks c86dcb5c74ae4e5399086dd0b8272e87.csv",
-      "reason": "Notion database table (CSV); its row pages are imported as notes, the table itself is not (databases are a separate importer, issue #743)"
+      "source_path": "Team Wiki/whiteboard.png",
+      "reason": "non-markdown attachment; v3 import does not ingest attachments yet"
     },
     {
-      "source_path": "Export-d2b14fbf-86de-4508-a1b2-6515ff8d7aab/Home 2a889dba369b48709ec62508d5020d93/Tasks c86dcb5c74ae4e5399086dd0b8272e87_all.csv",
-      "reason": "Notion database table (CSV); its row pages are imported as notes, the table itself is not (databases are a separate importer, issue #743)"
+      "source_path": "Projects 35a2864c314e4367eb1684bfe126a967.csv",
+      "reason": "a filtered view of the Notion database 'Projects'; its rows are imported from 'Projects 35a2864c314e4367eb1684bfe126a967_all.csv', which holds every row"
     },
     {
-      "source_path": "Export-d2b14fbf-86de-4508-a1b2-6515ff8d7aab/index.html",
-      "reason": "Notion export index page (HTML), not a page"
+      "source_path": "Team Wiki/checklist.txt",
+      "reason": "non-markdown attachment; v3 import does not ingest attachments yet"
     }
   ]
 }

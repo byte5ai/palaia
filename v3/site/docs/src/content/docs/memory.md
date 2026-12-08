@@ -209,8 +209,8 @@ If you're moving from an existing setup rather than starting empty, an
 importer can bring along what you have: your old palaia notes, your
 basic-memory notes, the memory files of Claude Code, Codex, Gemini CLI,
 Cline, Cursor, OpenClaw, Hermes Agent, Letta and MemPalace, the notes of
-Obsidian, Logseq, Foam, Dendron, Joplin and Notion, or any folder of
-Markdown files. It recognises the tool on its own (and asks when a folder
+Obsidian, Logseq, Foam, Dendron, Joplin, Notion, Evernote and Roam
+Research, or any folder of Markdown files. It recognises the tool on its own (and asks when a folder
 fits two), keeps titles, tags, links between the notes and their original
 dates, and first shows what it would create and what it cannot take. It
 runs on the dashboard (**Memories › Import**, with a zip of the folder),

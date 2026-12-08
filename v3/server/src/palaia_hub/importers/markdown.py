@@ -86,8 +86,8 @@ class Doc:
 
     ``path`` is the source path (the identity unless ``key`` is set: one
     entry of a file that holds several); ``display_path`` the readable path
-    the permalink is built from when it differs (a Notion name without its
-    ID). ``link_names`` are the names other notes of the same source use to
+    the permalink is built from when it differs (a Codex rollout summary
+    without its time prefix). ``link_names`` are the names other notes of the same source use to
     link here (file name, page name, aliases); ``linkable=False`` for split
     entries, which no link can address.
     """

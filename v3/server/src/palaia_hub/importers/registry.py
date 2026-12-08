@@ -37,8 +37,11 @@ SOURCE_MODULES: tuple[str, ...] = (
     "claude_ai_source",
     "chatgpt_source",
     "gemini_app_source",
+    "evernote_source",
+    "roam_source",
+    "notion_source",
     # Markdown profiles (#740): AI tools that keep memory as files, then
-    # note apps, then any Markdown folder.
+    # note apps, then any Markdown folder (Notion is #743's notion_source).
     "claude_code_source",
     "codex_source",
     "gemini_cli_source",
@@ -53,7 +56,6 @@ SOURCE_MODULES: tuple[str, ...] = (
     "foam_source",
     "dendron_source",
     "joplin_source",
-    "notion_source",
     "markdown_folder_source",
 )
 

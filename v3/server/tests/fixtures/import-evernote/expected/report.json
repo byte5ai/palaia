@@ -1,0 +1,71 @@
+{
+  "source": "evernote",
+  "source_path": "fixture",
+  "vault": "golden",
+  "detected": false,
+  "dry_run": false,
+  "created": 6,
+  "already_imported": 0,
+  "unmappable": 2,
+  "total": 8,
+  "items": [
+    {
+      "source_path": "Archive/Old ideas.enex",
+      "permalink": "imported/evernote/archive/old-ideas/old-idea-djeikehkad",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Evernote (ENEX export) note -> imported/evernote/archive/old-ideas/old-idea-djeikehkad",
+      "commit": true
+    },
+    {
+      "source_path": "Archive/Old ideas.enex",
+      "permalink": "imported/evernote/archive/old-ideas/device-sync-note-ogmihlpbpf",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Evernote (ENEX export) note -> imported/evernote/archive/old-ideas/device-sync-note-ogmihlpbpf",
+      "commit": true
+    },
+    {
+      "source_path": "Work.enex",
+      "permalink": "imported/evernote/work/kickoff-meeting-ebpgcbiakb",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Evernote (ENEX export) note -> imported/evernote/work/kickoff-meeting-ebpgcbiakb",
+      "commit": true
+    },
+    {
+      "source_path": "Work.enex",
+      "permalink": "imported/evernote/work/kickoff-meeting-afppjihejk",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Evernote (ENEX export) note -> imported/evernote/work/kickoff-meeting-afppjihejk",
+      "commit": true
+    },
+    {
+      "source_path": "Work.enex",
+      "permalink": "imported/evernote/work/release-checklist-abmljjcole",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Evernote (ENEX export) note -> imported/evernote/work/release-checklist-abmljjcole",
+      "commit": true
+    },
+    {
+      "source_path": "Work.enex",
+      "permalink": "imported/evernote/work/release-notes-kkomfchhdj",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Evernote (ENEX export) note -> imported/evernote/work/release-notes-kkomfchhdj",
+      "commit": true
+    }
+  ],
+  "skipped": [
+    {
+      "source_path": "Work.enex#Kickoff meeting/whiteboard.png",
+      "reason": "attachment of the note 'Kickoff meeting' (whiteboard.png, image/png, 69 bytes); palaia does not import attachments yet. The imported note marks where it was; the file stays in the ENEX export and in Evernote"
+    },
+    {
+      "source_path": "Work.enex#Kickoff meeting/agenda.txt",
+      "reason": "attachment of the note 'Kickoff meeting' (agenda.txt, text/plain, 27 bytes); palaia does not import attachments yet. The imported note marks where it was; the file stays in the ENEX export and in Evernote"
+    }
+  ]
+}

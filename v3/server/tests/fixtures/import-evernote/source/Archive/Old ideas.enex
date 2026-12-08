@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE en-export SYSTEM "http://xml.evernote.com/pub/evernote-export3.dtd">
+<en-export export-date="20200530T122337Z" application="Evernote" version="Evernote Mac 7.14 (458265)">
+  <note>
+    <title>Old idea</title>
+    <created>20190212T140000Z</created>
+    
+    
+    <note-attributes></note-attributes>
+    <content>
+      <![CDATA[<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!DOCTYPE en-note SYSTEM "http://xml.evernote.com/pub/enml2.dtd"><en-note><div>An <span style="-evernote-highlight:true; background-color:#FFFFB0;">old</span> idea.</div><div style="-en-codeblock:true;"><div>print("hello")</div></div></en-note>]]>
+    </content>
+  </note>
+  <note>
+    <title>Device sync note</title>
+    <created>20180323T163204Z</created>
+    <updated>10101T000000Z</updated>
+    
+    <note-attributes></note-attributes>
+    <content>
+      <![CDATA[<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!DOCTYPE en-note SYSTEM "http://xml.evernote.com/pub/enml2.dtd"><en-note><div>Imported from an old device.</div></en-note>]]>
+    </content>
+  </note>
+</en-export>

@@ -12,8 +12,12 @@
 Sections: [palaia v2](#palaia-v2--v3), [basic-memory](#basic-memory--v3),
 the [Markdown memories of other tools](#markdown-memories-from-other-tools-740)
 (AI tools and note apps), the
-[MemPalace knowledge graph](#mempalace-knowledge-graph--v3) and
-[Mem0](#mem0--v3).
+[MemPalace knowledge graph](#mempalace-knowledge-graph--v3),
+[Mem0](#mem0--v3), the
+[chat apps](#chat-apps-claudeai-chatgpt-gemini-app--v3),
+[Evernote](#evernote-enex--v3), [Roam Research](#roam-research-json--v3),
+[Notion](#notion-markdown--csv--v3) and
+[other note apps](#other-note-apps).
 
 The v2 and basic-memory importers are read-only clean-room
 re-implementations of the source on-disk format: neither imports code from
@@ -23,10 +27,11 @@ basic-memory (AGPL-3.0, ADR-002 — this repository does not even vendor a
 copy of it; the mapping below is built against the public concept dossier
 in `research/basic-memory.md` and against v3's own grammar).
 
-Both importers:
+All importers:
 
-- write only into a dedicated folder (`imported/v2/` or
-  `imported/basic-memory/`; v2 `task`s go to `inbox/` instead — see below),
+- write only into a dedicated folder (`imported/<source>/`, e.g.
+  `imported/v2/`; v2 `task`s, MemPalace and Mem0 captures and chat-app
+  memories go to `inbox/` instead — see below),
   so a review/rollback is "delete that folder and revert the commits", never
   a scan of the whole vault;
 - mint every new permalink **deterministically from the source item's own
@@ -60,7 +65,7 @@ and an agent can finish the job, or the other way round.
 
 | Way | Who uses it | How much at once |
 |---|---|---|
-| `palaia import <source\|auto> <path> --vault <root>` | someone with a shell on the hub's machine | an export folder or zip; `CLI_LIMITS` (200,000 files, 2 GB) |
+| `palaia import <source\|auto> <path> --vault <root>` | someone with a shell on the hub's machine | an export folder, a zip, or one export file (an Evernote `.enex`, a Roam `.json`); `CLI_LIMITS` (200,000 files, 16 MB each, 2 GB) |
 | the MCP tools `<memory>_memory_import_preview` / `_import_apply` | a connected agent | batches of 200 files / 4 MB (`BATCH_LIMITS`) |
 | the dashboard, **Memories › Import** | a person in the browser | one zip of up to 16 MB, unpacked at most 20,000 files / 256 MB (`UPLOAD_LIMITS`) |
 
@@ -85,11 +90,16 @@ would write. Both take the same arguments:
 `import_apply` writes. A batch is a self-contained import: an export larger
 than one batch is sent as several, and since idempotence is per item,
 repeating a batch (after a timeout, say) only reports `already-imported`.
-This holds because the sources map file by file or, for Mem0, memory by
-memory. MemPalace captures are per fact too, but a batch should carry
-every page of one timeline listing: pages missing from the batch are
-reported as missing, and MemPalace notes (`destination` `note`) are written
-only from a complete listing.
+This holds because the sources map file by file (v2, basic-memory, and
+Evernote and Roam, whose export is one file per notebook or graph) or, for
+Mem0, memory by memory. MemPalace captures are per fact too, but a batch
+should carry every page of one timeline listing: pages missing from the
+batch are reported as missing, and MemPalace notes (`destination` `note`)
+are written only from a complete listing. Notion needs the whole export at
+once: its links, databases and row pages are resolved across files, so a
+Notion export split over several batches imports with links and row
+properties left as written. Import a Notion export through the CLI or the
+dashboard.
 The Markdown profiles (#740) map file by file too, but read some things
 across files (links between notes, Logseq's settings, Letta's indexes):
 across batches those come out differently, so a note-app vault or any
@@ -192,10 +202,10 @@ it is copied or vendored.
 ### What every profile does
 
 - **Where notes land**: `imported/<source>/<folders>/<slug>-<digest>`, the
-  folders and slug from the source path (tool-specific parts such as
-  Notion's page IDs or Dendron's dotted names cleaned up), the digest from
-  the full source path, so two files never collide and a re-run proposes
-  the same permalinks. A file split into several notes (Hermes entries,
+  folders and slug from the source path (tool-specific parts such as the
+  time prefix of Codex's rollout summaries or Dendron's dotted names
+  cleaned up), the digest from the full source path, so two files never
+  collide and a re-run proposes the same permalinks. A file split into several notes (Hermes entries,
   Codex threads, MemPalace drawers, Gemini's saved facts) gives each part a
   key of its own, recorded as `import.source_key`.
 - **Frontmatter**: `title`, `tags`/`tag`, `aliases`/`alias` and a `type`
@@ -262,12 +272,13 @@ to the user (`AmbiguousSourceError`), never a guess. The levels:
 | `mempalace` (#742) | a `mempalace_kg_timeline` result (`.json`/`.jsonl`) | 100 |
 | `mem0` (#742) | Mem0's CLI listing or `get_all` result; a bare list of Mem0 records | 100; 50 |
 | `claude-ai`, `chatgpt`, `gemini-app` (#741) | a pasted export starting `palaia-export: <app>`; else one text in the strict memory-line shape (all three, so `auto` asks) | 100; 40 |
+| `evernote`, `roam` (#743) | an `.enex` file; a Roam JSON export | 100 |
+| `notion` (#743) | half the `.md`/`.csv` names or more ending in Notion's 32-hex-digit ID; some | 100; 30 |
 | `logseq` | `logseq/config.edn` | 95 |
 | `dendron` | `dendron.yml` or a `*.schema.yml`; else most notes with an `id` and a millisecond `updated` | 94; 54 |
 | `mempalace-export` | a room file (`# wing / room` with `## <drawer>` sections) | 93 |
 | `codex` | `raw_memories.md` starting `# Raw Memories`, `memory_summary.md`, or a rollout summary starting `thread_id:` | 92 |
 | `hermes` | a `§` delimiter line in `MEMORY.md`/`USER.md`; else only those two files in a `memories/` folder | 91; 61 |
-| `notion` | a page or table name ending in a 32-hex-digit ID | 90 |
 | `openclaw` | `SOUL.md` or `IDENTITY.md` next to `MEMORY.md`, `USER.md` or `memory/` | 89 |
 | `claude-code` | an auto-memory file with a memory `type`; else `CLAUDE.md`, `CLAUDE.local.md`, `.claude/rules/` or a bare `memory/MEMORY.md` | 88; 60 |
 | `gemini-cli` | `## Gemini Added Memories` in a `GEMINI.md`, or `tmp/<project>/memory/MEMORY.md`; else a `GEMINI.md` or a bare `memory/MEMORY.md` | 87; 60 |
@@ -427,15 +438,8 @@ exported notes (relative paths) are rewritten. *Lossy*: links into
 without resources looks like any Markdown folder: name `joplin`
 explicitly.
 
-**Notion** (`notion`; a "Markdown & CSV" export). Notion's download can be
-a zip of zips: unpack it and import the folder of pages (or upload that
-folder as one zip). One note per page, titled by its first heading (file
-names may be cut short), at a permalink with every page ID stripped;
-subpages and database rows below their page. Links between pages
-(URL-encoded relative paths) become wikilinks. *Lossy*: a database row's
-properties stay as `Key: Value` lines in the text. *Skipped*: database
-tables (`.csv`; their row pages are imported — tables are #743),
-`index.html`, attachments.
+A **Notion** export has its own importer, [`notion`](#notion-markdown--csv--v3)
+(#743).
 
 **Any Markdown folder** (`markdown`; the fallback). Title from `title`,
 else the first heading, else the file name; tags from YAML and inline
@@ -768,6 +772,139 @@ it). Without a header, one text whose lines are at least half, and at least
 two, in the strict shape scores 40 for all three sources, so `auto` asks
 which app it came from. Several files count only when every one carries
 the same app's header; an ordinary folder of notes never matches.
+
+## Evernote (ENEX) → v3
+
+Source: one `.enex` file per exported notebook (or note selection), from
+the Evernote desktop app: select a notebook or notes, **Export…**, format
+ENEX (Evernote Help, "Export Notes and Notebooks as ENEX or HTML"; up to
+100 selected notes or whole notebooks per export). The CLI takes the
+`.enex` file itself, a folder of them, or a zip; the notebook is the file
+name. Source: `evernote`, module `importers/evernote_source.py`.
+
+| ENEX | v3 destination | Notes |
+|---|---|---|
+| `<note>` | one note in `imported/evernote/<notebook>/` | Identity: file path, `<created>` and title (plus a counter for exact repeats), so an edited note keeps its permalink and two notes with one title get two. |
+| `<title>` | `title` (or the sanitized fallback) | — |
+| `<content>` (ENML) | body, converted to Markdown | See below. |
+| `<created>`, `<updated>` | `created` / `modified` | `yyyymmddThhmmssZ`, UTC. An unreadable value is kept under `import.unparsed_times`. The file's own time is never used: it is the export time. |
+| `<tag>` | `tags` | — |
+| `<note-attributes>` (author, source-url, latitude, reminder-order, …) | `evernote.<attribute>` frontmatter, plus `evernote.notebook` | Kept as text. |
+| `<task>` (Evernote 10 tasks) | `- [ ]` / `- [x]` lines where its task group sits, `(due … UTC)` when set | A task outside any group goes to the end of the note. Reminders, flags and assignees are not kept. |
+| `<resource>` (attachments, images) | a line `(attachment not imported: name, type, size)` where the note shows it, or at the end | Each attachment is also reported as not imported, named `<file>#<note>/<attachment>`; it stays in the export and in Evernote. |
+
+ENML conversion (`importers/enml.py`): a small converter on the standard
+library's `html.parser`, because no HTML-to-Markdown library is in the
+dependency tree and the candidates are GPL (html2text) or bring their own
+parser stack (markdownify on BeautifulSoup); ENML is a closed element list.
+Lines (`div`), paragraphs, headings, bold/italic/strikethrough (tags or
+inline styles), links, lists (nested, numbered with their start),
+checklists (`--en-todo` lists and `en-todo` boxes), tables (GitHub tables,
+`|` escaped, line breaks as `<br>`), code blocks (`-en-codeblock`, fenced
+with a fence longer than any backtick run inside), inline code, highlights
+(`==text==`), and horizontal rules are kept. Colours, fonts and sizes are
+dropped. An encrypted block (`en-crypt`) is kept as its hint plus the
+ciphertext in a code block: palaia cannot decrypt it. An inline image
+(`data:` URL) becomes a line naming it. A note link (`evernote:///view/…`)
+becomes `[[permalink|text]]` when exactly one imported note carries that
+title (an ENEX file holds no note ids, so the title is the only key);
+otherwise it stays as written.
+
+ENEX is XML from a file the user hands in, so it is parsed with the
+standard library's expat configured like defusedxml (no defusedxml in the
+tree): a document type declaration with an internal subset, any entity
+declaration and any external entity are refused before anything is
+expanded, so neither an entity-expansion bomb nor an external entity can
+run; the `DOCTYPE … SYSTEM "…evernote-export4.dtd"` Evernote writes is
+never fetched.
+
+**Unmappable** (reported with a reason): a file that is not well-formed
+XML or has no `<en-export>` root; a file with a refused declaration; a
+file without notes; every attachment. A file over the per-file limit
+(16 MB in the CLI, 8 MB in a dashboard upload, 1 MB per MCP file) is
+reported by the loader and not read: attachments are stored inside the
+`.enex`, so a notebook with many attachments can be larger. Export it in
+smaller selections (Evernote exports up to 100 selected notes at once).
+
+## Roam Research (JSON) → v3
+
+Source: Roam's **Export All → JSON**, a zip with one `<graph>.json`; the
+CLI takes the zip, the `.json` file, or a folder holding it. Source:
+`roam`, module `importers/roam_source.py`. The shape (pages with `title`,
+`uid`, `create-time`/`edit-time` in milliseconds and a tree of blocks with
+`string`, `uid`, `heading`, `children`) and the markup rules follow the
+Obsidian importer's model and its recorded excerpt of Roam's public Help
+graph (sources in the module docstring and the fixture README).
+
+| Roam | v3 destination | Notes |
+|---|---|---|
+| a page with text | one note in `imported/roam/<graph>/`; a namespace `A/B` becomes folders | Identity: graph file and page `uid`. |
+| `create-time`, newest `edit-time` of the page and its blocks | `created` / `modified` | — |
+| the block tree | a nested Markdown list, two spaces per level | A block of several lines continues under its bullet; an empty block's children move up a level; a top-level `heading` block is a Markdown heading with its children below it. |
+| `[[Page]]`, `#Page`, `#[[Page]]`, `[alias]([[Page]])` | `[[permalink\|Page]]` / `[[permalink\|alias]]` | A page without text is not imported, so links to it stay `[[Page]]`. |
+| `((uid))` block reference | `![[permalink#^uid]]`, an embed of that block, which gets the anchor `^uid` | A uid that is no valid anchor id gets a stable `r<hash>` anchor; a reference to a block of several lines links to its page instead; an unknown uid stays as written. |
+| `[alias](((uid)))` | `[[permalink#^uid\|alias]]` | — |
+| `{{embed: ((uid))}}`, `{{[[embed]]: [[Page]]}}` | `![[permalink#^uid]]` / `![[permalink]]` | — |
+| `{{[[TODO]]}}` / `{{[[DONE]]}}` | `[ ]` / `[x]` | — |
+| `attribute:: value` | observation `- [attribute] value` | Only when the name is a valid category (format spec §5.1) and a value follows; otherwise the text stays. |
+| `__italic__`, `^^highlight^^` | `*italic*`, `==highlight==` | Not inside code. |
+| other `{{…}}` components (queries, tables, videos) | kept as written | — |
+
+**Unmappable** (reported with a reason): a file that is not JSON or not a
+Roam graph; pages without any text (one line listing them: Roam keeps a
+page for every reference and every daily note); entries without a title
+or repeating an earlier page's uid. Block-level times, the users who
+edited, and the `:block/refs` index are not kept.
+
+## Notion (Markdown & CSV) → v3
+
+Source: Notion's **Export → Markdown & CSV** (Notion Help, "Export your
+content"), as the zip it downloads or its unzipped folder. Source: `notion`,
+module `importers/notion_source.py`. Shapes follow real exports of 2024 and
+2026 (sources in the module docstring and the fixture READMEs). A large
+export that Notion splits into `Export-…-Part-<n>.zip` files inside one zip
+is imported part by part: the outer zip reports each part as an archive to
+import on its own.
+
+| Notion | v3 destination | Notes |
+|---|---|---|
+| `<title> <32 hex id>.md` | one note in `imported/notion/<folders>/`, the ids stripped from every name | Identity: the Notion id (`notion:<id>`), so the permalink is the same for the 2024 layout (ids on folders) and the 2026 one. |
+| the first `# ` line | `title` | Without one, the file name without the id. |
+| a relative link `[text](Other%20Page%20<id>.md)`, a `notion.so/…-<id>` link | `[[permalink\|text]]` when the target is in the export | Resolved by path, then by id (Notion leaves `&` and parentheses unencoded); a link to a page outside the export stays as written. |
+| a database: `<name> <id>_all.csv` (every row) beside `<name> <id>.csv` (the exported view) | one note with the database's rows as a table and a link list to its row pages; in the 2026 layout the database's own page takes the table in place of its link to the CSV | The view CSV is reported as a filtered view; a database with only one CSV uses that one. |
+| a row page (`<name>/<row> <id>.md`): `# title`, then `Property: value` lines | frontmatter `properties` (searchable as `properties.<name>`), a `part_of` relation to the database | Only a first paragraph whose lines are all `Key: value`, with at least one key a column of the database, is read as properties; anything else stays body text. |
+| a relation property `Title (path.md), …` | the titles in `properties`, plus one relation line per target: `- <property> [[permalink\|Title]]` | The property name becomes the relation type (`Is Blocking` → `is_blocking`; a name that cannot be one is quoted). |
+| a `Tags` / `Tag` property | `tags` | Split at commas. |
+| `Created` / `Created time` / `Date Created` / …, `Last edited time` / `Updated` / … | `created` / `modified` | Notion writes `September 17, 2024 1:52 PM` without a time zone: read as UTC, the original kept as `import.created_original`. Name another property with `--option created_property=<name>` / `--option updated_property=<name>`. Without one, the note carries the import time: every file in a Notion export carries the export time, which is no page's time. |
+| callouts (`<aside>`), images, other files | kept as written in the body | An image or file link still points at the export's file; the file itself is reported as not imported. |
+| the root `index.html` | left out | The export's table of contents. |
+
+**Unmappable** (reported with a reason): every attachment (images, PDFs,
+text files); a filtered-view CSV; an `.html` file (Notion's HTML export:
+export again as Markdown & CSV); a zip inside the zip; a CSV that cannot be
+read. Notion's own database views, formulas and rollups are exported as
+their values only.
+
+## Other note apps
+
+Logseq, Bear, Joplin and Apple Notes have no importer of their own
+(issue #743: on demand). Their Markdown exports go through the Markdown
+importer (issue #740):
+
+- **Logseq DB graphs**: in Logseq, the three-dots menu → **Export graph** →
+  **Export as standard Markdown (no block properties)** (Logseq docs,
+  `db-version.md`, "Graph Export"). Logseq says this export carries no
+  timestamps and not all properties; the EDN export is the lossless one,
+  which palaia does not read.
+- **Bear**: export the notes as `.md` (Bear FAQ, "Export Notes in
+  Different Formats"; available in the free version).
+- **Joplin**: export as Markdown or Markdown + Front Matter (`export
+  --format md` / `md_frontmatter` in the terminal app, Joplin's
+  `readme/apps/terminal.md`), not as JEX: JEX is a tar archive in Joplin's
+  own format, which palaia does not read.
+- **Apple Notes**: macOS 26 / iOS 26 and later export a note as Markdown
+  (Apple's Notes User Guide, "Import, export, and print notes on Mac");
+  earlier versions have no Markdown export.
 
 ## Embedding after an import
 

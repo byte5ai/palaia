@@ -65,7 +65,6 @@ PROFILES = (
     "foam",
     "dendron",
     "joplin",
-    "notion",
     "markdown",
 )
 PINNED = datetime(2026, 1, 1, tzinfo=UTC)
@@ -235,7 +234,7 @@ async def _import(
 
 
 @pytest.mark.parametrize(
-    "name", ["obsidian", "logseq", "foam", "dendron", "joplin", "notion", "markdown", "letta"]
+    "name", ["obsidian", "logseq", "foam", "dendron", "joplin", "markdown", "letta"]
 )
 async def test_links_between_imported_notes_resolve_in_the_vault(name: str, tmp_path: Path) -> None:
     engine, _ = await _import(name, tmp_path)
@@ -256,8 +255,9 @@ async def test_links_between_imported_notes_resolve_in_the_vault(name: str, tmp_
 
 
 def test_a_name_two_notes_share_links_to_the_one_next_to_the_link() -> None:
-    # Two notes titled "Plan" (Obsidian aliases, Notion pages without their
-    # IDs): the one in the linking note's folder wins, a path picks exactly.
+    # Two notes titled "Plan" (Obsidian aliases, Joplin notes in two
+    # notebooks): the one in the linking note's folder wins, a path picks
+    # exactly.
     index = LinkIndex()
     index.add("home/a.md", "imported/x/home/a", ["Plan"])
     index.add("work/b.md", "imported/x/work/b", ["Plan"])

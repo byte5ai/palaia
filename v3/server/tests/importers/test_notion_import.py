@@ -1,0 +1,245 @@
+"""Notion "Markdown & CSV" import (``importers/notion_source.py``).
+
+The golden fixtures (``fixtures/import-notion/`` for the 2026 layout,
+``fixtures/import-notion-2024/`` for the older one) pin whole exports;
+these cases pin single rules: ids out of names, links, row properties,
+relations, times, databases, and what is reported.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from urllib.parse import quote
+
+import pytest
+
+from palaia_hub.importers import ImportOptions, MappedNote, SkippedItem, SourceItem
+from palaia_hub.importers.items import ATTACHMENT_REASON
+from palaia_hub.importers.notion_source import SOURCE, split_id
+
+A = "a" * 32
+B = "b" * 32
+C = "c" * 32
+D = "d" * 32
+LATE = datetime(2030, 1, 1, tzinfo=UTC)
+
+
+def _item(path: str, text: str, *, csv: bool = False) -> SourceItem:
+    data = ("﻿" + text).encode() if csv else text.encode()
+    return SourceItem(path, data, mtime=LATE)
+
+
+def _enc(path: str) -> str:
+    return quote(path, safe="/&()',")
+
+
+def _map(*items: SourceItem, **extra: str) -> list[MappedNote | SkippedItem]:
+    return list(SOURCE.map(list(items), ImportOptions(extra=extra)))
+
+
+def _notes(*items: SourceItem, **extra: str) -> dict[str, MappedNote]:
+    return {entry.title: entry for entry in _map(*items, **extra) if isinstance(entry, MappedNote)}
+
+
+def test_split_id_reads_notion_names() -> None:
+    assert split_id(f"Team Wiki {A}") == ("Team Wiki", A, False)
+    assert split_id(f"People {A}_all") == ("People", A, True)
+    assert split_id("Plain name") == ("Plain name", None, False)
+    assert split_id(f"Upper {A.upper()}") == (f"Upper {A.upper()}", None, False)
+
+
+def test_detection_needs_notion_ids_in_the_names() -> None:
+    page = _item(f"Page {A}.md", "# Page")
+    plain = _item("notes/readme.md", "# Readme")
+    v2_entry = _item("hot/a1111111-1111-4111-8111-111111111111.md", "---\nid: x\n---\n")
+    assert SOURCE.detect([page]) == 100
+    assert SOURCE.detect([page, plain]) == 100
+    assert SOURCE.detect([page, plain, plain, plain]) == 30
+    assert SOURCE.detect([plain, v2_entry]) == 0
+    assert not SOURCE.wants("index.html") and SOURCE.wants("sub/index.html")
+
+
+def test_permalinks_ignore_ids_so_both_layouts_agree() -> None:
+    old = _notes(_item(f"Space {A}/Page {B}.md", "# Page"))["Page"]
+    new = _notes(_item(f"Space/Page {B}.md", "# Page"))["Page"]
+    assert old.permalink == new.permalink
+    assert old.permalink.startswith("imported/notion/space/page-")
+    assert A not in old.permalink and B not in old.permalink
+
+
+def test_title_comes_from_the_heading_or_the_name() -> None:
+    notes = _notes(
+        _item(f"File name {A}.md", "# Real title\n\nbody"),
+        _item(f"No heading {B}.md", "just text"),
+        _item(f"Only title {C}.md", "# Only title"),
+    )
+    assert set(notes) == {"Real title", "No heading", "Only title"}
+    assert notes["Real title"].body.rstrip("\n") == "body"
+    assert notes["No heading"].body.rstrip("\n") == "just text"
+
+
+def test_links_resolve_relative_encoded_and_by_id() -> None:
+    target_path = f"Projects & Plans {A}/Q4 (draft) {B}.md"
+    source = _item(
+        f"Home {C}.md",
+        "\n".join(
+            [
+                "# Home",
+                "",
+                f"[Plan]({_enc(target_path)})",
+                f"[By web link](https://www.notion.so/Q4-draft-{B}?pvs=21)",
+                f"[Gone](https://www.notion.so/Gone-{D}?pvs=21)",
+                f"[Missing CSV](Home%20{C}.csv)",
+                "[Site](https://example.org/a.md)",
+                f"![image.png](Home%20{C}/image.png)",
+                f"`[Plan]({_enc(target_path)})`",
+            ]
+        ),
+    )
+    target = _item(target_path, "# Q4 (draft)\n\nBack to [Home](../" + _enc(f"Home {C}.md") + ")")
+    notes = _notes(source, target)
+    plan, home = notes["Q4 (draft)"], notes["Home"]
+    lines = home.body.rstrip("\n").split("\n")
+    assert lines[0] == f"[[{plan.permalink}|Plan]]"
+    assert lines[1] == f"[[{plan.permalink}|By web link]]"
+    assert lines[2] == f"[Gone](https://www.notion.so/Gone-{D}?pvs=21)"
+    assert lines[3] == f"[Missing CSV](Home%20{C}.csv)"  # never resolves to the page itself
+    assert lines[4] == "[Site](https://example.org/a.md)"
+    assert lines[5] == f"![image.png](Home%20{C}/image.png)"
+    assert lines[6] == f"`[Plan]({_enc(target_path)})`"
+    assert plan.body.rstrip("\n") == f"Back to [[{home.permalink}|Home]]"
+
+
+def _tasks_export(
+    *, row_body: str = "", extra_rows: tuple[SourceItem, ...] = ()
+) -> list[SourceItem]:
+    header = "Name,Status,Created,Last edited time,Tags,Is Blocking,Blocked By (old)"
+    row = (
+        f'Write docs,Open,"March 4, 2025 2:05 PM","March 6, 2025","Docs, Q1",'
+        f"Ship it (Ship%20it%20{C}.md),"
+    )
+    return [
+        _item(f"Tasks {A}_all.csv", f"{header}\r\n{row}\r\nShip it,Done,,,,,\r\n", csv=True),
+        _item(f"Tasks {A}.csv", f"{header}\r\n{row}\r\n", csv=True),
+        _item(
+            f"Tasks {A}/Write docs {B}.md",
+            "\n".join(
+                [
+                    "# Write docs",
+                    "",
+                    "Status: Open",
+                    "Created: March 4, 2025 2:05 PM",
+                    "Last edited time: March 6, 2025",
+                    "Tags: Docs, Q1",
+                    f"Is Blocking: Ship it (Ship%20it%20{C}.md)",
+                    f"Blocked By (old): Ship it (Ship%20it%20{C}.md)",
+                    "",
+                    row_body or "The body.",
+                ]
+            ),
+        ),
+        _item(f"Tasks {A}/Ship it {C}.md", "# Ship it\n\nNote: not a property."),
+        *extra_rows,
+    ]
+
+
+def test_row_properties_become_frontmatter_tags_and_relations() -> None:
+    notes = _notes(*_tasks_export())
+    row, other, database = notes["Write docs"], notes["Ship it"], notes["Tasks"]
+    assert row.frontmatter["properties"] == {
+        "Status": "Open",
+        "Created": "March 4, 2025 2:05 PM",
+        "Last edited time": "March 6, 2025",
+        "Tags": "Docs, Q1",
+        "Is Blocking": "Ship it",
+        "Blocked By (old)": "Ship it",
+    }
+    assert row.frontmatter["tags"] == ["Docs", "Q1"]
+    assert row.body.rstrip("\n").split("\n") == [
+        f"- part_of [[{database.permalink}|Tasks]]",
+        f"- is_blocking [[{other.permalink}|Ship it]]",
+        f'- "Blocked By (old)" [[{other.permalink}|Ship it]]',
+        "",
+        "The body.",
+    ]
+    # "Note:" names no column of the database: it stays text.
+    assert "properties" not in other.frontmatter
+    assert other.body.rstrip("\n").endswith("Note: not a property.")
+
+
+def test_times_come_from_properties_with_the_original_text() -> None:
+    row = _notes(*_tasks_export())["Write docs"]
+    assert row.created is not None and row.updated is not None
+    assert (row.created.value, row.created.original) == (
+        "2025-03-04T14:05:00Z",
+        "March 4, 2025 2:05 PM",
+    )
+    assert (row.updated.value, row.updated.origin) == (
+        "2025-03-06T00:00:00Z",
+        "tool:Last edited time",
+    )
+
+
+def test_time_properties_can_be_named_and_the_file_time_is_never_used() -> None:
+    renamed = _notes(*_tasks_export(), created_property="Last edited time")["Write docs"]
+    assert renamed.created is not None and renamed.created.value == "2025-03-06T00:00:00Z"
+    plain = _notes(_item(f"Page {A}.md", "# Page\n\ntext"))["Page"]
+    assert (plain.created, plain.updated) == (None, None)
+
+
+def test_a_database_prefers_every_row_and_reports_the_filtered_view() -> None:
+    out = _map(*_tasks_export())
+    skipped = {entry.source_path: entry.reason for entry in out if isinstance(entry, SkippedItem)}
+    assert list(skipped) == [f"Tasks {A}.csv"]
+    assert f"Tasks {A}_all.csv" in skipped[f"Tasks {A}.csv"]
+    database = next(e for e in out if isinstance(e, MappedNote) and e.title == "Tasks")
+    assert database.source_path == f"Tasks {A}_all.csv"
+    assert "Notion database, 2 rows." in database.body
+    assert "| Write docs | Open | March 4, 2025 2:05 PM |" in database.body
+    assert "| Docs, Q1 | Ship it |" in database.body  # a relation shows its title
+
+
+def test_a_database_page_takes_the_table_in_place_of_its_csv_link() -> None:
+    notes = _notes(
+        _item(
+            f"People {A}.md", f"# People\n\nIntro.\n\n[People](People%20{A}_all.csv)\n\nfilters: "
+        ),
+        _item(f"People {A}_all.csv", "Name,Role\r\nAda,Lead\r\n", csv=True),
+        _item(f"People/Ada {B}.md", "# Ada\n\nRole: Lead"),
+    )
+    assert set(notes) == {"People", "Ada"}
+    people = notes["People"].body
+    assert (
+        people.index("Intro.") < people.index("Notion database, 1 row.") < people.index("filters:")
+    )
+    assert "_all.csv" not in people
+    assert f"- [[{notes['Ada'].permalink}|Ada]]" in people
+    assert notes["Ada"].frontmatter["properties"] == {"Role": "Lead"}
+
+
+def test_html_and_attachments_are_reported() -> None:
+    out = _map(
+        _item(f"Page {A}.md", "# Page"),
+        _item(f"Page {A}.html", "<html></html>"),
+        _item(f"Page {A}/notes.txt", "plain"),
+    )
+    reasons = {entry.source_path: entry.reason for entry in out if isinstance(entry, SkippedItem)}
+    assert "Markdown & CSV" in reasons[f"Page {A}.html"]
+    assert reasons[f"Page {A}/notes.txt"] == ATTACHMENT_REASON
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("September 17, 2024 1:52 PM", "2024-09-17T13:52:00Z"),
+        ("September 17, 2024 12:05 AM", "2024-09-17T00:05:00Z"),
+        ("November 7, 2022", "2022-11-07T00:00:00Z"),
+        ("April 23, 2024 → May 22, 2024", "2024-04-23T00:00:00Z"),
+    ],
+)
+def test_notion_dates_are_read_without_the_locale(raw: str, expected: str) -> None:
+    row = _notes(
+        _item(f"DB {A}_all.csv", "Name,Created\r\nRow,x\r\n", csv=True),
+        _item(f"DB {A}/Row {B}.md", f"# Row\n\nCreated: {raw}"),
+    )["Row"]
+    assert row.created is not None and row.created.value == expected
