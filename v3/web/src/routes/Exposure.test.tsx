@@ -363,9 +363,23 @@ describe("Access & sign-in: where palaia can be reached", () => {
       status_code: 200,
       latency_ms: 40,
       error: "the dashboard answers there",
+      error_code: "exposed",
+      error_params: {},
       checks: [
-        { id: "discovery", passed: true, detail: "sign-in details found." },
-        { id: "dashboard_private", passed: false, detail: "the dashboard answers there." },
+        {
+          id: "discovery",
+          passed: true,
+          detail: "sign-in details found.",
+          code: "signin_found",
+          params: { issuer: "https://hub.example.com" },
+        },
+        {
+          id: "dashboard_private",
+          passed: false,
+          detail: "the dashboard answers there.",
+          code: "exposed",
+          params: {},
+        },
       ],
     });
     mount();

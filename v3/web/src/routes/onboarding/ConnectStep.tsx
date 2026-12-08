@@ -21,6 +21,7 @@ import {
   type DownloadClient,
   type GuidedClient,
   type NotYetClient,
+  whenToUse,
   wizardClients,
 } from "../../lib/clients";
 import { clientMessages, clientText } from "../../lib/clients.messages";
@@ -127,6 +128,10 @@ export function ConnectStep({
                     : item.desktopSetup
                       ? t.onPrivateNetwork
                       : clientText(item.estimate, ct)}
+              </span>
+              {/* Issue 734: when this card is the right one. */}
+              <span className="t-sm t-muted">
+                {clientText(whenToUse(item, status.cloud_ready), ct)}
               </span>
             </button>
           );
@@ -246,6 +251,8 @@ function CloudConnector({
             {copied ? t.copied : t.copy}
           </Button>
         </div>
+        {/* Issue 734: the address ends in the tool set, not a memory's name. */}
+        <p className="t-sm t-muted">{ct.toolSetAddress(profile)}</p>
         <ol className="numbered">
           {steps.map((line) => (
             <li key={line}>{line}</li>

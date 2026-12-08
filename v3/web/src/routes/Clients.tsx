@@ -25,6 +25,7 @@ import { useToast } from "../components/Toast";
 import type { GatewayProfile, SignedInApp, TokenInfo } from "../lib/api/client";
 import { api, ApiError } from "../lib/api/client";
 import {
+  CLIENT_TEXTS,
   CLIENTS,
   CHATGPT_DESKTOP_HINT,
   CHATGPT_DESKTOP_LABEL,
@@ -32,6 +33,7 @@ import {
   type DownloadClient,
   type HubMode,
   type NotYetClient,
+  whenToUse,
 } from "../lib/clients";
 import { nearbyCode } from "../lib/clipboard";
 import { saveBlob } from "../lib/download";
@@ -346,6 +348,8 @@ function CloudAppCard({
                 Copy
               </Button>
             </div>
+            {/* Issue 734: the address ends in the tool set, not a memory's name. */}
+            <p className="t-sm t-muted">{CLIENT_TEXTS.toolSetAddress(toolSet)}</p>
             {profiles.length > 1 ? (
               <Disclosure summary="Advanced">
                 <ToolSetPicker
@@ -656,6 +660,8 @@ export function Clients() {
 
       {selected && selectedStatus ? (
         <Dialog open onClose={close} size="side" title={selected.name} description={selectedStatus.how}>
+          {/* Issue 734: when this app is the right one, as the setup's cards say it. */}
+          <p className="t-muted">{whenToUse(selected, cloudReady)}</p>
           {keyStoreMissing && selected.kind !== "notYet" ? (
             <Callout tone="neutral" title="This palaia can't create access keys">
               Its access key store is turned off, so {selected.name} can&rsquo;t be connected from here.

@@ -29,6 +29,23 @@ capability a user would notice.
   and every message it prints are in German, matching the window's own
   buttons; English otherwise. (#700)
 
+### Fixed
+
+- **The cloud check in setup speaks German too.** In the German setup,
+  step 4 named each check in German, but the result under it ("sign-in
+  details found for …") was still English. Each result, also the reason a
+  check failed, is now in the setup's language. (#734)
+- **The connect step says which app card is yours.** Every app card in
+  setup step 5 says in one sentence when to pick it. With cloud access on,
+  Claude says it covers the web, Claude Desktop and your phone, and the
+  Claude Desktop extension says it is only needed without cloud access. The
+  AI apps page says the same. (#734)
+- **The connect address explains its "default".** The address for Claude
+  and ChatGPT ends in `/default`, which read like the name of a memory. A
+  line under it now says that "default" is palaia's default tool set, not
+  a memory, and that it includes all your memories unless you change that
+  under Settings › Advanced. (#734)
+
 ## 3.0.0-rc13 — 2026-11-30 (release candidate)
 
 Setup in German, palaia next to the services already on a server, and the

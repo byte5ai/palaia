@@ -286,6 +286,73 @@ def test_selftest_against_an_unreachable_url_reports_unreachable_honestly(
     body = response.json()
     assert body["reachable"] is False
     assert body["error"] != ""
+    # Issue #734: the reason as a code and its values too, for the dashboard
+    # to word in the reader's language.
+    assert body["error_code"] == "not_https"
+    assert body["error_params"] == {"address": "http://127.0.0.1:1"}
+    assert body["checks"] == []
+
+
+def test_selftest_sends_each_check_with_its_code_and_values(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Issue #734: the dashboard words each result in its reader's language
+    from ``code`` and ``params``; ``detail`` stays the English sentence."""
+    from palaia_hub.modes import api as modes_api
+    from palaia_hub.modes.selftest import SelfTestCheck, SelfTestResult
+
+    issuer = "https://palaia.example.test"
+
+    async def checked(public_url: str, **_: object) -> SelfTestResult:
+        return SelfTestResult(
+            checked_url=public_url,
+            reachable=False,
+            status_code=200,
+            latency_ms=12.0,
+            error=f"{public_url}/ answered HTTP 302 instead of refusing.",
+            checks=(
+                SelfTestCheck(
+                    "discovery",
+                    True,
+                    f"sign-in details found for {issuer}.",
+                    "signin_found",
+                    {"issuer": issuer},
+                ),
+                SelfTestCheck(
+                    "dashboard_private",
+                    False,
+                    f"{public_url}/ answered HTTP 302 instead of refusing.",
+                    "not_refused_redirect",
+                    {"url": f"{public_url}/", "status": "302", "location": "https://x.test/"},
+                ),
+            ),
+            error_code="not_refused_redirect",
+            error_params={"url": f"{public_url}/", "status": "302", "location": "https://x.test/"},
+        )
+
+    monkeypatch.setattr(modes_api, "check_public_url", checked)
+    client = _client(HubConfig(mode="cloud", auth_enabled=True), tmp_path)
+
+    body = client.post("/api/exposure/selftest", json={"public_url": issuer}).json()
+
+    assert body["checks"] == [
+        {
+            "id": "discovery",
+            "passed": True,
+            "detail": f"sign-in details found for {issuer}.",
+            "code": "signin_found",
+            "params": {"issuer": issuer},
+        },
+        {
+            "id": "dashboard_private",
+            "passed": False,
+            "detail": f"{issuer}/ answered HTTP 302 instead of refusing.",
+            "code": "not_refused_redirect",
+            "params": {"url": f"{issuer}/", "status": "302", "location": "https://x.test/"},
+        },
+    ]
+    assert body["error_code"] == "not_refused_redirect"
+    assert body["error_params"]["location"] == "https://x.test/"
 
 
 # -------------------------------------------------------------- rate limiting

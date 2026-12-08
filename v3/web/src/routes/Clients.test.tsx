@@ -245,10 +245,41 @@ describe("AI apps › Apps (report §3.5)", () => {
     mount();
 
     // The Claude app and claude.ai share one cloud entry ("Claude", issue 565).
-    await openApp("Claude");
+    const panel = await openApp("Claude");
 
     expect(row("Claude")).toHaveTextContent("Signs in with your palaia account");
     expect(screen.getByText("https://palaia.example.com/mcp/default")).toBeInTheDocument();
+    // Issue 734: as in the setup, when to pick it, and what the address names.
+    expect(
+      within(panel).getByText("For Claude on the web, in Claude Desktop and on your phone."),
+    ).toBeInTheDocument();
+    expect(
+      within(panel).getByText(
+        "“default” in the address is palaia's default tool set, not a memory. It includes all " +
+          "your memories, unless you change that under Settings › Advanced.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("names another tool set in the address as a tool set, not a memory (issue 734)", async () => {
+    stub({
+      mode: "cloud",
+      issuer: "https://palaia.example.com",
+      profiles: [DEFAULT_PROFILE, CODEX_ONLY_PROFILE],
+    });
+    mount();
+    const panel = await openApp("Claude");
+
+    fireEvent.change(within(panel).getByLabelText("Tool set"), { target: { value: "codex-only" } });
+
+    expect(within(panel).getByText("https://palaia.example.com/mcp/codex-only")).toBeInTheDocument();
+    expect(
+      within(panel).getByText(
+        "“codex-only” in the address is a tool set, not a memory. Settings › Advanced shows " +
+          "which memories it includes.",
+      ),
+    ).toBeInTheDocument();
+    expect(within(panel).queryByText(/default tool set/)).not.toBeInTheDocument();
   });
 
   it("offers an Add to Claude link with only the public address, next to the copyable address", async () => {
@@ -321,6 +352,24 @@ describe("AI apps › Apps (report §3.5)", () => {
 });
 
 describe("Claude Desktop — the one-click extension (SPEC-306)", () => {
+  it("says the extension is only needed without cloud access (issue 734)", async () => {
+    stub({ mode: "locked" });
+    const privateHub = mount();
+    const panel = await openApp("Claude Desktop");
+    expect(
+      within(panel).getByText("For Claude Desktop without cloud access."),
+    ).toBeInTheDocument();
+    privateHub.unmount();
+
+    vi.restoreAllMocks();
+    stub({ mode: "cloud", issuer: "https://palaia.example.com" });
+    mount();
+    const cloudPanel = await openApp("Claude Desktop");
+    expect(
+      within(cloudPanel).getByText("Only needed without cloud access."),
+    ).toBeInTheDocument();
+  });
+
   it("downloads a real extension on click, for the tool set picked under Advanced", async () => {
     stub({ profiles: [DEFAULT_PROFILE, CODEX_ONLY_PROFILE] });
     const download = vi
