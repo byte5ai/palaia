@@ -32,6 +32,9 @@ from .models import ImportOptions, MappedNote, SkippedItem
 SOURCE_MODULES: tuple[str, ...] = (
     "v2_source",
     "basic_memory_source",
+    "claude_ai_source",
+    "chatgpt_source",
+    "gemini_app_source",
 )
 
 #: The name callers pass to let the hub detect the source.

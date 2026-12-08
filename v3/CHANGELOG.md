@@ -106,6 +106,15 @@ capability a user would notice.
   a capture; it now carries the capture id the curator needs, so the
   curator files it instead of skipping it. Running the import again never
   brings back a capture the curator has already filed. (#739)
+- **Bring along what claude.ai, ChatGPT and Gemini remember about you.**
+  These apps give no file of their memory, so palaia gives you a prompt for
+  each: paste it into a chat there and import the answer (`palaia import
+  claude-ai|chatgpt|gemini-app`, or `auto`). Every memory lands in the inbox
+  for the curator, with the app, its category and the date it was saved.
+  Lines that are no memory are listed with the reason, and importing the
+  same answer again adds nothing. The prompts are in
+  `docs/import-mappings.md`, which also says plainly that Copilot and
+  Windsurf memories have no way out. (#741)
 
 ## 3.0.0-rc13 — 2026-11-30 (release candidate)
 
