@@ -48,11 +48,14 @@ MEMORY_INDEX = "MEMORY.md"
 MEMORY_TYPES = frozenset({"user", "feedback", "project", "reference"})
 
 #: Auto memory: only Claude Code writes typed memory files next to a
-#: ``MEMORY.md`` index below ``projects/<project>/memory/``.
+#: ``MEMORY.md`` index below ``projects/<project>/memory/``. A typed note
+#: without that index is no evidence: note apps use ``type: project`` too.
 MEMORY_SCORE = 88
 #: Instruction files only: the same level as the other tools' project
-#: files, so a project holding several tools' files is a question to ask.
-INSTRUCTIONS_SCORE = 60
+#: files, so a project holding several tools' files is a question to ask;
+#: below the note apps' own markers (Obsidian 45, basic-memory 50), since a
+#: notes vault often holds a ``CLAUDE.md`` and is still the vault.
+INSTRUCTIONS_SCORE = 40
 
 NOT_MEMORY_REASON = (
     "not a Claude Code memory file (only CLAUDE.md, CLAUDE.local.md, .claude/rules/ "
@@ -118,8 +121,15 @@ class ClaudeCodeSource(MarkdownSource):
 
     def detect(self, items: Sequence[SourceItem]) -> int:
         kinds = {item.path: _kind(item.path) for item in items}
+        indexed = {
+            folder(item.path)
+            for item in items
+            if item.name == MEMORY_INDEX and kinds[item.path] in ("memory", "root")
+        }
         for item in items:
             if kinds[item.path] not in ("memory", "root") or item.name == MEMORY_INDEX:
+                continue
+            if folder(item.path) not in indexed:
                 continue
             kind, _ = _memory_fields(read_note(item).frontmatter)
             if kind in MEMORY_TYPES:

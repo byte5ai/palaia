@@ -34,8 +34,9 @@ from .models import ImportOptions, SkippedItem
 
 RULES_FOLDER = (".cursor", "rules")
 LEGACY_FILE = ".cursorrules"
-#: The shared level of the tools' project files.
-SCORE = 60
+#: The shared level of the tools' project files, below the note apps' own
+#: markers (see ``claude_code_source.INSTRUCTIONS_SCORE``).
+SCORE = 40
 
 IGNORED_MD_REASON = "Cursor ignores .md files in .cursor/rules (only .mdc rules apply)"
 

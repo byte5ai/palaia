@@ -12,6 +12,8 @@ does, so a guide that drifts fails here instead of in a user's chat:
 - the chat-app export prompts are the sources' own, the export commands are
   the ones ``docs/import-mappings.md`` documents, and the limits it quotes
   are the import core's;
+- the paths it gives an AI tool's files keep two folders' files apart, so
+  importing the user's folder and a project one after the other loses none;
 - the skill carries the guide verbatim, and the docs site's "Bring your
   existing memory" page lists the same sources with the same status.
 
@@ -30,9 +32,17 @@ from pathlib import Path
 import pytest
 
 from palaia_hub.import_api import MAX_UPLOAD_BYTES
-from palaia_hub.importers import BATCH_LIMITS, CLI_LIMITS, UPLOAD_LIMITS, registry
+from palaia_hub.importers import (
+    BATCH_LIMITS,
+    CLI_LIMITS,
+    UPLOAD_LIMITS,
+    ImportService,
+    items_from_batch,
+    registry,
+)
 from palaia_hub.importers.chat_memory import ChatMemorySource
 from palaia_hub.importers.guide import migration_guide
+from palaia_hub.vault.engine import VaultEngine
 
 V3 = Path(__file__).resolve().parents[3]
 SKILL_PATH = V3 / "clients" / "skills" / "palaia-migrate" / "SKILL.md"
@@ -144,6 +154,39 @@ def test_the_limits_the_guide_quotes_are_the_import_cores() -> None:
     assert batch in guide
     assert upload in guide
     assert f"use the shell ({CLI_LIMITS.max_item_bytes // _MB} MB)" in guide
+
+
+# ------------------------------------------------------------------- paths
+
+#: "`~/<path on disk>` is `<path to send>`": the guide's path examples.
+_PATH_EXAMPLE_RE = re.compile(r"`~/(?P<home>[^`]+)`\s+is\s+`(?P<path>[^`]+)`")
+
+
+@pytest.mark.anyio
+async def test_the_guides_ai_tool_paths_keep_two_folders_files_apart(tmp_path: Path) -> None:
+    # The user's CLAUDE.md and a project's, sent in separate calls with the
+    # paths the guide gives, are two notes. Sent with paths from each folder
+    # (both `CLAUDE.md`), the second was reported as imported before.
+    examples = [
+        (match.group("home"), match.group("path"))
+        for match in _PATH_EXAMPLE_RE.finditer(migration_guide())
+    ]
+    for home, path in examples:
+        assert home == path or home.endswith(f"/{path}"), (home, path)
+    claude_md = sorted({path for home, path in examples if home.endswith("CLAUDE.md")})
+    assert len(claude_md) >= 2, "the guide gives the paths of two folders' CLAUDE.md"
+
+    engine = VaultEngine(tmp_path / "vault", "t")
+    await engine.open()
+
+    async def engine_for(_name: str) -> VaultEngine:
+        return engine
+
+    service = ImportService(engine_for, limits=BATCH_LIMITS)
+    for path in claude_md:
+        load = items_from_batch([(path, f"# Instructions in {path}\n".encode(), None)])
+        report = await service.apply(load, source="claude-code", vault="t")
+        assert [(item.source_path, item.outcome) for item in report.items] == [(path, "created")]
 
 
 # ------------------------------------------------------------------- skill

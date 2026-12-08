@@ -65,7 +65,8 @@ folder), for any export that does not fit one call, and for a file over
 1 MB. Each call is an import of its own: links between notes, Logseq's
 `logseq/config.edn` and the index files of Claude Code, Cline and Letta are
 read only within one import, so a split export comes out differently. If
-you can write files, zip the folder for them.
+you can write files, zip the folder for them; for an AI tool, a new folder
+holding its files under the paths of step 3 (the folder, not its contents).
 
 ## 3. Send the files
 
@@ -76,17 +77,27 @@ with the same arguments:
 - `files`: at most 200 files and 4 MB per call, 1 MB per file, each
   `{"path": "<path inside the export>", "text": "<content>"}`; `base64`
   instead of `text` for a file that is not text; `modified` (ISO 8601 with
-  a time zone) when you know the file's time. `path` is relative to the
-  export's top folder, uses `/`, and stays the same in every call: it is
-  how palaia recognises the file again.
+  a time zone) when you know the file's time. `path` starts at the
+  export's top folder (for the AI tools, at the folder named below), uses
+  `/`, and stays the same in every call: it is how palaia recognises the
+  file again.
 - `source`: the name in the table. With `auto`, palaia tells from the
   files and the answer names what it found; if the files fit several
   sources, ask the user which tool they come from.
 - `exported_at`: the date the user made the export, if known (`2026-12-08`).
 - `destination` and `options`: only where the table names them.
 
-Send only what the table names, one top folder per import and call (for
-Claude Code, `~/.claude` and each project are separate imports). Only
+Send only what the table names, one top folder per import and call. The
+AI tools keep files of one name (`CLAUDE.md`, `MEMORY.md`) in several
+folders, so their paths start at one fixed folder in every call: the home
+folder for Claude Code, Gemini CLI, Cline and Cursor (`~/.claude/CLAUDE.md`
+is `.claude/CLAUDE.md`, `~/code/app/CLAUDE.md` is `code/app/CLAUDE.md`, a
+project outside it keeps its full path without the leading `/`), the tool's
+own folder for Codex, OpenClaw, Hermes and Letta
+(`~/.openclaw/workspace-ops/MEMORY.md` is `workspace-ops/MEMORY.md`). Sent
+from each project's own folder, two `CLAUDE.md` would share a path and
+palaia would leave out the second as imported before. A tool's folders may
+then take several calls, each folder's files in one. Apart from them, only
 exports read file by file (palaia v2, basic-memory, Evernote, Roam
 Research, Mem0, the chat apps) may take several calls: each stands on its
 own, so they add up, and repeating one after an error is harmless. A pasted
