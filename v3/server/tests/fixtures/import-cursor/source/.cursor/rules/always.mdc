@@ -1,0 +1,7 @@
+---
+description: House style for every answer
+globs:
+alwaysApply: true
+---
+
+- Use British English in user-facing text.

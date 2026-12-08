@@ -42,6 +42,7 @@ from palaia_hub.importers import (
     sources,
 )
 from palaia_hub.importers.chat_memory import (
+    SCORE_LINE_FORMAT,
     ChatMemorySource,
     ParsedExport,
     memory_key,
@@ -382,10 +383,13 @@ def test_neighbours_keep_their_own_exports(folder: Path) -> None:
 def test_neighbours_do_not_claim_a_pasted_answer() -> None:
     pasted = [_item(STRICT, "pasted.md")]
     others = {name: source for name, source in sources().items() if name not in CHAT_SOURCES}
-    assert {"v2", "basic-memory"} <= set(others)
-    assert {name: source.detect(pasted) for name, source in others.items()} == dict.fromkeys(
-        others, 0
-    )
+    assert {"v2", "basic-memory", "markdown"} <= set(others)
+    scores = {name: source.detect(pasted) for name, source in others.items()}
+    # Any Markdown file is a note to the generic Markdown folder import (#740),
+    # its fallback score stays below the weakest chat-app score.
+    assert 0 < scores.pop("markdown") < SCORE_LINE_FORMAT
+    assert scores == dict.fromkeys(scores, 0)
+    assert detect_source(pasted).name == "chatgpt"
 
 
 def test_an_export_from_another_app_is_refused_with_the_fix() -> None:

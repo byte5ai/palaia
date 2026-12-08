@@ -1,0 +1,51 @@
+{
+  "source": "cursor",
+  "source_path": "fixture",
+  "vault": "golden",
+  "detected": false,
+  "dry_run": false,
+  "created": 4,
+  "already_imported": 0,
+  "unmappable": 1,
+  "total": 5,
+  "items": [
+    {
+      "source_path": ".cursor/rules/always.mdc",
+      "permalink": "imported/cursor/cursor/rules/always-kgaiinopao",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Cursor rules rule -> imported/cursor/cursor/rules/always-kgaiinopao",
+      "commit": true
+    },
+    {
+      "source_path": ".cursor/rules/frontend/components.mdc",
+      "permalink": "imported/cursor/cursor/rules/frontend/components-nkpicbmjcf",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Cursor rules rule -> imported/cursor/cursor/rules/frontend/components-nkpicbmjcf",
+      "commit": true
+    },
+    {
+      "source_path": ".cursor/rules/glob-star.mdc",
+      "permalink": "imported/cursor/cursor/rules/glob-star-ineajikdak",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Cursor rules rule -> imported/cursor/cursor/rules/glob-star-ineajikdak",
+      "commit": true
+    },
+    {
+      "source_path": ".cursorrules",
+      "permalink": "imported/cursor/cursorrules-dbikdbcecm",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Cursor rules rule -> imported/cursor/cursorrules-dbikdbcecm",
+      "commit": true
+    }
+  ],
+  "skipped": [
+    {
+      "source_path": ".cursor/rules/notes.md",
+      "reason": "Cursor ignores .md files in .cursor/rules (only .mdc rules apply)"
+    }
+  ]
+}

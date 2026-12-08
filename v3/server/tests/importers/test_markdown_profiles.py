@@ -1,0 +1,441 @@
+"""Markdown source profiles (#740): detection, links, entries, destinations.
+
+The golden fixtures (``test_golden.py``) pin every profile's full output.
+These tests pin what one fixture per profile cannot show on its own:
+
+- auto-detection picks the right profile for each fixture, also when a folder
+  looks like two tools (a basic-memory vault opened in Obsidian, a Logseq
+  graph with ``.obsidian/``, an OpenClaw workspace next to a ``CLAUDE.md``),
+  and asks instead of picking when two tools match equally;
+- links between imported notes resolve in the vault after the import;
+- each dialect's edge cases (Hermes entry delimiter, Foam link definitions,
+  code that looks like a link, notes of the same name in two folders);
+- ``--as`` decides where items land, also against a profile's default;
+- the folder and the zip transport (CLI and hub upload) give the same notes.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import io
+import re
+import zipfile
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+
+from palaia_hub.cli import main
+from palaia_hub.importers import (
+    CLI_LIMITS,
+    AmbiguousSourceError,
+    ImportOptions,
+    ImportReport,
+    ImportService,
+    LoadResult,
+    SourceItem,
+    get_source,
+    items_from_directory,
+    items_from_zip,
+)
+from palaia_hub.importers.foam_source import strip_link_definitions
+from palaia_hub.importers.hermes_source import split_entries
+from palaia_hub.importers.items import make_item
+from palaia_hub.importers.markdown import LinkIndex, rewrite_links
+from palaia_hub.importers.models import Destination, MappedNote, SkippedItem
+from palaia_hub.importers.registry import detect_source
+from palaia_hub.vault.engine import VaultEngine
+from palaia_hub.vault.errors import NoteNotFoundError
+
+pytestmark = pytest.mark.anyio
+
+FIXTURES = Path(__file__).parent.parent / "fixtures"
+PROFILES = (
+    "claude-code",
+    "codex",
+    "gemini-cli",
+    "cline",
+    "cursor",
+    "openclaw",
+    "hermes",
+    "letta",
+    "mempalace-export",
+    "obsidian",
+    "logseq",
+    "foam",
+    "dendron",
+    "joplin",
+    "markdown",
+)
+PINNED = datetime(2026, 1, 1, tzinfo=UTC)
+
+
+def _items(files: dict[str, str]) -> list[SourceItem]:
+    items = [
+        make_item(path, text.encode(), PINNED, limits=CLI_LIMITS) for path, text in files.items()
+    ]
+    assert all(isinstance(item, SourceItem) for item in items)
+    return [item for item in items if isinstance(item, SourceItem)]
+
+
+def _fixture_files(name: str) -> dict[str, str]:
+    root = FIXTURES / f"import-{name}" / "source"
+    return {
+        path.relative_to(root).as_posix(): path.read_text(encoding="utf-8")
+        for path in sorted(root.rglob("*"))
+        if path.is_file() and path.suffix != ".png"
+    }
+
+
+# ------------------------------------------------------------- detection
+
+
+@pytest.mark.parametrize("name", PROFILES)
+def test_auto_detection_picks_the_profile_of_each_fixture(name: str) -> None:
+    load = items_from_directory(FIXTURES / f"import-{name}" / "source")
+    assert detect_source(load.items).name == name
+
+
+OBSIDIAN_CONFIG = {".obsidian/app.json": "{}\n"}
+
+
+@pytest.mark.parametrize(
+    ("files", "expected"),
+    [
+        # A basic-memory vault is often opened in Obsidian: its permalinks win.
+        pytest.param(
+            {**_fixture_files("basic-memory"), **OBSIDIAN_CONFIG},
+            "basic-memory",
+            id="basic-memory-vault-in-obsidian",
+        ),
+        pytest.param(
+            {
+                **OBSIDIAN_CONFIG,
+                "a.md": "---\npermalink: a\n---\nA\n",
+                "b.md": "B\n",
+                "c.md": "C\n",
+            },
+            "obsidian",
+            id="obsidian-vault-with-a-few-permalinks",
+        ),
+        pytest.param(
+            {
+                **OBSIDIAN_CONFIG,
+                "logseq/config.edn": "{:meta/version 1}\n",
+                "pages/a.md": "- a\n",
+            },
+            "logseq",
+            id="logseq-graph-in-obsidian",
+        ),
+        pytest.param(
+            {**OBSIDIAN_CONFIG, ".foam/templates/new.md": "# x\n", "a.md": "a\n"},
+            "foam",
+            id="foam-workspace-in-obsidian",
+        ),
+        pytest.param(
+            {**OBSIDIAN_CONFIG, "dendron.yml": "version: 5\n", "vault/a.b.md": "a\n"},
+            "dendron",
+            id="dendron-vault-in-obsidian",
+        ),
+        pytest.param(
+            {**OBSIDIAN_CONFIG, **_fixture_files("joplin")},
+            "joplin",
+            id="joplin-export-in-obsidian",
+        ),
+        pytest.param(
+            {**OBSIDIAN_CONFIG, **_fixture_files("notion")},
+            "notion",
+            id="notion-export-in-obsidian",
+        ),
+        pytest.param(
+            {**_fixture_files("openclaw"), "CLAUDE.md": "# Instructions\n"},
+            "openclaw",
+            id="openclaw-workspace-with-claude-md",
+        ),
+        pytest.param(
+            {"memories/MEMORY.md": "One fact.\n", "memories/USER.md": "The user.\n"},
+            "hermes",
+            id="hermes-memories-without-a-delimiter",
+        ),
+        pytest.param(
+            {
+                "memory/MEMORY.md": "- [Role](role.md)\n",
+                "memory/role.md": (
+                    "---\nname: Role\ndescription: d\nmetadata:\n  type: user\n---\nx\n"
+                ),
+            },
+            "claude-code",
+            id="claude-memory-with-name-and-description",
+        ),
+        pytest.param(
+            {
+                "MEMORY.md": "# Memory\n",
+                "human.md": "---\nname: human\ndescription: d\n---\nx\n",
+            },
+            "letta",
+            id="letta-memory-next-to-claude-shape",
+        ),
+        pytest.param({"notes/a.md": "# A\n", "notes/b.md": "b\n"}, "markdown", id="plain-folder"),
+    ],
+)
+def test_auto_detection_tells_neighbouring_tools_apart(
+    files: dict[str, str], expected: str
+) -> None:
+    assert detect_source(_items(files)).name == expected
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        pytest.param(
+            {"CLAUDE.md": "# Claude\n", "GEMINI.md": "# Gemini\n", "src/app.ts": "x\n"},
+            id="claude-md-and-gemini-md",
+        ),
+        # Claude's projects/<p>/ and Gemini's tmp/<p>/ both hold memory/MEMORY.md.
+        pytest.param({"memory/MEMORY.md": "- a fact\n"}, id="a-bare-memory-index"),
+    ],
+)
+def test_files_two_ai_tools_write_ask_which_one(files: dict[str, str]) -> None:
+    with pytest.raises(AmbiguousSourceError) as caught:
+        detect_source(_items(files))
+    assert {source.name for source in caught.value.candidates} == {"claude-code", "gemini-cli"}
+
+
+# ------------------------------------------------------- links in the vault
+
+WIKILINK_RE = re.compile(r"!?\[\[([^\]|#]+)[^\]]*\]\]")
+UNRESOLVED = {
+    "obsidian": {"diagram.png"},  # an attachment; attachments are not imported
+    # Pages the graph does not have (a Logseq tag is a page reference too).
+    "logseq": {"Alex", "Somewhere Else", "release train"},
+}
+
+
+async def _import(
+    name: str, tmp_path: Path, destination: Destination | None = None
+) -> tuple[VaultEngine, ImportReport]:
+    engine = VaultEngine(tmp_path / "vault", "t")
+    await engine.open()
+
+    async def engine_for(_name: str) -> VaultEngine:
+        return engine
+
+    load = items_from_directory(
+        FIXTURES / f"import-{name}" / "source", wants=get_source(name).wants
+    )
+    report = await ImportService(engine_for, limits=CLI_LIMITS).apply(
+        load,
+        source=name,
+        vault="t",
+        options=ImportOptions(destination=destination),
+    )
+    await engine.refresh()
+    return engine, report
+
+
+@pytest.mark.parametrize(
+    "name", ["obsidian", "logseq", "foam", "dendron", "joplin", "markdown", "letta"]
+)
+async def test_links_between_imported_notes_resolve_in_the_vault(name: str, tmp_path: Path) -> None:
+    engine, _ = await _import(name, tmp_path)
+    by_permalink: list[str] = []
+    unresolved: set[str] = set()
+    for path in sorted((tmp_path / "vault" / "imported").rglob("*.md")):
+        for target in WIKILINK_RE.findall(path.read_text(encoding="utf-8")):
+            try:
+                entry = engine.resolve(target)
+            except NoteNotFoundError:
+                unresolved.add(target)
+                continue
+            # By permalink, not by a title another note may share later.
+            assert entry.permalink == target
+            by_permalink.append(target)
+    assert unresolved == UNRESOLVED.get(name, set())
+    assert by_permalink  # every fixture links its notes to each other
+
+
+def test_a_name_two_notes_share_links_to_the_one_next_to_the_link() -> None:
+    # Two notes titled "Plan" (Obsidian aliases, Joplin notes in two
+    # notebooks): the one in the linking note's folder wins, a path picks
+    # exactly.
+    index = LinkIndex()
+    index.add("home/a.md", "imported/x/home/a", ["Plan"])
+    index.add("work/b.md", "imported/x/work/b", ["Plan"])
+    body = "See [[Plan]] and [[home/a|the home plan]].\n"
+    assert rewrite_links(
+        body,
+        wiki=lambda target: index.wiki(target, "work/diary.md"),
+        markdown=None,
+    ) == ("See [[imported/x/work/b|Plan]] and [[imported/x/home/a|the home plan]].\n")
+
+
+def test_links_in_code_and_unknown_targets_stay_as_written() -> None:
+    index = LinkIndex()
+    index.add("Orion.md", "imported/x/orion-a", ["Orion"])
+    body = (
+        "Inline `[[Orion]]` stays.\n"
+        "```\n[[Orion]] and [Orion](Orion.md)\n```\n"
+        "[[Nowhere]] stays, [[Orion]] moves.\n"
+        "| [[Orion|shown]] | x |\n"
+    )
+    assert rewrite_links(
+        body,
+        wiki=lambda target: index.wiki(target, "a.md"),
+        markdown=lambda href: index.markdown(href, "a.md"),
+    ) == (
+        "Inline `[[Orion]]` stays.\n"
+        "```\n[[Orion]] and [Orion](Orion.md)\n```\n"
+        "[[Nowhere]] stays, [[imported/x/orion-a|Orion]] moves.\n"
+        # palaia's link grammar has no `\|`: in a table the display text goes.
+        "| [[imported/x/orion-a]] | x |\n"
+    )
+
+
+# ------------------------------------------------------------ the dialects
+
+
+def test_hermes_entries_split_on_the_delimiter_line_only() -> None:
+    text = (
+        "First fact.\n§\nSecond fact,\nover two lines.\n\n§\n\nA § inside text.\n§\nFirst fact.\n"
+    )
+    assert split_entries(text) == [
+        "First fact.",
+        "Second fact,\nover two lines.",
+        "A § inside text.",
+    ]
+
+
+def test_foam_link_definitions_go_but_a_users_reference_link_stays() -> None:
+    body = (
+        "Read [[getting-started]] and the [docs][foam].\n\n"
+        "[foam]: https://foambubble.github.io/foam\n"
+        '[//begin]: # "Autogenerated link references"\n'
+        '[getting-started]: getting-started.md "Getting started"\n'
+        '[//end]: # "Autogenerated link references"\n'
+    )
+    assert strip_link_definitions(body) == (
+        "Read [[getting-started]] and the [docs][foam].\n\n"
+        "[foam]: https://foambubble.github.io/foam\n"
+    )
+
+
+# Files named CLAUDE.md or AGENTS.md cannot be fixture files: Claude Code and
+# Codex would load them as instructions for whoever works in this repository.
+# These tests build them in memory instead.
+
+
+def _map(name: str, files: dict[str, str]) -> dict[str, MappedNote | SkippedItem]:
+    source = get_source(name)
+    items = [item for item in _items(files) if source.wants(item.path)]
+    return {entry.source_path: entry for entry in source.map(items, ImportOptions())}
+
+
+def test_claude_code_instruction_files_become_rules() -> None:
+    mapped = _map(
+        "claude-code",
+        {
+            "CLAUDE.md": "# House rules\n\nSee @docs/style.md.\n",
+            "CLAUDE.local.md": "Use the staging database.\n",
+            ".claude/CLAUDE.md": "Run the tests first.\n",
+            "api/CLAUDE.md": "Keep handlers small.\n",
+        },
+    )
+    shown = {
+        path: (entry.title, entry.frontmatter.get("type"))
+        for path, entry in mapped.items()
+        if isinstance(entry, MappedNote)
+    }
+    assert shown == {
+        "CLAUDE.md": ("Claude Code instructions", "rule"),
+        "CLAUDE.local.md": ("Claude Code local instructions", "rule"),
+        ".claude/CLAUDE.md": ("Claude Code instructions", "rule"),
+        "api/CLAUDE.md": ("Claude Code instructions for api", "rule"),
+    }
+    first = mapped["CLAUDE.md"]
+    assert isinstance(first, MappedNote)
+    assert first.body == "# House rules\n\nSee @docs/style.md.\n"  # imports stay as written
+
+
+def test_openclaw_instructions_are_reported_not_imported() -> None:
+    mapped = _map(
+        "openclaw",
+        {
+            "AGENTS.md": "# AGENTS.md\n\nRead memory/ every session.\n",
+            "SOUL.md": "# Soul\n",
+            "MEMORY.md": "# Long-term memory\n\n- A fact.\n",
+        },
+    )
+    assert isinstance(mapped["AGENTS.md"], SkippedItem)
+    assert mapped["AGENTS.md"].reason == "OpenClaw operating instructions, not memory"
+    assert isinstance(mapped["MEMORY.md"], MappedNote)
+
+
+# ------------------------------------------------------------ destinations
+
+
+async def test_as_capture_lands_a_note_profile_in_the_inbox(tmp_path: Path) -> None:
+    _, report = await _import("markdown", tmp_path, destination="capture")
+    created = [item for item in report.items if item.outcome == "created"]
+    assert created and {item.destination for item in created} == {"capture"}
+    assert all(item.permalink.startswith("inbox/markdown-") for item in created)
+
+
+async def test_as_note_overrides_the_mempalace_capture_default(tmp_path: Path) -> None:
+    _, report = await _import("mempalace-export", tmp_path, destination="note")
+    created = [item for item in report.items if item.outcome == "created"]
+    assert created and {item.destination for item in created} == {"note"}
+    assert all(item.permalink.startswith("imported/mempalace-export/") for item in created)
+
+
+# ---------------------------------------------------------------- transports
+
+
+def _pinned(load: LoadResult) -> LoadResult:
+    return LoadResult(
+        items=[dataclasses.replace(item, mtime=PINNED) for item in load.items],
+        skipped=list(load.skipped),
+    )
+
+
+def _mapped(name: str, load: LoadResult) -> list[tuple[str, str, str]]:
+    source = get_source(name)
+    wanted = [item for item in load.items if source.wants(item.path)]
+    return [
+        (entry.permalink, entry.title, entry.body)
+        for entry in source.map(wanted, ImportOptions())
+        if isinstance(entry, MappedNote)
+    ]
+
+
+@pytest.mark.parametrize("name", PROFILES)
+def test_a_zip_upload_maps_like_the_folder(name: str) -> None:
+    root = FIXTURES / f"import-{name}" / "source"
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for path in sorted(root.rglob("*")):
+            if path.is_file():
+                archive.write(path, f"export/{path.relative_to(root).as_posix()}")
+    from_zip = _pinned(items_from_zip(buffer.getvalue(), limits=CLI_LIMITS))
+    from_folder = _pinned(items_from_directory(root))
+    assert _mapped(name, from_zip) == _mapped(name, from_folder)
+    assert _mapped(name, from_folder)
+
+
+def test_cli_imports_a_profile_by_name_and_by_detection(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import json
+
+    fixture = FIXTURES / "import-obsidian" / "source"
+    vault = tmp_path / "vault"
+    main(["import", "obsidian", str(fixture), "--vault", str(vault), "--dry-run", "--json"])
+    dry = json.loads(capsys.readouterr().out)
+    assert (dry["source"], dry["created"], dry["unmappable"]) == ("obsidian", 4, 3)
+
+    main(["import", "auto", str(fixture), "--vault", str(vault), "--json"])
+    applied = json.loads(capsys.readouterr().out)
+    assert (applied["source"], applied["detected"], applied["created"]) == ("obsidian", True, 4)
+
+    main(["import", "obsidian", str(fixture), "--vault", str(vault), "--json"])
+    again = json.loads(capsys.readouterr().out)
+    assert (again["created"], again["already_imported"]) == (0, 4)

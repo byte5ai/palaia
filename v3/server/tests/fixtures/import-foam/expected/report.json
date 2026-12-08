@@ -1,0 +1,46 @@
+{
+  "source": "foam",
+  "source_path": "fixture",
+  "vault": "golden",
+  "detected": false,
+  "dry_run": false,
+  "created": 4,
+  "already_imported": 0,
+  "unmappable": 0,
+  "total": 4,
+  "items": [
+    {
+      "source_path": "getting-started.md",
+      "permalink": "imported/foam/getting-started-djdeihkhfp",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Foam workspace note -> imported/foam/getting-started-djdeihkhfp",
+      "commit": true
+    },
+    {
+      "source_path": "inbox.md",
+      "permalink": "imported/foam/inbox-apddaaepfi",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Foam workspace note -> imported/foam/inbox-apddaaepfi",
+      "commit": true
+    },
+    {
+      "source_path": "journal/2026-11-20.md",
+      "permalink": "imported/foam/journal/entry-jccfdkkbmb",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Foam workspace note -> imported/foam/journal/entry-jccfdkkbmb",
+      "commit": true
+    },
+    {
+      "source_path": "readme.md",
+      "permalink": "imported/foam/readme-ggcbcenlbn",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Foam workspace note -> imported/foam/readme-ggcbcenlbn",
+      "commit": true
+    }
+  ],
+  "skipped": []
+}

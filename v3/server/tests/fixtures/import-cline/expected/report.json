@@ -1,0 +1,83 @@
+{
+  "source": "cline",
+  "source_path": "fixture",
+  "vault": "golden",
+  "detected": false,
+  "dry_run": false,
+  "created": 8,
+  "already_imported": 0,
+  "unmappable": 1,
+  "total": 9,
+  "items": [
+    {
+      "source_path": ".clinerules/01-coding.md",
+      "permalink": "imported/cline/clinerules/01-coding-jgcghaglip",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Cline Memory Bank rule -> imported/cline/clinerules/01-coding-jgcghaglip",
+      "commit": true
+    },
+    {
+      "source_path": "memory-bank/activeContext.md",
+      "permalink": "imported/cline/memory-bank/activecontext-hggojkcapn",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Cline Memory Bank note -> imported/cline/memory-bank/activecontext-hggojkcapn",
+      "commit": true
+    },
+    {
+      "source_path": "memory-bank/integrations/payments.md",
+      "permalink": "imported/cline/memory-bank/integrations/payments-mppgbkmiof",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Cline Memory Bank note -> imported/cline/memory-bank/integrations/payments-mppgbkmiof",
+      "commit": true
+    },
+    {
+      "source_path": "memory-bank/productContext.md",
+      "permalink": "imported/cline/memory-bank/productcontext-cfkobcnhad",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Cline Memory Bank note -> imported/cline/memory-bank/productcontext-cfkobcnhad",
+      "commit": true
+    },
+    {
+      "source_path": "memory-bank/progress.md",
+      "permalink": "imported/cline/memory-bank/progress-amlnlnbobk",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Cline Memory Bank note -> imported/cline/memory-bank/progress-amlnlnbobk",
+      "commit": true
+    },
+    {
+      "source_path": "memory-bank/projectbrief.md",
+      "permalink": "imported/cline/memory-bank/projectbrief-jeafnoclhn",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Cline Memory Bank note -> imported/cline/memory-bank/projectbrief-jeafnoclhn",
+      "commit": true
+    },
+    {
+      "source_path": "memory-bank/systemPatterns.md",
+      "permalink": "imported/cline/memory-bank/systempatterns-kljiflddla",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Cline Memory Bank note -> imported/cline/memory-bank/systempatterns-kljiflddla",
+      "commit": true
+    },
+    {
+      "source_path": "memory-bank/techContext.md",
+      "permalink": "imported/cline/memory-bank/techcontext-flmmflpmbn",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Cline Memory Bank note -> imported/cline/memory-bank/techcontext-flmmflpmbn",
+      "commit": true
+    }
+  ],
+  "skipped": [
+    {
+      "source_path": "README.md",
+      "reason": "not part of a Cline Memory Bank or Cline rules"
+    }
+  ]
+}

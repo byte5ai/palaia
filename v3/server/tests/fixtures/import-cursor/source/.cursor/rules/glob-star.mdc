@@ -1,0 +1,7 @@
+---
+description: Test file conventions
+globs: *.test.ts
+alwaysApply: false
+---
+
+- Name tests after the behaviour, not the function.

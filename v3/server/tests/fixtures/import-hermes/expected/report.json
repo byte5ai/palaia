@@ -1,0 +1,54 @@
+{
+  "source": "hermes",
+  "source_path": "fixture",
+  "vault": "golden",
+  "detected": false,
+  "dry_run": false,
+  "created": 5,
+  "already_imported": 0,
+  "unmappable": 0,
+  "total": 5,
+  "items": [
+    {
+      "source_path": "memories/MEMORY.md",
+      "permalink": "imported/hermes/memories/memory-ahpfaeinfl",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Hermes Agent memory note -> imported/hermes/memories/memory-ahpfaeinfl",
+      "commit": true
+    },
+    {
+      "source_path": "memories/MEMORY.md",
+      "permalink": "imported/hermes/memories/memory-jpbhmjcofj",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Hermes Agent memory note -> imported/hermes/memories/memory-jpbhmjcofj",
+      "commit": true
+    },
+    {
+      "source_path": "memories/MEMORY.md",
+      "permalink": "imported/hermes/memories/memory-abdhcbapmb",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Hermes Agent memory note -> imported/hermes/memories/memory-abdhcbapmb",
+      "commit": true
+    },
+    {
+      "source_path": "memories/USER.md",
+      "permalink": "imported/hermes/memories/user-oekhkckmmn",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Hermes Agent memory note -> imported/hermes/memories/user-oekhkckmmn",
+      "commit": true
+    },
+    {
+      "source_path": "memories/USER.md",
+      "permalink": "imported/hermes/memories/user-ehcmhkegii",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Hermes Agent memory note -> imported/hermes/memories/user-ehcmhkegii",
+      "commit": true
+    }
+  ],
+  "skipped": []
+}

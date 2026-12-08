@@ -1,0 +1,59 @@
+{
+  "source": "obsidian",
+  "source_path": "fixture",
+  "vault": "golden",
+  "detected": false,
+  "dry_run": false,
+  "created": 4,
+  "already_imported": 0,
+  "unmappable": 3,
+  "total": 7,
+  "items": [
+    {
+      "source_path": "Daily/2026-11-21.md",
+      "permalink": "imported/obsidian/daily/entry-eoenoamfng",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Obsidian vault note -> imported/obsidian/daily/entry-eoenoamfng",
+      "commit": true
+    },
+    {
+      "source_path": "Meeting notes.md",
+      "permalink": "imported/obsidian/meeting-notes-kbdjpiccel",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Obsidian vault note -> imported/obsidian/meeting-notes-kbdjpiccel",
+      "commit": true
+    },
+    {
+      "source_path": "Projects/Orion.md",
+      "permalink": "imported/obsidian/projects/orion-gplcifgpac",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Obsidian vault note -> imported/obsidian/projects/orion-gplcifgpac",
+      "commit": true
+    },
+    {
+      "source_path": "Welcome.md",
+      "permalink": "imported/obsidian/welcome-lakbglmoci",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Obsidian vault note -> imported/obsidian/welcome-lakbglmoci",
+      "commit": true
+    }
+  ],
+  "skipped": [
+    {
+      "source_path": "diagram.png",
+      "reason": "non-markdown attachment; v3 import does not ingest attachments yet"
+    },
+    {
+      "source_path": "Board.canvas",
+      "reason": "Obsidian canvas (JSON Canvas), not a note; this import takes notes only"
+    },
+    {
+      "source_path": "Views.base",
+      "reason": "Obsidian base (a saved view, YAML), not a note; this import takes notes only"
+    }
+  ]
+}

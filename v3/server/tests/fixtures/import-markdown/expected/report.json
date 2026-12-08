@@ -1,0 +1,51 @@
+{
+  "source": "markdown",
+  "source_path": "fixture",
+  "vault": "golden",
+  "detected": false,
+  "dry_run": false,
+  "created": 3,
+  "already_imported": 0,
+  "unmappable": 3,
+  "total": 6,
+  "items": [
+    {
+      "source_path": "2026-11-20 standup.md",
+      "permalink": "imported/markdown/standup-kjmgliiomf",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Markdown folder note -> imported/markdown/standup-kjmgliiomf",
+      "commit": true
+    },
+    {
+      "source_path": "notes/API gateway.md",
+      "permalink": "imported/markdown/notes/api-gateway-nhcbooijia",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Markdown folder note -> imported/markdown/notes/api-gateway-nhcbooijia",
+      "commit": true
+    },
+    {
+      "source_path": "notes/Rate limits.md",
+      "permalink": "imported/markdown/notes/rate-limits-mhhoilfdlf",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Markdown folder note -> imported/markdown/notes/rate-limits-mhhoilfdlf",
+      "commit": true
+    }
+  ],
+  "skipped": [
+    {
+      "source_path": "broken.md",
+      "reason": "frontmatter fence present but unparseable; fix the source YAML and re-run"
+    },
+    {
+      "source_path": "empty.md",
+      "reason": "empty file; nothing to import"
+    },
+    {
+      "source_path": "misc/data.json",
+      "reason": "not a Markdown note; this import takes Markdown notes only"
+    }
+  ]
+}
