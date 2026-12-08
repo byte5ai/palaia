@@ -1,14 +1,14 @@
 ---
 title: project_orion / general
-permalink: inbox/mempalace-project-orion-general-lghlnnnlih
+permalink: inbox/mempalace-export-project-orion-general-ipmeialbfg
 type: capture
 tags: [inbox]
 created: '2026-01-01T00:00:00Z'
 modified: '2026-01-01T00:00:00Z'
 origin: {client: palaia-import}
 status: uncurated
-capture_id: cap-f8a9695013
-import: {source: mempalace, source_path: project_orion/general.md, source_key: project_orion/general.md#drawer_project_orion_general_c0ffee00c0ffee00c0ffee00, created_from: mtime, updated_from: mtime, drawer: drawer_project_orion_general_c0ffee00c0ffee00c0ffee00, wing: project_orion, room: general}
+capture_id: cap-18d82f1d36
+import: {source: mempalace-export, source_path: project_orion/general.md, source_key: project_orion/general.md#drawer_project_orion_general_c0ffee00c0ffee00c0ffee00, created_from: mtime, updated_from: mtime, drawer: drawer_project_orion_general_c0ffee00c0ffee00c0ffee00, wing: project_orion, room: general}
 ---
 
 project_orion / general.

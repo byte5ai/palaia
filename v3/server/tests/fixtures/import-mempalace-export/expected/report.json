@@ -1,5 +1,5 @@
 {
-  "source": "mempalace",
+  "source": "mempalace-export",
   "source_path": "fixture",
   "vault": "golden",
   "detected": false,
@@ -11,26 +11,26 @@
   "items": [
     {
       "source_path": "alex/shop-backend.md",
-      "permalink": "inbox/mempalace-alex-shop-backend-fbbbeblicl",
+      "permalink": "inbox/mempalace-export-alex-shop-backend-copkjlbccj",
       "destination": "capture",
       "outcome": "created",
-      "detail": "MemPalace export capture -> inbox/mempalace-alex-shop-backend-fbbbeblicl",
+      "detail": "MemPalace export capture -> inbox/mempalace-export-alex-shop-backend-copkjlbccj",
       "commit": true
     },
     {
       "source_path": "alex/shop-backend.md",
-      "permalink": "inbox/mempalace-alex-shop-backend-hgjpfmgnkn",
+      "permalink": "inbox/mempalace-export-alex-shop-backend-fdmpogomai",
       "destination": "capture",
       "outcome": "created",
-      "detail": "MemPalace export capture -> inbox/mempalace-alex-shop-backend-hgjpfmgnkn",
+      "detail": "MemPalace export capture -> inbox/mempalace-export-alex-shop-backend-fdmpogomai",
       "commit": true
     },
     {
       "source_path": "project_orion/general.md",
-      "permalink": "inbox/mempalace-project-orion-general-lghlnnnlih",
+      "permalink": "inbox/mempalace-export-project-orion-general-ipmeialbfg",
       "destination": "capture",
       "outcome": "created",
-      "detail": "MemPalace export capture -> inbox/mempalace-project-orion-general-lghlnnnlih",
+      "detail": "MemPalace export capture -> inbox/mempalace-export-project-orion-general-ipmeialbfg",
       "commit": true
     }
   ],

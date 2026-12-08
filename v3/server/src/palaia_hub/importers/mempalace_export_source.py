@@ -18,7 +18,7 @@ Mapping: one item per drawer. Drawers are verbatim conversation and file
 chunks, not curated notes, so they land in the inbox as captures (format
 spec §7) — ``[entity]`` the wing and room, ``[raw]`` the drawer text,
 ``[source]`` the source file and filing time — for the curator to distil;
-``--as note`` files them as notes under ``imported/mempalace/<wing>/<room>``
+``--as note`` files them as notes under ``imported/mempalace-export/<wing>/<room>``
 instead. ``filed_at`` is the created time.
 """
 
@@ -87,7 +87,7 @@ def _known(value: str) -> str | None:
 
 
 class MemPalaceSource(MarkdownSource):
-    name = "mempalace"
+    name = "mempalace-export"
     label = "MemPalace export"
     default_destination: Destination = "capture"
 

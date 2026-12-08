@@ -59,7 +59,7 @@ PROFILES = (
     "openclaw",
     "hermes",
     "letta",
-    "mempalace",
+    "mempalace-export",
     "obsidian",
     "logseq",
     "foam",
@@ -330,10 +330,10 @@ async def test_as_capture_lands_a_note_profile_in_the_inbox(tmp_path: Path) -> N
 
 
 async def test_as_note_overrides_the_mempalace_capture_default(tmp_path: Path) -> None:
-    _, report = await _import("mempalace", tmp_path, destination="note")
+    _, report = await _import("mempalace-export", tmp_path, destination="note")
     created = [item for item in report.items if item.outcome == "created"]
     assert created and {item.destination for item in created} == {"note"}
-    assert all(item.permalink.startswith("imported/mempalace/") for item in created)
+    assert all(item.permalink.startswith("imported/mempalace-export/") for item in created)
 
 
 # ---------------------------------------------------------------- transports

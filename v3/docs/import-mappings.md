@@ -253,7 +253,7 @@ to the user (`AmbiguousSourceError`), never a guess. The levels:
 |---|---|---|
 | `logseq` | `logseq/config.edn` | 95 |
 | `dendron` | `dendron.yml` or a `*.schema.yml`; else most notes with an `id` and a millisecond `updated` | 94; 54 |
-| `mempalace` | a room file (`# wing / room` with `## <drawer>` sections) | 93 |
+| `mempalace-export` | a room file (`# wing / room` with `## <drawer>` sections) | 93 |
 | `codex` | `raw_memories.md` starting `# Raw Memories`, `memory_summary.md`, or a rollout summary starting `thread_id:` | 92 |
 | `hermes` | a `§` delimiter line in `MEMORY.md`/`USER.md`; else only those two files in a `memories/` folder | 91; 61 |
 | `notion` | a page or table name ending in a 32-hex-digit ID | 90 |
@@ -357,13 +357,13 @@ history, so the times are the files' mtimes. *Skipped*: a file in a folder
 without its own `MEMORY.md` index (Letta does not load it); `skills/` is
 not read.
 
-**MemPalace** (`mempalace`; the folder `mempalace export` writes). One
+**MemPalace export** (`mempalace-export`; the folder `mempalace export`
+writes; the knowledge graph is the `mempalace` source, #742). One
 inbox capture per drawer: `[entity]` the wing and room, `[raw]` the drawer
 text, `[source]` its source file and filing time, `filed_at` as its time,
 drawer id, wing, room and source file in `import`. `--as note` files
-drawers as notes under `imported/mempalace/<wing>/<room>`. *Skipped*:
-`index.md` (counts only). The knowledge graph is not part of the export
-(#742).
+drawers as notes under `imported/mempalace-export/<wing>/<room>`. *Skipped*:
+`index.md` (counts only).
 
 ### Note apps
 

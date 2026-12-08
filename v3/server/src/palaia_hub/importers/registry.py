@@ -42,7 +42,7 @@ SOURCE_MODULES: tuple[str, ...] = (
     "openclaw_source",
     "hermes_source",
     "letta_source",
-    "mempalace_source",
+    "mempalace_export_source",
     "obsidian_source",
     "logseq_source",
     "foam_source",
