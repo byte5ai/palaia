@@ -1,0 +1,94 @@
+{
+  "source": "mempalace",
+  "source_path": "fixture",
+  "vault": "golden",
+  "detected": false,
+  "dry_run": false,
+  "created": 10,
+  "already_imported": 0,
+  "unmappable": 0,
+  "total": 10,
+  "items": [
+    {
+      "source_path": "kg-timeline.jsonl",
+      "permalink": "inbox/mempalace-kai-iemamaeccj",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "MemPalace knowledge graph capture -> inbox/mempalace-kai-iemamaeccj",
+      "commit": true
+    },
+    {
+      "source_path": "kg-timeline.jsonl",
+      "permalink": "inbox/mempalace-kai-aekmbonodc",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "MemPalace knowledge graph capture -> inbox/mempalace-kai-aekmbonodc",
+      "commit": true
+    },
+    {
+      "source_path": "kg-timeline.jsonl",
+      "permalink": "inbox/mempalace-orion-dhgoihajgn",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "MemPalace knowledge graph capture -> inbox/mempalace-orion-dhgoihajgn",
+      "commit": true
+    },
+    {
+      "source_path": "kg-timeline.jsonl",
+      "permalink": "inbox/mempalace-orion-fijcblfckn",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "MemPalace knowledge graph capture -> inbox/mempalace-orion-fijcblfckn",
+      "commit": true
+    },
+    {
+      "source_path": "kg-timeline.jsonl",
+      "permalink": "inbox/mempalace-maya-inpgdlcgbi",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "MemPalace knowledge graph capture -> inbox/mempalace-maya-inpgdlcgbi",
+      "commit": true
+    },
+    {
+      "source_path": "kg-timeline.jsonl",
+      "permalink": "inbox/mempalace-maya-pbdkfbhpgb",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "MemPalace knowledge graph capture -> inbox/mempalace-maya-pbdkfbhpgb",
+      "commit": true
+    },
+    {
+      "source_path": "kg-timeline.jsonl",
+      "permalink": "inbox/mempalace-kai-bbclckagpo",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "MemPalace knowledge graph capture -> inbox/mempalace-kai-bbclckagpo",
+      "commit": true
+    },
+    {
+      "source_path": "kg-timeline.jsonl",
+      "permalink": "inbox/mempalace-maya-nkecjjmppj",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "MemPalace knowledge graph capture -> inbox/mempalace-maya-nkecjjmppj",
+      "commit": true
+    },
+    {
+      "source_path": "kg-timeline.jsonl",
+      "permalink": "inbox/mempalace-orion-hopkpkgllc",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "MemPalace knowledge graph capture -> inbox/mempalace-orion-hopkpkgllc",
+      "commit": true
+    },
+    {
+      "source_path": "kg-timeline.jsonl",
+      "permalink": "inbox/mempalace-vega-abghafhbgb",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "MemPalace knowledge graph capture -> inbox/mempalace-vega-abghafhbgb",
+      "commit": true
+    }
+  ],
+  "skipped": []
+}

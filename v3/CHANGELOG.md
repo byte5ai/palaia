@@ -123,9 +123,18 @@ capability a user would notice.
 - **No import into a memory palaia cannot write.** A memory made by a newer
   palaia is refused already at the preview, with what to do, instead of
   failing at the first note. (#739)
+- **Bring your MemPalace knowledge graph and your Mem0 memories.**
+  `palaia import mempalace` reads the facts MemPalace's own
+  `mempalace_kg_timeline` tool lists; `palaia import mem0` reads what Mem0's
+  own listing returns (the Python library, the platform, or `mem0 list
+  --output json`). Each fact or memory lands in the inbox for the curator,
+  or as notes with `--as note`; facts that are no longer true come along as
+  history, and memories Mem0 replaced or let expire are left out unless you
+  ask for them. Your Mem0 API key stays on your computer. Running the
+  import again brings only what is new. (#742)
 - **Memories from 15 more tools.** The import reads the memory files of
   Claude Code, Codex, Gemini CLI, Cline, Cursor, OpenClaw, Hermes Agent,
-  Letta and MemPalace, the notes of Obsidian, Logseq, Foam, Dendron, Joplin
+  Letta and MemPalace exports, the notes of Obsidian, Logseq, Foam, Dendron, Joplin
   and Notion exports, and any folder of Markdown files. It knows each
   tool's layout: titles, tags, aliases and the original dates land in the
   note, links between the imported notes keep working, instruction files

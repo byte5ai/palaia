@@ -1,0 +1,46 @@
+{
+  "source": "mempalace",
+  "source_path": "fixture",
+  "vault": "golden",
+  "detected": false,
+  "dry_run": false,
+  "created": 4,
+  "already_imported": 0,
+  "unmappable": 0,
+  "total": 4,
+  "items": [
+    {
+      "source_path": "kg-timeline-000.json",
+      "permalink": "imported/mempalace/kai-noahbiccfh",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "MemPalace knowledge graph note -> imported/mempalace/kai-noahbiccfh",
+      "commit": true
+    },
+    {
+      "source_path": "kg-timeline-000.json",
+      "permalink": "imported/mempalace/orion-pkpjnbfkkb",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "MemPalace knowledge graph note -> imported/mempalace/orion-pkpjnbfkkb",
+      "commit": true
+    },
+    {
+      "source_path": "kg-timeline-004.json",
+      "permalink": "imported/mempalace/maya-kklemdpifh",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "MemPalace knowledge graph note -> imported/mempalace/maya-kklemdpifh",
+      "commit": true
+    },
+    {
+      "source_path": "kg-timeline-008.json",
+      "permalink": "imported/mempalace/vega-pipeoehmen",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "MemPalace knowledge graph note -> imported/mempalace/vega-pipeoehmen",
+      "commit": true
+    }
+  ],
+  "skipped": []
+}

@@ -15,10 +15,11 @@ One pipeline for every source and every transport:
 4. :class:`~.runner.ImportRunner` writes them: one commit per item,
    idempotent, dry-run identical except for the write.
 
-Sources: :mod:`.v2_source` (palaia v2 stores), :mod:`.basic_memory_source`
-(basic-memory vaults), and one Markdown profile per AI tool or note app on
-the generic Markdown importer :mod:`.markdown` (#740); the registry lists
-them all, ``docs/import-mappings.md`` documents each mapping.
+Sources: one module each, listed in :data:`.registry.SOURCE_MODULES`
+(palaia v2 stores, basic-memory vaults, the MemPalace knowledge graph, Mem0,
+the Markdown profiles of AI tools and note apps on the generic Markdown
+importer :mod:`.markdown`, …); ``docs/import-mappings.md`` documents each
+mapping.
 Reading a user's own files has no license implications (ADR-002) — but no
 code from any source project is imported or copied; readers are clean-room
 re-implementations of the on-disk formats.

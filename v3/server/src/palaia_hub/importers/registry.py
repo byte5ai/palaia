@@ -32,6 +32,8 @@ from .models import ImportOptions, MappedNote, SkippedItem
 SOURCE_MODULES: tuple[str, ...] = (
     "v2_source",
     "basic_memory_source",
+    "mempalace_source",
+    "mem0_source",
     # Markdown profiles (#740): AI tools that keep memory as files, then
     # note apps, then any Markdown folder.
     "claude_code_source",
