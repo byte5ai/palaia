@@ -83,6 +83,13 @@ UNDECODABLE_REASON = "cannot decode file as UTF-8 text"
 ATTACHMENT_REASON = "non-markdown attachment; v3 import does not ingest attachments yet"
 SYMLINK_REASON = "symbolic link; import never follows links"
 UNSAFE_PATH_REASON = "unsafe path (absolute, or leaves the import folder with '..'); not read"
+#: A zip in the import: never opened (each archive level would multiply the
+#: caps). Notion, for one, splits a large export into ``…-Part-<n>.zip``
+#: files inside one outer zip.
+NESTED_ARCHIVE_REASON = (
+    "a zip archive inside the import; archives are not opened inside an import. "
+    "Fix: import this zip on its own (or unzip it and import its folder)"
+)
 
 _MIB = 1024 * 1024
 
@@ -226,6 +233,8 @@ def not_text_reason(path: str, content: bytes) -> str | None:
 
 def _non_text_reason(path: str) -> str:
     suffix = PurePosixPath(path).suffix.lower()
+    if suffix == ".zip":
+        return NESTED_ARCHIVE_REASON
     return UNDECODABLE_REASON if suffix in TEXT_SUFFIXES else ATTACHMENT_REASON
 
 
@@ -303,6 +312,35 @@ def _ignored_raw(path: str) -> bool:
         return is_ignored(normalize_item_path(path))
     except UnsafePathError:
         return False
+
+
+def items_from_file(
+    path: Path,
+    *,
+    limits: ImportLimits = CLI_LIMITS,
+    wants: PathFilter | None = None,
+) -> LoadResult:
+    """One file that is a whole export by itself (an Evernote ``.enex``) as
+    a :class:`LoadResult`; the item's path is the file name, so the same
+    file gives the same item inside a folder's top level or a zip's.
+    """
+    if not path.is_file():
+        raise FileNotFoundError(f"import source file {str(path)!r} does not exist")
+    result = LoadResult()
+    if is_ignored(path.name) or (wants is not None and not wants(path.name)):
+        return result
+    info = path.stat()
+    if info.st_size > limits.max_item_bytes:
+        result.skipped.append(SkippedItem(path.name, _too_large(info.st_size, limits)))
+        return result
+    mtime = datetime.fromtimestamp(info.st_mtime, tz=UTC).replace(microsecond=0)
+    outcome = make_item(path.name, path.read_bytes(), mtime, limits=limits)
+    if isinstance(outcome, SkippedItem):
+        result.skipped.append(outcome)
+    else:
+        _check_total(len(outcome.content), limits)
+        result.items.append(outcome)
+    return result
 
 
 def items_from_directory(
@@ -547,6 +585,7 @@ __all__ = [
     "CLI_LIMITS",
     "IGNORED_FILES",
     "IGNORED_FOLDERS",
+    "NESTED_ARCHIVE_REASON",
     "SYMLINK_REASON",
     "TEXT_SUFFIXES",
     "UNDECODABLE_REASON",
@@ -563,6 +602,7 @@ __all__ = [
     "item_from_text",
     "items_from_batch",
     "items_from_directory",
+    "items_from_file",
     "items_from_zip",
     "make_item",
     "normalize_item_path",

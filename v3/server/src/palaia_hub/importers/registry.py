@@ -32,6 +32,9 @@ from .models import ImportOptions, MappedNote, SkippedItem
 SOURCE_MODULES: tuple[str, ...] = (
     "v2_source",
     "basic_memory_source",
+    "evernote_source",
+    "roam_source",
+    "notion_source",
 )
 
 #: The name callers pass to let the hub detect the source.

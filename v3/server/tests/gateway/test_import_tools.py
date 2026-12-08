@@ -200,7 +200,7 @@ async def test_an_unknown_source_lists_the_known_ones(engine: VaultEngine) -> No
     error, text, _ = await _call(
         _server(engine),
         "import_preview",
-        {"source": "evernote", "files": [{"path": "a.md", "text": "x"}]},
+        {"source": "no-such-tool", "files": [{"path": "a.md", "text": "x"}]},
     )
 
     assert error

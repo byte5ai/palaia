@@ -20,12 +20,14 @@ import pytest
 from palaia_hub.importers import ImportLimitError, ImportLimits, SkippedItem, SourceItem
 from palaia_hub.importers.items import (
     ATTACHMENT_REASON,
+    NESTED_ARCHIVE_REASON,
     SYMLINK_REASON,
     UNDECODABLE_REASON,
     UNSAFE_PATH_REASON,
     UnsafePathError,
     items_from_batch,
     items_from_directory,
+    items_from_file,
     items_from_zip,
     make_item,
     normalize_item_path,
@@ -270,3 +272,40 @@ def test_batch_cap_counts_every_file_sent() -> None:
         items_from_batch(files, limits=tight)
     with pytest.raises(ImportLimitError, match="split it"):
         items_from_batch([("a.md", b"a" * 60, None), ("b.md", b"b" * 60, None)], limits=SMALL)
+
+
+def test_a_zip_inside_the_import_is_reported_as_an_archive_to_import_on_its_own(
+    tmp_path: Path,
+) -> None:
+    """Notion splits a large export into Export-<id>-Part-<n>.zip files
+    inside one outer zip; the reason says what to do with them."""
+    inner = _zip({"Page 0123456789abcdef0123456789abcdef.md": b"# Page"})
+    outer = items_from_zip(_zip({"Export-1-Part-1.zip": inner, "a.md": b"# A"}), limits=ROOMY)
+    assert [item.path for item in outer.items] == ["a.md"]
+    assert [(skip.source_path, skip.reason) for skip in outer.skipped] == [
+        ("Export-1-Part-1.zip", NESTED_ARCHIVE_REASON)
+    ]
+    (tmp_path / "Export-1-Part-2.zip").write_bytes(inner)
+    folder = items_from_directory(tmp_path, limits=ROOMY)
+    assert [skip.reason for skip in folder.skipped] == [NESTED_ARCHIVE_REASON]
+    assert "import this zip on its own" in NESTED_ARCHIVE_REASON
+
+
+def test_one_file_loads_as_an_item_named_by_its_file_name(tmp_path: Path) -> None:
+    export = tmp_path / "deep" / "Work.enex"
+    export.parent.mkdir()
+    export.write_bytes(b"<en-export/>")
+    load = items_from_file(export, limits=ROOMY)
+    [item] = load.items
+    assert (item.path, item.content) == ("Work.enex", b"<en-export/>")
+    assert item.mtime is not None and item.mtime.utcoffset() is not None
+
+    assert (
+        items_from_file(export, limits=ROOMY, wants=lambda path: path.endswith(".md")).items == []
+    )
+    big = tmp_path / "big.enex"
+    big.write_bytes(b"x" * 2000)
+    [skipped] = items_from_file(big, limits=ROOMY).skipped
+    assert "over the per-file limit" in skipped.reason
+    with pytest.raises(FileNotFoundError, match="does not exist"):
+        items_from_file(tmp_path / "missing.enex", limits=ROOMY)

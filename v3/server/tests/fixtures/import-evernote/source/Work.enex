@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE en-export SYSTEM "http://xml.evernote.com/pub/evernote-export4.dtd">
+<en-export export-date="20251110T080000Z" application="Evernote" version="10.68.2">
+  <note>
+    <title>Kickoff meeting</title>
+    <created>20251103T090000Z</created>
+    <updated>20251104T101500Z</updated>
+    <tag>meeting</tag><tag>pilot</tag>
+    <note-attributes><author>Team A</author><source-url>https://example.org/pilot</source-url></note-attributes>
+    <content>
+      <![CDATA[<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!DOCTYPE en-note SYSTEM "http://xml.evernote.com/pub/enml2.dtd"><en-note><h1>Kickoff</h1><div>Goals for the <b>pilot</b>, in <i>no</i> particular order, <s>final</s> draft.</div><div>See <a href="https://example.org/pilot">the pilot page</a> and <a href="evernote:///view/1234567/s1/0f0e0d0c-0b0a-4909-8807-060504030201/0f0e0d0c-0b0a-4909-8807-060504030201/">Release checklist</a>.</div><div><span style="--en-highlight:yellow;">Decision: ship weekly.</span></div><h2>Open points</h2><ul><li><div>Budget</div><ol><li><div>hardware</div></li><li><div>licences</div></li></ol></li><li><div>Hiring</div></li></ul><ul style="--en-todo:true;"><li style="--en-checked:true;"><div>Book the room</div></li><li style="--en-checked:false;"><div>Send the invite</div></li></ul><div><en-todo checked="true"/>Agenda shared</div><table><tr><td>Owner</td><td>Topic</td></tr><tr><td>Team A</td><td>API | gateway</td></tr></table><div style="--en-codeblock:true;"><div>make deploy ENV=pilot</div><div>make smoke</div></div><div><en-media hash="a1cf09b59e5060f3beccdcf7a37189f0" type="image/png"/></div></en-note>]]>
+    </content>
+    <resource>
+      <data encoding="base64">
+iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4
+AAAAAElFTkSuQmCC
+      </data>
+      <mime>image/png</mime>
+      <width>1</width>
+      <height>1</height>
+      <resource-attributes><file-name>whiteboard.png</file-name></resource-attributes>
+    </resource>
+    <resource>
+      <data encoding="base64">
+QWdlbmRhIGRyYWZ0LCB2ZXJzaW9uIG9uZS4K
+      </data>
+      <mime>text/plain</mime>
+      <resource-attributes><file-name>agenda.txt</file-name></resource-attributes>
+    </resource>
+  </note>
+  <note>
+    <title>Kickoff meeting</title>
+    <created>20251105T090000Z</created>
+    <updated>20251105T093000Z</updated>
+    <tag>meeting</tag>
+    <note-attributes></note-attributes>
+    <content>
+      <![CDATA[<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!DOCTYPE en-note SYSTEM "http://xml.evernote.com/pub/enml2.dtd"><en-note><div>Second meeting with the same title.</div></en-note>]]>
+    </content>
+  </note>
+  <note>
+    <title>Release checklist</title>
+    <created>20251103T091000Z</created>
+    <updated>20251106T120000Z</updated>
+    
+    <note-attributes></note-attributes>
+    <content>
+      <![CDATA[<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!DOCTYPE en-note SYSTEM "http://xml.evernote.com/pub/enml2.dtd"><en-note><div>Before each release:</div><div style="--en-task-group:true; --en-id:6b1d8f0e-2c4a-4e9b-9d3f-1a2b3c4d5e6f;"></div><en-crypt hint="the usual one" cipher="AES" length="128">RU5DMCR2SQ/8U0qVD+xGDzmnMy6oAqeGr8h/g31V3E8g</en-crypt><div>Ask <a href="evernote:///view/1234567/s1/aaaa/bbbb/">Kickoff meeting</a> owners.</div></en-note>]]>
+    </content>
+<task><title>Tag the build</title><created>20251103T091500Z</created><updated>20251103T091800Z</updated><taskStatus>completed</taskStatus><taskFlag>false</taskFlag><sortWeight>A</sortWeight><noteLevelID>e516a60a85dd1bd6cc80e8895f0c61b5</noteLevelID><taskGroupNoteLevelID>6b1d8f0e-2c4a-4e9b-9d3f-1a2b3c4d5e6f</taskGroupNoteLevelID></task><task><title>Update the changelog</title><created>20251103T091500Z</created><updated>20251103T091800Z</updated><taskStatus>open</taskStatus><taskFlag>false</taskFlag><sortWeight>B</sortWeight><noteLevelID>c8f4a37a38b4252d7e61f6622df6bc6d</noteLevelID><taskGroupNoteLevelID>6b1d8f0e-2c4a-4e9b-9d3f-1a2b3c4d5e6f</taskGroupNoteLevelID><dueDate>20251120T170000Z</dueDate></task><task><title>Tell support</title><created>20251103T091500Z</created><updated>20251103T091800Z</updated><taskStatus>open</taskStatus><taskFlag>false</taskFlag><sortWeight>C</sortWeight><noteLevelID>6d978e345e5d085d4e082742a55a80f5</noteLevelID></task>  </note>
+  <note>
+    <title>Release v2.4 notes</title>
+    <created>20251107T080000Z</created>
+    <updated>20251107T080000Z</updated>
+    
+    <note-attributes></note-attributes>
+    <content>
+      <![CDATA[<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!DOCTYPE en-note SYSTEM "http://xml.evernote.com/pub/enml2.dtd"><en-note><div>Changes in this release: faster sync.</div></en-note>]]>
+    </content>
+  </note>
+</en-export>

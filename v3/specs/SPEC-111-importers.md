@@ -48,11 +48,14 @@ datetime | None)` — frozen; `path` relative, `/`-separated, as the source
 names it (it is the identity of path-based items, so every transport must
 deliver the same path for the same file); `mtime` timezone-aware. Loaders:
 `items_from_directory(root, limits=, wants=)`, `items_from_zip(data, limits=,
-wants=, strip_common_root=True)`, `make_item(path, content, mtime, limits=)`
+wants=, strip_common_root=True)`, `items_from_file(path, limits=, wants=)`
+(one file that is a whole export, e.g. an Evernote `.enex`; its item path is
+the file name), `make_item(path, content, mtime, limits=)`
 (one file from an MCP batch), `item_from_text(...)` (pasted text). Every
 loader returns a `LoadResult(items, skipped)`: absolute and `..` paths,
 symbolic links (on disk and in zips), binary or non-UTF-8 files and files
-over the per-file cap become `SkippedItem`s with a reason; VCS folders and
+over the per-file cap become `SkippedItem`s with a reason (a `.zip` inside
+the import is one too: archives are never opened inside an import); VCS folders and
 OS clutter are left out silently; a zip that is the zip of one folder gives
 the same paths as that folder. Caps are `ImportLimits(max_items,
 max_item_bytes, max_total_bytes)` per transport (`CLI_LIMITS`,
@@ -126,7 +129,7 @@ raises `ReadOnlyVaultError`, the preview too) and returns the `ImportReport` (`t
 `vault`, `detected`, `dry_run`, counts, every item with `destination` and
 outcome, every skipped item with its reason). The CLI offers one
 subcommand per registered source plus `auto`: `palaia import
-<source>|auto <folder or .zip> --vault <root> [--dry-run] [--json]
+<source>|auto <folder, .zip or one export file> --vault <root> [--dry-run] [--json]
 [--exported-at <ISO 8601>] [--as note|capture] [--option KEY=VALUE]`.
 `IMPORT_INPUT_ERRORS` lists every error `run` raises for the caller's input
 (a cap, the source choice, a read-only memory), always before any write; a

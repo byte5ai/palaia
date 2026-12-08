@@ -1,0 +1,51 @@
+{
+  "source": "notion",
+  "source_path": "fixture",
+  "vault": "golden",
+  "detected": false,
+  "dry_run": false,
+  "created": 4,
+  "already_imported": 0,
+  "unmappable": 1,
+  "total": 5,
+  "items": [
+    {
+      "source_path": "Personal ff2364a0be3d20e46cc69efb36afe9a5/Reading list eceadc1d40cea061fd5986f2a109ee93/A Field Guide 65d8db90b8b4efbc55b1a062c58f2fc1.md",
+      "permalink": "imported/notion/personal/reading-list/a-field-guide-hipcbekjkm",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Notion (Markdown & CSV export) note -> imported/notion/personal/reading-list/a-field-guide-hipcbekjkm",
+      "commit": true
+    },
+    {
+      "source_path": "Personal ff2364a0be3d20e46cc69efb36afe9a5/Reading list eceadc1d40cea061fd5986f2a109ee93/Patterns of Teams 745c723e03084d27553fb9d4037b08c1.md",
+      "permalink": "imported/notion/personal/reading-list/patterns-of-teams-ppfhjnagbc",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Notion (Markdown & CSV export) note -> imported/notion/personal/reading-list/patterns-of-teams-ppfhjnagbc",
+      "commit": true
+    },
+    {
+      "source_path": "Personal ff2364a0be3d20e46cc69efb36afe9a5/Reading list eceadc1d40cea061fd5986f2a109ee93_all.csv",
+      "permalink": "imported/notion/personal/reading-list-flhackmncf",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Notion (Markdown & CSV export) note -> imported/notion/personal/reading-list-flhackmncf",
+      "commit": true
+    },
+    {
+      "source_path": "Personal ff2364a0be3d20e46cc69efb36afe9a5.md",
+      "permalink": "imported/notion/personal-ljlefnkjjo",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Notion (Markdown & CSV export) note -> imported/notion/personal-ljlefnkjjo",
+      "commit": true
+    }
+  ],
+  "skipped": [
+    {
+      "source_path": "Personal ff2364a0be3d20e46cc69efb36afe9a5/Reading list eceadc1d40cea061fd5986f2a109ee93.csv",
+      "reason": "a filtered view of the Notion database 'Reading list'; its rows are imported from 'Reading list eceadc1d40cea061fd5986f2a109ee93_all.csv', which holds every row"
+    }
+  ]
+}
