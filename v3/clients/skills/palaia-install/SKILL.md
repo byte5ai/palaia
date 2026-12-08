@@ -333,12 +333,12 @@ and phone). Then delete `~/.palaia-setup` (after 3b, its key on the server too).
 
 Last, unless they said there is nothing to bring, ask once: do they keep notes or an AI
 memory elsewhere they want in palaia (Claude, ChatGPT, Obsidian, another memory tool)?
-Yes, and palaia's tools work in this chat: follow its `migration_guide` resource (or the
-palaia-migrate skill): a dry run, their go, the import. Otherwise (not now, no, an older
-palaia without it): they can do it any time, in a new chat, by telling any AI app
-connected to palaia "bring my old memory into palaia" (de: "Hol mein altes Gedächtnis
-nach palaia"); nothing in the old tool changes. A failed or unsupported import: say so;
-setup is finished all the same.
+Yes, and palaia's tools work in this chat: call the memory's `<ns>_import_guide` tool (or
+its `migration_guide` resource, or the palaia-migrate skill) and follow it: a dry run,
+their go, the import. Otherwise (not now, no, an older palaia without that tool): they
+can do it any time, in a new chat, by telling any AI app connected to palaia "bring my
+old memory into palaia" (de: "Hol mein altes Gedächtnis nach palaia"); nothing in the old
+tool changes. A failed or unsupported import: say so; setup is finished all the same.
 
 ## Step 6 — When it does not come up
 

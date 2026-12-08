@@ -167,8 +167,10 @@ _NOT_FROM_DEPLOY: dict[str, str] = {
         "the release page v3-cut-release.yml creates; GitHub's 'latest' is a v2 release"
     ),
     # Step 5's last question (#745) hands a yes to the migration guide the
-    # hub serves with each memory (#744); the hub's, not a deploy file.
-    # test_the_last_question_hands_over_to_the_hubs_migration_guide checks it.
+    # hub serves with each memory (#744): a tool and a resource, the hub's,
+    # not deploy files. test_the_last_question_hands_over_to_the_hubs_migration_guide
+    # checks both against a built gateway.
+    "<ns>_import_guide": "each memory's migration guide tool, <ns> its tool namespace",
     "migration_guide": "the name of the migration guide resource the hub lists",
 }
 
@@ -1491,8 +1493,17 @@ def test_the_closing_offer_lists_only_apps_not_connected_yet() -> None:
 # --- the last question: an existing memory to bring along (#745) ------------
 
 
-def _guide_resources() -> dict[str, str]:
-    """The guide resources an AI app connected to one memory sees: name, address."""
+@dataclass(frozen=True)
+class _Connection:
+    """What an AI app connected to one memory (key ``work``) is shown."""
+
+    namespace: str
+    read_only: dict[str, bool | None]  # tool name: its readOnlyHint
+    resources: dict[str, str]  # resource name: its address
+    instructions: str
+
+
+def _connection() -> _Connection:
     import asyncio
 
     from fastmcp import Client
@@ -1505,10 +1516,19 @@ def _guide_resources() -> dict[str, str]:
     config = GatewayConfig(vaults=[work], profiles=[ProfileConfig(path="default", vaults=["work"])])
     server = build_gateway(config, {"work": FakeVaultService()}).profile_servers["default"]
 
-    async def listing() -> dict[str, str]:
+    async def listing() -> _Connection:
         async with Client(server) as client:
+            tools = await client.list_tools()
             resources = await client.list_resources()
-        return {r.name: str(r.uri) for r in resources if str(r.uri).startswith("guide://")}
+            init = client.initialize_result
+        return _Connection(
+            namespace=work.namespace,
+            read_only={
+                t.name: t.annotations.readOnlyHint if t.annotations else None for t in tools
+            },
+            resources={r.name: str(r.uri) for r in resources},
+            instructions=(init.instructions or "") if init else "",
+        )
 
     return asyncio.run(listing())
 
@@ -1516,13 +1536,14 @@ def _guide_resources() -> dict[str, str]:
 def test_the_last_question_hands_over_to_the_hubs_migration_guide() -> None:
     """#745: once a note was saved and read back and the further apps are
     connected, Step 5 asks once about an existing memory. A yes goes to the
-    migration guide the hub serves with each memory (#744), or the
-    palaia-migrate skill; everything else gets the sentence that starts it
+    migration guide the hub serves with each memory (#744): its read-only
+    import_guide tool, which every client can call, or its resource, or the
+    palaia-migrate skill. Everything else gets the sentence that starts it
     later, which the setup's finished step shows too (the label test above
-    reads it from that catalog, in each language). get.palaia.ai/skill serves
+    reads it from that catalog, in each language), and which a new chat must
+    recognise from the hub's own instructions. get.palaia.ai/skill serves
     this page from main at once, while a released hub may not have the guide
-    yet, so an older palaia gets the sentence only. Once the hub serves a
-    migration guide, it must be the one the skill names."""
+    yet, so an older palaia without the tool gets the sentence only."""
     body = " ".join(_skill_body().split())
     step5 = body[body.index("## Step 5") : body.index("## Step 6")]
     assert body.count("Last, unless they said there is nothing to bring, ask once:") == 1
@@ -1530,22 +1551,28 @@ def test_the_last_question_hands_over_to_the_hubs_migration_guide() -> None:
     assert step5.index("Then offer only apps not connected yet") < step5.index(last)
     assert "(Claude, ChatGPT, Obsidian, another memory tool)?" in last
     assert (
-        "Yes, and palaia's tools work in this chat: follow its `migration_guide` resource (or "
-        "the palaia-migrate skill): a dry run, their go, the import."
+        "Yes, and palaia's tools work in this chat: call the memory's `<ns>_import_guide` tool "
+        "(or its `migration_guide` resource, or the palaia-migrate skill) and follow it: a dry "
+        "run, their go, the import."
     ) in last
-    assert "Otherwise (not now, no, an older palaia without it)" in last
+    assert "Otherwise (not now, no, an older palaia without that tool)" in last
     assert "any time, in a new chat, by telling any AI app connected to palaia" in last
     assert "nothing in the old tool changes" in last
     assert "A failed or unsupported import: say so; setup is finished all the same." in last
-    guides = _guide_resources()
-    assert "ai_assistant_guide" in guides, guides  # the listing itself still works
-    migration = {name: uri for name, uri in guides.items() if "migrat" in name}
-    assert set(migration) <= {"migration_guide"}, (
-        f"the hub serves its migration guide as {sorted(migration)}, Step 5 names "
-        "`migration_guide`: change one to match the other"
+
+    hub = _connection()
+    tool = "<ns>_import_guide".replace("<ns>", hub.namespace)
+    assert hub.read_only.get(tool) is True, (
+        f"the hub lists no read-only {tool!r}; Step 5 tells the assistant to call it"
     )
-    for uri in migration.values():
-        # Registered with each memory as guide://<memory>/migration_guide.
-        assert uri.endswith("/work/migration_guide"), uri
-    skills = {path.name for path in discover_skills() if "migrat" in path.name}
-    assert skills <= {"palaia-migrate"}, skills
+    assert hub.resources.get("migration_guide", "").endswith("/work/migration_guide"), hub.resources
+    phrases = {
+        lang: texts["migratePhrase"] for lang, texts in _web_catalog(_ONBOARDING_TEXTS).items()
+    }
+    assert set(phrases) == {"en", "de"}, phrases
+    for lang, phrase in phrases.items():
+        assert phrase in hub.instructions, (
+            f"the hub's instructions do not name the {lang!r} sentence {phrase!r}, so a new "
+            "chat given only that sentence would not find the migration guide"
+        )
+    assert "palaia-migrate" in {path.name for path in discover_skills()}
