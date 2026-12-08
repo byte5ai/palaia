@@ -36,6 +36,7 @@ from .items import (
     item_from_text,
     items_from_batch,
     items_from_directory,
+    items_from_file,
     items_from_zip,
     make_item,
 )
@@ -93,6 +94,7 @@ __all__ = [
     "item_from_text",
     "items_from_batch",
     "items_from_directory",
+    "items_from_file",
     "items_from_zip",
     "make_item",
     "sources",

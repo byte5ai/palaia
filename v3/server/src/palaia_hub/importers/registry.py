@@ -37,6 +37,9 @@ SOURCE_MODULES: tuple[str, ...] = (
     "claude_ai_source",
     "chatgpt_source",
     "gemini_app_source",
+    "evernote_source",
+    "roam_source",
+    "notion_source",
 )
 
 #: The name callers pass to let the hub detect the source.

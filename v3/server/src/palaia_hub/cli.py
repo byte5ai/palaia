@@ -63,6 +63,7 @@ from .importers import (
     ImportReport,
     ImportService,
     items_from_directory,
+    items_from_file,
     items_from_zip,
     v2_source,
 )
@@ -205,7 +206,9 @@ def _build_parser() -> argparse.ArgumentParser:
     auto_parser = import_subparsers.add_parser(
         IMPORT_AUTO, help="Detect the source from the files, then import"
     )
-    auto_parser.add_argument("path", help="Path to the export folder, or a .zip of it")
+    auto_parser.add_argument(
+        "path", help="Path to the export folder, a .zip of it, or a single export file"
+    )
     _add_import_args(auto_parser)
 
     return parser
@@ -325,6 +328,18 @@ _IMPORT_HELP: dict[str, tuple[str, str]] = {
         "Path to the v2 store (.palaia/ dir, or its parent)",
     ),
     "basic-memory": ("Import a basic-memory vault", "Path to the basic-memory vault directory"),
+    "evernote": (
+        "Import Evernote notebooks (.enex export)",
+        "Path to one .enex file, a folder of them, or a .zip",
+    ),
+    "roam": (
+        "Import a Roam Research graph (Export All > JSON)",
+        "Path to the export .zip, its .json file, or a folder holding it",
+    ),
+    "notion": (
+        "Import Notion pages and databases (Markdown & CSV export)",
+        "Path to the export .zip, or its unzipped folder",
+    ),
 }
 
 
@@ -802,14 +817,17 @@ async def _run_import(
     dry_run: bool,
     options: ImportOptions,
 ) -> tuple[ImportReport, str | None]:
-    """Load ``source_path`` (a folder or a .zip) and import it through the
-    same :class:`ImportService` the MCP tools and the dashboard use."""
+    """Load ``source_path`` (a folder, a .zip, or one file that is a whole
+    export, like an Evernote .enex) and import it through the same
+    :class:`ImportService` the MCP tools and the dashboard use."""
     path = Path(source_path)
     if source_name == "v2":
         path = v2_source.find_store_root(path)
     wants = None if source_name == IMPORT_AUTO else get_import_source(source_name).wants
     if path.is_file() and zipfile.is_zipfile(path):
         load = items_from_zip(path, limits=CLI_LIMITS, wants=wants)
+    elif path.is_file():
+        load = items_from_file(path, limits=CLI_LIMITS, wants=wants)
     else:
         load = items_from_directory(path, limits=CLI_LIMITS, wants=wants)
     engine, index = await _open_engine_and_index(vault_root, vault_name, dry_run=dry_run)

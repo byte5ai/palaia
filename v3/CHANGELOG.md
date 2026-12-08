@@ -142,6 +142,15 @@ capability a user would notice.
   nothing. The prompts are in
   `docs/import-mappings.md`, which also says plainly that Copilot and
   Windsurf memories have no way out. (#741)
+- **Import from Evernote, Roam Research and Notion.** `palaia import
+  evernote|roam|notion` (or `auto`, or Memories › Import) reads an Evernote
+  `.enex` file, a Roam "Export All → JSON" and a Notion "Markdown & CSV"
+  export. Notes keep their created and edited times, tags, checklists,
+  tables and code; links between notes, Roam block references and Notion
+  relations point at the imported notes, and Notion database properties
+  become searchable fields. Attachments are not imported yet: each one is
+  named in its note and in the report. For Logseq, Bear, Joplin and Apple
+  Notes, `docs/import-mappings.md` says how to export Markdown. (#743)
 
 ## 3.0.0-rc13 — 2026-11-30 (release candidate)
 

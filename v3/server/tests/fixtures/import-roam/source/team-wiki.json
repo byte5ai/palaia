@@ -1,0 +1,487 @@
+[
+  {
+    "title": "December 1st, 2025",
+    "uid": "12-01-2025",
+    "create-time": 1764580320000,
+    ":create/user": {
+      ":user/uid": "uSerA0000000000000000000001"
+    },
+    "edit-time": 1764580380000,
+    ":edit/user": {
+      ":user/uid": "uSerA0000000000000000000001"
+    },
+    ":log/id": 1764547200000,
+    "children": [
+      {
+        "string": "{{[[TODO]]}} Draft the [[Onboarding Guide]]",
+        "uid": "dTodo0001",
+        "create-time": 1764577620000,
+        ":create/user": {
+          ":user/uid": "uSerA0000000000000000000001"
+        },
+        "edit-time": 1764577710000,
+        ":edit/user": {
+          ":user/uid": "uSerB0000000000000000000002"
+        },
+        "refs": [
+          {
+            "uid": "TODO0000a"
+          },
+          {
+            "uid": "pOnbGuide"
+          }
+        ],
+        ":block/refs": [
+          {
+            ":block/uid": "TODO0000a"
+          },
+          {
+            ":block/uid": "pOnbGuide"
+          }
+        ]
+      },
+      {
+        "string": "{{[[DONE]]}} Review #[[Release Process]]",
+        "uid": "dDone0001",
+        "create-time": 1764578040000,
+        ":create/user": {
+          ":user/uid": "uSerA0000000000000000000001"
+        },
+        "edit-time": 1764578130000,
+        ":edit/user": {
+          ":user/uid": "uSerB0000000000000000000002"
+        },
+        "refs": [
+          {
+            "uid": "DONE0000a"
+          },
+          {
+            "uid": "pRelProc1"
+          }
+        ],
+        ":block/refs": [
+          {
+            ":block/uid": "DONE0000a"
+          },
+          {
+            ":block/uid": "pRelProc1"
+          }
+        ]
+      },
+      {
+        "string": "Met the platform team about ((qA1b2C3d4))",
+        "uid": "dRef00001",
+        "create-time": 1764578460000,
+        ":create/user": {
+          ":user/uid": "uSerA0000000000000000000001"
+        },
+        "edit-time": 1764578550000,
+        ":edit/user": {
+          ":user/uid": "uSerB0000000000000000000002"
+        }
+      },
+      {
+        "string": "Notes",
+        "uid": "dNotes001",
+        "create-time": 1764580140000,
+        ":create/user": {
+          ":user/uid": "uSerA0000000000000000000001"
+        },
+        "edit-time": 1764580230000,
+        ":edit/user": {
+          ":user/uid": "uSerB0000000000000000000002"
+        },
+        "children": [
+          {
+            "string": "Pairing works better in the morning",
+            "uid": "dNote0001",
+            "create-time": 1764579300000,
+            ":create/user": {
+              ":user/uid": "uSerA0000000000000000000001"
+            },
+            "edit-time": 1764579390000,
+            ":edit/user": {
+              ":user/uid": "uSerB0000000000000000000002"
+            },
+            "children": [
+              {
+                "string": "except on release days",
+                "uid": "dNote0002",
+                "create-time": 1764578880000,
+                ":create/user": {
+                  ":user/uid": "uSerA0000000000000000000001"
+                },
+                "edit-time": 1764578970000,
+                ":edit/user": {
+                  ":user/uid": "uSerB0000000000000000000002"
+                }
+              }
+            ]
+          },
+          {
+            "string": "",
+            "uid": "dNote0003",
+            "create-time": 1764579720000,
+            ":create/user": {
+              ":user/uid": "uSerA0000000000000000000001"
+            },
+            "edit-time": 1764579810000,
+            ":edit/user": {
+              ":user/uid": "uSerB0000000000000000000002"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "title": "Onboarding Guide",
+    "uid": "pOnbGuide",
+    "create-time": 1764586800000,
+    ":create/user": {
+      ":user/uid": "uSerA0000000000000000000001"
+    },
+    "edit-time": 1764586860000,
+    ":edit/user": {
+      ":user/uid": "uSerA0000000000000000000001"
+    },
+    "children": [
+      {
+        "string": "Owner:: [[Platform Team]]",
+        "uid": "aOwner001",
+        "create-time": 1764580740000,
+        ":create/user": {
+          ":user/uid": "uSerA0000000000000000000001"
+        },
+        "edit-time": 1764580830000,
+        ":edit/user": {
+          ":user/uid": "uSerB0000000000000000000002"
+        },
+        "refs": [
+          {
+            "uid": "pPlatform"
+          }
+        ],
+        ":block/refs": [
+          {
+            ":block/uid": "pPlatform"
+          }
+        ]
+      },
+      {
+        "string": "Status:: draft",
+        "uid": "aStatus01",
+        "create-time": 1764581160000,
+        ":create/user": {
+          ":user/uid": "uSerA0000000000000000000001"
+        },
+        "edit-time": 1764581250000,
+        ":edit/user": {
+          ":user/uid": "uSerB0000000000000000000002"
+        }
+      },
+      {
+        "string": "Setup",
+        "uid": "hSetup001",
+        "create-time": 1764583260000,
+        ":create/user": {
+          ":user/uid": "uSerA0000000000000000000001"
+        },
+        "edit-time": 1764583350000,
+        ":edit/user": {
+          ":user/uid": "uSerB0000000000000000000002"
+        },
+        "heading": 1,
+        "children": [
+          {
+            "string": "Install the CLI with `brew install example`",
+            "uid": "qA1b2C3d4",
+            "create-time": 1764581580000,
+            ":create/user": {
+              ":user/uid": "uSerA0000000000000000000001"
+            },
+            "edit-time": 1764581670000,
+            ":edit/user": {
+              ":user/uid": "uSerB0000000000000000000002"
+            }
+          },
+          {
+            "string": "```bash\nmake setup\nmake test```",
+            "uid": "cOdeBlk01",
+            "create-time": 1764582000000,
+            ":create/user": {
+              ":user/uid": "uSerA0000000000000000000001"
+            },
+            "edit-time": 1764582090000,
+            ":edit/user": {
+              ":user/uid": "uSerB0000000000000000000002"
+            }
+          },
+          {
+            "string": "Checks",
+            "uid": "hDeep0001",
+            "create-time": 1764582840000,
+            ":create/user": {
+              ":user/uid": "uSerA0000000000000000000001"
+            },
+            "edit-time": 1764582930000,
+            ":edit/user": {
+              ":user/uid": "uSerB0000000000000000000002"
+            },
+            "heading": 2,
+            "children": [
+              {
+                "string": "Run the smoke suite",
+                "uid": "cHeck0001",
+                "create-time": 1764582420000,
+                ":create/user": {
+                  ":user/uid": "uSerA0000000000000000000001"
+                },
+                "edit-time": 1764582510000,
+                ":edit/user": {
+                  ":user/uid": "uSerB0000000000000000000002"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "string": "Read __carefully__ and ^^highlight^^ the **key** parts",
+        "uid": "fMt000001",
+        "create-time": 1764583680000,
+        ":create/user": {
+          ":user/uid": "uSerA0000000000000000000001"
+        },
+        "edit-time": 1764583770000,
+        ":edit/user": {
+          ":user/uid": "uSerB0000000000000000000002"
+        }
+      },
+      {
+        "string": "{{embed: ((qA1b2C3d4))}}",
+        "uid": "eMbed0001",
+        "create-time": 1764584100000,
+        ":create/user": {
+          ":user/uid": "uSerA0000000000000000000001"
+        },
+        "edit-time": 1764584190000,
+        ":edit/user": {
+          ":user/uid": "uSerB0000000000000000000002"
+        }
+      },
+      {
+        "string": "{{[[embed]]: [[Release Process]]}}",
+        "uid": "eMbed0002",
+        "create-time": 1764584520000,
+        ":create/user": {
+          ":user/uid": "uSerA0000000000000000000001"
+        },
+        "edit-time": 1764584610000,
+        ":edit/user": {
+          ":user/uid": "uSerB0000000000000000000002"
+        }
+      },
+      {
+        "string": "Aliased: [the setup step](((qA1b2C3d4)))",
+        "uid": "aLias0001",
+        "create-time": 1764584940000,
+        ":create/user": {
+          ":user/uid": "uSerA0000000000000000000001"
+        },
+        "edit-time": 1764585030000,
+        ":edit/user": {
+          ":user/uid": "uSerB0000000000000000000002"
+        }
+      },
+      {
+        "string": "See [the process]([[Release Process]]) first",
+        "uid": "aLias0002",
+        "create-time": 1764585360000,
+        ":create/user": {
+          ":user/uid": "uSerA0000000000000000000001"
+        },
+        "edit-time": 1764585450000,
+        ":edit/user": {
+          ":user/uid": "uSerB0000000000000000000002"
+        }
+      },
+      {
+        "string": "Unknown: ((zZzZzZzZz))",
+        "uid": "uNknown01",
+        "create-time": 1764585780000,
+        ":create/user": {
+          ":user/uid": "uSerA0000000000000000000001"
+        },
+        "edit-time": 1764585870000,
+        ":edit/user": {
+          ":user/uid": "uSerB0000000000000000000002"
+        }
+      },
+      {
+        "string": "{{[[query]]: {and: [[TODO]] [[Onboarding Guide]]}}}",
+        "uid": "qUery0001",
+        "create-time": 1764586200000,
+        ":create/user": {
+          ":user/uid": "uSerA0000000000000000000001"
+        },
+        "edit-time": 1764586290000,
+        ":edit/user": {
+          ":user/uid": "uSerB0000000000000000000002"
+        }
+      },
+      {
+        "string": "First line\nsecond line of the same block",
+        "uid": "mUlti0001",
+        "create-time": 1764586620000,
+        ":create/user": {
+          ":user/uid": "uSerA0000000000000000000001"
+        },
+        "edit-time": 1764586710000,
+        ":edit/user": {
+          ":user/uid": "uSerB0000000000000000000002"
+        }
+      }
+    ]
+  },
+  {
+    "title": "Release Process",
+    "uid": "pRelProc1",
+    "create-time": 1764588240000,
+    ":create/user": {
+      ":user/uid": "uSerA0000000000000000000001"
+    },
+    "edit-time": 1764588300000,
+    ":edit/user": {
+      ":user/uid": "uSerA0000000000000000000001"
+    },
+    "children": [
+      {
+        "string": "Cut the branch",
+        "uid": "rStep0001",
+        "create-time": 1764587640000,
+        ":create/user": {
+          ":user/uid": "uSerA0000000000000000000001"
+        },
+        "edit-time": 1764587730000,
+        ":edit/user": {
+          ":user/uid": "uSerB0000000000000000000002"
+        },
+        "children": [
+          {
+            "string": "Tag it",
+            "uid": "rStep0002",
+            "create-time": 1764587220000,
+            ":create/user": {
+              ":user/uid": "uSerA0000000000000000000001"
+            },
+            "edit-time": 1764587310000,
+            ":edit/user": {
+              ":user/uid": "uSerB0000000000000000000002"
+            }
+          }
+        ]
+      },
+      {
+        "string": "Ship it, then update ((cOdeBlk01))",
+        "uid": "rStep0003",
+        "create-time": 1764588060000,
+        ":create/user": {
+          ":user/uid": "uSerA0000000000000000000001"
+        },
+        "edit-time": 1764588150000,
+        ":edit/user": {
+          ":user/uid": "uSerB0000000000000000000002"
+        }
+      }
+    ]
+  },
+  {
+    "title": "Projects/Apollo",
+    "uid": "pApollo01",
+    "create-time": 1764588840000,
+    ":create/user": {
+      ":user/uid": "uSerA0000000000000000000001"
+    },
+    "edit-time": 1764588900000,
+    ":edit/user": {
+      ":user/uid": "uSerA0000000000000000000001"
+    },
+    "children": [
+      {
+        "string": "Follows the [[Release Process]] and #urgent",
+        "uid": "pApol0001",
+        "create-time": 1764588660000,
+        ":create/user": {
+          ":user/uid": "uSerA0000000000000000000001"
+        },
+        "edit-time": 1764588750000,
+        ":edit/user": {
+          ":user/uid": "uSerB0000000000000000000002"
+        }
+      }
+    ]
+  },
+  {
+    "title": "Release v3.1",
+    "uid": "pRel31000",
+    "create-time": 1764589440000,
+    ":create/user": {
+      ":user/uid": "uSerA0000000000000000000001"
+    },
+    "edit-time": 1764589500000,
+    ":edit/user": {
+      ":user/uid": "uSerA0000000000000000000001"
+    },
+    "children": [
+      {
+        "string": "Faster sync, fewer conflicts",
+        "uid": "pRel31001",
+        "create-time": 1764589260000,
+        ":create/user": {
+          ":user/uid": "uSerA0000000000000000000001"
+        },
+        "edit-time": 1764589350000,
+        ":edit/user": {
+          ":user/uid": "uSerB0000000000000000000002"
+        }
+      }
+    ]
+  },
+  {
+    "title": "Platform Team",
+    "uid": "pPlatform",
+    "create-time": 1764589620000,
+    ":create/user": {
+      ":user/uid": "uSerA0000000000000000000001"
+    },
+    "edit-time": 1764589680000,
+    ":edit/user": {
+      ":user/uid": "uSerA0000000000000000000001"
+    }
+  },
+  {
+    "title": "TODO",
+    "uid": "TODO0000a",
+    "create-time": 1764589800000,
+    ":create/user": {
+      ":user/uid": "uSerA0000000000000000000001"
+    },
+    "edit-time": 1764589860000,
+    ":edit/user": {
+      ":user/uid": "uSerA0000000000000000000001"
+    }
+  },
+  {
+    "title": "DONE",
+    "uid": "DONE0000a",
+    "create-time": 1764589980000,
+    ":create/user": {
+      ":user/uid": "uSerA0000000000000000000001"
+    },
+    "edit-time": 1764590040000,
+    ":edit/user": {
+      ":user/uid": "uSerA0000000000000000000001"
+    }
+  }
+]

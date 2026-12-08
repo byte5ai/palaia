@@ -1,0 +1,59 @@
+{
+  "source": "roam",
+  "source_path": "fixture",
+  "vault": "golden",
+  "detected": false,
+  "dry_run": false,
+  "created": 5,
+  "already_imported": 0,
+  "unmappable": 1,
+  "total": 6,
+  "items": [
+    {
+      "source_path": "team-wiki.json",
+      "permalink": "imported/roam/team-wiki/december-1st-2025-ppggpcihol",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Roam Research (JSON export) note -> imported/roam/team-wiki/december-1st-2025-ppggpcihol",
+      "commit": true
+    },
+    {
+      "source_path": "team-wiki.json",
+      "permalink": "imported/roam/team-wiki/onboarding-guide-bplcldhncn",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Roam Research (JSON export) note -> imported/roam/team-wiki/onboarding-guide-bplcldhncn",
+      "commit": true
+    },
+    {
+      "source_path": "team-wiki.json",
+      "permalink": "imported/roam/team-wiki/release-process-ajgppcgjpd",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Roam Research (JSON export) note -> imported/roam/team-wiki/release-process-ajgppcgjpd",
+      "commit": true
+    },
+    {
+      "source_path": "team-wiki.json",
+      "permalink": "imported/roam/team-wiki/projects/apollo-npjacbmcac",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Roam Research (JSON export) note -> imported/roam/team-wiki/projects/apollo-npjacbmcac",
+      "commit": true
+    },
+    {
+      "source_path": "team-wiki.json",
+      "permalink": "imported/roam/team-wiki/release-fjcabnkaff",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Roam Research (JSON export) note -> imported/roam/team-wiki/release-fjcabnkaff",
+      "commit": true
+    }
+  ],
+  "skipped": [
+    {
+      "source_path": "team-wiki.json",
+      "reason": "3 page(s) without any text were not imported ('Platform Team', 'TODO', 'DONE'); Roam keeps a page for every reference and daily note. Links to them stay plain [[links]]"
+    }
+  ]
+}

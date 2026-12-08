@@ -174,7 +174,7 @@ def test_files_two_sources_claim_alike_ask_which(
     ("body", "params", "complaint"),
     [
         (b"not a zip at all", {}, "not a readable zip"),
-        (None, {"source": "evernote"}, "Known sources"),
+        (None, {"source": "no-such-tool"}, "Known sources"),
     ],
 )
 @pytest.mark.parametrize("route", ["preview", "apply"])
