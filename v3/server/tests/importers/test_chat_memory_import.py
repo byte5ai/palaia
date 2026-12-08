@@ -39,6 +39,7 @@ from palaia_hub.importers import (
     get_source,
     item_from_text,
     items_from_directory,
+    sources,
 )
 from palaia_hub.importers.chat_memory import (
     ChatMemorySource,
@@ -361,14 +362,30 @@ def test_detection_never_claims_other_sources(items: Sequence[SourceItem]) -> No
     assert {_source(name).detect(items) for name in CHAT_SOURCES} == {0}
 
 
-def test_neighbours_keep_their_own_folders() -> None:
-    bm = items_from_directory(FIXTURES / "import-basic-memory" / "source").items
-    v2 = items_from_directory(FIXTURES / "import-v2" / "source").items
-    assert detect_source(bm).name == "basic-memory"
-    assert detect_source(v2).name == "v2"
+#: Every other source's golden export: the chat sources must claim none.
+NEIGHBOUR_EXPORTS = sorted(
+    folder
+    for folder in FIXTURES.glob("import-*/source")
+    if folder.parent.name.removeprefix("import-") not in CHAT_SOURCES
+)
+
+
+@pytest.mark.parametrize("folder", NEIGHBOUR_EXPORTS, ids=lambda folder: folder.parent.name)
+def test_neighbours_keep_their_own_exports(folder: Path) -> None:
+    items = items_from_directory(folder).items
+    assert items
+    assert {name: _source(name).detect(items) for name in CHAT_SOURCES} == dict.fromkeys(
+        CHAT_SOURCES, 0
+    )
+
+
+def test_neighbours_do_not_claim_a_pasted_answer() -> None:
     pasted = [_item(STRICT, "pasted.md")]
-    assert get_source("basic-memory").detect(pasted) == 0
-    assert get_source("v2").detect(pasted) == 0
+    others = {name: source for name, source in sources().items() if name not in CHAT_SOURCES}
+    assert {"v2", "basic-memory"} <= set(others)
+    assert {name: source.detect(pasted) for name, source in others.items()} == dict.fromkeys(
+        others, 0
+    )
 
 
 def test_an_export_from_another_app_is_refused_with_the_fix() -> None:

@@ -1,0 +1,41 @@
+{
+  "entity": "all",
+  "timeline": [
+    {
+      "subject": "Maya",
+      "predicate": "assigned_to",
+      "object": "auth migration",
+      "valid_from": "2026-01-15",
+      "valid_to": null,
+      "current": true
+    },
+    {
+      "subject": "Maya",
+      "predicate": "completed",
+      "object": "auth migration",
+      "valid_from": "2026-02-01",
+      "valid_to": null,
+      "current": true
+    },
+    {
+      "subject": "Kai",
+      "predicate": "works_on",
+      "object": "Vega",
+      "valid_from": "2026-03-02",
+      "valid_to": null,
+      "current": true
+    },
+    {
+      "subject": "Maya",
+      "predicate": "reports-to",
+      "object": "Kai",
+      "valid_from": "2026-04-01T08:30:00Z",
+      "valid_to": null,
+      "current": true
+    }
+  ],
+  "count": 4,
+  "total": 10,
+  "offset": 4,
+  "limit": 4
+}

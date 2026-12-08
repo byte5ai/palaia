@@ -123,14 +123,23 @@ capability a user would notice.
 - **No import into a memory palaia cannot write.** A memory made by a newer
   palaia is refused already at the preview, with what to do, instead of
   failing at the first note. (#739)
+- **Bring your MemPalace knowledge graph and your Mem0 memories.**
+  `palaia import mempalace` reads the facts MemPalace's own
+  `mempalace_kg_timeline` tool lists; `palaia import mem0` reads what Mem0's
+  own listing returns (the Python library, the platform, or `mem0 list
+  --output json`). Each fact or memory lands in the inbox for the curator,
+  or as notes with `--as note`; facts that are no longer true come along as
+  history, and memories Mem0 replaced or let expire are left out unless you
+  ask for them. Your Mem0 API key stays on your computer. Running the
+  import again brings only what is new. (#742)
 - **Bring along what claude.ai, ChatGPT and Gemini remember about you.**
   These apps give no file of their memory, so palaia gives you a prompt for
   each: paste it into a chat there and import the answer through your AI
   tool, the dashboard or `palaia import claude-ai|chatgpt|gemini-app` (or
-  `auto`). Every memory lands in the inbox
-  for the curator, with the app, its category and the date it was saved.
-  Lines that are no memory are listed with the reason, and importing the
-  same answer again adds nothing. The prompts are in
+  `auto`). Every memory lands in the inbox for the curator, with the app,
+  its category and the date it was saved. Lines that are no memory are
+  listed with the reason, and importing the same answer again adds
+  nothing. The prompts are in
   `docs/import-mappings.md`, which also says plainly that Copilot and
   Windsurf memories have no way out. (#741)
 
