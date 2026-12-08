@@ -30,6 +30,7 @@ const CLIENT: GuidedClient = {
   name: "Test Client",
   icon: DummyIcon,
   estimate: "one command · 1 min",
+  when: "For testing the connect panel.",
   command: (origin, profile, token) =>
     `connect ${origin}/mcp/${profile} --token ${token ?? TOKEN_PLACEHOLDER}`,
   prompt: (origin, profile, token) =>

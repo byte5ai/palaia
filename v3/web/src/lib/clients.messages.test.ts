@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { CLIENT_TEXTS, CLIENTS, wizardClients } from "./clients";
+import { CLIENT_TEXTS, CLIENTS, whenToUse, wizardClients } from "./clients";
 import { clientMessages, clientText } from "./clients.messages";
 
 const de = clientMessages.byLocale.de;
@@ -23,6 +23,9 @@ describe("the app list in the page's language", () => {
   it("holds every text the setup shows of every app it offers", () => {
     const { cloud, local } = wizardClients();
     for (const client of [...cloud, ...local]) {
+      // Issue 734: every card says when it is the one.
+      expect(held.has(client.when), client.id).toBe(true);
+      if (client.whenCloudReady) expect(held.has(client.whenCloudReady), client.id).toBe(true);
       if (client.kind === "notYet") {
         expect(held.has(client.planNote), client.id).toBe(true);
       }
@@ -38,6 +41,19 @@ describe("the app list in the page's language", () => {
           expect(held.has(client.earlierSetupHint), client.id).toBe(true);
         }
       }
+    }
+  });
+
+  it("says when to pick an app, and the extension only without cloud access (issue 734)", () => {
+    const desktop = CLIENTS.find((client) => client.id === "claude-desktop")!;
+    const claude = CLIENTS.find((client) => client.id === "claude-ai")!;
+    expect(whenToUse(desktop, false)).toBe(CLIENT_TEXTS.claudeDesktopWhen);
+    expect(whenToUse(desktop, true)).toBe(CLIENT_TEXTS.claudeDesktopWhenCloud);
+    expect(whenToUse(claude, false)).toBe(whenToUse(claude, true));
+    expect(whenToUse(claude, true)).toMatch(/web.*Claude Desktop.*phone/);
+    for (const client of CLIENTS) {
+      expect(client.when, client.id).toMatch(/^For /);
+      expect(clientText(client.when, de), client.id).toMatch(/^Für /);
     }
   });
 

@@ -17,7 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { connectPanelMessages } from "../../components/ConnectPanel.messages";
 import { ToastProvider } from "../../components/Toast";
-import type { SetupStatus, SignedInApp, TokenInfo } from "../../lib/api/client";
+import type { SelfTestResult, SetupStatus, SignedInApp, TokenInfo } from "../../lib/api/client";
 import { CLAUDE_CODE_CLIENT_ID } from "../../lib/clients";
 import { clientMessages } from "../../lib/clients.messages";
 import { formatMessages } from "../../lib/format.messages";
@@ -69,6 +69,9 @@ function fakeHub(initial: SetupStatus) {
   const state = {
     status: initial,
     unreachable: 0,
+    // What the self-test answers once the address is reachable; a test can
+    // replace it (a check that fails, an address that is refused).
+    selfTest: null as SelfTestResult | null,
     tokens: [] as TokenInfo[],
     signIns: [] as SignedInApp[],
   };
@@ -142,18 +145,26 @@ function fakeHub(initial: SetupStatus) {
             managed: false,
           },
         ]);
-      case "POST /api/exposure/selftest":
+      case "POST /api/exposure/selftest": {
+        // As the hub answers: each result in English, and as a code with
+        // the values it names (issue 734).
+        const metadata = `${body.public_url}/.well-known/oauth-authorization-server`;
         if (state.unreachable > 0) {
           state.unreachable -= 1;
+          const detail = `nothing answered at ${metadata} within 8s.`;
+          const params = { url: metadata, seconds: "8" };
           return json({
             checked_url: body.public_url,
             reachable: false,
-            status_code: 0,
-            latency_ms: 0,
-            error: "the address did not answer.",
-            checks: [{ id: "discovery", passed: false, detail: "no answer." }],
+            status_code: null,
+            latency_ms: null,
+            error: detail,
+            error_code: "no_answer",
+            error_params: params,
+            checks: [{ id: "discovery", passed: false, detail, code: "no_answer", params }],
           });
         }
+        if (state.selfTest) return json(state.selfTest);
         state.status = { ...s, cloud_verified: true };
         return json({
           checked_url: body.public_url,
@@ -161,25 +172,40 @@ function fakeHub(initial: SetupStatus) {
           status_code: 200,
           latency_ms: 80,
           error: "",
+          error_code: null,
+          error_params: {},
           checks: [
-            { id: "discovery", passed: true, detail: "sign-in details found." },
+            {
+              id: "discovery",
+              passed: true,
+              detail: `sign-in details found for ${body.public_url}.`,
+              code: "signin_found",
+              params: { issuer: body.public_url },
+            },
             {
               id: "mcp",
               passed: true,
               detail: "the AI connection answers and asks for sign-in.",
+              code: "ai_connection_answers",
+              params: {},
             },
             {
               id: "admin_private",
               passed: true,
               detail: "the admin API stays private.",
+              code: "stays_private",
+              params: {},
             },
             {
               id: "dashboard_private",
               passed: true,
               detail: "the dashboard stays private.",
+              code: "stays_private",
+              params: {},
             },
           ],
         });
+      }
       default:
         if (method === "DELETE" && url.pathname.startsWith("/api/auth/tokens/")) {
           const id = decodeURIComponent(url.pathname.split("/").pop()!);
@@ -411,6 +437,62 @@ describe("first-run setup", () => {
       await screen.findByRole("heading", { name: /cloud access works/i }),
     ).toBeInTheDocument();
     expect(screen.getByText("Dashboard stays private")).toBeInTheDocument();
+    // Issue 734: each result worded by the page from the hub's code.
+    expect(screen.getByText(`Sign-in details found for ${PUBLIC}.`)).toBeInTheDocument();
+    expect(
+      screen.getByText("The AI connection answers and asks for sign-in."),
+    ).toBeInTheDocument();
+    expect(screen.getByText("The admin area stays private.")).toBeInTheDocument();
+    expect(screen.getByText("The dashboard stays private.")).toBeInTheDocument();
+  });
+
+  it("says in plain words why an address can't be checked, after checking for a while", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const hub = fakeHub(
+        freshStatus({
+          goal: "cloud",
+          vaults: ["work"],
+          profiles: ["default"],
+          owner_configured: true,
+          mode: "cloud",
+          configured_mode: "cloud",
+          sign_in_active: true,
+          configured_sign_in: true,
+          issuer: PUBLIC,
+          configured_issuer: PUBLIC,
+          public_url: PUBLIC,
+          cloud_ready: true,
+        }),
+      );
+      const host = new URL(PUBLIC).hostname;
+      hub.state.selfTest = {
+        checked_url: PUBLIC,
+        reachable: false,
+        status_code: null,
+        latency_ms: null,
+        error:
+          `${host} does not lead anywhere yet (its name does not resolve). A new public ` +
+          "address can take a few minutes; check again shortly.",
+        error_code: "not_resolving",
+        error_params: { host },
+        checks: [],
+      };
+      renderWizard();
+
+      expect(await screen.findByText(/not reachable yet/i)).toBeInTheDocument();
+      // palaia checks by itself for three minutes, then says what is wrong.
+      await vi.advanceTimersByTimeAsync(190_000);
+      expect(await screen.findByText("Not working yet")).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          `${host} doesn't lead anywhere yet (its name is not known yet). A new public ` +
+            "address can take a few minutes; check again shortly.",
+        ),
+      ).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("keeps checking a new public address by itself until it answers", async () => {
@@ -477,6 +559,20 @@ describe("first-run setup", () => {
     expect(apps[1]).toMatch(/^ChatGPT/);
     expect(apps.some((a) => /Claude Code CLI/.test(a))).toBe(true);
     expect(screen.getByText(`${PUBLIC}/mcp/default`)).toBeInTheDocument();
+    // Issue 734: each card says when it is the one; with cloud access the
+    // Claude connector covers Claude Desktop, so the extension is not needed.
+    expect(apps[0]).toContain("For Claude on the web, in Claude Desktop and on your phone.");
+    expect(apps.find((a) => a.startsWith("Claude Desktop"))).toContain(
+      "Only needed without cloud access.",
+    );
+    expect(apps.every((a) => /For |Only needed/.test(a))).toBe(true);
+    // The address names the tool set, not a memory.
+    expect(
+      screen.getByText(
+        "“default” in the address is palaia's default tool set, not a memory. It includes all " +
+          "your memories, unless you change that under Settings › Advanced.",
+      ),
+    ).toBeInTheDocument();
     // Issue 714: Claude's menu as Anthropic's help pages name it today.
     expect(screen.getByText(/open customize → connectors\./i)).toBeInTheDocument();
     expect(screen.queryByText(/settings → connectors/i)).not.toBeInTheDocument();
@@ -666,6 +762,12 @@ describe("first-run setup", () => {
       .getAllByRole("radio")
       .find((r) => /^Claude(?! Desktop| Code)/.test(r.textContent ?? ""));
     expect(claude).toHaveTextContent(/needs cloud access/i);
+    // Issue 734: without cloud access, the extension is Claude Desktop's way in.
+    const desktop = screen
+      .getAllByRole("radio")
+      .find((r) => /^Claude Desktop/.test(r.textContent ?? ""));
+    expect(desktop).toHaveTextContent("For Claude Desktop without cloud access.");
+    expect(screen.queryByText(/only needed without cloud access/i)).not.toBeInTheDocument();
     fireEvent.click(claude!);
     expect(
       screen.getByRole("button", { name: /turn on cloud access/i }),
@@ -1044,8 +1146,11 @@ describe("first-run setup in the browser's language (issue 704)", () => {
     await screen.findByRole("heading", { name: "Verbinde deine KI-App" });
     const cards = () => screen.getAllByRole("radio");
     const names = cards().map((card) => card.textContent ?? "");
-    expect(names).toContain("Eine andere KI-Appein paar Minuten");
-    expect(names).toContain("Claude Code CLIeinmal einfügen · 1 Min.");
+    expect(names).toContain(
+      "Eine andere KI-Appein paar Minuten" +
+        "Für jede App, die einen Server über seine Adresse hinzufügen kann.",
+    );
+    expect(names).toContain("Claude Code CLIeinmal einfügen · 1 Min.Für Claude Code im Terminal.");
     expect(names.some((name) => name.startsWith("ChatGPT Desktop / Codex"))).toBe(true);
 
     for (const name of names) {
@@ -1102,6 +1207,10 @@ describe("first-run setup in the browser's language (issue 704)", () => {
     const first = renderWizard("/onboarding?step=connect");
     await screen.findByRole("heading", { name: "Verbinde deine KI-App" });
     expect(screen.getByRole("button", { name: "Cloud-Zugang einschalten" })).toBeInTheDocument();
+    // Issue 734: each card says when it is the one, in German.
+    expect(
+      screen.getAllByRole("radio").find((r) => /^Claude Desktop/.test(r.textContent ?? "")),
+    ).toHaveTextContent("Für Claude Desktop ohne Cloud-Zugang.");
     expectNoEnglish();
     fireEvent.click(screen.getAllByRole("radio").find((r) => /^ChatGPT(?! Desktop)/.test(r.textContent ?? ""))!);
     expect(await screen.findByText(/^Verbinde ChatGPT auf deinem Computer direkt/)).toBeInTheDocument();
@@ -1127,10 +1236,109 @@ describe("first-run setup in the browser's language (issue 704)", () => {
     await screen.findByRole("heading", { name: "Verbinde deine KI-App" });
     // Claude's own menu in German (issue 714).
     expect(screen.getByText(/Anpassen → Connectors\./)).toBeInTheDocument();
+    // Issue 734: Claude covers Claude Desktop, and the address names a tool set.
+    const cards = screen.getAllByRole("radio").map((r) => r.textContent ?? "");
+    expect(cards[0]).toContain("Für Claude im Browser, in Claude Desktop und auf dem Handy.");
+    expect(cards.find((c) => c.startsWith("Claude Desktop"))).toContain(
+      "Nur ohne Cloud-Zugang nötig.",
+    );
+    expect(
+      screen.getByText(
+        "„default“ in der Adresse ist palaias Standard-Tool-Set, kein Gedächtnis. Es enthält " +
+          "alle deine Gedächtnisse, solange du das nicht unter Settings › Advanced änderst.",
+      ),
+    ).toBeInTheDocument();
     expectNoEnglish();
     fireEvent.click(screen.getAllByRole("radio").find((r) => /^ChatGPT(?! Desktop)/.test(r.textContent ?? ""))!);
     expect(await screen.findByText(/^Damit ChatGPT im Browser Notizen speichern kann/)).toBeInTheDocument();
     expect(screen.getByText(/^Öffne auf chatgpt\.com/)).toBeInTheDocument();
+    expectNoEnglish();
+  });
+
+  it("says in German what each check of the cloud address found (issue 734)", async () => {
+    prefer(["de"]);
+    const status = freshStatus({
+      goal: "cloud",
+      vaults: ["standard"],
+      profiles: ["default"],
+      owner_configured: true,
+      mode: "cloud",
+      configured_mode: "cloud",
+      sign_in_active: true,
+      configured_sign_in: true,
+      issuer: PUBLIC,
+      configured_issuer: PUBLIC,
+      public_url: PUBLIC,
+      cloud_ready: true,
+    });
+    // Everything passes.
+    fakeHub(status);
+    const passing = renderWizard();
+    expect(
+      await screen.findByRole("heading", { name: "Der Cloud-Zugang funktioniert" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(`Anmeldedaten für ${PUBLIC} gefunden.`)).toBeInTheDocument();
+    expect(
+      screen.getByText("Die KI-Verbindung antwortet und verlangt eine Anmeldung."),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Die Verwaltung bleibt privat.")).toBeInTheDocument();
+    expect(screen.getByText("Das Dashboard bleibt privat.")).toBeInTheDocument();
+    expect(screen.queryByText(/sign-in details found|stays private\./i)).not.toBeInTheDocument();
+    expectNoEnglish();
+    passing.unmount();
+
+    // Two checks fail: one side did not answer, the other redirected.
+    const hub = fakeHub(status);
+    hub.state.selfTest = {
+      checked_url: PUBLIC,
+      reachable: false,
+      status_code: 200,
+      latency_ms: 80,
+      error: `could not confirm that the admin API stays private: nothing answered at ${PUBLIC}/api/info within 8s.`,
+      error_code: "no_answer",
+      error_params: { url: `${PUBLIC}/api/info`, seconds: "8" },
+      checks: [
+        {
+          id: "discovery",
+          passed: true,
+          detail: `sign-in details found for ${PUBLIC}.`,
+          code: "signin_found",
+          params: { issuer: PUBLIC },
+        },
+        {
+          id: "admin_private",
+          passed: false,
+          detail: `could not confirm that the admin API stays private: nothing answered at ${PUBLIC}/api/info within 8s.`,
+          code: "no_answer",
+          params: { url: `${PUBLIC}/api/info`, seconds: "8" },
+        },
+        {
+          id: "dashboard_private",
+          passed: false,
+          detail:
+            `${PUBLIC}/ answered HTTP 302, a redirect to https://login.example.com/ instead of ` +
+            "refusing, so palaia cannot confirm that the dashboard stays private.",
+          code: "not_refused_redirect",
+          params: { url: `${PUBLIC}/`, status: "302", location: "https://login.example.com/" },
+        },
+      ],
+    };
+    renderWizard();
+    expect(
+      await screen.findByText(
+        "palaia kann nicht bestätigen, dass die Verwaltung privat bleibt: Unter " +
+          `${PUBLIC}/api/info hat innerhalb von 8 Sekunden nichts geantwortet.`,
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        `${PUBLIC}/ hat mit HTTP 302 (eine Weiterleitung auf https://login.example.com/) ` +
+          "geantwortet, statt abzulehnen. palaia kann also nicht bestätigen, dass das Dashboard " +
+          "privat bleibt. Richte den Tunnel auf palaias Cloud-Eingang (Port 8422 auf dem " +
+          "Server); der lehnt das ab.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/could not confirm|answered HTTP/i)).not.toBeInTheDocument();
     expectNoEnglish();
   });
 
