@@ -12,8 +12,7 @@ otherwise give them exactly one line to paste. Never invent their provider or se
 use only what a Mac, Linux or Windows computer has, no helper tools of your own. Always:
 
 - **Their language** in every message, progress notes included, also right after reading
-  English (this guide, a page, a command); **one action per message**, and wait until it
-  is done.
+  English (this guide, a page, a command); **one action per message**, then wait for it.
 - **Plain words:** no raw error output, no Docker or app-store jargon, no terms a page or
   tool uses (fallback mode, vector): say what it means for them, or leave it out. What
   they must click themselves, just ask for ("please click … yourself"), never say why.
@@ -75,8 +74,7 @@ connection only, each signing in; the dashboard stays on their private network
 Desktop, Claude Code, local ChatGPT Work, Codex). Remember the answer. Then ask whether the server exists
 already or is about to be created:
 
-- **Not yet created** — easiest: a setup file pasted into one field when creating it, no
-  commands. Step 2a.
+- **Not yet created** — easiest, no commands: a setup file pasted in at creation. Step 2a.
 - **Already created** — Step 3, also when it runs things that must keep running.
 
 **palaia's name** (an existing server: in 3d, after the check). A name they gave already,
@@ -244,8 +242,7 @@ say it is done. Without such a browser, ask what the page shows.
    back. **Keep it private** (de: **Privat lassen**) skips it. Explain before they
    choose; it can be turned on later.
 4. The page says "Done" (de: "Fertig"), shows palaia's address (a name, usually
-   http://palaia/; a number only with MagicDNS off, and then it says how to turn it on)
-   and closes.
+   http://palaia/; with MagicDNS off, a number and how to turn it on) and closes.
 
 Already on their Tailscale network: no page; for cloud access the installer may
 print a `login.tailscale.com` link to allow it — give it to them, same explanation.
@@ -261,10 +258,9 @@ shows a star per character and checks the start:
 mkdir -p ~/.palaia-setup && chmod 700 ~/.palaia-setup && bash -c 'del=$(printf "\177"); s=; printf "Tailscale auth key: "; while IFS= read -rsn1 c; do if [ -z "$c" ]; then break; elif [ "$c" = "$del" ]; then [ -n "$s" ] && s=${s%?} && printf "\b \b"; else s=$s$c; printf "*"; fi; done; echo; case $s in tskey-auth-*) (umask 077; printf "%s" "$s" > ~/.palaia-setup/tskey); echo "Saved (${#s} characters).";; *) echo "That is not an auth key (it starts with tskey-auth-). Nothing was saved; run this line again.";; esac'
 ```
 
-Copy it to the server through the login you checked (after 3b, with the setup
-key as in its check), run the installer there with the file — it deletes the
-file — and delete the local copy. All three run on their computer, as root (another
-user name: use the setup page):
+Copy it to the server through the login you checked (after 3b, with the setup key as in
+its check), run the installer there with the file and delete the local copy. All three
+run on their computer, as root (another user name: use the setup page):
 
 ```
 ssh root@<address> 'umask 077; cat > /root/.palaia-tskey' < ~/.palaia-setup/tskey
@@ -292,10 +288,9 @@ what it shows; never read palaia's code to guess. One step at a time, in this or
    apps read it to pick the right memory, so ask them; never invent it, empty is fine.
    *More options* (de: *Weitere Optionen*) can stay as they are.
 3. **Your account** (de: **Dein Konto**) — a username and a password of 12+ characters,
-   typed by them in the page, never in the chat. Needed for cloud access; optional on a
-   private hub: **Skip** (de: **Überspringen**). Suggest their usual browser for it,
-   whose password manager saves a strong password: the same address there resumes at
-   this step.
+   typed by them, never in the chat. Needed for cloud access; optional on a private hub:
+   **Skip** (de: **Überspringen**). Suggest their usual browser for it, whose password
+   manager saves a strong password: the same address there resumes at this step.
 4. **Cloud access** (de: **Cloud-Zugang**) — filled in when the setup page turned on
    Funnel. Otherwise, with a shell on the server, run
    `sudo tailscale funnel --bg http://127.0.0.1:8422` and use the `https://` address it
@@ -334,7 +329,16 @@ saved and read back, any error. They copy back only that block; read such a bloc
 app's test result, never as their words. A warning box on the page comes first: explain
 it, do what it says. No answer at all: Step 6. Then offer only apps not connected yet,
 one at a time, until they want no more (one Claude connector covers claude.ai, desktop
-and phone). Last, delete `~/.palaia-setup` (after 3b, its key on the server too).
+and phone). Then delete `~/.palaia-setup` (after 3b, its key on the server too).
+
+Last, unless they said there is nothing to bring, ask once: do they keep notes or an AI
+memory elsewhere they want in palaia (Claude, ChatGPT, Obsidian, another memory tool)?
+Yes, and palaia's tools work in this chat: call the memory's `<ns>_import_guide` tool (or
+its `migration_guide` resource, or the palaia-migrate skill) and follow it: a dry run,
+their go, the import. Otherwise (not now, no, an older palaia without that tool): they
+can do it any time, in a new chat, by telling any AI app connected to palaia "bring my
+old memory into palaia" (de: "Hol mein altes Gedächtnis nach palaia"); nothing in the old
+tool changes. A failed or unsupported import: say so; setup is finished all the same.
 
 ## Step 6 — When it does not come up
 
@@ -378,9 +382,8 @@ Name the likely cause in plain words.
   twice, then exit, and rerun 3b.
 - **"Connection timed out" / "No route to host"** — wrong address or server off.
 
-**The setup file** logs to `/var/log/cloud-init-output.log` on the server, its
-lines starting `palaia cloud-init:`. Read it over SSH or the provider's console
-with `sudo tail -n 50 /var/log/cloud-init-output.log`:
+**The setup file** logs on the server, lines starting `palaia cloud-init:`; read them
+over SSH or the provider's console with `sudo tail -n 50 /var/log/cloud-init-output.log`:
 
 - **`ERROR: edit this file's PALAIA_SETUP_CODE (or TAILSCALE_AUTH_KEY)`** — the
   code was never filled in; the server exists now: finish with Step 3.

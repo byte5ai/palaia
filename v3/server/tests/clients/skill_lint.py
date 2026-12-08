@@ -89,8 +89,11 @@ MAX_BODY_LINES = 300
 #: English-German list would repeat every English label and cost more).
 #: Issue #700 made the key step speak the computer's language, so 3b names
 #: the German form of each message it reacts to (1 line).
+#: Issue #745 ends Step 5 with one question: an existing memory to bring
+#: along, and the sentence that starts it later (9 lines with its blank line;
+#: 6 won back by shorter wording elsewhere, net 3).
 #: This leaves room for those and no more.
-MAX_BODY_LINES_FOR: dict[str, int] = {"palaia-install": 394}
+MAX_BODY_LINES_FOR: dict[str, int] = {"palaia-install": 397}
 
 _FRONTMATTER_RE = re.compile(r"\A---\n(?P<yaml>.*?)\n---\n(?P<body>.*)\Z", re.DOTALL)
 

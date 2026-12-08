@@ -50,7 +50,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from .skill_lint import CLIENTS_ROOT, parse_skill
+from .skill_lint import CLIENTS_ROOT, discover_skills, parse_skill
 
 V3_ROOT = CLIENTS_ROOT.parent
 REPO_ROOT = V3_ROOT.parent
@@ -166,6 +166,12 @@ _NOT_FROM_DEPLOY: dict[str, str] = {
     "https://github.com/byte5ai/palaia/releases/tag/v3.<version>": (
         "the release page v3-cut-release.yml creates; GitHub's 'latest' is a v2 release"
     ),
+    # Step 5's last question (#745) hands a yes to the migration guide the
+    # hub serves with each memory (#744): a tool and a resource, the hub's,
+    # not deploy files. test_the_last_question_hands_over_to_the_hubs_migration_guide
+    # checks both against a built gateway.
+    "<ns>_import_guide": "each memory's migration guide tool, <ns> its tool namespace",
+    "migration_guide": "the name of the migration guide resource the hub lists",
 }
 
 #: Tokens inside a quote that name something palaia ships: absolute paths,
@@ -837,6 +843,9 @@ _LABEL_SOURCES: dict[str, tuple[tuple[Path, str], ...]] = {
     "Connect an AI app": ((_ONBOARDING_TEXTS, "stepConnect"),),
     "Add to Claude": ((_COMPONENTS / "AddToClaudeButton.messages.ts", "label"),),
     "Connected": ((_CONNECT_STEP_TEXTS, "connected"), (_CONNECT_PANEL_TEXTS, "connected")),
+    # Not a button: the sentence the setup's finished step shows for bringing
+    # an existing memory in, which Step 5's last question gives too (#745).
+    "bring my old memory into palaia": ((_ONBOARDING_TEXTS, "migratePhrase"),),
 }
 
 #: A label as the skill writes it: bold, italic or quoted, its text optionally
@@ -1479,3 +1488,91 @@ def test_the_closing_offer_lists_only_apps_not_connected_yet() -> None:
     ) in step5
     steps = _catalog_entries(_CONNECT_STEP_TEXTS, "claudeSteps")["en"]
     assert any("Your phone's Claude app gets palaia from there." in step for step in steps)
+
+
+# --- the last question: an existing memory to bring along (#745) ------------
+
+
+@dataclass(frozen=True)
+class _Connection:
+    """What an AI app connected to one memory (key ``work``) is shown."""
+
+    namespace: str
+    read_only: dict[str, bool | None]  # tool name: its readOnlyHint
+    resources: dict[str, str]  # resource name: its address
+    instructions: str
+
+
+def _connection() -> _Connection:
+    import asyncio
+
+    from fastmcp import Client
+
+    from palaia_hub.gateway.build import build_gateway
+    from palaia_hub.gateway.config import GatewayConfig, ProfileConfig, VaultMountConfig
+    from palaia_hub.gateway.fake_vault import FakeVaultService
+
+    work = VaultMountConfig(key="work", name="work", purpose="Work notes.")
+    config = GatewayConfig(vaults=[work], profiles=[ProfileConfig(path="default", vaults=["work"])])
+    server = build_gateway(config, {"work": FakeVaultService()}).profile_servers["default"]
+
+    async def listing() -> _Connection:
+        async with Client(server) as client:
+            tools = await client.list_tools()
+            resources = await client.list_resources()
+            init = client.initialize_result
+        return _Connection(
+            namespace=work.namespace,
+            read_only={
+                t.name: t.annotations.readOnlyHint if t.annotations else None for t in tools
+            },
+            resources={r.name: str(r.uri) for r in resources},
+            instructions=(init.instructions or "") if init else "",
+        )
+
+    return asyncio.run(listing())
+
+
+def test_the_last_question_hands_over_to_the_hubs_migration_guide() -> None:
+    """#745: once a note was saved and read back and the further apps are
+    connected, Step 5 asks once about an existing memory. A yes goes to the
+    migration guide the hub serves with each memory (#744): its read-only
+    import_guide tool, which every client can call, or its resource, or the
+    palaia-migrate skill. Everything else gets the sentence that starts it
+    later, which the setup's finished step shows too (the label test above
+    reads it from that catalog, in each language), and which a new chat must
+    recognise from the hub's own instructions. get.palaia.ai/skill serves
+    this page from main at once, while a released hub may not have the guide
+    yet, so an older palaia without the tool gets the sentence only."""
+    body = " ".join(_skill_body().split())
+    step5 = body[body.index("## Step 5") : body.index("## Step 6")]
+    assert body.count("Last, unless they said there is nothing to bring, ask once:") == 1
+    last = step5[step5.index("Last, unless they said there is nothing to bring") :]
+    assert step5.index("Then offer only apps not connected yet") < step5.index(last)
+    assert "(Claude, ChatGPT, Obsidian, another memory tool)?" in last
+    assert (
+        "Yes, and palaia's tools work in this chat: call the memory's `<ns>_import_guide` tool "
+        "(or its `migration_guide` resource, or the palaia-migrate skill) and follow it: a dry "
+        "run, their go, the import."
+    ) in last
+    assert "Otherwise (not now, no, an older palaia without that tool)" in last
+    assert "any time, in a new chat, by telling any AI app connected to palaia" in last
+    assert "nothing in the old tool changes" in last
+    assert "A failed or unsupported import: say so; setup is finished all the same." in last
+
+    hub = _connection()
+    tool = "<ns>_import_guide".replace("<ns>", hub.namespace)
+    assert hub.read_only.get(tool) is True, (
+        f"the hub lists no read-only {tool!r}; Step 5 tells the assistant to call it"
+    )
+    assert hub.resources.get("migration_guide", "").endswith("/work/migration_guide"), hub.resources
+    phrases = {
+        lang: texts["migratePhrase"] for lang, texts in _web_catalog(_ONBOARDING_TEXTS).items()
+    }
+    assert set(phrases) == {"en", "de"}, phrases
+    for lang, phrase in phrases.items():
+        assert phrase in hub.instructions, (
+            f"the hub's instructions do not name the {lang!r} sentence {phrase!r}, so a new "
+            "chat given only that sentence would not find the migration guide"
+        )
+    assert "palaia-migrate" in {path.name for path in discover_skills()}

@@ -1102,6 +1102,45 @@ describe("first-run setup in the browser's language (issue 704)", () => {
     expectNoEnglish();
   });
 
+  // Issue 745: someone who set palaia up without an assistant learns at the
+  // end how to bring an existing memory in — the sentence the install skill
+  // gives, which any connected AI app answers with the migration guide.
+  it.each([
+    {
+      languages: ["en-US", "en"],
+      title: "You're set up",
+      hint:
+        "Have notes or an AI memory somewhere else? Any time, tell an AI app connected to " +
+        "palaia “bring my old memory into palaia”. Nothing in the old tool is changed.",
+    },
+    {
+      languages: ["de-DE", "de"],
+      title: "Alles eingerichtet",
+      hint:
+        "Notizen oder ein KI-Gedächtnis woanders? Sag jederzeit einer mit palaia verbundenen " +
+        "KI-App „Hol mein altes Gedächtnis nach palaia“. Im alten Tool ändert sich nichts.",
+    },
+  ])("ends by saying how to bring an old memory in ($title)", async ({ languages, title, hint }) => {
+    prefer(languages);
+    fakeHub(
+      freshStatus({
+        goal: "private",
+        vaults: ["work"],
+        profiles: ["default"],
+        owner_configured: true,
+        sign_in_active: true,
+        configured_sign_in: true,
+        client_connected: true,
+      }),
+    );
+    renderWizard();
+
+    const heading = await screen.findByRole("heading", { name: title });
+    const panel = within(heading.closest("section")!);
+    expect(panel.getByText(hint)).toBeInTheDocument();
+    if (languages[0] === "de-DE") expectNoEnglish();
+  });
+
   it("says in German how long ago the key was used, with one period", async () => {
     // German `timeAgo` ends in an abbreviation ("vor 2 Min."): the status
     // line must not add a second period after it.
