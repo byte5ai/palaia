@@ -11,9 +11,14 @@ Every check is bounded and safe to run from a dashboard request:
 
 - **Public addresses only.** Registry content is unverified, so an address
   that is or resolves to loopback, a private network, link-local (cloud
-  metadata) or any other non-global address is never contacted. A redirect
-  is followed only to another public address.
-- **Bounded.** Each request has a timeout and the body is never read.
+  metadata) or any other non-global address is never contacted. Every
+  request goes to an address checked that way, never to the name: the name
+  travels in the ``Host`` header and in TLS (SNI and the certificate
+  check), so a name that resolves elsewhere a moment later (DNS rebinding)
+  cannot point a request at the hub's own network. A redirect is followed
+  only to another public address, checked again.
+- **Bounded.** Each request has a timeout and no answer's body is read,
+  the one that ends the session included.
 - **Cached.** A result is kept on disk (a day when the server answered,
   five minutes when it did not, so a passing outage can be retried), so
   opening an entry again does not contact its server again.
@@ -27,7 +32,9 @@ import logging
 import socket
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from http.cookiejar import CookieJar, DefaultCookiePolicy
 from pathlib import Path
+from typing import Any
 from urllib.parse import urljoin, urlsplit
 
 import httpx
@@ -96,7 +103,13 @@ class RemoteReachability:
     ) -> None:
         self._cache = DiskCache(cache_dir)
         self._owns_client = client is None
-        self._client = client or httpx.AsyncClient(timeout=timeout_seconds, follow_redirects=False)
+        # No cookie jar: a request names the checked address, which many hosts
+        # can share, so a jar would hand one server's cookies to another.
+        self._client = client or httpx.AsyncClient(
+            timeout=timeout_seconds,
+            follow_redirects=False,
+            cookies=CookieJar(policy=DefaultCookiePolicy(allowed_domains=[])),
+        )
         self._timeout = timeout_seconds
         self._resolve = resolver or _system_resolver
 
@@ -125,8 +138,8 @@ class RemoteReachability:
         self._cache.set(f"reach:{url}", {"usable": result.usable, "reason": result.reason})
         return result
 
-    async def _public(self, url: str) -> str | None:
-        """``None`` when ``url`` may be contacted, else the reason not."""
+    async def _public(self, url: str) -> list[str] | str:
+        """The addresses ``url`` may be contacted at, else the reason not."""
         parts = urlsplit(url)
         if parts.scheme not in ("https", "http") or not parts.hostname:
             return "its address is not a web address."
@@ -137,41 +150,82 @@ class RemoteReachability:
             return "its address does not resolve."
         if not addresses or not all(_is_public(a) for a in addresses):
             return "its address is not on the public internet."
-        return None
+        return list(dict.fromkeys(addresses))
 
     async def _probe(self, url: str) -> ReachResult:
         current = url
         for _ in range(MAX_REDIRECTS + 1):
-            refusal = await self._public(current)
-            if refusal:
-                return ReachResult(False, refusal)
+            addresses = await self._public(current)
+            if isinstance(addresses, str):
+                return ReachResult(False, addresses)
             try:
-                async with self._client.stream(
-                    "POST", current, json=_INITIALIZE, headers=_HEADERS, timeout=self._timeout
-                ) as response:
-                    status = response.status_code
-                    location = response.headers.get("location")
-                    session = response.headers.get("mcp-session-id")
+                address, status, headers = await self._send(
+                    "POST", current, addresses, json=_INITIALIZE, headers=_HEADERS
+                )
             except httpx.HTTPError as exc:
                 return ReachResult(False, f"it could not be reached ({type(exc).__name__}).")
+            location = headers.get("location")
             if status in (307, 308) and location:
                 current = urljoin(current, location)
                 continue
             if 200 <= status < 300:
+                session = headers.get("mcp-session-id")
                 if session:
-                    await self._end_session(current, session)
+                    await self._end_session(current, address, session)
                 return ReachResult(True)
             if status in (401, 403):
                 return ReachResult(False, "it needs a sign-in palaia cannot do yet.")
             return ReachResult(False, f"it answered HTTP {status}.")
         return ReachResult(False, "it redirects too often.")
 
-    async def _end_session(self, url: str, session: str) -> None:
-        """Close the session the check opened, as a polite client would."""
+    async def _send(
+        self,
+        method: str,
+        url: str,
+        addresses: list[str],
+        *,
+        headers: dict[str, str],
+        json: Any = None,
+    ) -> tuple[str, int, httpx.Headers]:
+        """Send one request to the first of ``addresses`` that connects.
+
+        The connection goes to the checked address itself, never to the
+        name in ``url``; the name travels in the ``Host`` header and in TLS,
+        where it is what the certificate is checked against. Only a failed
+        connection moves on to the next address: nothing was sent there.
+        No redirect is followed and the answer's body is not read: leaving
+        the stream closes it unread. Returns the address that answered, the
+        status and the headers.
+        """
+        target = httpx.URL(url)
+        name = {"Host": target.netloc.decode("ascii")}
+        tls = {"sni_hostname": target.raw_host.decode("ascii")}
+
+        async def at(address: str) -> tuple[str, int, httpx.Headers]:
+            async with self._client.stream(
+                method,
+                target.copy_with(host=address),
+                json=json,
+                headers={**headers, **name},
+                extensions=tls,
+                timeout=self._timeout,
+                follow_redirects=False,
+            ) as response:
+                return address, response.status_code, response.headers
+
+        *others, last = addresses
+        for address in others:
+            try:
+                return await at(address)
+            except (httpx.ConnectError, httpx.ConnectTimeout):
+                continue
+        return await at(last)
+
+    async def _end_session(self, url: str, address: str, session: str) -> None:
+        """Close the session the check opened, as a polite client would,
+        at the address that opened it."""
         try:
-            await self._client.delete(
-                url, headers={"mcp-session-id": session}, timeout=self._timeout
-            )
+            await self._send("DELETE", url, [address], headers={"mcp-session-id": session})
         except httpx.HTTPError:
             pass
 
