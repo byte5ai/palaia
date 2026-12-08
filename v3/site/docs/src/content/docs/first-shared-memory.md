@@ -77,6 +77,10 @@ From here:
 
 - [Your memory](/memory/) explains what's actually happening when something
   gets saved, and how to look through it yourself.
+- [Bring your existing memory](/bring-your-memory/) moves what your other AI
+  tools and note apps remember into palaia. An AI assistant that sets palaia
+  up for you asks about it once at the end; any connected AI app starts it
+  when you say "bring my old memory into palaia".
 - [Teach it to look things up and save things on its own](/connect/) (each
   tool's connect page has this section) makes the behavior above automatic
   rather than something you have to ask for every time.

@@ -28,9 +28,12 @@ you don't need to know the details below.
   titles. Nothing is written until you say yes.
 - **It only adds.** Notes land in their own folder, `imported/<source>/`,
   in the memory you chose. What a chat app or a memory service remembered
-  about you comes in as short entries that palaia files into notes shortly
-  after, the same way as anything your AI saves (see
-  [Your memory](/memory/)).
+  about you (claude.ai, ChatGPT, Gemini, MemPalace's facts, Mem0) comes in
+  as short entries in the memory's inbox, shown as **To file** under
+  Memories, for palaia's curator to file into notes (see
+  [Your memory](/memory/)). The curator runs an AI model, so it is off
+  unless you turn it on, and the Docker image does not include the model
+  runner it starts; until it runs, these entries stay in the inbox.
 - **Running it again is safe.** What came in before is skipped, so you can
   repeat an import after adding to the old tool.
 - **Passwords and keys stay with you.** Where a tool needs a key to export,
@@ -52,10 +55,12 @@ Your AI picks the one that fits; you can also take one yourself.
   Import**. You see the same preview and import with one click (a zip of up
   to 16 MB, at most 8 MB per file in it).
 - **The command line on your hub.** If you can open a terminal on the
-  machine that runs palaia, `palaia import <source> <folder or zip> --vault
-  <memory folder> --dry-run` shows the preview; run it again without
-  `--dry-run` to import. In the Docker install, put `docker exec palaia` in
-  front.
+  machine that runs palaia, `palaia import <source> <folder, zip or file>
+  --vault <memory folder> --dry-run` shows the preview; run it again
+  without `--dry-run` to import. In the Docker install, copy the export into
+  the container first: the [deploy
+  guide](https://github.com/byte5ai/palaia/blob/main/v3/deploy/README.md#importing-memory-from-another-tool-issue-739)
+  has the steps.
 
 Chat apps (claude.ai, ChatGPT, Gemini) have no download for their memory.
 Your AI gives you a short request to paste into a new chat in that app;

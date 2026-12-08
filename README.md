@@ -41,7 +41,7 @@ Think Home Assistant, for your AI tools.
 </p>
 
 > [!NOTE]
-> **palaia v3 is a release candidate (`3.0.0-rc13`).** Everything below works and is
+> **palaia v3 is a release candidate (`3.0.0-rc14`).** Everything below works and is
 > tested. Try it, keep backups, and [tell us what breaks](https://github.com/byte5ai/palaia/issues).
 > palaia v2 is [retired](#already-using-palaia-v2) and gets critical fixes only.
 
@@ -50,6 +50,10 @@ Think Home Assistant, for your AI tools.
 - **Your AI tools remember, together.** Tell one assistant about a decision and the
   others know it too. Your memory is a folder of plain Markdown notes you can open in
   any editor (Obsidian opens it as-is), search, and back up like any other files.
+- **Bring the memory you already have.** Tell any connected AI "bring my old memory
+  into palaia". It brings notes and memories over from about 25 tools and apps, such as
+  Claude Code, ChatGPT, Obsidian, Notion, Evernote and Mem0, and shows you what it
+  would import before it does ([how](v3/site/docs/src/content/docs/bring-your-memory.md)).
 - **Set up a tool once, use it everywhere.** Install an add-on in palaia and every
   connected AI can use it. No more pasting the same configuration into five apps.
 - **Your agents can work as a team.** An AI session on your laptop can hand a task
