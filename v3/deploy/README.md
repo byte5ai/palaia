@@ -333,6 +333,47 @@ folder; it has to be writable for the hub. The hub log names the folder when
 it loads the model ("loading embedding model … from …"). Backups leave both
 folders out: a restored hub downloads the model again on first use.
 
+## Importing memory from another tool (issue #739)
+
+Most exports go in through the dashboard: **Memories › Import** takes a zip
+of up to 16 MB, shows what would be created and what cannot be taken, and
+imports on your go. A connected AI tool can do the same through the import
+tools (see [`docs/import-mappings.md`](../docs/import-mappings.md#ways-to-run-an-import)).
+For a bigger export, run the `palaia import` command inside the container.
+It reads a zip, so zip a folder export first.
+
+```bash
+# 1. Find the folder of the memory to import into (one name/path pair per memory).
+docker exec palaia cat /data/vaults.yaml
+
+# 2. Copy the zip into the data volume. Streaming it through `docker exec`
+#    writes it as the hub's own user, which can read and later delete it.
+docker exec -i palaia sh -c 'cat > /data/import.zip' < export.zip
+
+# 3. Check first: what would be created, and what cannot be taken and why.
+docker exec palaia palaia import auto /data/import.zip --vault /data/vaults/work --dry-run
+
+# 4. Import, then delete the copy.
+docker exec palaia palaia import auto /data/import.zip --vault /data/vaults/work
+docker exec palaia rm /data/import.zip
+```
+
+`auto` detects the source from the files; name it instead (`v2`,
+`basic-memory`, …) when the check says the files fit more than one.
+`palaia import --help` lists the sources this image knows. With compose,
+`docker compose exec -T hub …` (from the folder with the compose file) does
+the same as `docker exec palaia …`; `-T` lets step 2's `<` through. The `<`
+needs a Linux or macOS shell; on Windows, run the steps in WSL.
+
+The hub can keep running: the command writes into the same memory folder
+the hub serves, and the hub picks the new notes up like any other change
+to the folder. Running the import again is safe; everything imported before
+is skipped. The import writes only into `imported/<source>/` (and `inbox/`
+for items meant for review) and changes nothing already in the memory.
+
+> The steps above are checked against a local `palaia serve`, not yet
+> against the container itself.
+
 ## mDNS (`http://palaia.local:8420`)
 
 The container runs a small announcer (`mdns_announce.py`, python-zeroconf)

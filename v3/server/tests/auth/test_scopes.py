@@ -53,3 +53,11 @@ def test_capture_is_a_write_and_inbox_status_a_read() -> None:
 
     assert required_scope_for_action("work", "capture") == "vault:work:write"
     assert required_scope_for_action("work", "inbox_status") == "vault:work:read"
+
+
+def test_both_import_tools_need_the_write_scope() -> None:
+    """Issue #739: a preview writes nothing, but it only prepares a write."""
+    from palaia_hub.gateway.vault_protocol import IMPORT_TOOL_ACTIONS
+
+    for action in IMPORT_TOOL_ACTIONS:
+        assert required_scope_for_action("work", action) == "vault:work:write"

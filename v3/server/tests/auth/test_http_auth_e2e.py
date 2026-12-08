@@ -194,6 +194,24 @@ async def test_read_only_token_cannot_capture(tmp_path: Path) -> None:
 
 
 @pytest.mark.anyio
+async def test_a_read_only_token_cannot_even_preview_an_import(tmp_path: Path) -> None:
+    """Issue #739: the import preview needs the write scope too."""
+    app, store = _build_app(tmp_path)
+    reader = store.create("reader", "alpha", ["vault:work:read"])
+
+    async with app.router.lifespan_context(app):
+        transport = mcp_client_transport(app, "http://testserver/mcp/alpha/", token=reader.token)
+        async with Client(transport) as client:
+            result = await client.call_tool_mcp(
+                "work_memory_import_preview",
+                {"source": "auto", "files": [{"path": "a.md", "text": "x"}]},
+            )
+
+    assert result.isError is True
+    assert "vault:work:write" in "".join(getattr(b, "text", "") for b in result.content)
+
+
+@pytest.mark.anyio
 async def test_inbox_status_needs_the_read_scope(tmp_path: Path) -> None:
     app, store = _build_app(tmp_path)
     write_only = store.create("writer", "alpha", ["vault:work:write"])

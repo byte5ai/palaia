@@ -40,6 +40,12 @@ Running the same command again is safe and does nothing new — every entry
 already imported is recognized and skipped, so re-running after saving a few
 more things in v2 only brings over what's new.
 
+No shell on the hub's machine? Zip the `hot/`, `warm/` and `cold/` folders
+and upload the zip on the dashboard's **Memories › Import** page: it shows
+the same report first and imports on your go (zips up to 16 MB). A hub in
+Docker runs the command above inside its container; the steps are in
+[`deploy/README.md`](../deploy/README.md#importing-memory-from-another-tool-issue-739).
+
 ## What changes
 
 - **One hub, not one install per machine.** v2 was a Python package each

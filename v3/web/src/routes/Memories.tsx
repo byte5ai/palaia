@@ -1,5 +1,6 @@
 import { Outlet, useOutletContext } from "react-router-dom";
 
+import { LinkButton } from "../components/Button";
 import { PageHeader } from "../components/PageHeader";
 import { TabLinks } from "../components/TabLinks";
 import type { EventStreamState } from "../lib/events";
@@ -13,6 +14,7 @@ export function Memories() {
       <PageHeader
         title="Memories"
         description="What your AI apps saved, and what palaia wants you to check."
+        actions={<LinkButton to="/memories/import">Import</LinkButton>}
       />
       <TabLinks
         label="Memories"
