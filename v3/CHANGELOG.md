@@ -281,6 +281,11 @@ the `:beta` channel.
   serves, and read its package fields in a spelling it does not use, so
   every npm, PyPI or NuGet listing was refused and container images were
   never recognized. (#735)
+- **The add-ons' internet network goes with the last add-on that used it.**
+  palaia creates one network through which add-ons with internet access
+  reach the internet; it stayed after the last such add-on was removed. It
+  is now removed with it, and kept while an add-on that uses it is only
+  stopped. (#813)
 - **A note's YAML can no longer use up the server's memory.** Frontmatter
   whose YAML aliases repeat each other (`b: [*a, *a]`, `c: [*b, *b]`, …)
   unfolds from a few hundred bytes into billions of values; indexing such

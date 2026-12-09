@@ -88,7 +88,13 @@ class FakeDocker:
             label = json.loads(params["filters"])["label"][0]
             k, _, v = label.partition("=")
             found = [
-                {"Id": c["Id"], "Labels": c["Config"]["Labels"]}
+                {
+                    "Id": c["Id"],
+                    "Labels": c["Config"]["Labels"],
+                    # Docker lists a container's networks whether or not
+                    # it runs.
+                    "NetworkSettings": {"Networks": dict(c["NetworkSettings"]["Networks"])},
+                }
                 for c in self.containers.values()
                 if c["Config"]["Labels"].get(k) == v
             ]
@@ -123,6 +129,13 @@ class FakeDocker:
             if method == "GET" and action == "json":
                 return httpx.Response(200, json=item)
             if action == "start":
+                missing = [
+                    net
+                    for net in item["NetworkSettings"]["Networks"]
+                    if net not in self.networks and net not in {"host", "bridge", "none"}
+                ]
+                if missing:
+                    return httpx.Response(404, json={"message": f"network {missing[0]} not found"})
                 item["State"] = {"Status": "running", "Running": True}
                 for index, net in enumerate(item["NetworkSettings"]["Networks"].values()):
                     net["IPAddress"] = f"172.30.{index}.2"
@@ -153,11 +166,13 @@ class FakeDocker:
             net = self.networks.get(name)
             if net is None:
                 return httpx.Response(404, json={"message": "network not found"})
-            # Like Docker: the containers attached, keyed by id.
+            # Like Docker: the running containers attached, keyed by id. A
+            # stopped one is left out, and does not keep the network from
+            # being removed (it then fails to start).
             attached = {
                 c["Id"]: {"Name": c["Name"].lstrip("/")}
                 for c in self.containers.values()
-                if name in c["NetworkSettings"]["Networks"]
+                if name in c["NetworkSettings"]["Networks"] and c["State"].get("Running")
             }
             if method == "GET" and action == "":
                 return httpx.Response(200, json={**net, "Containers": attached})
