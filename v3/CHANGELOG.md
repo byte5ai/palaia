@@ -14,6 +14,23 @@ capability a user would notice.
 
 ### Install and update
 
+- **Choose which updates you get.** Settings › Updates is a new area of the
+  dashboard: it shows the version you're running and lets you choose
+  "Releases only" (the default) or "Test versions too". With test versions,
+  palaia offers whichever is newer, the newest release or the newest test
+  version. The choice takes effect right away, without a restart, and
+  "Check now" asks at once. Before the first release, "Releases only" says
+  that there is no release yet. (#783)
+- **Update with one click.** Where palaia has its small updater (servers
+  set up with the `get.palaia.ai` line and the Raspberry Pi image, once the
+  updater is installed), Settings › Updates shows "Update now" and follows
+  the update to the end, through palaia's restart; a failed update says why
+  and the old version keeps running. Other installs keep the step-by-step
+  instructions. The "Update available" notice at the top of the dashboard
+  links to the new page. (#783)
+- **`:beta` gets releases too.** A release that is newer than the last
+  test version is now also published as `:beta`, so `docker pull
+  ghcr.io/byte5ai/palaia:beta` always gets the newest. (#783)
 - **An update helper on your server, for the dashboard's update button.**
   The installer (`curl -fsSL https://get.palaia.ai | sh`) and the Raspberry
   Pi image now set up a small helper that installs an update when palaia's

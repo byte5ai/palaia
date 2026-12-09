@@ -201,21 +201,9 @@ yet, it installs the newest test version and says so. With
 `PALAIA_CHANNEL=beta` it installs whichever is newer: the newest release or
 the newest test version.
 
-**Update from the dashboard.** The line also sets up a small update helper
-on the server, so the dashboard's **Update now** button works: when you
-press it, the helper runs the installer of the new version for you, with
-the same options your palaia was installed with. It keeps your data, ports,
-name and cloud access, just as running the line again would. What it can
-and cannot do:
-
-- It only updates to a newer, published version of palaia; it never goes
-  back to an older one and never installs anything else.
-- If the new version does not start, it goes back to the version that ran
-  before and says so in the dashboard.
-- It opens no port and does not listen on the network. It only acts on a
-  request palaia writes into its own data folder.
-- It is not on servers installed before this helper existed. Run the line
-  once more to add it; until then the dashboard shows the steps instead.
+**Update from the dashboard.** The line also sets up the small updater
+behind the dashboard's **Update now** button; see
+[Later: updating](#later-updating).
 
 To start from scratch instead, add `PALAIA_FRESH=1`. The installer stops
 palaia and backs up its data to `/var/backups/palaia/`, in a file only
@@ -250,8 +238,41 @@ regardless.
 
 ## Later: updating
 
-Phase one keeps this manual and honest about it — there is no silent
-in-place update:
+The dashboard's **Settings › Updates** shows the version you're running and
+whether a newer one exists. **Check now** asks right away; when a newer
+version is published, a notice also appears at the top of the dashboard.
+
+**Which updates you get** is your choice there:
+
+- **Releases only** (the default) — finished releases.
+- **Test versions too** — also the test versions, which come earlier and
+  may still have rough edges. palaia then offers whichever is newer: the
+  newest release or the newest test version.
+
+The choice takes effect right away; palaia doesn't restart for it. Before the
+first release, "Releases only" has nothing to offer yet and says so.
+
+**Update now.** On a server set up with the `get.palaia.ai` line, and on the
+Raspberry Pi image, palaia has a small updater next to it. Then Settings ›
+Updates shows **Update now** when an update is on offer: palaia downloads the
+new version, restarts with it, and the page shows how it went. Your data,
+ports, name and cloud access stay. If the new version doesn't start, the old
+one keeps running and the page says why. A server set up before the updater
+existed gets it when you run the `get.palaia.ai` line once more.
+
+What the updater can and cannot do:
+
+- It only updates to a newer, published version of palaia. It never goes
+  back to an older one and never installs anything else.
+- On a server set up with the line, it runs the new version's installer
+  with the options your palaia was installed with, just as running the line
+  again would. On the Raspberry Pi it switches palaia to the new image.
+- It opens no port and does not listen on the network. It only acts on a
+  request palaia writes into its own data folder.
+
+**Without the updater** (Docker Compose, a plain `docker run`), Settings ›
+Updates shows the steps for your kind of install instead. With the compose
+file:
 
 ```bash
 docker pull ghcr.io/byte5ai/palaia:stable
@@ -264,10 +285,7 @@ updates palaia too (see [Update or start fresh](#update-or-start-fresh)).
 The Raspberry Pi image has the same button.
 
 Your data lives in the named volume, not the container, so this is safe —
-pulling a newer image and recreating the container keeps everything. The
-dashboard footer shows the version you're running; when a newer one is
-published, a notice appears at the top of the dashboard with the steps for
-your kind of install.
+pulling a newer image and recreating the container keeps everything.
 
 If you install through a self-hosting app store (Umbrel, CasaOS, Runtipi,
 TrueNAS SCALE, and similar), check there first — those platforms often

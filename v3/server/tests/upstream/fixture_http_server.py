@@ -16,7 +16,7 @@ from __future__ import annotations
 import argparse
 
 import uvicorn
-from fastmcp import FastMCP
+from fastmcp import Context, FastMCP
 from fastmcp.server.auth.providers.jwt import StaticTokenVerifier
 from fastmcp.server.dependencies import get_http_headers
 
@@ -33,6 +33,15 @@ def build_server(required_token: str | None) -> FastMCP:
     def echo(text: str) -> str:
         """Echo text back, prefixed so the caller can prove where it came from."""
         return f"fixture-http-upstream echo: {text}"
+
+    #: Per MCP session, like a browser page that belongs to one session.
+    counts: dict[str, int] = {}
+
+    @server.tool
+    def count(ctx: Context) -> int:
+        """How often this tool was called in the caller's MCP session."""
+        counts[ctx.session_id] = counts.get(ctx.session_id, 0) + 1
+        return counts[ctx.session_id]
 
     @server.tool
     def ping() -> str:

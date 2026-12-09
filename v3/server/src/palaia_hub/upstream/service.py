@@ -33,8 +33,9 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass
+from typing import Any
 
 from fastmcp import Client
 from fastmcp.client.transports import (
@@ -44,7 +45,8 @@ from fastmcp.client.transports import (
     StreamableHttpTransport,
 )
 from fastmcp.server import create_proxy
-from fastmcp.server.providers.proxy import FastMCPProxy
+from fastmcp.server.providers.proxy import FastMCPProxy, StatefulProxyClient
+from mcp.shared.exceptions import McpError
 
 from .models import UpstreamConfig
 from .secrets import SecretStore, SecretStoreError
@@ -96,6 +98,78 @@ class UpstreamStatus:
         return len(self.tools)
 
 
+def _session_lost(exc: McpError) -> bool:
+    """The server no longer knows the session (it restarted): the MCP client
+    turns its 404 into this error, and the server never ran the request."""
+    return exc.error.code == 32600 and exc.error.message == "Session terminated"
+
+
+class _StatefulUpstreamClient(StatefulProxyClient[ClientTransport]):
+    """One session per client session with palaia, renewed when it is lost.
+
+    A container add-on that restarted (an update, a crash, the supervisor
+    starting it again) has forgotten every session. The request that finds
+    out never ran there, so it is sent once more on a new session, and that
+    session is kept for the client's next calls (#493).
+    """
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._renewing = asyncio.Lock()
+
+    async def _again_if_lost(self, call: Callable[[], Awaitable[Any]]) -> Any:
+        lost = self._session_state.session_task
+        try:
+            return await call()
+        except McpError as exc:
+            if not _session_lost(exc):
+                raise
+        # Concurrent calls of one client may all find the session lost; only
+        # the first renews it, the others use the session it opened.
+        async with self._renewing:
+            if self._session_state.session_task is lost:
+                await self._disconnect(force=True)
+                # fastmcp 3.4.11 leaves `_connect` unannotated; it is what
+                # `async with` runs.
+                await self._connect()  # type: ignore[no-untyped-call]
+        return await call()
+
+    def new(self) -> _StatefulUpstreamClient:
+        client = super().new()
+        assert isinstance(client, _StatefulUpstreamClient)
+        # Each client session's copy renews its own session.
+        client._renewing = asyncio.Lock()
+        return client
+
+    async def call_tool_mcp(self, *args: Any, **kwargs: Any) -> Any:
+        parent = super().call_tool_mcp
+        return await self._again_if_lost(lambda: parent(*args, **kwargs))
+
+    async def list_tools(self, *args: Any, **kwargs: Any) -> Any:
+        parent = super().list_tools
+        return await self._again_if_lost(lambda: parent(*args, **kwargs))
+
+    async def list_resources(self, *args: Any, **kwargs: Any) -> Any:
+        parent = super().list_resources
+        return await self._again_if_lost(lambda: parent(*args, **kwargs))
+
+    async def list_resource_templates(self, *args: Any, **kwargs: Any) -> Any:
+        parent = super().list_resource_templates
+        return await self._again_if_lost(lambda: parent(*args, **kwargs))
+
+    async def read_resource(self, *args: Any, **kwargs: Any) -> Any:
+        parent = super().read_resource
+        return await self._again_if_lost(lambda: parent(*args, **kwargs))
+
+    async def list_prompts(self, *args: Any, **kwargs: Any) -> Any:
+        parent = super().list_prompts
+        return await self._again_if_lost(lambda: parent(*args, **kwargs))
+
+    async def get_prompt(self, *args: Any, **kwargs: Any) -> Any:
+        parent = super().get_prompt
+        return await self._again_if_lost(lambda: parent(*args, **kwargs))
+
+
 @dataclass
 class _Connection:
     """Cached per-upstream transport + client, so one child process serves
@@ -104,6 +178,9 @@ class _Connection:
     transport: ClientTransport
     client: Client[ClientTransport]
     proxy: FastMCPProxy | None = None
+    #: For a ``stateful`` upstream: hands each client session with palaia
+    #: its own session to the server, kept until that client session ends.
+    stateful: _StatefulUpstreamClient | None = None
 
 
 def _disable_inbound_header_forwarding(transport: ClientTransport) -> None:
@@ -289,9 +366,15 @@ class UpstreamService:
                 connection = await self._build_connection(config)
                 self._connections[key] = connection
             if connection.proxy is None:
-                connection.proxy = create_proxy(
-                    connection.client, name=f"palaia-upstream-{config.key}"
-                )
+                if connection.stateful is not None:
+                    connection.proxy = FastMCPProxy(
+                        client_factory=connection.stateful.new_stateful,
+                        name=f"palaia-upstream-{config.key}",
+                    )
+                else:
+                    connection.proxy = create_proxy(
+                        connection.client, name=f"palaia-upstream-{config.key}"
+                    )
                 _disable_inbound_header_forwarding(connection.transport)
             return connection.proxy
 
@@ -412,7 +495,23 @@ class UpstreamService:
             timeout=config.connect_timeout,
             init_timeout=config.connect_timeout,
         )
-        return _Connection(transport=transport, client=client)
+        stateful = None
+        if config.stateful:
+            # No handler is forwarded to the connecting client, the same as
+            # the stateless path's plain Client: an upstream never gets to
+            # ask a client's model for text (sampling), ask its person
+            # something (elicitation) or read its roots through palaia.
+            stateful = _StatefulUpstreamClient(
+                transport,
+                timeout=config.connect_timeout,
+                init_timeout=config.connect_timeout,
+                roots=None,
+                sampling_handler=None,
+                elicitation_handler=None,
+                log_handler=None,
+                progress_handler=None,
+            )
+        return _Connection(transport=transport, client=client, stateful=stateful)
 
     def _require_secret(self, config: UpstreamConfig, name: str) -> str:
         if self._secret_store is None:
@@ -435,6 +534,11 @@ class UpstreamService:
         connection = self._connections.pop(key, None)
         if connection is None:
             return
+        if connection.stateful is not None:
+            try:
+                await connection.stateful.clear()  # type: ignore[no-untyped-call]
+            except Exception as exc:  # noqa: BLE001 — shutdown must not raise
+                logger.warning("closing the sessions to %r did not finish cleanly: %s", key, exc)
         try:
             # `ClientTransport.close()` carries no annotations in fastmcp
             # 3.4.11 (it is `async def close(self):`), so mypy's strict mode

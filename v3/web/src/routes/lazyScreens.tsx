@@ -53,3 +53,6 @@ export const Telegram = lazy(() =>
 export const ToolProfiles = lazy(() =>
   import("./ToolProfiles").then((m) => ({ default: m.ToolProfiles })),
 );
+export const Updates = lazy(() =>
+  import("./settings/Updates").then((m) => ({ default: m.Updates })),
+);

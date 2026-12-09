@@ -62,26 +62,19 @@ export interface OwnerAccountState {
   configured: boolean;
 }
 
-/**
- * `GET /api/update/check` (SPEC-501). Hand-written for the same reason as
- * `SignInInfo` above: the route returns `dict[str, Any]` (no Pydantic
- * response model — see `palaia_hub.app`'s `update_check` handler), so the
- * generator types it as `{[key: string]: unknown}`.
- */
-export interface UpdateGuidance {
-  kind: "store" | "command" | "manual";
+/** SPEC-501 and its amendment of 2026-12-09: the update check, the update
+ * channel and the update button — generated, since the routes are mounted
+ * unconditionally like `/api/info`. */
+export type UpdateGuidance = components["schemas"]["UpdateGuidanceOut"];
+export type UpdateCheckResponse = components["schemas"]["UpdateCheckOut"];
+export type UpdateStatus = components["schemas"]["UpdateStatusOut"];
+export type UpdateRun = components["schemas"]["UpdateRunOut"];
+export type UpdateChannel = components["schemas"]["UpdateChannelIn"]["update_channel"];
+export type UpdateInstallResult = components["schemas"]["UpdateInstallOut"];
+/** The `detail` of a refused `POST /api/update/install` (409). */
+export interface UpdateRefusal {
+  code: "no_updater" | "version_not_available" | "already_running" | string;
   message: string;
-  commands: string[];
-}
-export interface UpdateCheckResponse {
-  state: "up_to_date" | "update_available" | "cannot_check";
-  channel: "edge" | "beta" | "stable";
-  current_version: string;
-  latest_version: string | null;
-  checked_at: number;
-  deployment: string;
-  reason: string | null;
-  guidance: UpdateGuidance;
 }
 
 /** `GET /api/session` (SPEC-401 deliverable #6) — mirrors the route in
@@ -1242,8 +1235,19 @@ export const api = {
     return infoInFlight;
   },
   /** SPEC-501: "up to date" / "update available" / "could not check", plus
-   * per-deployment guidance for the dashboard's update banner. */
+   * per-deployment guidance for the dashboard's update banner. Checks the
+   * registry on every call — "Check now" is this call again. */
   updateCheck: () => getJson<UpdateCheckResponse>("/api/update/check"),
+  /** The update channel, the host updater (if any), a request it has not
+   * finished, and how the last update went. */
+  updateStatus: () => getJson<UpdateStatus>("/api/update/status"),
+  /** "Releases only" (`stable`) or "Test versions too" (`beta`). */
+  setUpdateChannel: (channel: UpdateChannel) =>
+    putJson<UpdateStatus>("/api/update/channel", { update_channel: channel }),
+  /** Ask the host updater to install `version`; refused with 409 and an
+   * `UpdateRefusal` detail. */
+  requestUpdateInstall: (version: string) =>
+    postJson<UpdateInstallResult>("/api/update/install", { version }),
 
   // ---- SPEC-401: the admin session ----
   /** Who is signed in on this browser, and whether this hub requires it.

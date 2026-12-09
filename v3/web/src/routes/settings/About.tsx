@@ -1,8 +1,8 @@
 /**
- * Settings › About & updates: which palaia this is, whether a newer one
- * exists and how to get it, and how the owner signs in to this dashboard
- * (SPEC-204 #4: in words a non-developer reads, "Sign in with GitHub",
- * never a protocol name).
+ * Settings › About: which palaia this is, and how the owner signs in to this
+ * dashboard (SPEC-204 #4: in words a non-developer reads, "Sign in with
+ * GitHub", never a protocol name). Updates have their own area, Settings ›
+ * Updates (SPEC-501 amendment 2026-12-09).
  */
 import { useEffect, useState } from "react";
 
@@ -15,7 +15,7 @@ import {
   PageHeader,
   StatusPill,
 } from "../../components";
-import type { InfoResponse, SignInInfo, UpdateCheckResponse } from "../../lib/api/client";
+import type { InfoResponse, SignInInfo } from "../../lib/api/client";
 import { api } from "../../lib/api/client";
 import { docsUrl } from "../../lib/docs";
 import { __version__ } from "../../version";
@@ -39,17 +39,10 @@ function signInSummary(signIn: SignInInfo): { label: string; detail: string } {
   };
 }
 
-function updateLine(check: UpdateCheckResponse): { tone: "ok" | "info" | "neutral"; label: string } {
-  if (check.state === "update_available") return { tone: "info", label: "Update available" };
-  if (check.state === "up_to_date") return { tone: "ok", label: "Up to date" };
-  return { tone: "neutral", label: "Couldn't check" };
-}
-
-const HEADER = <PageHeader title="About & updates" back={{ to: "/settings", label: "Settings" }} />;
+const HEADER = <PageHeader title="About" back={{ to: "/settings", label: "Settings" }} />;
 
 export function About() {
   const [info, setInfo] = useState<InfoResponse | null | undefined>(undefined);
-  const [check, setCheck] = useState<UpdateCheckResponse | null | undefined>(undefined);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
@@ -61,14 +54,6 @@ export function About() {
       })
       .catch(() => {
         if (!cancelled) setInfo(null);
-      });
-    api
-      .updateCheck()
-      .then((value) => {
-        if (!cancelled) setCheck(value);
-      })
-      .catch(() => {
-        if (!cancelled) setCheck(null);
       });
     return () => {
       cancelled = true;
@@ -96,33 +81,17 @@ export function About() {
 
   const signIn = (info as { sign_in?: SignInInfo }).sign_in ?? null;
   const version = typeof info.version === "string" ? info.version : __version__;
-  const channel = typeof info.channel === "string" ? info.channel : null;
-  const update = check ? updateLine(check) : null;
 
   return (
     <div className="stack narrow">
       {HEADER}
       <Card>
-        <CardHeader
-          title="Version"
-          actions={update ? <StatusPill tone={update.tone}>{update.label}</StatusPill> : undefined}
-        />
+        <CardHeader title="Version" />
         <ListRow
+          to="/settings/updates"
           title={`palaia ${version}`}
-          description={channel ? `Release channel: ${channel}` : undefined}
+          description="Updates and which ones to get"
         />
-        {check?.state === "update_available" ? (
-          <div className="card__body stack stack--3">
-            <p>
-              Version {check.latest_version} is available. {check.guidance.message}
-            </p>
-            {check.guidance.commands.length > 0 ? (
-              <pre className="snippet snippet--block">
-                <code>{check.guidance.commands.join("\n")}</code>
-              </pre>
-            ) : null}
-          </div>
-        ) : null}
         <div className="card__foot">
           <a href={docsUrl("/")} target="_blank" rel="noreferrer">
             Documentation

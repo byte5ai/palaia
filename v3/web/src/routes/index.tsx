@@ -20,6 +20,7 @@ import {
   SettingsHub,
   Telegram,
   ToolProfiles,
+  Updates,
 } from "./lazyScreens";
 import { Redirect } from "./Redirect";
 import { NotFound, RouteError } from "./RouteError";
@@ -133,9 +134,14 @@ export const routes: RouteObject[] = [
                 ...page("Advanced"),
               },
               {
+                path: "updates",
+                element: <Updates />,
+                ...page("Updates"),
+              },
+              {
                 path: "about",
                 element: <About />,
-                ...page("About & updates"),
+                ...page("About"),
               },
             ],
           },

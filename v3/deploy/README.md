@@ -423,14 +423,38 @@ CI smoke test, or a host where mDNS is administratively blocked).
 container cannot portably do that to itself, and this SPEC does not
 pretend otherwise. What it does ship:
 
+- **The update channel** (amendment 2026-12-09) — the user's own setting,
+  `update_channel` in `config.yaml`, changed in the dashboard's Settings ›
+  Updates: `stable` ("Releases only", the default) or `beta` ("Test
+  versions too"). It takes effect on the next check, without a restart.
 - **The check.** `GET /api/update/check` compares this hub's own version
-  against its configured channel's latest published version (read from
-  the channel tag's own GHCR manifest — see
-  `v3/server/src/palaia_hub/update.py`). Three states only:
-  `up_to_date`, `update_available`, `cannot_check` — an offline hub, or
-  one whose channel tag momentarily 404s, reports `cannot_check`, never
-  an error page. The dashboard's "Update available" banner is driven by
-  this endpoint and nothing else.
+  against the newest version on its update channel, read from the
+  `org.opencontainers.image.version` annotation of the channel tags' GHCR
+  manifests (see `v3/server/src/palaia_hub/update.py`). On `stable` it
+  reads `:stable` and offers final releases only; before the first final
+  release there is no `:stable` and the answer is "up to date, no release
+  yet". On `beta` it reads `:stable` and `:beta` and offers whichever is
+  newer by SemVer precedence. A tag that answers 404 counts as not
+  published. Three states only: `up_to_date`, `update_available`,
+  `cannot_check` — an offline hub reports `cannot_check`, never an error
+  page. An `edge` image is never version-checked. The dashboard's "Update
+  available" banner and Settings › Updates are driven by this endpoint.
+- **The update button** (amendment 2026-12-09). Installer and Pi installs
+  carry a small host updater that watches the `host/` folder of the data
+  volume (`/data/host` in the container; the hub creates it at start).
+  When `host/updater.json` is there, Settings › Updates offers *Update
+  now*: the hub writes `host/update-request.json`
+  (`{"action": "update", "version", "request_id", "requested_at"}`,
+  atomically) and shows the updater's progress and result from
+  `host/update-status.json`, also after its own restart. Nothing listens
+  on a port. The hub refuses a request that is not the update it offers
+  right now, and while one is waiting or running; the updater checks
+  every request again on its own. The same service backs the dashboard
+  routes (`GET /api/update/status`, `PUT /api/update/channel`,
+  `POST /api/update/install`) and the admin tools over MCP:
+  `v3/server/src/palaia_hub/update_service.py`. Without the updater
+  (compose, stores, older installs) the page shows the instructions
+  below.
 - **`palaia update`** — the compose helper (deliverable #4): edits
   the pinned image tag in a compose file to a different channel
   (`--channel stable|beta`) and prints the two commands to actually
@@ -517,9 +541,10 @@ Two env vars, both baked in rather than hand-edited on a normal install:
   build time by the release workflow, matching the GHCR tag(s) that build
   is pushed under (see `.github/workflows/v3-release.yml`'s
   `--build-arg PALAIA_CHANNEL=...`). A local `docker build` with no
-  `--build-arg` stays `edge`. This is what `/api/update/check` compares
-  against — a `beta`-channel hub checks the `beta` tag, a `stable`-channel
-  hub checks `stable`, never the other one.
+  `--build-arg` stays `edge`. Since the amendment of 2026-12-09 it no
+  longer decides what the update check compares against — that is the
+  user's `update_channel` above; it stays visible as the image's own
+  channel, and an `edge` image is never version-checked.
 - **`PALAIA_DEPLOYMENT`** (`compose`/`umbrel`/`casaos`/`runtipi`/
   `truenas`/`home_assistant`/`unknown`) — set by whichever deployment
   package is running (the shipped `docker-compose.yml` sets `compose`;
@@ -538,7 +563,7 @@ Published by `.github/workflows/v3-release.yml`:
 |---|---|
 | `edge` | a manual run of the workflow on `main` (`workflow_dispatch`) — not built on every merge |
 | `v3.<version>`, `<version>` and `stable` | a `v3.*` git tag (the bare `<version>` tag is what the Home Assistant add-on pulls — issue #394) |
-| `beta` | any pre-release git tag — `v3.*-*` with a SemVer suffix (`-rc1`, `-beta2`, `-alpha1`, `-dev1`) |
+| `beta` | any pre-release git tag — `v3.*-*` with a SemVer suffix (`-rc1`, `-beta2`, `-alpha1`, `-dev1`) — and a final release whose version is newer than the one `beta` carries (amendment 2026-12-09: `beta` means the newest of both, also for a plain `docker pull`; `v3/tools/beta_follows_release.py`) |
 
 Images are `linux/amd64` and `linux/arm64` (Raspberry-class hosts —
 verified in CI via QEMU emulation, per the SPEC's acceptance criteria).
