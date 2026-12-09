@@ -27,12 +27,13 @@ pinned by digest in the `Dockerfile`.
 | Port | What | Who reaches it |
 |------|------|----------------|
 | 8931 | MCP, streamable HTTP at `http://<container>:8931/mcp` | the hub, as an `http` upstream |
-| 6080 | noVNC: `/vnc.html` (the root `/` redirects there) | the hub, which proxies it only behind dashboard sign-in |
+| 6080 | websockify: VNC over a WebSocket at `/websockify`; also noVNC's own page at `/vnc.html`, for development only | the hub, which relays only the WebSocket, behind dashboard sign-in |
 | 5900 | VNC | nobody outside the container: bound to `127.0.0.1` |
 
-Nothing is meant to be published on the host. The noVNC view has no
+Nothing is meant to be published on the host. The VNC stream has no
 password of its own; the dashboard sign-in in front of it is the guard.
-Never publish 6080 or 8931 directly.
+The dashboard brings its own noVNC client and never loads the page this
+image serves. Never publish 6080 or 8931 directly.
 
 ## Volume
 

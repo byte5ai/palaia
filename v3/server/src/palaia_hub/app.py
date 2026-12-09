@@ -95,7 +95,12 @@ from .oauth import (
 )
 from .oauth.login import SESSION_COOKIE
 from .oauth.verifier import build_hub_auth
-from .security import CrossSiteRequestGuard, SecurityHeadersMiddleware
+from .security import (
+    CrossSiteRequestGuard,
+    SecurityHeadersMiddleware,
+    WebSocketTickets,
+    build_ws_ticket_router,
+)
 from .setup_api import build_setup_router
 from .startup import PROBLEMS as STARTUP_PROBLEMS
 from .stash.service import StashService
@@ -786,7 +791,10 @@ def create_app(
     admin_session_enforced = sign_in_required(config) and (
         oauth_server is not None or sign_in_configured(config, hub_home)
     )
-    app.add_middleware(CrossSiteRequestGuard)
+    # Issue #493: every WebSocket under `/api/*` opens only with a one-time
+    # ticket from `POST /api/ws-tickets`, spent by the cross-site guard.
+    ws_tickets = WebSocketTickets()
+    app.add_middleware(CrossSiteRequestGuard, tickets=ws_tickets)
     if admin_session_enforced:
         app.add_middleware(
             AdminSessionMiddleware,
@@ -906,6 +914,7 @@ def create_app(
     # dashboard build itself. The dashboard mount goes last so it never
     # shadows an /api/* route (see static.mount_dashboard).
     app.include_router(build_events_router(event_bus, health_snapshot=health_snapshot))
+    app.include_router(build_ws_ticket_router(ws_tickets))
 
     # SPEC-205: always mounted, like /api/health and /api/info — every hub
     # has an operating mode, so this needs no opt-in parameter. `hub_home`

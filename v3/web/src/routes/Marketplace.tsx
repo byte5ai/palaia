@@ -385,6 +385,11 @@ function InstalledRow({ addon, onChanged }: { addon: InstalledAddon; onChanged: 
             <StatusPill tone={addon.up ? "ok" : "error"}>
               {addon.up ? "Running" : "Not running"}
             </StatusPill>
+            {addon.screen ? (
+              <LinkButton size="sm" to={`/add-ons/${encodeURIComponent(addon.upstream_key)}/screen`}>
+                Open screen
+              </LinkButton>
+            ) : null}
             {addon.update_available ? (
               <Button
                 size="sm"

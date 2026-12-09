@@ -69,9 +69,14 @@ class FakeSupervisor:
         if spec is None:
             return AddonStatus(key=key, state="missing")
         if self.exits:
-            return AddonStatus(key=key, state="exited", exit_code=1)
+            return AddonStatus(key=key, state="exited", exit_code=1, web_port=spec.web_port)
         return AddonStatus(
-            key=key, state="running", address=self.host, port=spec.port, image=spec.image
+            key=key,
+            state="running",
+            address=self.host,
+            port=spec.port,
+            web_port=spec.web_port,
+            image=spec.image,
         )
 
     async def apply(self, key: str, spec: AddonSpec) -> AddonStatus:

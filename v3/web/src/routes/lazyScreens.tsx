@@ -5,6 +5,9 @@ import { lazy } from "react";
 // (they are the first paint); every other screen — and what only it
 // imports, such as the SKILL.md sources the connect panels inline — loads
 // when its route is first visited.
+export const AddonScreen = lazy(() =>
+  import("./AddonScreen").then((m) => ({ default: m.AddonScreen })),
+);
 export const About = lazy(() =>
   import("./settings/About").then((m) => ({ default: m.About })),
 );

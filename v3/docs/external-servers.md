@@ -91,6 +91,22 @@ is never logged, never included in an error message, and never part of an
 event payload — asserted by
 `server/tests/upstream/test_secret_never_leaks.py`.
 
+### A browser add-on's profile (issue #493)
+
+The managed browser add-on keeps its profile — the cookies, local storage
+and logins of every site the owner signed in to through its screen — in the
+add-on's own Docker volume (`palaia-addon-<key>-data`, at `/data/profile`),
+not in the secret store. **Treat it as a credential**, often a stronger one
+than an API token: whoever has the volume, or sees the screen, acts as the
+owner on those sites.
+
+- The volume belongs to the add-on alone; no other container and no host
+  folder is mounted with it.
+- It is outside the hub home, so a palaia backup never contains it.
+  Removing the add-on deletes it.
+- The screen is reachable only through the dashboard, after sign-in where
+  sign-in is on, never through the cloud entry; see the threat model, §7.2.
+
 ### OAuth against a third party: what this is not
 
 palaia does **not** run an OAuth login flow against somebody else's

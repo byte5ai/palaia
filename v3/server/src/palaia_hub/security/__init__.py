@@ -1,6 +1,6 @@
 """Cross-cutting security machinery (SPEC-502).
 
-Five small modules, each the single place one hardening rule is written
+Six small modules, each the single place one hardening rule is written
 down so no caller re-derives it:
 
 * :mod:`palaia_hub.security.files` — the on-disk posture every store shares
@@ -16,9 +16,12 @@ down so no caller re-derives it:
   every mode (issue #587).
 * :mod:`palaia_hub.security.cookies` — the cookies a request carries, read
   by the admin gate and by the limiter that counts its refusals.
+* :mod:`palaia_hub.security.ws_tickets` — the one-time tickets a WebSocket
+  under ``/api/*`` must present, which the cross-site rule spends.
 
-Nothing here holds state or opens anything: this package is policy, applied
-by the modules that own the resources.
+Nothing here opens anything, and the only state is those short-lived
+tickets: this package is policy, applied by the modules that own the
+resources.
 """
 
 from __future__ import annotations
@@ -40,6 +43,7 @@ from .headers import (
     OAUTH_PAGE_CSP,
     SecurityHeadersMiddleware,
 )
+from .ws_tickets import WebSocketTickets, build_ws_ticket_router
 
 __all__ = [
     "DASHBOARD_CSP",
@@ -49,6 +53,8 @@ __all__ = [
     "SQLITE_SIBLING_SUFFIXES",
     "CrossSiteRequestGuard",
     "SecurityHeadersMiddleware",
+    "WebSocketTickets",
+    "build_ws_ticket_router",
     "client_ip_for_scope",
     "enforce_private_mode",
     "harden_directory",

@@ -507,10 +507,11 @@ def test_open_mode_public_bind_sign_in_and_one_admin_call(tmp_path: Path) -> Non
         server.store.close()
 
 
-def test_a_guarded_websocket_scope_is_closed_not_passed_through() -> None:
-    """The gate fails closed for every scope type: a websocket handshake
-    under /api/* is refused (4401) even though no such route exists today —
-    so the first one added later cannot ship unguarded by construction."""
+@pytest.mark.parametrize("signed_in", [False, True])
+def test_a_guarded_websocket_needs_the_session(signed_in: bool) -> None:
+    """A WebSocket under /api/* without a session is refused (4401) before
+    it reaches a route; with one it passes on (to the cross-site guard,
+    which asks for its one-time ticket)."""
     import asyncio
 
     from palaia_hub.admin_session import AdminSessionMiddleware
@@ -531,11 +532,12 @@ def test_a_guarded_websocket_scope_is_closed_not_passed_through() -> None:
 
     middleware = AdminSessionMiddleware(
         inner,
-        current_user=lambda session: None,
+        current_user=lambda session: "owner" if session == "live" else None,
         sign_in_configured=lambda: True,
     )
-    scope = {"type": "websocket", "path": "/api/events", "headers": []}
+    cookie = [(b"cookie", f"{SESSION_COOKIE}=live".encode())] if signed_in else []
+    scope = {"type": "websocket", "path": "/api/market/installed/x/screen", "headers": cookie}
     asyncio.run(middleware(scope, receive, send))
 
-    assert not inner_called
-    assert sent == [{"type": "websocket.close", "code": 4401}]
+    assert inner_called is signed_in
+    assert sent == ([] if signed_in else [{"type": "websocket.close", "code": 4401}])

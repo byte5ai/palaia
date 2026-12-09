@@ -28,6 +28,11 @@ dependencies = [
     # its anyio exception type (issue #627); anyio already arrives with
     # starlette and mcp.
     "anyio>=4",
+    # Issue #493: the dashboard's view of an add-on's screen is a WebSocket
+    # the hub relays to the add-on (palaia_hub.market.screen) — the client
+    # side, and uvicorn's server side, which needs a WebSocket library to
+    # accept one at all. It already arrives with fastmcp.
+    "websockets>=15",
 ]
 
 [project.scripts]
