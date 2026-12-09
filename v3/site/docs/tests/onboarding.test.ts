@@ -76,18 +76,25 @@ describe("onboarding page snippets", () => {
     expect(page).toContain(dockerRunDesktop);
   });
 
-  it("the two docker run commands differ only in their network line", () => {
+  it("the two pairs of docker run commands differ only in the hub's network line", () => {
     const { dockerRun, dockerRunDesktop } = loadDeploySnippets();
-    // Compared word by word: the Docker Desktop command is one line (it has
+    // Compared word by word: each Docker Desktop command is one line (it has
     // to paste into PowerShell, which does not continue a line ending in a
-    // backslash), the Linux one is wrapped.
+    // backslash), the Linux ones are wrapped. Both pairs are the hub and
+    // the add-on supervisor (ADR-008), in that order.
     const rest = (command: string) =>
       command
         .replace(/--network host -e PALAIA_CLOUD_BIND=\S+|-p 8420:8420/g, "")
         .split(/[\s\\]+/)
         .filter(Boolean);
     expect(rest(dockerRun)).toEqual(rest(dockerRunDesktop));
-    expect(dockerRunDesktop.trim()).not.toContain("\n");
+    const desktopLines = dockerRunDesktop.trim().split("\n");
+    expect(desktopLines).toHaveLength(2);
+    for (const line of desktopLines) {
+      expect(line.startsWith("docker run -d --name palaia")).toBe(true);
+      expect(line.trimEnd().endsWith("\\")).toBe(false);
+    }
+    expect(desktopLines[1]).toContain("supervisor");
   });
 
   it("the compose command matches the real docker-compose.yml's own usage line", () => {
