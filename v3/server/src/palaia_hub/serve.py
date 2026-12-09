@@ -34,6 +34,7 @@ from typing import Any
 
 from fastapi import FastAPI
 
+from .admin import AdminToolkit
 from .aitools.api import build_ai_tools_router
 from .aitools.client import HelperClient
 from .aitools.runner import (
@@ -43,7 +44,6 @@ from .aitools.runner import (
     runner_override,
 )
 from .aitools.spending import SpendingLedger
-from .admin import AdminToolkit
 from .app import create_app
 from .auth import TokenStore
 from .auth.attribution import client_attribution

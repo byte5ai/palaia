@@ -169,6 +169,7 @@ class _EphemeralToken:
     def expired(self) -> bool:
         return time.monotonic() >= self.expires
 
+
 class TokenRevokedError(TokenError):
     """Raised when a change is asked of a token that is already revoked."""
 
