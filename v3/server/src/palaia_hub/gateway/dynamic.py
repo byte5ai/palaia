@@ -686,6 +686,21 @@ class DynamicGateway:
                 upstreams=[*others, upstream],
             )
 
+    async def check_upstream(self, upstream: UpstreamConfig) -> None:
+        """Raise what :meth:`register_upstream` would raise, without
+        registering anything.
+
+        An install checks this before it starts a container, so a
+        namespace clash is refused before any add-on is touched (#807).
+        """
+        async with self._lock:
+            others = [u for u in self._config.upstreams if u.key != upstream.key]
+            GatewayConfig(
+                vaults=list(self._config.vaults),
+                profiles=list(self._config.profiles),
+                upstreams=[*others, upstream],
+            )
+
     async def remove_upstream(self, key: str) -> list[str]:
         """Drop an external server and rebuild every profile that mounted it.
 
