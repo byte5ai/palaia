@@ -124,10 +124,13 @@ def _check_alias_expansion(root: yaml.Node) -> None:
     The composed document is a graph in which an alias is its anchored node
     met again. Each node's expanded size is computed once, without
     recursion; the expansion is the expanded document minus what it spells out.
+    The check stops at the first node whose expanded size passes the limit, so
+    the sizes it keeps stay small numbers however far the aliases would go.
     """
+    spelled = _spelled_size(root)
+    limit = spelled + _MAX_ALIAS_EXPANSION
     expanded: dict[int, int] = {}
     open_nodes: set[int] = set()
-    spelled = 0
     stack: list[tuple[yaml.Node, bool]] = [(root, False)]
     while stack:
         node, children_done = stack.pop()
@@ -135,18 +138,37 @@ def _check_alias_expansion(root: yaml.Node) -> None:
         children = _child_nodes(node)
         if children_done:
             open_nodes.discard(key)
-            expanded[key] = _own_size(node) + sum(expanded[id(child)] for child in children)
+            size = _own_size(node)
+            for child in children:
+                size += expanded[id(child)]
+                # Every node is part of the document, so one node past the
+                # limit puts the whole document past it.
+                if size > limit:
+                    raise _AliasExpansionError("YAML aliases repeat too much content")
+            expanded[key] = size
             continue
         if key in expanded:
             continue
         if key in open_nodes:
             raise _AliasExpansionError("a YAML alias refers to a node that contains it")
         open_nodes.add(key)
-        spelled += _own_size(node)
         stack.append((node, True))
         stack.extend((child, False) for child in children)
-    if expanded[id(root)] - spelled > _MAX_ALIAS_EXPANSION:
-        raise _AliasExpansionError("YAML aliases repeat too much content")
+
+
+def _spelled_size(root: yaml.Node) -> int:
+    """The size of what the document spells out: every node counted once."""
+    seen: set[int] = set()
+    total = 0
+    stack = [root]
+    while stack:
+        node = stack.pop()
+        if id(node) in seen:
+            continue
+        seen.add(id(node))
+        total += _own_size(node)
+        stack.extend(_child_nodes(node))
+    return total
 
 
 def _child_nodes(node: yaml.Node) -> list[yaml.Node]:

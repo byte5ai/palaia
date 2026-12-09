@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import os
+import tracemalloc
 from pathlib import Path
 
 import pytest
+import yaml
 
 from palaia_hub.vault import frontmatter as fm
 from palaia_hub.vault import links
@@ -112,6 +114,22 @@ def test_parse_refuses_yaml_aliases_that_multiply_the_content() -> None:
         parsed = fm.parse(text)
         # Plain values only: printing the parsed result would expand it.
         assert (parsed.malformed, sorted(parsed.frontmatter)) == (True, [])
+
+
+def test_alias_check_stays_small_on_a_long_chain() -> None:
+    """The check itself must not build the sizes it refuses: a chain of
+    30,000 doubling aliases (about 1 MB, under the upload cap) once took
+    tens of megabytes of growing integers before it said no (rc14 review)."""
+    chain = alias_chain(30_000).split("---\n")[1]
+    node = yaml.compose(chain)
+    tracemalloc.start()
+    try:
+        with pytest.raises(yaml.YAMLError, match="repeat too much"):
+            fm._check_alias_expansion(node)
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert peak < 16 * 1024 * 1024
 
 
 def test_parse_keeps_yaml_aliases_that_repeat_a_little() -> None:
