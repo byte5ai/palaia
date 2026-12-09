@@ -216,8 +216,9 @@ TOOLS: dict[str, ToolSpec] = {
         installer_env=(),
         env=(("GROK_DISABLE_AUTOUPDATER", "1"),),
         sign_in_hint=(
-            "Open the link and enter the code. palaia keeps its own Grok sign-in on "
-            "this server; a grok sign-in you made yourself is not reused."
+            'Choose "Sign in with Grok" with the arrow keys and Enter, then open the '
+            "link (it may go through Cursor) and sign in. palaia keeps its own Grok "
+            "sign-in on this server; a grok sign-in you made yourself is not reused."
         ),
     ),
 }

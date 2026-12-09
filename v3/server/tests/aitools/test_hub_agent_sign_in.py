@@ -118,6 +118,15 @@ def test_an_unknown_sign_in_is_a_plain_404(client: TestClient) -> None:
     assert answer.status_code == 404
 
 
+def test_grok_build_signs_in_from_the_dashboard_only(client: TestClient, fake: FakeHelper) -> None:
+    # Grok Build asks in a menu which account to use; no one could answer it.
+    answer = client.post("/api/ai-tools/grok/agent-sign-in", json={})
+    assert answer.status_code == 409
+    assert answer.json()["code"] == "unsupported"
+    assert "Settings > AI tools" in answer.json()["detail"]
+    assert "login" not in fake.ops()
+
+
 def test_an_unknown_tool_is_refused_before_the_helper(client: TestClient, fake: FakeHelper) -> None:
     assert client.post("/api/ai-tools/sh/agent-sign-in", json={}).status_code == 404
     assert "login" not in fake.ops()

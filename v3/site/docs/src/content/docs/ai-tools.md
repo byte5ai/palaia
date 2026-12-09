@@ -49,7 +49,10 @@ security settings of your ChatGPT account, or the sign-in is refused.
 
 **Grok Build:** palaia keeps its own Grok sign-in apart from the one you
 may already use on the server, because Grok can only be limited that way.
-Sign in once from the dashboard, even if you already use Grok there.
+Sign in once from the dashboard, even if you already use Grok there: in
+the sign-in window choose *Sign in with Grok* (arrow keys, then Enter) and
+open the link; the page may say Cursor. An AI app cannot sign in Grok Build
+for you, because of that choice.
 
 **From your AI app:** an app you allowed to [manage palaia](/manage-palaia/)
 can do the same for you. Ask it to sign in Claude Code, for example: it

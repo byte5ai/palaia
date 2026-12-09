@@ -458,6 +458,8 @@ def build_ai_tools_router(
         name = _check_tool(tool)
         try:
             view = await agent_sign_ins.start(name)
+        except SignInError as exc:
+            raise RouteFailure(exc.status, exc.code, exc.detail) from exc
         except (HelperUnavailable, HelperError, HelperProtocolError) as exc:
             raise _helper_failure(exc) from exc
         return await _sign_in_view(view)

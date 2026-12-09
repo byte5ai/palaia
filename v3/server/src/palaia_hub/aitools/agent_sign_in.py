@@ -42,6 +42,11 @@ SIGN_IN_ROWS = 40
 #: Tools whose sign-in asks for a code to be pasted back into it.
 PASTES_CODE: frozenset[str] = frozenset({"claude", "agy"})
 
+#: Tools whose sign-in first asks, in a menu, which account to use (Grok Build
+#: 2.x: "Sign in with Cursor" or "Sign in with Grok"). Without a terminal there
+#: is no one to answer it, so these sign in from the dashboard only.
+MENU_SIGN_IN: frozenset[str] = frozenset({"grok"})
+
 _ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]")
 _URL = re.compile(r"https?://[^\s\"'<>`]+")
 _TRAILING = re.compile(r"[.,;:!?)\]}'\"]+$")
@@ -158,6 +163,13 @@ class AgentSignIns:
 
     async def start(self, tool: ToolName) -> dict[str, object]:
         """Start ``tool``'s sign-in and wait until it shows its link."""
+        if tool in MENU_SIGN_IN:
+            raise SignInError(
+                409,
+                "unsupported",
+                "This tool asks in its own sign-in window which account to use, so it is "
+                "signed in from palaia's dashboard: Settings > AI tools > Sign in.",
+            )
         current = self._running_for(tool)
         if current is not None:
             return current.view()
@@ -241,6 +253,7 @@ class AgentSignIns:
 
 
 __all__ = [
+    "MENU_SIGN_IN",
     "PASTES_CODE",
     "SIGN_IN_LIMIT_SECONDS",
     "AgentSignIns",

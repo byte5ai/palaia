@@ -1676,7 +1676,8 @@ def ai_tools_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
             "`device_code` (the user enters it there): hand both to the user. When "
             "`asks_for_code` is true, the browser shows the user a code afterwards: ask "
             "for it and pass it to palaia_ai_tool_sign_in_code. Otherwise ask for the "
-            "state with palaia_ai_tool_sign_in_status once the user is done. Open 15 minutes.",
+            "state with palaia_ai_tool_sign_in_status once the user is done. Open 15 minutes. "
+            "Grok Build signs in from the dashboard only.",
             "POST",
             "/api/ai-tools/{tool}/agent-sign-in",
             params=_TOOL_PARAM,
