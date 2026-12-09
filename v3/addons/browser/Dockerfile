@@ -31,8 +31,10 @@ RUN npm ci --omit=dev --no-audit --no-fund \
 
 # Display stack, VNC, noVNC and the init process, then Playwright's Chromium
 # with its OS dependencies. `--no-shell` skips the headless shell: this image
-# only runs the headed browser. `--browser chromium` in Playwright MCP 0.0.86
-# resolves to the channel "chrome-for-testing", an alias of this install.
+# only runs the headed browser. The entrypoint starts it from a fixed path,
+# `/usr/local/bin/palaia-chromium`, linked here to the one revision Playwright
+# installed (the build fails unless there is exactly one), and Playwright MCP
+# attaches to it over CDP.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       tini \
@@ -41,6 +43,9 @@ RUN apt-get update \
       novnc \
       websockify \
  && ./node_modules/.bin/playwright-core install --with-deps --no-shell chromium \
+ && set -- /ms-playwright/chromium-*/chrome-linux64/chrome \
+ && [ "$#" -eq 1 ] && [ -x "$1" ] \
+ && ln -s "$1" /usr/local/bin/palaia-chromium \
  && rm -rf /var/lib/apt/lists/* /root/.cache /root/.npm /tmp/*
 
 # noVNC's index page is a directory listing on Debian; send the root to the

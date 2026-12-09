@@ -2,12 +2,16 @@
 # Starts the managed browser's pieces in order and supervises them:
 #   1. Xvfb on :99 (virtual display)
 #   2. x11vnc on that display, 127.0.0.1:5900 only
-#   3. websockify serving noVNC on :6080, bridged to that local VNC
-#   4. Playwright MCP (streamable HTTP on :8931/mcp) with a headed Chromium
+#   3. websockify on :6080 (VNC over a WebSocket), bridged to that local VNC
+#   4. Chromium, headed, on the persistent profile, always open: the owner
+#      signs in through it on the dashboard's screen (issue #493), whether an
+#      AI app is connected or not. Its DevTools port listens on 127.0.0.1 only.
+#   5. Playwright MCP (streamable HTTP on :8931/mcp), attached to that
+#      Chromium over CDP, so the AI apps use the same pages and sign-ins.
 # If any of them exits, the others are stopped and the script exits non-zero,
 # so Docker's restart policy brings the add-on back as a whole. On SIGTERM or
-# SIGINT it stops Playwright MCP first (so Chromium closes and flushes the
-# profile), then the rest, and exits 0.
+# SIGINT it stops Playwright MCP first, then Chromium (which flushes the
+# profile on SIGTERM), then the rest, and exits 0.
 set -uo pipefail
 
 readonly DISPLAY_NUM=99
@@ -15,6 +19,8 @@ readonly SCREEN="${PALAIA_BROWSER_SCREEN:-1280x800x24}"
 readonly MCP_PORT=8931
 readonly NOVNC_PORT=6080
 readonly VNC_PORT=5900
+readonly CDP_PORT=9222
+readonly CHROMIUM=/usr/local/bin/palaia-chromium
 readonly PROFILE_DIR=/data/profile
 readonly OUTPUT_DIR=/tmp/playwright-output
 
@@ -53,6 +59,15 @@ stop_all() {
       sleep 0.1
     done
     kill -KILL "${PIDS[mcp]}" 2>/dev/null
+  fi
+  # Then Chromium: on SIGTERM it writes the profile out and exits.
+  if [[ -n "${PIDS[chromium]:-}" ]] && kill -0 "${PIDS[chromium]}" 2>/dev/null; then
+    kill -TERM "${PIDS[chromium]}" 2>/dev/null
+    for _ in $(seq 1 100); do
+      kill -0 "${PIDS[chromium]}" 2>/dev/null || break
+      sleep 0.1
+    done
+    kill -KILL "${PIDS[chromium]}" 2>/dev/null
   fi
   for name in websockify x11vnc xvfb; do
     [[ -n "${PIDS[$name]:-}" ]] && kill -TERM "${PIDS[$name]}" 2>/dev/null
@@ -99,10 +114,31 @@ x11vnc -display ":${DISPLAY_NUM}" -rfbport "$VNC_PORT" -localhost -noipv6 \
 PIDS[x11vnc]=$!
 wait_for "x11vnc" 10 port_listening "$VNC_PORT"
 
-log "starting noVNC on :${NOVNC_PORT}"
+log "starting websockify on :${NOVNC_PORT}"
 websockify --web /usr/share/novnc "0.0.0.0:${NOVNC_PORT}" "127.0.0.1:${VNC_PORT}" &
 PIDS[websockify]=$!
 wait_for "websockify" 10 port_listening "$NOVNC_PORT"
+
+# Chromium runs for the whole life of the add-on, so the screen always shows
+# a browser to sign in with. Playwright MCP only attaches to it; on its own
+# (`--user-data-dir`) it would start a browser per first tool call and close
+# it again when the last AI app disconnects, leaving the owner a black screen.
+SCREEN_SIZE="${SCREEN%x*}"
+log "starting Chromium (DevTools on 127.0.0.1:${CDP_PORT})"
+"$CHROMIUM" \
+  --user-data-dir="$PROFILE_DIR" \
+  --no-sandbox \
+  --remote-debugging-address=127.0.0.1 \
+  --remote-debugging-port="$CDP_PORT" \
+  --no-first-run \
+  --no-default-browser-check \
+  --disable-dev-shm-usage \
+  --window-position=0,0 \
+  --window-size="${SCREEN_SIZE/x/,}" \
+  --start-maximized \
+  about:blank &
+PIDS[chromium]=$!
+wait_for "Chromium's DevTools port" 30 port_listening "$CDP_PORT"
 
 # Playwright MCP shuts itself down when its stdin closes. A background job
 # here would get /dev/null (closed at once), so it reads from a FIFO this
@@ -118,9 +154,7 @@ node /opt/palaia-browser/node_modules/@playwright/mcp/cli.js \
   --port "$MCP_PORT" \
   --host 0.0.0.0 \
   --allowed-hosts '*' \
-  --browser chromium \
-  --no-sandbox \
-  --user-data-dir "$PROFILE_DIR" \
+  --cdp-endpoint "http://127.0.0.1:${CDP_PORT}" \
   --output-dir "$OUTPUT_DIR" \
   --shared-browser-context \
   <&3 &
