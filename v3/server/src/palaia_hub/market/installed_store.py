@@ -44,23 +44,19 @@ class InstalledAddonRecord:
     #: registry id, or a url) — compared against the *current* entry on
     #: every ``GET /api/market/installed`` to decide ``update_available``.
     installed_ref: str
-    #: The image reference actually pulled, for a container install —
-    #: ``None`` for every other kind.
+    #: The digest-pinned image a container add-on runs — ``None`` for
+    #: every other kind.
     image: str | None
-    #: The deterministic ``docker run --name`` this container was given —
-    #: ``None`` for every other kind. Used by uninstall/update to remove a
-    #: container even after its upstream registry entry is already gone.
+    #: Set only by palaia before ADR-008, which ran container add-ons with
+    #: ``docker run``; such a record can be uninstalled, not updated.
     container_name: str | None
     installed_at: float
-    #: The resolved container plan (issue #344): the bind mounts
-    #: (``{config field: host path}``) and the plain environment the
-    #: ``docker run`` was built with. A one-click update rebuilds the run
-    #: command from these, so it keeps the add-on's mounts and settings
-    #: instead of starting a bare container. Empty for other kinds and for
-    #: records written before this field existed (see ``install.update``
-    #: for how those recover them).
-    mounts: dict[str, str] = field(default_factory=dict)
+    #: The key the add-on supervisor knows a container add-on by (ADR-008).
+    addon_key: str | None = None
+    #: A container add-on's plain settings and ``{ENV NAME: secret name}``
+    #: (issue #344): an update starts the new image with the same settings.
     plain_env: dict[str, str] = field(default_factory=dict)
+    secret_env: dict[str, str] = field(default_factory=dict)
 
     def to_json(self) -> dict[str, Any]:
         return {
@@ -73,8 +69,9 @@ class InstalledAddonRecord:
             "image": self.image,
             "container_name": self.container_name,
             "installed_at": self.installed_at,
-            "mounts": dict(self.mounts),
+            "addon_key": self.addon_key,
             "plain_env": dict(self.plain_env),
+            "secret_env": dict(self.secret_env),
         }
 
     @classmethod
@@ -89,8 +86,9 @@ class InstalledAddonRecord:
             image=data.get("image"),
             container_name=data.get("container_name"),
             installed_at=data["installed_at"],
-            mounts={str(k): str(v) for k, v in (data.get("mounts") or {}).items()},
+            addon_key=data.get("addon_key"),
             plain_env={str(k): str(v) for k, v in (data.get("plain_env") or {}).items()},
+            secret_env={str(k): str(v) for k, v in (data.get("secret_env") or {}).items()},
         )
 
 

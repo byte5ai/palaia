@@ -1,10 +1,8 @@
 """SPEC-506 deliverable #2: "docker one-liner smoke: the shipped one-liner
 starts the rc image and serves the wizard."
 
-Env-gated on a reachable docker daemon (the same
-:func:`palaia_hub.market.docker_runtime.docker_available` probe
-`server/tests/market/test_install_container.py` already uses — reused, not
-reinvented), skipped honestly, never faked, when there is none — this
+Env-gated on a reachable docker daemon (``docker info`` succeeds), skipped
+honestly, never faked, when there is none — this
 sandbox has the `docker` CLI on PATH but no reachable daemon
 (``docker info`` fails with "Cannot connect to the Docker daemon"), so this
 suite is expected to skip here. When it skips, SPEC-112's own evidence is
@@ -43,6 +41,7 @@ from __future__ import annotations
 import asyncio
 import io
 import json
+import shutil
 import subprocess
 import time
 import zipfile
@@ -53,8 +52,6 @@ from typing import Any
 import httpx
 import pytest
 from simulator import SimulatedClient
-
-from palaia_hub.market.docker_runtime import docker_available
 
 V3_ROOT = Path(__file__).resolve().parents[3]
 IMAGE_TAG = "palaia-rc-smoke:test"
@@ -89,7 +86,18 @@ _HARDENING_FLAGS = [
 
 
 def _docker_ready() -> bool:
-    return asyncio.run(docker_available())
+    if shutil.which("docker") is None:
+        return False
+    try:
+        probe = subprocess.run(
+            ["docker", "info", "--format", "{{.ServerVersion}}"],
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return probe.returncode == 0
 
 
 def _wait_for_health(deadline_seconds: float = 30) -> None:

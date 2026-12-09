@@ -156,6 +156,7 @@ def _entry_from_raw(raw: dict[str, Any], *, provenance: str) -> MarketEntry:
         source=SourceLocator(**source),
         config_schema=raw.get("config_schema"),
         permissions=list(raw.get("permissions", [])),
+        container=raw.get("container"),
         maintainer=raw["maintainer"],
         verified=bool(raw.get("verified", False)),
         provenance=provenance,  # type: ignore[arg-type]

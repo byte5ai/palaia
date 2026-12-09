@@ -1,164 +1,337 @@
-"""Container add-on lifecycle, against a real docker daemon (SPEC-304
-acceptance criterion: "install -> running -> health visible -> update ->
-uninstall leaves no container behind (env-gated on docker availability,
-skipped honestly otherwise)").
+"""Container add-ons install through the add-on supervisor (ADR-008).
 
-Building the fixture image needs both a reachable docker daemon *and*
-network access (a base image pull, then a ``pip install`` of ``fastmcp``
-inside it) — either being unavailable is reported as an honest skip, never
-a failure: this module tests palaia's own lifecycle code, not whether the
-sandbox running it happens to have a daemon or network reachable right
-now.
+The supervisor is replaced by a fake that "runs" the add-on by pointing at
+a real MCP server over HTTP (the ``http_upstream`` fixture), so everything
+on the hub's side is real: consent, the pinned digest, the http upstream,
+the profile mount, update, uninstall and reconnecting at startup.
 """
 
 from __future__ import annotations
 
-import asyncio
-import subprocess
-import textwrap
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit
 
+import httpx
 import pytest
+from fastmcp import Client
 
 from palaia_hub.config import load_config
-from palaia_hub.market.docker_runtime import docker_available
+from palaia_hub.market.supervisor_client import SupervisorRequestError, SupervisorUnavailable
 from palaia_hub.serve import ProductionApp, build_production_app
+from palaia_hub.supervisor.policy import AddonSpec
+from palaia_hub.supervisor.service import AddonStatus, SupervisorInfo
 from palaia_hub.vault import VaultRegistry
 
-from .test_install import _consent, _running
+from .conftest import HttpUpstream
 
-# Real Docker containers: deselected on pull requests, run in v3-ci-batch.yml
-# (the `integration` marker, v3/pyproject.toml).
 pytestmark = [pytest.mark.anyio, pytest.mark.integration]
 
-IMAGE_TAG = "palaia-test-fixture-addon:latest"
+BASE_URL = "https://testserver"
+IMAGE = "ghcr.io/acme/addon-tool:1.0.0"
+DIGEST_1 = "sha256:" + "1" * 64
+DIGEST_2 = "sha256:" + "2" * 64
+SECRET = "sk-addon-secret-4411"
 
 
-def _docker_ready() -> bool:
-    return asyncio.run(docker_available())
+@dataclass
+class FakeSupervisor:
+    host: str
+    digest: str = DIGEST_1
+    available: bool = True
+    exits: bool = False
+    applied: list[tuple[str, AddonSpec]] = field(default_factory=list)
+    removed: list[str] = field(default_factory=list)
+    attached: int = 0
+    running: dict[str, AddonSpec] = field(default_factory=dict)
+
+    def _check(self) -> None:
+        if not self.available:
+            raise SupervisorUnavailable("the add-on supervisor is not running on this server")
+
+    async def info(self) -> SupervisorInfo:
+        self._check()
+        return SupervisorInfo(
+            docker_version="29.1.0", api_version="1.51", hub_container="palaia", hub_network="host"
+        )
+
+    async def resolve(self, image: str) -> str:
+        self._check()
+        if "missing" in image:
+            raise SupervisorRequestError(f"{image}: manifest unknown")
+        return image if "@sha256:" in image else f"{image}@{self.digest}"
+
+    def _status(self, key: str) -> AddonStatus:
+        spec = self.running.get(key)
+        if spec is None:
+            return AddonStatus(key=key, state="missing")
+        if self.exits:
+            return AddonStatus(key=key, state="exited", exit_code=1)
+        return AddonStatus(
+            key=key, state="running", address=self.host, port=spec.port, image=spec.image
+        )
+
+    async def apply(self, key: str, spec: AddonSpec) -> AddonStatus:
+        self._check()
+        self.applied.append((key, spec))
+        self.running[key] = spec
+        return self._status(key)
+
+    async def status(self, key: str) -> AddonStatus:
+        self._check()
+        return self._status(key)
+
+    async def remove(self, key: str, *, keep_data: bool = False) -> None:
+        self._check()
+        self.removed.append(key)
+        self.running.pop(key, None)
+
+    async def attach_hub(self) -> None:
+        self._check()
+        self.attached += 1
 
 
-async def _hub(tmp_path: Path) -> ProductionApp:
+async def _hub(tmp_path: Path, fake: FakeSupervisor) -> ProductionApp:
     registry = VaultRegistry(tmp_path)
     await registry.create("work", tmp_path / "vaults" / "work", purpose="Work vault.")
-    config = load_config(home=tmp_path)
-    return await build_production_app(config, home=tmp_path)
+    production = await build_production_app(load_config(home=tmp_path), home=tmp_path)
+    assert production.install_service is not None
+    production.install_service.runtime = fake
+    return production
 
 
-@pytest.fixture(scope="module")
-def fixture_image(tmp_path_factory: pytest.TempPathFactory) -> str:
-    """Build a tiny local image wrapping the same fixture MCP server the
-    ``stdio``-upstream tests already use — skips honestly (never fails)
-    when the daemon or the network needed to build it is unavailable."""
-    if not _docker_ready():
-        pytest.skip("no reachable docker daemon in this environment")
-
-    build_dir = tmp_path_factory.mktemp("addon-image-build")
-    script_src = (
-        Path(__file__).resolve().parent.parent / "upstream" / "fixture_stdio_server.py"
-    ).read_text(encoding="utf-8")
-    (build_dir / "server.py").write_text(script_src, encoding="utf-8")
-    (build_dir / "Dockerfile").write_text(
-        textwrap.dedent(
-            """\
-            FROM python:3.12-slim
-            RUN pip install --no-cache-dir fastmcp==3.4.7
-            COPY server.py /server.py
-            ENV FIXTURE_TOKEN=container-fixture-token
-            CMD ["python", "/server.py"]
-            """
-        ),
-        encoding="utf-8",
-    )
+@asynccontextmanager
+async def _running(production: ProductionApp) -> AsyncIterator[httpx.AsyncClient]:
     try:
-        subprocess.run(
-            ["docker", "build", "-t", IMAGE_TAG, str(build_dir)],
-            check=True,
-            capture_output=True,
-            timeout=300,
-        )
-    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
-        pytest.skip(f"could not build the fixture image (no network?): {exc}")
-    yield IMAGE_TAG
-    subprocess.run(["docker", "rmi", "-f", IMAGE_TAG], capture_output=True)
+        async with production.app.router.lifespan_context(production.app):
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=production.app), base_url=BASE_URL
+            ) as http:
+                yield http
+    finally:
+        await production.dynamic_gateway.aclose()
+        if production.stash_store is not None:
+            production.stash_store.close()
+        for index in production.indexes.values():
+            await index.close()
 
 
-async def test_container_install_run_update_uninstall_lifecycle(
-    tmp_path: Path, fixture_image: str
-) -> None:
-    production = await _hub(tmp_path)
-    async with _running(production) as http:
-        entry_id = "acme.fixture-container"
-        await http.post(
-            "/api/market/manual",
-            json={
-                "id": entry_id,
-                "name": "Fixture Container",
-                "one_liner": "A fixture MCP server, containerized.",
-                "kind": "container",
-                "source": {"type": "image", "value": fixture_image},
-                "maintainer": "tests",
+def _entry(entry_id: str, upstream: HttpUpstream, **overrides: Any) -> dict[str, Any]:
+    parts = urlsplit(upstream.url)
+    body: dict[str, Any] = {
+        "id": entry_id,
+        "name": "Addon Tool",
+        "one_liner": "A container add-on for tests.",
+        "kind": "container",
+        "source": {"type": "image", "value": IMAGE},
+        "permissions": ["network"],
+        "container": {"port": parts.port, "path": parts.path or "/mcp", "web_port": 6080},
+        "config_schema": {
+            "type": "object",
+            "properties": {
+                "region": {"type": "string"},
+                "api_key": {"type": "secret"},
             },
-        )
-        token = await _consent(http, entry_id)
-        install = await http.post(
-            f"/api/market/entry/{entry_id}/install",
-            json={"consent_token": token, "profiles": ["default"]},
-        )
-        assert install.status_code == 200, install.text
-        installed = install.json()
-        upstream_key = installed["upstream_key"]
-        assert installed["kind"] == "container"
+        },
+        "maintainer": "tests",
+    }
+    body.update(overrides)
+    return body
 
-        # Health visible.
-        probed = await http.post(f"/api/gateway/upstreams/{upstream_key}/probe", json={})
-        assert probed.json()["up"] is True
-        assert "whoami" in probed.json()["tools"] or "add" in probed.json()["tools"]
 
-        # Update — same tag, but exercises the one-click update path end to
-        # end (re-pull, rebuild the connection).
-        updated = await http.post(f"/api/market/installed/{upstream_key}/update", json={})
-        assert updated.status_code == 200, updated.text
+def _fake(upstream: HttpUpstream) -> FakeSupervisor:
+    return FakeSupervisor(host=str(urlsplit(upstream.url).hostname))
 
-        # Uninstall leaves no container behind.
-        container_name = f"palaia-addon-{upstream_key}"
-        uninstalled = await http.delete(f"/api/market/installed/{upstream_key}")
-        assert uninstalled.status_code == 204
 
-    remaining = subprocess.run(
-        ["docker", "ps", "-a", "--filter", f"name=^{container_name}$", "--format", "{{.Names}}"],
-        capture_output=True,
-        text=True,
-        check=True,
+async def _consent(http: httpx.AsyncClient, entry_id: str) -> dict[str, Any]:
+    response = await http.post(f"/api/market/entry/{entry_id}/consent", json={})
+    assert response.status_code == 200, response.text
+    body: dict[str, Any] = response.json()
+    return body
+
+
+async def _install(http: httpx.AsyncClient, entry_id: str, token: str) -> httpx.Response:
+    return await http.post(
+        f"/api/market/entry/{entry_id}/install",
+        json={
+            "consent_token": token,
+            "profiles": ["default"],
+            "config": {"region": "eu", "api_key": SECRET},
+        },
     )
-    assert remaining.stdout.strip() == ""
 
 
-async def test_updating_a_non_container_add_on_is_refused(tmp_path: Path) -> None:
-    production = await _hub(tmp_path)
+async def test_install_runs_the_consented_digest_and_connects_over_http(
+    tmp_path: Path, http_upstream: HttpUpstream
+) -> None:
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
     async with _running(production) as http:
-        entry_id = "acme.fixture-remote-for-update"
-        # A `remote` entry, never actually connected — this test only
-        # proves the "only a container can be updated" rule, which needs
-        # no docker at all.
-        await http.post(
-            "/api/market/manual",
-            json={
-                "id": entry_id,
-                "name": "Remote",
-                "one_liner": "x",
-                "kind": "remote",
-                "source": {"type": "url", "value": "https://example.invalid/mcp"},
-                "maintainer": "tests",
-            },
-        )
-        token = await _consent(http, entry_id)
-        install = await http.post(
-            f"/api/market/entry/{entry_id}/install",
-            json={"consent_token": token, "profiles": []},
-        )
-        upstream_key = install.json()["upstream_key"]
+        assert (
+            await http.post("/api/market/manual", json=_entry("acme.tool", http_upstream))
+        ).status_code == 201
+        plan = await http.get("/api/market/entry/acme.tool/plan")
+        assert plan.json()["image"] == f"{IMAGE}@{DIGEST_1}"
+        consent = await _consent(http, "acme.tool")
+        install = await _install(http, "acme.tool", consent["token"])
+        assert install.status_code == 200, install.text
+        assert install.json()["up"] is True
 
-        response = await http.post(f"/api/market/installed/{upstream_key}/update", json={})
+        key, spec = fake.applied[-1]
+        assert key == "acme-tool"
+        assert spec.image == f"{IMAGE}@{DIGEST_1}"
+        assert spec.env == {"REGION": "eu", "API_KEY": SECRET}
+        assert spec.network is True and spec.writable_root is False
+        assert spec.web_port == 6080
+
+        upstream = production.upstream_service.config("acme-tool")
+        assert upstream.kind == "http"
+        assert upstream.url == http_upstream.url
+        async with Client(production.dynamic_gateway.profile_servers["default"]) as client:
+            names = {tool.name for tool in await client.list_tools()}
+        assert any(name.endswith("_echo") for name in names)
+
+        # The secret is in the secret store, not in config.yaml or the record.
+        assert SECRET not in (tmp_path / "config.yaml").read_text()
+        assert SECRET not in (tmp_path / "market_installed.json").read_text()
+
+        state = await http.get("/api/market/supervisor")
+        assert state.json()["available"] is True
+
+        removed = await http.delete("/api/market/installed/acme-tool")
+        assert removed.status_code == 204
+        assert fake.removed == ["acme-tool"]
+        assert (await http.get("/api/market/installed")).json() == []
+
+
+async def test_a_digest_that_changed_after_consent_starts_nothing(
+    tmp_path: Path, http_upstream: HttpUpstream
+) -> None:
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    async with _running(production) as http:
+        await http.post("/api/market/manual", json=_entry("acme.tool", http_upstream))
+        consent = await _consent(http, "acme.tool")
+        fake.digest = DIGEST_2
+        install = await _install(http, "acme.tool", consent["token"])
+        assert install.status_code == 409
+        assert fake.applied == []
+
+
+@pytest.mark.parametrize(
+    ("overrides", "reason"),
+    [
+        (
+            {
+                "config_schema": {
+                    "type": "object",
+                    "properties": {"folder": {"type": "string", "format": "path"}},
+                }
+            },
+            "folder on this server",
+        ),
+        ({"container": None}, "which port"),
+        ({"source": {"type": "image", "value": "ghcr.io/acme/missing:1"}}, "manifest unknown"),
+    ],
+)
+async def test_entries_that_cannot_run_are_refused_before_consent(
+    tmp_path: Path, http_upstream: HttpUpstream, overrides: dict[str, Any], reason: str
+) -> None:
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    async with _running(production) as http:
+        await http.post("/api/market/manual", json=_entry("acme.tool", http_upstream, **overrides))
+        response = await http.post("/api/market/entry/acme.tool/consent", json={})
         assert response.status_code == 400
-        assert "container" in response.json()["detail"]
+        assert reason in response.json()["detail"]
+    assert fake.applied == []
+
+
+async def test_without_a_supervisor_the_owner_is_told_why(
+    tmp_path: Path, http_upstream: HttpUpstream
+) -> None:
+    fake = _fake(http_upstream)
+    fake.available = False
+    production = await _hub(tmp_path, fake)
+    async with _running(production) as http:
+        await http.post("/api/market/manual", json=_entry("acme.tool", http_upstream))
+        response = await http.post("/api/market/entry/acme.tool/consent", json={})
+        assert response.status_code == 400
+        assert "supervisor is not running" in response.json()["detail"]
+        state = (await http.get("/api/market/supervisor")).json()
+        assert state["available"] is False
+
+
+async def test_an_add_on_that_exits_is_removed_again(
+    tmp_path: Path, http_upstream: HttpUpstream
+) -> None:
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    async with _running(production) as http:
+        await http.post("/api/market/manual", json=_entry("acme.tool", http_upstream))
+        consent = await _consent(http, "acme.tool")
+        fake.exits = True
+        install = await _install(http, "acme.tool", consent["token"])
+        assert install.status_code == 400
+        assert "exit code 1" in install.json()["detail"]
+        assert (await http.get("/api/market/installed")).json() == []
+    # An install that failed after the container started leaves none behind.
+    assert fake.applied
+    assert fake.removed == ["acme-tool"]
+
+
+async def test_an_update_runs_the_new_digest_only_after_consent(
+    tmp_path: Path, http_upstream: HttpUpstream
+) -> None:
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    async with _running(production) as http:
+        await http.post("/api/market/manual", json=_entry("acme.tool", http_upstream))
+        old = await _consent(http, "acme.tool")
+        assert (await _install(http, "acme.tool", old["token"])).status_code == 200
+
+        fake.digest = DIGEST_2
+        no_token = await http.post("/api/market/installed/acme-tool/update", json={})
+        assert no_token.status_code == 422
+        stale = await _consent(http, "acme.tool")
+        fake.digest = "sha256:" + "3" * 64
+        refused = await http.post(
+            "/api/market/installed/acme-tool/update", json={"consent_token": stale["token"]}
+        )
+        assert refused.status_code == 409
+        assert len(fake.applied) == 1
+
+        fresh = await _consent(http, "acme.tool")
+        assert fresh["preview"]["image"] == f"{IMAGE}@sha256:{'3' * 64}"
+        updated = await http.post(
+            "/api/market/installed/acme-tool/update", json={"consent_token": fresh["token"]}
+        )
+        assert updated.status_code == 200, updated.text
+        _key, spec = fake.applied[-1]
+        assert spec.image == f"{IMAGE}@sha256:{'3' * 64}"
+        # Same settings, secret read back from the secret store.
+        assert spec.env == {"REGION": "eu", "API_KEY": SECRET}
+
+
+async def test_startup_reconnects_an_add_on_that_moved(
+    tmp_path: Path, http_upstream: HttpUpstream
+) -> None:
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    async with _running(production) as http:
+        await http.post("/api/market/manual", json=_entry("acme.tool", http_upstream))
+        consent = await _consent(http, "acme.tool")
+        assert (await _install(http, "acme.tool", consent["token"])).status_code == 200
+        assert production.install_service is not None
+        # Docker gave the add-on another address (here: the same server by name).
+        fake.host = "localhost"
+        moved = await production.install_service.reconcile_containers()
+        assert moved == 1
+        assert fake.attached == 1
+        url = production.upstream_service.config("acme-tool").url
+        assert url is not None and url.startswith("http://localhost:")
+        assert "localhost" in (tmp_path / "config.yaml").read_text()
+        assert await production.install_service.reconcile_containers() == 0

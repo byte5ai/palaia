@@ -1,0 +1,150 @@
+"""The hub's side of the add-on supervisor (ADR-008).
+
+The hub never touches Docker. It asks the supervisor, over the unix socket
+in the volume both containers share, with the token the supervisor wrote
+next to it. The token is read on every call, so a restarted supervisor
+(which writes a new one) is picked up without restarting the hub.
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+from typing import Any, Protocol
+
+import httpx
+
+from ..supervisor.policy import AddonSpec
+from ..supervisor.service import AddonStatus, SupervisorInfo
+
+DEFAULT_CONTROL_DIR = "/run/palaia-addons"
+SOCKET_NAME = "supervisor.sock"
+TOKEN_NAME = "token"
+
+NOT_RUNNING = (
+    "the add-on supervisor is not running on this server, so container add-ons "
+    "cannot be installed. Reinstall or update palaia with its current installer, "
+    "which starts it."
+)
+
+
+class SupervisorUnavailable(RuntimeError):
+    """There is no supervisor to ask (no socket, no token, nothing listening)."""
+
+
+class SupervisorRequestError(RuntimeError):
+    """The supervisor answered, and refused. The message is its own, plain."""
+
+
+class AddonRuntime(Protocol):
+    """What the install path needs from a supervisor (a fake in tests)."""
+
+    async def info(self) -> SupervisorInfo: ...
+    async def resolve(self, image: str) -> str: ...
+    async def apply(self, key: str, spec: AddonSpec) -> AddonStatus: ...
+    async def status(self, key: str) -> AddonStatus: ...
+    async def remove(self, key: str, *, keep_data: bool = False) -> None: ...
+    async def attach_hub(self) -> None: ...
+
+
+def control_dir_from_env(environ: dict[str, str] | None = None) -> Path:
+    env = os.environ if environ is None else environ
+    return Path(env.get("PALAIA_ADDONS_CONTROL_DIR", DEFAULT_CONTROL_DIR))
+
+
+class SupervisorClient:
+    """Talks to ``palaia supervisor`` through its control socket."""
+
+    def __init__(
+        self,
+        control_dir: Path | None = None,
+        *,
+        transport: httpx.AsyncBaseTransport | None = None,
+        timeout: float = 30.0,
+    ) -> None:
+        self.control_dir = control_dir or control_dir_from_env()
+        self._transport = transport
+        self._timeout = timeout
+
+    def _token(self) -> str:
+        try:
+            return (self.control_dir / TOKEN_NAME).read_text(encoding="utf-8").strip()
+        except OSError as exc:
+            raise SupervisorUnavailable(NOT_RUNNING) from exc
+
+    async def _call(
+        self,
+        method: str,
+        path: str,
+        *,
+        body: Any = None,
+        params: dict[str, str] | None = None,
+        timeout: float | None = None,
+    ) -> httpx.Response:
+        transport = self._transport
+        if transport is None:
+            socket_path = self.control_dir / SOCKET_NAME
+            if not socket_path.exists():
+                raise SupervisorUnavailable(NOT_RUNNING)
+            transport = httpx.AsyncHTTPTransport(uds=str(socket_path))
+        async with httpx.AsyncClient(
+            transport=transport,
+            base_url="http://supervisor",
+            headers={"Authorization": f"Bearer {self._token()}"},
+            timeout=timeout or self._timeout,
+        ) as client:
+            try:
+                response = await client.request(method, path, json=body, params=params)
+            except httpx.TransportError as exc:
+                raise SupervisorUnavailable(NOT_RUNNING) from exc
+        if response.status_code == 401:
+            raise SupervisorUnavailable(
+                "the add-on supervisor did not accept palaia's token; restart palaia."
+            )
+        if response.status_code >= 400:
+            try:
+                detail = response.json().get("detail")
+            except ValueError:
+                detail = None
+            if isinstance(detail, list):
+                detail = "; ".join(str(item.get("msg", item)) for item in detail)
+            raise SupervisorRequestError(
+                str(detail or f"supervisor answered {response.status_code}")
+            )
+        return response
+
+    async def info(self) -> SupervisorInfo:
+        return SupervisorInfo.model_validate((await self._call("GET", "/v1/info")).json())
+
+    async def resolve(self, image: str) -> str:
+        response = await self._call("POST", "/v1/resolve", body={"image": image}, timeout=90.0)
+        return str(response.json()["image"])
+
+    async def apply(self, key: str, spec: AddonSpec) -> AddonStatus:
+        response = await self._call(
+            "PUT", f"/v1/addons/{key}", body=spec.model_dump(), timeout=900.0
+        )
+        return AddonStatus.model_validate(response.json())
+
+    async def status(self, key: str) -> AddonStatus:
+        return AddonStatus.model_validate((await self._call("GET", f"/v1/addons/{key}")).json())
+
+    async def remove(self, key: str, *, keep_data: bool = False) -> None:
+        await self._call(
+            "DELETE",
+            f"/v1/addons/{key}",
+            params={"keep_data": "true" if keep_data else "false"},
+            timeout=120.0,
+        )
+
+    async def attach_hub(self) -> None:
+        await self._call("POST", "/v1/hub/attach")
+
+
+__all__ = [
+    "AddonRuntime",
+    "SupervisorClient",
+    "SupervisorRequestError",
+    "SupervisorUnavailable",
+    "control_dir_from_env",
+]

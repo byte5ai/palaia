@@ -55,6 +55,23 @@ class SourceLocator(BaseModel):
     value: str
 
 
+class ContainerRuntime(BaseModel):
+    """Where a ``container`` add-on serves MCP over streamable HTTP —
+    identical shape to ``palaia_hub.market.models.ContainerRuntime``.
+
+    ``port`` and ``path`` locate the MCP endpoint inside the container;
+    ``web_port`` is an optional second port with a web view that palaia
+    shows only behind the owner's dashboard sign-in. Required for a
+    ``container`` entry to install (ADR-008 Decision 4).
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    port: int = Field(ge=1, le=65535)
+    path: str = Field(default="/mcp", pattern=r"^/[A-Za-z0-9._~/-]*$", max_length=200)
+    web_port: int | None = Field(default=None, ge=1, le=65535)
+
+
 class AddonManifest(BaseModel):
     """An add-on author's ``manifest.json`` — field-for-field the same
     shape as ``palaia_hub.market.models.ManualEntryCreate``."""
@@ -68,6 +85,7 @@ class AddonManifest(BaseModel):
     source: SourceLocator
     config_schema: dict[str, Any] | None = None
     permissions: list[str] = Field(default_factory=list)
+    container: ContainerRuntime | None = None
     maintainer: str
 
 
@@ -75,6 +93,7 @@ __all__ = [
     "CONFIG_FIELD_KINDS",
     "KNOWN_PERMISSIONS",
     "AddonManifest",
+    "ContainerRuntime",
     "EntryKind",
     "SourceLocator",
     "SourceLocatorType",

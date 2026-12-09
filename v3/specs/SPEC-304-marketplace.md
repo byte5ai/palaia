@@ -20,10 +20,14 @@ Assistant's add-on store."
 1. Install flows per entry kind, each landing in existing machinery:
    - `remote` → creates a SPEC-302 `http` upstream (secret prompts from
      `config_schema`, values into the secret store, never echoed back);
-   - `container` → pulls and runs the declared image with the declared
-     mounts/env (docker via subprocess against the local socket — no new
-     daemon dependency), then connects it as a SPEC-302 upstream;
-     restart-on-crash policy, stop/remove on uninstall;
+   - `container` → amended by [ADR-008](../decisions/008-addon-container-runtime.md):
+     the add-on supervisor (its own container, the only palaia component
+     with the docker socket) pins the declared image to its digest, runs it
+     as a long-running MCP server over HTTP on the port the entry's
+     `container` block declares, with its env and secrets and only its own
+     volume at `/data` (no server folders), then the hub connects it as a
+     SPEC-302 `http` upstream; Docker restarts it on crash; uninstall
+     removes container, network and volume;
    - `stdio` command entries → SPEC-302 `stdio` upstream;
    - `skill`/`mcpb` → hand off to the connect page (SPEC-207's skill panel /
      SPEC-306's bundle download) — the marketplace lists them, it does not
@@ -35,11 +39,11 @@ Assistant's add-on store."
 3. **Consent screen before every install** (dashboard-only, per §5.7's
    "security-sensitive administration stays dashboard-only"): shows kind,
    source, `verified` flag, declared permissions, and — for containers —
-   image + mounts; the confirm button names the action ("Install and
+   the image pinned to its digest (ADR-008); the confirm button names the action ("Install and
    connect"). An unverified/manual entry gets a visibly stronger warning.
 4. Update surface: `addon.update_available` event (curated index version vs
-   installed), one-click update for containers, dashboard badge. No
-   auto-update in v1.
+   installed), one-click update for containers after the owner confirmed
+   the newly pinned image (ADR-008), dashboard badge. No auto-update in v1.
 5. Marketplace MCP App (§5.7 table): browse/search as a card grid inside
    the client, detail view; **Install itself always deep-links to the
    dashboard consent screen** — the app never performs the install (same
@@ -51,9 +55,11 @@ Assistant's add-on store."
 ## Acceptance criteria
 - [ ] e2e: from a curated-index entry, one-click install of a `remote`
       fixture upstream → its tool callable through a profile without restart
-- [ ] container lifecycle against a fixture image: install → running →
-      health visible → update → uninstall leaves no container behind
-      (env-gated on docker availability; skipped honestly otherwise)
+- [ ] container lifecycle: install → running → health visible → update →
+      uninstall leaves no container behind (hub side against a fake
+      supervisor in `test_install_container.py`; the supervisor against a
+      fake Engine API in `tests/supervisor/` and against real Docker in a
+      test VM, #784)
 - [ ] a `secret` config field round-trips into the secret store and is
       never present in any subsequent GET (contract test)
 - [ ] consent screen renders permissions + verified state; install without

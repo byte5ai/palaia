@@ -42,6 +42,7 @@ def _row_to_entry(entry_json: str) -> MarketEntry:
         source=SourceLocator(**raw["source"]),
         config_schema=raw.get("config_schema"),
         permissions=list(raw.get("permissions", [])),
+        container=raw.get("container"),
         maintainer=raw["maintainer"],
         verified=False,
         provenance="manual",

@@ -577,6 +577,8 @@ export interface MarketEntry {
   source: MarketSourceLocator;
   config_schema: MarketConfigSchema | null;
   permissions: string[];
+  /** Where a container add-on serves MCP (ADR-008); absent for other kinds. */
+  container?: { port: number; path: string; web_port: number | null } | null;
   maintainer: string;
   verified: boolean;
   provenance: MarketProvenance;
@@ -1616,10 +1618,12 @@ export const api = {
   ) =>
     postJson<InstalledAddon>(`/api/market/entry/${seg(entryId)}/install`, body),
   listInstalledAddons: () => getJson<InstalledAddon[]>("/api/market/installed"),
-  updateInstalledAddon: (upstreamKey: string) =>
+  /** ADR-008: an update runs the newly pinned image only with a consent
+   * token from `issueMarketConsent` for the add-on's entry. */
+  updateInstalledAddon: (upstreamKey: string, consentToken: string) =>
     postJson<InstalledAddon>(
       `/api/market/installed/${seg(upstreamKey)}/update`,
-      {},
+      { consent_token: consentToken },
     ),
   uninstallAddon: (upstreamKey: string) =>
     deleteRequest(`/api/market/installed/${seg(upstreamKey)}`),

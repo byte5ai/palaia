@@ -647,6 +647,10 @@ def create_app(
         # the profile picks the server up on the pass that finds it.
         if upstream_monitor is not None:
             await upstream_monitor.start()
+        # ADR-008: reconnect container add-ons where the supervisor says
+        # they are now (a replaced hub is joined to their networks again).
+        if install_service is not None:
+            install_service.start_reconcile()
         # Issue #439: the Telegram long-poll tasks, same "in the background,
         # after the gateway has mounted" posture as the probe above — a hub
         # whose Telegram is unreachable still starts instantly.
@@ -693,6 +697,8 @@ def create_app(
             # upstream connection — for a `stdio` upstream that is what
             # kills its child process (SPEC-302 acceptance: "process reaped
             # on hub shutdown").
+            if install_service is not None:
+                await install_service.aclose()
             if upstream_monitor is not None:
                 await upstream_monitor.aclose()
             # Before the secret store closes: every poll reads its bot's

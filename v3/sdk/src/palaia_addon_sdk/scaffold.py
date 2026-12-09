@@ -1,5 +1,6 @@
 """``palaia-addon init``: scaffold a new add-on directory — a manifest, a
-README, and a minimal working stdio MCP server example that answers
+README, and a minimal working MCP server example (stdio for the local
+loop, streamable HTTP the way palaia runs it in a container) that answers
 ``tools/list`` out of the box (so the scaffold passes ``validate`` and
 ``test`` immediately, per SPEC-406's acceptance criterion).
 """
@@ -15,6 +16,8 @@ from pathlib import Path
 #: rule) — the scaffold's example server follows the same pin so an
 #: author's first "it works" is on the version the hub itself runs.
 FASTMCP_PIN = "3.4.7"
+#: The port the scaffolded server listens on in its container.
+HTTP_PORT = 8000
 
 SERVER_TEMPLATE = '''#!/usr/bin/env -S uv run --script
 # /// script
@@ -26,7 +29,14 @@ SERVER_TEMPLATE = '''#!/usr/bin/env -S uv run --script
 Replace the tool below with your add-on's real one(s). Run it directly
 with `uv run server.py` (uv reads the dependency block above and installs
 it on first run) — that is exactly what `palaia-addon test` does.
+
+In its container, palaia runs it with `--http`: a long-running MCP server
+over streamable HTTP on port {port}, path /mcp, as `manifest.json`'s
+"container" block declares. Write anything it keeps to /data, the add-on's
+own storage; the rest of the filesystem is read-only.
 """
+
+import sys
 
 from fastmcp import FastMCP
 
@@ -40,7 +50,10 @@ def greet(name: str = "world") -> str:
 
 
 if __name__ == "__main__":
-    mcp.run()
+    if "--http" in sys.argv:
+        mcp.run(transport="http", host="0.0.0.0", port={port})
+    else:
+        mcp.run()
 '''
 
 README_TEMPLATE = """# {name}
@@ -91,13 +104,14 @@ def scaffold_addon(
         "id": slug,
         "name": display_name,
         "one_liner": one_liner,
-        # "container" is how a finished add-on ships (SPEC-303/304: a
-        # containerized local MCP server) — the placeholder image name is
-        # meant to be replaced once the author builds and pushes one.
-        # `palaia-addon test` runs the stdio server directly for a fast
-        # local loop and never needs this image.
+        # "container" is how a finished add-on ships (ADR-008: a
+        # long-running MCP server over HTTP that palaia's add-on supervisor
+        # runs) — the placeholder image name is meant to be replaced once
+        # the author builds and pushes one. `palaia-addon test` runs the
+        # stdio server directly for a fast local loop and never needs it.
         "kind": "container",
         "source": {"type": "image", "value": f"ghcr.io/{maintainer}/{slug}:0.1.0"},
+        "container": {"port": HTTP_PORT, "path": "/mcp"},
         "config_schema": {
             "type": "object",
             "properties": {
@@ -115,7 +129,8 @@ def scaffold_addon(
 
     server_path = target_dir / "server.py"
     server_path.write_text(
-        SERVER_TEMPLATE.format(name=display_name, fastmcp_pin=FASTMCP_PIN), encoding="utf-8"
+        SERVER_TEMPLATE.format(name=display_name, fastmcp_pin=FASTMCP_PIN, port=HTTP_PORT),
+        encoding="utf-8",
     )
     server_path.chmod(server_path.stat().st_mode | stat.S_IEXEC)
 
