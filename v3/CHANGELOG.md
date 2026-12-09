@@ -38,6 +38,11 @@ capability a user would notice.
   palaia, keeps your data, ports, name and cloud access, goes back to the
   version before if the new one does not start, and opens no port. Servers
   installed earlier get it when you run the installer line once more. (#783)
+- **"Keep it private" stays private.** Once you choose "Keep it private" on
+  the setup page or install with `PALAIA_CLOUD=0`, running the installer
+  again and the dashboard's update button no longer turn cloud access on;
+  only `PALAIA_CLOUD=1` does. The same holds for `PALAIA_NO_AI_TOOLS=1` and
+  for the user the AI tools' helper runs as. (#785)
 - **The installer installs the newest release.** Without options it
   installs the newest release of palaia; while there is none yet, the
   newest test version, and it says so. `PALAIA_CHANNEL=beta` installs

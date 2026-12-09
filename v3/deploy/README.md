@@ -124,7 +124,8 @@ Tailscale Funnel forwards palaia's *cloud entry* — the AI-connection routes
 only, never the dashboard or its API — so ChatGPT and Claude reach the hub over
 HTTPS; if your tailnet has not allowed Funnel yet, the page shows Tailscale's
 own "allow" link, and "Keep it private" skips the step (`PALAIA_CLOUD=0` skips
-it up front). It installs the newest release (`:stable`); while there is
+it up front). Either choice holds for later runs and the update button until a
+run with `PALAIA_CLOUD=1`; the installer keeps it in `/etc/palaia/install-choices`. It installs the newest release (`:stable`); while there is
 none yet, the newest test version (`:beta`), and it says so in one line.
 `PALAIA_CHANNEL=beta` installs whichever of the two is newer; the check
 (`PALAIA_CHECK=1`) names the image it would install. The command above
@@ -328,7 +329,8 @@ the dashboard (Settings › AI tools); the tools keep their own sign-ins, and
 palaia never reads, copies or stores them.
 
 - **Who gets it.** `get-palaia.sh` installs it by default and says so in one
-  line; `PALAIA_NO_AI_TOOLS=1` skips it. It needs systemd and `python3` 3.9 or
+  line; `PALAIA_NO_AI_TOOLS=1` skips it, also on later runs and updates until
+  a run with `PALAIA_NO_AI_TOOLS=0`. It needs systemd and `python3` 3.9 or
   newer (installed with apt when missing); without them the installer says so
   in one line and goes on. The Pi image ships it (see
   [`pi-image/README.md`](pi-image/README.md)). **Compose, `docker run` and
@@ -339,7 +341,9 @@ palaia never reads, copies or stores them.
   so the tools you already installed and signed in to are found. When only
   root ran it (cloud-init, a root shell), it runs as the system user
   `palaia-tools`, home `/var/lib/palaia-tools/home` (only that user may enter
-  it); tools installed from the dashboard land there.
+  it); tools installed from the dashboard land there. A run as root alone (the
+  update button's, a root shell) keeps the user the run before chose; a run
+  with `sudo` from another account moves the helper to that account.
 - **How the hub reaches it.** A Unix socket, `/var/lib/palaia-tools/helper.sock`
   (systemd `palaia-tools.socket`, which starts `palaia-tools.service` on the
   first request): no TCP port, nothing on the network. The socket belongs to

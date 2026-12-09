@@ -37,6 +37,9 @@ HELPERS = (
     'die()  { err "$@"; exit 1; }\n'
 )
 TOOLS_FUNCTIONS = (
+    "plain_user_name",
+    "recall_choice",
+    "remember_choice",
     "tools_helper_user",
     "tools_helper_python",
     "tools_helper_extract",
@@ -94,6 +97,8 @@ class Host:
         self.unit_dir = tmp_path / "etc-systemd"
         self.unit_dir.mkdir()
         self.tools_dir = tmp_path / "var-lib-palaia-tools"
+        # What this server chose before (root's /etc/palaia/install-choices).
+        self.choices = tmp_path / "etc-palaia" / "install-choices"
         self.home = tmp_path / "home-alice"
         self.home.mkdir()
         self.passwd = tmp_path / "passwd"
@@ -153,6 +158,7 @@ class Host:
             "TOOLS_IMAGE_DIR": _assignment("TOOLS_IMAGE_DIR"),
             "TOOLS_PYTHON": sys.executable,
             "TOOLS_SYSTEMD_RUN": str(self.systemd_run),
+            "CHOICES_FILE": str(self.choices),
             **extra,
         }
 
@@ -318,6 +324,53 @@ def test_opting_out_removes_a_helper_an_earlier_run_installed(tmp_path: Path) ->
     assert systemctl[0] == "disable --now palaia-tools.socket palaia-tools.service"
     # The tools and sign-ins in the user's home stay.
     assert (host.tools_dir / "home").is_dir()
+
+
+# --- what a later run keeps (PR #804 review) ---------------------------------
+# The update button runs the installer as root from a service: no SUDO_USER,
+# so PALAIA_INSTALLED_BY comes empty, and no PALAIA_NO_AI_TOOLS.
+
+
+def test_an_update_keeps_the_helper_with_the_person_who_installed_palaia(tmp_path: Path) -> None:
+    host = Host(tmp_path)
+    _args(host.install(PALAIA_INSTALLED_BY="alice"))
+    _args(host.install(PALAIA_INSTALLED_BY=""))
+    assert "User=alice\n" in host.unit("palaia-tools.service")
+    assert host.logged("useradd") == []
+
+
+def test_a_rerun_by_someone_else_moves_the_helper_to_them_for_good(tmp_path: Path) -> None:
+    host = Host(tmp_path)
+    _args(host.install(PALAIA_INSTALLED_BY="alice"))
+    # bob has no home: this run falls back to the system user, and so does
+    # the update after it, instead of going back to alice.
+    _args(host.install(PALAIA_INSTALLED_BY="bob"))
+    assert "User=palaia-tools\n" in host.unit("palaia-tools.service")
+    _args(host.install(PALAIA_INSTALLED_BY=""))
+    assert "User=palaia-tools\n" in host.unit("palaia-tools.service")
+
+
+@pytest.mark.parametrize("kept", ["root", "toor", "1000", "al ice", "-alice", "carol", "bob"])
+def test_a_kept_user_is_checked_like_one_given(tmp_path: Path, kept: str) -> None:
+    """The file only root may change, and still: a name the installer would
+    refuse from PALAIA_INSTALLED_BY never runs the helper from there."""
+    host = Host(tmp_path)
+    host.choices.parent.mkdir(parents=True)
+    host.choices.write_text(f"PALAIA_INSTALLED_BY={kept}\n", encoding="utf-8")
+    _args(host.install(PALAIA_INSTALLED_BY=""))
+    assert "User=palaia-tools\n" in host.unit("palaia-tools.service")
+
+
+def test_an_opt_out_holds_for_updates_until_it_is_given_again(tmp_path: Path) -> None:
+    host = Host(tmp_path)
+    assert _args(host.install(PALAIA_NO_AI_TOOLS="1", PALAIA_INSTALLED_BY="alice")) == ""
+    assert _args(host.install(PALAIA_INSTALLED_BY="")) == ""
+    assert host.logged("docker") == []
+    assert list(host.unit_dir.iterdir()) == []
+    # An explicit PALAIA_NO_AI_TOOLS=0 on a manual rerun wins, and holds too.
+    assert _args(host.install(PALAIA_NO_AI_TOOLS="0", PALAIA_INSTALLED_BY="alice")) != ""
+    assert _args(host.install(PALAIA_INSTALLED_BY="")) == EXPECTED_ARGS.format(dir=host.tools_dir)
+    assert "User=alice\n" in host.unit("palaia-tools.service")
 
 
 def test_the_announcement_names_the_tools_and_the_opt_out(tmp_path: Path) -> None:

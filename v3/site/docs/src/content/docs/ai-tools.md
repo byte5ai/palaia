@@ -82,7 +82,7 @@ key there.
   request on your plan per tool version.
 
 A small helper on the server does this. The installer sets it up (skip it
-with `PALAIA_NO_AI_TOOLS=1`). It runs as the user who installed palaia, so
+with `PALAIA_NO_AI_TOOLS=1`; later runs and updates remember that). It runs as the user who installed palaia, so
 it finds the tools that user has already signed in to; when you install as
 `root`, it runs as its own user without special rights. It has no network
 port; only palaia can talk to it.
@@ -102,7 +102,7 @@ port; only palaia can talk to it.
 ## If something doesn't work
 
 - **No rows under Settings › AI tools:** this palaia has no helper. Run
-  the installer again without `PALAIA_NO_AI_TOOLS`, or use an API key.
+  the installer again with `PALAIA_NO_AI_TOOLS=0`, or use an API key.
 - **The sign-in link doesn't work:** sign-in links are short-lived. Close
   the window and start *Sign in* again.
 - **"Can't be limited":** update the tool (*Install* again) and *Check

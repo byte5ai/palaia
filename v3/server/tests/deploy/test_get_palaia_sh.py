@@ -1096,6 +1096,116 @@ def test_a_page_that_ended_off_the_tailnet_stops_the_install(
     assert "went on" not in result.stdout
 
 
+# --- choices a later run keeps: cloud access (PR #804 review) ---------------
+
+CHOICE_FUNCTIONS = (
+    "plain_user_name",
+    "recall_choice",
+    "remember_choice",
+    "cloud_choice",
+    "keep_cloud_choice",
+)
+
+
+def _choices(tmp_path: Path, body: str, **env: str) -> subprocess.CompletedProcess[str]:
+    """Run ``body`` with the functions that keep this server's choices, the
+    file in ``tmp_path`` (root's /etc/palaia/install-choices on a server)."""
+    return _run(
+        "set -eu\n"
+        + HELPERS
+        + "".join(_function(name) for name in (*CHOICE_FUNCTIONS, "setup_page_ended"))
+        + body,
+        {"SUDO": "", "PORT": "8420", "CHOICES_FILE": str(_choices_file(tmp_path)), **env},
+        tmp_path,
+    )
+
+
+def _choices_file(tmp_path: Path) -> Path:
+    return tmp_path / "etc" / "palaia" / "install-choices"
+
+
+def _cloud_for_a_rerun(tmp_path: Path, **env: str) -> str:
+    """The cloud decision of a later run, by hand or by the update button
+    (which sets no PALAIA_CLOUD of its own)."""
+    result = _choices(tmp_path, "cloud_choice\n", **env)
+    assert result.returncode == 0, result.stderr
+    return result.stdout.strip()
+
+
+def test_keep_it_private_on_the_setup_page_holds_for_every_later_run(tmp_path: Path) -> None:
+    """The page ends with 7 when the person chose "Keep it private"; a rerun
+    or an update must not turn cloud access (Funnel) on after that."""
+    result = _choices(
+        tmp_path, 'CLOUD=1\nsetup_page_ended 7\necho "cloud=$CLOUD asked=$CLOUD_ASKED"\n'
+    )
+    assert result.returncode == 0, result.stderr
+    assert "cloud=0 asked=1" in result.stdout
+    assert "cloud access stays off, as chosen on the setup page" in result.stdout
+    assert _cloud_for_a_rerun(tmp_path) == "0"
+    # Only an explicit PALAIA_CLOUD=1 turns it on again.
+    assert _cloud_for_a_rerun(tmp_path, PALAIA_CLOUD="1") == "1"
+
+
+def test_a_page_that_turned_cloud_access_on_keeps_no_choice(tmp_path: Path) -> None:
+    result = _choices(tmp_path, "setup_page_ended 0\n")
+    assert result.returncode == 0, result.stderr
+    assert not _choices_file(tmp_path).exists()
+    assert _cloud_for_a_rerun(tmp_path) == "1"
+
+
+@pytest.mark.parametrize(("given", "later"), [("0", "0"), ("1", "1")])
+def test_palaia_cloud_given_once_holds_until_it_is_given_again(
+    tmp_path: Path, given: str, later: str
+) -> None:
+    result = _choices(
+        tmp_path,
+        'CLOUD="$(cloud_choice)"\nkeep_cloud_choice\necho "cloud=$CLOUD"\n',
+        PALAIA_CLOUD=given,
+    )
+    assert result.returncode == 0, result.stderr
+    assert f"cloud={given}" in result.stdout
+    assert _cloud_for_a_rerun(tmp_path) == later
+    # PALAIA_CLOUD=1 after an earlier 0 (or 0 after 1) wins and is kept.
+    flipped = "1" if given == "0" else "0"
+    _choices(tmp_path, 'CLOUD="$(cloud_choice)"\nkeep_cloud_choice\n', PALAIA_CLOUD=flipped)
+    assert _cloud_for_a_rerun(tmp_path) == flipped
+
+
+def test_without_a_choice_cloud_access_is_offered(tmp_path: Path) -> None:
+    assert _cloud_for_a_rerun(tmp_path) == "1"
+    result = _choices(tmp_path, 'CLOUD="$(cloud_choice)"\nkeep_cloud_choice\n')
+    assert result.returncode == 0, result.stderr
+    assert not _choices_file(tmp_path).exists()
+
+
+@pytest.mark.parametrize("written", ["PALAIA_CLOUD=no\n", "PALAIA_CLOUD=0 \n", "PALAIA_CLOUD=\n"])
+def test_a_damaged_choice_counts_as_none(tmp_path: Path, written: str) -> None:
+    _choices_file(tmp_path).parent.mkdir(parents=True)
+    _choices_file(tmp_path).write_text(written, encoding="utf-8")
+    assert _cloud_for_a_rerun(tmp_path) == "1"
+
+
+def test_a_choice_through_a_link_counts_as_none(tmp_path: Path) -> None:
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.write_text("PALAIA_CLOUD=0\n", encoding="utf-8")
+    _choices_file(tmp_path).parent.mkdir(parents=True)
+    _choices_file(tmp_path).symlink_to(elsewhere)
+    assert _cloud_for_a_rerun(tmp_path) == "1"
+
+
+def test_keeping_one_choice_keeps_the_others(tmp_path: Path) -> None:
+    result = _choices(
+        tmp_path,
+        "remember_choice PALAIA_INSTALLED_BY alice\n"
+        "remember_choice PALAIA_CLOUD 1\n"
+        "remember_choice PALAIA_CLOUD 0\n",
+    )
+    assert result.returncode == 0, result.stderr
+    text = _choices_file(tmp_path).read_text(encoding="utf-8")
+    assert text == "PALAIA_INSTALLED_BY=alice\nPALAIA_CLOUD=0\n"
+    assert stat.S_IMODE(_choices_file(tmp_path).stat().st_mode) == 0o644
+
+
 # --- #647: a failed join says what Tailscale said, and why ------------------
 
 
@@ -2021,10 +2131,12 @@ def test_the_options_a_rerun_needs_are_kept_and_no_key(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stdout + result.stderr
     config = _config(tmp_path)
     assert config["container"] == "hub"
+    # Cloud access is not among them: the install keeps it with the other
+    # choices (install-choices), where a later "Keep it private" or
+    # PALAIA_CLOUD replaces it; a copy here would undo that on every update.
     assert config["install_options"] == {
         "PALAIA_CONTAINER_NAME": "hub",
         "PALAIA_NO_TAILSCALE": "1",
-        "PALAIA_CLOUD": "0",
         "PALAIA_TS_HOSTNAME": "mcp",
         "PALAIA_TS_LOGIN_SERVER": "https://headscale.example",
     }

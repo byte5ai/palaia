@@ -28,13 +28,15 @@ import { ArrowRightIcon } from "../../shell/icons";
 import { cloudStepMessages } from "./CloudStep.messages";
 import { RestartByHand } from "./RestartByHand";
 
-/** palaia's installer line, exactly as get-palaia.sh's header documents it
- * (test_install_skill_drift.py pins it). Run again on a server that is on the
- * tailnet already, it keeps the data and turns on Tailscale Funnel for the
- * cloud entry (127.0.0.1:8422, the AI connection only), then restarts palaia
- * with the new address as its hint — no shell needed on the assistant's side,
- * the provider's web console is enough (issue 649). */
-const INSTALLER_LINE = "curl -fsSL https://get.palaia.ai | sh";
+/** palaia's installer line as get-palaia.sh's header documents it, with
+ * PALAIA_CLOUD=1 (test_install_skill_drift.py pins it). Run again on a server
+ * that is on the tailnet already, it keeps the data and turns on Tailscale
+ * Funnel for the cloud entry (127.0.0.1:8422, the AI connection only), then
+ * restarts palaia with the new address as its hint — no shell needed on the
+ * assistant's side, the provider's web console is enough (issue 649). The
+ * plain line would keep a server private that was set up "Keep it private"
+ * or with PALAIA_CLOUD=0: the installer remembers that choice. */
+const INSTALLER_LINE = "curl -fsSL https://get.palaia.ai | PALAIA_CLOUD=1 sh";
 
 type Texts = (typeof cloudStepMessages.byLocale)["en"];
 type Check = SelfTestResult["checks"][number];
