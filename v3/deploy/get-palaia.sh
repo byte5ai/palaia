@@ -372,6 +372,26 @@ keep_cloud_choice() {
     [ -z "${PALAIA_CLOUD:-}" ] || remember_choice PALAIA_CLOUD "$CLOUD"
 }
 
+# A rerun of an install made before this server kept its choices: no
+# PALAIA_CLOUD, nothing kept, the setup page did not ask, and palaia's
+# container is here. Cloud access then stays as palaia's Funnel is now, on or
+# off, and is kept from now on; a fresh install offers it as before.
+adopt_cloud_state() {
+    if [ "$CLOUD" = "0" ] || [ "${CLOUD_ASKED:-0}" = "1" ] || [ -n "${PALAIA_CLOUD:-}" ]; then
+        return 0
+    fi
+    [ -z "$(recall_choice PALAIA_CLOUD)" ] || return 0
+    $DOCKER inspect "$CONTAINER_NAME" >/dev/null 2>&1 || return 0
+    state="$($SUDO python3 /opt/palaia/setup-page.py cloud --target "$CLOUD_TARGET" --check-only </dev/null 2>/dev/null)" || true
+    if printf '%s\n' "$state" | grep -q '^cloud_url=.'; then
+        remember_choice PALAIA_CLOUD 1
+    else
+        CLOUD=0
+        remember_choice PALAIA_CLOUD 0
+        log "cloud access stays off, as before; PALAIA_CLOUD=1 turns it on."
+    fi
+}
+
 # Keeps $2 as this server's choice for $1.
 remember_choice() {
     # shellcheck disable=SC2016
@@ -3719,8 +3739,10 @@ PALAIA_START_ON_TAILNET
     log "tailnet address: ${BIND_ADDR}"
     TS_LOOK="$(ts_look </dev/null)"
 
-    # Cloud access: the setup page already asked; otherwise turn it on here
-    # (Tailscale may print a link to allow it for your tailnet first).
+    # Cloud access: the setup page already asked, or a rerun keeps it as it
+    # is; otherwise turn it on here (Tailscale may print a link to allow it
+    # for your tailnet first).
+    adopt_cloud_state
     if [ "$CLOUD" != "0" ]; then
         if [ "${CLOUD_ASKED:-0}" != "1" ]; then
             log "setting up cloud access (only palaia's AI connection, over HTTPS) ..."

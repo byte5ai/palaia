@@ -1104,6 +1104,7 @@ CHOICE_FUNCTIONS = (
     "remember_choice",
     "cloud_choice",
     "keep_cloud_choice",
+    "adopt_cloud_state",
 )
 
 
@@ -1190,6 +1191,76 @@ def test_a_choice_through_a_link_counts_as_none(tmp_path: Path) -> None:
     elsewhere.write_text("PALAIA_CLOUD=0\n", encoding="utf-8")
     _choices_file(tmp_path).parent.mkdir(parents=True)
     _choices_file(tmp_path).symlink_to(elsewhere)
+    assert _cloud_for_a_rerun(tmp_path) == "1"
+
+
+def _rerun_cloud(
+    tmp_path: Path, *, container: bool, funnel_on: bool, **env: str
+) -> subprocess.CompletedProcess[str]:
+    """The cloud decision of a run on a server already on the tailnet (no
+    setup page): ``container`` says whether palaia is installed here,
+    ``funnel_on`` whether its Funnel is on now (what ``setup-page.py cloud
+    --check-only`` reports)."""
+    _stub(tmp_path, "docker", f'[ "$1" = inspect ] && exit {0 if container else 1}\nexit 1\n')
+    url = "https://palaia.tail1234.ts.net" if funnel_on else ""
+    _stub(
+        tmp_path,
+        "python3",
+        f'echo "$*" >> "{tmp_path}/check.log"\necho "cloud_url={url}"\n'
+        f"exit {0 if funnel_on else 3}\n",
+    )
+    return _choices(
+        tmp_path,
+        'CLOUD="$(cloud_choice)"\nkeep_cloud_choice\nadopt_cloud_state\necho "cloud=$CLOUD"\n',
+        DOCKER="docker",
+        CONTAINER_NAME="palaia",
+        CLOUD_TARGET="http://127.0.0.1:8422",
+        **env,
+    )
+
+
+def _checked(tmp_path: Path) -> list[str]:
+    log = tmp_path / "check.log"
+    return log.read_text(encoding="utf-8").splitlines() if log.exists() else []
+
+
+def test_a_rerun_of_an_older_private_install_keeps_cloud_access_off(tmp_path: Path) -> None:
+    """An install from before install-choices: its owner chose "Keep it
+    private" back then, and the rerun that brings the update helper must not
+    turn Funnel on."""
+    result = _rerun_cloud(tmp_path, container=True, funnel_on=False)
+    assert result.returncode == 0, result.stderr
+    assert "cloud=0" in result.stdout
+    assert "cloud access stays off, as before; PALAIA_CLOUD=1 turns it on." in result.stdout
+    assert _checked(tmp_path) == [
+        "/opt/palaia/setup-page.py cloud --target http://127.0.0.1:8422 --check-only"
+    ]
+    assert _cloud_for_a_rerun(tmp_path) == "0"
+
+
+def test_a_rerun_of_an_older_install_with_cloud_access_keeps_it_on(tmp_path: Path) -> None:
+    result = _rerun_cloud(tmp_path, container=True, funnel_on=True)
+    assert result.returncode == 0, result.stderr
+    assert "cloud=1" in result.stdout
+    assert "stays off" not in result.stdout
+    assert _choices_file(tmp_path).read_text(encoding="utf-8") == "PALAIA_CLOUD=1\n"
+
+
+def test_a_fresh_install_on_a_tailnet_still_turns_cloud_access_on(tmp_path: Path) -> None:
+    result = _rerun_cloud(tmp_path, container=False, funnel_on=False)
+    assert result.returncode == 0, result.stderr
+    assert "cloud=1" in result.stdout
+    assert _checked(tmp_path) == []
+    assert not _choices_file(tmp_path).exists()
+
+
+def test_palaia_cloud_1_turns_on_what_was_kept_off(tmp_path: Path) -> None:
+    _choices_file(tmp_path).parent.mkdir(parents=True)
+    _choices_file(tmp_path).write_text("PALAIA_CLOUD=0\n", encoding="utf-8")
+    result = _rerun_cloud(tmp_path, container=True, funnel_on=False, PALAIA_CLOUD="1")
+    assert result.returncode == 0, result.stderr
+    assert "cloud=1" in result.stdout
+    assert _checked(tmp_path) == []
     assert _cloud_for_a_rerun(tmp_path) == "1"
 
 
