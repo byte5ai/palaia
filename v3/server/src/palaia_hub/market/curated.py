@@ -117,9 +117,10 @@ def load_starter_index() -> dict[str, Any]:
     configured index browses, and what a hub whose index is unreachable
     falls back to when it has no last-verified copy.
 
-    It ships **empty** (issue #409): its two container entries named images
-    that were never published, so installing them could only fail. An entry
-    belongs here only once its source can actually be installed —
+    Issue #409 emptied it: its two container entries named images that were
+    never published, so installing them could only fail. Today it offers the
+    managed browser (#493), published at ``ghcr.io/byte5ai/palaia-addon-browser``.
+    An entry belongs here only once its source can actually be installed —
     ``server/tests/market/test_starter_index.py`` checks each container
     image against its registry.
 

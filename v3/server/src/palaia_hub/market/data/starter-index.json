@@ -1,5 +1,46 @@
 {
-  "entries": [],
-  "generated_at": "2026-09-27T00:00:00Z",
+  "entries": [
+    {
+      "id": "palaia.browser",
+      "name": "Browser",
+      "one_liner": "A real browser your AI apps can use, signed in to your websites. You sign in once on its screen in the dashboard.",
+      "kind": "container",
+      "source": {
+        "type": "image",
+        "value": "ghcr.io/byte5ai/palaia-addon-browser:0.1.0"
+      },
+      "permissions": [
+        "network"
+      ],
+      "container": {
+        "port": 8931,
+        "path": "/mcp",
+        "web_port": 6080
+      },
+      "config_schema": {
+        "type": "object",
+        "properties": {
+          "site_access": {
+            "type": "string",
+            "enum": [
+              "all",
+              "listed"
+            ],
+            "default": "all",
+            "title": "Websites the browser may open: all, or only those listed below",
+            "description": "All websites, or only the ones you list below."
+          },
+          "allowed_sites": {
+            "type": "string",
+            "title": "Allowed websites, when only listed ones (e.g. example.com, mail.example.org; subdomains included)",
+            "description": "Only used when the browser may open listed websites only. Domain names separated by commas, such as example.com, mail.example.org. Each includes its subdomains."
+          }
+        }
+      },
+      "maintainer": "palaia",
+      "verified": true
+    }
+  ],
+  "generated_at": "2026-12-09T00:00:00Z",
   "schema_version": 1
 }

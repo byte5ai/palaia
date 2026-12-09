@@ -17,7 +17,7 @@ import httpx
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from palaia_hub.market.curated import CuratedIndexClient, canonical_bytes
+from palaia_hub.market.curated import CuratedIndexClient, canonical_bytes, load_starter_index
 
 from .conftest import dump, make_document, make_entry
 
@@ -112,9 +112,11 @@ async def test_a_document_signed_with_the_wrong_key_is_refused(
     assert result.stale is True
     assert "signature" in result.warning.lower()
     # No last-good copy: the bundled starter index is the fallback (trusted
-    # as packaged, not by this key — issue #409). It ships empty, and never
-    # the refused document's entries.
-    assert result.entries == ()
+    # as packaged, not by this key — issue #409), never the refused
+    # document's entries.
+    starter_ids = [entry["id"] for entry in load_starter_index()["entries"]]
+    assert [entry.id for entry in result.entries] == starter_ids
+    assert not {entry["id"] for entry in document["entries"]} & set(starter_ids)
 
 
 @pytest.mark.anyio
