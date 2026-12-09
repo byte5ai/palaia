@@ -240,6 +240,7 @@ question).
 | [701](specs/SPEC-701-model-access.md) | Model access: AI tools on the host, API keys | 206, 501, 601 | Opus 5 | high | **cross-provider security review** (host helper) |
 | [702](specs/SPEC-702-consolidation.md) | Memory consolidation, optionally automatic | 206, 701, 111, 104 | Opus 5 | high | owner test on a real imported memory |
 | [703](specs/SPEC-703-admin-over-mcp.md) | palaia administered over MCP (`hub:admin`) | 203, 301, 501, 604 | Opus 5 | high | **cross-provider security review** |
+| [704](specs/SPEC-704-palaia-agents.md) | palaia agents: scheduled, chat-addressable, set up over MCP | 701, 703, 307, 403, 302 | Opus 5 | high | **cross-provider security review** + owner test with Telegram and the browser add-on |
 
 Also owner-directed on 2026-12-09: SPEC-501's amendment (update channel
 choice, default `stable`, `beta` = newest of both, update button through a
