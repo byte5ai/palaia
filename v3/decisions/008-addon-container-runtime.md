@@ -1,6 +1,6 @@
 # ADR-008: Add-on containers run under a separate supervisor, never through the hub's own docker access
 
-- **Status:** Accepted (2026-12-09), except Decision 6 (store platforms), which is still open
+- **Status:** Accepted (2026-12-09)
 - **Date:** 2026-12-09
 - **Deciders:** owner; drafted by Claude. Closes MASTERPLAN §15 open decision #4.
 
@@ -32,12 +32,22 @@ first official add-ons (#512) are due now. Checked against `main` on
    calls and serves a screen stream to the dashboard (ADR-007 draft in the
    closed PR #515). A `docker run -i` child dies with its session and has
    no second port.
-4. **App-store installs do not hand out the socket.** Home Assistant
-   mounts it only read-only and only with protection mode off
-   (`docker_api`, [app configuration](https://developers.home-assistant.io/docs/add-ons/configuration)).
-   palaia also ships for Umbrel, CasaOS, Runtipi and TrueNAS
-   (`deploy/stores/`); their store rules for socket access are unverified,
-   and none is a place to depend on it.
+4. **The app stores differ on docker access.** palaia has store packages
+   for Umbrel, CasaOS, Runtipi, TrueNAS and Home Assistant
+   (`deploy/stores/`). Checked against each store's own Portainer app on
+   2026-12-09:
+   - CasaOS, Runtipi and TrueNAS let a store app mount the docker socket
+     (`IceWhaleTech/CasaOS-AppStore` `Apps/Portainer`,
+     `runtipi/runtipi-appstore` `apps/portainer`, `truenas/apps`
+     `ix-dev/community/portainer`: `add_docker_socket()`).
+   - Umbrel's Portainer app runs its own Docker daemon inside the app
+     (`docker:dind`, `privileged: true`, socket under the app's data
+     directory) instead of the host socket (`getumbrel/umbrel-apps`
+     `portainer`).
+   - Home Assistant mounts the socket only read-only and only with
+     protection mode off (`docker_api`,
+     [app configuration](https://developers.home-assistant.io/docs/add-ons/configuration)),
+     so a Home Assistant app cannot start containers.
 5. **Home Assistant solved the same problem with a Supervisor:** a
    separate component owns the container runtime, and Home Assistant
    Core asks it through an API restricted by role. MASTERPLAN §5.3 names
@@ -93,13 +103,20 @@ first official add-ons (#512) are due now. Checked against `main` on
    networking (a bridge network on the one-liner, host networking under
    compose and on the Pi). That is SPEC detail, held to this invariant.
 
-6. **Where palaia cannot run the supervisor, the platform runs the
-   add-on.** On Home Assistant and the other app stores, a palaia add-on
-   ships as its own store app built from the same image. The owner adds
-   its address in palaia like any `http` upstream, or palaia detects it
-   where the platform offers discovery. The dashboard says plainly that
-   container add-ons install through the platform's store there. Remote
-   add-ons and registry entries work everywhere either way.
+6. **Every install path offers the same functions, or palaia does not
+   offer it.** A user must never find out after installing that their
+   install path cannot run add-ons (owner, 2026-12-09).
+   - The store packages for CasaOS, Runtipi and TrueNAS ship the
+     supervisor as a second service with the host socket, as the one-liner
+     and compose do.
+   - The Umbrel package ships the supervisor with its own Docker daemon
+     inside the app (Context 4), so add-on containers run there, not on
+     Umbrel's host daemon. Rule 3 applies to that daemon unchanged.
+   - **The Home Assistant package is dropped.** Home Assistant offers no
+     way for an app to start containers (Context 4), and shipping every
+     add-on as its own Home Assistant app would give each add-on a second
+     route to build and test. It comes back only if Home Assistant offers
+     a clean way.
 
 7. **Images.** The supervisor pulls only by digest. Entries in palaia's
    signed index (#409) carry the digest. Any other image (a hand-added
@@ -121,12 +138,15 @@ first official add-ons (#512) are due now. Checked against `main` on
   sole guard.
 - **Static companion services in compose** (the ADR-007 draft's route for
   the browser). No socket, but there is no install from the dashboard, and
-  every add-on means editing the deployment. It stays the store-platform
-  fallback (Decision 6), not the main route.
-- **Docker-in-Docker, rootless Podman, sysbox or gVisor.** Each needs
-  privileged mode or host-level setup that the one-liner, the Pi image and
-  the stores cannot assume. These could be optional hardening later, not
-  the base.
+  every add-on means editing the deployment. Rejected.
+- **Each add-on as its own app on the store platforms** (the earlier draft
+  of Decision 6). Works on Home Assistant, but every add-on needs a second
+  package per store, and the user installs add-ons in two places. Rejected.
+- **Docker-in-Docker, rootless Podman, sysbox or gVisor everywhere.** Each
+  needs privileged mode or host-level setup that the one-liner and the Pi
+  image cannot assume. Docker-in-Docker is used only on Umbrel, where the
+  host socket is not offered (Decision 6). The others could be optional
+  hardening later, not the base.
 - **Add-ons as processes inside the hub container** (npx/uvx). No
   isolation from the hub's data and secrets, a larger hub image, and no
   way to ship a browser stack. Rejected for palaia's own add-ons;
@@ -141,11 +161,13 @@ first official add-ons (#512) are due now. Checked against `main` on
   add-on volumes as assets. A logged-in browser profile counts as a
   credential (ADR-007 draft).
 - **Deployment:**
-  - `get-palaia.sh`, `docker-compose.yml` and the Pi unit start a second
-    container with the socket and the shared control volume.
+  - `get-palaia.sh`, `docker-compose.yml`, the Pi unit and the CasaOS,
+    Runtipi, TrueNAS and Umbrel packages start a second container with
+    the socket (on Umbrel, its own daemon) and the shared control volume.
   - Updates replace both containers together (same image, same tag).
   - The dashboard shows the supervisor's state.
-  - The store packages stay single-container (Decision 6).
+  - `deploy/stores/home-assistant/` is removed, and the install docs,
+    MASTERPLAN §9.2 and SPEC-501 drop Home Assistant as an install path.
 - **Code:**
   - A supervisor module and entrypoint.
   - The hub's container install path changes from `docker_runtime.py`
@@ -154,9 +176,10 @@ first official add-ons (#512) are due now. Checked against `main` on
   - SPEC-604 backups decide whether add-on volumes are included (the
     browser profile is sensitive).
   - The add-on SDK (SPEC-406) templates an HTTP server instead of stdio.
-- **Unblocks:** #493 (managed browser) and #512 (first official add-ons;
-  Fetch as the first, small end-to-end case). A Filesystem add-on gets
-  only its own volume. Host folders stay out by rule 3.
+- **Unblocks:** #493 (managed browser) and #512 (first official add-ons).
+  The owner decided on 2026-12-09 not to build a Fetch or a Filesystem
+  add-on for now; the browser is the first add-on. Host folders stay out
+  by rule 3.
 - **Effort (estimate, not measured):**
   - Supervisor with tests: 4–5 days.
   - Hub client, install and update path: 3 days.
@@ -168,5 +191,9 @@ first official add-ons (#512) are due now. Checked against `main` on
      in the hub.
   2. The supervisor is always installed and enabled by default: "without
      it the add-on function would not be usable".
-  3. Still open: on the store platforms, add-ons as separate store apps
-     (Decision 6), or no container add-ons there at all for now.
+  3. Every install path offers the same functions: the store packages
+     ship the supervisor, and the Home Assistant package is dropped
+     (Decision 6). "Ich finde es problematisch verschiedene
+     Installationswege dem User anzubieten und hinterher zu sagen: Ätsch,
+     über Deinen Weg kannst Du relevante Funktionen gar nicht nutzen."
+     "HA-Paket fällt weg."
