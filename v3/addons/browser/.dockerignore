@@ -1,0 +1,6 @@
+# Only the files the Dockerfile copies belong in the build context.
+*
+!package.json
+!package-lock.json
+!entrypoint.sh
+!healthcheck.mjs
