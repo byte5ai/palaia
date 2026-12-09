@@ -5,6 +5,9 @@ import { lazy } from "react";
 // (they are the first paint); every other screen — and what only it
 // imports, such as the SKILL.md sources the connect panels inline — loads
 // when its route is first visited.
+export const Activity = lazy(() =>
+  import("./settings/Activity").then((m) => ({ default: m.Activity })),
+);
 export const About = lazy(() =>
   import("./settings/About").then((m) => ({ default: m.About })),
 );
@@ -58,4 +61,7 @@ export const Telegram = lazy(() =>
 );
 export const ToolProfiles = lazy(() =>
   import("./ToolProfiles").then((m) => ({ default: m.ToolProfiles })),
+);
+export const Updates = lazy(() =>
+  import("./settings/Updates").then((m) => ({ default: m.Updates })),
 );

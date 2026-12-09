@@ -53,12 +53,12 @@ Start a stopwatch at power-on.
 |---|---|---|
 | First boot begins | Pi's activity LED starts flickering | seconds |
 | Filesystem expansion / first-boot services | LED activity continues, can take longer on a slower card | ~30-90s |
-| `palaia.service` starts, pulls the image | Nothing visible on the Pi itself — see the network-dependency note below | varies with your network |
+| `palaia.service` starts, pulls the image; `palaia-addons.service` starts after it | Nothing visible on the Pi itself — see the network-dependency note below | varies with your network |
 | `http://palaia.local/` answers | Load it from your second device | record the wall-clock time from power-on |
 | `http://palaia.local:8420/` answers too | Same device | the hub's own port; must work whether or not port 80 does |
 
 **Note on first-run network dependency**: `palaia.service`'s `docker run`
-pulls `ghcr.io/byte5ai/palaia:<channel>` (`beta` on a release
+(and `palaia-addons.service`'s, which uses the same image) pulls `ghcr.io/byte5ai/palaia:<channel>` (`beta` on a release
 candidate's image, `stable` on a final release's) from GHCR the first time it
 runs (the appliance image itself does not bundle that image's layers —
 this is the one honest gap against "flash, boot, done" fully offline; a

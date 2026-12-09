@@ -60,7 +60,7 @@ Ask this first, in plain words:
   `https://github.com/byte5ai/palaia/releases/tag/v3.<version>`, then Step 5 at
   http://palaia.local/.
 - **Their own computer** — a quick try, private only. Linux: Step 3. Mac or Windows:
-  Docker Desktop, then the Docker Desktop line of "Quick start" in `v3/deploy/README.md`,
+  Docker Desktop, then the two Docker Desktop lines of "Quick start" in `v3/deploy/README.md`,
   as it is, in Terminal or PowerShell; then `http://localhost:8420/` and Step 5.
 
 ## Step 2 — Cloud access? Then: does the server exist?
@@ -338,7 +338,7 @@ its `migration_guide` resource, or the palaia-migrate skill) and follow it: a dr
 their go, the import. Otherwise (not now, no, an older palaia without that tool): they
 can do it any time, in a new chat, by telling any AI app connected to palaia "bring my
 old memory into palaia" (de: "Hol mein altes Gedächtnis nach palaia"); nothing in the old
-tool changes. A failed or unsupported import: say so; setup is finished all the same.
+tool changes. A failed or unsupported import: say so; setup is finished all the same. Say once: an app they allow under AI apps › Manage palaia can also update and set up palaia when asked.
 
 ## Step 6 — When it does not come up
 

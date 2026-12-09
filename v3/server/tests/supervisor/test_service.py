@@ -82,6 +82,32 @@ async def test_a_replaced_hub_is_joined_again_on_attach(
     assert "palaia-addon-browser" in fake_docker.containers["palaia"]["NetworkSettings"]["Networks"]
 
 
+async def test_a_hub_sharing_the_daemon_network_reaches_add_ons_by_address(
+    engine: DockerEngine, fake_docker: FakeDocker
+) -> None:
+    # The Umbrel package: the hub runs on Umbrel's daemon inside the network
+    # namespace of the supervisor's own daemon, so there is no hub container
+    # here to join or inspect.
+    supervisor = AddonSupervisor(engine, hub_container=None, hub_on_daemon_network=True)
+    await supervisor.start()
+    status = await supervisor.apply("browser", _spec())
+    assert status.address == "172.30.0.2"
+    assert (await supervisor.info()).hub_network == "host"
+
+
+@pytest.mark.parametrize("hub", ["host", "bridge"])
+async def test_remove_leaves_nothing_behind_for_either_hub(
+    engine: DockerEngine, fake_docker: FakeDocker, hub: str
+) -> None:
+    supervisor = await _supervisor(engine, fake_docker, hub=hub)
+    await supervisor.apply("browser", _spec())
+    await supervisor.remove("browser")
+    assert "palaia-addon-browser" not in fake_docker.containers
+    assert "palaia-addon-browser" not in fake_docker.networks
+    assert "palaia-addon-browser-data" not in fake_docker.volumes
+    assert "palaia" in fake_docker.containers  # the hub itself is untouched
+
+
 async def test_the_same_spec_keeps_the_container_and_a_new_one_replaces_it(
     engine: DockerEngine, fake_docker: FakeDocker
 ) -> None:

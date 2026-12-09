@@ -158,9 +158,7 @@ async def test_tool_output_in_a_failure_line_is_cleaned(engine: VaultEngine) -> 
     characters stripped, length capped, before it is written into the capture."""
     await _capture(engine, "thing")
     secret = "sk-ant-api03-" + "A" * 40
-    hostile = (
-        "first line\n\x1b[31mboom\x1b[0m key=" + secret + " \x07\x00" + "x" * 500
-    )
+    hostile = "first line\n\x1b[31mboom\x1b[0m key=" + secret + " \x07\x00" + "x" * 500
     session = _Scripted([SessionResult(exit_code=2, stderr=hostile)])
     runner = CuratorRunner(engine, session_runner=session)
 

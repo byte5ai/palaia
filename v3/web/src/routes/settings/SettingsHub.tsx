@@ -32,7 +32,9 @@ import { type ThemeMode, useTheme } from "../../lib/theme";
 import { __version__ } from "../../version";
 import {
   AppearanceIcon,
+  ClientsIcon,
   BackupIcon,
+  DownloadIcon,
   InfoIcon,
   LockIcon,
   PalaiaMark,
@@ -228,15 +230,27 @@ export function SettingsHub() {
           description="Tool sets and tool names. Most setups never need these."
         />
         <ListRow
-          to="/settings/about"
-          icon={<InfoIcon className="icon" />}
-          title="About & updates"
+          to="/settings/activity"
+          icon={<ClientsIcon className="icon" />}
+          title="Activity"
+          description="What AI apps you allowed to manage palaia did here."
+        />
+        <ListRow
+          to="/settings/updates"
+          icon={<DownloadIcon className="icon" />}
+          title="Updates"
           description={updateSummary(update)}
           trailing={
             update?.state === "update_available" ? (
               <StatusPill tone="info">Update available</StatusPill>
             ) : undefined
           }
+        />
+        <ListRow
+          to="/settings/about"
+          icon={<InfoIcon className="icon" />}
+          title="About"
+          description="Version and how you sign in to this dashboard."
         />
       </Card>
     </div>

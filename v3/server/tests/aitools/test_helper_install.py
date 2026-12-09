@@ -12,7 +12,7 @@ import base64
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from conftest import HelperClient, HelperEnv
+    from _helper_harness import HelperClient, HelperEnv
 
 
 def _install(helper: HelperClient, tool: str) -> tuple[bytes, list[dict[str, Any]]]:

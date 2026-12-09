@@ -12,6 +12,46 @@ capability a user would notice.
 
 ## Unreleased
 
+### Updates
+
+- **Choose which updates you get.** Settings › Updates is a new area of the
+  dashboard: it shows the version you're running and lets you choose
+  "Releases only" (the default) or "Test versions too". With test versions,
+  palaia offers whichever is newer, the newest release or the newest test
+  version. The choice takes effect right away, without a restart, and
+  "Check now" asks at once. Before the first release, "Releases only" says
+  that there is no release yet. (#783)
+- **Update with one click.** Where palaia has its small updater (servers
+  set up with the `get.palaia.ai` line and the Raspberry Pi image, once the
+  updater is installed), Settings › Updates shows "Update now" and follows
+  the update to the end, through palaia's restart; a failed update says why
+  and the old version keeps running. Other installs keep the step-by-step
+  instructions. The "Update available" notice at the top of the dashboard
+  links to the new page. (#783)
+- **`:beta` gets releases too.** A release that is newer than the last
+  test version is now also published as `:beta`, so `docker pull
+  ghcr.io/byte5ai/palaia:beta` always gets the newest. (#783)
+
+### Let your AI manage palaia
+
+- **Ask your AI to run palaia.** An AI app you allow can now do what the
+  dashboard does, over the connection it already uses: check for and
+  install an update, switch to test versions, run a backup, change a
+  setting, restart palaia, create a memory, connect a tool or an add-on,
+  create or revoke an access key. Changes that are hard to undo or
+  interrupt palaia come back first as a plain description of what would
+  happen, so the app can check with you; a change that would cut off the
+  app's own connection says so.
+- **Off until you allow it, per app.** Tick *Let this app manage palaia*
+  on the page where an app signs in with your account, or under *More
+  options* when you create an access key, or later under AI apps › Manage
+  palaia, where you also take it back. It is never ticked for you.
+- **See what it did.** Settings › Activity lists every call: which app,
+  what it did, with which values (secrets hidden), and how it ended.
+  Guide: "Let your AI manage palaia" in the docs.
+
+### AI tools on your server
+
 - palaia can use the AI tools on your palaia server to file and tidy up
   your memory: Claude Code, Codex, Antigravity and Grok Build, signed in
   with your own plan. Install them and sign in from **Settings › AI
@@ -22,6 +62,9 @@ capability a user would notice.
 - **Settings › Model** and a new setup step choose the model: a signed-in
   tool on your server, an API key (Anthropic, OpenAI, Google Gemini, xAI
   or any OpenAI-compatible service) with a monthly spending limit, or no
+  model.
+- An AI app allowed to manage palaia can do the same: install a tool, sign
+  it in (it hands you the link and the code), sign it out and choose the
   model.
 
 ## 3.0.0-rc14 — 2026-12-09 (release candidate)

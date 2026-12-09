@@ -8,5 +8,7 @@ export const SETTINGS_AREAS: { to: string; label: string; end?: boolean }[] = [
   { to: "/settings/ai-tools", label: "AI tools" },
   { to: "/settings/model", label: "Model" },
   { to: "/settings/advanced", label: "Advanced" },
-  { to: "/settings/about", label: "About & updates" },
+  { to: "/settings/activity", label: "Activity" },
+  { to: "/settings/updates", label: "Updates" },
+  { to: "/settings/about", label: "About" },
 ];

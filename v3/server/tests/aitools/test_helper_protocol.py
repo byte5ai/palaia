@@ -16,7 +16,7 @@ import pytest
 from palaia_hub.aitools import helper as h
 
 if TYPE_CHECKING:
-    from conftest import HelperClient, HelperEnv
+    from _helper_harness import HelperClient, HelperEnv
 
 TOKEN = "tok_ABCdef0123456789.session-xyz"
 GOOD_RUN: dict[str, Any] = {

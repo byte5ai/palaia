@@ -50,7 +50,7 @@
     "/api/update/check": {
       "get": {
         "summary": "Update Check",
-        "description": "\"Up to date\" / \"Update available\" / \"could not check\" \u2014 never an\nerror page (this hub might simply be offline). See\n:func:`palaia_hub.update.check_for_update` for what each state\nmeans and how the remote version is read.",
+        "description": "Check the registry now, on this hub's update channel. See\n:func:`palaia_hub.update.check_for_update` for what each state\nmeans and how the remote version is read.",
         "operationId": "update_check_api_update_check_get",
         "responses": {
           "200": {
@@ -58,9 +58,104 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "type": "object",
-                  "title": "Response Update Check Api Update Check Get"
+                  "$ref": "#/components/schemas/UpdateCheckOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/update/status": {
+      "get": {
+        "summary": "Update Status",
+        "description": "The update channel, the host updater (if any), a request it has\nnot finished, and how the last update went \u2014 which survives the\nhub's own restart.",
+        "operationId": "update_status_api_update_status_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateStatusOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/update/channel": {
+      "put": {
+        "summary": "Update Channel",
+        "description": "Switch between \"Releases only\" (``stable``) and \"Test versions\ntoo\" (``beta``); the next check uses it, no restart needed.",
+        "operationId": "update_channel_api_update_channel_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateChannelIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateStatusOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/update/install": {
+      "post": {
+        "summary": "Update Install",
+        "description": "Ask the host updater to install ``version``. Checks the registry\nfirst, so only the update this hub offers right now is accepted.\n``409`` with ``{\"code\", \"message\"}`` when it is refused.",
+        "operationId": "update_install_api_update_install_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateInstallIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateInstallOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -664,6 +759,143 @@
         }
       }
     },
+    "/api/ai-tools/{tool}/agent-sign-in": {
+      "post": {
+        "tags": [
+          "ai-tools"
+        ],
+        "summary": "Agent Sign In",
+        "description": "Start a tool's sign-in for an AI app; answers with the link and code.",
+        "operationId": "agent_sign_in_api_ai_tools__tool__agent_sign_in_post",
+        "parameters": [
+          {
+            "name": "tool",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Tool"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentSignInOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ai-tools/sign-ins/{sign_in_id}": {
+      "get": {
+        "tags": [
+          "ai-tools"
+        ],
+        "summary": "Agent Sign In State",
+        "operationId": "agent_sign_in_state_api_ai_tools_sign_ins__sign_in_id__get",
+        "parameters": [
+          {
+            "name": "sign_in_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Sign In Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentSignInOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ai-tools/sign-ins/{sign_in_id}/code": {
+      "post": {
+        "tags": [
+          "ai-tools"
+        ],
+        "summary": "Agent Sign In Code",
+        "operationId": "agent_sign_in_code_api_ai_tools_sign_ins__sign_in_id__code_post",
+        "parameters": [
+          {
+            "name": "sign_in_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Sign In Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignInCodeIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentSignInOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/ai-tools/{tool}/sign-out": {
       "post": {
         "tags": [
@@ -769,6 +1001,107 @@
   },
   "components": {
     "schemas": {
+      "AgentSignInOut": {
+        "properties": {
+          "sign_in_id": {
+            "type": "string",
+            "title": "Sign In Id"
+          },
+          "tool": {
+            "type": "string",
+            "enum": [
+              "claude",
+              "codex",
+              "agy",
+              "grok"
+            ],
+            "title": "Tool"
+          },
+          "running": {
+            "type": "boolean",
+            "title": "Running"
+          },
+          "link": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link"
+          },
+          "links": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Links"
+          },
+          "device_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device Code"
+          },
+          "asks_for_code": {
+            "type": "boolean",
+            "title": "Asks For Code"
+          },
+          "exit_code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit Code"
+          },
+          "timed_out": {
+            "type": "boolean",
+            "title": "Timed Out"
+          },
+          "expires_in": {
+            "type": "integer",
+            "title": "Expires In"
+          },
+          "signed_in": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signed In"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "sign_in_id",
+          "tool",
+          "running",
+          "link",
+          "links",
+          "device_code",
+          "asks_for_code",
+          "exit_code",
+          "timed_out",
+          "expires_in"
+        ],
+        "title": "AgentSignInOut",
+        "description": "A sign-in an AI app started (SPEC-703): what to hand to the user."
+      },
       "AiToolsView": {
         "properties": {
           "available": {
@@ -1536,6 +1869,55 @@
         "title": "OwnerAccountState",
         "description": "Whether the hub has an owner account. Deliberately nothing more."
       },
+      "PendingRequestOut": {
+        "properties": {
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          },
+          "requested_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requested At"
+          },
+          "taken": {
+            "type": "boolean",
+            "title": "Taken"
+          }
+        },
+        "type": "object",
+        "required": [
+          "request_id",
+          "version",
+          "requested_at",
+          "taken"
+        ],
+        "title": "PendingRequestOut"
+      },
       "ProviderOut": {
         "properties": {
           "id": {
@@ -2023,6 +2405,20 @@
         "type": "object",
         "title": "SetupUpdate"
       },
+      "SignInCodeIn": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "code"
+        ],
+        "title": "SignInCodeIn"
+      },
       "SignOutOut": {
         "properties": {
           "ok": {
@@ -2281,6 +2677,390 @@
           "kind"
         ],
         "title": "TunnelRequest"
+      },
+      "UpdateChannelIn": {
+        "properties": {
+          "update_channel": {
+            "type": "string",
+            "enum": [
+              "stable",
+              "beta"
+            ],
+            "title": "Update Channel"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "update_channel"
+        ],
+        "title": "UpdateChannelIn"
+      },
+      "UpdateCheckOut": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "up_to_date",
+              "update_available",
+              "cannot_check"
+            ],
+            "title": "State"
+          },
+          "channel": {
+            "type": "string",
+            "enum": [
+              "edge",
+              "beta",
+              "stable"
+            ],
+            "title": "Channel"
+          },
+          "image_channel": {
+            "type": "string",
+            "enum": [
+              "edge",
+              "beta",
+              "stable"
+            ],
+            "title": "Image Channel"
+          },
+          "current_version": {
+            "type": "string",
+            "title": "Current Version"
+          },
+          "latest_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Version"
+          },
+          "latest_tag": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "stable",
+                  "beta"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Tag"
+          },
+          "checked_at": {
+            "type": "number",
+            "title": "Checked At"
+          },
+          "deployment": {
+            "type": "string",
+            "title": "Deployment"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "guidance": {
+            "$ref": "#/components/schemas/UpdateGuidanceOut"
+          },
+          "updater_present": {
+            "type": "boolean",
+            "title": "Updater Present"
+          }
+        },
+        "type": "object",
+        "required": [
+          "state",
+          "channel",
+          "image_channel",
+          "current_version",
+          "latest_version",
+          "latest_tag",
+          "checked_at",
+          "deployment",
+          "reason",
+          "guidance",
+          "updater_present"
+        ],
+        "title": "UpdateCheckOut",
+        "description": "``GET /api/update/check``: \"up to date\", \"update available\" or\n\"could not check\" \u2014 never an error page (this hub might be offline)."
+      },
+      "UpdateGuidanceOut": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "store",
+              "command",
+              "manual"
+            ],
+            "title": "Kind"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "commands": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Commands"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "message",
+          "commands"
+        ],
+        "title": "UpdateGuidanceOut"
+      },
+      "UpdateInstallIn": {
+        "properties": {
+          "version": {
+            "type": "string",
+            "title": "Version"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "version"
+        ],
+        "title": "UpdateInstallIn"
+      },
+      "UpdateInstallOut": {
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "title": "Request Id"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version"
+          }
+        },
+        "type": "object",
+        "required": [
+          "request_id",
+          "version"
+        ],
+        "title": "UpdateInstallOut"
+      },
+      "UpdateRunOut": {
+        "properties": {
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "running",
+              "done",
+              "failed",
+              "rejected"
+            ],
+            "title": "State"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          },
+          "from_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Version"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "log_tail": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Log Tail"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "request_id",
+          "state",
+          "version",
+          "from_version",
+          "message",
+          "log_tail",
+          "started_at",
+          "finished_at"
+        ],
+        "title": "UpdateRunOut",
+        "description": "The host updater's ``update-status.json``, as the contract shapes it."
+      },
+      "UpdateStatusOut": {
+        "properties": {
+          "current_version": {
+            "type": "string",
+            "title": "Current Version"
+          },
+          "update_channel": {
+            "type": "string",
+            "enum": [
+              "stable",
+              "beta"
+            ],
+            "title": "Update Channel"
+          },
+          "image_channel": {
+            "type": "string",
+            "enum": [
+              "edge",
+              "beta",
+              "stable"
+            ],
+            "title": "Image Channel"
+          },
+          "deployment": {
+            "type": "string",
+            "title": "Deployment"
+          },
+          "updater": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UpdaterOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pending": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PendingRequestOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "last_run": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UpdateRunOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "current_version",
+          "update_channel",
+          "image_channel",
+          "deployment",
+          "updater",
+          "pending",
+          "last_run"
+        ],
+        "title": "UpdateStatusOut",
+        "description": "``GET /api/update/status``: everything Settings \u203a Updates shows\nbesides the check itself."
+      },
+      "UpdaterOut": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "installer",
+              "pi"
+            ],
+            "title": "Kind"
+          },
+          "updater_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updater Version"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "updater_version"
+        ],
+        "title": "UpdaterOut"
       },
       "UsageOut": {
         "properties": {

@@ -40,13 +40,14 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .models import CreatedToken, TokenInfo
 from .scopes import (
+    HUB_ADMIN_SCOPE,
     directory_scope,
     messenger_scope,
     stash_scope,
     telegram_scope,
     vault_scope,
 )
-from .store import TokenError, TokenStore
+from .store import TokenError, TokenRevokedError, TokenStore
 from .usage import ClientUsageStore
 
 if TYPE_CHECKING:
@@ -66,6 +67,17 @@ class CreateTokenRequest(BaseModel):
     name: str
     profile: str
     scopes: list[str] = Field(default_factory=list)
+    #: SPEC-703: the token form's own box, "Let this app manage palaia".
+    #: Off unless the owner ticks it; the default scopes never include it.
+    manage_palaia: bool = False
+
+
+class HubAdminRequest(BaseModel):
+    """Allow a connection to manage palaia, or take that back (SPEC-703)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    allowed: bool
 
 
 def _default_scopes_for_profile(dynamic_gateway: DynamicGateway, profile: str) -> list[str]:
@@ -152,9 +164,11 @@ def build_auth_router(
 
     @router.post("", response_model=CreatedToken)
     async def create_token(body: CreateTokenRequest) -> CreatedToken:
-        scopes = body.scopes
+        scopes = list(body.scopes)
         if not scopes and dynamic_gateway is not None:
             scopes = _default_scopes_for_profile(dynamic_gateway, body.profile)
+        if body.manage_palaia and HUB_ADMIN_SCOPE not in scopes:
+            scopes.append(HUB_ADMIN_SCOPE)
         try:
             return store.create(body.name, body.profile, scopes)
         except TokenError as exc:
@@ -190,6 +204,16 @@ def build_auth_router(
                 )
             )
         return out
+
+    @router.post("/{token_id}/admin", response_model=TokenInfo)
+    async def set_token_admin(token_id: str, body: HubAdminRequest) -> TokenInfo:
+        """SPEC-703: let this token's app manage palaia, or take it back."""
+        try:
+            return store.set_hub_admin(token_id, body.allowed)
+        except TokenRevokedError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except TokenError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     @router.delete("/{token_id}", response_model=TokenInfo)
     async def revoke_token(token_id: str) -> TokenInfo:

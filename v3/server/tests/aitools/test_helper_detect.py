@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 if TYPE_CHECKING:
-    from conftest import HelperClient, HelperEnv
+    from _helper_harness import HelperClient, HelperEnv
 
 TOOLS = ("claude", "codex", "agy", "grok")
 

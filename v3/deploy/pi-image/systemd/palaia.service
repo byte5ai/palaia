@@ -44,6 +44,7 @@ ExecStart=/usr/bin/docker run --rm --name palaia \
     -v /var/lib/palaia-tools:/palaia-tools:ro \
     -e PALAIA_TOOLS_SOCKET=/palaia-tools/helper.sock \
     -e PALAIA_TOOLS_HUB_URL=http://127.0.0.1:8420 \
+    -v palaia_addons_control:/run/palaia-addons \
     --security-opt no-new-privileges:true \
     --cap-drop ALL \
     --read-only \

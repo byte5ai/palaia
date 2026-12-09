@@ -1,11 +1,23 @@
-"""Release-channel update check (SPEC-501 deliverable #3/#4).
+"""Release-channel update check (SPEC-501 deliverable #3/#4, amendment
+2026-12-09).
 
-Compares this hub's own version against the latest version published under
-its configured channel's GHCR tag — ``GET /api/update/check``'s job. Three
-states, and only three: ``up_to_date``, ``update_available``,
-``cannot_check``. The last one is deliberate: any network failure, timeout,
-oversized response, or unparsable answer collapses to "could not check",
-never an error page (this SPEC's non-negotiable: offline-safe).
+Compares this hub's own version against the latest version published on
+the user's update channel — ``GET /api/update/check``'s job. The channel is
+the user's setting (``update_channel`` in ``config.yaml``, see
+:mod:`palaia_hub.update_service`), not the channel baked into the image:
+
+* ``stable`` ("Releases only") reads the ``:stable`` tag and offers only a
+  final release. Before the first final release there is no ``:stable``;
+  the hub then reports ``up_to_date`` with the reason "no release yet".
+* ``beta`` ("Test versions too") reads ``:stable`` *and* ``:beta`` and
+  offers whichever is newer by SemVer precedence — a final release that is
+  newer than the last test version is offered too.
+
+A tag the registry answers 404 for counts as not published. Three states,
+and only three: ``up_to_date``, ``update_available``, ``cannot_check``. The
+last one is deliberate: any network failure, timeout, oversized response,
+or unparsable answer collapses to "could not check", never an error page
+(this SPEC's non-negotiable: offline-safe).
 
 The remote version comes from the GHCR image manifest's own
 ``org.opencontainers.image.version`` OCI annotation (set by the release
@@ -23,11 +35,11 @@ annotate the index too, and older releases were built that way)
 <https://github.com/opencontainers/distribution-spec/blob/main/spec.md#endpoints>`_).
 No credentials are ever sent or needed — palaia's own images are public.
 
-The ``edge`` channel is never version-compared: it moves on every ``main``
-build and carries no stable ``org.opencontainers.image.version`` (its own
-tag is a moving target, not a release), so checking it would either lie
-about "up to date" or nag on every commit. It reports ``cannot_check`` with
-an honest reason instead.
+An ``edge`` image is never version-compared, whatever its update channel:
+it moves on every ``main`` build and carries no stable
+``org.opencontainers.image.version`` (its own tag is a moving target, not a
+release), so checking it would either lie about "up to date" or nag on
+every commit. It reports ``cannot_check`` with an honest reason instead.
 """
 
 from __future__ import annotations
@@ -42,10 +54,10 @@ import httpx
 from .security.bounded_fetch import ResponseTooLargeError, get_bounded
 
 Channel = Literal["edge", "beta", "stable"]
+#: The two published channel tags a check reads.
+ChannelTag = Literal["stable", "beta"]
 UpdateState = Literal["up_to_date", "update_available", "cannot_check"]
-Deployment = Literal[
-    "compose", "umbrel", "casaos", "runtipi", "truenas", "home_assistant", "unknown"
-]
+Deployment = Literal["compose", "umbrel", "casaos", "runtipi", "truenas", "unknown"]
 
 #: The published image this hub's channel tags live on. Not configurable
 #: (like the curated index's pinned public key, MASTERPLAN-consistent):
@@ -87,7 +99,6 @@ _STORE_NAMES: dict[str, str] = {
     "casaos": "CasaOS",
     "runtipi": "Runtipi",
     "truenas": "TrueNAS SCALE",
-    "home_assistant": "Home Assistant",
 }
 
 
@@ -137,15 +148,22 @@ def update_guidance(deployment: Deployment) -> UpdateGuidance:
 @dataclass(frozen=True, slots=True)
 class UpdateCheckResult:
     state: UpdateState
+    #: The channel the check compared against: the hub's update channel, or
+    #: ``edge`` for an edge image (which is never version-checked).
     channel: Channel
     current_version: str
     latest_version: str | None
     checked_at: float
     deployment: Deployment
     guidance: UpdateGuidance
-    #: Only set when ``state == "cannot_check"`` — the honest reason, never
-    #: shown as an error page (per this SPEC's offline-safe requirement).
+    #: Set when ``state == "cannot_check"`` (the honest reason, never shown
+    #: as an error page, per this SPEC's offline-safe requirement), and on
+    #: ``up_to_date`` when the channel has nothing published yet.
     reason: str | None = None
+    #: Which published tag ``latest_version`` was read from — on the beta
+    #: channel the newer of ``stable`` and ``beta``. ``None`` when nothing
+    #: was read.
+    latest_tag: ChannelTag | None = None
 
 
 #: Sortable form of a version: ``(core, 1, ())`` for a final release and
@@ -199,6 +217,24 @@ def _compare_versions(current: str, latest: str) -> UpdateState:
     return "update_available"
 
 
+def _is_final_release(version: str) -> bool:
+    """A parsable version without a pre-release part (``3.0.0``, not
+    ``3.0.0-rc1``). Unparsable text is not a final release: the stable
+    channel offers only what it can prove is one."""
+    parsed = _parse_version(version)
+    return parsed is not None and parsed[1] == 1
+
+
+def _newest(candidates: list[tuple[ChannelTag, str]]) -> tuple[ChannelTag, str]:
+    """The candidate with the highest SemVer precedence; on a tie (the
+    same version on both tags) the first one listed."""
+    best_tag, best = candidates[0]
+    for tag, version in candidates[1:]:
+        if _compare_versions(best, version) == "update_available":
+            best_tag, best = tag, version
+    return best_tag, best
+
+
 def _version_annotation(document: object) -> str | None:
     """The ``org.opencontainers.image.version`` annotation of a manifest,
     index, or index child descriptor — ``None`` when absent or malformed."""
@@ -247,9 +283,12 @@ async def _get_registry_json(
     params: dict[str, str] | None = None,
     timeout_seconds: float,
     max_bytes: int,
+    missing_is_absent: bool = False,
 ) -> dict[str, object]:
     """One registry GET, decoded as a JSON object — every failure mode
-    becomes a :class:`_CheckFailed` naming ``what`` was being fetched."""
+    becomes a :class:`_CheckFailed` naming ``what`` was being fetched.
+    With ``missing_is_absent``, a 404 raises :class:`_TagMissing` instead:
+    the tag is simply not published (yet)."""
     try:
         response = await get_bounded(
             client,
@@ -266,7 +305,7 @@ async def _get_registry_json(
     except httpx.RequestError as exc:
         raise _CheckFailed(f"network error fetching {what}: {exc}") from exc
     if response.status_code == 404:
-        raise _CheckFailed(not_found)
+        raise (_TagMissing if missing_is_absent else _CheckFailed)(not_found)
     if response.status_code >= 400:
         raise _CheckFailed(f"registry answered HTTP {response.status_code} for {what}")
     try:
@@ -278,46 +317,60 @@ async def _get_registry_json(
     return document
 
 
-async def _fetch_manifest_version(
+async def _fetch_token(
     client: httpx.AsyncClient,
     *,
     owner: str,
     image: str,
-    channel: str,
     registry: str,
     timeout_seconds: float,
     max_bytes: int,
 ) -> str:
-    """Return the remote channel tag's ``org.opencontainers.image.version``
-    annotation, or raise :class:`_CheckFailed` naming exactly why not.
-
-    Reads the annotation from the tag's manifest itself; when that is an
-    OCI index without one (#319), from the first linux platform child's
-    descriptor, and failing that from the child manifest fetched by digest
-    (one extra request, same anonymous token)."""
-    scope = f"repository:{owner}/{image}:pull"
+    """The anonymous pull token ``docker pull`` uses for a public image."""
     token_document = await _get_registry_json(
         client,
         f"{registry}/token",
         what="a registry token",
         not_found="registry token endpoint answered HTTP 404",
-        params={"service": "ghcr.io", "scope": scope},
+        params={"service": "ghcr.io", "scope": f"repository:{owner}/{image}:pull"},
         timeout_seconds=timeout_seconds,
         max_bytes=max_bytes,
     )
     token = token_document.get("token")
     if not isinstance(token, str) or not token:
         raise _CheckFailed("registry token response was not the expected shape")
+    return token
 
+
+async def _fetch_tag_version(
+    client: httpx.AsyncClient,
+    *,
+    token: str,
+    owner: str,
+    image: str,
+    tag: str,
+    registry: str,
+    timeout_seconds: float,
+    max_bytes: int,
+) -> str:
+    """Return the remote tag's ``org.opencontainers.image.version``
+    annotation; raise :class:`_TagMissing` when the tag is not published
+    and :class:`_CheckFailed` naming exactly why for anything else.
+
+    Reads the annotation from the tag's manifest itself; when that is an
+    OCI index without one (#319), from the first linux platform child's
+    descriptor, and failing that from the child manifest fetched by digest
+    (one extra request, same anonymous token)."""
     manifests_url = f"{registry}/v2/{owner}/{image}/manifests"
     manifest = await _get_registry_json(
         client,
-        f"{manifests_url}/{channel}",
-        what=f"the {channel!r} manifest",
-        not_found=f"no {channel!r} tag is published for {owner}/{image} yet",
+        f"{manifests_url}/{tag}",
+        what=f"the {tag!r} manifest",
+        not_found=f"no {tag!r} tag is published for {owner}/{image} yet",
         headers={"Authorization": f"Bearer {token}", "Accept": _MANIFEST_ACCEPT},
         timeout_seconds=timeout_seconds,
         max_bytes=max_bytes,
+        missing_is_absent=True,
     )
     version = _version_annotation(manifest)
     if version is None and _is_index(manifest):
@@ -329,8 +382,8 @@ async def _fetch_manifest_version(
             child_manifest = await _get_registry_json(
                 client,
                 f"{manifests_url}/{digest}",
-                what=f"the {channel!r} platform manifest",
-                not_found=f"the {channel!r} index points at a platform manifest "
+                what=f"the {tag!r} platform manifest",
+                not_found=f"the {tag!r} index points at a platform manifest "
                 f"the registry does not have ({digest})",
                 headers={"Authorization": f"Bearer {token}", "Accept": _IMAGE_MANIFEST_ACCEPT},
                 timeout_seconds=timeout_seconds,
@@ -338,12 +391,28 @@ async def _fetch_manifest_version(
             )
             version = _version_annotation(child_manifest)
     if version is None:
-        raise _CheckFailed(f"the {channel!r} manifest carries no published version annotation")
+        raise _CheckFailed(f"the {tag!r} manifest carries no published version annotation")
     return version
 
 
 class _CheckFailed(RuntimeError):
     """Internal control-flow only — always caught inside :func:`check_for_update`."""
+
+
+class _TagMissing(_CheckFailed):
+    """The registry answered 404 for a channel tag: not published (yet)."""
+
+
+#: Which tags each update channel reads, in tie-break order.
+_CHANNEL_TAGS: dict[ChannelTag, tuple[ChannelTag, ...]] = {
+    "stable": ("stable",),
+    "beta": ("stable", "beta"),
+}
+
+_NOTHING_PUBLISHED: dict[ChannelTag, str] = {
+    "stable": "no release has been published yet",
+    "beta": "no release or test version has been published yet",
+}
 
 
 async def check_for_update(
@@ -360,61 +429,86 @@ async def check_for_update(
 ) -> UpdateCheckResult:
     """The whole of ``GET /api/update/check`` in one call.
 
-    Never raises — a network failure, timeout, oversized response, or a
-    manifest with no version annotation all become ``state="cannot_check"``
-    with ``reason`` naming why, per this SPEC's "could not check is a
-    state, never an error page" rule.
+    ``channel`` is the update channel to compare against (``stable`` or
+    ``beta``), or ``edge`` for an edge image. Never raises — a network
+    failure, timeout, oversized response, or a manifest with no version
+    annotation all become ``state="cannot_check"`` with ``reason`` naming
+    why, per this SPEC's "could not check is a state, never an error page"
+    rule. A tag that is not published is not a failure: it is left out.
     """
     guidance = update_guidance(deployment)
     checked_at = time.time()
-    if channel == "edge":
+
+    def result(
+        state: UpdateState,
+        *,
+        latest_version: str | None = None,
+        latest_tag: ChannelTag | None = None,
+        reason: str | None = None,
+    ) -> UpdateCheckResult:
         return UpdateCheckResult(
-            state="cannot_check",
+            state=state,
             channel=channel,
             current_version=current_version,
-            latest_version=None,
+            latest_version=latest_version,
             checked_at=checked_at,
             deployment=deployment,
             guidance=guidance,
+            reason=reason,
+            latest_tag=latest_tag,
+        )
+
+    if channel == "edge":
+        return result(
+            "cannot_check",
             reason="the edge channel tracks every change and isn't version-checked",
         )
 
     owns_client = client is None
     http = client or httpx.AsyncClient()
+    published: list[tuple[ChannelTag, str]] = []
     try:
-        latest_version = await _fetch_manifest_version(
+        token = await _fetch_token(
             http,
             owner=owner,
             image=image,
-            channel=channel,
             registry=registry,
             timeout_seconds=timeout_seconds,
             max_bytes=max_bytes,
         )
+        for tag in _CHANNEL_TAGS[channel]:
+            try:
+                version = await _fetch_tag_version(
+                    http,
+                    token=token,
+                    owner=owner,
+                    image=image,
+                    tag=tag,
+                    registry=registry,
+                    timeout_seconds=timeout_seconds,
+                    max_bytes=max_bytes,
+                )
+            except _TagMissing:
+                continue
+            published.append((tag, version))
     except _CheckFailed as exc:
-        return UpdateCheckResult(
-            state="cannot_check",
-            channel=channel,
-            current_version=current_version,
-            latest_version=None,
-            checked_at=checked_at,
-            deployment=deployment,
-            guidance=guidance,
-            reason=str(exc),
-        )
+        return result("cannot_check", reason=str(exc))
     finally:
         if owns_client:
             await http.aclose()
 
-    state = _compare_versions(current_version, latest_version)
-    return UpdateCheckResult(
-        state=state,
-        channel=channel,
-        current_version=current_version,
+    if channel == "stable":
+        # "Releases only" never offers a pre-release, even if one was
+        # promoted onto `:stable` by hand.
+        published = [(tag, version) for tag, version in published if _is_final_release(version)]
+    if not published:
+        return result("up_to_date", reason=_NOTHING_PUBLISHED[channel])
+
+    latest_tag, latest_version = _newest(published)
+    return result(
+        _compare_versions(current_version, latest_version),
         latest_version=latest_version,
-        checked_at=checked_at,
-        deployment=deployment,
-        guidance=guidance,
+        latest_tag=latest_tag,
     )
 
 
@@ -423,6 +517,7 @@ __all__ = [
     "DEFAULT_OWNER",
     "DEFAULT_REGISTRY",
     "Channel",
+    "ChannelTag",
     "Deployment",
     "UpdateCheckResult",
     "UpdateGuidance",

@@ -122,6 +122,18 @@ def test_the_token_and_socket_are_only_for_the_hub_user(tmp_path: Path) -> None:
     assert write_token(settings) != token
 
 
+def test_the_hub_is_named_or_its_network_declared_never_both() -> None:
+    assert SupervisorSettings.from_env({"PALAIA_HUB_CONTAINER": "palaia"}).hub_container == "palaia"
+    shared = SupervisorSettings.from_env({"PALAIA_HUB_NETWORK": "host"})
+    assert shared.hub_on_daemon_network and shared.hub_container is None
+    with pytest.raises(ValueError, match="not both"):
+        SupervisorSettings.from_env(
+            {"PALAIA_HUB_CONTAINER": "palaia", "PALAIA_HUB_NETWORK": "host"}
+        )
+    with pytest.raises(ValueError, match="'host' or unset"):
+        SupervisorSettings.from_env({"PALAIA_HUB_NETWORK": "bridge"})
+
+
 def test_only_unix_docker_hosts_are_accepted() -> None:
     assert socket_path_from_env(None) == "/var/run/docker.sock"
     assert socket_path_from_env("unix:///data/docker.sock") == "/data/docker.sock"

@@ -52,8 +52,8 @@ class HttpUpstream:
             self.process.wait(timeout=10)
 
 
-def _start_http_upstream(*, require_token: str | None) -> HttpUpstream:
-    port = _free_port()
+def _start_http_upstream(*, require_token: str | None, port: int | None = None) -> HttpUpstream:
+    port = port or _free_port()
     command = [sys.executable, str(HTTP_SERVER), "--port", str(port)]
     if require_token:
         command += ["--require-token", require_token]
@@ -72,6 +72,14 @@ def _start_http_upstream(*, require_token: str | None) -> HttpUpstream:
             time.sleep(0.1)
     process.terminate()  # pragma: no cover - fixture start failure
     raise RuntimeError("the fixture upstream never became reachable")  # pragma: no cover
+
+
+def restart_http_upstream(upstream: HttpUpstream) -> HttpUpstream:
+    """Stop ``upstream`` and start a fresh process on the same address, the
+    way a restarted add-on container comes back: every session it knew is gone."""
+    port = int(upstream.url.rstrip("/").rsplit(":", 1)[1])
+    upstream.stop()
+    return _start_http_upstream(require_token=None, port=port)
 
 
 @pytest.fixture

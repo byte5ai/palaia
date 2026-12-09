@@ -81,6 +81,7 @@ from ..security.files import harden_directory, harden_file
 from ..vault.atomic import atomic_write_text
 from .hashing import hash_secret, spend_constant_time_miss, verify_secret
 from .models import CreatedToken, TokenInfo, TokenRecord
+from .scopes import HUB_ADMIN_SCOPE
 
 logger = logging.getLogger("palaia_hub.auth.store")
 
@@ -136,9 +137,13 @@ def _cache_key(token: str) -> bytes:
 # in `_profile_scopes` and `palaia_hub.auth.scopes` but not here, so no
 # plt_ token could carry it and the dashboard's default token for a
 # `telegram: true` profile was refused outright.
+# SPEC-703: `hub:admin`, the permission to manage palaia over MCP. Accepted
+# here only so a token *can* carry it; nothing in this store ever adds it on
+# its own (see `set_hub_admin` and `palaia_hub.auth.scopes.HUB_ADMIN_SCOPE`).
 _SCOPE_RE = re.compile(
     r"^(?:vault:[a-z0-9_-]+:(?:read|write)|stash:(?:read|write)"
-    r"|directory:(?:read|write)|messenger:(?:read|send)|telegram:(?:read|send))$"
+    r"|directory:(?:read|write)|messenger:(?:read|send)|telegram:(?:read|send)"
+    r"|hub:admin)$"
 )
 
 _TOKEN_RE = re.compile(rf"^{TOKEN_PREFIX}_([A-Za-z0-9_-]{{8,}})\.([A-Za-z0-9_-]{{16,}})$")
@@ -163,6 +168,9 @@ class _EphemeralToken:
 
     def expired(self) -> bool:
         return time.monotonic() >= self.expires
+
+class TokenRevokedError(TokenError):
+    """Raised when a change is asked of a token that is already revoked."""
 
 
 def _new_token_id() -> str:
@@ -192,7 +200,8 @@ def _validate_scopes(scopes: Sequence[str]) -> list[str]:
             "for a vault, 'stash:read'/'stash:write' for the stash, "
             "'directory:read'/'directory:write' for the session directory, "
             "'messenger:read'/'messenger:send' for the messenger, or "
-            "'telegram:read'/'telegram:send' for the Telegram connector — see "
+            "'telegram:read'/'telegram:send' for the Telegram connector, or "
+            "'hub:admin' to let the connection manage palaia — see "
             "palaia_hub.auth.scopes."
         )
     return list(scopes)
@@ -504,6 +513,41 @@ class TokenStore:
             return None
         return entry.record
 
+    def set_hub_admin(self, token_id: str, allowed: bool) -> TokenInfo:
+        """Give token ``token_id`` the ``hub:admin`` scope, or take it away.
+
+        SPEC-703: the dashboard's Clients screen (and the admin tool that
+        mirrors it) is where the owner decides, per connection, whether it
+        may manage palaia. Every other scope stays as it was. A revoked token
+        cannot be changed — it no longer works either way. Takes effect on
+        the token's next request: :meth:`averify` reads the record afresh.
+        """
+        self._refresh()
+        record = self._records.get(token_id)
+        if record is None:
+            raise TokenError(
+                f"no token with id {token_id!r}. Fix: check the id with list_tokens()."
+            )
+        if record.is_revoked:
+            raise TokenRevokedError(
+                f"token {token_id!r} is revoked. Fix: create a new token for that app."
+            )
+        scopes = [scope for scope in record.scopes if scope != HUB_ADMIN_SCOPE]
+        if allowed:
+            scopes.append(HUB_ADMIN_SCOPE)
+        if scopes == record.scopes:
+            return TokenInfo.from_record(record, last_used_at=self._last_used.get(token_id))
+        updated = record.model_copy(update={"scopes": scopes})
+        self._records[token_id] = updated
+        self._save()
+        logger.info(
+            "%s managing palaia for token %r (id=%s)",
+            "allowed" if allowed else "took back",
+            updated.name,
+            token_id,
+        )
+        return TokenInfo.from_record(updated, last_used_at=self._last_used.get(token_id))
+
     # ------------------------------------------------------------- verification
 
     def verify(self, token: str) -> TokenRecord | None:
@@ -606,5 +650,6 @@ __all__ = [
     "VERIFIED_TTL_SECONDS",
     "CreatedToken",
     "TokenError",
+    "TokenRevokedError",
     "TokenStore",
 ]

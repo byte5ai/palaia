@@ -667,14 +667,15 @@ def test_the_pi_path_names_what_the_release_workflows_make() -> None:
     assert "release candidate" in step1 and "no boot-tested Pi image" in step1
 
 
-def test_the_own_computer_path_points_at_a_one_line_desktop_command() -> None:
-    """Mac or Windows: the skill sends them to the Docker Desktop line of the
+def test_the_own_computer_path_points_at_one_line_desktop_commands() -> None:
+    """Mac or Windows: the skill sends them to the Docker Desktop block of the
     README's Quick start, pasted as it is into Terminal or PowerShell — so it
-    must exist, be a single line (PowerShell does not continue a line ending
-    in a backslash), and publish the port the skill then opens."""
+    must exist, hold only single-line commands (PowerShell does not continue
+    a line ending in a backslash): the hub, which publishes the port the skill
+    then opens, and the add-on supervisor (ADR-008)."""
     body = _skill_body()
     step1 = body[body.index("## Step 1") : body.index("## Step 2")]
-    assert 'Docker Desktop line of "Quick start" in `v3/deploy/README.md`' in step1
+    assert 'two Docker Desktop lines of "Quick start" in `v3/deploy/README.md`' in step1
     assert "`http://localhost:8420/`" in step1
     readme = (DEPLOY_ROOT / "README.md").read_text(encoding="utf-8")
     start = readme.index("## Quick start")
@@ -685,7 +686,11 @@ def test_the_own_computer_path_points_at_a_one_line_desktop_command() -> None:
         if fence.startswith("docker run") and "-p 8420:8420" in fence
     ]
     assert len(desktop) == 1, desktop
-    assert "\n" not in desktop[0], desktop[0]
+    lines = desktop[0].splitlines()
+    assert len(lines) == 2, desktop[0]
+    assert all(line.startswith("docker run ") and not line.endswith("\\") for line in lines)
+    assert "-p 8420:8420" in lines[0] and "docker.sock" not in lines[0]
+    assert " supervisor" in lines[1] and "docker.sock" in lines[1]
     assert "http://localhost:8420/" in quick_start
 
 

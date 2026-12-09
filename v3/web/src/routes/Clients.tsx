@@ -41,6 +41,8 @@ import { describeApiError } from "../lib/errors";
 import { exactTime, timeAgo } from "../lib/format";
 import { copyAndTell } from "../lib/useCopy";
 import { CopyIcon, DownloadIcon } from "../shell/icons";
+import { ManagePalaiaCard } from "./ManagePalaiaCard";
+import { connectionsOf } from "./manageConnections";
 import { MemoryUseCard } from "./MemoryUse";
 
 interface AppStatus {
@@ -655,6 +657,20 @@ export function Clients() {
           </div>
         )}
       </Card>
+
+      {tokens !== null ? (
+        <ManagePalaiaCard
+          connections={connectionsOf(tokens, signIns, upsert, (signIn) =>
+            setSignIns((prev) =>
+              prev.map((entry) =>
+                entry.client_id === signIn.client_id && entry.profile === signIn.profile
+                  ? signIn
+                  : entry,
+              ),
+            ),
+          )}
+        />
+      ) : null}
 
       <MemoryUseCard />
 

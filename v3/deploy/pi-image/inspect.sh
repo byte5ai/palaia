@@ -78,6 +78,17 @@ grep -qxE "[[:space:]]*ghcr\.io/byte5ai/palaia:${CHANNEL}" "${PALAIA_UNIT}" \
     || fail "palaia.service does not run the :${CHANNEL} image this release's installer uses"
 pass "palaia.service runs ghcr.io/byte5ai/palaia:${CHANNEL}, the release's channel"
 
+# --- add-on supervisor unit enabled (ADR-008) ------------------------------
+ADDONS_UNIT="${ROOTFS}/etc/systemd/system/palaia-addons.service"
+[ -f "${ADDONS_UNIT}" ] || fail "palaia-addons.service unit file is missing — add-ons could not run"
+[ -L "${ROOTFS}/etc/systemd/system/multi-user.target.wants/palaia-addons.service" ] \
+    || fail "palaia-addons.service is not enabled — add-ons could not run"
+grep -qE "^[[:space:]]*ghcr\.io/byte5ai/palaia:${CHANNEL} supervisor\$" "${ADDONS_UNIT}" \
+    || fail "palaia-addons.service does not run the supervisor from the :${CHANNEL} image"
+grep -q -- '-v palaia_addons_control:/run/palaia-addons' "${PALAIA_UNIT}" \
+    || fail "palaia.service does not mount the add-on supervisor's control volume"
+pass "palaia-addons.service is enabled and runs the supervisor from the :${CHANNEL} image"
+
 # --- mDNS on -----------------------------------------------------------------
 # The image's own mDNS announcer (v3/deploy/mdns_announce.py) runs inside
 # the palaia container and needs the host network to reach the LAN —

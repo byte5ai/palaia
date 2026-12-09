@@ -144,11 +144,16 @@ docker rm -f palaia          # stop, if it exists
 # (unpack step above)
 docker run -d --name palaia \
   --network host -e PALAIA_CLOUD_BIND=127.0.0.1 \
-  -v palaia_home:/data --restart unless-stopped \
+  -v palaia_home:/data -v palaia_addons_control:/run/palaia-addons \
+  --restart unless-stopped \
   --security-opt no-new-privileges:true --cap-drop ALL \
   --read-only --tmpfs /tmp --tmpfs /run \
   ghcr.io/byte5ai/palaia:stable
 ```
+
+The add-on supervisor (`palaia-addons`) is not touched by `docker rm -f palaia`;
+it only needs to be running. If you removed it as well, start it again with the
+second command from `v3/deploy/README.md`, Quick start.
 
 That is the Linux one-liner (`v3/deploy/README.md`, Quick start); with
 Docker Desktop use its `-p 8420:8420` variant instead of the

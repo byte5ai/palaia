@@ -11,12 +11,22 @@ On a Linux machine (a home server, a NAS, a Raspberry Pi):
 ```bash
 docker run -d --name palaia \
   --network host -e PALAIA_CLOUD_BIND=127.0.0.1 \
-  -v palaia_home:/data \
+  -v palaia_home:/data -v palaia_addons_control:/run/palaia-addons \
   --restart unless-stopped \
   --security-opt no-new-privileges:true --cap-drop ALL \
   --read-only --tmpfs /tmp --tmpfs /run \
   ghcr.io/byte5ai/palaia:beta
+docker run -d --name palaia-addons --entrypoint palaia --workdir / --user 0:0 --network none \
+  -v /var/run/docker.sock:/var/run/docker.sock \
+  -v palaia_addons_control:/run/palaia-addons \
+  -e PALAIA_HUB_CONTAINER=palaia \
+  --restart unless-stopped \
+  --security-opt no-new-privileges:true --cap-drop ALL --cap-add CHOWN \
+  --read-only --tmpfs /tmp \
+  ghcr.io/byte5ai/palaia:beta supervisor
 ```
+
+The second command starts the add-on supervisor. It lets palaia run the add-ons you install from its store; it is the only palaia container with access to Docker, and it has no network.
 
 Then open `http://palaia.local:8420/` from any device on the same network
 (`http://localhost:8420/` on the machine itself). The container runs on the
@@ -26,17 +36,18 @@ cloud entry on the machine's loopback address, where only a tunnel on the
 machine itself reaches it.
 
 With Docker Desktop (macOS, Windows), whose containers run inside a hidden
-virtual machine, publish the port instead. It is one line, so it pastes the
+virtual machine, publish the port instead. Each command is one line, so they paste the
 same into Terminal on a Mac and into PowerShell or Command Prompt on Windows:
 
 ```bash
-docker run -d --name palaia -p 8420:8420 -v palaia_home:/data --restart unless-stopped --security-opt no-new-privileges:true --cap-drop ALL --read-only --tmpfs /tmp --tmpfs /run ghcr.io/byte5ai/palaia:beta
+docker run -d --name palaia -p 8420:8420 -v palaia_home:/data -v palaia_addons_control:/run/palaia-addons --restart unless-stopped --security-opt no-new-privileges:true --cap-drop ALL --read-only --tmpfs /tmp --tmpfs /run ghcr.io/byte5ai/palaia:beta
+docker run -d --name palaia-addons --entrypoint palaia --workdir / --user 0:0 --network none -v /var/run/docker.sock:/var/run/docker.sock -v palaia_addons_control:/run/palaia-addons -e PALAIA_HUB_CONTAINER=palaia --restart unless-stopped --security-opt no-new-privileges:true --cap-drop ALL --cap-add CHOWN --read-only --tmpfs /tmp ghcr.io/byte5ai/palaia:beta supervisor
 ```
 
 Then open `http://localhost:8420/`. A name like `palaia.local` cannot reach
 your network from inside Docker Desktop's virtual machine.
 
-Both commands pull the image channel of this release, the same one
+Each pair pulls the image channel of this release, the same one
 `curl -fsSL https://get.palaia.ai | sh` installs: `beta` for a release
 candidate, `stable` from `3.0.0` on.
 
@@ -47,8 +58,8 @@ candidate, `stable` from `3.0.0` on.
 
 The five hardening flags are explained in [`docker-compose.yml`](docker-compose.yml)
 and in [Container posture](#container-posture) below; the container runs as a
-non-root user either way, and drops the rest. Both commands use the same
-five.
+non-root user either way, and drops the rest. The hub command and the compose
+file use the same five; the supervisor has its own posture, below.
 
 Or use compose (host network on Linux; its header says what to change for
 Docker Desktop):
@@ -58,7 +69,8 @@ cd v3/deploy && docker compose up -d
 ```
 
 Or the convenience script (never required — see `install.sh`; it only
-wraps the `docker run` above, and picks the right one of the two). Piping a script from `main` into `bash` is
+wraps the two `docker run` commands above, and picks the Linux or the Docker
+Desktop pair). Piping a script from `main` into `bash` is
 the usual trade-off: to read it first, or to pin what you run, download it
 from a release tag instead —
 `curl -fsSLo install.sh https://get.palaia.ai/v3.<version>/docker`,
@@ -468,14 +480,38 @@ CI smoke test, or a host where mDNS is administratively blocked).
 container cannot portably do that to itself, and this SPEC does not
 pretend otherwise. What it does ship:
 
+- **The update channel** (amendment 2026-12-09) — the user's own setting,
+  `update_channel` in `config.yaml`, changed in the dashboard's Settings ›
+  Updates: `stable` ("Releases only", the default) or `beta` ("Test
+  versions too"). It takes effect on the next check, without a restart.
 - **The check.** `GET /api/update/check` compares this hub's own version
-  against its configured channel's latest published version (read from
-  the channel tag's own GHCR manifest — see
-  `v3/server/src/palaia_hub/update.py`). Three states only:
-  `up_to_date`, `update_available`, `cannot_check` — an offline hub, or
-  one whose channel tag momentarily 404s, reports `cannot_check`, never
-  an error page. The dashboard's "Update available" banner is driven by
-  this endpoint and nothing else.
+  against the newest version on its update channel, read from the
+  `org.opencontainers.image.version` annotation of the channel tags' GHCR
+  manifests (see `v3/server/src/palaia_hub/update.py`). On `stable` it
+  reads `:stable` and offers final releases only; before the first final
+  release there is no `:stable` and the answer is "up to date, no release
+  yet". On `beta` it reads `:stable` and `:beta` and offers whichever is
+  newer by SemVer precedence. A tag that answers 404 counts as not
+  published. Three states only: `up_to_date`, `update_available`,
+  `cannot_check` — an offline hub reports `cannot_check`, never an error
+  page. An `edge` image is never version-checked. The dashboard's "Update
+  available" banner and Settings › Updates are driven by this endpoint.
+- **The update button** (amendment 2026-12-09). Installer and Pi installs
+  carry a small host updater that watches the `host/` folder of the data
+  volume (`/data/host` in the container; the hub creates it at start).
+  When `host/updater.json` is there, Settings › Updates offers *Update
+  now*: the hub writes `host/update-request.json`
+  (`{"action": "update", "version", "request_id", "requested_at"}`,
+  atomically) and shows the updater's progress and result from
+  `host/update-status.json`, also after its own restart. Nothing listens
+  on a port. The hub refuses a request that is not the update it offers
+  right now, and while one is waiting or running; the updater checks
+  every request again on its own. The same service backs the dashboard
+  routes (`GET /api/update/status`, `PUT /api/update/channel`,
+  `POST /api/update/install`) and the admin tools over MCP:
+  `v3/server/src/palaia_hub/update_service.py`. Without the updater
+  (compose, stores, older installs) the page shows the instructions
+  below.
 - **`palaia update`** — the compose helper (deliverable #4): edits
   the pinned image tag in a compose file to a different channel
   (`--channel stable|beta`) and prints the two commands to actually
@@ -504,11 +540,12 @@ Two env vars, both baked in rather than hand-edited on a normal install:
   build time by the release workflow, matching the GHCR tag(s) that build
   is pushed under (see `.github/workflows/v3-release.yml`'s
   `--build-arg PALAIA_CHANNEL=...`). A local `docker build` with no
-  `--build-arg` stays `edge`. This is what `/api/update/check` compares
-  against — a `beta`-channel hub checks the `beta` tag, a `stable`-channel
-  hub checks `stable`, never the other one.
+  `--build-arg` stays `edge`. Since the amendment of 2026-12-09 it no
+  longer decides what the update check compares against — that is the
+  user's `update_channel` above; it stays visible as the image's own
+  channel, and an `edge` image is never version-checked.
 - **`PALAIA_DEPLOYMENT`** (`compose`/`umbrel`/`casaos`/`runtipi`/
-  `truenas`/`home_assistant`/`unknown`) — set by whichever deployment
+  `truenas`/`unknown`) — set by whichever deployment
   package is running (the shipped `docker-compose.yml` sets `compose`;
   each `v3/deploy/stores/*` package sets its own platform's name). Only
   changes which instructions the update banner shows.
@@ -524,8 +561,8 @@ Published by `.github/workflows/v3-release.yml`:
 | Tag | Trigger |
 |---|---|
 | `edge` | a manual run of the workflow on `main` (`workflow_dispatch`) — not built on every merge |
-| `v3.<version>`, `<version>` and `stable` | a `v3.*` git tag (the bare `<version>` tag is what the Home Assistant add-on pulls — issue #394) |
-| `beta` | any pre-release git tag — `v3.*-*` with a SemVer suffix (`-rc1`, `-beta2`, `-alpha1`, `-dev1`) |
+| `v3.<version>`, `<version>` and `stable` | a `v3.*` git tag (the bare `<version>` tag is docker's usual form for pinning a release) |
+| `beta` | any pre-release git tag — `v3.*-*` with a SemVer suffix (`-rc1`, `-beta2`, `-alpha1`, `-dev1`) — and a final release whose version is newer than the one `beta` carries (amendment 2026-12-09: `beta` means the newest of both, also for a plain `docker pull`; `v3/tools/beta_follows_release.py`) |
 
 Images are `linux/amd64` and `linux/arm64` (Raspberry-class hosts —
 verified in CI via QEMU emulation, per the SPEC's acceptance criteria).
@@ -549,7 +586,9 @@ Recommended check, on a fresh Linux VM with only Docker installed:
 ```bash
 docker build -f v3/deploy/Dockerfile -t palaia:local .
 docker images palaia:local            # check compressed size < 400MB
-docker run -d --name palaia -p 8420:8420 -v palaia_home:/data palaia:local
+docker run -d --name palaia -p 8420:8420 -v palaia_home:/data -v palaia_addons_control:/run/palaia-addons palaia:local
+docker run -d --name palaia-addons --entrypoint palaia --workdir / --user 0:0 --network none -v /var/run/docker.sock:/var/run/docker.sock -v palaia_addons_control:/run/palaia-addons -e PALAIA_HUB_CONTAINER=palaia --cap-drop ALL --cap-add CHOWN --read-only --tmpfs /tmp palaia:local supervisor
+docker inspect --format '{{.State.Running}}' palaia-addons   # "true": the add-on supervisor is up
 curl -f http://localhost:8420/api/health  # {"status": "ok", ...}
 docker inspect --format '{{.State.Health.Status}}' palaia   # "healthy" once past start_period
 docker restart palaia                 # recreate-equivalent: container comes back, /data intact
@@ -571,6 +610,18 @@ same container:
 
 If you add something to the image that needs to write outside `/data` and
 `/tmp`, give it its own `tmpfs` rather than dropping `--read-only`.
+
+The add-on supervisor (`palaia-addons`, the same image started as
+`palaia supervisor`) has a different posture, because it is the one container
+that starts other containers for you:
+
+| Setting | What it does |
+|---|---|
+| `--user 0:0` | Runs as root, which it needs to talk to the docker socket |
+| `--cap-drop ALL --cap-add CHOWN` | Every capability is removed except `CHOWN` |
+| `--network none` | No network at all; it talks to the hub only through the shared control volume |
+| `--read-only --tmpfs /tmp` | Its filesystem cannot be modified at runtime |
+| `-v /var/run/docker.sock` | The docker socket. Only this container has it; the hub never gets the socket, so a hub compromise does not reach Docker |
 
 nginx also sets the browser-hardening headers on the static dashboard it
 serves, byte-identical to the ones the hub sets on its own responses

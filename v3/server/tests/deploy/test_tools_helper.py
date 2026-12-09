@@ -365,6 +365,7 @@ HUB_ENV = {
     "CLOUD_PORT": "8422",
     "CLOUD_URL": "",
     "VOLUME": "palaia_home",
+    "CONTROL_VOLUME": "palaia_addons_control",
     "HTTP_PUBLISH": "",
     "LOOPBACK_PUBLISH": "-p 127.0.0.1:8420:8420",
 }

@@ -150,7 +150,9 @@ ships in `3.0.0-rc14` unless it says it is planned; the full list is in
   new note that resembles an existing one, or a note the hub's start-up check found
   a problem with (a link to a renamed note, a duplicate address, a file `edit` cannot
   change).
-- **Release channels** (`stable` / `beta` / `edge`) and an in-dashboard update check
+- **Updates from the dashboard.** You choose "Releases only" or "Test versions too";
+  the dashboard checks for the newest version on that choice, and on installer and
+  Raspberry Pi installs updates palaia with one click
   ([updates](../deploy/README.md#updates-spec-501)).
 - **A hardened container.** Non-root, all capabilities dropped, read-only filesystem,
   `no-new-privileges`. The flags in the README's Quickstart are the real, tested
@@ -261,8 +263,8 @@ On the command line it is pull-and-recreate:
 
 ```bash
 docker pull ghcr.io/byte5ai/palaia:stable
-docker stop palaia && docker rm palaia
-# re-run the same `docker run` command from the README's Quickstart
+docker stop palaia palaia-addons && docker rm palaia palaia-addons
+# re-run both `docker run` commands from the README's Quickstart
 ```
 
 With Compose, `palaia update --channel stable --file docker-compose.yml` rewrites

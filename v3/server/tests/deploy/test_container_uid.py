@@ -67,7 +67,12 @@ def test_the_truenas_package_declares_the_pinned_user_in_both_places() -> None:
     app = yaml.safe_load((package / "app.yaml").read_text(encoding="utf-8"))
     contexts = app["run_as_context"]
     assert contexts, "run_as_context is empty again"
-    assert {(context["uid"], context["gid"]) for context in contexts} == {(PINNED_UID, PINNED_GID)}
+    # The hub runs as the pinned pair; the add-on supervisor (ADR-008) as root
+    # without capabilities, to open the docker socket.
+    assert {(context["uid"], context["gid"]) for context in contexts} == {
+        (PINNED_UID, PINNED_GID),
+        (0, 0),
+    }
 
     values = yaml.safe_load((package / "ix_values.yaml").read_text(encoding="utf-8"))
     assert (values["palaia"]["uid"], values["palaia"]["gid"]) == (PINNED_UID, PINNED_GID)

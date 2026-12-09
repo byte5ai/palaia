@@ -43,6 +43,7 @@ from .aitools.runner import (
     runner_override,
 )
 from .aitools.spending import SpendingLedger
+from .admin import AdminToolkit
 from .app import create_app
 from .auth import TokenStore
 from .auth.attribution import client_attribution
@@ -87,6 +88,7 @@ from .telegram.api import BotApi, HttpBotApi
 from .telegram.models import TelegramSettings
 from .telegram.runtime import TelegramRuntime
 from .telegram.service import TelegramService
+from .update_service import UpdateService
 from .upstream.monitor import UpstreamHealthMonitor
 from .upstream.secrets import SecretStore
 from .upstream.service import UpstreamService
@@ -161,6 +163,13 @@ class ProductionApp:
     #: closes the Bot API client it created; the handle is here so a caller
     #: can read the pollers' state.
     telegram: TelegramRuntime | None = None
+    #: The admin tools (SPEC-703): mounted into every profile, bound to
+    #: ``app``; its journal is closed by the app's own lifespan.
+    admin_toolkit: AdminToolkit | None = None
+    #: The update channel, check and update button (SPEC-501 amendment
+    #: 2026-12-09) — the one instance the dashboard routes use, also on
+    #: ``app.state.update_service`` for the admin tools over MCP (SPEC-703).
+    update_service: UpdateService | None = None
 
 
 def _index_event_hook(event_bus: EventBus, vault_key: str) -> HubEventHook:
@@ -511,6 +520,14 @@ async def build_production_app(
             on_oauth_verified=on_oauth_verified,
         ).get(path)
 
+    # SPEC-703: the admin tools, mounted into every profile (each tool checks
+    # `hub:admin` itself) and bound to the app's routes by `create_app`.
+    admin_toolkit = AdminToolkit(
+        home=stash_home,
+        token_store=token_store,
+        oauth_server=oauth_server,
+        secret_store=secret_store,
+    )
     dynamic_gateway = DynamicGateway(
         gateway_config,
         vault_services,
@@ -524,6 +541,7 @@ async def build_production_app(
         messenger_service=messenger_service,
         telegram_service=telegram_runtime.service,
         client_usage=client_usage,
+        admin_server=admin_toolkit.server,
     )
     upstream_monitor = UpstreamHealthMonitor(
         upstream_service, on_change=dynamic_gateway.refresh_upstreams
@@ -555,6 +573,10 @@ async def build_production_app(
         runner_override=runner_override(config),
         curator_active=model_runner.active,
     )
+    # SPEC-501 amendment 2026-12-09: the update button's file contract with
+    # the host updater lives in `<home>/host/`, created here at start.
+    update_service = UpdateService(config, home=home or palaia_home())
+    update_service.ensure_host_dir()
 
     app = create_app(
         config,
@@ -585,6 +607,8 @@ async def build_production_app(
         telegram_runtime=telegram_runtime,
         extra_routers=[ai_tools_router],
         home=home,
+        admin_toolkit=admin_toolkit,
+        update_service=update_service,
     )
     return ProductionApp(
         app=app,
@@ -605,6 +629,8 @@ async def build_production_app(
         model_selection=model_selection,
         model_runner=model_runner,
         helper_client=helper_client,
+        admin_toolkit=admin_toolkit,
+        update_service=update_service,
     )
 
 

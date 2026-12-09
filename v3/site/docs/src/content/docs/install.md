@@ -16,21 +16,33 @@ On a Linux machine — a home server, a NAS, a Raspberry Pi:
 ```bash
 docker run -d --name palaia \
   --network host -e PALAIA_CLOUD_BIND=127.0.0.1 \
-  -v palaia_home:/data \
+  -v palaia_home:/data -v palaia_addons_control:/run/palaia-addons \
   --restart unless-stopped \
   --security-opt no-new-privileges:true --cap-drop ALL \
   --read-only --tmpfs /tmp --tmpfs /run \
   ghcr.io/byte5ai/palaia:beta
+docker run -d --name palaia-addons --entrypoint palaia --workdir / --user 0:0 --network none \
+  -v /var/run/docker.sock:/var/run/docker.sock \
+  -v palaia_addons_control:/run/palaia-addons \
+  -e PALAIA_HUB_CONTAINER=palaia \
+  --restart unless-stopped \
+  --security-opt no-new-privileges:true --cap-drop ALL --cap-add CHOWN \
+  --read-only --tmpfs /tmp \
+  ghcr.io/byte5ai/palaia:beta supervisor
 ```
 
-With Docker Desktop on macOS or Windows — one line, so it pastes the same into
+The second command starts the add-on supervisor. It lets palaia run the add-ons you install from its store; it is the only palaia container with access to Docker, and it has no network.
+
+With Docker Desktop on macOS or Windows — each command is one line, so they paste the same into
 Terminal, PowerShell or Command Prompt:
 
 ```bash
-docker run -d --name palaia -p 8420:8420 -v palaia_home:/data --restart unless-stopped --security-opt no-new-privileges:true --cap-drop ALL --read-only --tmpfs /tmp --tmpfs /run ghcr.io/byte5ai/palaia:beta
+docker run -d --name palaia -p 8420:8420 -v palaia_home:/data -v palaia_addons_control:/run/palaia-addons --restart unless-stopped --security-opt no-new-privileges:true --cap-drop ALL --read-only --tmpfs /tmp --tmpfs /run ghcr.io/byte5ai/palaia:beta
+docker run -d --name palaia-addons --entrypoint palaia --workdir / --user 0:0 --network none -v /var/run/docker.sock:/var/run/docker.sock -v palaia_addons_control:/run/palaia-addons -e PALAIA_HUB_CONTAINER=palaia --restart unless-stopped --security-opt no-new-privileges:true --cap-drop ALL --cap-add CHOWN --read-only --tmpfs /tmp ghcr.io/byte5ai/palaia:beta supervisor
 ```
 
-The two differ only in their network part. On Linux the container shares the
+The two hub commands differ only in their network part; the supervisor
+command is the same on both. On Linux the container shares the
 machine's own network, so its name, `palaia.local`, reaches your other
 devices (see [below](#finding-it-on-your-network-palaialocal)), and
 `PALAIA_CLOUD_BIND` keeps the entrance for cloud AI apps on the machine
@@ -42,12 +54,12 @@ there the port is handed out instead.
 > commands and the script below already pull `beta`; the compose file still says
 > `ghcr.io/byte5ai/palaia:stable` — use `ghcr.io/byte5ai/palaia:beta` there for now.
 
-The five extra flags close off what a non-root container process could
+The five extra flags on the hub close off what a non-root container process could
 otherwise still reach — nothing about the install changes if you leave
 them off, they simply make the container harder to escape from if
 something inside it were ever compromised.
 
-That pulls the image, starts it, and keeps it running (and restarting after
+That pulls the image, starts both containers, and keeps them running (and restarting after
 a reboot). Everything palaia saves lives in the `palaia_home` volume, so the
 container itself is disposable — you can remove and recreate it without
 losing anything.
@@ -228,22 +240,46 @@ regardless.
 
 ## Later: updating
 
-Phase one keeps this manual and honest about it — there is no silent
-in-place update:
+The dashboard's **Settings › Updates** shows the version you're running and
+whether a newer one exists. **Check now** asks right away; when a newer
+version is published, a notice also appears at the top of the dashboard.
+
+**Which updates you get** is your choice there:
+
+- **Releases only** (the default) — finished releases.
+- **Test versions too** — also the test versions, which come earlier and
+  may still have rough edges. palaia then offers whichever is newer: the
+  newest release or the newest test version.
+
+The choice takes effect right away; palaia doesn't restart for it. Before the
+first release, "Releases only" has nothing to offer yet and says so.
+
+**Update now.** On a server set up with the `get.palaia.ai` line, and on the
+Raspberry Pi image, palaia has a small updater next to it. Then Settings ›
+Updates shows **Update now** when an update is on offer: palaia downloads the
+new version, restarts with it, and the page shows how it went. Your data,
+ports, name and cloud access stay. If the new version doesn't start, the old
+one keeps running and the page says why. A server set up before the updater
+existed gets it when you run the `get.palaia.ai` line once more.
+
+**Without the updater** (Docker Compose, a plain `docker run`), Settings ›
+Updates shows the steps for your kind of install instead. With the compose
+file:
 
 ```bash
 docker pull ghcr.io/byte5ai/palaia:stable
-docker compose up -d   # or the equivalent docker run, after docker rm
+docker compose up -d   # or the equivalent docker run commands, after docker rm
 ```
+
+If you started palaia with the `docker run` commands, remove both containers
+first (`docker rm -f palaia palaia-addons`), then run both commands again. The
+volumes keep your data.
 
 On a server set up with the `get.palaia.ai` line, running that line again
 updates palaia too (see [Update or start fresh](#update-or-start-fresh)).
 
 Your data lives in the named volume, not the container, so this is safe —
-pulling a newer image and recreating the container keeps everything. The
-dashboard footer shows the version you're running; when a newer one is
-published, a notice appears at the top of the dashboard with the steps for
-your kind of install.
+pulling a newer image and recreating the container keeps everything.
 
 If you install through a self-hosting app store (Umbrel, CasaOS, Runtipi,
 TrueNAS SCALE, and similar), check there first — those platforms often

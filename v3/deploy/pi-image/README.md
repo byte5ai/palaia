@@ -7,7 +7,7 @@ image, boot, open the browser. No terminal.
 This is packaging only — nothing here changes the hub product itself. It
 takes the exact container image [`v3/deploy/`](../) already ships
 (`ghcr.io/byte5ai/palaia`, on the channel of its release) and installs
-Docker, the `palaia.service` unit that runs it, and a port-80 redirect onto
+Docker, the `palaia.service` and `palaia-addons.service` units that run it, and a port-80 redirect onto
 Raspberry Pi OS Lite.
 
 ## What the image ships
@@ -28,6 +28,12 @@ Raspberry Pi OS Lite.
   points at) would listen on every address of the Pi, so the unit sets
   `PALAIA_CLOUD_BIND=127.0.0.1`: a tunnel reaches it on loopback, nothing
   on the LAN does.
+- **`palaia-addons.service`** ([`systemd/palaia-addons.service`](systemd/palaia-addons.service)),
+  enabled at boot: the add-on supervisor, the same image started as
+  `palaia supervisor`. It lets palaia run the add-ons you install from its
+  store. It is the only container with the docker socket, it has no network
+  and drops every capability except `CHOWN`; the hub shares only the
+  `palaia_addons_control` volume with it and never gets the socket.
 - **mDNS**: the container's own announcer
   ([`mdns_announce.py`](../mdns_announce.py)) reaches the LAN because
   `palaia.service` runs the container on the host network stack — a Pi
@@ -168,7 +174,7 @@ run of `.github/workflows/v3-pi-image.yml` (never on a PR — this is slow):
 
 1. **Reproducibility** — `build.sh`'s own double-build-and-diff, above.
 2. **Rootfs inspection** (`inspect.sh`, loop-mounted read-only) — Docker
-   enabled, `palaia.service` enabled and running the image of its
+   enabled, `palaia.service` and `palaia-addons.service` enabled, `palaia.service` running the image of its
    release's channel (the one `release-channel.sh` prints) with
    host networking and its cloud entry on loopback,
    `palaia-http-redirect.service` enabled and redirecting port 80 to 8420

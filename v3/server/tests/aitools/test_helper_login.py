@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 if TYPE_CHECKING:
-    from conftest import Conn, HelperClient, HelperEnv
+    from _helper_harness import Conn, HelperClient, HelperEnv
 
 LINK = b"https://example.test/device"
 CODE = b"FAKE-1234"

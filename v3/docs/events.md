@@ -56,7 +56,7 @@ write.
 | `ts` | number | Unix timestamp (seconds, float) when the envelope was built. |
 | `vault` | string \| null | The vault this event concerns, when there is one. |
 | `permalink` | string \| null | The entry this event concerns, when there is one. |
-| `origin` | string | Which subsystem published it: `vault`, `hub`, `auth`, `inbox`, `index`, `doctor`, `gateway`, `curator`, `stash`, `market`, `directory`, `messenger`, `telegram`. New subsystems add new values here — a consumer must not treat this as a closed set. |
+| `origin` | string | Which subsystem published it: `vault`, `hub`, `auth`, `inbox`, `index`, `doctor`, `gateway`, `curator`, `stash`, `market`, `directory`, `messenger`, `telegram`, `admin`. New subsystems add new values here — a consumer must not treat this as a closed set. |
 | `data` | object | Event-specific payload (§3). May also repeat `vault`/`permalink` for a consumer reading only `data`. |
 | `id` | string | Stable idempotency key for this occurrence — unchanged across webhook retries of the same delivery. |
 | `schema_version` | integer | Currently `1`. See §5. |
@@ -273,6 +273,16 @@ webhook receiver, route the message to `inbox` or `messenger` and match the
 automation on `telegram.message.received` instead.
 
 Full setup, routing and permissions: [`docs/telegram.md`](telegram.md).
+
+### 3.11 Admin tool events (SPEC-703, additive)
+
+An AI app allowed to manage palaia (scope `hub:admin`) calls an admin tool.
+One event per call, written to the admin journal first (the dashboard's
+Settings › Activity), so the event and the journal always agree.
+
+| Event | `origin` | `data` keys | Fires when |
+|---|---|---|---|
+| `admin.action` | `admin` | `id`, `at`, `tool`, `connection` (`kind`, `id`, `name`, `profile`, `via_cloud_entry`), `arguments` (secrets replaced by `[hidden]`), `outcome` (`done`, `preview` or `failed`), `message` | An admin tool call finished: it changed something (`done`), only described what it would do because `confirm: true` was missing (`preview`), or was refused or failed (`failed`). A call from a connection without `hub:admin` never reaches a tool, so it fires nothing |
 
 ## 4. Outbound webhooks
 

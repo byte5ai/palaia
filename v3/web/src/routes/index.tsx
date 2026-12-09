@@ -5,6 +5,7 @@ import { AppShell, type PageHandle } from "../shell/AppShell";
 import { Home } from "./Home";
 import {
   About,
+  Activity,
   Agents,
   AiApps,
   AiTools,
@@ -22,6 +23,7 @@ import {
   SettingsHub,
   Telegram,
   ToolProfiles,
+  Updates,
 } from "./lazyScreens";
 import { Redirect } from "./Redirect";
 import { NotFound, RouteError } from "./RouteError";
@@ -145,9 +147,19 @@ export const routes: RouteObject[] = [
                 ...page("Advanced"),
               },
               {
+                path: "activity",
+                element: <Activity />,
+                ...page("Activity"),
+              },
+              {
+                path: "updates",
+                element: <Updates />,
+                ...page("Updates"),
+              },
+              {
                 path: "about",
                 element: <About />,
-                ...page("About & updates"),
+                ...page("About"),
               },
             ],
           },

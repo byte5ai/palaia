@@ -62,26 +62,19 @@ export interface OwnerAccountState {
   configured: boolean;
 }
 
-/**
- * `GET /api/update/check` (SPEC-501). Hand-written for the same reason as
- * `SignInInfo` above: the route returns `dict[str, Any]` (no Pydantic
- * response model — see `palaia_hub.app`'s `update_check` handler), so the
- * generator types it as `{[key: string]: unknown}`.
- */
-export interface UpdateGuidance {
-  kind: "store" | "command" | "manual";
+/** SPEC-501 and its amendment of 2026-12-09: the update check, the update
+ * channel and the update button — generated, since the routes are mounted
+ * unconditionally like `/api/info`. */
+export type UpdateGuidance = components["schemas"]["UpdateGuidanceOut"];
+export type UpdateCheckResponse = components["schemas"]["UpdateCheckOut"];
+export type UpdateStatus = components["schemas"]["UpdateStatusOut"];
+export type UpdateRun = components["schemas"]["UpdateRunOut"];
+export type UpdateChannel = components["schemas"]["UpdateChannelIn"]["update_channel"];
+export type UpdateInstallResult = components["schemas"]["UpdateInstallOut"];
+/** The `detail` of a refused `POST /api/update/install` (409). */
+export interface UpdateRefusal {
+  code: "no_updater" | "version_not_available" | "already_running" | string;
   message: string;
-  commands: string[];
-}
-export interface UpdateCheckResponse {
-  state: "up_to_date" | "update_available" | "cannot_check";
-  channel: "edge" | "beta" | "stable";
-  current_version: string;
-  latest_version: string | null;
-  checked_at: number;
-  deployment: string;
-  reason: string | null;
-  guidance: UpdateGuidance;
 }
 
 /** `GET /api/session` (SPEC-401 deliverable #6) — mirrors the route in
@@ -367,6 +360,37 @@ export interface SignedInApp {
   profile: string | null;
   /** ISO 8601, UTC: when it finished signing in. */
   signed_in_at: string;
+  /** SPEC-703: whether the owner let this app manage palaia on this tool set. */
+  manages_palaia?: boolean;
+}
+
+/** SPEC-703: the scope that lets a connection manage palaia. */
+export const MANAGE_PALAIA_SCOPE = "hub:admin";
+
+/** SPEC-703: one admin tool call, as `GET /api/admin/journal` lists it.
+ * Mirrors `palaia_hub.admin.journal.JournalEntry`. */
+export interface AdminJournalEntry {
+  id: number;
+  /** ISO 8601, UTC. */
+  at: string;
+  tool: string;
+  connection: {
+    kind: "token" | "oauth";
+    id: string;
+    name: string;
+    profile: string | null;
+    via_cloud_entry: boolean;
+  };
+  /** The arguments, secrets replaced by `[hidden]`. */
+  arguments: Record<string, unknown>;
+  outcome: "done" | "preview" | "failed";
+  message: string;
+}
+
+export interface AdminJournalPage {
+  entries: AdminJournalEntry[];
+  /** Pass as `before` for the next older page; `null` at the end. */
+  next_before: number | null;
 }
 
 export interface CreatedToken {
@@ -1366,8 +1390,19 @@ export const api = {
     return infoInFlight;
   },
   /** SPEC-501: "up to date" / "update available" / "could not check", plus
-   * per-deployment guidance for the dashboard's update banner. */
+   * per-deployment guidance for the dashboard's update banner. Checks the
+   * registry on every call — "Check now" is this call again. */
   updateCheck: () => getJson<UpdateCheckResponse>("/api/update/check"),
+  /** The update channel, the host updater (if any), a request it has not
+   * finished, and how the last update went. */
+  updateStatus: () => getJson<UpdateStatus>("/api/update/status"),
+  /** "Releases only" (`stable`) or "Test versions too" (`beta`). */
+  setUpdateChannel: (channel: UpdateChannel) =>
+    putJson<UpdateStatus>("/api/update/channel", { update_channel: channel }),
+  /** Ask the host updater to install `version`; refused with 409 and an
+   * `UpdateRefusal` detail. */
+  requestUpdateInstall: (version: string) =>
+    postJson<UpdateInstallResult>("/api/update/install", { version }),
 
   // ---- SPEC-401: the admin session ----
   /** Who is signed in on this browser, and whether this hub requires it.
@@ -1601,8 +1636,16 @@ export const api = {
    * a hub that does not count them. */
   tokenUsage: (days = 7) =>
     getJson<ClientUsage[]>(`/api/auth/tokens/usage?days=${days}`),
-  createToken: (body: { name: string; profile: string; scopes?: string[] }) =>
-    postJson<CreatedToken>("/api/auth/tokens", { scopes: [], ...body }),
+  createToken: (body: {
+    name: string;
+    profile: string;
+    scopes?: string[];
+    /** SPEC-703: also let this connection manage palaia. */
+    manage_palaia?: boolean;
+  }) => postJson<CreatedToken>("/api/auth/tokens", { scopes: [], ...body }),
+  /** SPEC-703: let an access key manage palaia, or take that back. */
+  setTokenManagesPalaia: (tokenId: string, allowed: boolean) =>
+    postJson<TokenInfo>(`/api/auth/tokens/${seg(tokenId)}/admin`, { allowed }),
   revokeToken: (tokenId: string) =>
     deleteRequest(`/api/auth/tokens/${seg(tokenId)}`),
   /** Issue #703: the apps signed in through the browser; 404 on a hub
@@ -1615,6 +1658,20 @@ export const api = {
       client_id: clientId,
       profile,
     }),
+  /** SPEC-703: let a signed-in app manage palaia on one tool set, or take
+   * that back. Taking back applies at once; allowing reaches the app at its
+   * next token refresh. */
+  setSignInManagesPalaia: (clientId: string, profile: string, allowed: boolean) =>
+    postJson<{ sign_ins: number; allowed: boolean }>("/api/auth/sign-ins/admin", {
+      client_id: clientId,
+      profile,
+      allowed,
+    }),
+  /** SPEC-703: what AI apps did as palaia's admin, newest first. */
+  adminJournal: (before?: number | null) =>
+    getJson<AdminJournalPage>(
+      `/api/admin/journal?limit=50${before ? `&before=${before}` : ""}`,
+    ),
 
   // ---- SPEC-201's webhook surface ----
   listHooks: () => getJson<HookInfo[]>("/api/hooks"),

@@ -19,8 +19,8 @@ from typing import Any
 
 import httpx
 import pytest
+from _helper_harness import HelperClient, HelperEnv
 from _hub_app import loopback_socket, production_hub, registered_vault, serve_http
-from conftest import HelperClient, HelperEnv
 
 from palaia_hub.gateway.wiring import EngineVaultService
 
