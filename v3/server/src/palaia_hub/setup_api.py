@@ -39,7 +39,7 @@ import signal
 import threading
 from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, get_args
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict
@@ -69,8 +69,9 @@ CLOUD_URL_HINT_ENV = "PALAIA_CLOUD_URL_HINT"
 
 Goal = Literal["cloud", "private"]
 #: Wizard steps the owner may leave out on purpose: an account on a private
-#: hub, cloud access, connecting an AI app now.
-SkippableStep = Literal["account", "cloud", "client"]
+#: hub, cloud access, connecting an AI app now, and the model step answered
+#: with "no model" (SPEC-701).
+SkippableStep = Literal["account", "cloud", "client", "model"]
 
 
 class SetupStatus(BaseModel):
@@ -261,7 +262,7 @@ def build_setup_router(
         else:
             raw_skipped = choices.get("skipped")
             if isinstance(raw_skipped, list):
-                skipped = [step for step in ("account", "cloud", "client") if step in raw_skipped]
+                skipped = [step for step in get_args(SkippableStep) if step in raw_skipped]
             completed = bool(choices.get("completed", False))
             raw_goal = choices.get("goal")
             goal = "cloud" if raw_goal == "cloud" else "private" if raw_goal == "private" else None

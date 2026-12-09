@@ -903,7 +903,7 @@ export interface components {
             /** Goal */
             goal: ("cloud" | "private") | null;
             /** Skipped */
-            skipped: ("account" | "cloud" | "client")[];
+            skipped: ("account" | "cloud" | "client" | "model")[];
             /** Owner Configured */
             owner_configured: boolean;
             /** Vaults */
@@ -954,7 +954,7 @@ export interface components {
             /** Completed */
             completed?: boolean | null;
             /** Skipped */
-            skipped?: ("account" | "cloud" | "client")[] | null;
+            skipped?: ("account" | "cloud" | "client" | "model")[] | null;
         };
         /** SignInCodeIn */
         SignInCodeIn: {

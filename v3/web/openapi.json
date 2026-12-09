@@ -2200,7 +2200,8 @@
               "enum": [
                 "account",
                 "cloud",
-                "client"
+                "client",
+                "model"
               ]
             },
             "type": "array",
@@ -2389,7 +2390,8 @@
                   "enum": [
                     "account",
                     "cloud",
-                    "client"
+                    "client",
+                    "model"
                   ]
                 },
                 "type": "array"

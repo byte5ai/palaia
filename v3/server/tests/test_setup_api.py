@@ -223,6 +223,13 @@ def test_skipped_steps_are_remembered(tmp_path: Path) -> None:
     assert _client(tmp_path).put("/api/setup", json={"skipped": ["nope"]}).status_code == 422
 
 
+def test_no_model_is_remembered_as_the_model_step_left_out(tmp_path: Path) -> None:
+    client = _client(tmp_path)
+    body = client.put("/api/setup", json={"skipped": ["client", "model"]}).json()
+    assert body["skipped"] == ["client", "model"]
+    assert _client(tmp_path).get("/api/setup").json()["skipped"] == ["client", "model"]
+
+
 def test_cloud_access_counts_as_verified_only_after_a_passing_self_test(tmp_path: Path) -> None:
     from palaia_hub.setup_api import record_cloud_check
 
