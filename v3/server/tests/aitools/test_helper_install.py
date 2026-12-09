@@ -43,7 +43,7 @@ def test_install_streams_output_and_the_tool_appears(helper: HelperClient, henv:
     row = helper.detect()["codex"]
     assert row["found"] is True
     assert row["path"] == str(henv.home / ".local" / "bin" / "codex")
-    assert "op=install tool=codex" in helper.log()
+    assert "op=install tool=codex" in helper.log_once_it_has("op=install tool=codex")
 
 
 def test_installer_exit_code_is_passed_on(helper: HelperClient, henv: HelperEnv) -> None:

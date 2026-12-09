@@ -178,7 +178,7 @@ def test_foreign_peer_uid_is_closed_without_reply(start_helper: Any, henv: Helpe
     assert conn.raw == b""
     # Nothing was run for the stranger.
     assert henv.calls("claude") == []
-    assert "outcome=peer_rejected" in client.log()
+    assert "outcome=peer_rejected" in client.log_once_it_has("outcome=peer_rejected")
 
 
 def test_journal_lines_carry_no_content(helper: HelperClient, henv: HelperEnv) -> None:
@@ -186,7 +186,7 @@ def test_journal_lines_carry_no_content(helper: HelperClient, henv: HelperEnv) -
     assert helper.wait_confinement("claude")["confinement"] == "passed"
     reply = helper.run("claude", prompt="PROMPT-MARKER-4711 tidy up")
     assert reply["type"] == "result" and reply["text"]
-    log = helper.log()
+    log = helper.log_once_it_has("op=run tool=claude")
     assert "op=run tool=claude" in log and "outcome=ok" in log
     assert "op=canary tool=claude" in log and "outcome=passed" in log
     assert "PROMPT-MARKER-4711" not in log

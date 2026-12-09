@@ -211,6 +211,16 @@ class HelperClient:
     def log(self) -> str:
         return self.env.log.read_text(errors="replace")
 
+    def log_once_it_has(self, text: str, timeout: float = 10.0) -> str:
+        """The journal once ``text`` is in it. The helper writes an op's line
+        after it closed that op's connection, so a reply can arrive first."""
+        deadline = time.monotonic() + timeout
+        while True:
+            log = self.log()
+            if text in log or time.monotonic() >= deadline:
+                return log
+            time.sleep(0.02)
+
 
 def pid_alive(pid: int) -> bool:
     try:

@@ -74,7 +74,7 @@ def test_sign_in_round_trip(helper: HelperClient, henv: HelperEnv, tool: str, re
     if tool == "grok":
         assert (henv.grok_home / "fake-grok-auth").exists()
     # Nothing of the session is logged.
-    log = helper.log()
+    log = helper.log_once_it_has(f"op=login tool={tool}")
     assert "FAKE-1234" not in log and "pasted-code-77" not in log and "example.test" not in log
     assert f"op=login tool={tool}" in log
 
