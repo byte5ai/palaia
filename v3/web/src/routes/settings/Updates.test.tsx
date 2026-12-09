@@ -1,0 +1,364 @@
+/**
+ * Settings › Updates (SPEC-501 amendment 2026-12-09): the channel choice,
+ * "Check now", "Update now" only with a host updater, the instructions
+ * without one, and following an update through the hub's restart to its
+ * result.
+ */
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { UpdateCheckResponse, UpdateStatus } from "../../lib/api/client";
+import { api, ApiError } from "../../lib/api/client";
+import { __version__ } from "../../version";
+import { Updates } from "./Updates";
+import { updatesMessages } from "./Updates.messages";
+
+const STATUS: UpdateStatus = {
+  current_version: __version__,
+  update_channel: "stable",
+  image_channel: "stable",
+  deployment: "unknown",
+  updater: null,
+  pending: null,
+  last_run: null,
+};
+
+const UP_TO_DATE: UpdateCheckResponse = {
+  state: "up_to_date",
+  channel: "stable",
+  image_channel: "stable",
+  current_version: __version__,
+  latest_version: __version__,
+  latest_tag: "stable",
+  checked_at: 0,
+  deployment: "unknown",
+  reason: null,
+  guidance: {
+    kind: "manual",
+    message: "Pull the new image for your channel and recreate the container.",
+    commands: [],
+  },
+  updater_present: false,
+};
+
+const AVAILABLE: UpdateCheckResponse = {
+  ...UP_TO_DATE,
+  state: "update_available",
+  latest_version: "9.0.0",
+};
+
+function setLanguages(languages: string[]) {
+  Object.defineProperty(navigator, "languages", { value: languages, configurable: true });
+}
+
+function mount() {
+  return render(
+    <MemoryRouter>
+      <Updates />
+    </MemoryRouter>,
+  );
+}
+
+beforeEach(() => setLanguages(["en-US"]));
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+describe("Settings › Updates", () => {
+  it("shows the running version, the image's channel and 'Releases only' by default", async () => {
+    vi.spyOn(api, "updateStatus").mockResolvedValue({ ...STATUS, image_channel: "beta" });
+    vi.spyOn(api, "updateCheck").mockResolvedValue(UP_TO_DATE);
+
+    mount();
+
+    expect(await screen.findByText(`palaia ${__version__}`)).toBeInTheDocument();
+    expect(screen.getByText("This install came from a test version.")).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "Releases only" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    expect(screen.getByRole("radio", { name: "Test versions too" })).toHaveAttribute(
+      "aria-checked",
+      "false",
+    );
+    expect(await screen.findByText("Up to date")).toBeInTheDocument();
+  });
+
+  it("switching to test versions saves the choice and checks again", async () => {
+    vi.spyOn(api, "updateStatus").mockResolvedValue(STATUS);
+    const check = vi.spyOn(api, "updateCheck").mockResolvedValue(UP_TO_DATE);
+    const save = vi
+      .spyOn(api, "setUpdateChannel")
+      .mockResolvedValue({ ...STATUS, update_channel: "beta" });
+
+    mount();
+    await screen.findByText("Up to date");
+    check.mockResolvedValue({ ...AVAILABLE, channel: "beta", latest_tag: "beta" });
+    fireEvent.click(screen.getByRole("radio", { name: "Test versions too" }));
+
+    await waitFor(() => expect(save).toHaveBeenCalledWith("beta"));
+    expect(await screen.findByText("Version 9.0.0 is available (a test version).")).toBeInTheDocument();
+    expect(check).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("radio", { name: "Test versions too" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+  });
+
+  it("'Check now' asks again", async () => {
+    vi.spyOn(api, "updateStatus").mockResolvedValue(STATUS);
+    const check = vi.spyOn(api, "updateCheck").mockResolvedValue(UP_TO_DATE);
+
+    mount();
+    await screen.findByText("Up to date");
+    check.mockResolvedValue(AVAILABLE);
+    fireEvent.click(screen.getByRole("button", { name: "Check now" }));
+
+    expect(await screen.findByText("Version 9.0.0 is available.")).toBeInTheDocument();
+    expect(check).toHaveBeenCalledTimes(2);
+  });
+
+  it("without an updater shows the instructions, never 'Update now'", async () => {
+    vi.spyOn(api, "updateStatus").mockResolvedValue({ ...STATUS, deployment: "compose" });
+    vi.spyOn(api, "updateCheck").mockResolvedValue({
+      ...AVAILABLE,
+      deployment: "compose",
+      guidance: {
+        kind: "command",
+        message: "Run the update helper, then restart the container:",
+        commands: ["palaia update", "docker compose pull", "docker compose up -d"],
+      },
+    });
+
+    mount();
+
+    expect(await screen.findByText("How to update")).toBeInTheDocument();
+    expect(screen.getByText(/docker compose pull/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Update now" })).not.toBeInTheDocument();
+  });
+
+  it("before the first release a 'Releases only' hub says so", async () => {
+    vi.spyOn(api, "updateStatus").mockResolvedValue(STATUS);
+    vi.spyOn(api, "updateCheck").mockResolvedValue({
+      ...UP_TO_DATE,
+      latest_version: null,
+      latest_tag: null,
+      reason: "no release has been published yet",
+    });
+
+    mount();
+
+    expect(await screen.findByText(/No release has been published yet/)).toBeInTheDocument();
+  });
+
+  it("'couldn't check' is a state with the reason, not an error page", async () => {
+    vi.spyOn(api, "updateStatus").mockResolvedValue(STATUS);
+    vi.spyOn(api, "updateCheck").mockResolvedValue({
+      ...UP_TO_DATE,
+      state: "cannot_check",
+      latest_version: null,
+      reason: "timed out",
+    });
+
+    mount();
+
+    expect(await screen.findByText("Couldn't check")).toBeInTheDocument();
+    expect(screen.getByText("palaia couldn't ask for updates: timed out.")).toBeInTheDocument();
+  });
+
+  it("'Update now' asks the updater, then follows the update through the restart", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const withUpdater: UpdateStatus = {
+      ...STATUS,
+      updater: { kind: "installer", updater_version: 1 },
+    };
+    const status = vi.spyOn(api, "updateStatus").mockResolvedValue(withUpdater);
+    const check = vi
+      .spyOn(api, "updateCheck")
+      .mockResolvedValue({ ...AVAILABLE, updater_present: true });
+    const install = vi
+      .spyOn(api, "requestUpdateInstall")
+      .mockResolvedValue({ request_id: "r1", version: "9.0.0" });
+
+    mount();
+    // Requested: waiting for the updater to pick it up.
+    status.mockResolvedValue({
+      ...withUpdater,
+      pending: { request_id: "r1", version: "9.0.0", requested_at: "x", taken: false },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Update now" }));
+    await waitFor(() => expect(install).toHaveBeenCalledWith("9.0.0"));
+    expect(
+      await screen.findByText("Update to 9.0.0 requested. Waiting for the updater to start…"),
+    ).toBeInTheDocument();
+
+    // Running.
+    status.mockResolvedValue({
+      ...withUpdater,
+      pending: { request_id: "r1", version: "9.0.0", requested_at: "x", taken: true },
+      last_run: {
+        request_id: "r1",
+        state: "running",
+        version: "9.0.0",
+        from_version: __version__,
+        message: "Downloading the new version.",
+        log_tail: ["pulling"],
+        started_at: "x",
+        finished_at: null,
+      },
+    });
+    await act(() => vi.advanceTimersByTimeAsync(3_000));
+    expect(await screen.findByText("Updating to 9.0.0…")).toBeInTheDocument();
+
+    // The hub is down while it restarts: that is not an error.
+    status.mockRejectedValue(new TypeError("Failed to fetch"));
+    await act(() => vi.advanceTimersByTimeAsync(3_000));
+    expect(await screen.findByText(/palaia is restarting with the new version/)).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    // The new version answers, with the result.
+    status.mockResolvedValue({
+      ...withUpdater,
+      current_version: "9.0.0",
+      last_run: {
+        request_id: "r1",
+        state: "done",
+        version: "9.0.0",
+        from_version: __version__,
+        message: "palaia 9.0.0 is running.",
+        log_tail: [],
+        started_at: "x",
+        finished_at: "y",
+      },
+    });
+    check.mockResolvedValue({ ...UP_TO_DATE, current_version: "9.0.0", latest_version: "9.0.0" });
+    await act(() => vi.advanceTimersByTimeAsync(3_000));
+    expect(await screen.findByText("Updated to 9.0.0.")).toBeInTheDocument();
+    // The dashboard in this tab is still the old one.
+    expect(screen.getByText("A new version is running")).toBeInTheDocument();
+    await waitFor(() => expect(check).toHaveBeenCalledTimes(2));
+
+    // Nothing left to follow: no more status calls.
+    const calls = status.mock.calls.length;
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+    expect(status.mock.calls.length).toBe(calls);
+  });
+
+  it("a failed update says so, names the version still running and keeps the log", async () => {
+    vi.spyOn(api, "updateStatus").mockResolvedValue({
+      ...STATUS,
+      updater: { kind: "pi", updater_version: 1 },
+      last_run: {
+        request_id: "r1",
+        state: "failed",
+        version: "9.0.0",
+        from_version: __version__,
+        message: "The new version did not start.",
+        log_tail: ["health check failed"],
+        started_at: "x",
+        finished_at: "y",
+      },
+    });
+    vi.spyOn(api, "updateCheck").mockResolvedValue({ ...AVAILABLE, updater_present: true });
+
+    mount();
+
+    expect(await screen.findByText("The update to 9.0.0 didn't work.")).toBeInTheDocument();
+    expect(screen.getByText("The new version did not start.")).toBeInTheDocument();
+    expect(screen.getByText(`palaia ${__version__} is still running.`)).toBeInTheDocument();
+    expect(screen.getByText("Show the last log lines")).toBeInTheDocument();
+    expect(screen.getByText("health check failed")).toBeInTheDocument();
+  });
+
+  it("a refused request explains why in plain words", async () => {
+    vi.spyOn(api, "updateStatus").mockResolvedValue({
+      ...STATUS,
+      updater: { kind: "installer", updater_version: 1 },
+    });
+    vi.spyOn(api, "updateCheck").mockResolvedValue({ ...AVAILABLE, updater_present: true });
+    vi.spyOn(api, "requestUpdateInstall").mockRejectedValue(
+      new ApiError("/api/update/install", 409, {
+        detail: { code: "already_running", message: "An update is running right now." },
+      }),
+    );
+
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Update now" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("An update is already under way.");
+  });
+
+  it("speaks German to a German browser", async () => {
+    setLanguages(["de-DE", "en"]);
+    vi.spyOn(api, "updateStatus").mockResolvedValue({
+      ...STATUS,
+      updater: { kind: "installer", updater_version: 1 },
+    });
+    vi.spyOn(api, "updateCheck").mockResolvedValue({ ...AVAILABLE, updater_present: true });
+
+    mount();
+
+    expect(await screen.findByRole("button", { name: "Jetzt aktualisieren" })).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "Nur Releases" })).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "Auch Testversionen" })).toBeInTheDocument();
+    expect(screen.getByText("Version 9.0.0 ist verfügbar.")).toBeInTheDocument();
+  });
+
+  it("can't load: says so and retries", async () => {
+    const status = vi.spyOn(api, "updateStatus").mockRejectedValue(new TypeError("offline"));
+    vi.spyOn(api, "updateCheck").mockResolvedValue(UP_TO_DATE);
+
+    mount();
+    expect(await screen.findByText("Couldn't load the update settings")).toBeInTheDocument();
+
+    status.mockResolvedValue(STATUS);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText(`palaia ${__version__}`)).toBeInTheDocument();
+  });
+});
+
+/**
+ * SPEC-501 acceptance: "jargon lint on all new user-facing copy" (system.md
+ * §3 rule 0) — every text of this page, in both languages, with sample
+ * values filled in. What the hub or its updater sends (reasons, messages,
+ * log lines) is theirs and not part of this catalog.
+ */
+describe("Settings › Updates copy — no jargon", () => {
+  const BANNED = [
+    /\bghcr\b/i,
+    /\boci\b/i,
+    /\bapi\b/i,
+    /\bjson\b/i,
+    /\bmanifest\b/i,
+    /\bdigest\b/i,
+    /\bregistry\b/i,
+    /\bannotation\b/i,
+    /\bhttp\b/i,
+    /\bsemver\b/i,
+    /\bchannel\b/i,
+    /\btag\b/i,
+    /\bimage\b/i,
+    /\bcontainer\b/i,
+    /\bstable\b/i,
+    /\bbeta\b/i,
+    /\bsystemd\b/i,
+  ];
+
+  for (const locale of ["en", "de"] as const) {
+    it(`no ${locale} text uses registry or protocol words`, () => {
+      const catalog = updatesMessages.byLocale[locale] as Record<string, unknown>;
+      for (const [key, value] of Object.entries(catalog)) {
+        const text =
+          typeof value === "function"
+            ? String((value as (...args: unknown[]) => unknown)("9.0.0", true))
+            : String(value);
+        for (const pattern of BANNED) {
+          expect(text, `${locale}.${key}`).not.toMatch(pattern);
+        }
+      }
+    });
+  }
+});

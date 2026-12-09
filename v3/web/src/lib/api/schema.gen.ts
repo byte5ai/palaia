@@ -62,14 +62,78 @@ export interface paths {
         };
         /**
          * Update Check
-         * @description "Up to date" / "Update available" / "could not check" — never an
-         *     error page (this hub might simply be offline). See
+         * @description Check the registry now, on this hub's update channel. See
          *     :func:`palaia_hub.update.check_for_update` for what each state
          *     means and how the remote version is read.
          */
         get: operations["update_check_api_update_check_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/update/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Update Status
+         * @description The update channel, the host updater (if any), a request it has
+         *     not finished, and how the last update went — which survives the
+         *     hub's own restart.
+         */
+        get: operations["update_status_api_update_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/update/channel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Update Channel
+         * @description Switch between "Releases only" (``stable``) and "Test versions
+         *     too" (``beta``); the next check uses it, no restart needed.
+         */
+        put: operations["update_channel_api_update_channel_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/update/install": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Update Install
+         * @description Ask the host updater to install ``version``. Checks the registry
+         *     first, so only the update this hub offers right now is accepted.
+         *     ``409`` with ``{"code", "message"}`` when it is refused.
+         */
+        post: operations["update_install_api_update_install_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -456,6 +520,17 @@ export interface components {
             /** Configured */
             configured: boolean;
         };
+        /** PendingRequestOut */
+        PendingRequestOut: {
+            /** Request Id */
+            request_id: string | null;
+            /** Version */
+            version: string | null;
+            /** Requested At */
+            requested_at: string | null;
+            /** Taken */
+            taken: boolean;
+        };
         /** RestartOut */
         RestartOut: {
             /** Restarting */
@@ -595,6 +670,134 @@ export interface components {
             /** Mode */
             mode?: ("cloud" | "open") | null;
         };
+        /** UpdateChannelIn */
+        UpdateChannelIn: {
+            /**
+             * Update Channel
+             * @enum {string}
+             */
+            update_channel: "stable" | "beta";
+        };
+        /**
+         * UpdateCheckOut
+         * @description ``GET /api/update/check``: "up to date", "update available" or
+         *     "could not check" — never an error page (this hub might be offline).
+         */
+        UpdateCheckOut: {
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "up_to_date" | "update_available" | "cannot_check";
+            /**
+             * Channel
+             * @enum {string}
+             */
+            channel: "edge" | "beta" | "stable";
+            /**
+             * Image Channel
+             * @enum {string}
+             */
+            image_channel: "edge" | "beta" | "stable";
+            /** Current Version */
+            current_version: string;
+            /** Latest Version */
+            latest_version: string | null;
+            /** Latest Tag */
+            latest_tag: ("stable" | "beta") | null;
+            /** Checked At */
+            checked_at: number;
+            /** Deployment */
+            deployment: string;
+            /** Reason */
+            reason: string | null;
+            guidance: components["schemas"]["UpdateGuidanceOut"];
+            /** Updater Present */
+            updater_present: boolean;
+        };
+        /** UpdateGuidanceOut */
+        UpdateGuidanceOut: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "store" | "command" | "manual";
+            /** Message */
+            message: string;
+            /** Commands */
+            commands: string[];
+        };
+        /** UpdateInstallIn */
+        UpdateInstallIn: {
+            /** Version */
+            version: string;
+        };
+        /** UpdateInstallOut */
+        UpdateInstallOut: {
+            /** Request Id */
+            request_id: string;
+            /** Version */
+            version: string;
+        };
+        /**
+         * UpdateRunOut
+         * @description The host updater's ``update-status.json``, as the contract shapes it.
+         */
+        UpdateRunOut: {
+            /** Request Id */
+            request_id: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "running" | "done" | "failed" | "rejected";
+            /** Version */
+            version: string | null;
+            /** From Version */
+            from_version: string | null;
+            /** Message */
+            message: string | null;
+            /** Log Tail */
+            log_tail: string[];
+            /** Started At */
+            started_at: string | null;
+            /** Finished At */
+            finished_at: string | null;
+        };
+        /**
+         * UpdateStatusOut
+         * @description ``GET /api/update/status``: everything Settings › Updates shows
+         *     besides the check itself.
+         */
+        UpdateStatusOut: {
+            /** Current Version */
+            current_version: string;
+            /**
+             * Update Channel
+             * @enum {string}
+             */
+            update_channel: "stable" | "beta";
+            /**
+             * Image Channel
+             * @enum {string}
+             */
+            image_channel: "edge" | "beta" | "stable";
+            /** Deployment */
+            deployment: string;
+            updater: components["schemas"]["UpdaterOut"] | null;
+            pending: components["schemas"]["PendingRequestOut"] | null;
+            last_run: components["schemas"]["UpdateRunOut"] | null;
+        };
+        /** UpdaterOut */
+        UpdaterOut: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "installer" | "pi";
+            /** Updater Version */
+            updater_version: number | null;
+        };
         /** ValidationError */
         ValidationError: {
             /** Location */
@@ -676,9 +879,93 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["UpdateCheckOut"];
+                };
+            };
+        };
+    };
+    update_status_api_update_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdateStatusOut"];
+                };
+            };
+        };
+    };
+    update_channel_api_update_channel_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateChannelIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdateStatusOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_install_api_update_install_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateInstallIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdateInstallOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

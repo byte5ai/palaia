@@ -1,6 +1,7 @@
 """SPEC-501 acceptance: "mocked GHCR answers drive 'up to date', 'update
-available', 'cannot check' states end-to-end" and "a beta-channel hub
-checks beta, stable checks stable"."""
+available', 'cannot check' states end-to-end" — how one channel tag's
+version is read. Which tags each update channel reads, and which version it
+offers, is ``test_update_channels.py``."""
 
 from __future__ import annotations
 
@@ -156,17 +157,6 @@ async def test_an_older_remote_version_is_still_up_to_date_not_a_downgrade_nag()
 
 
 @pytest.mark.anyio
-async def test_beta_channel_checks_the_beta_tag_not_stable() -> None:
-    handler, requested = _token_and_manifest_handler(version="0.2.0-beta.1")
-    async with _client_for(httpx.MockTransport(handler)) as http:
-        result = await check_for_update(channel="beta", current_version="0.1.0", client=http)
-
-    assert requested["tag"] == "beta"
-    assert result.channel == "beta"
-    assert result.state == "update_available"
-
-
-@pytest.mark.anyio
 async def test_a_network_error_is_cannot_check_never_an_exception() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("no route to host", request=request)
@@ -220,14 +210,14 @@ async def test_an_annotation_on_the_index_needs_one_manifest_request() -> None:
 async def test_an_annotation_only_on_the_platform_manifest_is_fetched_by_digest() -> None:
     # #319: what buildx produces without the `index,manifest:` level prefix
     # — the index has no annotations, the platform manifests do.
-    handler, requested = _token_and_manifest_handler(version="3.0.0-rc1", placement="child")
+    handler, requested = _token_and_manifest_handler(version="3.0.0", placement="child")
     async with _client_for(httpx.MockTransport(handler)) as http:
-        result = await check_for_update(channel="beta", current_version="3.0.0-rc1", client=http)
+        result = await check_for_update(channel="stable", current_version="3.0.0", client=http)
 
     assert result.state == "up_to_date"
-    assert result.latest_version == "3.0.0-rc1"
+    assert result.latest_version == "3.0.0"
     assert requested["paths"] == [
-        "/v2/byte5ai/palaia/manifests/beta",
+        "/v2/byte5ai/palaia/manifests/stable",
         f"/v2/byte5ai/palaia/manifests/{_AMD64_DIGEST}",
     ]
 
@@ -345,16 +335,6 @@ class TestCompareVersions:
         # `3.0.0-rc1` is what every hub reports as current_version; the
         # comparison must never fall into the string-fallback for it.
         assert _parse_version(__version__) is not None
-
-
-@pytest.mark.anyio
-async def test_an_rc_hub_sees_the_next_rc_as_an_update_end_to_end() -> None:
-    handler, _requested = _token_and_manifest_handler(version="3.0.0-rc2", placement="child")
-    async with _client_for(httpx.MockTransport(handler)) as http:
-        result = await check_for_update(channel="beta", current_version="3.0.0-rc1", client=http)
-
-    assert result.state == "update_available"
-    assert result.latest_version == "3.0.0-rc2"
 
 
 @pytest.mark.anyio

@@ -104,7 +104,8 @@ from .static import mount_dashboard
 from .telegram.dashboard_api import build_telegram_dashboard_router
 from .telegram.runtime import TelegramRuntime
 from .telegram.webhook import build_telegram_webhook_router
-from .update import UpdateCheckResult, check_for_update
+from .update_api import build_update_router
+from .update_service import UpdateService
 from .upstream.api import (
     build_secret_change_hook,
     build_secrets_router,
@@ -156,6 +157,7 @@ def create_app(
     secret_store: SecretStore | None = None,
     telegram_runtime: TelegramRuntime | None = None,
     home: Path | None = None,
+    update_service: UpdateService | None = None,
 ) -> FastAPI:
     """Build the hub's ASGI app.
 
@@ -166,6 +168,12 @@ def create_app(
             audit log live. Passed through to
             :func:`palaia_hub.modes.build_modes_router`, which is always
             mounted (see below) since every hub has an operating mode.
+        update_service: the update channel, check and update button
+            (SPEC-501 amendment 2026-12-09), shared with the admin tools over
+            MCP and exposed as ``app.state.update_service``. Omitted, one is
+            built for ``home`` — without creating anything on disk; the
+            production assembly (:func:`palaia_hub.serve.build_production_app`)
+            builds it and creates the ``host/`` folder the host updater uses.
         gateway: the MCP gateway (SPEC-105, ``palaia_hub.gateway.build_gateway``),
             mounted at its configured profile paths when given. Real wiring
             of vault services into a gateway happens in a later SPEC
@@ -584,6 +592,8 @@ def create_app(
         event_bus.on(automation_dispatcher.on_event)
 
     hub_home = home or palaia_home()
+    if update_service is None:
+        update_service = UpdateService(config, home=hub_home)
 
     # Issue #297: the configured backup targets, and issue #438: the one
     # ledger every run from this hub goes through (the dashboard's run action
@@ -867,34 +877,12 @@ def create_app(
             "sign_in": sign_in,
         }
 
-    # SPEC-501 deliverable #3/#5: mounted unconditionally, like /api/health
-    # and /api/info above — every hub has a channel and a deployment, even
-    # a fresh checkout that has never touched config.yaml.
-    @app.get("/api/update/check")
-    async def update_check() -> dict[str, Any]:
-        """ "Up to date" / "Update available" / "could not check" — never an
-        error page (this hub might simply be offline). See
-        :func:`palaia_hub.update.check_for_update` for what each state
-        means and how the remote version is read."""
-        result: UpdateCheckResult = await check_for_update(
-            channel=config.channel,
-            current_version=__version__,
-            deployment=config.deployment,
-        )
-        return {
-            "state": result.state,
-            "channel": result.channel,
-            "current_version": result.current_version,
-            "latest_version": result.latest_version,
-            "checked_at": result.checked_at,
-            "deployment": result.deployment,
-            "reason": result.reason,
-            "guidance": {
-                "kind": result.guidance.kind,
-                "message": result.guidance.message,
-                "commands": list(result.guidance.commands),
-            },
-        }
+    # SPEC-501 deliverable #3/#5 and the amendment of 2026-12-09: mounted
+    # unconditionally, like /api/health and /api/info above — every hub has
+    # an update channel and a deployment, even a fresh checkout that has
+    # never touched config.yaml.
+    app.state.update_service = update_service
+    app.include_router(build_update_router(update_service))
 
     # SPEC-107: inbox visibility outside the MCP surface (deliverable #3).
     @app.get("/api/vaults/{vault_key}/inbox_status")
