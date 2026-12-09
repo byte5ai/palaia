@@ -148,6 +148,22 @@ class _ConsentEntry:
     used: bool = False
 
 
+def _problems(exc: Exception) -> str:
+    """An error's text for the owner, without the values that were checked.
+
+    Pydantic's own text repeats the input, and an add-on's input carries
+    its secret settings (#807). Each problem keeps where it is and what is
+    wrong; the validators name fields, never their values.
+    """
+    if not isinstance(exc, ValidationError):
+        return str(exc)
+    parts = []
+    for error in exc.errors(include_url=False, include_input=False, include_context=False):
+        where = ".".join(str(part) for part in error["loc"])
+        parts.append(f"{where}: {error['msg']}" if where else error["msg"])
+    return "; ".join(parts) or "the settings are not valid"
+
+
 def _upstream_config(**fields: Any) -> UpstreamConfig:
     """Build the upstream config, turning a schema refusal into the install
     error the caller already maps to a 400 (issue #397): a config field
@@ -158,7 +174,8 @@ def _upstream_config(**fields: Any) -> UpstreamConfig:
         return UpstreamConfig(**fields)
     except ValidationError as exc:
         raise MarketInstallError(
-            f"this add-on's settings cannot be turned into a server configuration: {exc}. "
+            "this add-on's settings cannot be turned into a server configuration: "
+            f"{_problems(exc)}. "
             "Fix: the entry's config_schema field names must be usable as environment "
             "variable names (letters, digits, underscores)."
         ) from exc
@@ -422,9 +439,23 @@ def _refuse_host_folders(entry: MarketEntry) -> None:
 
 
 def _addon_key(upstream_key: str) -> str:
-    """The supervisor's key for an upstream key: lowercase, digits and '-'."""
+    """The supervisor's key for an upstream key: lowercase, digits and '-'.
+
+    The supervisor allows fewer characters than an upstream key has, so
+    two upstream keys can clean to the same text (``palaia.browser`` and
+    ``palaia_browser`` both to ``palaia-browser``). Whenever cleaning
+    changed the key, a short hash of the original keeps the result apart
+    (#807): the supervisor key names the add-on's container and its
+    storage, so a clash would hand one add-on another's data. Installs
+    also refuse a key another add-on already uses, which covers a crafted
+    key that spells out a hashed one.
+    """
     cleaned = "".join(ch if ch.isalnum() or ch == "-" else "-" for ch in upstream_key.lower())
-    return cleaned.strip("-")[:48].strip("-") or "addon"
+    short = cleaned.strip("-")[:48].strip("-") or "addon"
+    if short == upstream_key:
+        return short
+    digest = hashlib.sha256(upstream_key.encode("utf-8")).hexdigest()[:8]
+    return f"{short[:39].rstrip('-')}-{digest}"
 
 
 async def _pin_image(entry: MarketEntry, runtime: AddonRuntime) -> str:
@@ -451,7 +482,7 @@ def _addon_spec(
             writable_root="filesystem" in entry.permissions,
         )
     except ValidationError as exc:
-        raise MarketInstallError(f"{entry.name!r} cannot be started: {exc}") from exc
+        raise MarketInstallError(f"{entry.name!r} cannot be started: {_problems(exc)}") from exc
 
 
 async def _start_and_wait(
@@ -850,6 +881,8 @@ class InstallService:
         # Issue #351: a bad profile path used to surface only after the
         # upstream was registered, leaving an orphan behind. Check first.
         self._check_profiles(request.profiles)
+        if entry.kind == "container":
+            await self._check_container_identity(key, display_name, entry.name)
         changed = HTTPException(
             status_code=409,
             detail=f"what {entry.name!r} would install changed since you reviewed it. "
@@ -890,7 +923,7 @@ class InstallService:
             await self.dynamic_gateway.register_upstream(plan.upstream)
         except (UpstreamConflictError, ValidationError, ValueError) as exc:
             await self._remove_addon(plan)
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
+            raise HTTPException(status_code=400, detail=_problems(exc)) from exc
         try:
             await self.upstream_service.register(plan.upstream)
             await self._mount_on(key, request.profiles)
@@ -927,6 +960,25 @@ class InstallService:
             {"entry_id": entry_id, "upstream_key": key, "kind": entry.kind, "name": entry.name},
         )
         return await self._out(record)
+
+    async def _check_container_identity(self, key: str, display_name: str, name: str) -> None:
+        """Refuse a container install that would clash with what is there,
+        before any container is started or replaced (#807)."""
+        addon_key = _addon_key(key)
+        for other in self.installed_store.list():
+            if other.addon_key == addon_key and other.upstream_key != key:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"{name!r} would run under the same name as the installed add-on "
+                    f"{other.name!r}. Uninstall that one first.",
+                )
+        provisional = UpstreamConfig(
+            key=key, kind="http", display_name=display_name, url="http://addon.invalid/mcp"
+        )
+        try:
+            await self.dynamic_gateway.check_upstream(provisional)
+        except (UpstreamConflictError, ValidationError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=_problems(exc)) from exc
 
     def _check_profiles(self, profile_paths: list[str]) -> None:
         """Refuse a profile list :meth:`_mount_on` would refuse — before
@@ -1109,9 +1161,22 @@ class InstallService:
                     )
                 secret_values[env_name] = value
             spec = _addon_spec(entry, pinned_image, record.plain_env, secret_values)
-            status = await _start_and_wait(self.runtime, record.addon_key, spec, name=entry.name)
         except (MarketInstallError, SecretStoreError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+        try:
+            status = await _start_and_wait(self.runtime, record.addon_key, spec, name=entry.name)
+        except MarketInstallError as exc:
+            # The old container is gone by now (#807): start the version
+            # that worked again, so a failed update leaves the add-on as
+            # it was rather than broken.
+            if await self._restore(record, entry, secret_values, current):
+                outcome = "palaia started the previous version again."
+            else:
+                outcome = (
+                    "palaia could not start the previous version again either; "
+                    "see the add-on's log."
+                )
+            raise HTTPException(status_code=400, detail=f"{exc} {outcome}") from exc
         await self._point_upstream_at(current, _addon_url(status, _container_runtime_of(entry)))
 
         new_record = replace(record, installed_ref=entry.source.value, image=pinned_image)
@@ -1125,6 +1190,25 @@ class InstallService:
             },
         )
         return await self._out(new_record)
+
+    async def _restore(
+        self,
+        record: InstalledAddonRecord,
+        entry: MarketEntry,
+        secret_values: dict[str, str],
+        current: UpstreamConfig,
+    ) -> bool:
+        """Run the version ``record`` names again; True if it came up."""
+        if record.image is None or record.addon_key is None:
+            return False
+        try:
+            spec = _addon_spec(entry, record.image, record.plain_env, secret_values)
+            status = await _start_and_wait(self.runtime, record.addon_key, spec, name=entry.name)
+            await self._point_upstream_at(current, _addon_url(status, _container_runtime_of(entry)))
+        except Exception:  # noqa: BLE001 - the failed update is what the owner is told
+            logger.exception("could not start the previous version of %s again", record.name)
+            return False
+        return True
 
     async def _point_upstream_at(self, current: UpstreamConfig, url: str) -> None:
         """Reconnect an upstream at ``url`` (a container add-on's address changed)."""

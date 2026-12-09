@@ -44,6 +44,8 @@ class FakeSupervisor:
     digest: str = DIGEST_1
     available: bool = True
     exits: bool = False
+    #: Images that stop right after starting, as a broken release would.
+    broken: set[str] = field(default_factory=set)
     applied: list[tuple[str, AddonSpec]] = field(default_factory=list)
     removed: list[str] = field(default_factory=list)
     attached: int = 0
@@ -69,7 +71,7 @@ class FakeSupervisor:
         spec = self.running.get(key)
         if spec is None:
             return AddonStatus(key=key, state="missing")
-        if self.exits:
+        if self.exits or spec.image in self.broken:
             return AddonStatus(key=key, state="exited", exit_code=1, web_port=spec.web_port)
         return AddonStatus(
             key=key,
@@ -331,6 +333,110 @@ async def test_an_update_runs_the_new_digest_only_after_consent(
         assert spec.image == f"{IMAGE}@sha256:{'3' * 64}"
         # Same settings, secret read back from the secret store.
         assert spec.env == {"REGION": "eu", "API_KEY": SECRET}
+
+
+async def test_a_failed_update_starts_the_previous_version_again(
+    tmp_path: Path, http_upstream: HttpUpstream
+) -> None:
+    # #807: the old container is gone once the new one is applied; an
+    # update that does not come up must not leave the add-on broken.
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    async with _running(production) as http:
+        await http.post("/api/market/manual", json=_entry("acme.tool", http_upstream))
+        old = await _consent(http, "acme.tool")
+        assert (await _install(http, "acme.tool", old["token"])).status_code == 200
+
+        fake.digest = DIGEST_2
+        fake.broken.add(f"{IMAGE}@{DIGEST_2}")
+        fresh = await _consent(http, "acme.tool")
+        failed = await http.post(
+            "/api/market/installed/acme-tool/update", json={"consent_token": fresh["token"]}
+        )
+        assert failed.status_code == 400
+        assert "started the previous version again" in failed.json()["detail"]
+        assert [spec.image for _key, spec in fake.applied] == [
+            f"{IMAGE}@{DIGEST_1}",
+            f"{IMAGE}@{DIGEST_2}",
+            f"{IMAGE}@{DIGEST_1}",
+        ]
+        assert fake.applied[-1][1].env == {"REGION": "eu", "API_KEY": SECRET}
+        installed = (await http.get("/api/market/installed")).json()
+        assert installed[0]["up"] is True
+        assert SECRET not in failed.text
+
+
+async def test_an_install_that_would_clash_touches_no_container(
+    tmp_path: Path, http_upstream: HttpUpstream
+) -> None:
+    # #807: `acme.tool` and `acme_tool` once ran under the same supervisor
+    # key, so the second install replaced the first one's container and
+    # then deleted its storage when the namespace clash surfaced.
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    async with _running(production) as http:
+        await http.post("/api/market/manual", json=_entry("acme.tool", http_upstream))
+        first = await _consent(http, "acme.tool")
+        assert (await _install(http, "acme.tool", first["token"])).status_code == 200
+
+        await http.post("/api/market/manual", json=_entry("acme_tool", http_upstream))
+        second = await _consent(http, "acme_tool")
+        clash = await _install(http, "acme_tool", second["token"])
+        assert clash.status_code == 400
+        assert "acme_tool" in clash.json()["detail"]
+        assert len(fake.applied) == 1
+        assert fake.removed == []
+
+
+async def test_an_entry_spelling_out_another_add_ons_name_is_refused(
+    tmp_path: Path, http_upstream: HttpUpstream
+) -> None:
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    async with _running(production) as http:
+        await http.post("/api/market/manual", json=_entry("acme_tool", http_upstream))
+        first = await _consent(http, "acme_tool")
+        assert (await _install(http, "acme_tool", first["token"])).status_code == 200
+        taken = fake.applied[-1][0]
+        assert taken.startswith("acme-tool-")
+
+        await http.post("/api/market/manual", json=_entry(taken, http_upstream))
+        second = await _consent(http, taken)
+        refused = await _install(http, taken, second["token"])
+        assert refused.status_code == 400
+        assert "same name" in refused.json()["detail"]
+        assert len(fake.applied) == 1
+        assert fake.removed == []
+
+
+async def test_a_refused_setting_does_not_echo_the_secret(
+    tmp_path: Path, http_upstream: HttpUpstream
+) -> None:
+    # #807: the validation error used to repeat the whole env, secret included.
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    schema = {
+        "type": "object",
+        "properties": {"bad-name": {"type": "string"}, "api_key": {"type": "secret"}},
+    }
+    async with _running(production) as http:
+        await http.post(
+            "/api/market/manual",
+            json=_entry("acme.tool", http_upstream, config_schema=schema),
+        )
+        consent = await _consent(http, "acme.tool")
+        refused = await http.post(
+            "/api/market/entry/acme.tool/install",
+            json={
+                "consent_token": consent["token"],
+                "profiles": ["default"],
+                "config": {"bad-name": "x", "api_key": SECRET},
+            },
+        )
+        assert refused.status_code == 400
+        assert "BAD-NAME" in refused.json()["detail"]
+        assert SECRET not in refused.text
+        assert fake.applied == []
 
 
 async def test_startup_reconnects_an_add_on_that_moved(
