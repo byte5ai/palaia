@@ -117,6 +117,10 @@ normalizations (bm-lesson: user YAML is hostile):
   content); it gets `title-defaulted` and `permalink-missing` like any
   uncanonical note. `frontmatter-malformed` fires only when a fence is
   *present but broken*: unparseable YAML, or an opening `---` never closed.
+  YAML whose aliases would add more than 100,000 nodes and characters when
+  expanded, or sit inside their own anchor, counts as unparseable: every
+  reader walks the expanded values, and chained aliases (`b: [*a, *a]`,
+  `c: [*b, *b]`, …) unfold a few hundred bytes into billions of them.
 - Scalars coerced to strings where the schema says string (dates, numbers,
   booleans arriving via YAML native types); list-valued `title` → first item,
   warning `title-coerced`.

@@ -14,8 +14,9 @@ capability a user would notice.
 
 Bring the memory you already have into palaia, from about 25 tools and
 apps, through your AI tool, the dashboard or the command line; the server
-password goes into a password window; and fixes for setup and add-ons.
-Still a pre-release — the `:beta` channel.
+password goes into a password window; and fixes for setup, add-ons and
+notes whose YAML could use up the server's memory. Still a pre-release —
+the `:beta` channel.
 
 ### Import
 
@@ -55,6 +56,11 @@ Still a pre-release — the `:beta` channel.
 - **`palaia import` in the Docker install.** The deploy guide shows how to
   copy an export into the container and run the import there, for exports
   too big for the dashboard. (#739)
+- **Zips with bzip2 or LZMA compression.** An import reads the files of a
+  zip packed with standard compression. A file packed with bzip2 or LZMA
+  is listed in the report with the fix (zip it again with standard
+  compression) instead of being unpacked: a few KB of such a file could
+  use up the server's memory. (#776)
 - **Memories from 14 more tools.** The import reads the memory files of
   Claude Code, Codex, Gemini CLI, Cline, Cursor, OpenClaw, Hermes Agent,
   Letta and MemPalace exports, the notes of Obsidian, Logseq, Foam,
@@ -182,6 +188,13 @@ Still a pre-release — the `:beta` channel.
   serves, and read its package fields in a spelling it does not use, so
   every npm, PyPI or NuGet listing was refused and container images were
   never recognized. (#735)
+- **A note's YAML can no longer use up the server's memory.** Frontmatter
+  whose YAML aliases repeat each other (`b: [*a, *a]`, `c: [*b, *b]`, …)
+  unfolds from a few hundred bytes into billions of values; indexing such
+  a note, or importing it, used up the server's memory. palaia now treats
+  such frontmatter as broken: the note is flagged and left untouched like
+  any note with broken frontmatter, and an import lists the file with the
+  reason. Aliases that repeat a little still work. (#776)
 
 ## 3.0.0-rc13 — 2026-11-30 (release candidate)
 

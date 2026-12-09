@@ -91,7 +91,21 @@ NESTED_ARCHIVE_REASON = (
     "Fix: import this zip on its own (or unzip it and import its folder)"
 )
 
+#: A zip entry compressed with a method other than stored or deflate:
+#: zipfile unpacks bzip2 and LZMA with no limit on the output and cuts it to
+#: the declared size only afterwards, so a few KB of such an entry can
+#: unpack to gigabytes in memory.
+COMPRESSION_REASON = (
+    "zip entry compressed with a method import does not unpack (only stored and "
+    "deflate, the default of every zip tool). Fix: zip the files again with "
+    "standard compression"
+)
+
 _MIB = 1024 * 1024
+
+#: The compression methods whose reads stay within the requested size:
+#: zipfile inflates deflate in bounded steps, but bzip2 and LZMA in one go.
+_BOUNDED_METHODS = frozenset({zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED})
 
 #: The DOS epoch zip writers store when they know no time; not a real mtime.
 _ZIP_NO_TIME = (1980, 1, 1, 0, 0, 0)
@@ -426,12 +440,13 @@ def items_from_zip(
     """Read a zip archive into a :class:`LoadResult`, safely.
 
     Entries with absolute or ``..`` paths and symbolic-link entries are
-    reported, never extracted (nothing is written to disk at all). Each
-    entry's size is checked against the declared size *and* while reading,
-    so a zip bomb cannot exhaust memory. When every entry sits in one
-    top-level folder (the usual "zip of a folder"), that folder is dropped
-    from the paths, so a zip and the same folder on disk give the same item
-    paths.
+    reported, never extracted (nothing is written to disk at all). Only
+    stored and deflated entries are unpacked, and each entry's size is
+    checked against the declared size *and* while reading, so a zip bomb
+    cannot exhaust memory. When the archive's top level is one folder and
+    nothing else (the usual "zip of a folder"), that folder is dropped from
+    the paths, so a zip and the same folder on disk give the same item
+    paths; an empty folder next to it, a directory entry only, counts too.
     """
     raw: BinaryIO = io.BytesIO(source) if isinstance(source, bytes) else _open_binary(source)
     try:
@@ -441,18 +456,20 @@ def items_from_zip(
     result = LoadResult()
     with archive:
         entries: list[tuple[str, zipfile.ZipInfo]] = []
+        folders: list[str] = []
         for info in archive.infolist():
-            if info.is_dir():
-                continue
             try:
                 relative = normalize_item_path(info.filename)
             except UnsafePathError:
-                result.skipped.append(SkippedItem(info.filename, UNSAFE_PATH_REASON))
+                if not info.is_dir():
+                    result.skipped.append(SkippedItem(info.filename, UNSAFE_PATH_REASON))
                 continue
-            if is_ignored(relative):
-                continue
-            entries.append((relative, info))
-        prefix = _common_root([relative for relative, _ in entries]) if strip_common_root else ""
+            if info.is_dir():
+                folders.append(relative)
+            elif not is_ignored(relative):
+                entries.append((relative, info))
+        files = [relative for relative, _ in entries]
+        prefix = _common_root(files, folders) if strip_common_root else ""
         total = 0
         count = 0
         for relative, info in entries:
@@ -464,6 +481,9 @@ def items_from_zip(
                 continue
             if info.flag_bits & 0x1:
                 result.skipped.append(SkippedItem(path, "encrypted zip entry; cannot read it"))
+                continue
+            if info.compress_type not in _BOUNDED_METHODS:
+                result.skipped.append(SkippedItem(path, COMPRESSION_REASON))
                 continue
             if info.file_size > limits.max_item_bytes:
                 result.skipped.append(SkippedItem(path, _too_large(info.file_size, limits)))
@@ -500,14 +520,17 @@ def _open_binary(source: Path | BinaryIO) -> BinaryIO:
     return source
 
 
-def _common_root(paths: Sequence[str]) -> str:
-    """``"top/"`` when every path sits below one shared top folder, else ``""``."""
-    if not paths:
+def _common_root(files: Sequence[str], folders: Sequence[str]) -> str:
+    """``"top/"`` when the archive's top level is that one folder, else ``""``.
+
+    ``folders`` are the directory entries: an empty folder is nothing else,
+    and a top-level one means the files' shared folder is no wrapper (a v2
+    store's ``hot/`` next to an empty ``warm/``). VCS and OS folders do not count.
+    """
+    if not files or any("/" not in path for path in files):
         return ""
-    tops = {path.split("/", 1)[0] for path in paths}
-    if len(tops) != 1 or any("/" not in path for path in paths):
-        return ""
-    return f"{tops.pop()}/"
+    tops = {path.split("/", 1)[0] for path in (*files, *folders)} - IGNORED_FOLDERS
+    return f"{tops.pop()}/" if len(tops) == 1 else ""
 
 
 def _zip_is_symlink(info: zipfile.ZipInfo) -> bool:
@@ -583,6 +606,7 @@ __all__ = [
     "ATTACHMENT_REASON",
     "BATCH_LIMITS",
     "CLI_LIMITS",
+    "COMPRESSION_REASON",
     "IGNORED_FILES",
     "IGNORED_FOLDERS",
     "NESTED_ARCHIVE_REASON",

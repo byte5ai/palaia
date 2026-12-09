@@ -92,6 +92,39 @@ def test_parse_invalid_yaml_is_malformed() -> None:
     assert parsed.frontmatter == {}
 
 
+def alias_chain(depth: int) -> str:
+    """Frontmatter whose YAML aliases double at every step: 2**depth leaves
+    from a few hundred bytes (rc14 review)."""
+    lines = ["a0: &a0 [x]"] + [f"a{n}: &a{n} [*a{n - 1}, *a{n - 1}]" for n in range(1, depth + 1)]
+    return "---\n" + "\n".join(lines) + "\n---\n\nbody\n"
+
+
+def test_parse_refuses_yaml_aliases_that_multiply_the_content() -> None:
+    """Everything that walks the frontmatter (the index, the importers) would
+    expand the shared references, so a fence like that is malformed."""
+    for text in (
+        alias_chain(32),
+        # One long text repeated by alias, many times over.
+        "---\ntext: &t " + "y" * 20_000 + "\nmore: [" + ", ".join(["*t"] * 50) + "]\n---\n",
+        # An alias inside its own anchor: endless.
+        "---\nloop: &loop [*loop]\n---\n",
+    ):
+        parsed = fm.parse(text)
+        # Plain values only: printing the parsed result would expand it.
+        assert (parsed.malformed, sorted(parsed.frontmatter)) == (True, [])
+
+
+def test_parse_keeps_yaml_aliases_that_repeat_a_little() -> None:
+    parsed = fm.parse(
+        "---\nbase: &base {owner: ops, tier: gold}\ncopy: *base\nmerged:\n  <<: *base\n"
+        "  tier: silver\n---\n\nbody\n"
+    )
+    assert parsed.malformed is False
+    assert parsed.frontmatter["copy"] == {"owner": "ops", "tier": "gold"}
+    assert parsed.frontmatter["merged"] == {"owner": "ops", "tier": "silver"}
+    assert fm.parse(alias_chain(8)).malformed is False
+
+
 def test_parse_handles_bom_and_crlf() -> None:
     parsed = fm.parse("﻿---\r\ntitle: CRLF\r\n---\r\n\r\nbody\r\n")
     assert parsed.frontmatter["title"] == "CRLF"

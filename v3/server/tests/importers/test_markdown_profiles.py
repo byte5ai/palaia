@@ -42,7 +42,7 @@ from palaia_hub.importers import (
 from palaia_hub.importers.foam_source import strip_link_definitions
 from palaia_hub.importers.hermes_source import split_entries
 from palaia_hub.importers.items import make_item
-from palaia_hub.importers.markdown import LinkIndex, rewrite_links
+from palaia_hub.importers.markdown import MALFORMED_REASON, LinkIndex, rewrite_links
 from palaia_hub.importers.models import Destination, MappedNote, SkippedItem
 from palaia_hub.importers.registry import detect_source
 from palaia_hub.vault.engine import VaultEngine
@@ -454,6 +454,22 @@ def test_openclaw_instructions_are_reported_not_imported() -> None:
     assert isinstance(mapped["AGENTS.md"], SkippedItem)
     assert mapped["AGENTS.md"].reason == "OpenClaw operating instructions, not memory"
     assert isinstance(mapped["MEMORY.md"], MappedNote)
+
+
+def test_frontmatter_whose_yaml_aliases_multiply_is_reported_not_expanded() -> None:
+    """rc14 review: the mapping copies every frontmatter value, so YAML aliases
+    that share one list multiplied into millions of elements (2**17 here; the
+    same file with 32 steps took the hub's memory)."""
+    lines = ["a0: &a0 [x]"] + [f"a{n}: &a{n} [*a{n - 1}, *a{n - 1}]" for n in range(1, 18)]
+    text = "---\n" + "\n".join(lines) + "\n---\n\nbody\n"
+
+    outcome = _map("obsidian", {"note.md": text})["note.md"]
+
+    # By type and reason: printing an expanded note on failure would take long.
+    assert (type(outcome).__name__, getattr(outcome, "reason", None)) == (
+        "SkippedItem",
+        MALFORMED_REASON,
+    )
 
 
 # ------------------------------------------------------------ destinations
