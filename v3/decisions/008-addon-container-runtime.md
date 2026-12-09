@@ -1,8 +1,8 @@
 # ADR-008: Add-on containers run under a separate supervisor, never through the hub's own docker access
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-09), except Decision 6 (store platforms), which is still open
 - **Date:** 2026-12-09
-- **Deciders:** owner (open); drafted by Claude. Closes MASTERPLAN §15 open decision #4 once accepted.
+- **Deciders:** owner; drafted by Claude. Closes MASTERPLAN §15 open decision #4.
 
 ## Context
 
@@ -55,6 +55,9 @@ first official add-ons (#512) are due now. Checked against `main` on
    Docker Engine API directly over that socket (no CLI). It has no network
    listener: the hub reaches it only through a unix socket on a volume the
    two share, authenticated with a token both read from that volume.
+   **Every install sets it up and starts it by default** (owner,
+   2026-12-09: without it the add-on function is not usable). There is
+   no switch to turn it off in the dashboard.
 
 3. **The supervisor enforces the limits; the hub cannot widen them.** Its
    API knows add-ons, not containers: install (image pinned to a digest),
@@ -160,12 +163,10 @@ first official add-ons (#512) are due now. Checked against `main` on
   - Installer, compose and Pi: 2 days.
   - Docs and threat model: 1 day.
   - Total: about two weeks before the first add-on ships.
-- **Decisions needed from the owner:**
-  1. Accept this direction: a separate supervisor rather than the socket
-     in the hub?
-  2. Supervisor on by default in new installs, or only after the owner
-     enables container add-ons? Recommendation: on by default. Rule 3
-     makes on and off equally safe for the host, and a switch the hub
-     can flip protects nothing extra.
-  3. On the store platforms, add-ons as separate store apps (Decision 6),
-     or no container add-ons there at all for now?
+- **Owner decisions (2026-12-09):**
+  1. The direction is accepted: a separate supervisor, never the socket
+     in the hub.
+  2. The supervisor is always installed and enabled by default: "without
+     it the add-on function would not be usable".
+  3. Still open: on the store platforms, add-ons as separate store apps
+     (Decision 6), or no container add-ons there at all for now.
