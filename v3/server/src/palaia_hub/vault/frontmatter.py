@@ -38,6 +38,17 @@ KEY_ORDER: tuple[str, ...] = (
 
 _BOM = "﻿"
 
+#: How much YAML aliases may add to a frontmatter block, counted in nodes
+#: plus the characters of repeated text. A parsed block keeps an alias as a
+#: shared reference, but everything that reads it (the index, the importers,
+#: the writer) walks the expanded values: chained aliases (``b: [*a, *a]``,
+#: ``c: [*b, *b]``, …) turn a few hundred bytes into billions of elements.
+_MAX_ALIAS_EXPANSION = 100_000
+
+
+class _AliasExpansionError(yaml.YAMLError):
+    """Aliases that repeat too much content, or that contain themselves."""
+
 
 @dataclass(frozen=True, slots=True)
 class ParsedFile:
@@ -61,7 +72,8 @@ def parse(text: str) -> ParsedFile:
 
     A file with no ``---`` fence at all is an ordinary plain note (format
     spec §2): no frontmatter, no malformed flag. ``malformed`` is set only
-    when a fence is present but broken — unparseable YAML, a non-mapping
+    when a fence is present but broken — unparseable YAML (aliases that
+    would expand past :data:`_MAX_ALIAS_EXPANSION` included), a non-mapping
     document, or an opening fence that is never closed.
     """
     text = normalize_newlines(text)
@@ -81,7 +93,7 @@ def parse(text: str) -> ParsedFile:
     body = "\n".join(lines[closing + 1 :])
     body = body[1:] if body.startswith("\n") else body
     try:
-        loaded = yaml.safe_load(raw_yaml) if raw_yaml.strip() else {}
+        loaded = _load_yaml(raw_yaml) if raw_yaml.strip() else {}
     except yaml.YAMLError:
         return ParsedFile(frontmatter={}, body=body, has_fence=True, malformed=True)
     if loaded is None:
@@ -90,6 +102,63 @@ def parse(text: str) -> ParsedFile:
         return ParsedFile(frontmatter={}, body=body, has_fence=True, malformed=True)
     frontmatter = {str(key): value for key, value in loaded.items()}
     return ParsedFile(frontmatter=frontmatter, body=body, has_fence=True, malformed=False)
+
+
+def _load_yaml(text: str) -> Any:
+    """``yaml.safe_load``, refusing an alias bomb before any value is built."""
+    loader = yaml.SafeLoader(text)
+    try:
+        node = loader.get_single_node()
+        if node is None:
+            return None
+        _check_alias_expansion(node)
+        return loader.construct_document(node)
+    finally:
+        loader.dispose()
+
+
+def _check_alias_expansion(root: yaml.Node) -> None:
+    """Raise when expanding the aliases under ``root`` would add more than
+    :data:`_MAX_ALIAS_EXPANSION`, or never end (an alias inside its anchor).
+
+    The composed document is a graph in which an alias is its anchored node
+    met again. Each node's expanded size is computed once, without
+    recursion; the expansion is the expanded document minus what it spells out.
+    """
+    expanded: dict[int, int] = {}
+    open_nodes: set[int] = set()
+    spelled = 0
+    stack: list[tuple[yaml.Node, bool]] = [(root, False)]
+    while stack:
+        node, children_done = stack.pop()
+        key = id(node)
+        children = _child_nodes(node)
+        if children_done:
+            open_nodes.discard(key)
+            expanded[key] = _own_size(node) + sum(expanded[id(child)] for child in children)
+            continue
+        if key in expanded:
+            continue
+        if key in open_nodes:
+            raise _AliasExpansionError("a YAML alias refers to a node that contains it")
+        open_nodes.add(key)
+        spelled += _own_size(node)
+        stack.append((node, True))
+        stack.extend((child, False) for child in children)
+    if expanded[id(root)] - spelled > _MAX_ALIAS_EXPANSION:
+        raise _AliasExpansionError("YAML aliases repeat too much content")
+
+
+def _child_nodes(node: yaml.Node) -> list[yaml.Node]:
+    if isinstance(node, yaml.MappingNode):
+        return [part for pair in node.value for part in pair]
+    if isinstance(node, yaml.SequenceNode):
+        return list(node.value)
+    return []
+
+
+def _own_size(node: yaml.Node) -> int:
+    return 1 + len(node.value) if isinstance(node, yaml.ScalarNode) else 1
 
 
 def ordered_keys(frontmatter: Mapping[str, Any]) -> list[str]:

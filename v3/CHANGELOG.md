@@ -178,6 +178,21 @@ capability a user would notice.
   "bring my old memory into palaia" (German: "Hol mein altes Gedächtnis
   nach palaia"). The setup's last page in the dashboard says the same, in
   English and German. Nothing in the old tool is changed. (#745)
+- **Zips with bzip2 or LZMA compression.** An import reads the files of a
+  zip packed with standard compression. A file packed with bzip2 or LZMA
+  is listed in the report with the fix (zip it again with standard
+  compression) instead of being unpacked: a few KB of such a file could
+  use up the server's memory.
+
+### Fixed
+
+- **A note's YAML can no longer use up the server's memory.** Frontmatter
+  whose YAML aliases repeat each other (`b: [*a, *a]`, `c: [*b, *b]`, …)
+  unfolds from a few hundred bytes into billions of values; indexing such
+  a note, or importing it, used up the server's memory. palaia now treats
+  such frontmatter as broken: the note is flagged and left untouched like
+  any note with broken frontmatter, and an import lists the file with the
+  reason. Aliases that repeat a little still work.
 
 ## 3.0.0-rc13 — 2026-11-30 (release candidate)
 

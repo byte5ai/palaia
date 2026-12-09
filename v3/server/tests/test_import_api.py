@@ -109,6 +109,26 @@ def test_preview_then_apply_then_again(client: TestClient) -> None:
     assert _notes(client) == sorted(item["permalink"] for item in created)
 
 
+@pytest.mark.parametrize("source", ["v2", "auto"])
+def test_a_v2_store_zipped_from_its_tier_folders_imports_its_entries(
+    client: TestClient, source: str
+) -> None:
+    """The rc14 review: with warm/ and cold/ empty, only their directory
+    entries are in the zip; hot/ must not be taken for a wrapper folder."""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for folder in ("hot/", "warm/", "cold/"):
+            archive.writestr(folder, b"")
+        archive.writestr("hot/7f3a.md", b"---\nid: 7f3a\ntype: memory\n---\n\nUse blue-green.\n")
+
+    preview = _preview(client, buffer.getvalue(), source=source)
+
+    assert preview.status_code == 200, preview.text
+    report = preview.json()
+    assert (report["source"], report["created"]) == ("v2", 1)
+    assert [item["source_path"] for item in report["items"]] == ["hot/7f3a.md"]
+
+
 def test_an_upload_over_the_cap_is_refused_with_a_way_out(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
