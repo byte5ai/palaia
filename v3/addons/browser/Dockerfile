@@ -33,7 +33,8 @@ RUN npm ci --omit=dev --no-audit --no-fund \
 # with its OS dependencies. `--no-shell` skips the headless shell: this image
 # only runs the headed browser. The entrypoint starts it from a fixed path,
 # `/usr/local/bin/palaia-chromium`, linked here to the one revision Playwright
-# installed (the build fails unless there is exactly one), and Playwright MCP
+# installed (the build fails unless there is exactly one; the folder is
+# chrome-linux64 on amd64 and chrome-linux-arm64 on arm64), and Playwright MCP
 # attaches to it over CDP.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
@@ -43,7 +44,7 @@ RUN apt-get update \
       novnc \
       websockify \
  && ./node_modules/.bin/playwright-core install --with-deps --no-shell chromium \
- && set -- /ms-playwright/chromium-*/chrome-linux64/chrome \
+ && set -- /ms-playwright/chromium-*/chrome-linux*/chrome \
  && [ "$#" -eq 1 ] && [ -x "$1" ] \
  && ln -s "$1" /usr/local/bin/palaia-chromium \
  && rm -rf /var/lib/apt/lists/* /root/.cache /root/.npm /tmp/*
