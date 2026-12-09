@@ -5,7 +5,7 @@ phase: 7
 depends_on: [SPEC-206, SPEC-501, SPEC-601]
 model: opus-5
 effort: high
-status: draft
+status: ready
 ---
 
 # SPEC-701: Model access
@@ -42,12 +42,13 @@ copies or stores them.
   user from signing in to the unmodified Claude Code binary with their own
   Claude subscription". Hence: palaia never asks for, stores or passes a
   Claude token (no `CLAUDE_CODE_OAUTH_TOKEN` in palaia); the user signs in
-  to the unmodified `claude` on the host themselves. Whether a self-hosted
-  hub starting that binary for the user's own memory counts as "on behalf
-  of their users" is not settled by the text — the docs say subscription
-  limits "assume ordinary, individual usage". Open question for the owner
-  before Claude is enabled by default; an API key is always offered next
-  to it.
+  to the unmodified `claude` on the host themselves, and the helper only
+  calls `claude -p` there. That is the documented headless use of Claude
+  Code with the user's own subscription (owner decision 2026-12-09: Claude
+  is offered like the other tools; palaia "darf und soll keine
+  Zugangsdaten zu Anthropic-Subscriptions speichern, sondern lediglich
+  claude -p aufrufen, wenn lokal auf dem Host ein Claude mit Subscription
+  besteht").
 - **Google Antigravity** (antigravity.google/docs/faq): "calling it as a
   tool or subagent from another harness, using the Antigravity CLI in
   headless mode … is permitted"; using its OAuth tokens "within
@@ -153,10 +154,6 @@ scheduled time.
       sessions run through the helper
 - [ ] API-key runner: spending limit stops further runs
 - [ ] real-tool smoke tests per tool behind an env flag, excluded from CI
-
-## Open questions for the owner
-- Claude subscription use by a self-hosted product (see "Provider terms"):
-  offer it by default, offer it with a note, or only via API key?
 
 ## Non-goals
 Running a model inside the hub container; reusing a tool's credentials
