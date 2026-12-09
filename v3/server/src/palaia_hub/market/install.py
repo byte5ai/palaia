@@ -164,6 +164,13 @@ def _upstream_config(**fields: Any) -> UpstreamConfig:
         ) from exc
 
 
+def _reads_the_internet(entry: MarketEntry) -> bool:
+    """An add-on with the ``network`` permission hands the AI what it read
+    on the internet, so palaia marks its tool results as untrusted content
+    (:mod:`palaia_hub.upstream.untrusted`, #493)."""
+    return "network" in entry.permissions
+
+
 class ConsentStore:
     """Short-lived, single-use consent tokens (deliverable #3).
 
@@ -343,6 +350,7 @@ async def _resolve_registry_ref_plan(
         args=args,
         env=env,
         env_secrets=env_secrets,
+        untrusted_content=_reads_the_internet(entry),
     )
     # Only a config that validated stores anything (issue #397).
     for field_name, value in secret_values.items():
@@ -380,6 +388,7 @@ def _build_http_plan(
         url=url,
         headers=headers,
         auth=auth,
+        untrusted_content=_reads_the_internet(entry),
     )
     # Only a config that validated stores anything (issue #397).
     for field_name, value in secret_values.items():
@@ -514,6 +523,7 @@ async def _resolve_container_plan(
         # per session (the browser's open page): each client keeps its own
         # session to it (#493).
         stateful=True,
+        untrusted_content=_reads_the_internet(entry),
     )
     # Only a config that validated stores anything (issue #397).
     for field_name, value in secret_values.items():

@@ -129,7 +129,13 @@ async def test_one_click_install_of_a_remote_entry_is_callable_without_a_restart
         # No restart: the same running profile server answers immediately.
         async with Client(production.dynamic_gateway.profile_servers["default"]) as client:
             names = {tool.name for tool in await client.list_tools()}
-            assert any(name.endswith("_echo") for name in names)
+            echo = next(name for name in names if name.endswith("_echo"))
+            result = await client.call_tool(echo, {"text": "hello"})
+        # No `network` permission declared: its results pass through
+        # unmarked (#493).
+        assert production.upstream_service.config(body["upstream_key"]).untrusted_content is False
+        assert result.data == "fixture-http-upstream echo: hello"
+        assert len(result.content) == 1
 
 
 async def test_install_without_a_consent_post_is_impossible(
