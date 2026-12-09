@@ -8,9 +8,9 @@
 set -euo pipefail
 
 # rc-channel-note — this release is a release candidate, so the default image
-# is the `beta` channel (no `stable` image exists until 3.0.0 is final), the
-# same default get-palaia.sh has. server/tests/test_version_drift.py keeps
-# this line in step with v3/VERSION.
+# is the `beta` channel (no `stable` image exists until 3.0.0 is final).
+# server/tests/test_version_drift.py keeps this line in step with v3/VERSION;
+# the Pi image takes its channel from it too (pi-image/release-channel.sh).
 DEFAULT_CHANNEL="beta"
 IMAGE="${PALAIA_IMAGE:-ghcr.io/byte5ai/palaia:${PALAIA_CHANNEL:-$DEFAULT_CHANNEL}}"
 CONTAINER_NAME="${PALAIA_CONTAINER_NAME:-palaia}"

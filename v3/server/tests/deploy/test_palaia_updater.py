@@ -1,0 +1,1032 @@
+"""``v3/deploy/palaia-updater.py``, the host half of the update button
+(SPEC-501 amendment 2026-12-09, issue #783), run for real.
+
+Each test runs the shipped program as a subprocess against a temporary data
+folder, a fake ``docker`` and ``systemctl`` (driven by one JSON state file)
+and a real HTTP server standing in for GHCR and the hub's health check. The
+installer it downloads is served from a ``file://`` base, which only the
+unit's own environment can set. A real run on a VM is in the PR.
+"""
+
+from __future__ import annotations
+
+import fcntl
+import json
+import os
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import threading
+import time
+from collections.abc import Iterator
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+DEPLOY_ROOT = Path(__file__).resolve().parents[3] / "deploy"
+UPDATER = DEPLOY_ROOT / "palaia-updater.py"
+INSTALLER = DEPLOY_ROOT / "get-palaia.sh"
+SYSTEMD = DEPLOY_ROOT / "pi-image" / "systemd"
+REPO = "ghcr.io/byte5ai/palaia"
+
+OLD_ID = "sha256:" + "a" * 64
+NEW_ID = "sha256:" + "b" * 64
+OLD_DIGEST = "sha256:" + "1" * 64
+NEW_DIGEST = "sha256:" + "2" * 64
+RID = "6f1c2a4e-8b3d-4c5e-9f00-112233445566"
+OTHER_RID = "0a1b2c3d-4e5f-4a6b-8c7d-8e9f00112233"
+
+STATUS_KEYS = {
+    "request_id",
+    "state",
+    "version",
+    "from_version",
+    "message",
+    "log_tail",
+    "started_at",
+    "finished_at",
+}
+ISO_UTC = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
+
+
+# --- a registry and health check that answer over real HTTP ---------------------
+
+
+class Registry:
+    """GHCR's anonymous token + manifest flow. ``published`` maps a tag or
+    digest to the version its index annotation carries."""
+
+    def __init__(self) -> None:
+        self.published: dict[str, str] = {
+            "3.0.0-rc12": "3.0.0-rc12",
+            "3.0.0-rc13": "3.0.0-rc13",
+            "3.0.0-rc14": "3.0.0-rc14",
+            "3.0.0-rc15": "3.0.0-rc15",
+            OLD_DIGEST: "3.0.0-rc13",
+            NEW_DIGEST: "3.0.0-rc14",
+        }
+        self.down = False
+        self.healthy = True
+        self.requests: list[str] = []
+
+
+@pytest.fixture
+def registry() -> Iterator[tuple[Registry, str]]:
+    state = Registry()
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args: Any) -> None:
+            pass
+
+        def _send(self, code: int, body: dict[str, Any] | None = None) -> None:
+            data = json.dumps(body or {}).encode()
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_GET(self) -> None:
+            state.requests.append(self.path)
+            if self.path == "/health":
+                self._send(200 if state.healthy else 503, {"status": "ok"})
+                return
+            if state.down:
+                self._send(503)
+                return
+            if self.path.startswith("/token?"):
+                assert "scope=repository:byte5ai/palaia:pull" in self.path
+                self._send(200, {"token": "anon"})
+                return
+            prefix = "/v2/byte5ai/palaia/manifests/"
+            if not self.path.startswith(prefix):
+                self._send(404)
+                return
+            if self.headers.get("Authorization") != "Bearer anon":
+                self._send(401)
+                return
+            reference = self.path[len(prefix) :]
+            version = state.published.get(reference)
+            if version is None:
+                self._send(404)
+                return
+            self._send(
+                200,
+                {
+                    "mediaType": "application/vnd.oci.image.index.v1+json",
+                    "annotations": {"org.opencontainers.image.version": version},
+                    "manifests": [],
+                },
+            )
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield state, f"http://127.0.0.1:{server.server_address[1]}"
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+# --- docker and systemctl stand-ins ---------------------------------------------
+
+#: docker: `inspect`, `image inspect`, `pull` and `rm` against state.json;
+#: `fake-run <name> <ref>` (used by the fake installer and systemctl) starts
+#: the container on that image, or leaves it stopped for a `crash` image.
+FAKE_DOCKER = r"""
+import json, sys
+path = sys.argv[1]
+args = sys.argv[2:]
+with open(path) as f:
+    s = json.load(f)
+s["calls"].append(" ".join(args))
+
+def save():
+    with open(path, "w") as f:
+        json.dump(s, f)
+
+def resolve(ref):
+    if ref in s["images"]:
+        return ref
+    if ref in s["tags"]:
+        return s["tags"][ref]
+    for image_id, info in s["images"].items():
+        if ref in info.get("RepoDigests", []):
+            return image_id
+    return None
+
+code = 0
+if args[0] == "inspect":
+    c = s["containers"].get(args[-1])
+    if c is None:
+        code = 1
+    elif args[2] == "{{.Image}}":
+        print(c["image"])
+    elif args[2] == "{{.State.Running}}":
+        print("true" if c["running"] else "false")
+elif args[:2] == ["image", "inspect"]:
+    image_id = resolve(args[2])
+    if image_id is None:
+        print("[]"); code = 1
+    else:
+        print(json.dumps([s["images"][image_id]]))
+elif args[0] == "pull":
+    target = s["pullable"].get(args[1])
+    if target is None and resolve(args[1]) is not None and "@" in args[1]:
+        target = resolve(args[1])
+    if target is None:
+        print("Error response from daemon: manifest unknown", file=sys.stderr); code = 1
+    else:
+        s["tags"][args[1]] = target
+        print("Status: Downloaded newer image for " + args[1])
+elif args[0] == "rm":
+    s["containers"].pop(args[-1], None)
+elif args[0] == "fake-run":
+    image_id = resolve(args[2])
+    crash = image_id is None or s["images"][image_id].get("crash", False)
+    s["containers"][args[1]] = {"image": image_id or "missing", "running": not crash}
+save()
+sys.exit(code)
+"""
+
+FAKE_SYSTEMCTL = r"""
+import json, os, subprocess, sys
+state, docker, env_file, default = sys.argv[1:5]
+args = sys.argv[5:]
+with open(state) as f:
+    s = json.load(f)
+s["calls"].append("systemctl " + " ".join(args))
+with open(state, "w") as f:
+    json.dump(s, f)
+if args[:1] == ["restart"]:
+    image = default
+    if os.path.exists(env_file):
+        for line in open(env_file):
+            if line.startswith("PALAIA_IMAGE="):
+                image = line.strip().split("=", 1)[1]
+    subprocess.run([docker, "fake-run", "palaia", image], check=True)
+"""
+
+
+class Host:
+    """One server: its data folder, configuration and stand-ins."""
+
+    def __init__(self, tmp_path: Path, registry_url: str, kind: str = "installer") -> None:
+        self.tmp = tmp_path
+        self.registry_url = registry_url
+        self.data = tmp_path / "volume" / "_data"
+        self.host = self.data / "host"
+        self.host.mkdir(parents=True)
+        self.bin = tmp_path / "bin"
+        self.bin.mkdir()
+        self.srv = tmp_path / "srv"
+        self.srv.mkdir()
+        self.work = tmp_path / "work"
+        self.work.mkdir()
+        self.config = tmp_path / "etc" / "updater.conf"
+        self.config.parent.mkdir()
+        self.env_file = tmp_path / "etc" / "palaia.env"
+        self.state_file = tmp_path / "state.json"
+        self.lock = tmp_path / "updater.lock"
+        self.write_state(
+            {
+                "containers": {"palaia": {"image": OLD_ID, "running": True}},
+                "images": {
+                    OLD_ID: {
+                        "Id": OLD_ID,
+                        "RepoDigests": [f"{REPO}@{OLD_DIGEST}"],
+                        "RepoTags": [f"{REPO}:3.0.0-rc13"],
+                        "Config": {"Labels": {}},
+                    },
+                    NEW_ID: {
+                        "Id": NEW_ID,
+                        "RepoDigests": [f"{REPO}@{NEW_DIGEST}"],
+                        "RepoTags": [],
+                        "Config": {"Labels": {"org.opencontainers.image.version": "3.0.0-rc14"}},
+                    },
+                },
+                "tags": {f"{REPO}:3.0.0-rc13": OLD_ID},
+                "pullable": {f"{REPO}:3.0.0-rc14": NEW_ID},
+                "calls": [],
+            }
+        )
+        self._tool("docker", FAKE_DOCKER, str(self.state_file))
+        self._tool(
+            "systemctl",
+            FAKE_SYSTEMCTL,
+            str(self.state_file),
+            str(self.bin / "docker"),
+            str(self.env_file),
+            f"{REPO}:beta",
+        )
+        cfg: dict[str, Any] = {"kind": kind, "host_dir": str(self.host), "container": "palaia"}
+        if kind == "installer":
+            cfg["install_options"] = {"PALAIA_NO_TAILSCALE": "1", "PALAIA_CLOUD": "0"}
+        else:
+            cfg.update(
+                service="palaia.service",
+                env_file=str(self.env_file),
+                health_url=f"{registry_url}/health",
+            )
+        self.config.write_text(json.dumps(cfg), encoding="utf-8")
+
+    def _tool(self, name: str, source: str, *fixed: str) -> None:
+        script = self.tmp / f"{name}.py"
+        script.write_text(source, encoding="utf-8")
+        quoted = " ".join(f'"{arg}"' for arg in (str(script), *fixed))
+        path = self.bin / name
+        path.write_text(f'#!/bin/sh\nexec "{sys.executable}" {quoted} "$@"\n', encoding="utf-8")
+        path.chmod(0o755)
+
+    def write_state(self, state: dict[str, Any]) -> None:
+        self.state_file.write_text(json.dumps(state), encoding="utf-8")
+
+    def state(self) -> dict[str, Any]:
+        return json.loads(self.state_file.read_text(encoding="utf-8"))
+
+    def calls(self) -> list[str]:
+        return list(self.state()["calls"])
+
+    def env(self, **extra: str) -> dict[str, str]:
+        return {
+            "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}",
+            "HOME": str(self.tmp),
+            "PALAIA_UPDATER_CONFIG": str(self.config),
+            "PALAIA_UPDATER_LOCK": str(self.lock),
+            "PALAIA_UPDATER_WORK": str(self.work),
+            "PALAIA_UPDATER_DATA_UID": str(os.getuid()),
+            "PALAIA_UPDATER_INSTALLER_BASE": self.srv.as_uri(),
+            "PALAIA_UPDATER_REGISTRY": self.registry_url,
+            "PALAIA_UPDATER_POLL": "0.05",
+            "PALAIA_UPDATER_HEALTH_TIMEOUT": "3",
+            **extra,
+        }
+
+    def request(self, version: str = "3.0.0-rc14", rid: str = RID, **fields: Any) -> None:
+        document: dict[str, Any] = {
+            "action": "update",
+            "version": version,
+            "request_id": rid,
+            "requested_at": "2026-12-09T10:00:00Z",
+        }
+        document.update(fields)
+        self.write_request(json.dumps(document).encode())
+
+    def write_request(self, raw: bytes) -> None:
+        tmp = self.host / ".update-request.json.tmp"
+        tmp.write_bytes(raw)
+        tmp.rename(self.host / "update-request.json")
+
+    def run(self, *args: str, **extra: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, "-I", str(UPDATER), *(args or ("run",))],
+            env=self.env(**extra),
+            capture_output=True,
+            text=True,
+            timeout=60,
+            stdin=subprocess.DEVNULL,
+            check=False,
+        )
+
+    def status(self) -> dict[str, Any]:
+        return json.loads((self.host / "update-status.json").read_text(encoding="utf-8"))
+
+    def serve_installer(self, version: str, body: str, *, complete: bool = True) -> None:
+        """An installer at <base>/v3.<version>/install that runs ``body``
+        (sh, with $DOCKER the fake docker and $OUT a folder for notes)."""
+        out = self.tmp / "out"
+        out.mkdir(exist_ok=True)
+        text = (
+            "#!/bin/sh\n"
+            f'DOCKER="{self.bin / "docker"}"\n'
+            f'OUT="{out}"\n'
+            f'HOST="{self.host}"\n'
+            'n=$(ls "$OUT" | grep -c "^env-" || true)\n'
+            'env | sort > "$OUT/env-$((n + 1))"\n' + body + "\nexit 0\n"
+        )
+        if complete:
+            text += ": <<'PALAIA_INSTALLER'\n# palaia installer: end\nPALAIA_INSTALLER\n"
+        target = self.srv / f"v3.{version}" / "install"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+
+    def installer_envs(self) -> list[dict[str, str]]:
+        out = self.tmp / "out"
+        envs = []
+        for path in sorted(out.glob("env-*")):
+            pairs = (line.split("=", 1) for line in path.read_text().splitlines() if "=" in line)
+            envs.append(dict(pairs))
+        return envs
+
+    def leftovers(self) -> list[str]:
+        return sorted(
+            name
+            for name in os.listdir(self.host)
+            if name not in ("update-status.json", "updater.json")
+        )
+
+
+#: The installer's own update path: pull the pinned image, replace the
+#: container, start it.
+GOOD_INSTALL = (
+    '"$DOCKER" pull "$PALAIA_IMAGE" || exit 1\n'
+    '"$DOCKER" rm -f "$PALAIA_CONTAINER_NAME"\n'
+    '"$DOCKER" fake-run "$PALAIA_CONTAINER_NAME" "$PALAIA_IMAGE"\n'
+)
+
+
+@pytest.fixture
+def host(tmp_path: Path, registry: tuple[Registry, str]) -> Host:
+    return Host(tmp_path, registry[1])
+
+
+@pytest.fixture
+def pi(tmp_path: Path, registry: tuple[Registry, str]) -> Host:
+    return Host(tmp_path, registry[1], kind="pi")
+
+
+# --- the shipped files ----------------------------------------------------------
+
+
+def _heredoc(name: str) -> str:
+    text = INSTALLER.read_text(encoding="utf-8")
+    match = re.search(rf"<<'{name}'\n(.*?)^{name}$", text, re.S | re.M)
+    assert match, f"get-palaia.sh no longer embeds a '{name}' heredoc"
+    return match.group(1)
+
+
+def test_the_installer_embeds_this_exact_program() -> None:
+    assert _heredoc("PALAIA_UPDATER") == UPDATER.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    ("heredoc", "unit"),
+    [
+        ("PALAIA_UPDATER_PATH", "palaia-updater.path"),
+        ("PALAIA_UPDATER_SERVICE", "palaia-updater.service"),
+    ],
+)
+def test_installer_and_pi_install_the_same_units(heredoc: str, unit: str) -> None:
+    assert _heredoc(heredoc) == (SYSTEMD / unit).read_text(encoding="utf-8")
+
+
+def _directives(path: Path) -> list[str]:
+    return [
+        line.strip()
+        for line in path.read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.lstrip().startswith(("#", ";"))
+    ]
+
+
+def test_the_path_unit_starts_the_updater_when_a_request_appears() -> None:
+    lines = _directives(SYSTEMD / "palaia-updater.path")
+    assert "PathExists=@HOST_DIR@/update-request.json" in lines
+    assert "Unit=palaia-updater.service" in lines
+    assert "WantedBy=multi-user.target" in lines
+
+
+def test_the_service_runs_the_installed_program_once_and_listens_nowhere() -> None:
+    lines = _directives(SYSTEMD / "palaia-updater.service")
+    assert "Type=oneshot" in lines
+    assert "ExecStart=/usr/bin/python3 -I /usr/local/lib/palaia/palaia-updater run" in lines
+    # Started only by the path unit: no [Install] of its own, no socket.
+    assert "[Install]" not in lines
+    assert not any(line.startswith(("Listen", "Sockets=")) for line in lines)
+    assert not list(SYSTEMD.glob("*.socket"))
+
+
+_SYSTEMD_ANALYZE = shutil.which("systemd-analyze")
+
+
+@pytest.mark.skipif(_SYSTEMD_ANALYZE is None, reason="needs systemd-analyze (a systemd host)")
+def test_the_units_pass_systemd_analyze_verify(tmp_path: Path) -> None:
+    assert _SYSTEMD_ANALYZE is not None
+    program = tmp_path / "palaia-updater"
+    shutil.copy(UPDATER, program)
+    python = shutil.which("python3") or sys.executable
+    service = (SYSTEMD / "palaia-updater.service").read_text(encoding="utf-8")
+    service = service.replace("/usr/bin/python3", python).replace(
+        "/usr/local/lib/palaia/palaia-updater", str(program)
+    )
+    (tmp_path / "palaia-updater.service").write_text(service, encoding="utf-8")
+    path_unit = (SYSTEMD / "palaia-updater.path").read_text(encoding="utf-8")
+    (tmp_path / "palaia-updater.path").write_text(
+        path_unit.replace("@HOST_DIR@", str(tmp_path / "host")), encoding="utf-8"
+    )
+    result = subprocess.run(
+        [
+            _SYSTEMD_ANALYZE,
+            "verify",
+            str(tmp_path / "palaia-updater.path"),
+            str(tmp_path / "palaia-updater.service"),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    complaints = [
+        line for line in (result.stdout + result.stderr).splitlines() if "palaia-updater" in line
+    ]
+    assert result.returncode == 0 and not complaints, result.stdout + result.stderr
+
+
+# --- requests it rejects ----------------------------------------------------------
+
+_VALID = {
+    "action": "update",
+    "version": "3.0.0-rc14",
+    "request_id": RID,
+    "requested_at": "2026-12-09T10:00:00Z",
+}
+
+
+def _doc(**changes: Any) -> bytes:
+    document = {**_VALID, **changes}
+    return json.dumps({k: v for k, v in document.items() if v is not None}).encode()
+
+
+REJECTED = [
+    ("not-json", b"{update", None, "not valid JSON"),
+    ("not-an-object", b'["update"]', None, "not a JSON object"),
+    ("empty", b"", None, "not valid JSON"),
+    ("extra-field", _doc(image="evil/image:latest"), RID, "exactly the fields"),
+    ("missing-field", _doc(requested_at=None), RID, "exactly the fields"),
+    (
+        "duplicate-field",
+        _doc()[:-1] + b', "version": "9.9.9"}',
+        None,
+        "not valid JSON",
+    ),
+    ("wrong-action", _doc(action="downgrade"), RID, "action must be 'update'"),
+    ("number-version", _doc(version=3), RID, "text value"),
+    ("short-version", _doc(version="3.0"), RID, "not a version number"),
+    ("v-prefix", _doc(version="v3.0.0-rc14"), RID, "not a version number"),
+    ("trailing-newline", _doc(version="3.0.0-rc14\n"), RID, "not a version number"),
+    ("shell", _doc(version="3.0.0;reboot"), RID, "not a version number"),
+    ("path", _doc(version="3.0.0-rc14/../../x"), RID, "not a version number"),
+    ("bad-request-id", _doc(request_id="42"), None, "request_id is not a UUID"),
+    ("not-uuid4", _doc(request_id="6f1c2a4e-8b3d-1c5e-9f00-112233445566"), None, "not a UUID"),
+    ("bad-time", _doc(requested_at="yesterday"), RID, "ISO-8601"),
+    ("local-time", _doc(requested_at="2026-12-09T10:00:00+01:00"), RID, "ISO-8601"),
+    ("too-large", _doc(version="3.0.0-rc14") + b" " * 5000, None, "at most 4 KB"),
+    ("unpublished", _doc(version="3.0.0-rc99"), RID, "3.0.0-rc99 is not published"),
+    ("older", _doc(version="3.0.0-rc12"), RID, "not newer than the running 3.0.0-rc13"),
+    ("same", _doc(version="3.0.0-rc13"), RID, "not newer than the running 3.0.0-rc13"),
+]
+
+
+@pytest.mark.parametrize(
+    ("raw", "request_id", "reason"),
+    [case[1:] for case in REJECTED],
+    ids=[case[0] for case in REJECTED],
+)
+def test_a_request_that_is_not_an_update_to_a_published_newer_version_is_rejected(
+    host: Host, raw: bytes, request_id: str | None, reason: str
+) -> None:
+    host.serve_installer("3.0.0-rc14", GOOD_INSTALL)
+    host.serve_installer("3.0.0-rc99", GOOD_INSTALL)
+    host.write_request(raw)
+    result = host.run()
+    assert result.returncode == 0, result.stdout + result.stderr
+    status = host.status()
+    assert status["state"] == "rejected", status
+    assert reason in status["message"]
+    assert status["request_id"] == request_id
+    assert status["from_version"] == "3.0.0-rc13"
+    # Nothing was downloaded, pulled or replaced; the request is gone.
+    assert host.installer_envs() == []
+    assert not [call for call in host.calls() if call.startswith(("pull", "rm", "fake-run"))]
+    assert host.state()["containers"]["palaia"] == {"image": OLD_ID, "running": True}
+    assert host.leftovers() == []
+
+
+def test_a_registry_it_cannot_reach_rejects_and_changes_nothing(
+    host: Host, registry: tuple[Registry, str]
+) -> None:
+    host.serve_installer("3.0.0-rc14", GOOD_INSTALL)
+    # The running version is known from a label, so only the check fails.
+    state = host.state()
+    state["images"][OLD_ID]["Config"]["Labels"] = {"org.opencontainers.image.version": "3.0.0-rc13"}
+    host.write_state(state)
+    registry[0].down = True
+    host.request()
+    host.run()
+    status = host.status()
+    assert status["state"] == "rejected"
+    assert "Could not ask the image registry whether 3.0.0-rc14 exists" in status["message"]
+    assert host.installer_envs() == []
+
+
+def test_without_a_known_running_version_nothing_is_changed(host: Host) -> None:
+    state = host.state()
+    state["images"][OLD_ID]["RepoDigests"] = []
+    host.write_state(state)
+    host.serve_installer("3.0.0-rc14", GOOD_INSTALL)
+    host.request()
+    host.run()
+    assert host.status()["state"] == "rejected"
+    assert "Could not tell which version" in host.status()["message"]
+    assert host.installer_envs() == []
+
+
+def test_a_request_while_another_runs_is_rejected(host: Host) -> None:
+    """A second updater process (the lock is held) consumes the request and
+    rejects it instead of waiting or acting."""
+    host.serve_installer("3.0.0-rc14", GOOD_INSTALL)
+    host.request()
+    fd = os.open(host.lock, os.O_RDWR | os.O_CREAT, 0o600)
+    fcntl.flock(fd, fcntl.LOCK_EX)
+    try:
+        result = host.run()
+    finally:
+        os.close(fd)
+    assert result.returncode == 0, result.stderr
+    status = host.status()
+    assert status["state"] == "rejected"
+    assert status["request_id"] == RID
+    assert "Another update" in status["message"]
+    assert host.installer_envs() == []
+    assert host.leftovers() == []
+
+
+def test_a_request_that_arrives_during_an_update_is_rejected_at_once(host: Host) -> None:
+    """While the installer runs, a new request is consumed and rejected; the
+    update itself goes on and ends with its own status."""
+    host.serve_installer(
+        "3.0.0-rc14",
+        'touch "$OUT/started"\n'
+        "i=0\n"
+        'while [ ! -f "$OUT/second-written" ] || [ -e "$HOST/update-request.json" ]; do\n'
+        "  i=$((i + 1)); [ $i -lt 400 ] || exit 3; sleep 0.05\n"
+        "done\n"
+        'cp "$HOST/update-status.json" "$OUT/status-after-second"\n' + GOOD_INSTALL,
+    )
+    host.request()
+    out = host.tmp / "out"
+
+    def second() -> None:
+        for _ in range(400):
+            if (out / "started").exists():
+                break
+            time.sleep(0.05)
+        host.request(version="3.0.0-rc15", rid=OTHER_RID)
+        (out / "second-written").touch()
+
+    writer = threading.Thread(target=second)
+    writer.start()
+    result = host.run()
+    writer.join()
+    assert result.returncode == 0, result.stdout + result.stderr
+    during = json.loads((out / "status-after-second").read_text(encoding="utf-8"))
+    assert during["request_id"] == OTHER_RID
+    assert during["state"] == "rejected"
+    assert "Another update (to 3.0.0-rc14) is running" in during["message"]
+    final = host.status()
+    assert (final["request_id"], final["state"]) == (RID, "done")
+    assert len(host.installer_envs()) == 1
+    assert host.leftovers() == []
+
+
+@pytest.mark.parametrize("kind", ["symlink", "fifo"])
+def test_a_request_that_is_not_a_plain_file_is_never_followed(host: Host, kind: str) -> None:
+    """The hub's user owns host/: a link to another file (here a valid
+    request elsewhere) or a FIFO is rejected without being read."""
+    elsewhere = host.tmp / "elsewhere.json"
+    elsewhere.write_bytes(_doc())
+    target = host.host / "update-request.json"
+    if kind == "symlink":
+        target.symlink_to(elsewhere)
+    else:
+        os.mkfifo(target)
+    host.serve_installer("3.0.0-rc14", GOOD_INSTALL)
+    result = host.run()
+    assert result.returncode == 0, result.stderr
+    assert host.status()["state"] == "rejected"
+    assert "not a plain file" in host.status()["message"]
+    assert elsewhere.read_bytes() == _doc()
+    assert host.installer_envs() == []
+    assert host.leftovers() == []
+
+
+def test_a_status_link_planted_by_the_hub_user_is_replaced_not_followed(host: Host) -> None:
+    victim = host.tmp / "victim"
+    victim.write_text("keep\n", encoding="utf-8")
+    (host.host / "update-status.json").symlink_to(victim)
+    host.write_request(b"{")
+    host.run()
+    assert victim.read_text(encoding="utf-8") == "keep\n"
+    assert not (host.host / "update-status.json").is_symlink()
+    assert host.status()["state"] == "rejected"
+
+
+def test_a_linked_host_folder_is_refused(host: Host) -> None:
+    real = host.tmp / "real-host"
+    real.mkdir()
+    shutil.rmtree(host.host)
+    host.host.symlink_to(real)
+    (real / "update-request.json").write_bytes(_doc())
+    result = host.run()
+    assert result.returncode == 1
+    assert "cannot start" in result.stdout
+    assert sorted(os.listdir(real)) == ["update-request.json"]
+
+
+# --- the status file and the request's lifecycle ----------------------------------
+
+
+def test_the_status_has_the_contract_shape(host: Host) -> None:
+    host.serve_installer(
+        "3.0.0-rc14",
+        'cp "$HOST/update-status.json" "$OUT/status-running"\n'
+        'echo "palaia: pulling $PALAIA_IMAGE ..."\n' + GOOD_INSTALL,
+    )
+    host.request()
+    host.run()
+    running = json.loads((host.tmp / "out" / "status-running").read_text(encoding="utf-8"))
+    final = host.status()
+    for status in (running, final):
+        assert set(status) == STATUS_KEYS
+        assert status["request_id"] == RID
+        assert (status["version"], status["from_version"]) == ("3.0.0-rc14", "3.0.0-rc13")
+        assert isinstance(status["message"], str) and status["message"]
+        assert isinstance(status["log_tail"], list)
+        assert all(isinstance(line, str) for line in status["log_tail"])
+        assert ISO_UTC.fullmatch(status["started_at"])
+    assert running["state"] == "running"
+    assert running["finished_at"] is None
+    assert final["state"] == "done"
+    assert ISO_UTC.fullmatch(final["finished_at"])
+    assert final["started_at"] == running["started_at"]
+    assert any("pulling ghcr.io/byte5ai/palaia:3.0.0-rc14" in line for line in final["log_tail"])
+    mode = stat.S_IMODE((host.host / "update-status.json").stat().st_mode)
+    assert mode == 0o644
+
+
+def test_the_log_tail_is_short_and_masks_keys(host: Host) -> None:
+    host.serve_installer(
+        "3.0.0-rc14",
+        'i=0; while [ $i -lt 50 ]; do echo "line $i"; i=$((i + 1)); done\n'
+        'echo "key tskey-auth-abc123XYZ in a line"\n'
+        "exit 1\n",
+    )
+    host.request()
+    host.run()
+    tail = host.status()["log_tail"]
+    assert 0 < len(tail) <= 20
+    assert not any("abc123XYZ" in line for line in tail)
+    assert any("tskey-…" in line for line in tail)
+
+
+def test_a_request_taken_by_an_interrupted_run_is_cleared(host: Host) -> None:
+    (host.host / "update-request.json.taken").write_bytes(_doc())
+    (host.host / "update-status.json").write_text(
+        json.dumps({"request_id": RID, "state": "running", "version": "3.0.0-rc14"}),
+        encoding="utf-8",
+    )
+    result = host.run()
+    assert result.returncode == 0
+    assert host.leftovers() == []
+    assert host.status()["state"] == "failed"
+    assert "stopped before it finished" in host.status()["message"]
+    assert host.installer_envs() == []
+
+
+def test_without_a_request_it_does_nothing(host: Host) -> None:
+    result = host.run()
+    assert result.returncode == 0
+    assert not (host.host / "update-status.json").exists()
+    assert host.calls() == []
+
+
+# --- an installer install -----------------------------------------------------------
+
+
+def test_an_update_runs_that_releases_installer_with_the_image_pinned(host: Host) -> None:
+    host.serve_installer("3.0.0-rc14", GOOD_INSTALL)
+    host.request()
+    result = host.run()
+    assert result.returncode == 0, result.stdout + result.stderr
+    status = host.status()
+    assert status["state"] == "done", status
+    assert status["message"] == "palaia was updated from 3.0.0-rc13 to 3.0.0-rc14."
+    [env] = host.installer_envs()
+    assert env["PALAIA_IMAGE"] == f"{REPO}:3.0.0-rc14"
+    # The options this install was made with; nothing of the updater's own.
+    assert env["PALAIA_CONTAINER_NAME"] == "palaia"
+    assert env["PALAIA_NO_TAILSCALE"] == "1"
+    assert env["PALAIA_CLOUD"] == "0"
+    assert not [key for key in env if key.startswith("PALAIA_UPDATER")]
+    assert host.state()["containers"]["palaia"] == {"image": NEW_ID, "running": True}
+    assert host.leftovers() == []
+    assert os.listdir(host.work) == []
+
+
+def test_the_installer_url_comes_from_the_unit_never_the_request(host: Host) -> None:
+    """Only `v3.<version>/install` under the configured base is fetched; a
+    request has no field to name another."""
+    elsewhere = host.tmp / "elsewhere"
+    elsewhere.mkdir()
+    host.serve_installer("3.0.0-rc14", GOOD_INSTALL)
+    host.request()
+    host.run(PALAIA_UPDATER_INSTALLER_BASE=elsewhere.as_uri())
+    assert host.status()["state"] == "failed"
+    assert "Could not download the installer of 3.0.0-rc14" in host.status()["message"]
+    assert host.installer_envs() == []
+
+
+def test_a_missing_installer_download_leaves_the_old_version(host: Host) -> None:
+    host.request()
+    host.run()
+    status = host.status()
+    assert status["state"] == "failed"
+    assert "nothing was changed, palaia still runs 3.0.0-rc13" in status["message"]
+    assert host.state()["containers"]["palaia"] == {"image": OLD_ID, "running": True}
+    assert not [call for call in host.calls() if call.startswith("pull")]
+
+
+def test_an_installer_that_arrived_cut_short_never_runs(host: Host) -> None:
+    host.serve_installer("3.0.0-rc14", GOOD_INSTALL, complete=False)
+    host.request()
+    host.run()
+    assert host.status()["state"] == "failed"
+    assert host.installer_envs() == []
+    assert host.state()["containers"]["palaia"] == {"image": OLD_ID, "running": True}
+
+
+def test_a_failed_pull_leaves_the_old_version_running(host: Host) -> None:
+    state = host.state()
+    state["pullable"] = {}
+    host.write_state(state)
+    host.serve_installer("3.0.0-rc14", GOOD_INSTALL)
+    host.request()
+    host.run()
+    status = host.status()
+    assert status["state"] == "failed"
+    assert (
+        status["message"] == "The update to 3.0.0-rc14 did not work; palaia still runs 3.0.0-rc13."
+    )
+    assert any("manifest unknown" in line for line in status["log_tail"])
+    assert host.state()["containers"]["palaia"] == {"image": OLD_ID, "running": True}
+    assert len(host.installer_envs()) == 1
+
+
+def test_a_failed_start_goes_back_to_the_version_before(host: Host) -> None:
+    """The new container does not start: the installer runs once more with
+    the exact image that ran before (its digest)."""
+    state = host.state()
+    state["images"][NEW_ID]["crash"] = True
+    host.write_state(state)
+    host.serve_installer(
+        "3.0.0-rc14", GOOD_INSTALL + '[ "$PALAIA_IMAGE" != "' + REPO + ':3.0.0-rc14" ] || exit 1\n'
+    )
+    host.request()
+    host.run()
+    status = host.status()
+    assert status["state"] == "failed"
+    assert (
+        status["message"]
+        == "The update to 3.0.0-rc14 did not work; palaia went back to 3.0.0-rc13."
+    )
+    first, second = host.installer_envs()
+    assert first["PALAIA_IMAGE"] == f"{REPO}:3.0.0-rc14"
+    assert second["PALAIA_IMAGE"] == f"{REPO}@{OLD_DIGEST}"
+    assert host.state()["containers"]["palaia"] == {"image": OLD_ID, "running": True}
+
+
+def test_when_going_back_fails_too_it_says_so(host: Host) -> None:
+    state = host.state()
+    state["images"][NEW_ID]["crash"] = True
+    state["images"][OLD_ID]["crash"] = True
+    host.write_state(state)
+    host.serve_installer("3.0.0-rc14", GOOD_INSTALL + "exit 1\n")
+    host.request()
+    host.run()
+    assert host.status()["state"] == "failed"
+    assert "going back to 3.0.0-rc13 did not work either" in host.status()["message"]
+
+
+def test_an_installer_that_succeeds_without_the_new_version_is_a_failure(host: Host) -> None:
+    host.serve_installer("3.0.0-rc14", "true\n")
+    host.request()
+    host.run()
+    assert host.status()["state"] == "failed"
+    assert "palaia still runs 3.0.0-rc13" in host.status()["message"]
+
+
+def test_versions_order_like_the_hub(host: Host, registry: tuple[Registry, str]) -> None:
+    """rc9 → rc10 is an update (house style, palaia_hub.update), though
+    plain ASCII order would call it a downgrade."""
+    state = host.state()
+    state["images"][OLD_ID]["Config"]["Labels"] = {"org.opencontainers.image.version": "3.0.0-rc9"}
+    state["pullable"] = {f"{REPO}:3.0.0-rc10": NEW_ID}
+    host.write_state(state)
+    registry[0].published["3.0.0-rc10"] = "3.0.0-rc10"
+    host.serve_installer("3.0.0-rc10", GOOD_INSTALL)
+    host.request(version="3.0.0-rc10")
+    host.run()
+    assert host.status()["state"] == "done", host.status()
+    assert host.status()["from_version"] == "3.0.0-rc9"
+
+
+# --- a Pi image -------------------------------------------------------------------
+
+
+def test_a_pi_update_pins_the_image_and_restarts_the_service(pi: Host) -> None:
+    pi.request()
+    result = pi.run()
+    assert result.returncode == 0, result.stdout + result.stderr
+    status = pi.status()
+    assert status["state"] == "done", status
+    assert pi.env_file.read_text(encoding="utf-8") == f"PALAIA_IMAGE={REPO}:3.0.0-rc14\n"
+    assert stat.S_IMODE(pi.env_file.stat().st_mode) == 0o644
+    calls = pi.calls()
+    assert f"pull {REPO}:3.0.0-rc14" in calls
+    assert "systemctl restart palaia.service" in calls
+    assert calls.index(f"pull {REPO}:3.0.0-rc14") < calls.index("systemctl restart palaia.service")
+    assert pi.state()["containers"]["palaia"] == {"image": NEW_ID, "running": True}
+    assert pi.leftovers() == []
+
+
+def test_a_failed_pi_pull_changes_nothing(pi: Host) -> None:
+    pi.env_file.write_text(f"PALAIA_IMAGE={REPO}:3.0.0-rc13\n", encoding="utf-8")
+    state = pi.state()
+    state["pullable"] = {}
+    pi.write_state(state)
+    pi.request()
+    pi.run()
+    status = pi.status()
+    assert status["state"] == "failed"
+    assert "Could not download version 3.0.0-rc14; nothing was changed" in status["message"]
+    assert pi.env_file.read_text(encoding="utf-8") == f"PALAIA_IMAGE={REPO}:3.0.0-rc13\n"
+    assert not [call for call in pi.calls() if call.startswith("systemctl")]
+    assert pi.state()["containers"]["palaia"] == {"image": OLD_ID, "running": True}
+
+
+@pytest.mark.parametrize("had_env_file", [True, False])
+def test_a_pi_version_that_does_not_start_is_rolled_back(pi: Host, had_env_file: bool) -> None:
+    before = f"PALAIA_IMAGE={REPO}:3.0.0-rc13\n"
+    if had_env_file:
+        pi.env_file.write_text(before, encoding="utf-8")
+    else:
+        # Without the file the unit's default runs; the fake's default is :beta.
+        state = pi.state()
+        state["tags"][f"{REPO}:beta"] = OLD_ID
+        pi.write_state(state)
+    state = pi.state()
+    state["images"][NEW_ID]["crash"] = True
+    pi.write_state(state)
+    pi.request()
+    pi.run()
+    status = pi.status()
+    assert status["state"] == "failed"
+    assert status["message"] == "Version 3.0.0-rc14 did not start; palaia went back to 3.0.0-rc13."
+    if had_env_file:
+        assert pi.env_file.read_text(encoding="utf-8") == before
+    else:
+        assert not pi.env_file.exists()
+    assert [c for c in pi.calls() if c.startswith("systemctl")] == [
+        "systemctl restart palaia.service"
+    ] * 2
+    assert pi.state()["containers"]["palaia"] == {"image": OLD_ID, "running": True}
+
+
+def test_a_pi_hub_that_never_answers_counts_as_not_started(
+    pi: Host, registry: tuple[Registry, str]
+) -> None:
+    registry[0].healthy = False
+    pi.request()
+    pi.run()
+    assert pi.status()["state"] == "failed"
+    assert (
+        "did not start and going back to 3.0.0-rc13 did not work either" in (pi.status()["message"])
+    )
+
+
+# --- setup ------------------------------------------------------------------------
+
+
+def test_setup_writes_the_config_the_host_folder_and_the_marker(host: Host) -> None:
+    host.config.unlink()
+    shutil.rmtree(host.host)
+    result = host.run(
+        "setup",
+        "--kind",
+        "installer",
+        "--host-dir",
+        str(host.host),
+        "--container",
+        "mine",
+        "--option",
+        "PALAIA_CONTAINER_NAME=mine",
+        "--option",
+        "PALAIA_CLOUD=0",
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    config = json.loads(host.config.read_text(encoding="utf-8"))
+    assert config == {
+        "kind": "installer",
+        "host_dir": str(host.host),
+        "container": "mine",
+        "install_options": {"PALAIA_CONTAINER_NAME": "mine", "PALAIA_CLOUD": "0"},
+    }
+    assert stat.S_IMODE(host.config.stat().st_mode) == 0o600
+    assert host.host.is_dir() and host.host.stat().st_uid == os.getuid()
+    assert stat.S_IMODE(host.host.stat().st_mode) == 0o755
+    marker = host.host / "updater.json"
+    assert json.loads(marker.read_text(encoding="utf-8")) == {
+        "kind": "installer",
+        "updater_version": 1,
+    }
+    assert stat.S_IMODE(marker.stat().st_mode) == 0o644
+
+
+def test_setup_refuses_an_option_that_is_not_an_install_option(host: Host) -> None:
+    host.config.unlink()
+    result = host.run(
+        "setup",
+        "--kind",
+        "installer",
+        "--host-dir",
+        str(host.host),
+        "--option",
+        "PALAIA_TSKEY=tskey-auth-x",
+    )
+    assert result.returncode == 2
+    assert not host.config.exists()
+
+
+def test_setup_never_writes_through_a_linked_host_folder(host: Host) -> None:
+    real = host.tmp / "real"
+    real.mkdir()
+    shutil.rmtree(host.host)
+    host.host.symlink_to(real)
+    result = host.run("setup")
+    assert result.returncode == 1
+    assert os.listdir(real) == []
+
+
+def test_pi_setup_waits_for_palaia_before_it_touches_the_volume(pi: Host) -> None:
+    state = pi.state()
+    state["containers"] = {}
+    pi.write_state(state)
+    shutil.rmtree(pi.data)
+    result = pi.run("setup", "--wait", "1")
+    assert result.returncode == 1
+    assert "did not start" in result.stdout
+    assert not pi.data.exists()
+    # Once it runs (and Docker made the volume), setup goes through.
+    pi.data.mkdir(parents=True)
+    state["containers"] = {"palaia": {"image": OLD_ID, "running": True}}
+    pi.write_state(state)
+    result = pi.run("setup", "--wait", "5")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert json.loads((pi.host / "updater.json").read_text(encoding="utf-8")) == {
+        "kind": "pi",
+        "updater_version": 1,
+    }

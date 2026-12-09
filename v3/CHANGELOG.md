@@ -10,6 +10,23 @@ ADRs, phase-gate records, SPEC index docs, CI and release plumbing) are left
 out on purpose; they moved the project forward but nothing in them is a
 capability a user would notice.
 
+## Unreleased
+
+### Install and update
+
+- **An update helper on your server, for the dashboard's update button.**
+  The installer (`curl -fsSL https://get.palaia.ai | sh`) and the Raspberry
+  Pi image now set up a small helper that installs an update when palaia's
+  dashboard asks for one. It only installs a newer, published version of
+  palaia, keeps your data, ports, name and cloud access, goes back to the
+  version before if the new one does not start, and opens no port. Servers
+  installed earlier get it when you run the installer line once more. (#783)
+- **The installer installs the newest release.** Without options it
+  installs the newest release of palaia; while there is none yet, the
+  newest test version, and it says so. `PALAIA_CHANNEL=beta` installs
+  whichever is newer, the newest release or the newest test version, and
+  `PALAIA_CHECK=1` names the version it would install. (#783)
+
 ## 3.0.0-rc14 — 2026-12-09 (release candidate)
 
 Bring the memory you already have into palaia, from about 25 tools and

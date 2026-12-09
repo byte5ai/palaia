@@ -28,9 +28,17 @@ Type=simple
 # that is the only address it listens on.
 #
 # @PALAIA_CHANNEL@ (issue #668): build.sh fills in the release's image
-# channel with release-channel.sh — the installer's DEFAULT_CHANNEL, `beta`
+# channel with release-channel.sh — install.sh's DEFAULT_CHANNEL, `beta`
 # for a release candidate and `stable` once final — so the Pi never pulls a
 # tag its release does not have.
+#
+# PALAIA_IMAGE (issue #783): the channel tag by default; the dashboard's
+# update button (palaia-updater.service) pins a version by writing
+# PALAIA_IMAGE, the image tagged with that version, into
+# /etc/palaia/palaia.env, which overrides the default, and restarts this
+# service.
+Environment=PALAIA_IMAGE=ghcr.io/byte5ai/palaia:@PALAIA_CHANNEL@
+EnvironmentFile=-/etc/palaia/palaia.env
 ExecStartPre=-/usr/bin/docker rm -f palaia
 ExecStart=/usr/bin/docker run --rm --name palaia \
     --network host \
@@ -41,7 +49,7 @@ ExecStart=/usr/bin/docker run --rm --name palaia \
     --read-only \
     --tmpfs /tmp \
     --tmpfs /run \
-    ghcr.io/byte5ai/palaia:@PALAIA_CHANNEL@
+    ${PALAIA_IMAGE}
 ExecStop=/usr/bin/docker stop --time 30 palaia
 Restart=on-failure
 RestartSec=5

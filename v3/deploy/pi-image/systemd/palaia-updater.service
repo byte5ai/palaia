@@ -1,0 +1,14 @@
+# palaia v3 — carries out an update the dashboard asked for (issue #783).
+# Started by palaia-updater.path; reads /etc/palaia/updater.conf, checks the
+# request, updates, and writes host/update-status.json. Runs as root because
+# it replaces the palaia container; it opens no port.
+[Unit]
+Description=palaia: carry out an update the dashboard asked for
+Documentation=https://github.com/byte5ai/palaia/issues/783
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /usr/local/lib/palaia/palaia-updater run
+TimeoutStartSec=3600

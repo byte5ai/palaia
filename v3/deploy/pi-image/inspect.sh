@@ -2,7 +2,8 @@
 # SPEC-603 acceptance: "rootfs inspection assertions green" — loop-mounts a
 # built (uncompressed) .img read-only and checks the four things the SPEC
 # names: Docker enabled, palaia unit enabled, mDNS on, SSH off — plus the
-# port-80 redirect of issue #620 and the cloud entry kept on loopback.
+# port-80 redirect of issue #620, the cloud entry kept on loopback and the
+# update button's host updater (issue #783).
 # Exits non-zero with a clear reason on the first assertion that fails.
 #
 # Usage: sudo ./inspect.sh /path/to/palaia-appliance.img
@@ -74,9 +75,13 @@ fi
 if grep -q '@PALAIA_CHANNEL@' "${PALAIA_UNIT}"; then
     fail "palaia.service still says @PALAIA_CHANNEL@ — build.sh did not fill in the channel"
 fi
-grep -qxE "[[:space:]]*ghcr\.io/byte5ai/palaia:${CHANNEL}" "${PALAIA_UNIT}" \
-    || fail "palaia.service does not run the :${CHANNEL} image this release's installer uses"
-pass "palaia.service runs ghcr.io/byte5ai/palaia:${CHANNEL}, the release's channel"
+grep -qx "Environment=PALAIA_IMAGE=ghcr\.io/byte5ai/palaia:${CHANNEL}" "${PALAIA_UNIT}" \
+    || fail "palaia.service does not default to the :${CHANNEL} image of this release"
+grep -qxE '[[:space:]]*\$\{PALAIA_IMAGE\}' "${PALAIA_UNIT}" \
+    || fail "palaia.service does not run the image PALAIA_IMAGE names"
+grep -qx 'EnvironmentFile=-/etc/palaia/palaia.env' "${PALAIA_UNIT}" \
+    || fail "palaia.service does not read /etc/palaia/palaia.env, where the update button pins a version"
+pass "palaia.service runs ghcr.io/byte5ai/palaia:${CHANNEL}, the release's channel, unless an update pinned a version"
 
 # --- mDNS on -----------------------------------------------------------------
 # The image's own mDNS announcer (v3/deploy/mdns_announce.py) runs inside
@@ -127,6 +132,27 @@ pass "port 80 leads to the hub (palaia-http-redirect.service → :8420, nftables
 grep -q -- '-e PALAIA_CLOUD_BIND=127.0.0.1' "${PALAIA_UNIT}" \
     || fail "palaia.service does not keep the cloud entry on loopback (PALAIA_CLOUD_BIND=127.0.0.1)"
 pass "the cloud entry listens on loopback only"
+
+# --- Update button (issue #783) ----------------------------------------------
+# palaia-updater.path watches host/update-request.json in palaia's data
+# volume and starts palaia-updater.service (python3, no open port);
+# palaia-updater-setup.service writes host/updater.json once palaia runs.
+UPDATER="${ROOTFS}/usr/local/lib/palaia/palaia-updater"
+[ -f "${UPDATER}" ] || fail "/usr/local/lib/palaia/palaia-updater is missing"
+[ -x "${ROOTFS}/usr/bin/python3" ] || fail "python3 is missing from the image — the updater cannot run"
+[ -f "${ROOTFS}/etc/palaia/updater.conf" ] || fail "/etc/palaia/updater.conf is missing"
+grep -q '"kind": "pi"' "${ROOTFS}/etc/palaia/updater.conf" || fail "updater.conf is not the Pi's"
+for unit in palaia-updater.path palaia-updater.service palaia-updater-setup.service; do
+    [ -f "${ROOTFS}/etc/systemd/system/${unit}" ] || fail "${unit} is missing"
+done
+grep -qx 'PathExists=/var/lib/docker/volumes/palaia_home/_data/host/update-request.json' \
+    "${ROOTFS}/etc/systemd/system/palaia-updater.path" \
+    || fail "palaia-updater.path does not watch palaia_home's host/update-request.json"
+for unit in palaia-updater.path palaia-updater-setup.service; do
+    [ -L "${ROOTFS}/etc/systemd/system/multi-user.target.wants/${unit}" ] \
+        || fail "${unit} is not enabled — no multi-user.target.wants symlink found"
+done
+pass "the update button's host updater is installed and enabled (palaia-updater.path, no open port)"
 
 # --- SSH off -----------------------------------------------------------------
 if [ -L "${ROOTFS}/etc/systemd/system/multi-user.target.wants/ssh.service" ] \
