@@ -33,6 +33,7 @@ import { __version__ } from "../../version";
 import {
   AppearanceIcon,
   BackupIcon,
+  DownloadIcon,
   InfoIcon,
   LockIcon,
   PalaiaMark,
@@ -228,15 +229,21 @@ export function SettingsHub() {
           description="Tool sets and tool names. Most setups never need these."
         />
         <ListRow
-          to="/settings/about"
-          icon={<InfoIcon className="icon" />}
-          title="About & updates"
+          to="/settings/updates"
+          icon={<DownloadIcon className="icon" />}
+          title="Updates"
           description={updateSummary(update)}
           trailing={
             update?.state === "update_available" ? (
               <StatusPill tone="info">Update available</StatusPill>
             ) : undefined
           }
+        />
+        <ListRow
+          to="/settings/about"
+          icon={<InfoIcon className="icon" />}
+          title="About"
+          description="Version and how you sign in to this dashboard."
         />
       </Card>
     </div>

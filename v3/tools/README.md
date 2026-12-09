@@ -1,8 +1,18 @@
 # v3/tools
 
 Operational scripts that are not part of the running hub — they are run
-by hand (or in CI) by whoever operates the palaia curated marketplace
-index, not by `palaia` itself.
+by hand or in CI, not by `palaia` itself.
+
+## `beta_follows_release.py` — does a release also move `beta`? (SPEC-501)
+
+`v3-release.yml` runs it on a final release tag: `read` prints the version
+annotation the `beta` tag carries now (nothing when there is no `beta`),
+`newer` decides by SemVer precedence whether the release is newer, and if
+so the release is pushed as `beta` too — `beta` means "the newest of
+release and test version", for a plain `docker pull` as for a hub on the
+beta channel. Standard library only; its version ordering is the hub's own
+(`palaia_hub.update`), which `server/tests/test_release_workflow.py`
+checks.
 
 ## `sign_market_index.py` — curated index signing (SPEC-303)
 

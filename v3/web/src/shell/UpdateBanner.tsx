@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import { Button } from "../components/Button";
+import { Button, LinkButton } from "../components/Button";
 import { Callout } from "../components/Callout";
 import { useToast } from "../components/Toast";
 import type { UpdateCheckResponse } from "../lib/api/client";
@@ -34,8 +34,10 @@ function writeDismissedVersion(version: string): void {
  * until `GET /api/update/check` actually reports `update_available` — "up
  * to date" and "could not check" are both quiet states (this SPEC's own
  * non-goal: no nagging, no error page for an offline hub). Never performs
- * an update itself; every path here ends with the operator (or their
- * store) doing the recreate — see `palaia_hub.update.update_guidance`.
+ * an update itself: it links to Settings › Updates, which has the "Update
+ * now" button where this install has a host updater (SPEC-501 amendment
+ * 2026-12-09), and otherwise shows how to update by hand — see
+ * `palaia_hub.update.update_guidance`.
  */
 export function UpdateBanner() {
   const toast = useToast();
@@ -64,6 +66,12 @@ export function UpdateBanner() {
   if (check.latest_version && check.latest_version === dismissedVersion) return null;
 
   const { guidance } = check;
+  // With a host updater the update is one click on the Updates page; the
+  // hand-made commands would only be a detour.
+  const commands = check.updater_present ? [] : guidance.commands;
+  const message = check.updater_present
+    ? "You can install it in Settings › Updates."
+    : guidance.message;
 
   return (
     <div className="update-banner">
@@ -73,7 +81,10 @@ export function UpdateBanner() {
         title="Update available"
         actions={
           <>
-            {guidance.commands.map((command) => (
+            <LinkButton size="sm" variant="primary" to="/settings/updates">
+              {check.updater_present ? "Update now" : "Open Updates"}
+            </LinkButton>
+            {commands.map((command) => (
               <Button
                 key={command}
                 size="sm"
@@ -107,8 +118,8 @@ export function UpdateBanner() {
       >
         <p>
           palaia {check.current_version}
-          {check.latest_version ? ` → ${check.latest_version}` : ""} ({check.channel} channel).{" "}
-          {guidance.message}
+          {check.latest_version ? ` → ${check.latest_version}` : ""}
+          {check.latest_tag === "beta" ? " (a test version)" : ""}. {message}
         </p>
       </Callout>
     </div>

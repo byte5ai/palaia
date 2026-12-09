@@ -84,7 +84,7 @@ describe("Settings hub (issue 570)", () => {
     expect(await screen.findByText("Private · Dashboard sign-in off")).toBeInTheDocument();
     expect(screen.getByText("Turn on dashboard sign-in to download backups")).toBeInTheDocument();
     expect(await screen.findByText("Not set up")).toBeInTheDocument();
-    for (const area of ["Access & sign-in", "Backups", "Telegram", "Advanced", "About & updates"]) {
+    for (const area of ["Access & sign-in", "Backups", "Telegram", "Advanced", "Updates", "About"]) {
       expect(screen.getByRole("link", { name: new RegExp(area) })).toBeInTheDocument();
     }
   });

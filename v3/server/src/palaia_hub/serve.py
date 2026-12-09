@@ -77,6 +77,7 @@ from .telegram.api import BotApi, HttpBotApi
 from .telegram.models import TelegramSettings
 from .telegram.runtime import TelegramRuntime
 from .telegram.service import TelegramService
+from .update_service import UpdateService
 from .upstream.monitor import UpstreamHealthMonitor
 from .upstream.secrets import SecretStore
 from .upstream.service import UpstreamService
@@ -144,6 +145,10 @@ class ProductionApp:
     #: closes the Bot API client it created; the handle is here so a caller
     #: can read the pollers' state.
     telegram: TelegramRuntime | None = None
+    #: The update channel, check and update button (SPEC-501 amendment
+    #: 2026-12-09) — the one instance the dashboard routes use, also on
+    #: ``app.state.update_service`` for the admin tools over MCP (SPEC-703).
+    update_service: UpdateService | None = None
 
 
 def _index_event_hook(event_bus: EventBus, vault_key: str) -> HubEventHook:
@@ -500,6 +505,11 @@ async def build_production_app(
         publish=_publish_addon_event,
     )
 
+    # SPEC-501 amendment 2026-12-09: the update button's file contract with
+    # the host updater lives in `<home>/host/`, created here at start.
+    update_service = UpdateService(config, home=home or palaia_home())
+    update_service.ensure_host_dir()
+
     app = create_app(
         config,
         dynamic_gateway=dynamic_gateway,
@@ -528,6 +538,7 @@ async def build_production_app(
         secret_store=secret_store,
         telegram_runtime=telegram_runtime,
         home=home,
+        update_service=update_service,
     )
     return ProductionApp(
         app=app,
@@ -545,6 +556,7 @@ async def build_production_app(
         install_service=install_service,
         watchers=watchers,
         telegram=telegram_runtime,
+        update_service=update_service,
     )
 
 
