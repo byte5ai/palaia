@@ -269,6 +269,7 @@ class DynamicGateway:
         messenger_service: MessengerService | None = None,
         telegram_service: TelegramService | None = None,
         client_usage: ClientUsageStore | None = None,
+        admin_server: FastMCP | None = None,
     ) -> None:
         self._config = config
         self._upstream_service = upstream_service
@@ -285,6 +286,8 @@ class DynamicGateway:
         #: Issue #524: memory lookups/saves per client, counted on every
         #: profile this gateway builds (and rebuilds).
         self._client_usage = client_usage
+        #: SPEC-703: the admin tools, mounted into every profile built here.
+        self._admin_server = admin_server
         # No `redirect_slashes`: every profile is an `McpMount`, which answers
         # its bare address itself (issue #705), so a slash redirect could only
         # ever bounce an unregistered path to another 404. Below `/mcp` a
@@ -787,6 +790,7 @@ class DynamicGateway:
             telegram_service=self._telegram_service,
             vault_services=self._vault_services,
             client_usage=self._client_usage,
+            admin_server=self._admin_server,
         )
         # Belt and braces for issue #315: whatever `_build_profile_server`
         # returned (a semantic-routing router included) is what gets served,

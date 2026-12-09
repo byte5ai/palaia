@@ -21,6 +21,7 @@ from pathlib import Path
 import httpx
 from fastapi import FastAPI
 
+from palaia_hub.admin import AdminToolkit
 from palaia_hub.app import create_app
 from palaia_hub.auth.store import TokenStore
 from palaia_hub.config import HubConfig, OAuthSettings
@@ -98,6 +99,8 @@ class Harness:
     #: production. Same object `app.state.event_bus` holds.
     event_bus: EventBus
     profiles: tuple[str, ...] = field(default=PROFILES)
+    #: The admin tools (SPEC-703), when built with ``with_admin=True``.
+    admin_toolkit: AdminToolkit | None = None
 
     def audience(self, profile: str) -> str:
         return self.resources.audience(profile)
@@ -115,6 +118,7 @@ def build_harness(
     with_owner: bool = True,
     with_plt_tokens: bool = True,
     idp_http: IdpHttp | None = None,
+    with_admin: bool = False,
 ) -> Harness:
     """Assemble the app, the authorization server, and the resource side."""
     clock = Clock()
@@ -154,10 +158,16 @@ def build_harness(
         token_store=token_store if with_plt_tokens else None,
         on_oauth_verified=oauth_client_connected_hook(event_bus),
     )
+    admin_toolkit = (
+        AdminToolkit(home=home, token_store=token_store, oauth_server=server)
+        if with_admin
+        else None
+    )
     gateway = build_gateway(
         gateway_config,
         {VAULT_KEY: FakeVaultService()},
         token_verifiers=providers,  # type: ignore[arg-type]
+        admin_server=admin_toolkit.server if admin_toolkit is not None else None,
     )
     app = create_app(
         config,
@@ -165,6 +175,7 @@ def build_harness(
         oauth_server=server,
         token_store=token_store,
         event_bus=event_bus,
+        admin_toolkit=admin_toolkit,
     )
     return Harness(
         app=app,
@@ -179,6 +190,7 @@ def build_harness(
         home=home,
         event_bus=event_bus,
         profiles=profiles,
+        admin_toolkit=admin_toolkit,
     )
 
 
@@ -193,11 +205,16 @@ def is_consent_page(response: httpx.Response) -> bool:
 
 
 async def approve_consent(
-    http: httpx.AsyncClient, page: httpx.Response, *, decision: str = "allow"
+    http: httpx.AsyncClient,
+    page: httpx.Response,
+    *,
+    decision: str = "allow",
+    ticked: dict[str, str] | None = None,
 ) -> httpx.Response:
     """Answer the consent page the way a browser would: echo its hidden fields
     and the session's CSRF cookie in one POST. Returns the POST response (a 303
-    to the client's redirect URI on success)."""
+    to the client's redirect URI on success). ``ticked`` adds the checkboxes
+    the owner ticked (``{"manage_palaia": "yes"}``)."""
     assert is_consent_page(page), (page.status_code, page.text[:300])
     fields = {
         html.unescape(name): html.unescape(value)
@@ -205,6 +222,7 @@ async def approve_consent(
     }
     fields["csrf_token"] = http.cookies["palaia_oauth_csrf"]
     fields["decision"] = decision
+    fields.update(ticked or {})
     return await http.post("/oauth/authorize", data=fields)
 
 
