@@ -127,6 +127,8 @@ services:
     image: ghcr.io/byte5ai/palaia:stable
     container_name: palaia-addons
     entrypoint: ["palaia", "supervisor"]
+    # Not the image's home folder: only its own user may read that, and
+    # root without capabilities may not.
     working_dir: /
     # Root opens the docker socket without knowing the host's docker group;
     # every capability except CHOWN (to hand its control socket to the
