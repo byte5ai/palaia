@@ -104,6 +104,10 @@ class AddonSupervisor:
         self.hub_container = hub_container or None
         self.hub_on_daemon_network = hub_on_daemon_network
         self._locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
+        # The egress network is shared by every add-on with the `network`
+        # permission: creating it and joining a container to it must not
+        # interleave with removing it once no add-on uses it.
+        self._egress_lock = asyncio.Lock()
         self._daemon: dict[str, Any] = {}
 
     async def start(self) -> None:
@@ -199,6 +203,29 @@ class AddonSupervisor:
                 f"a network named {EGRESS_NETWORK} exists and palaia did not create it."
             )
 
+    async def _release_egress(self) -> None:
+        """Remove the egress network once no add-on uses it any more.
+
+        Stopped add-ons count: they join it again when they start. Docker
+        lists a stopped container's networks too, while the network's own
+        view shows running ones only, so the containers are asked.
+        """
+        async with self._egress_lock:
+            for container in await self.engine.list_containers(
+                label=f"{MANAGED_LABEL}={MANAGED_VALUE}"
+            ):
+                networks = (container.get("NetworkSettings") or {}).get("Networks") or {}
+                if EGRESS_NETWORK in networks:
+                    return
+            existing = await self.engine.inspect_network(EGRESS_NETWORK)
+            if existing is None or not is_managed(existing.get("Labels")):
+                return
+            try:
+                await self.engine.remove_network(EGRESS_NETWORK)
+            except DockerAPIError as exc:
+                # Cleanup only: the add-on itself is gone either way.
+                logger.warning("could not remove %s: %s", EGRESS_NETWORK, exc)
+
     async def _managed_container(self, key: str) -> dict[str, Any] | None:
         existing = await self.engine.inspect_container(container_name(key))
         if existing is None:
@@ -217,8 +244,6 @@ class AddonSupervisor:
                 await self.engine.pull(spec.image)
             await self._ensure_volume(key)
             await self._ensure_network(key)
-            if spec.network:
-                await self._ensure_egress()
             existing = await self._managed_container(key)
             fingerprint = spec.fingerprint()
             if existing is not None:
@@ -233,7 +258,12 @@ class AddonSupervisor:
                 container_name(key), container_create_body(key, spec)
             )
             if spec.network:
-                await self.engine.connect_network(EGRESS_NETWORK, container_id)
+                async with self._egress_lock:
+                    await self._ensure_egress()
+                    await self.engine.connect_network(EGRESS_NETWORK, container_id)
+            elif existing is not None:
+                # The add-on may have had the permission before this spec.
+                await self._release_egress()
             await self.engine.start_container(container_id)
             await self._attach_hub_to(network_name(key))
             return await self._status(key)
@@ -270,6 +300,7 @@ class AddonSupervisor:
                 for container_id in network.get("Containers") or {}:
                     await self.engine.disconnect_network(network_name(key), str(container_id))
                 await self.engine.remove_network(network_name(key))
+            await self._release_egress()
             if not keep_data:
                 volume = await self.engine.inspect_volume(volume_name(key))
                 if volume is not None and is_managed(volume.get("Labels"), key):

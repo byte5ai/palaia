@@ -228,3 +228,43 @@ async def test_list_and_logs(engine: DockerEngine, fake_docker: FakeDocker) -> N
     assert await supervisor.logs("browser") == "hello\n"
     with pytest.raises(PolicyError):
         await supervisor.logs("missing")
+
+
+async def test_the_egress_network_goes_with_the_last_add_on_that_used_it(
+    engine: DockerEngine, fake_docker: FakeDocker
+) -> None:
+    supervisor = await _supervisor(engine, fake_docker, hub="host")
+    await supervisor.apply("browser", _spec(network=True))
+    await supervisor.apply("fetcher", _spec(network=True))
+    await supervisor.apply("notes", _spec())
+
+    await supervisor.remove("browser")
+    assert EGRESS_NETWORK in fake_docker.networks
+    await supervisor.remove("fetcher")
+    assert EGRESS_NETWORK not in fake_docker.networks
+    # An add-on without the permission is untouched by that.
+    assert (await supervisor.status("notes")).state == "running"
+
+
+async def test_a_stopped_add_on_keeps_the_egress_network(
+    engine: DockerEngine, fake_docker: FakeDocker
+) -> None:
+    # A stopped container joins its networks again when it starts, so the
+    # network stays while one is installed, running or not.
+    supervisor = await _supervisor(engine, fake_docker, hub="host")
+    await supervisor.apply("browser", _spec(network=True))
+    await supervisor.stop_addon("browser")
+    await supervisor.apply("fetcher", _spec(network=True))
+    await supervisor.remove("fetcher")
+    assert EGRESS_NETWORK in fake_docker.networks
+    assert (await supervisor.start_addon("browser")).network is True
+
+
+async def test_dropping_the_permission_drops_the_egress_network(
+    engine: DockerEngine, fake_docker: FakeDocker
+) -> None:
+    supervisor = await _supervisor(engine, fake_docker, hub="host")
+    await supervisor.apply("browser", _spec(network=True))
+    status = await supervisor.apply("browser", _spec())
+    assert status.network is False
+    assert EGRESS_NETWORK not in fake_docker.networks
