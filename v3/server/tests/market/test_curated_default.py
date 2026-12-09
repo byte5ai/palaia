@@ -34,9 +34,13 @@ async def test_no_index_url_serves_the_bundled_entries_without_touching_the_netw
 
     assert result.stale is False
     assert result.warning == NO_INDEX_NOTE
-    # Issue #409: the bundled starter index ships empty — nothing is offered
-    # that could not be installed.
-    assert result.entries == ()
+    # The bundled starter index is what such a hub offers: only add-ons
+    # that can actually be installed (issue #409; test_starter_index.py
+    # checks each image), today the managed browser (#493).
+    assert [entry.id for entry in result.entries] == [
+        entry["id"] for entry in load_starter_index()["entries"]
+    ]
+    assert all(entry.provenance == "curated" for entry in result.entries)
     assert again.entries == result.entries
 
 

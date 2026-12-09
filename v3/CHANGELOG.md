@@ -12,7 +12,7 @@ capability a user would notice.
 
 ## Unreleased
 
-### Updates
+### Install and update
 
 - **Choose which updates you get.** Settings › Updates is a new area of the
   dashboard: it shows the version you're running and lets you choose
@@ -31,6 +31,36 @@ capability a user would notice.
 - **`:beta` gets releases too.** A release that is newer than the last
   test version is now also published as `:beta`, so `docker pull
   ghcr.io/byte5ai/palaia:beta` always gets the newest. (#783)
+- **An update helper on your server, for the dashboard's update button.**
+  The installer (`curl -fsSL https://get.palaia.ai | sh`) and the Raspberry
+  Pi image now set up a small helper that installs an update when palaia's
+  dashboard asks for one. It only installs a newer, published version of
+  palaia, keeps your data, ports, name and cloud access, goes back to the
+  version before if the new one does not start, and opens no port. Servers
+  installed earlier get it when you run the installer line once more. (#783)
+- **The installer installs the newest release.** Without options it
+  installs the newest release of palaia; while there is none yet, the
+  newest test version, and it says so. `PALAIA_CHANNEL=beta` installs
+  whichever is newer, the newest release or the newest test version, and
+  `PALAIA_CHECK=1` names the version it would install. (#783)
+
+### A browser for your AI
+
+- **The first official add-on: Browser.** Add-ons › Browse offers it. It
+  gives your AI apps a real browser that stays signed in to your websites.
+  You sign in once yourself: *Open screen* on the installed add-on shows
+  the browser's screen in the dashboard, behind your dashboard sign-in, and
+  you use it like any browser. (#493)
+- **You choose which websites it may open.** All websites, or only the
+  ones you list. With a list, the browser itself refuses every other site,
+  also when a page tries to send data elsewhere, and this holds for you on
+  the screen too. Sites that load pictures or sign-ins from other domains
+  need those domains on the list. (#493)
+- **What it reads is marked as somebody else's words.** Everything an
+  add-on with internet access hands your AI arrives labelled as content
+  written by third parties, to be treated as data and not as instructions.
+  The browser does not offer the one tool that would let a page make it
+  run code. (#493)
 
 ### Let your AI manage palaia
 

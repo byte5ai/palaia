@@ -43,24 +43,22 @@ no dates filled in before the release.
       other artifact disagrees; fix forward until it's green again).
 - [ ] Remove every `rc-channel-note` (the "until 3.0.0 is final, use `:beta`"
       notes in the install docs, `deploy/README.md`, `deploy/docker-compose.yml`,
-      `deploy/get-palaia.sh`, `deploy/install.sh`, the root README and the generated Synology page
+      `deploy/install.sh`, the root README and the generated Synology page
       — regenerate it with `npm run gen:synology`).
       `server/tests/test_version_drift.py` requires the notes while `VERSION`
       is a pre-release and refuses them once it is not, so a forgotten one
       fails CI rather than shipping.
-- [ ] Flip the installers' default channel from `beta` to `stable`:
-      the `DEFAULT_CHANNEL=` lines in `deploy/get-palaia.sh` and
-      `deploy/install.sh` (and drop their `rc-channel-note`s), and the image
+- [ ] Flip `deploy/install.sh`'s default channel from `beta` to `stable`:
+      its `DEFAULT_CHANNEL=` line (and drop its `rc-channel-note`), and the image
       tag of the two `docker run` commands under "Quick start" in
       `deploy/README.md` (`test_the_readme_quick_start_commands_pull_a_tag_that_exists_now`
       fails until they say `stable`; the onboarding page and the install
       skill hand them out as they are, issue #651), and the same two in the
-      docs site's `install.md` (`tests/onboarding.test.ts` keeps them equal). `curl -fsSL https://get.palaia.ai | sh` and the
-      server-creation file (`deploy/cloud-init.yaml`, which runs that
-      installer) install without anyone adjusting the command, so during the
-      RC the installer pins `beta` — a tag that exists — rather than a
-      `:stable` alias that would 404 mid-install. On the final tag `:stable`
-      exists, and it must point at it.
+      docs site's `install.md` (`tests/onboarding.test.ts` keeps them equal).
+      `deploy/get-palaia.sh` (what `curl -fsSL https://get.palaia.ai | sh`
+      and `deploy/cloud-init.yaml` run) needs no flip: it defaults to
+      `stable` in every release and installs the newest `:beta` while no
+      `:stable` exists (issue #783).
       `test_version_drift.py`'s
       `test_unattended_install_paths_pin_the_channel_matching_version` fails
       until it says `stable`.
@@ -162,13 +160,11 @@ no dates filled in before the release.
       they already pin the `stable` channel tag on purpose
       (`deploy/README.md`/`deploy/stores/README.md` — never a literal
       version). The generated Synology page also pins `:stable`. The Pi
-      image's systemd unit takes the installer's `DEFAULT_CHANNEL` at build
-      time (`deploy/pi-image/release-channel.sh`, issue #668), so the flip in
-      §3 moves it to `:stable` too, with nothing to edit there.
+      image's systemd unit takes `deploy/install.sh`'s `DEFAULT_CHANNEL` at
+      build time (`deploy/pi-image/release-channel.sh`, issue #668), so the
+      flip in §3 moves it to `:stable` too, with nothing to edit there.
       The installer (`deploy/get-palaia.sh`, which `deploy/cloud-init.yaml`
-      runs) was flipped from `beta` to `stable` in §3 — it pins a real
-      channel tag rather than the moving alias, so a paste-and-boot never
-      404s mid-setup. The Pi
+      runs) now finds `:stable` and installs it, with no edit. The Pi
       appliance `.img.xz` itself is attached to the release by
       `v3-pi-image.yml` (§3).
 - [ ] Check the GitHub release the cut workflow created: title from the

@@ -1,0 +1,17 @@
+# palaia v3 — Pi image only (issue #783): once palaia runs, creates host/ in
+# its data volume and writes host/updater.json, which tells the hub that its
+# update button works on this device. Docker creates the volume on the first
+# start, so this waits for the container instead of creating anything first.
+[Unit]
+Description=palaia: let the dashboard's update button work on this device
+Documentation=https://github.com/byte5ai/palaia/issues/783
+After=palaia.service docker.service
+Wants=palaia.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /usr/local/lib/palaia/palaia-updater setup --wait 1800
+TimeoutStartSec=1900
+
+[Install]
+WantedBy=multi-user.target

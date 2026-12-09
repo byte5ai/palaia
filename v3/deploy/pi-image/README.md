@@ -65,21 +65,26 @@ Raspberry Pi OS Lite.
   announced with its IPv4 address only.
 - **The release channel of its release** (issue #668): `build.sh` fills
   the unit's `@PALAIA_CHANNEL@` with
-  [`release-channel.sh`](release-channel.sh), which reads the installer's
-  own `DEFAULT_CHANNEL` (`../get-palaia.sh`) — `beta` for a release
+  [`release-channel.sh`](release-channel.sh), which reads
+  `DEFAULT_CHANNEL` from `../install.sh` — `beta` for a release
   candidate, `stable` once final, kept in step with `v3/VERSION` by
   `server/tests/test_version_drift.py`. So an image attached to a release
   candidate pulls `:beta`, the tag that exists then, never a `:stable` that
   would 404 on first boot. Inside the container (SPEC-501),
   `PALAIA_CHANNEL` is baked into the image at
   `v3-release.yml`'s build time, read back by `GET /api/update/check`.
-  Updating this appliance today is `ssh` in and `docker pull … &&
-  systemctl restart palaia` — the dashboard's "Update available" banner
-  currently shows the generic manual-recreate message
-  (`deployment: unknown`) rather than a Pi-specific one, since teaching it
-  a `pi-image` deployment value is a product change (SPEC-501's territory,
-  not this packaging-only SPEC) and is filed as follow-up, not silently
-  done here.
+- **The dashboard's update button** (issue #783): `palaia.service` and
+  `palaia-addons.service` run the image `PALAIA_IMAGE` names — the release's channel tag by default,
+  or the version the host updater pinned in `/etc/palaia/palaia.env`. The
+  updater ([`../palaia-updater.py`](../palaia-updater.py), configured by
+  [`updater.conf`](updater.conf)) starts when the hub asks for an update
+  (`palaia-updater.path` watches `host/update-request.json` in the
+  `palaia_home` volume; no open port), pulls the requested version, pins it
+  and restarts both units; if the new version does not answer, it
+  restores the file and restarts the old one.
+  `palaia-updater-setup.service` writes `host/updater.json` once palaia
+  runs, which turns the button on. See the deploy README's "The update
+  button" for what it accepts. `python3` is installed explicitly for it.
 - **The helper for the AI tools** (SPEC-701): the same helper and unit
   templates the installer sets up
   ([`../tools-helper/`](../tools-helper/), see "AI tools on the server" in

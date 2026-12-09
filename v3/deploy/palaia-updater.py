@@ -1,0 +1,1049 @@
+#!/usr/bin/env python3
+# palaia v3 — host updater: the host half of the dashboard's update button
+# (SPEC-501 amendment 2026-12-09, issue #783).
+#
+# The hub runs in a container without the Docker socket, so it cannot update
+# itself. It writes a request into its own data volume instead
+# (`/data/host/update-request.json`, on this server `<volume>/host/`), and a
+# systemd path unit (palaia-updater.path) starts this program as root
+# (palaia-updater.service) when the file appears. Nothing listens on a port.
+#
+#   run                 act on the request: check it, update, write the status
+#   finish              after every end of a run (ExecStopPost): a status a
+#                       killed or crashed run left `running` becomes `failed`
+#   setup ...           write the configuration, create `host/` (owned by the
+#                       hub's user) and `host/updater.json`, which tells the
+#                       hub that the update button works here
+#
+# It accepts exactly one request shape:
+#   {"action": "update", "version": "<semver>", "request_id": "<uuid4>",
+#    "requested_at": "<ISO-8601 UTC>"}
+# The version must be published as ghcr.io/byte5ai/palaia:<version> and newer
+# than the running one. Anything else is rejected and nothing changes. Progress
+# and result go to `host/update-status.json`.
+#
+#   installer install   runs the installer of that release
+#                       (https://get.palaia.ai/v3.<version>/install) with the
+#                       image pinned to that version and the options this
+#                       server was installed with; it keeps data, ports, the
+#                       tailnet name and cloud access. If the new version
+#                       does not start, it goes back to the one before.
+#   Pi image            pulls the pinned image, writes it into the
+#                       environment file of palaia.service and
+#                       palaia-addons.service (the add-on supervisor, the
+#                       same image) and restarts both; if the new version
+#                       does not answer, it restores the file and restarts
+#                       the old version.
+#
+# `host/` belongs to the hub's user, so everything in it is opened relative
+# to the directory, never following a link, and written to a new file that is
+# renamed into place: a hub that has been taken over cannot point this
+# program, which runs as root, at another file.
+#
+# Only the unit's own environment can change where it downloads from
+# (PALAIA_UPDATER_INSTALLER_BASE, PALAIA_UPDATER_REGISTRY; for tests), never
+# the request. Standard library only; run with `python3 -I`.
+from __future__ import annotations
+
+import argparse
+import contextlib
+import datetime as dt
+import fcntl
+import json
+import os
+import re
+import shutil
+import signal
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+import uuid
+from typing import Any
+
+UPDATER_VERSION = 1
+IMAGE_REPO = "ghcr.io/byte5ai/palaia"
+REGISTRY_REPO = "byte5ai/palaia"
+VERSION_ANNOTATION = "org.opencontainers.image.version"
+
+REQUEST = "update-request.json"
+TAKEN = REQUEST + ".taken"
+STATUS = "update-status.json"
+MARKER = "updater.json"
+
+INSTALLER_BASE = os.environ.get("PALAIA_UPDATER_INSTALLER_BASE", "https://get.palaia.ai")
+REGISTRY = os.environ.get("PALAIA_UPDATER_REGISTRY", "https://ghcr.io")
+CONFIG = os.environ.get("PALAIA_UPDATER_CONFIG", "/etc/palaia/updater.conf")
+LOCK = os.environ.get("PALAIA_UPDATER_LOCK", "/run/palaia-updater.lock")
+WORK = os.environ.get("PALAIA_UPDATER_WORK", "/run")
+#: The hub's user in the container (the image pins it, issue #329).
+DATA_UID = int(os.environ.get("PALAIA_UPDATER_DATA_UID", "1000"))
+#: How long one installer run, pull or restart may take.
+STEP_TIMEOUT = int(os.environ.get("PALAIA_UPDATER_STEP_TIMEOUT", "3000"))
+#: How long a restarted Pi hub may take to answer (arm64 starts slowly).
+HEALTH_TIMEOUT = int(os.environ.get("PALAIA_UPDATER_HEALTH_TIMEOUT", "600"))
+POLL_SECONDS = float(os.environ.get("PALAIA_UPDATER_POLL", "1"))
+
+VERSION_RE = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?")
+UUID4_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
+REQUESTED_AT_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|\+00:00)")
+CONTAINER_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
+UNIT_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.@-]{0,250}\.service")
+REQUEST_FIELDS = frozenset(("action", "version", "request_id", "requested_at"))
+#: The installer options a re-run needs to find this install again. Ports,
+#: data volume and tailnet name it reads from the running install itself.
+INSTALL_OPTIONS = frozenset(
+    (
+        "PALAIA_CONTAINER_NAME",
+        "PALAIA_NO_TAILSCALE",
+        "PALAIA_CLOUD",
+        "PALAIA_TS_LOGIN_SERVER",
+        "PALAIA_TS_HOSTNAME",
+        "PALAIA_VOLUME",
+        "PALAIA_INSTALL_PORT",
+        "PALAIA_CLOUD_PORT",
+    )
+)
+MAX_REQUEST_BYTES = 4096
+MAX_DOWNLOAD_BYTES = 4 * 1024 * 1024
+MAX_MANIFEST_BYTES = 2 * 1024 * 1024
+LOG_TAIL_LINES = 20
+_MANIFEST_ACCEPT = ", ".join(
+    (
+        "application/vnd.oci.image.index.v1+json",
+        "application/vnd.docker.distribution.manifest.list.v2+json",
+        "application/vnd.oci.image.manifest.v1+json",
+        "application/vnd.docker.distribution.manifest.v2+json",
+    )
+)
+_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+
+
+def now() -> str:
+    return dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")  # noqa: UP017 - runs on Python 3.9+
+
+
+def say(line: str) -> None:
+    print(f"palaia-updater: {line}", flush=True)
+
+
+class Rejected(Exception):
+    """The request is not carried out; nothing was changed."""
+
+
+class RegistryError(Exception):
+    pass
+
+
+class Stopped(BaseException):
+    """A stop signal (systemctl stop, shutdown, timeout) arrived mid-run."""
+
+
+def _on_signal(signum: int, _frame: object) -> None:
+    raise Stopped(signal.Signals(signum).name)
+
+
+#: Why a run ended early, as systemd reports it to ExecStopPost ($SERVICE_RESULT).
+_SERVICE_RESULTS = {
+    "signal": "it was killed",
+    "core-dump": "it crashed",
+    "timeout": "it ran out of time",
+    "exit-code": "it failed",
+    "oom-kill": "the server ran out of memory",
+    "watchdog": "it stopped answering",
+}
+
+
+def stopped_message(version: str, why: str) -> str:
+    what = f"The update to {version}" if version else "The update"
+    return (
+        f"{what} stopped before it finished because {why}; check which version of palaia runs now."
+    )
+
+
+# --- versions -----------------------------------------------------------------
+
+
+_RUNS_RE = re.compile(r"\d+|\D+")
+
+
+def _semver_key(version: str) -> tuple[Any, ...]:
+    """The hub's own ordering (palaia_hub.update._parse_version): SemVer 2.0
+    precedence, with an alphanumeric identifier split into its text and
+    digit runs so that rc9 < rc10, as the hub offers them."""
+    core, _, pre = version.partition("-")
+    numbers = tuple(int(part) for part in core.split("."))
+    if not pre:
+        return (numbers, 1, ())
+    identifiers = tuple(
+        tuple(
+            (0, int(run), "") if run.isdigit() else (1, 0, run) for run in _RUNS_RE.findall(ident)
+        )
+        for ident in pre.split(".")
+    )
+    return (numbers, 0, identifiers)
+
+
+def is_newer(candidate: str, current: str) -> bool:
+    """SemVer 2.0 precedence: is ``candidate`` newer than ``current``?"""
+    return _semver_key(candidate) > _semver_key(current)
+
+
+def valid_version(value: object) -> bool:
+    return isinstance(value, str) and len(value) <= 64 and VERSION_RE.fullmatch(value) is not None
+
+
+# --- the shared directory -----------------------------------------------------
+
+
+class HostDir:
+    """`<volume>/host/`, opened once; every access is relative to it and never
+    follows a link (the hub's user owns the directory)."""
+
+    def __init__(self, path: str) -> None:
+        self.path = path
+        self.fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+
+    def exists(self, name: str) -> bool:
+        try:
+            os.stat(name, dir_fd=self.fd, follow_symlinks=False)
+        except FileNotFoundError:
+            return False
+        return True
+
+    def rename(self, src: str, dst: str) -> bool:
+        try:
+            os.rename(src, dst, src_dir_fd=self.fd, dst_dir_fd=self.fd)
+        except FileNotFoundError:
+            return False
+        return True
+
+    def read(self, name: str, limit: int = MAX_REQUEST_BYTES) -> bytes | None:
+        """The file's bytes; None when it is not a plain file or too large."""
+        try:
+            fd = os.open(
+                name,
+                os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC,
+                dir_fd=self.fd,
+            )
+        except OSError:
+            return None
+        try:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_size > limit:
+                return None
+            chunks: list[bytes] = []
+            size = 0
+            while size <= limit:
+                chunk = os.read(fd, limit + 1 - size)
+                if not chunk:
+                    break
+                chunks.append(chunk)
+                size += len(chunk)
+            data = b"".join(chunks)
+            return data if len(data) <= limit else None
+        finally:
+            os.close(fd)
+
+    def remove(self, name: str) -> None:
+        with contextlib.suppress(FileNotFoundError, IsADirectoryError, PermissionError):
+            os.unlink(name, dir_fd=self.fd)
+
+    def write_json(self, name: str, document: dict[str, Any]) -> None:
+        """Root-owned, mode 0644, written to a new file and renamed into place."""
+        data = (json.dumps(document, indent=2, sort_keys=True) + "\n").encode("utf-8")
+        tmp = f".{name}.{uuid.uuid4().hex}.tmp"
+        fd = os.open(
+            tmp,
+            os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
+            0o600,
+            dir_fd=self.fd,
+        )
+        try:
+            os.write(fd, data)
+            os.fchmod(fd, 0o644)
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        try:
+            os.rename(tmp, name, src_dir_fd=self.fd, dst_dir_fd=self.fd)
+        except OSError:
+            self.remove(tmp)
+            raise
+
+
+# --- configuration --------------------------------------------------------------
+
+
+def load_config(path: str = CONFIG) -> dict[str, Any]:
+    with open(path, encoding="utf-8") as handle:
+        cfg = json.load(handle)
+    if not isinstance(cfg, dict) or cfg.get("kind") not in ("installer", "pi"):
+        raise ValueError(f"{path}: kind must be 'installer' or 'pi'")
+    host_dir = cfg.get("host_dir")
+    if not isinstance(host_dir, str) or not host_dir.startswith("/"):
+        raise ValueError(f"{path}: host_dir must be an absolute path")
+    container = cfg.get("container")
+    if not isinstance(container, str) or not CONTAINER_RE.fullmatch(container):
+        raise ValueError(f"{path}: container is not a container name")
+    if cfg["kind"] == "installer":
+        options = cfg.get("install_options", {})
+        if not isinstance(options, dict) or not all(
+            key in INSTALL_OPTIONS and isinstance(value, str) for key, value in options.items()
+        ):
+            raise ValueError(f"{path}: install_options holds an unknown option")
+    else:
+        for key in ("env_file", "health_url"):
+            if not isinstance(cfg.get(key), str) or not cfg[key]:
+                raise ValueError(f"{path}: {key} is missing")
+        services = cfg.get("services")
+        if (
+            not isinstance(services, list)
+            or not services
+            or not all(isinstance(unit, str) and UNIT_RE.fullmatch(unit) for unit in services)
+        ):
+            raise ValueError(f"{path}: services must name the units to restart")
+        addons = cfg.get("addons_container")
+        if addons is not None and not (isinstance(addons, str) and CONTAINER_RE.fullmatch(addons)):
+            raise ValueError(f"{path}: addons_container is not a container name")
+    return cfg
+
+
+def _write_root_file(path: str, data: bytes, mode: int) -> None:
+    directory = os.path.dirname(path)
+    os.makedirs(directory, mode=0o755, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=directory, prefix=".palaia-updater-")
+    try:
+        os.write(fd, data)
+        os.fchmod(fd, mode)
+        os.fsync(fd)
+        os.close(fd)
+        os.replace(tmp, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.close(fd)
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(tmp)
+        raise
+
+
+# --- registry -----------------------------------------------------------------
+
+
+def _get(url: str, headers: dict[str, str], limit: int, timeout: float = 20) -> tuple[int, bytes]:
+    request = urllib.request.Request(url, headers=headers)
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310 - fixed bases
+            data = response.read(limit + 1)
+            status = getattr(response, "status", None) or 200
+    except urllib.error.HTTPError as exc:
+        return exc.code, b""
+    except (urllib.error.URLError, OSError, ValueError) as exc:
+        raise RegistryError(str(exc)) from exc
+    if len(data) > limit:
+        raise RegistryError(f"answer from {url} is too large")
+    return status, data
+
+
+def _registry_token() -> str:
+    url = f"{REGISTRY}/token?service=ghcr.io&scope=repository:{REGISTRY_REPO}:pull"
+    status, data = _get(url, {}, MAX_MANIFEST_BYTES)
+    if status != 200:
+        raise RegistryError(f"the registry's token endpoint answered HTTP {status}")
+    try:
+        token = json.loads(data).get("token")
+    except (ValueError, AttributeError) as exc:
+        raise RegistryError("the registry's token answer was not JSON") from exc
+    if not isinstance(token, str) or not token:
+        raise RegistryError("the registry gave no token")
+    return token
+
+
+def _manifest(reference: str, token: str) -> dict[str, Any] | None:
+    """The manifest (or index) of a tag or digest; None when it is not published."""
+    url = f"{REGISTRY}/v2/{REGISTRY_REPO}/manifests/{reference}"
+    headers = {"Authorization": f"Bearer {token}", "Accept": _MANIFEST_ACCEPT}
+    status, data = _get(url, headers, MAX_MANIFEST_BYTES)
+    if status == 404:
+        return None
+    if status != 200:
+        raise RegistryError(f"the registry answered HTTP {status} for {reference}")
+    try:
+        document = json.loads(data)
+    except ValueError as exc:
+        raise RegistryError(f"the registry's answer for {reference} was not JSON") from exc
+    if not isinstance(document, dict):
+        raise RegistryError(f"the registry's answer for {reference} was not a manifest")
+    return document
+
+
+def _annotation(document: object) -> str | None:
+    if not isinstance(document, dict):
+        return None
+    annotations = document.get("annotations")
+    if not isinstance(annotations, dict):
+        return None
+    version = annotations.get(VERSION_ANNOTATION)
+    return version if valid_version(version) else None
+
+
+def published(version: str) -> bool:
+    return _manifest(version, _registry_token()) is not None
+
+
+def version_of_digest(digest: str) -> str | None:
+    """The release version an image digest (index or manifest) carries."""
+    token = _registry_token()
+    document = _manifest(digest, token)
+    if document is None:
+        return None
+    version = _annotation(document)
+    children = document.get("manifests")
+    if version is None and isinstance(children, list):
+        for child in children:
+            platform = child.get("platform") if isinstance(child, dict) else None
+            if not isinstance(platform, dict) or platform.get("os") != "linux":
+                continue
+            if platform.get("architecture") not in ("amd64", "arm64"):
+                continue
+            version = _annotation(child)
+            digest_value = child.get("digest")
+            if version is None and isinstance(digest_value, str):
+                version = _annotation(_manifest(digest_value, token))
+            break
+    return version
+
+
+# --- docker -------------------------------------------------------------------
+
+
+def _docker(*args: str, timeout: float = 60) -> str | None:
+    try:
+        result = subprocess.run(
+            ["docker", *args],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return result.stdout.strip() if result.returncode == 0 else None
+
+
+def container_image(name: str) -> str | None:
+    """The image id the container runs; None when there is no such container."""
+    return _docker("inspect", "--format", "{{.Image}}", name) or None
+
+
+def container_running(name: str) -> bool:
+    return _docker("inspect", "--format", "{{.State.Running}}", name) == "true"
+
+
+def image_info(reference: str) -> dict[str, Any] | None:
+    out = _docker("image", "inspect", reference)
+    if not out:
+        return None
+    try:
+        info = json.loads(out)
+    except ValueError:
+        return None
+    if isinstance(info, list) and info and isinstance(info[0], dict):
+        return info[0]
+    return None
+
+
+def running_version(name: str) -> str | None:
+    """`org.opencontainers.image.version` of the running image: its label, or
+    the release annotation of the digest it was pulled by."""
+    image = container_image(name)
+    info = image_info(image) if image else None
+    if info is None:
+        return None
+    labels = (info.get("Config") or {}).get("Labels") or {}
+    label = labels.get(VERSION_ANNOTATION) if isinstance(labels, dict) else None
+    if valid_version(label):
+        return str(label)
+    for digest in info.get("RepoDigests") or []:
+        if isinstance(digest, str) and digest.startswith(IMAGE_REPO + "@sha256:"):
+            try:
+                version = version_of_digest(digest.split("@", 1)[1])
+            except RegistryError:
+                continue
+            if version:
+                return version
+    return None
+
+
+def image_reference(info: dict[str, Any]) -> str | None:
+    """A reference that pulls exactly this image again: its digest, else a tag."""
+    for digest in info.get("RepoDigests") or []:
+        if isinstance(digest, str) and digest.startswith(IMAGE_REPO + "@sha256:"):
+            return digest
+    for tag in info.get("RepoTags") or []:
+        if isinstance(tag, str) and tag.startswith(IMAGE_REPO + ":"):
+            return tag
+    return None
+
+
+# --- one update ---------------------------------------------------------------
+
+
+def parse_request(raw: bytes | None) -> tuple[dict[str, str] | None, str | None, str]:
+    """(request, request_id, reason): the request when it is valid; otherwise
+    the reason it is rejected and its request_id when that much is valid."""
+    if raw is None:
+        return None, None, "The update request is not a plain file of at most 4 KB."
+
+    def no_duplicates(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        keys = [key for key, _ in pairs]
+        if len(keys) != len(set(keys)):
+            raise ValueError("duplicate field")
+        return dict(pairs)
+
+    try:
+        document = json.loads(raw.decode("utf-8"), object_pairs_hook=no_duplicates)
+    except (UnicodeDecodeError, ValueError, RecursionError):
+        return None, None, "The update request is not valid JSON."
+    if not isinstance(document, dict):
+        return None, None, "The update request is not a JSON object."
+    request_id = document.get("request_id")
+    rid = (
+        request_id
+        if isinstance(request_id, str) and UUID4_RE.fullmatch(request_id.lower())
+        else None
+    )
+    if set(document) != REQUEST_FIELDS:
+        return (
+            None,
+            rid,
+            "The update request must have exactly the fields action, version, "
+            "request_id and requested_at.",
+        )
+    if not all(isinstance(value, str) for value in document.values()):
+        return None, rid, "Every field of the update request must be a text value."
+    if document["action"] != "update":
+        return None, rid, "The update request's action must be 'update'."
+    if rid is None:
+        return None, None, "The update request's request_id is not a UUID."
+    if not valid_version(document["version"]):
+        return None, rid, "The update request's version is not a version number like 3.1.0."
+    requested_at = document["requested_at"]
+    try:
+        valid_time = REQUESTED_AT_RE.fullmatch(requested_at) is not None and bool(
+            dt.datetime.fromisoformat(requested_at.replace("Z", "+00:00"))
+        )
+    except ValueError:
+        valid_time = False
+    if not valid_time:
+        return None, rid, "The update request's requested_at is not an ISO-8601 time in UTC."
+    return {key: str(value) for key, value in document.items()}, rid, ""
+
+
+def _clean(line: str) -> str:
+    line = re.sub(r"tskey-[A-Za-z0-9_-]*", "tskey-…", line)
+    line = "".join(ch if ch.isprintable() else " " for ch in line)
+    return line.strip()[:300]
+
+
+def log_tail(path: str | None) -> list[str]:
+    if not path:
+        return []
+    try:
+        with open(path, "rb") as handle:
+            handle.seek(0, os.SEEK_END)
+            handle.seek(max(0, handle.tell() - 65536))
+            text = handle.read().decode("utf-8", "replace")
+    except OSError:
+        return []
+    lines = [_clean(line) for line in text.splitlines()]
+    return [line for line in lines if line][-LOG_TAIL_LINES:]
+
+
+class Run:
+    """One request, from the moment it is taken to its final status."""
+
+    def __init__(self, host: HostDir, cfg: dict[str, Any]) -> None:
+        self.host = host
+        self.cfg = cfg
+        self.container: str = cfg["container"]
+        self.status: dict[str, Any] = {
+            "request_id": None,
+            "state": "running",
+            "version": "",
+            "from_version": "",
+            "message": "",
+            "log_tail": [],
+            "started_at": now(),
+            "finished_at": None,
+        }
+        self.log_path: str | None = None
+        #: A final state (done, failed, rejected) has been written.
+        self.final = False
+
+    def write(self, state: str, message: str) -> None:
+        self.final = state != "running"
+        self.status["state"] = state
+        self.status["message"] = message
+        self.status["log_tail"] = log_tail(self.log_path)
+        self.status["finished_at"] = None if state == "running" else now()
+        self.host.write_json(STATUS, self.status)
+        say(f"{state}: {message}")
+
+    def note(self, line: str) -> None:
+        if self.log_path:
+            with open(self.log_path, "a", encoding="utf-8") as handle:
+                handle.write(f"palaia-updater: {line}\n")
+
+    # Requests that arrive while this one runs are rejected right away.
+    def reject_newcomer(self) -> None:
+        if not self.host.exists(REQUEST):
+            return
+        raw = self.host.read(REQUEST)
+        self.host.remove(REQUEST)
+        _, rid, _ = parse_request(raw)
+        rejected = {
+            "request_id": rid,
+            "state": "rejected",
+            "version": self.status["version"],
+            "from_version": self.status["from_version"],
+            "message": (
+                f"Another update (to {self.status['version']}) is running, "
+                "so this request was not carried out."
+            ),
+            "log_tail": [],
+            "started_at": now(),
+            "finished_at": now(),
+        }
+        self.host.write_json(STATUS, rejected)
+        say("rejected a request that arrived while an update was running")
+
+    def step(self, argv: list[str], env: dict[str, str] | None = None) -> int:
+        """Runs one command with its output in the log; watches for new
+        requests while it runs."""
+        assert self.log_path
+        with open(self.log_path, "ab") as log:
+            try:
+                proc = subprocess.Popen(
+                    argv, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, env=env
+                )
+            except OSError as exc:
+                log.write(f"palaia-updater: could not start {argv[0]}: {exc}\n".encode())
+                return 127
+            deadline = time.monotonic() + STEP_TIMEOUT
+            try:
+                while True:
+                    try:
+                        return proc.wait(timeout=POLL_SECONDS)
+                    except subprocess.TimeoutExpired:
+                        pass
+                    self.reject_newcomer()
+                    if time.monotonic() > deadline:
+                        proc.kill()
+                        proc.wait()
+                        log.write(b"palaia-updater: stopped after the time limit\n")
+                        return 124
+            except BaseException:
+                # Stopped (or crashed) while it ran: never leave it behind.
+                proc.kill()
+                proc.wait()
+                raise
+
+    def on(self, image_id: str | None) -> bool:
+        return (
+            image_id is not None
+            and container_running(self.container)
+            and container_image(self.container) == image_id
+        )
+
+
+def _check(run: Run, request: dict[str, str]) -> None:
+    version = request["version"]
+    current = run.status["from_version"]
+    if not current:
+        raise Rejected("Could not tell which version of palaia runs now, so nothing was changed.")
+    if not is_newer(version, current):
+        raise Rejected(
+            f"Version {version} is not newer than the running {current}; "
+            "this only updates, it never goes back."
+        )
+    try:
+        is_published = published(version)
+    except RegistryError as exc:
+        raise Rejected(
+            f"Could not ask the image registry whether {version} exists ({exc}); "
+            "nothing was changed, try again later."
+        ) from exc
+    if not is_published:
+        raise Rejected(f"Version {version} is not published, so nothing was changed.")
+
+
+def _installer_env(cfg: dict[str, Any], image: str) -> dict[str, str]:
+    env = {"PATH": _PATH, "HOME": "/root", "LANG": "C.UTF-8"}
+    env.update(cfg.get("install_options", {}))
+    env["PALAIA_CONTAINER_NAME"] = cfg["container"]
+    env["PALAIA_IMAGE"] = image
+    return env
+
+
+def _download(url: str, path: str) -> None:
+    request = urllib.request.Request(url, headers={"User-Agent": "palaia-updater"})
+    with urllib.request.urlopen(request, timeout=60) as response:  # noqa: S310 - fixed base
+        data = response.read(MAX_DOWNLOAD_BYTES + 1)
+    if len(data) > MAX_DOWNLOAD_BYTES:
+        raise ValueError("the download is larger than an installer can be")
+    lines = data.decode("utf-8", "replace").rstrip("\n").splitlines()
+    if not lines or lines[0] != "#!/bin/sh" or lines[-1] != "PALAIA_INSTALLER":
+        raise ValueError("the download is not a complete palaia installer")
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    try:
+        os.write(fd, data)
+    finally:
+        os.close(fd)
+
+
+def update_installer(run: Run, version: str, work: str) -> None:
+    current = run.status["from_version"]
+    target = f"{IMAGE_REPO}:{version}"
+    old_id = container_image(run.container)
+    old_info = image_info(old_id) if old_id else None
+    old_ref = image_reference(old_info) if old_info else None
+    script = os.path.join(work, "install")
+    url = f"{INSTALLER_BASE.rstrip('/')}/v3.{version}/install"
+    run.note(f"downloading {url}")
+    try:
+        _download(url, script)
+    except (urllib.error.URLError, OSError, ValueError) as exc:
+        run.note(f"the download failed: {exc}")
+        run.write(
+            "failed",
+            f"Could not download the installer of {version}; nothing was changed, "
+            f"palaia still runs {current}.",
+        )
+        return
+    run.note(f"running the installer of {version} with {target}")
+    status = run.step(["sh", script], _installer_env(run.cfg, target))
+    new_info = image_info(target)
+    if status == 0 and new_info is not None and run.on(new_info.get("Id")):
+        run.write("done", f"palaia was updated from {current} to {version}.")
+        return
+    run.note(f"the installer ended with status {status}")
+    if run.on(old_id):
+        run.write("failed", f"The update to {version} did not work; palaia still runs {current}.")
+        return
+    if old_ref is None:
+        run.write(
+            "failed",
+            f"The update to {version} did not work and palaia could not go back to "
+            f"{current}; run the installer again.",
+        )
+        return
+    run.note(f"going back to {current} ({old_ref})")
+    run.step(["sh", script], _installer_env(run.cfg, old_ref))
+    if run.on(old_id):
+        run.write("failed", f"The update to {version} did not work; palaia went back to {current}.")
+    else:
+        run.write(
+            "failed",
+            f"The update to {version} did not work and going back to {current} did not "
+            "work either; run the installer again.",
+        )
+
+
+def _healthy(url: str) -> bool:
+    try:
+        status, data = _get(url, {}, 65536, timeout=5)
+    except RegistryError:
+        return False
+    return status == 200 and b'"status":"ok"' in data.replace(b" ", b"")
+
+
+def _all_on(run: Run, image_id: str | None) -> bool:
+    """The hub, and on the Pi the add-on supervisor next to it (the same
+    image, ADR-008), both run `image_id`."""
+    addons = run.cfg.get("addons_container")
+    return run.on(image_id) and (
+        addons is None or (container_running(addons) and container_image(addons) == image_id)
+    )
+
+
+def _wait_until_on(run: Run, image_id: str | None) -> bool:
+    deadline = time.monotonic() + HEALTH_TIMEOUT
+    while time.monotonic() < deadline:
+        if _all_on(run, image_id) and _healthy(run.cfg["health_url"]):
+            return True
+        run.reject_newcomer()
+        time.sleep(POLL_SECONDS)
+    return False
+
+
+def update_pi(run: Run, version: str) -> None:
+    current = run.status["from_version"]
+    target = f"{IMAGE_REPO}:{version}"
+    env_file: str = run.cfg["env_file"]
+    services: list[str] = run.cfg["services"]
+    old_id = container_image(run.container)
+    run.note(f"pulling {target}")
+    new_info = image_info(target) if run.step(["docker", "pull", target]) == 0 else None
+    if new_info is None:
+        run.write(
+            "failed",
+            f"Could not download version {version}; nothing was changed, "
+            f"palaia still runs {current}.",
+        )
+        return
+    try:
+        with open(env_file, "rb") as handle:
+            before: bytes | None = handle.read()
+    except FileNotFoundError:
+        before = None
+    _write_root_file(env_file, f"PALAIA_IMAGE={target}\n".encode(), 0o644)
+    run.note(f"restarting {' and '.join(services)} with {target}")
+    run.step(["systemctl", "restart", *services])
+    if _wait_until_on(run, new_info.get("Id")):
+        run.write("done", f"palaia was updated from {current} to {version}.")
+        return
+    run.note(f"{version} did not answer; going back to {current}")
+    if before is None:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(env_file)
+    else:
+        _write_root_file(env_file, before, 0o644)
+    run.step(["systemctl", "restart", *services])
+    if _wait_until_on(run, old_id):
+        run.write("failed", f"Version {version} did not start; palaia went back to {current}.")
+    else:
+        run.write(
+            "failed",
+            f"Version {version} did not start and going back to {current} did not work "
+            "either; restart the device.",
+        )
+
+
+def act(run: Run, raw: bytes | None) -> None:
+    request, rid, reason = parse_request(raw)
+    run.status["request_id"] = rid
+    if raw is not None and request is None:
+        with contextlib.suppress(ValueError, UnicodeDecodeError, RecursionError):
+            claimed = json.loads(raw.decode("utf-8"))
+            if isinstance(claimed, dict) and valid_version(claimed.get("version")):
+                run.status["version"] = claimed["version"]
+    run.status["from_version"] = running_version(run.container) or ""
+    if request is None:
+        run.write("rejected", reason)
+        return
+    version = request["version"]
+    run.status["version"] = version
+    try:
+        _check(run, request)
+    except Rejected as exc:
+        run.write("rejected", str(exc))
+        return
+    work = tempfile.mkdtemp(prefix="palaia-updater-", dir=WORK)
+    try:
+        run.log_path = os.path.join(work, "update.log")
+        run.write("running", f"Updating palaia from {run.status['from_version']} to {version}.")
+        if run.cfg["kind"] == "installer":
+            update_installer(run, version, work)
+        else:
+            update_pi(run, version)
+    except BaseException as exc:  # every way out of a run ends in a final status
+        if isinstance(exc, Stopped):
+            why = f"the update helper was stopped ({exc})"
+        else:
+            why = "the update helper hit an unexpected error"
+        run.note(f"{why}: {exc!r}")
+        run.write("failed", stopped_message(version, why))
+        if not isinstance(exc, Exception):
+            raise
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def cmd_run() -> int:
+    try:
+        cfg = load_config()
+        host = HostDir(cfg["host_dir"])
+    except (OSError, ValueError) as exc:
+        say(f"cannot start: {exc}")
+        return 1
+    for signum in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+        signal.signal(signum, _on_signal)
+    lock = os.open(LOCK, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    run = Run(host, cfg)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        # Another run holds the lock: this request waits for nobody.
+        status = host.read(STATUS, MAX_MANIFEST_BYTES)
+        with contextlib.suppress(ValueError, UnicodeDecodeError, TypeError):
+            previous = json.loads(status or b"")
+            if isinstance(previous, dict):
+                run.status["version"] = str(previous.get("version") or "")
+                run.status["from_version"] = str(previous.get("from_version") or "")
+        run.reject_newcomer()
+        return 0
+    if not host.rename(REQUEST, TAKEN):
+        # Nothing to do; a request an interrupted run took is cleared, and a
+        # status it left `running` says that it stopped.
+        host.remove(TAKEN)
+        _close_interrupted(host, "the server restarted or the update helper was stopped")
+        return 0
+    try:
+        act(run, host.read(TAKEN))
+    except BaseException as exc:
+        # Ended before act() wrote a final state (a stop signal while it
+        # checked the request, say): the consumed request still gets one.
+        if not run.final:
+            why = (
+                f"the update helper was stopped ({exc})"
+                if isinstance(exc, Stopped)
+                else "the update helper hit an unexpected error"
+            )
+            with contextlib.suppress(Exception):
+                run.write("failed", stopped_message(run.status["version"], why))
+        if isinstance(exc, Stopped):
+            return 1
+        raise
+    finally:
+        host.remove(TAKEN)
+    return 0
+
+
+def _close_interrupted(host: HostDir, why: str) -> None:
+    """A status left `running` by a run that is gone becomes `failed`, so the
+    hub never waits for it."""
+    raw = host.read(STATUS, MAX_MANIFEST_BYTES)
+    try:
+        status = json.loads(raw or b"")
+    except (ValueError, UnicodeDecodeError):
+        return
+    if isinstance(status, dict) and status.get("state") == "running":
+        version = status.get("version")
+        status["state"] = "failed"
+        status["message"] = stopped_message(version if valid_version(version) else "", why)
+        status["finished_at"] = now()
+        host.write_json(STATUS, status)
+        say(f"failed: {status['message']}")
+
+
+def cmd_finish() -> int:
+    """ExecStopPost: runs after every end of palaia-updater.service, also
+    when the run was killed or crashed and could not write its own status."""
+    try:
+        cfg = load_config()
+        host = HostDir(cfg["host_dir"])
+        lock = os.open(LOCK, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    except (OSError, ValueError) as exc:
+        say(f"cannot check the last run: {exc}")
+        return 0
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return 0  # a run is still going; it writes its own status
+    result = os.environ.get("SERVICE_RESULT", "")
+    if result == "success" and not host.exists(TAKEN):
+        why = "the update helper ended without a final word"
+    else:
+        why = f"the update helper ended early: {_SERVICE_RESULTS.get(result, 'it stopped')}"
+    host.remove(TAKEN)
+    _close_interrupted(host, why)
+    return 0
+
+
+# --- setup --------------------------------------------------------------------
+
+
+def _prepare_host_dir(host_dir: str, kind: str) -> None:
+    """Creates `host/` owned by the hub's user and writes updater.json."""
+    parent, name = os.path.split(host_dir.rstrip("/"))
+    parent_fd = os.open(parent, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    try:
+        with contextlib.suppress(FileExistsError):
+            os.mkdir(name, 0o755, dir_fd=parent_fd)
+        fd = os.open(
+            name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=parent_fd
+        )
+        try:
+            if os.fstat(fd).st_uid != DATA_UID:
+                os.fchown(fd, DATA_UID, DATA_UID)
+                os.fchmod(fd, 0o755)
+        finally:
+            os.close(fd)
+    finally:
+        os.close(parent_fd)
+    HostDir(host_dir).write_json(MARKER, {"kind": kind, "updater_version": UPDATER_VERSION})
+
+
+def _wait_for_container(cfg: dict[str, Any], seconds: int) -> bool:
+    parent = os.path.dirname(cfg["host_dir"].rstrip("/"))
+    deadline = time.monotonic() + seconds
+    while True:
+        if container_running(cfg["container"]) and os.path.isdir(parent):
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(POLL_SECONDS)
+
+
+def cmd_setup(args: argparse.Namespace) -> int:
+    if args.kind:
+        options: dict[str, str] = {}
+        for item in args.option:
+            key, sep, value = item.partition("=")
+            if not sep or key not in INSTALL_OPTIONS:
+                say(f"unknown option {key!r}")
+                return 2
+            options[key] = value
+        cfg: dict[str, Any] = {
+            "kind": args.kind,
+            "host_dir": args.host_dir,
+            "container": args.container,
+            "install_options": options,
+        }
+        data = (json.dumps(cfg, indent=2, sort_keys=True) + "\n").encode("utf-8")
+        _write_root_file(CONFIG, data, 0o600)
+    try:
+        cfg = load_config()
+    except (OSError, ValueError) as exc:
+        say(f"cannot set up: {exc}")
+        return 1
+    if args.wait and not _wait_for_container(cfg, args.wait):
+        say(f"{cfg['container']} did not start; the update button stays off until it runs")
+        return 1
+    try:
+        _prepare_host_dir(cfg["host_dir"], cfg["kind"])
+    except OSError as exc:
+        say(f"could not prepare {cfg['host_dir']}: {exc}")
+        return 1
+    say(f"ready: {cfg['host_dir']}/{REQUEST} starts an update")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="palaia-updater")
+    sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("run")
+    sub.add_parser("finish")
+    setup = sub.add_parser("setup")
+    setup.add_argument("--kind", choices=("installer", "pi"))
+    setup.add_argument("--host-dir")
+    setup.add_argument("--container", default="palaia")
+    setup.add_argument("--option", action="append", default=[])
+    setup.add_argument("--wait", type=int, default=0)
+    args = parser.parse_args(argv)
+    if args.command == "run":
+        return cmd_run()
+    if args.command == "finish":
+        return cmd_finish()
+    if args.kind and not (args.host_dir and args.host_dir.startswith("/")):
+        parser.error("--kind needs an absolute --host-dir")
+    return cmd_setup(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

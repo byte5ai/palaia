@@ -22,11 +22,27 @@ import pytest
 SCRIPT = Path(__file__).resolve().parents[3] / "deploy" / "get-palaia.sh"
 
 
+_HEREDOC = re.compile(r"<<-?\s*'?([A-Za-z_][A-Za-z0-9_]*)'?")
+
+
 def _function(name: str) -> str:
-    text = SCRIPT.read_text(encoding="utf-8")
-    match = re.search(rf"^{name}\(\) \{{\n.*?^\}}\n", text, re.S | re.M)
-    assert match, f"get-palaia.sh no longer defines {name}()"
-    return match.group(0)
+    """The function's source, up to its closing brace; a heredoc inside it
+    (the embedded update helper) may hold a `}` line of its own."""
+    lines = SCRIPT.read_text(encoding="utf-8").splitlines(keepends=True)
+    start = f"{name}() {{\n"
+    assert start in lines, f"get-palaia.sh no longer defines {name}()"
+    body: list[str] = []
+    until = None
+    for line in lines[lines.index(start) :]:
+        body.append(line)
+        if until is not None:
+            if line.rstrip("\n") == until:
+                until = None
+        elif line == "}\n":
+            return "".join(body)
+        elif heredoc := _HEREDOC.search(line):
+            until = heredoc.group(1)
+    raise AssertionError(f"{name}() in get-palaia.sh never closes")
 
 
 def _run(body: str, env: dict[str, str], tmp_path: Path) -> subprocess.CompletedProcess[str]:
@@ -1147,6 +1163,9 @@ WHAT_RUNS = (
     "check_report",
     "others_snapshot",
     "report_others",
+    "tag_version",
+    "version_newer",
+    "resolve_image",
 )
 
 #: A stand-in for `docker`, driven by files in $FAKE: ps.txt (the `ps -a`
@@ -1215,6 +1234,8 @@ def _server(
     else:
         (fake / "ufw.txt").write_text(ufw, encoding="utf-8")
         _stub(tmp_path, "ufw", f'[ "$1" = status ] && cat "{fake / "ufw.txt"}"\nexit 0\n')
+    # No registry here: the image choice keeps its channel (resolve_image).
+    _stub(tmp_path, "curl", "exit 7\n")
     answer = f"echo {tailscale_ip}\nexit 0\n" if tailscale_ip else "exit 1\n"
     _stub(tmp_path, "tailscale", f'[ "$1" = ip ] && {{ {answer} }}\nexit 0\n')
     return fake
@@ -1235,6 +1256,10 @@ def _sh(tmp_path: Path, body: str, look: str = "", **env: str) -> subprocess.Com
         "CONTAINER_NAME": "palaia",
         "VOLUME": "palaia_home",
         "HOSTNAME_TS": "palaia",
+        "CHANNEL": "stable",
+        "IMAGE_REPO": "ghcr.io/byte5ai/palaia",
+        "REGISTRY_API": "https://ghcr.io",
+        "UPDATER_UNITS": str(tmp_path / "no-systemd"),
         "FAKE": str(tmp_path / "fake"),
     }
     return _run(
@@ -1648,7 +1673,9 @@ def test_the_check_runs_here_and_starts_no_install(tmp_path: Path) -> None:
 #: Commands the install may run in check mode: each only reads.
 READ_ONLY_CALLS = re.compile(
     r"^(docker (ps|inspect|volume inspect) .*|ss .*|ps .*|tailscale (ip|status).*"
-    r"|ufw status.*|python3 - look .*)$"
+    r"|ufw status.*|python3 - look .*"
+    # The image choice (resolve_image): GETs on the registry's read API.
+    r"|curl -f?sS --max-time 15 .*https://ghcr\.io/(token\?|v2/byte5ai/palaia/manifests/)\S*)$"
 )
 
 
@@ -1716,3 +1743,318 @@ def test_the_real_install_text_in_check_mode_only_reads(tmp_path: Path) -> None:
     made = calls.read_text(encoding="utf-8").splitlines()
     assert any(line.startswith("python3 - look") for line in made)
     assert [line for line in made if not READ_ONLY_CALLS.match(line)] == []
+
+
+# ---------------------------------------------------------------------------
+# Which image (SPEC-501 amendment 2026-12-09, issue #783): the newest
+# release by default, the newest test version while there is none; `beta`
+# the newer of both. `curl` stands in for GHCR: $FAKE/tag-<tag> holds the
+# version a published tag carries, a missing file is a tag that does not exist.
+# ---------------------------------------------------------------------------
+
+FAKE_CURL = r"""
+url=""
+for a in "$@"; do url="$a"; done
+echo "curl $url" >> "$FAKE/curl.log"
+[ ! -f "$FAKE/registry-down" ] || exit 7
+case "$url" in
+  *"/token?"*) echo '{"token":"anon"}' ;;
+  */manifests/*)
+    tag="${url##*/}"
+    if [ -f "$FAKE/tag-$tag" ]; then
+      printf '{\n  "annotations": {\n    "org.opencontainers.image.version": "%s"\n' \
+        "$(cat "$FAKE/tag-$tag")"
+      printf '  }\n}\nhttp=200'
+    else
+      printf '{"errors":[{"code":"MANIFEST_UNKNOWN"}]}\nhttp=404'
+    fi ;;
+esac
+exit 0
+"""
+
+
+def _image_settings() -> str:
+    """The install's own lines that set the channel and image."""
+    text = SCRIPT.read_text(encoding="utf-8")
+    match = re.search(r"^DEFAULT_CHANNEL=.*?^REGISTRY_API=.*?\n", text, re.S | re.M)
+    assert match, "get-palaia.sh no longer sets DEFAULT_CHANNEL ... REGISTRY_API"
+    return match.group(0)
+
+
+def _resolve(
+    tmp_path: Path, tags: dict[str, str], *, down: bool = False, **env: str
+) -> tuple[str, str, str, list[str]]:
+    fake = tmp_path / "fake"
+    fake.mkdir(exist_ok=True)
+    for tag, version in tags.items():
+        (fake / f"tag-{tag}").write_text(version, encoding="utf-8")
+    if down:
+        (fake / "registry-down").touch()
+    _stub(tmp_path, "curl", FAKE_CURL)
+    body = (
+        "set -eu\n"
+        + _image_settings()
+        + _function("tag_version")
+        + _function("version_newer")
+        + _function("resolve_image")
+        + 'resolve_image\nprintf "%s|%s|%s\\n" "$IMAGE" "$IMAGE_NOTE" "$IMAGE_MISSING"\n'
+    )
+    result = _run(body, {"FAKE": str(fake), **env}, tmp_path)
+    assert result.returncode == 0, result.stdout + result.stderr
+    image, note, missing = result.stdout.rstrip("\n").split("|")
+    log = fake / "curl.log"
+    calls = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
+    return image, note, missing, calls
+
+
+IMAGE_CASES = [
+    # id, PALAIA_CHANNEL, published tags, image, words in the note, missing
+    ("release", None, {"stable": "3.0.0", "beta": "3.1.0-rc1"}, "stable", "", ""),
+    ("no-release-yet", None, {"beta": "3.0.0-rc14"}, "beta", "no release of palaia exists yet", ""),
+    (
+        "stable-asked-none-yet",
+        "stable",
+        {"beta": "3.0.0-rc14"},
+        "stable",
+        "PALAIA_CHANNEL=beta",
+        "1",
+    ),
+    (
+        "beta-release-newer",
+        "beta",
+        {"stable": "3.0.0", "beta": "3.0.0-rc14"},
+        "stable",
+        "the newest release (3.0.0) is newer than the newest test version (3.0.0-rc14)",
+        "",
+    ),
+    ("beta-test-newer", "beta", {"stable": "3.0.0", "beta": "3.1.0-rc10"}, "beta", "", ""),
+    ("beta-rc-order", "beta", {"stable": "3.0.0-rc9", "beta": "3.0.0-rc10"}, "beta", "", ""),
+    ("beta-no-release", "beta", {"beta": "3.0.0-rc14"}, "beta", "", ""),
+    ("beta-no-test-version", "beta", {"stable": "3.0.0"}, "stable", "is newer", ""),
+    ("edge", "edge", {"stable": "3.0.0"}, "edge", "", ""),
+]
+
+
+@pytest.mark.parametrize(
+    ("channel", "tags", "image", "note", "missing"),
+    [case[1:] for case in IMAGE_CASES],
+    ids=[case[0] for case in IMAGE_CASES],
+)
+def test_the_installer_picks_the_newest_image_of_the_channel(
+    tmp_path: Path,
+    channel: str | None,
+    tags: dict[str, str],
+    image: str,
+    note: str,
+    missing: str,
+) -> None:
+    env = {"PALAIA_CHANNEL": channel} if channel else {}
+    got_image, got_note, got_missing, _ = _resolve(tmp_path, tags, **env)
+    assert got_image == f"ghcr.io/byte5ai/palaia:{image}"
+    assert (note in got_note) if note else got_note == ""
+    assert got_missing == missing
+
+
+def test_the_fallback_says_so_in_one_plain_line(tmp_path: Path) -> None:
+    _, note, _, _ = _resolve(tmp_path, {"beta": "3.0.0-rc14"})
+    assert note == (
+        "no release of palaia exists yet, so this installs a test version (the newest beta)."
+    )
+
+
+def test_a_registry_it_cannot_reach_keeps_the_channel(tmp_path: Path) -> None:
+    """The pull then names the problem; a guess would be worse."""
+    image, note, missing, _ = _resolve(tmp_path, {}, down=True)
+    assert (image, note, missing) == ("ghcr.io/byte5ai/palaia:stable", "", "")
+
+
+def test_a_pinned_image_asks_no_registry(tmp_path: Path) -> None:
+    image, note, _, calls = _resolve(
+        tmp_path, {}, PALAIA_IMAGE="ghcr.io/byte5ai/palaia:3.0.0-rc13", PALAIA_CHANNEL="beta"
+    )
+    assert (image, note, calls) == ("ghcr.io/byte5ai/palaia:3.0.0-rc13", "", [])
+
+
+def test_the_install_stops_before_any_change_when_no_release_exists_for_stable() -> None:
+    text = SCRIPT.read_text(encoding="utf-8")
+    image = text.index("# --- Image ---")
+    block = text[image : text.index('log "pulling ${IMAGE} ..."', image)]
+    assert "resolve_image </dev/null" in block
+    assert '[ -z "$IMAGE_MISSING" ] || die "$IMAGE_NOTE"' in block
+    assert '[ -z "$IMAGE_NOTE" ] || log "$IMAGE_NOTE"' in block
+
+
+def test_the_check_says_which_image_and_that_an_update_helper_comes(tmp_path: Path) -> None:
+    _server(tmp_path)
+    _stub(tmp_path, "curl", FAKE_CURL)
+    (tmp_path / "fake" / "tag-beta").write_text("3.0.0-rc14", encoding="utf-8")
+    (tmp_path / "units").mkdir()
+    _stub(tmp_path, "systemctl", "exit 0\n")
+    result = _sh(tmp_path, "check_report\n", UPDATER_UNITS=str(tmp_path / "units"))
+    assert result.returncode == 0, result.stderr
+    lines = result.stdout.splitlines()
+    assert (
+        "palaia check: image: ghcr.io/byte5ai/palaia:beta — no release of palaia exists yet, "
+        "so this installs a test version (the newest beta)."
+    ) in lines
+    assert any(
+        line.startswith("palaia check: update button: the installer adds a small update helper")
+        and "no open port" in line
+        for line in lines
+    )
+    assert lines[-1] == "palaia check: options: none"
+
+
+# ---------------------------------------------------------------------------
+# The update button's host helper (issue #783), installed for real into a
+# temporary tree: the program, its two units with the data volume's host/
+# folder filled in, its configuration and host/updater.json.
+# ---------------------------------------------------------------------------
+
+UPDATER_SOURCE = SCRIPT.parent / "palaia-updater.py"
+PI_SYSTEMD = SCRIPT.parent / "pi-image" / "systemd"
+
+
+def _install_updater(
+    tmp_path: Path, volume: str, *, systemd: bool = True, **env: str
+) -> subprocess.CompletedProcess[str]:
+    fake = tmp_path / "fake"
+    fake.mkdir(exist_ok=True)
+    _stub(tmp_path, "docker", FAKE_DOCKER)
+    _stub(tmp_path, "systemctl", f'echo "systemctl $*" >> "{fake}/systemctl.log"\n')
+    units = tmp_path / "units"
+    if systemd:
+        units.mkdir(exist_ok=True)
+    body = (
+        "set -eu\n"
+        + HELPERS
+        + "".join(
+            _function(name)
+            for name in (
+                "install_updater",
+                "updater_path_unit",
+                "updater_service_unit",
+                "updater_source",
+            )
+        )
+        + "install_updater\n"
+    )
+    base = {
+        "SUDO": "",
+        "DOCKER": "docker",
+        "VOLUME": volume,
+        "CONTAINER_NAME": "palaia",
+        "FAKE": str(fake),
+        "UPDATER_BIN": str(tmp_path / "lib" / "palaia-updater"),
+        "UPDATER_UNITS": str(units),
+        "PALAIA_UPDATER_CONFIG": str(tmp_path / "etc" / "updater.conf"),
+        "PALAIA_UPDATER_DATA_UID": str(os.getuid()),
+        "HOME": str(tmp_path),
+    }
+    return _run(body, {**base, **env}, tmp_path)
+
+
+def _config(tmp_path: Path) -> dict[str, object]:
+    import json
+
+    return dict(json.loads((tmp_path / "etc" / "updater.conf").read_text(encoding="utf-8")))
+
+
+def test_the_updater_watches_the_named_volumes_host_folder(tmp_path: Path) -> None:
+    mount = tmp_path / "docker" / "volumes" / "palaia_home" / "_data"
+    mount.mkdir(parents=True)
+    (tmp_path / "fake").mkdir()
+    (tmp_path / "fake" / "volume-palaia_home").write_text(f"{mount}\n", encoding="utf-8")
+    result = _install_updater(tmp_path, "palaia_home")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "update button: on" in result.stdout
+    program = tmp_path / "lib" / "palaia-updater"
+    assert program.read_text(encoding="utf-8") == UPDATER_SOURCE.read_text(encoding="utf-8")
+    assert stat.S_IMODE(program.stat().st_mode) == 0o755
+    path_unit = (tmp_path / "units" / "palaia-updater.path").read_text(encoding="utf-8")
+    assert f"PathExists={mount}/host/update-request.json\n" in path_unit
+    assert "@HOST_DIR@" not in path_unit
+    assert (tmp_path / "units" / "palaia-updater.service").read_text(encoding="utf-8") == (
+        PI_SYSTEMD / "palaia-updater.service"
+    ).read_text(encoding="utf-8")
+    assert _config(tmp_path) == {
+        "kind": "installer",
+        "host_dir": f"{mount}/host",
+        "container": "palaia",
+        "install_options": {"PALAIA_CONTAINER_NAME": "palaia"},
+    }
+    assert (mount / "host" / "updater.json").read_text(encoding="utf-8").count('"installer"') == 1
+    assert (tmp_path / "fake" / "systemctl.log").read_text(encoding="utf-8").splitlines() == [
+        "systemctl daemon-reload",
+        "systemctl enable palaia-updater.path palaia-updater.service",
+        "systemctl restart palaia-updater.path",
+    ]
+
+
+def test_a_data_folder_of_its_own_is_watched_where_it_is(tmp_path: Path) -> None:
+    folder = tmp_path / "srv" / "palaia-data"
+    folder.mkdir(parents=True)
+    result = _install_updater(tmp_path, f"{folder}/", PALAIA_VOLUME=f"{folder}/")
+    assert result.returncode == 0, result.stdout + result.stderr
+    path_unit = (tmp_path / "units" / "palaia-updater.path").read_text(encoding="utf-8")
+    assert f"PathExists={folder}/host/update-request.json\n" in path_unit
+    assert (folder / "host" / "updater.json").is_file()
+    options = _config(tmp_path)["install_options"]
+    assert options == {"PALAIA_CONTAINER_NAME": "palaia", "PALAIA_VOLUME": f"{folder}/"}
+
+
+def test_the_options_a_rerun_needs_are_kept_and_no_key(tmp_path: Path) -> None:
+    folder = tmp_path / "data"
+    folder.mkdir()
+    result = _install_updater(
+        tmp_path,
+        str(folder),
+        CONTAINER_NAME="hub",
+        PALAIA_NO_TAILSCALE="1",
+        PALAIA_CLOUD="0",
+        PALAIA_TS_HOSTNAME="mcp",
+        PALAIA_TS_LOGIN_SERVER="https://headscale.example",
+        PALAIA_TSKEY="tskey-auth-secret",
+        PALAIA_SETUP_CODE="ABCD-EFGH-IJKL",
+        PALAIA_INSTALL_PORT="8430",
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    config = _config(tmp_path)
+    assert config["container"] == "hub"
+    assert config["install_options"] == {
+        "PALAIA_CONTAINER_NAME": "hub",
+        "PALAIA_NO_TAILSCALE": "1",
+        "PALAIA_CLOUD": "0",
+        "PALAIA_TS_HOSTNAME": "mcp",
+        "PALAIA_TS_LOGIN_SERVER": "https://headscale.example",
+    }
+    text = (tmp_path / "etc" / "updater.conf").read_text(encoding="utf-8")
+    assert "tskey" not in text and "ABCD" not in text
+
+
+def test_without_systemd_the_button_stays_off_and_nothing_is_written(tmp_path: Path) -> None:
+    folder = tmp_path / "data"
+    folder.mkdir()
+    result = _install_updater(tmp_path, str(folder), systemd=False)
+    assert result.returncode == 0, result.stderr
+    assert "update button stays off" in result.stdout
+    assert not (tmp_path / "lib").exists()
+    assert not (folder / "host").exists()
+
+
+def test_a_folder_name_a_unit_cannot_watch_keeps_the_button_off(tmp_path: Path) -> None:
+    folder = tmp_path / "my data"
+    folder.mkdir()
+    result = _install_updater(tmp_path, str(folder))
+    assert result.returncode == 0, result.stderr
+    assert "update button stays off" in result.stdout
+    assert not (tmp_path / "units" / "palaia-updater.path").exists()
+
+
+def test_the_updater_is_installed_once_the_hub_has_started() -> None:
+    """After start_hub: the volume exists then (Docker creates it with the
+    hub's ownership on the first start) and before the readiness wait, so a
+    hub that is slow to answer still gets its updater."""
+    text = SCRIPT.read_text(encoding="utf-8")
+    start = text.index("start_hub || die")
+    assert text.index("install_updater </dev/null", start) < text.index("# --- Readiness", start)
