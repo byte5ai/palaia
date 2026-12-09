@@ -16,9 +16,10 @@ from fastapi.routing import APIRoute
 
 from palaia_hub.admin import ROUTE_EXCEPTIONS, AdminToolkit
 from palaia_hub.admin.invoker import walk_routes
-from palaia_hub.admin.settings import mode_settings
+from palaia_hub.admin.settings import mode_settings, update_settings
 from palaia_hub.modes.api import ModeChangeRequest
 from palaia_hub.serve import ProductionApp
+from palaia_hub.update_api import UpdateChannelIn
 
 pytestmark = pytest.mark.anyio
 
@@ -130,8 +131,9 @@ async def test_every_tool_with_a_json_body_route_declares_its_model(
         ("POST", "/api/vaults/{vault_key}/close"),
         # The consent token the tool fetches itself, after the plan check.
         ("POST", "/api/market/installed/{upstream_key}/update"),
-        # palaia_settings_set: one setting per call, checked by the test below.
+        # palaia_settings_set: one setting per call, checked by the tests below.
         ("POST", "/api/mode"),
+        ("PUT", "/api/update/channel"),
     }
     for route in walk_routes(production_oauth.app.routes):
         if not isinstance(route, APIRoute) or not route.dependant.body_params:
@@ -160,3 +162,19 @@ async def test_every_field_of_the_mode_route_is_a_setting(production_oauth: Prod
         for value in setting.choices:
             ModeChangeRequest.model_validate({setting.key: value})
         assert field.default is None, setting.key
+
+
+async def test_every_field_of_the_update_channel_route_is_a_setting(
+    production_oauth: ProductionApp,
+) -> None:
+    route = next(
+        r
+        for r in walk_routes(production_oauth.app.routes)
+        if isinstance(r, APIRoute) and r.path == "/api/update/channel" and "PUT" in r.methods
+    )
+    assert route.dependant.body_params[0].field_info.annotation is UpdateChannelIn
+    settings = update_settings()
+    assert {s.key for s in settings} == set(UpdateChannelIn.model_fields)
+    for setting in settings:
+        for value in setting.choices:
+            UpdateChannelIn.model_validate({setting.key: value})

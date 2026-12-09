@@ -44,10 +44,11 @@ from ..oauth.sign_ins_api import SignInAdminRequest, SignOutRequest
 from ..stash_api import SetBody
 from ..telegram.dashboard_api import BotCreate, BotUpdate, GrantUpdate
 from ..telegram.models import TelegramRoute
+from ..update_api import UpdateInstallIn
 from ..upstream.api import ConnectUpstreamRequest, SecretPutRequest, UpdateUpstreamRequest
 from ..vault_remote_api import VaultRemoteIn
 from .guard import AdminCaller
-from .settings import Setting, mode_settings, settings_by_key
+from .settings import Setting, mode_settings, settings_by_key, update_settings
 from .tools import (
     CONFIRM_ARG,
     CONFIRM_SCHEMA,
@@ -124,6 +125,7 @@ def status_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
     async def status(context: CallContext, arguments: dict[str, Any]) -> Any:
         info = await context.maybe("GET", "/api/info") or {}
         update = await context.maybe("GET", "/api/update/check")
+        update_status = await context.maybe("GET", "/api/update/status") or {}
         vaults = await context.maybe("GET", "/api/vaults") or []
         tokens = await context.maybe("GET", "/api/auth/tokens") or []
         sign_ins = await context.maybe("GET", "/api/auth/sign-ins") or []
@@ -137,6 +139,9 @@ def status_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
             "image_channel": info.get("channel"),
             "uptime_seconds": info.get("uptime_seconds"),
             "update": update,
+            "update_channel": update_status.get("update_channel"),
+            "update_running": update_status.get("pending"),
+            "last_update": update_status.get("last_run"),
             "memories": [
                 {
                     "key": v.get("key"),
@@ -290,6 +295,98 @@ def settings_family(toolkit: AdminToolkit, settings: Sequence[Setting]) -> list[
             ),
             preview=preview_set,
             lockout=lockout,
+        ),
+    ]
+
+
+# --------------------------------------------------------------------- updates
+
+UPDATE_INSTALL = RouteRef("POST", "/api/update/install")
+
+
+def updates_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
+    """SPEC-501 amendment: check, install and follow updates, through the
+    dashboard's own ``/api/update/*`` routes (one ``UpdateService``)."""
+
+    async def version_to_install(
+        context: CallContext, arguments: dict[str, Any]
+    ) -> tuple[str, dict[str, Any]]:
+        check = await context.route("GET", "/api/update/check") or {}
+        wanted = arguments.get("version") or check.get("latest_version")
+        if check.get("state") != "update_available" or not wanted:
+            raise AdminToolError(
+                f"There is no update to install: palaia {check.get('current_version')} on "
+                f"the {check.get('channel')} channel is {check.get('state')}"
+                + (f" ({check['reason']})" if check.get("reason") else "")
+                + "."
+            )
+        if not check.get("updater_present"):
+            raise AdminToolError(
+                "This palaia cannot update itself: its server has no updater. "
+                + str((check.get("guidance") or {}).get("message") or "")
+            )
+        return str(wanted), check
+
+    async def preview_install(context: CallContext, arguments: dict[str, Any]) -> str:
+        version, check = await version_to_install(context, arguments)
+        return (
+            f"install palaia {version} in place of {check.get('current_version')} "
+            f"({check.get('channel')} channel). palaia restarts while it updates: every AI "
+            "app, this one included, loses its connection for a minute or two and "
+            "reconnects. palaia_update_status shows how it went."
+        )
+
+    async def install(context: CallContext, arguments: dict[str, Any]) -> Any:
+        version, _check = await version_to_install(context, arguments)
+        return await context.route(
+            UPDATE_INSTALL.method, UPDATE_INSTALL.path, json_body={"version": version}
+        )
+
+    return [
+        AdminToolSpec(
+            name="palaia_update_check",
+            family="updates",
+            description=(
+                "Check now whether a newer palaia is available on this palaia's update "
+                "channel, and whether it can install it itself."
+            ),
+            parameters=object_schema({}),
+            handler=_get("/api/update/check"),
+            read_only=True,
+        ),
+        AdminToolSpec(
+            name="palaia_update_status",
+            family="updates",
+            description=(
+                "The update channel, whether this server has an updater, an update waiting "
+                "to be installed, and how the last update went."
+            ),
+            parameters=object_schema({}),
+            handler=_get("/api/update/status"),
+            read_only=True,
+        ),
+        AdminToolSpec(
+            name="palaia_update_install",
+            family="updates",
+            description=(
+                "Install the available palaia update, as the dashboard's Update now does. "
+                "palaia restarts while it updates. Without confirm it says which version "
+                "would be installed."
+            ),
+            parameters=object_schema(
+                {
+                    "version": string_param(
+                        "The version to install; leave out for the one palaia_update_check "
+                        "offers. Only that one is accepted."
+                    ),
+                    CONFIRM_ARG: CONFIRM_SCHEMA,
+                }
+            ),
+            handler=install,
+            routes=(UPDATE_INSTALL,),
+            body_models=((UPDATE_INSTALL, UpdateInstallIn),),
+            confirm="always",
+            preview=preview_install,
         ),
     ]
 
@@ -1480,10 +1577,11 @@ def build_catalog(
     toolkit: AdminToolkit, extra_settings: Sequence[Setting] = ()
 ) -> list[AdminToolSpec]:
     """Every admin tool of this hub."""
-    settings = [*mode_settings(), *extra_settings]
+    settings = [*mode_settings(), *update_settings(), *extra_settings]
     return [
         *status_family(toolkit),
         *settings_family(toolkit, settings),
+        *updates_family(toolkit),
         *lifecycle_family(toolkit),
         *backups_family(toolkit),
         *memories_family(toolkit),

@@ -21,6 +21,8 @@ Kind = Literal["choice", "boolean", "text"]
 
 MODE_ROUTE = RouteRef("POST", "/api/mode")
 MODE_READ = RouteRef("GET", "/api/mode")
+UPDATE_CHANNEL_ROUTE = RouteRef("PUT", "/api/update/channel")
+UPDATE_STATUS_READ = RouteRef("GET", "/api/update/status")
 
 
 @dataclass(frozen=True)
@@ -228,6 +230,40 @@ def mode_settings() -> list[Setting]:
         choices=("tailscale", "cloudflared", "reverse_proxy"),
     )
     return settings
+
+
+def update_settings() -> list[Setting]:
+    """Settings › About & updates: what ``PUT /api/update/channel`` changes
+    (SPEC-501 amendment), through the same :class:`~palaia_hub.update_service.
+    UpdateService` the dashboard uses."""
+
+    async def read(context: CallContext) -> Any:
+        status = await context.route(UPDATE_STATUS_READ.method, UPDATE_STATUS_READ.path)
+        return status.get("update_channel") if isinstance(status, dict) else None
+
+    async def write(context: CallContext, value: Any) -> Any:
+        return await context.route(
+            UPDATE_CHANNEL_ROUTE.method,
+            UPDATE_CHANNEL_ROUTE.path,
+            json_body={"update_channel": value},
+        )
+
+    return [
+        Setting(
+            key="update_channel",
+            kind="choice",
+            description=(
+                "Which updates palaia offers: stable (releases only) or beta (test versions "
+                "too). It only changes what the next check looks for; nothing is installed."
+            ),
+            where="Settings › About & updates",
+            read=read,
+            write=write,
+            route=UPDATE_CHANNEL_ROUTE,
+            choices=("stable", "beta"),
+            applies="at the next update check, no restart",
+        )
+    ]
 
 
 def settings_by_key(settings: Sequence[Setting]) -> dict[str, Setting]:

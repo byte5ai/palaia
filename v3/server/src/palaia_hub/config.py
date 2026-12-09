@@ -437,19 +437,26 @@ market:
 #       path: /mnt/nas/palaia-backups
 #       keep_last: 7
 
-# SPEC-501: which release stream this hub tracks, and where it is running.
-# Neither is meant to be hand-edited on a normal install — the container
-# image bakes `channel` in at build time (baked from the image tag: `stable`
-# for a release, `beta` for a pre-release, `edge` for every `main` build),
-# and each app-store package sets `deployment` to its own platform. They
-# only decide what `GET /api/update/check` compares against and what the
-# dashboard's "Update available" banner tells you to do next — neither
-# changes how the hub itself runs.
+# SPEC-501: which release stream this image came from, and where it is
+# running. Neither is meant to be hand-edited on a normal install — the
+# container image bakes `channel` in at build time (baked from the image tag:
+# `stable` for a release, `beta` for a pre-release, `edge` for every `main`
+# build), and each app-store package sets `deployment` to its own platform.
+# `deployment` decides what the dashboard tells you to do to update; an
+# `edge` image is never checked for updates. Neither changes how the hub
+# itself runs.
 #   channel: edge | beta | stable
 #   deployment: compose | umbrel | casaos | runtipi | truenas |
 #               home_assistant | unknown
 channel: edge
 deployment: unknown
+
+# Which updates this hub offers you (SPEC-501, amendment 2026-12-09) — your
+# choice, changeable in the dashboard under Settings › Updates:
+#   stable — releases only (the default)
+#   beta   — test versions too: whichever of the newest release and the
+#            newest test version is newer
+# update_channel: stable
 """
 )
 
@@ -1129,13 +1136,23 @@ class HubConfig(BaseModel):
     log_format: Literal["human", "json"] = "human"
     graceful_shutdown_timeout: float = Field(30.0, ge=0)
     auth_enabled: bool = True
-    #: Which release stream this hub tracks (SPEC-501). Baked into the
-    #: container image at build time (``PALAIA_CHANNEL``) from the GHCR tag
-    #: the image was published under — a release tag becomes ``stable`` (or
-    #: ``beta`` for a pre-release), a plain ``main`` build stays ``edge``.
-    #: ``GET /api/update/check`` compares this hub's own version against
-    #: this channel's latest published version, never a different one.
+    #: Which release stream this *image* came from (SPEC-501). Baked into
+    #: the container image at build time (``PALAIA_CHANNEL``) from the GHCR
+    #: tag the image was published under — a release tag becomes ``stable``
+    #: (or ``beta`` for a pre-release), a plain ``main`` build stays
+    #: ``edge``. Since the amendment of 2026-12-09 it no longer decides what
+    #: the update check compares against (that is ``update_channel``); it
+    #: stays visible as the image's own channel, and an ``edge`` image is
+    #: never version-checked.
     channel: Literal["edge", "beta", "stable"] = "edge"
+    #: Which updates this hub offers (SPEC-501 amendment 2026-12-09): the
+    #: user's own setting, changed in Settings › Updates or through
+    #: :class:`palaia_hub.update_service.UpdateService`. ``stable`` offers
+    #: final releases only; ``beta`` offers the newer of the newest release
+    #: and the newest test version. Deliberately not an environment
+    #: override: the dashboard writes it to this file, and an environment
+    #: variable would silently undo that choice on the next start.
+    update_channel: Literal["stable", "beta"] = "stable"
     #: Where this hub is running (SPEC-501) — purely descriptive, like
     #: ``exposure`` above. Set by each app-store package's own manifest
     #: (``PALAIA_DEPLOYMENT``); ``compose`` in the shipped

@@ -10,6 +10,7 @@ checked structurally instead: the workflow YAML actually wires what
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
 import shlex
 import shutil
@@ -112,14 +113,24 @@ def _cut_guard_script() -> str:
 
 
 def _run_compute_tags(
-    tmp_path: Path, *, ref: str, version_file: str, channel_input: str = "none"
+    tmp_path: Path,
+    *,
+    ref: str,
+    version_file: str,
+    channel_input: str = "none",
+    current_beta: str = "",
 ) -> tuple[subprocess.CompletedProcess[str], dict[str, str]]:
     """Run the real `Compute tags` step under bash, the way Actions would:
     `${{ github.event.inputs.channel }}` substituted, `v3/VERSION` read from
-    the working directory, outputs collected from `$GITHUB_OUTPUT`."""
+    the working directory, `CURRENT_BETA_VERSION` set to what the preceding
+    step read from `beta` (empty: no `beta` published), `v3/tools` the
+    repository's own, outputs collected from `$GITHUB_OUTPUT`."""
     script = _compute_tags_script().replace("${{ github.event.inputs.channel }}", channel_input)
     (tmp_path / "v3").mkdir(exist_ok=True)
     (tmp_path / "v3" / "VERSION").write_text(version_file + "\n", encoding="utf-8")
+    tools = tmp_path / "v3" / "tools"
+    if not tools.exists():
+        tools.symlink_to(_V3_ROOT / "tools", target_is_directory=True)
     output_file = tmp_path / "github_output"
     output_file.write_text("", encoding="utf-8")
     env = {
@@ -128,6 +139,7 @@ def _run_compute_tags(
         "GITHUB_SHA": "0123456789abcdef0123456789abcdef01234567",
         "GITHUB_OUTPUT": str(output_file),
         "IMAGE": "ghcr.io/byte5ai/palaia",
+        "CURRENT_BETA_VERSION": current_beta,
     }
     result = subprocess.run(
         ["bash", "-e", "-c", script],
@@ -166,14 +178,174 @@ def test_any_semver_suffix_publishes_to_the_beta_channel_never_stable(
 
 @_NEEDS_BASH
 def test_a_final_version_publishes_to_stable(tmp_path: Path) -> None:
-    result, outputs = _run_compute_tags(tmp_path, ref="refs/tags/v3.3.0.0", version_file="3.0.0")
+    result, outputs = _run_compute_tags(
+        tmp_path, ref="refs/tags/v3.3.0.0", version_file="3.0.0", current_beta="3.1.0-rc1"
+    )
     assert result.returncode == 0, result.stderr
     assert outputs["channel"] == "stable"
     tags = outputs["tags"].split(",")
     assert "ghcr.io/byte5ai/palaia:stable" in tags
+    # `beta` already carries a newer test version: it stays where it is.
     assert "ghcr.io/byte5ai/palaia:beta" not in tags
     assert "ghcr.io/byte5ai/palaia:3.0.0" in tags
     assert outputs["annotation_version"] == "3.0.0"
+
+
+# ---------------------------------------------------------------------------
+# SPEC-501 amendment 2026-12-09: a final release also moves `beta` when it is
+# newer than the version `beta` carries now — `beta` means "the newest of
+# both", for a hub (which reads both tags) and for a plain `docker pull`.
+# ---------------------------------------------------------------------------
+
+
+@_NEEDS_BASH
+@pytest.mark.parametrize(
+    ("release", "current_beta", "moves_beta"),
+    [
+        ("3.0.0", "3.0.0-rc14", True),  # the release of the last rc
+        ("3.0.1", "3.0.0", True),  # beta was moved by the previous release
+        ("3.0.0", "", True),  # no beta published yet
+        ("3.0.1", "3.1.0-rc1", False),  # a newer test version is on beta
+        ("3.0.0", "3.0.0", False),  # the same release built again
+        ("3.0.10", "3.0.9", True),  # numeric, not lexical
+    ],
+)
+def test_a_final_release_moves_beta_only_when_it_is_newer(
+    tmp_path: Path, release: str, current_beta: str, moves_beta: bool
+) -> None:
+    result, outputs = _run_compute_tags(
+        tmp_path, ref=f"refs/tags/v3.{release}", version_file=release, current_beta=current_beta
+    )
+    assert result.returncode == 0, result.stderr
+    tags = outputs["tags"].split(",")
+    assert "ghcr.io/byte5ai/palaia:stable" in tags
+    assert ("ghcr.io/byte5ai/palaia:beta" in tags) is moves_beta
+    # The image of a release still says it is a release.
+    assert outputs["channel"] == "stable"
+
+
+@_NEEDS_BASH
+def test_a_pre_release_still_never_moves_stable_whatever_beta_carries(tmp_path: Path) -> None:
+    result, outputs = _run_compute_tags(
+        tmp_path, ref="refs/tags/v3.3.2.0-rc1", version_file="3.2.0-rc1", current_beta="3.1.0"
+    )
+    assert result.returncode == 0, result.stderr
+    tags = outputs["tags"].split(",")
+    assert "ghcr.io/byte5ai/palaia:beta" in tags
+    assert "ghcr.io/byte5ai/palaia:stable" not in tags
+
+
+def test_the_beta_version_is_read_before_the_build_and_only_for_a_final_release() -> None:
+    steps = _load_workflow()["jobs"]["build-and-push"]["steps"]
+    ids = [step.get("id") for step in steps]
+    read = steps[ids.index("beta")]
+    assert ids.index("beta") < ids.index("tags")
+    build = next(i for i, step in enumerate(steps) if "build-push-action" in step.get("uses", ""))
+    assert ids.index("beta") < build
+    assert read["if"] == "startsWith(github.ref, 'refs/tags/v3.') && !contains(github.ref, '-')"
+    assert "beta_follows_release.py read" in read["run"]
+    tags_step = steps[ids.index("tags")]
+    assert tags_step["env"]["CURRENT_BETA_VERSION"] == "${{ steps.beta.outputs.version }}"
+
+
+def _beta_tool():  # noqa: ANN202 - a module loaded from a path
+    spec = importlib.util.spec_from_file_location(
+        "beta_follows_release", _V3_ROOT / "tools" / "beta_follows_release.py"
+    )
+    assert spec is not None and spec.loader is not None
+    tool = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+    return tool
+
+
+_ORDERING_SAMPLES = [
+    "3.0.0",
+    "3.0.0-rc1",
+    "3.0.0-rc2",
+    "3.0.0-rc10",
+    "3.0.0-beta.2",
+    "3.0.0-beta.11",
+    "3.0.0-alpha",
+    "3.0.0-1",
+    "3.0.1",
+    "3.1.0-rc1",
+    "3.1.0",
+    "3.10.0",
+    "0.0.0+edge.0123456789ab",
+    "not-a-version",
+]
+
+
+@pytest.mark.parametrize("left", _ORDERING_SAMPLES)
+def test_the_release_tool_orders_versions_exactly_like_the_hub(left: str) -> None:
+    from palaia_hub.update import _compare_versions, _parse_version
+
+    tool = _beta_tool()
+    for right in _ORDERING_SAMPLES:
+        assert tool.parse_version(right) == _parse_version(right), right
+        hub_says_newer = _compare_versions(left, right) == "update_available"
+        assert tool.is_newer(right, left) is hub_says_newer, (right, left)
+
+
+def _fake_registry(answers: dict[str, tuple[int, object]]):  # noqa: ANN202
+    seen: list[str] = []
+
+    def fetch(url: str, headers: dict[str, str]) -> tuple[int, bytes]:
+        seen.append(url)
+        if "/token?" in url:
+            assert "scope=repository%3Abyte5ai%2Fpalaia%3Apull" in url
+            return 200, b'{"token": "t"}'
+        assert headers["Authorization"] == "Bearer t"
+        status, document = answers[url.rsplit("/", 1)[-1]]
+        return status, json.dumps(document).encode()
+
+    return fetch, seen
+
+
+_ANNOTATED = {"annotations": {"org.opencontainers.image.version": "3.1.0-rc1"}}
+_LINUX = {"os": "linux", "architecture": "amd64"}
+
+
+@pytest.mark.parametrize(
+    ("answers", "expected"),
+    [
+        ({"beta": (404, {})}, None),
+        ({"beta": (200, {"manifests": [], **_ANNOTATED})}, "3.1.0-rc1"),
+        (
+            {"beta": (200, {"manifests": [{"platform": _LINUX, "digest": "d", **_ANNOTATED}]})},
+            "3.1.0-rc1",
+        ),
+        (
+            {
+                "beta": (200, {"manifests": [{"platform": _LINUX, "digest": "sha256:c"}]}),
+                "sha256:c": (200, _ANNOTATED),
+            },
+            "3.1.0-rc1",
+        ),
+    ],
+)
+def test_the_release_tool_reads_the_annotation_where_the_hub_reads_it(
+    answers: dict[str, tuple[int, object]], expected: str | None
+) -> None:
+    fetch, _ = _fake_registry(answers)
+    assert _beta_tool().read_tag_version("ghcr.io/byte5ai/palaia", "beta", fetch) == expected
+
+
+@pytest.mark.parametrize(
+    "answers",
+    [
+        {"beta": (503, {})},
+        {"beta": (200, {"manifests": []})},
+        {"beta": (200, ["not", "an", "object"])},
+    ],
+)
+def test_the_release_tool_fails_instead_of_guessing(
+    answers: dict[str, tuple[int, object]],
+) -> None:
+    tool = _beta_tool()
+    fetch, _ = _fake_registry(answers)
+    with pytest.raises(tool.ReadError):
+        tool.read_tag_version("ghcr.io/byte5ai/palaia", "beta", fetch)
 
 
 @_NEEDS_BASH

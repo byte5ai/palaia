@@ -9,6 +9,9 @@ without the scope sees none of the tools and cannot call them.
 
 from __future__ import annotations
 
+import json
+from collections.abc import AsyncIterator
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -17,7 +20,12 @@ from auth._asgi_mcp_client import mcp_client_transport
 from fastmcp import Client
 from fastmcp.exceptions import ToolError
 
-from palaia_hub.serve import ProductionApp
+import palaia_hub.update_service as service_module
+from palaia_hub.config import load_config
+from palaia_hub.serve import ProductionApp, build_production_app
+from palaia_hub.update import UpdateCheckResult, update_guidance
+from palaia_hub.update_service import REQUEST_FILE, UPDATER_FILE
+from palaia_hub.vault import VaultRegistry
 
 from .conftest import VAULT_SCOPES
 
@@ -113,3 +121,90 @@ async def test_admin_lists_changes_a_setting_runs_an_action_and_is_journaled(
         if envelope.event == "admin.action":
             published.append(envelope.data["tool"])
     assert published == [tool for tool, _ in calls]
+
+
+def _offer_update(seen: list[str]) -> Any:
+    """Stands in for the registry: every check offers 9.9.9."""
+
+    async def check(*, channel: str, current_version: str, deployment: str, **_: Any) -> Any:
+        seen.append(channel)
+        return UpdateCheckResult(
+            state="update_available",
+            channel=channel,  # type: ignore[arg-type]
+            current_version=current_version,
+            latest_version="9.9.9",
+            latest_tag="beta" if channel == "beta" else "stable",
+            checked_at=1.0,
+            deployment=deployment,
+            guidance=update_guidance(deployment),
+        )
+
+    return check
+
+
+@pytest.fixture
+async def release_hub(tmp_path: Path) -> AsyncIterator[ProductionApp]:
+    """A release image (``channel: stable``) whose server has an updater."""
+    registry = VaultRegistry(tmp_path)
+    await registry.create("work", tmp_path / "vaults" / "work", purpose="Work notes.")
+    (tmp_path / "config.yaml").write_text(
+        "mode: locked\n"
+        "channel: stable\n"
+        "gateway:\n"
+        "  profiles:\n"
+        "    - path: default\n"
+        "      vaults: [work]\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "host").mkdir()
+    (tmp_path / "host" / UPDATER_FILE).write_text(
+        '{"kind": "installer", "updater_version": 1}', encoding="utf-8"
+    )
+    config = load_config(home=tmp_path, create_if_missing=False)
+    built = await build_production_app(config, home=tmp_path)
+    try:
+        async with built.app.router.lifespan_context(built.app):
+            yield built
+    finally:
+        await built.dynamic_gateway.aclose()
+        if built.stash_store is not None:
+            built.stash_store.close()
+
+
+async def test_admin_switches_to_beta_checks_and_installs_the_update(
+    release_hub: ProductionApp, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """SPEC-703 acceptance: switch ``update_channel`` to beta, run
+    ``palaia_update_check``, and ``palaia_update_install`` with confirm writes
+    the updater request; the journal shows all three calls."""
+    seen: list[str] = []
+    monkeypatch.setattr(service_module, "check_for_update", _offer_update(seen))
+    toolkit = release_hub.admin_toolkit
+    assert toolkit is not None
+    token = release_hub.token_store.create("ops", "default", ["hub:admin"])
+    request_file = tmp_path / "host" / REQUEST_FILE
+    transport = mcp_client_transport(release_hub.app, PROFILE_URL, token=token.token)
+    async with Client(transport) as client:
+        switched = await client.call_tool(
+            "palaia_settings_set", {"key": "update_channel", "value": "beta"}
+        )
+        checked = await client.call_tool("palaia_update_check", {})
+        preview = await client.call_tool("palaia_update_install", {})
+        assert not request_file.exists()
+        installed = await client.call_tool("palaia_update_install", {"confirm": True})
+
+    assert _payload(switched)["result"]["current"] == "beta"
+    assert _payload(checked)["result"]["state"] == "update_available"
+    assert seen[0] == "beta"
+    assert _payload(preview)["done"] is False
+    assert "9.9.9" in _payload(preview)["preview"]
+    request = json.loads(request_file.read_text(encoding="utf-8"))
+    assert request["version"] == "9.9.9"
+    assert request["request_id"] == _payload(installed)["result"]["request_id"]
+    calls = [(e.tool, e.outcome) for e in reversed(toolkit.journal.entries())]
+    assert calls == [
+        ("palaia_settings_set", "done"),
+        ("palaia_update_check", "done"),
+        ("palaia_update_install", "preview"),
+        ("palaia_update_install", "done"),
+    ]

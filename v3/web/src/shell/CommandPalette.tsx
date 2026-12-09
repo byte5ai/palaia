@@ -62,7 +62,8 @@ const SETTINGS_KEYWORDS: Record<string, string> = {
   "/settings/backups": "backup download restore export",
   "/settings/telegram": "bot chat",
   "/settings/advanced": "tool sets memory use restart",
-  "/settings/about": "version update release",
+  "/settings/updates": "version update upgrade release channel beta test",
+  "/settings/about": "version sign-in",
 };
 
 interface NoteHit {

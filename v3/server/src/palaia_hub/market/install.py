@@ -503,6 +503,10 @@ async def _resolve_container_plan(
         kind="http",
         display_name=display_name,
         url=_addon_url(status, _container_runtime_of(entry)),
+        # A container add-on is a long-running server that may keep state
+        # per session (the browser's open page): each client keeps its own
+        # session to it (#493).
+        stateful=True,
     )
     # Only a config that validated stores anything (issue #397).
     for field_name, value in secret_values.items():

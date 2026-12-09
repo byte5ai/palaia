@@ -9,7 +9,11 @@ name: v3 hub image
 #     the bare `<version>` tag exists for Home Assistant, whose add-on model
 #     pulls `image:<config.yaml version>` (issue #394)
 #   - `beta`                    on any pre-release tag (`v3.*-*`: rc, beta,
-#                               alpha, dev — any SemVer suffix, issue #386)
+#                               alpha, dev — any SemVer suffix, issue #386),
+#                               and on a release tag whose version is newer
+#                               than the one `beta` carries now (SPEC-501
+#                               amendment 2026-12-09), so a plain
+#                               `docker pull :beta` gets the newest too
 # Independent of the v2 root `publish.yml` (PyPI/npm) — this workflow never
 # touches v2 code or v2 release tags.
 #
@@ -74,8 +78,22 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Read the beta channel's current version
+        id: beta
+        # SPEC-501 amendment 2026-12-09: a final release also moves `beta`
+        # when it is newer than the version `beta` carries now. Read before
+        # the build pushes anything; empty when no `beta` is published.
+        # Only on a final release tag — a pre-release moves `beta` anyway.
+        if: startsWith(github.ref, 'refs/tags/v3.') && !contains(github.ref, '-')
+        run: |
+          version="$(python3 v3/tools/beta_follows_release.py read --image "${IMAGE}" --tag beta)"
+          echo "Version on beta now: ${version:-none}"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
       - name: Compute tags
         id: tags
+        env:
+          CURRENT_BETA_VERSION: ${{ steps.beta.outputs.version }}
         # `channel` (SPEC-501) is baked into the image as PALAIA_CHANNEL —
         # the running hub's own answer to "which release stream am I on",
         # read back by `GET /api/update/check`. `annotation_version` is
@@ -118,6 +136,11 @@ jobs:
             else
               tags="${tags},${IMAGE}:stable"
               channel="stable"
+              # SPEC-501 amendment 2026-12-09: `beta` means "the newest of
+              # both", so a release newer than the current `beta` moves it.
+              if python3 v3/tools/beta_follows_release.py newer "${version}" "${CURRENT_BETA_VERSION:-}"; then
+                tags="${tags},${IMAGE}:beta"
+              fi
             fi
           fi
           manual_channel="${{ github.event.inputs.channel }}"

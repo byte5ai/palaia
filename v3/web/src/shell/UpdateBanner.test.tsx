@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ToastProvider } from "../components/Toast";
@@ -8,17 +9,22 @@ import { UpdateBanner } from "./UpdateBanner";
 
 function mount() {
   return render(
-    <ToastProvider>
-      <UpdateBanner />
-    </ToastProvider>,
+    <MemoryRouter>
+      <ToastProvider>
+        <UpdateBanner />
+      </ToastProvider>
+    </MemoryRouter>,
   );
 }
 
 const UPDATE_AVAILABLE: UpdateCheckResponse = {
   state: "update_available",
   channel: "stable",
+  image_channel: "stable",
   current_version: "0.1.0",
   latest_version: "0.2.0",
+  latest_tag: "stable",
+  updater_present: false,
   checked_at: 0,
   deployment: "compose",
   reason: null,
@@ -82,6 +88,32 @@ describe("UpdateBanner", () => {
     expect(screen.getByRole("button", { name: /palaia update/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /docker compose pull/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /docker compose up -d/i })).toBeInTheDocument();
+  });
+
+  it("links to Settings › Updates", async () => {
+    vi.spyOn(api, "updateCheck").mockResolvedValue(UPDATE_AVAILABLE);
+
+    mount();
+
+    const link = await screen.findByRole("link", { name: "Open Updates" });
+    expect(link).toHaveAttribute("href", "/settings/updates");
+  });
+
+  it("with a host updater it offers the one-click update instead of commands", async () => {
+    vi.spyOn(api, "updateCheck").mockResolvedValue({
+      ...UPDATE_AVAILABLE,
+      latest_version: "0.2.0-rc1",
+      latest_tag: "beta",
+      updater_present: true,
+    });
+
+    mount();
+
+    const link = await screen.findByRole("link", { name: "Update now" });
+    expect(link).toHaveAttribute("href", "/settings/updates");
+    expect(screen.getByText(/a test version/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /palaia update/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/run the update helper/i)).not.toBeInTheDocument();
   });
 
   it("a store deployment shows no commands, just the store's own name", async () => {
