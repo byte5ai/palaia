@@ -47,6 +47,59 @@ research the platform's CURRENT submission docs and cite them.
    binary swaps are explicitly NOT built.
 5. Version/channel surfaced in `/api/info` and the dashboard footer.
 
+## Amendment 2026-12-09: update channel choice and the update button (issue #783)
+
+Owner, 2026-12-09: "Beta-Kanal erlaubt Beta- und Release-Versionen, halt
+das, was aktueller ist. Ist per default off (default ist Stable). … Ein
+Update-Button muss da sein." This replaces deliverable 4's "instructions
+only" design for installer and Pi installs; store and compose installs keep
+deliverable 4 as written.
+
+1. **The update channel is the user's setting**, stored on the data volume
+   (`update_channel` in `config.yaml`, changeable in Settings › Updates and
+   through SPEC-703), values `stable` (default: "Releases only") and `beta`
+   ("Test versions too"). The channel baked into an image (`PALAIA_CHANNEL`)
+   no longer decides what the hub compares against; it stays visible as the
+   image's own channel. `edge` stays an installer variable for developers.
+2. **`beta` means the newest of both.** On `beta` the check reads the
+   version annotations of `:stable` and `:beta` and offers the newer one; on
+   `stable` it reads `:stable` only. Before the first final release there is
+   no `:stable`; a `stable` hub then reports "no release yet" (state
+   `up_to_date`, with that reason). The release workflow also moves `:beta`
+   on a final release when that release is newer than the current `:beta`,
+   so a plain `docker pull :beta` gets the newest too.
+3. **Installer default.** `get-palaia.sh` installs the newest version of the
+   chosen channel (default `stable`). While no final release exists, it
+   installs the newest test version and says so; the hub's setting stays
+   "Releases only" until the user switches.
+4. **The update button.** Installer and Pi installs get a small host
+   updater, installed with the hub: a systemd path unit watching
+   `host/update-request.json` in the hub's data volume, and a one-shot
+   root service that acts on it. The hub writes the request; nothing
+   listens on a port.
+   - The updater accepts exactly one request shape:
+     `{"action": "update", "version": "<semver>"}`. The version must
+     match a published `ghcr.io/byte5ai/palaia:<version>` tag and be newer
+     than the running one (no downgrades through this path); anything else
+     is rejected and reported.
+   - Installer install: it runs the installer of that release
+     (`https://get.palaia.ai/v3.<version>/install`, which serves the tag's
+     `get-palaia.sh` byte for byte) with `PALAIA_IMAGE` pinned to
+     `ghcr.io/byte5ai/palaia:<version>`; the installer's existing update
+     path keeps data, ports, the tailnet name and cloud access.
+   - Pi image: it pulls the pinned image, writes it into the unit's
+     environment file and restarts `palaia.service`.
+   - Progress and result go to `host/update-status.json`
+     (`running|done|failed`, version, message, last log lines); the
+     dashboard (and the restarted hub) shows them. A failed pull or start
+     leaves the old version running.
+   - Settings › Updates shows the running version, the channel choice,
+     "Check now", and *Update now* when an update is available and an
+     updater is present; without one (compose, older installs) it shows
+     deliverable 4's instructions.
+   - Installs from before this change get the updater when the installer
+     runs once more.
+
 ## Acceptance criteria
 - [ ] every store package passes its platform's validator/linter (or, where
       none exists, a schema check written here from the platform's docs,
@@ -54,6 +107,14 @@ research the platform's CURRENT submission docs and cite them.
 - [ ] update check: mocked GHCR answers drive "up to date", "update
       available", "cannot check" states end-to-end into the dashboard banner
 - [ ] channel plumbed: a beta-channel hub checks beta, stable checks stable
+- [ ] amendment 2026-12-09: a `beta` hub offers the newer of `:stable` and
+      `:beta`, a `stable` hub never offers a pre-release; the setting
+      changes the check without a restart; default is `stable`
+- [ ] amendment 2026-12-09: the updater rejects every request that is not
+      an update to a published, newer version (table-driven test); a real
+      update on a fresh VM (installer install, testlab) keeps data, port,
+      tailnet name and cloud access, and a failed pull leaves the old
+      version running
 - [ ] compose helper prints correct commands for the shipped compose file
 - [ ] jargon lint on all new user-facing copy
 

@@ -5,7 +5,7 @@ phase: 7
 depends_on: [SPEC-206, SPEC-701, SPEC-111, SPEC-104]
 model: opus-5
 effort: high
-status: draft
+status: ready
 ---
 
 # SPEC-702: Memory consolidation
