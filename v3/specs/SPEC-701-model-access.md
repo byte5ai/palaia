@@ -77,9 +77,14 @@ copies or stores them.
    - `run`: start one session of a named tool with a prompt, palaia's MCP
      endpoint URL, a session token for a palaia profile, and a time limit;
      return the tool's JSON result.
+   - `install`: run the tool's official installer (see "Install and sign
+     in from the dashboard").
+   - `login`: start the tool's own sign-in command in a terminal and
+     connect it to the dashboard (same section).
    The command line for each tool is **fixed in the helper**, not sent by
-   the hub; the hub chooses only the tool and the prompt. Adding an
-   operation (e.g. the update action of issue #783) needs a spec change.
+   the hub; the hub chooses only the tool (and, for `run`, the prompt).
+   Adding an operation (e.g. the update action of issue #783) needs a spec
+   change.
 4. **Each run is confined:** an empty working directory; only palaia's MCP
    server (per-run config where the tool supports it — `claude
    --strict-mcp-config --mcp-config`, `codex -c mcp_servers.…`; a
@@ -97,14 +102,47 @@ copies or stores them.
 6. **Logs** each run (tool, duration, outcome, no prompt content) to the
    journal; failures surface in the hub as `doctor.finding`.
 
-## No tool found
-palaia shows, per tool, the official install command and the tool's own
-headless sign-in (`claude` sign-in on the host, `codex login
---device-auth`, `agy` remote sign-in flow, `grok login --device-auth`)
-for the user to run on the server — or for their AI app to run, through
-the install skill. palaia never handles the sign-in itself. Then
-"Search again". Platforms: all four run on linux amd64 and arm64; Grok
-needs glibc ≥ 2.28 (no musl); Claude Code asks for 4 GB RAM.
+## Install and sign in from the dashboard
+The user should not need a terminal or know any command. The pattern is
+Orca's (read from Orca's runtime on 2026-12-09): a table per tool with its
+official installer, its sign-in command for a remote machine and its status
+command; Orca runs the tool's own sign-in in a terminal and only shows what
+the tool prints. The tool stores its own credentials; Orca — and palaia —
+never reads them.
+
+| Tool | Status | Sign-in on a server | Official installer |
+|---|---|---|---|
+| Claude Code | `claude auth status` | `claude auth login` | `curl -fsSL https://claude.ai/install.sh \| bash` |
+| Codex | `codex login status` | `codex login --device-auth` | `curl -fsSL https://chatgpt.com/codex/install.sh \| sh` |
+| Grok Build | probe run | `grok login --device-auth` | official installer from docs.grok.com |
+| Antigravity | probe run | `agy` remote sign-in flow (prints a link, asks for the code) | `curl -fsSL https://antigravity.google/cli/install.sh \| bash` |
+
+The helper keeps this table (installer URLs and commands are checked
+against the vendors' docs in a scheduled CI probe, so a changed URL shows
+up as a failing check, not as a broken button).
+
+Settings › AI tools (and the model step of the setup) shows one row per
+tool:
+- **Not installed** → *Install*: the helper runs the official installer as
+  the helper's user; the dashboard shows the output live and then runs
+  `detect` again.
+- **Installed, not signed in** → *Sign in*: the helper starts the tool's
+  sign-in command in a pseudo-terminal; the dashboard shows it in a small
+  terminal panel and sends the user's typing back to it. Links the tool
+  prints become buttons, a device code is shown large with a copy button
+  ("Open the link, enter this code"). When the command ends, `detect` runs
+  again and the row turns to "Signed in". palaia never parses, stores or
+  logs what passes through this terminal; it is open only for an
+  administrator's dashboard session, runs only that one command (never a
+  shell) and closes after 15 minutes at the latest.
+- **Signed in** → plan and sign-in end where the tool's own status command
+  reports them; *Sign out* runs the tool's sign-out command.
+- **Found, but cannot be confined** → shown greyed out with the reason.
+
+The install skill can do the same steps for a user who sets palaia up
+through their AI app. Platforms: all four run on linux amd64 and arm64;
+Grok needs glibc ≥ 2.28 (no musl); Claude Code asks for 4 GB RAM — the row
+says so before installing on a smaller machine.
 
 ## API keys
 Second choice, labelled as billed per use: Anthropic, OpenAI, Google
@@ -136,13 +174,19 @@ scheduled time.
    restriction check.
 3. Hub side: runner abstraction used by SPEC-206 and SPEC-702 (helper tool
    or API provider), short-lived profile tokens, spending limit.
-4. Dashboard: model step in setup, Settings › Model, install/sign-in help.
+4. Dashboard: model step in setup, Settings › AI tools with install,
+   sign-in terminal panel and sign-out, Settings › Model.
 5. Docs: which tools, how to sign in on the server, what palaia never
    touches, what runs cost.
 
 ## Acceptance criteria
-- [ ] the helper rejects any request that is not `detect` or `run` with a
-      known tool; the hub cannot pass flags or commands (test)
+- [ ] the helper rejects any request that is not `detect`, `run`,
+      `install` or `login` with a known tool; the hub cannot pass flags or
+      commands (test)
+- [ ] sign-in from the dashboard with a fake tool that prints a link and a
+      device code: link and code appear as buttons, typed input reaches the
+      tool, the row turns to "Signed in", and nothing of the session lands
+      in palaia's data, logs or database
 - [ ] no palaia file, config, log or database ever contains a tool's
       credentials (test scans the data volume after detect + run)
 - [ ] restriction check: a tool configured to allow a shell command is
