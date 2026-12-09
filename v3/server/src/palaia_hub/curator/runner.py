@@ -20,6 +20,13 @@ The loop, per SPEC-206 rules 3 and 5:
 5. **Audit it** (:mod:`palaia_hub.curator.audit`): stash + bus, and a
    ``doctor.finding`` for anything that did not land.
 
+A session stopped by the model's usage limit (a subscription's, or the
+monthly spending limit of an API key — ``SessionResult.limit_hit``,
+SPEC-701 "Usage limits") is not the capture's fault: unless verification
+finds the capture landed anyway, no failure line is appended, the pass
+stops there (every further session would hit the same limit), and the
+audit says the curator tries again at its next scheduled pass.
+
 Nothing in here is allowed to raise on a single bad capture: one unparseable
 note or one failing session must not stop the rest of the run.
 """
@@ -27,9 +34,11 @@ note or one failing session must not stop the rest of the run.
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Sequence
 from datetime import UTC, datetime
 
+from ..logging import redact
 from ..vault import ChecksumConflictError, VaultEngine, VaultError
 from .audit import CuratorAudit
 from .models import (
@@ -61,6 +70,33 @@ PROPOSED_STATUS = "proposed"
 
 def _now_iso() -> str:
     return datetime.now(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+#: The longest piece of a session's own output that reaches a capture's
+#: failure line or an audit entry.
+DETAIL_MAX_CHARS = 200
+
+_CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+_ANSI_ESCAPE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
+
+
+def session_detail(stderr: str | None) -> str:
+    """The last line of a session's stderr, safe to write into the vault.
+
+    That text comes from the model tool or the provider, so it is
+    untrusted: it goes through the hub's secret redaction, loses terminal
+    escapes and control characters, and is capped at
+    :data:`DETAIL_MAX_CHARS`, before it lands in a capture's failure line
+    (which is part of the user's notes) or an audit entry.
+    """
+    text = _ANSI_ESCAPE.sub("", stderr or "")
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    if not lines:
+        return ""
+    line = _CONTROL_CHARS.sub("", redact(lines[-1])).strip()
+    if len(line) > DETAIL_MAX_CHARS:
+        line = line[: DETAIL_MAX_CHARS - 1].rstrip() + "…"
+    return line
 
 
 def count_failures(body: str) -> int:
@@ -182,15 +218,38 @@ class CuratorRunner:
         # catalog a moment ago, so the scan trusts it.
         scan = await VerificationScan.build(self._engine, refresh=False)
         for capture in captures:
-            record = await self._curate(capture, curation_note, scan)
-            report.records.append(record)
+            record, stop = await self._curate(capture, curation_note, scan)
             report.sessions += 1
+            if record is not None:
+                report.records.append(record)
+            if stop is not None:
+                # Every further session would stop the same way (the same
+                # usage limit; the same missing helper, tool or sign-in).
+                # Stop cleanly; the next pass tries again.
+                kind, reason = stop
+                if kind == "limit":
+                    report.limit_hit = True
+                    await self._audit.limit_reached(self._engine.name, reason)
+                else:
+                    report.not_started = True
+                    await self._audit.not_started(self._engine.name, reason)
+                break
         await self._audit.run(report)
         return report
 
     async def _curate(
         self, capture: PendingCapture, curation_note: str | None, scan: VerificationScan
-    ) -> CaptureRecord:
+    ) -> tuple[CaptureRecord | None, tuple[str, str] | None]:
+        """One capture's session and verdict.
+
+        Returns ``(record, stop)``. ``stop`` is ``("limit", reason)`` when
+        the model's usage limit stopped the session, ``("not_started",
+        reason)`` when no session could be started at all (no helper, tool
+        missing or signed out, a command that does not exist). Neither is
+        the capture's fault: ``record`` is then ``None`` unless the capture
+        landed all the same, and nothing is recorded against it — otherwise
+        a helper outage would retire captures that were never tried.
+        """
         prompt = build_prompt(
             vault_name=self._engine.name,
             purpose=self._purpose or (self._engine.info().purpose or "a palaia memory vault"),
@@ -218,6 +277,13 @@ class CuratorRunner:
 
         await scan.update()
         verification = scan.verify(capture)
+        stop: tuple[str, str] | None = None
+        if session.limit_hit:
+            stop = ("limit", self._limit_reason(session))
+        elif not session.launched:
+            stop = ("not_started", self._not_started_reason(session))
+        if stop is not None and verification.outcome == "unverified":
+            return None, stop
         self_report = parse_self_report(session.stdout)
         record = CaptureRecord(
             vault=self._engine.name,
@@ -241,18 +307,23 @@ class CuratorRunner:
             )
             await self._record_failure(capture, record.reason, retire=record.retired)
         await self._audit.capture(record)
-        return record
+        return record, stop
+
+    @staticmethod
+    def _limit_reason(session: SessionResult) -> str:
+        return session_detail(session.stderr) or "the model's usage limit was reached"
+
+    @staticmethod
+    def _not_started_reason(session: SessionResult) -> str:
+        return session_detail(session.stderr) or "the runner command could not be started"
 
     @staticmethod
     def _failure_reason(session: SessionResult) -> str:
-        if not session.launched:
-            return "the runner command could not be started"
         if session.timed_out:
             return "the session timed out"
         if session.exit_code != 0:
-            detail = (session.stderr or "").strip().splitlines()
-            tail = detail[-1] if detail else "no stderr"
-            return f"the session exited {session.exit_code} ({tail[:200]})"
+            tail = session_detail(session.stderr) or "no stderr"
+            return f"the session exited {session.exit_code} ({tail})"
         return (
             "the session finished without leaving a note or proposal carrying "
             "this capture's provenance line"
@@ -336,4 +407,5 @@ __all__ = [
     "FAILURE_PREFIX",
     "CuratorRunner",
     "count_failures",
+    "session_detail",
 ]

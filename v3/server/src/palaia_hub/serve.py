@@ -34,13 +34,23 @@ from typing import Any
 
 from fastapi import FastAPI
 
+from .aitools.api import build_ai_tools_router
+from .aitools.client import HelperClient
+from .aitools.runner import (
+    ModelSelection,
+    ModelSessionRunner,
+    build_curator_model_runner,
+    runner_override,
+)
+from .aitools.spending import SpendingLedger
 from .app import create_app
 from .auth import TokenStore
 from .auth.attribution import client_attribution
+from .auth.scopes import vault_scope
 from .auth.usage import ClientUsageStore
 from .automations import AutomationOutbox, AutomationStore
 from .automations.outbox import OUTBOX_RELATIVE_PATH as AUTOMATIONS_OUTBOX_RELATIVE_PATH
-from .config import HubConfig, palaia_home
+from .config import HubConfig, config_file_path, palaia_home
 from .curator.wiring import STASH_FILENAME, CuratorWiring, build_curator
 from .directory.service import DirectoryService
 from .directory.store import DirectoryStore
@@ -103,10 +113,17 @@ class ProductionApp:
     indexes: dict[str, VaultIndex]
     event_bus: EventBus
     token_store: TokenStore
-    #: The wired-up curator (SPEC-206), or ``None`` when
-    #: ``curator.enabled`` is off. Its scheduler is started and stopped by
-    #: the app's own lifespan; its stash handle is closed here.
+    #: The wired-up curator (SPEC-206). Built on every hub since SPEC-701:
+    #: whether it runs is the model choice (:attr:`model_runner`), read live
+    #: before every pass. Its scheduler is started and stopped by the app's
+    #: own lifespan; its stash handle is closed here.
     curator: CuratorWiring | None = None
+    #: The live ``model:`` choice ``PUT /api/model`` updates (SPEC-701).
+    model_selection: ModelSelection | None = None
+    #: The curator's session runner: resolves the model per session.
+    model_runner: ModelSessionRunner | None = None
+    #: The host helper client (no socket configured: reports "no helper").
+    helper_client: HelperClient | None = None
     #: The hub's one stash store (SPEC-202/301), backing both the
     #: ``/mcp/stash`` tool family and, when the curator is on, its audit
     #: trail. Closed at shutdown, same as ``registry``/``indexes``.
@@ -342,31 +359,60 @@ async def build_production_app(
         notifications=notification_store,
     )
 
-    # SPEC-206: the curator gets its own profile over the same vaults —
-    # narrowed to seven actions and guarded by its own middleware (see
-    # palaia_hub.curator.profile). Built before the gateway so the middleware
-    # is attached while each profile's server is constructed, which is what
-    # makes it survive a later profile rebuild.
-    curator: CuratorWiring | None = None
-    if config.curator.enabled and mounts:
-        curator = build_curator(
-            config,
-            engines,
-            mounts,
-            home=home,
-            publish=_curator_event_hook(event_bus),
-            stash_service=stash_service,
-            subscribe=event_bus.on,
-        )
-
     # SPEC-302: external MCP servers. The secret store is opened
     # unconditionally (it creates its own key/db, 0600, on first use — and
     # the dashboard can store a credential before any server is connected);
     # the service starts with whatever `gateway.upstreams` names. Nothing
     # here touches the network: the first reachability probe happens in the
     # background, from the health monitor started by the app's lifespan, so
-    # a hub whose upstream is down still starts instantly.
+    # a hub whose upstream is down still starts instantly. Opened before the
+    # curator, whose API-key sessions read their key from it (SPEC-701).
     secret_store = SecretStore(stash_home)
+
+    # SPEC-701: which model the curator uses — an AI tool on the palaia
+    # server through the host helper, an API key, the expert override or
+    # the old default command — resolved per session from the live choice
+    # `PUT /api/model` updates. Each session gets a short-lived curator
+    # token with the scopes `palaia curator token` would give.
+    model_selection = ModelSelection(config.model)
+    helper_client = HelperClient.from_env()
+    model_ledger = SpendingLedger(stash_home)
+
+    def _curator_scopes() -> list[str]:
+        return [
+            scope
+            for key in sorted(registry.names())
+            for scope in (vault_scope(key, "read"), vault_scope(key, "write"))
+        ]
+
+    model_runner = build_curator_model_runner(
+        config,
+        selection=model_selection,
+        client=helper_client,
+        key_provider=secret_store.get,
+        ledger=model_ledger,
+        tokens=token_store,
+        scopes=_curator_scopes,
+    )
+
+    # SPEC-206: the curator gets its own profile over the same vaults —
+    # narrowed to seven actions and guarded by its own middleware (see
+    # palaia_hub.curator.profile). Built before the gateway so the middleware
+    # is attached while each profile's server is constructed, which is what
+    # makes it survive a later profile rebuild. SPEC-701: built on every hub,
+    # also with no vault yet (a vault the wizard creates joins it live), and
+    # idle until a model is chosen — the scheduler asks before every pass.
+    curator: CuratorWiring = build_curator(
+        config,
+        engines,
+        mounts,
+        home=home,
+        publish=_curator_event_hook(event_bus),
+        stash_service=stash_service,
+        subscribe=event_bus.on,
+        session_runner=model_runner,
+        active=model_runner.active,
+    )
     upstream_service = UpstreamService(
         resolve_upstreams(config.gateway),
         secret_store=secret_store,
@@ -471,7 +517,7 @@ async def build_production_app(
         mode=config.mode,
         token_verifiers=token_verifiers,  # type: ignore[arg-type]
         auth_provider_factory=_auth_provider_for,
-        profile_middleware=curator.profile_middleware if curator else None,
+        profile_middleware=curator.profile_middleware,
         stash_service=stash_service,
         upstream_service=upstream_service,
         directory_service=directory_service,
@@ -500,6 +546,16 @@ async def build_production_app(
         publish=_publish_addon_event,
     )
 
+    ai_tools_router = build_ai_tools_router(
+        client=helper_client,
+        selection=model_selection,
+        config_path=config_file_path(stash_home),
+        secret_store=secret_store,
+        ledger=model_ledger,
+        runner_override=runner_override(config),
+        curator_active=model_runner.active,
+    )
+
     app = create_app(
         config,
         dynamic_gateway=dynamic_gateway,
@@ -517,7 +573,7 @@ async def build_production_app(
         hook_store=hook_store,
         market_service=market_service,
         install_service=install_service,
-        curator=curator.scheduler if curator else None,
+        curator=curator.scheduler,
         automation_store=automation_store,
         automation_outbox=automation_outbox,
         notification_store=notification_store,
@@ -527,6 +583,7 @@ async def build_production_app(
         upstream_monitor=upstream_monitor,
         secret_store=secret_store,
         telegram_runtime=telegram_runtime,
+        extra_routers=[ai_tools_router],
         home=home,
     )
     return ProductionApp(
@@ -545,6 +602,9 @@ async def build_production_app(
         install_service=install_service,
         watchers=watchers,
         telegram=telegram_runtime,
+        model_selection=model_selection,
+        model_runner=model_runner,
+        helper_client=helper_client,
     )
 
 

@@ -79,6 +79,10 @@ class HubTokenVerifier(TokenVerifier):
     :mod:`palaia_hub.auth.scopes`) inside each tool, exactly as on a profile.
     A revoked, expired or unknown token collapses to fastmcp's standard 401,
     same as :class:`PalaiaTokenVerifier` (issue #313).
+
+    A short-lived session token (:meth:`TokenStore.issue_ephemeral`, SPEC-701)
+    is refused here outright: it is minted for one profile only, and the
+    hub-wide mounts are not that profile.
     """
 
     def __init__(self, store: TokenStore) -> None:
@@ -87,7 +91,7 @@ class HubTokenVerifier(TokenVerifier):
 
     async def verify_token(self, token: str) -> AccessToken | None:
         record = await self._store.averify(token)
-        if record is None:
+        if record is None or self._store.is_ephemeral(record.id):
             return None
         return AccessToken(
             token=token,

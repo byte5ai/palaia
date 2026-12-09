@@ -18,12 +18,26 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "server" / "src"))
 
+from palaia_hub.aitools.api import build_ai_tools_router  # noqa: E402
+from palaia_hub.aitools.client import HelperClient  # noqa: E402
+from palaia_hub.aitools.runner import ModelSelection  # noqa: E402
 from palaia_hub.app import create_app  # noqa: E402
 from palaia_hub.config import HubConfig  # noqa: E402
 
 
 def main() -> None:
-    app = create_app(HubConfig())
+    config = HubConfig()
+    # SPEC-701's routes are built by the production assembly
+    # (palaia_hub.serve) and handed in as an extra router; built here the
+    # same way, with no helper and no stores, only for their shapes.
+    ai_tools = build_ai_tools_router(
+        client=HelperClient(None),
+        selection=ModelSelection(config.model),
+        config_path=Path("config.yaml"),
+        secret_store=None,
+        ledger=None,
+    )
+    app = create_app(config, extra_routers=[ai_tools])
     out_path = Path("openapi.json")
     out_path.write_text(json.dumps(app.openapi(), indent=2) + "\n", encoding="utf-8")
     print(f"wrote {out_path.resolve()}")

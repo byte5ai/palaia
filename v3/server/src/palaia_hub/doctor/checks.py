@@ -177,14 +177,18 @@ class ConfigCheck:
                     subject="host",
                 )
             )
-        if config.curator.enabled and not (config.curator.token or os.environ.get(TOKEN_ENV)):
+        curator_on = config.curator.enabled or config.model.choice != "none"
+        if curator_on and not (config.curator.token or os.environ.get(TOKEN_ENV)):
+            # SPEC-701: the running hub gives each of its own sessions a
+            # short-lived token, so only the command-line run needs this one.
             findings.append(
                 Finding(
                     code="curator-token-missing",
-                    severity="warning",
+                    severity="info",
                     detail=(
-                        "the curator is switched on but has no token, so every curation run "
-                        "fails to sign in to this hub and nothing in the inbox is filed."
+                        "the running hub signs its curator sessions in by itself, but "
+                        "`palaia curator run` on the command line has no token, so a "
+                        "curation run started there cannot sign in to this hub."
                     ),
                     fix=(
                         f"Mint one with `palaia curator token` and put it in the "
@@ -681,7 +685,18 @@ class StorageCheck:
 
 def default_checks() -> tuple[Check, ...]:
     """Every check ``palaia doctor`` runs, in report order."""
-    return (ConfigCheck(), VaultsCheck(), SearchCheck(), ClientsCheck(), StorageCheck())
+    # Imported here: the model-access check builds on this package's
+    # context and framework modules, which import this one's package.
+    from ..aitools.doctor_check import ModelAccessCheck
+
+    return (
+        ConfigCheck(),
+        VaultsCheck(),
+        SearchCheck(),
+        ClientsCheck(),
+        StorageCheck(),
+        ModelAccessCheck(),
+    )
 
 
 __all__ = [

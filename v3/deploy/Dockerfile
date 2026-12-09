@@ -143,6 +143,12 @@ COPY --from=mcpb-build /mcpb /opt/palaia/mcpb
 COPY v3/deploy/nginx.conf.template /opt/palaia/nginx.conf.template
 COPY v3/deploy/entrypoint.sh /opt/palaia/entrypoint.sh
 COPY v3/deploy/mdns_announce.py /opt/palaia/mdns_announce.py
+# SPEC-701: the helper for the AI tools on the host, with its systemd units
+# (v3/deploy/tools-helper/). Nothing in the container runs them: get-palaia.sh
+# copies this folder out of the image it has just pulled (`docker create` +
+# `docker cp`), so helper and hub always come from the same release.
+COPY v3/server/src/palaia_hub/aitools/helper.py /usr/share/palaia/tools-helper/palaia-tools-helper.py
+COPY v3/deploy/tools-helper/palaia-tools.socket v3/deploy/tools-helper/palaia-tools.service /usr/share/palaia/tools-helper/
 RUN chmod +x /opt/palaia/entrypoint.sh \
     && mkdir -p /var/lib/nginx/body /tmp/nginx \
     && chown -R palaia:palaia /var/lib/nginx /tmp/nginx

@@ -302,6 +302,54 @@ something CI claims:
       on the server (reachable over the tailnet, or the provider's own
       console) has the full log of what ran.
 
+## AI tools on the server (SPEC-701)
+
+palaia can tidy up with an AI command-line tool you have on the server —
+Claude Code, Codex, Antigravity or Grok — signed in with your own
+subscription. The hub's container cannot see or start programs on the server
+(it is read-only, has no capabilities and no Docker socket), so the installer
+adds a small **helper** next to it. You install and sign in to the tools from
+the dashboard (Settings › AI tools); the tools keep their own sign-ins, and
+palaia never reads, copies or stores them.
+
+- **Who gets it.** `get-palaia.sh` installs it by default and says so in one
+  line; `PALAIA_NO_AI_TOOLS=1` skips it. It needs systemd and `python3` 3.9 or
+  newer (installed with apt when missing); without them the installer says so
+  in one line and goes on. The Pi image ships it (see
+  [`pi-image/README.md`](pi-image/README.md)). **Compose, `docker run` and
+  app-store installs have no helper:** there palaia uses an AI provider's API
+  key (Settings › Model), which works on every install.
+- **Which user it runs as.** Never root. When you ran the installer as
+  yourself (`curl … | sh`, or `sudo` from your own account), it runs as you,
+  so the tools you already installed and signed in to are found. When only
+  root ran it (cloud-init, a root shell), it runs as the system user
+  `palaia-tools`, home `/var/lib/palaia-tools/home` (only that user may enter
+  it); tools installed from the dashboard land there.
+- **How the hub reaches it.** A Unix socket, `/var/lib/palaia-tools/helper.sock`
+  (systemd `palaia-tools.socket`, which starts `palaia-tools.service` on the
+  first request): no TCP port, nothing on the network. The socket belongs to
+  uid 1000, the hub's user in the image, with mode `0600`, and the helper also
+  checks the caller's uid. The container gets the folder read-only
+  (`-v /var/lib/palaia-tools:/palaia-tools:ro`) together with
+  `PALAIA_TOOLS_SOCKET` and `PALAIA_TOOLS_HUB_URL=http://127.0.0.1:<port>`, the
+  address the tools use to reach palaia from the server (the installer
+  publishes it on loopback in every setup). Container posture unchanged.
+- **What it can do.** Only four requests: list the tools, run one session of a
+  tool with a fixed command line, run a tool's official installer, and run a
+  tool's own sign-in in a terminal shown in the dashboard. Its log
+  (`journalctl -u palaia-tools`) names the request, tool, duration and outcome,
+  never prompts or output.
+- **Where it comes from.** The helper (`/usr/local/lib/palaia/palaia-tools-helper.py`)
+  and its two units (`/etc/systemd/system/palaia-tools.{socket,service}`,
+  templates in [`tools-helper/`](tools-helper/)) are copied out of the image
+  the installer has just pulled, so they always match the hub. Running the
+  installer again replaces them and restarts the helper.
+- **Removing it.** Run the installer again with `PALAIA_NO_AI_TOOLS=1`: it
+  removes the units and the helper and starts the hub without the mount. The
+  tools and their sign-ins stay in the user's home; to remove those too, use
+  each tool's own uninstall, or for the system user `sudo userdel -r
+  palaia-tools`.
+
 ## What's in the image
 
 Multi-stage build (`Dockerfile`):

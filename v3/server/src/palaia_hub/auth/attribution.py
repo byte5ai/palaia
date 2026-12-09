@@ -30,6 +30,11 @@ def client_attribution(store: TokenStore | None) -> AttributionSource:
         token = get_access_token()
         if token is None:
             return None
+        # A background model session's short-lived token (SPEC-701) is never
+        # in the store's list; it still names who wrote: the curator.
+        ephemeral = store.ephemeral_name(token.client_id)
+        if ephemeral is not None:
+            return Attribution(client=ephemeral)
         try:
             info = store.get(token.client_id)
         except TokenError:

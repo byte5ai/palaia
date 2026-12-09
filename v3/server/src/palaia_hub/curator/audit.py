@@ -109,6 +109,57 @@ class CuratorAudit:
                 },
             )
 
+    async def limit_reached(self, vault: str, reason: str) -> None:
+        """The model's usage limit stopped a pass (SPEC-701 "Usage limits").
+
+        A ``doctor.finding`` rather than a capture failure: nothing is wrong
+        with the captures, and the next scheduled pass picks them up.
+        """
+        data = {
+            "vault": vault,
+            "code": "model-limit-reached",
+            "severity": "warning",
+            "detail": (
+                "The curator stopped this pass because the model's usage limit (or the "
+                f"monthly spending limit for the API key) was reached: {reason}. The "
+                "captures it did not reach stay in the inbox, and the curator tries "
+                "again at its next scheduled pass."
+            ),
+            "fix": (
+                "Nothing to do if waiting is fine. To curate sooner, raise the monthly "
+                "spending limit in Settings > Model, or choose another model there."
+            ),
+        }
+        self._emit("curator.run.limit_reached", {"vault": vault, "reason": reason})
+        self._emit("doctor.finding", data)
+        await self._store(f"limit.{vault}", data)
+
+    async def not_started(self, vault: str, reason: str) -> None:
+        """No session could be started, so the pass stopped (SPEC-701).
+
+        Like :meth:`limit_reached`, a ``doctor.finding`` and not a capture
+        failure: the helper being down, a tool signed out or a missing
+        runner command says nothing about the captures, which stay pending
+        untouched until a session can start again.
+        """
+        data = {
+            "vault": vault,
+            "code": "model-session-not-started",
+            "severity": "warning",
+            "detail": (
+                f"The curator could not start a session with the chosen model: {reason}. "
+                "Nothing was changed; the captures stay in the inbox, and the curator "
+                "tries again at its next scheduled pass."
+            ),
+            "fix": (
+                "Open Settings > AI tools and check that the chosen tool is installed "
+                "and signed in, or choose another model in Settings > Model."
+            ),
+        }
+        self._emit("curator.run.not_started", {"vault": vault, "reason": reason})
+        self._emit("doctor.finding", data)
+        await self._store(f"not-started.{vault}", data)
+
     async def run(self, report: CuratorRunReport) -> None:
         data = report.model_dump()
         data["summary"] = report.summary()

@@ -10,6 +10,20 @@ ADRs, phase-gate records, SPEC index docs, CI and release plumbing) are left
 out on purpose; they moved the project forward but nothing in them is a
 capability a user would notice.
 
+## Unreleased
+
+- palaia can use the AI tools on your palaia server to file and tidy up
+  your memory: Claude Code, Codex, Antigravity and Grok Build, signed in
+  with your own plan. Install them and sign in from **Settings › AI
+  tools**; palaia never sees or stores those sign-ins, and each tool is
+  checked before use so it can only reach your memory. The installer and
+  the Raspberry Pi image set up the small helper this needs
+  (`PALAIA_NO_AI_TOOLS=1` skips it).
+- **Settings › Model** and a new setup step choose the model: a signed-in
+  tool on your server, an API key (Anthropic, OpenAI, Google Gemini, xAI
+  or any OpenAI-compatible service) with a monthly spending limit, or no
+  model.
+
 ## 3.0.0-rc14 — 2026-12-09 (release candidate)
 
 Bring the memory you already have into palaia, from about 25 tools and

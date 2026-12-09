@@ -49,6 +49,9 @@
 #   PALAIA_NO_TAILSCALE=1             LAN/local without Tailscale (binds 0.0.0.0)
 #   PALAIA_TS_LOGIN_SERVER=URL        a self-hosted control server (Headscale)
 #   PALAIA_FIREWALL=on                switch an inactive ufw on (SSH stays open)
+#   PALAIA_NO_AI_TOOLS=1              no helper for the AI tools on this server
+#                                     (palaia can still use an API key); one an
+#                                     earlier run installed is removed
 # A key in PALAIA_TSKEY still works but lands in your shell history; prefer
 # the file. The key never appears in a command line: Tailscale reads the file.
 set -eu
@@ -85,7 +88,7 @@ INSTALL_UNIT="palaia-install"
 INSTALL_VARS="PALAIA_SETUP_CODE PALAIA_TSKEY_FILE PALAIA_TSKEY PALAIA_CLOUD PALAIA_CLOUD_WAIT
 PALAIA_CHANNEL PALAIA_IMAGE PALAIA_NO_TAILSCALE PALAIA_TS_LOGIN_SERVER PALAIA_TS_HOSTNAME
 PALAIA_FIREWALL PALAIA_CONTAINER_NAME PALAIA_INSTALL_PORT PALAIA_CLOUD_PORT PALAIA_VOLUME
-PALAIA_FRESH PALAIA_CHECK"
+PALAIA_FRESH PALAIA_CHECK PALAIA_NO_AI_TOOLS PALAIA_INSTALLED_BY"
 # What the check (PALAIA_CHECK=1) reads: where palaia is, never a code or key.
 CHECK_VARS="PALAIA_CONTAINER_NAME PALAIA_INSTALL_PORT PALAIA_CLOUD_PORT PALAIA_VOLUME
 PALAIA_NO_TAILSCALE PALAIA_TS_HOSTNAME"
@@ -264,6 +267,19 @@ launch() {
     launch_follow || status=$?
     return "$status"
 }
+
+# SPEC-701: who ran this command, when that is not root. The helper for the
+# AI tools runs as them, so the tools they installed and signed in to are
+# found; the install runs as root in a service of its own and cannot tell.
+launch_installed_by() {
+    if [ "$(id -u)" != "0" ]; then
+        id -un 2>/dev/null || true
+    elif [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != "root" ]; then
+        printf '%s\n' "$SUDO_USER"
+    fi
+}
+# shellcheck disable=SC2034 # launch_options reads it by name
+PALAIA_INSTALLED_BY="$(launch_installed_by)"
 
 # The shell reads all of the text below before `launch` runs, so the install
 # is complete in memory however it arrived (`| sh` reads it from stdin). Its
@@ -2408,6 +2424,166 @@ start_fresh() {
 }
 [ "${PALAIA_FRESH:-0}" != "1" ] || start_fresh
 
+# --- The helper for the AI tools on this server (SPEC-701) --------------------
+# palaia can use an AI command-line tool the person has on this server (Claude
+# Code, Codex, Antigravity, Grok), signed in with their own subscription. The
+# hub's container cannot see or start programs on the server, so a small helper
+# does that for it: a systemd service started by a Unix socket in TOOLS_DIR,
+# which the container gets mounted read-only. No TCP port; only the hub's uid
+# may connect. The helper and its units come out of the image just pulled, so
+# they always match the hub. PALAIA_NO_AI_TOOLS=1 skips it (and removes one an
+# earlier run installed); palaia then uses an API key, as compose and app-store
+# installs do.
+#
+# The helper runs as the person who ran the install command (when that is not
+# root: PALAIA_INSTALLED_BY, set by get-palaia.sh), because their tools and
+# sign-ins live in their home; otherwise as the system user palaia-tools, with
+# its own home TOOLS_HOME. Never as root.
+TOOLS_DIR="/var/lib/palaia-tools"
+TOOLS_HOME="${TOOLS_DIR}/home"
+TOOLS_SYSTEM_USER="palaia-tools"
+TOOLS_HELPER_FILE="/usr/local/lib/palaia/palaia-tools-helper.py"
+TOOLS_UNIT_DIR="/etc/systemd/system"
+TOOLS_IMAGE_DIR="/usr/share/palaia/tools-helper"
+TOOLS_PYTHON="/usr/bin/python3"
+TOOLS_SYSTEMD_RUN="/run/systemd/system"
+# The container's part (run_hub): the socket folder, and the hub's address
+# from this server, which every bind case publishes (LOOPBACK_PUBLISH on the
+# tailnet, the 0.0.0.0 publish without it). Empty while no helper runs.
+TOOLS_HELPER_ARGS=""
+
+# The user the helper runs as. $1 is who ran the install command.
+tools_helper_user() {
+    name="${1:-}"
+    case "$name" in
+        ''|root|[-.0-9]*|*[!A-Za-z0-9_.-]*)
+            echo "$TOOLS_SYSTEM_USER"
+            return 0 ;;
+    esac
+    entry="$(getent passwd "$name" 2>/dev/null)" || entry=""
+    found="$(printf '%s\n' "$entry" | cut -d: -f1)"
+    uid="$(printf '%s\n' "$entry" | cut -d: -f3)"
+    home="$(printf '%s\n' "$entry" | cut -d: -f6)"
+    case "$uid" in
+        ''|0|*[!0-9]*) found="" ;;
+    esac
+    if [ "$found" != "$name" ] || [ -z "$home" ] || [ ! -d "$home" ]; then
+        echo "$TOOLS_SYSTEM_USER"
+        return 0
+    fi
+    echo "$name"
+}
+
+# python3 3.9 or newer where the helper's unit runs it; installed with apt
+# when it is missing.
+tools_helper_python() {
+    if [ ! -x "$TOOLS_PYTHON" ] && command -v apt-get >/dev/null 2>&1; then
+        log "  installing python3 for it ..."
+        $SUDO apt-get install -y python3 >/dev/null 2>&1 \
+            || { $SUDO apt-get update >/dev/null 2>&1 && $SUDO apt-get install -y python3 >/dev/null 2>&1; } \
+            || true
+    fi
+    [ -x "$TOOLS_PYTHON" ] \
+        && "$TOOLS_PYTHON" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)' >/dev/null 2>&1
+}
+
+# Copies the helper and its two unit templates out of IMAGE into $1.
+tools_helper_extract() {
+    cid="$($DOCKER create "${IMAGE}" 2>/dev/null)" || return 1
+    copied=0
+    $DOCKER cp "${cid}:${TOOLS_IMAGE_DIR}/." "$1/" >/dev/null 2>&1 && copied=1
+    # -v: the image declares a volume, and `create` made an empty one for it.
+    $DOCKER rm -v "$cid" >/dev/null 2>&1 || true
+    [ "$copied" = "1" ] || return 1
+    for file in palaia-tools-helper.py palaia-tools.socket palaia-tools.service; do
+        [ -s "$1/${file}" ] || return 1
+    done
+}
+
+# The system user palaia-tools and its home, only it may enter.
+tools_helper_system_user() {
+    if ! getent passwd "$TOOLS_SYSTEM_USER" >/dev/null 2>&1; then
+        $SUDO useradd --system --user-group --no-create-home --home-dir "$TOOLS_HOME" \
+            --shell /usr/sbin/nologin "$TOOLS_SYSTEM_USER" >/dev/null || return 1
+    fi
+    $SUDO install -d -m 0755 "$TOOLS_DIR" || return 1
+    $SUDO install -d -m 0700 "$TOOLS_HOME" || return 1
+    $SUDO chown "${TOOLS_SYSTEM_USER}:" "$TOOLS_HOME"
+}
+
+# A unit template ($1) for the helper's user ($2).
+tools_helper_render() {
+    sed "s/@HELPER_USER@/$2/g" "$1"
+}
+
+# PALAIA_NO_AI_TOOLS=1 on a server where an earlier run installed the helper:
+# its units and program go. The tools, their sign-ins and the user they
+# belong to stay.
+remove_tools_helper() {
+    if [ ! -f "${TOOLS_UNIT_DIR}/palaia-tools.socket" ] && [ ! -f "$TOOLS_HELPER_FILE" ]; then
+        log "PALAIA_NO_AI_TOOLS=1: no helper for the AI tools; palaia can use an AI provider's API key."
+        return 0
+    fi
+    $SUDO systemctl disable --now palaia-tools.socket palaia-tools.service >/dev/null 2>&1 || true
+    $SUDO rm -f "${TOOLS_UNIT_DIR}/palaia-tools.socket" "${TOOLS_UNIT_DIR}/palaia-tools.service" "$TOOLS_HELPER_FILE"
+    $SUDO systemctl daemon-reload >/dev/null 2>&1 || true
+    log "PALAIA_NO_AI_TOOLS=1: removed the helper for the AI tools an earlier install set up;"
+    log "  the tools and their sign-ins stay where they are."
+}
+
+# Installs (or replaces) the helper and sets TOOLS_HELPER_ARGS. Whatever it
+# cannot do, it says in one line and leaves out: palaia runs without it.
+install_tools_helper() {
+    TOOLS_HELPER_ARGS=""
+    if [ "${PALAIA_NO_AI_TOOLS:-0}" = "1" ]; then
+        remove_tools_helper
+        return 0
+    fi
+    log "installing a small helper so palaia can use the AI tools on this server (Claude Code, Codex, Antigravity, Grok) that you sign in to. Skip it with PALAIA_NO_AI_TOOLS=1."
+    if [ ! -d "$TOOLS_SYSTEMD_RUN" ] || ! command -v systemctl >/dev/null 2>&1; then
+        log "  skipped: the helper needs systemd, which this server does not run. palaia can use an AI provider's API key instead."
+        return 0
+    fi
+    if ! tools_helper_python; then
+        log "  skipped: the helper needs python3 3.9 or newer (${TOOLS_PYTHON}), which this server does not have. palaia can use an AI provider's API key instead."
+        return 0
+    fi
+    tools_src="$(mktemp -d)"
+    if ! tools_helper_extract "$tools_src"; then
+        rm -rf "$tools_src"
+        log "  skipped: the image ${IMAGE} carries no helper."
+        return 0
+    fi
+    tools_user="$(tools_helper_user "${PALAIA_INSTALLED_BY:-}")"
+    if [ "$tools_user" = "$TOOLS_SYSTEM_USER" ] && ! tools_helper_system_user; then
+        rm -rf "$tools_src"
+        log "  skipped: could not set up the system user ${TOOLS_SYSTEM_USER} for it."
+        return 0
+    fi
+    $SUDO install -d -m 0755 "$TOOLS_DIR" "$(dirname "$TOOLS_HELPER_FILE")"
+    $SUDO install -m 0644 "${tools_src}/palaia-tools-helper.py" "$TOOLS_HELPER_FILE"
+    for unit in palaia-tools.socket palaia-tools.service; do
+        tools_helper_render "${tools_src}/${unit}" "$tools_user" | $SUDO tee "${TOOLS_UNIT_DIR}/${unit}" >/dev/null
+        $SUDO chmod 644 "${TOOLS_UNIT_DIR}/${unit}"
+    done
+    rm -rf "$tools_src"
+    $SUDO systemctl daemon-reload >/dev/null 2>&1 || true
+    # A re-run replaces a running helper: stopped here, the socket starts the
+    # new one on the hub's next request.
+    $SUDO systemctl stop palaia-tools.service palaia-tools.socket >/dev/null 2>&1 || true
+    if ! $SUDO systemctl enable --now palaia-tools.socket >/dev/null 2>&1; then
+        log "  WARNING: its socket did not start ('journalctl -u palaia-tools.socket' shows why); palaia runs without it."
+        return 0
+    fi
+    TOOLS_HELPER_ARGS="-v ${TOOLS_DIR}:/palaia-tools:ro -e PALAIA_TOOLS_SOCKET=/palaia-tools/helper.sock -e PALAIA_TOOLS_HUB_URL=http://127.0.0.1:${PORT}"
+    if [ "$tools_user" = "$TOOLS_SYSTEM_USER" ]; then
+        log "  it runs as the system user ${TOOLS_SYSTEM_USER} (home ${TOOLS_HOME}), never as root."
+    else
+        log "  it runs as ${tools_user}, who installed palaia, so the tools ${tools_user} signed in to are found; never as root."
+    fi
+}
+install_tools_helper
+
 # --- Container --------------------------------------------------------------
 if $DOCKER inspect "${CONTAINER_NAME}" >/dev/null 2>&1; then
     # Keep the data the existing container uses: a volume or folder chosen
@@ -2447,6 +2623,7 @@ run_hub() {
         -e PALAIA_CLOUD_HOST_PORT="${CLOUD_PORT}" \
         -e PALAIA_HUB_HOST_PORT="${PORT}" \
         -e PALAIA_SELF_RESTART=1 \
+        $TOOLS_HELPER_ARGS \
         -v "${VOLUME}:/data" \
         --restart unless-stopped \
         --security-opt no-new-privileges:true \

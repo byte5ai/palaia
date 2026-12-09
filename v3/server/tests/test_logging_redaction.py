@@ -29,6 +29,31 @@ def test_redact_masks_known_secret_shapes(message: str) -> None:
     assert "REDACTED" in redacted
 
 
+@pytest.mark.parametrize(
+    "key",
+    [
+        "sk-ant-api03-" + "Ab1_" * 12,
+        "sk-proj-" + "Zq9-" * 10,
+        "sk-" + "a1B2" * 8,
+        "xai-" + "Q7w" * 12,
+        "AIza" + "S" * 35,
+        "plt_AbCdEfGh1.Secret0123456789abcdef",
+    ],
+)
+def test_redact_masks_provider_keys_and_palaia_tokens_by_shape(key: str) -> None:
+    """SPEC-701: tool and provider errors echo keys with no key name in front."""
+    redacted = redact(f"request failed (key={key}): unauthorized {key}")
+
+    assert key not in redacted
+    assert redacted.count("REDACTED") == 2
+
+
+def test_redact_keeps_words_that_only_start_like_a_key() -> None:
+    message = "task-runner sk-short and xai-model, AIza is a name"
+
+    assert redact(message) == message
+
+
 def test_redact_leaves_ordinary_text_untouched() -> None:
     message = "hub started on 127.0.0.1:8420 in locked mode"
 

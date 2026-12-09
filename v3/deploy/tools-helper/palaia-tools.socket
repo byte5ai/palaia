@@ -1,0 +1,31 @@
+# palaia v3 — the socket of the helper for the AI tools on this server
+# (SPEC-701, "The host helper").
+#
+# Installed by get-palaia.sh and by the Pi image build, as
+# /etc/systemd/system/palaia-tools.socket. A Unix socket only: no TCP port,
+# nothing reachable from the network. The palaia container reaches it through
+# the folder /var/lib/palaia-tools, mounted read-only at /palaia-tools.
+#
+# Only the hub's user may connect: the socket belongs to uid 1000 (the
+# image's `palaia` user, see v3/deploy/Dockerfile) with mode 0600, and the
+# helper also checks the caller's uid (SO_PEERCRED, PALAIA_TOOLS_HUB_UID in
+# palaia-tools.service).
+#
+# The owner is set by ExecStartPost, not by SocketUser=: systemd resolves
+# SocketUser= through the user database, also when it is a number, and fails
+# the socket when no user has that uid ("Failed to resolve user"). A server
+# set up as root alone has no user with uid 1000; `chown` takes the number as
+# it is.
+[Unit]
+Description=palaia: socket of the helper for the AI tools on this server
+Documentation=https://github.com/byte5ai/palaia
+
+[Socket]
+ListenStream=/var/lib/palaia-tools/helper.sock
+SocketMode=0600
+DirectoryMode=0755
+RemoveOnStop=yes
+ExecStartPost=/bin/chown -h 1000 /var/lib/palaia-tools/helper.sock
+
+[Install]
+WantedBy=sockets.target

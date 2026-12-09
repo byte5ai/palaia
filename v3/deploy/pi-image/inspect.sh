@@ -128,6 +128,24 @@ grep -q -- '-e PALAIA_CLOUD_BIND=127.0.0.1' "${PALAIA_UNIT}" \
     || fail "palaia.service does not keep the cloud entry on loopback (PALAIA_CLOUD_BIND=127.0.0.1)"
 pass "the cloud entry listens on loopback only"
 
+# --- Helper for the AI tools (SPEC-701) ----------------------------------------
+# The helper runs as the system user palaia-tools, never root, started by its
+# socket; the hub gets the socket's folder and its own address.
+TOOLS_SOCKET_UNIT="${ROOTFS}/etc/systemd/system/palaia-tools.socket"
+TOOLS_SERVICE_UNIT="${ROOTFS}/etc/systemd/system/palaia-tools.service"
+[ -f "${ROOTFS}/usr/local/lib/palaia/palaia-tools-helper.py" ] \
+    || fail "the helper for the AI tools (/usr/local/lib/palaia/palaia-tools-helper.py) is missing"
+[ -f "${TOOLS_SOCKET_UNIT}" ] && [ -f "${TOOLS_SERVICE_UNIT}" ] \
+    || fail "palaia-tools.socket or palaia-tools.service is missing"
+[ -L "${ROOTFS}/etc/systemd/system/sockets.target.wants/palaia-tools.socket" ] \
+    || fail "palaia-tools.socket is not enabled — no sockets.target.wants symlink found"
+grep -qx 'User=palaia-tools' "${TOOLS_SERVICE_UNIT}" \
+    || fail "palaia-tools.service does not run as the system user palaia-tools"
+grep -q '^palaia-tools:' "${ROOTFS}/etc/passwd" || fail "the system user palaia-tools is missing"
+grep -q -- '-v /var/lib/palaia-tools:/palaia-tools:ro' "${PALAIA_UNIT}" \
+    || fail "palaia.service does not give the hub the helper's socket folder"
+pass "the helper for the AI tools is installed (palaia-tools.socket enabled, runs as palaia-tools)"
+
 # --- SSH off -----------------------------------------------------------------
 if [ -L "${ROOTFS}/etc/systemd/system/multi-user.target.wants/ssh.service" ] \
     || [ -L "${ROOTFS}/lib/systemd/system/multi-user.target.wants/ssh.service" ]; then

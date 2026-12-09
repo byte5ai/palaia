@@ -27,6 +27,9 @@ from pathlib import Path
 
 import uvicorn
 
+from .aitools.client import HelperClient
+from .aitools.runner import ModelSelection, build_curator_model_runner
+from .aitools.spending import SpendingLedger
 from .auth import TokenError, TokenStore
 from .auth.scopes import vault_scope
 from .backup import archive_filename, iter_archive_bytes
@@ -82,6 +85,7 @@ from .oauth import (
 )
 from .serve import build_production_app
 from .startup import report_problem
+from .upstream.secrets import SecretStore
 from .vault import EventBus, VaultConfigError, VaultNotFoundError, VaultRegistry
 from .vault.engine import VaultEngine
 
@@ -675,7 +679,32 @@ async def _curator_context(
                 purpose=engine.info().purpose or "A palaia memory vault.",
             )
         )
-    return build_curator(config, engines, mounts, home=palaia_home()), engines
+    home = palaia_home()
+
+    def secret(name: str) -> str | None:
+        # Opened only when an API-key session asks, and closed right after.
+        store = SecretStore(home)
+        try:
+            return store.get(name)
+        finally:
+            store.close()
+
+    # SPEC-701: the model chosen in Settings > Model, like the hub's own
+    # curator. This process cannot mint tokens the running hub accepts, so
+    # sessions sign in with the static curator token (`palaia curator token`).
+    # Running this command is itself the request, so with no model chosen the
+    # old default command runs, as it always did.
+    session_runner = build_curator_model_runner(
+        config,
+        selection=ModelSelection(config.model),
+        client=HelperClient.from_env(),
+        key_provider=secret,
+        ledger=SpendingLedger(home),
+        tokens=None,
+        scopes=list,
+        default_enabled=True,
+    )
+    return build_curator(config, engines, mounts, home=home, session_runner=session_runner), engines
 
 
 async def _run_curator(vault_keys: Sequence[str]) -> list[CuratorRunReport]:

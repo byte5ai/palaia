@@ -972,6 +972,114 @@ export interface BackupRunResult {
   duration_seconds: number;
 }
 
+/**
+ * SPEC-701: the AI tools on the palaia server (Claude Code, Codex,
+ * Antigravity, Grok Build), reached through the host helper. Hand-written
+ * against the implementation contract: the routes are mounted only where
+ * the helper's socket exists, so the generated schema does not have them.
+ */
+export type AiToolName = "claude" | "codex" | "agy" | "grok";
+export type AiToolState =
+  | "not_installed"
+  | "signed_out"
+  | "signed_in"
+  | "cannot_confine"
+  | "checking";
+
+export interface AiToolRow {
+  tool: AiToolName;
+  label: string;
+  state: AiToolState;
+  found: boolean;
+  path: string | null;
+  version: string | null;
+  signed_in: boolean | null;
+  plan: string | null;
+  confinement: "passed" | "failed" | "pending";
+  confinement_reason: string | null;
+  can_sign_out: boolean;
+  sign_in_hint: string | null;
+  /** Claude Code asks for 4 GB of RAM and this server has less. */
+  ram_warning: boolean;
+}
+
+export interface AiToolsHelper {
+  version: string;
+  user: string;
+  arch: string;
+  glibc: string | null;
+  mem_mb: number;
+}
+
+export interface AiToolsView {
+  /** False where this install has no helper (compose and store installs,
+   * or the installer's option was declined). */
+  available: boolean;
+  reason: string | null;
+  helper: AiToolsHelper | null;
+  tools: AiToolRow[];
+}
+
+/** One line of an install's streamed answer. */
+export type AiToolInstallLine =
+  | { type: "output"; text: string }
+  | { type: "exit"; code: number }
+  | { type: "error"; code?: string; detail?: string };
+
+export interface AiToolSignInTicket {
+  ticket: string;
+  expires_in: number;
+}
+
+export type ModelChoice = "none" | "tool" | "api";
+export type ModelProviderId = "anthropic" | "openai" | "gemini" | "xai" | "openai_compatible";
+
+export interface ModelApiSettings {
+  provider: ModelProviderId;
+  model: string;
+  base_url: string | null;
+  monthly_limit_usd: number;
+  price_input_per_mtok: number | null;
+  price_output_per_mtok: number | null;
+}
+
+export interface ModelProvider {
+  id: ModelProviderId;
+  label: string;
+  default_model: string;
+  needs_base_url: boolean;
+  /** The secret-store name the provider's API key goes under. */
+  key_secret: string;
+  default_price_input_per_mtok: number | null;
+  default_price_output_per_mtok: number | null;
+}
+
+export interface ModelUsage {
+  month: string;
+  cost_usd: number;
+  input_tokens: number;
+  output_tokens: number;
+  runs: number;
+  limit_reached: boolean;
+}
+
+/** `GET`/`PUT /api/model`: which model the curator and consolidation use. */
+export interface ModelView {
+  choice: ModelChoice;
+  tool: AiToolName | null;
+  api: (ModelApiSettings & { has_key: boolean }) | null;
+  providers: ModelProvider[];
+  usage: ModelUsage;
+  /** `curator.runner_command` is set in config.yaml and wins. */
+  runner_override: boolean;
+  curator_active: boolean;
+}
+
+export type ModelUpdate =
+  | { choice: "none" }
+  | { choice: "tool"; tool: AiToolName }
+  | { choice: "api"; api: ModelApiSettings };
+
 /** Base URL for API calls. Empty string = same-origin (the hub serves the
  * dashboard build itself, per this SPEC's static-serving deliverable), so
  * this only needs a value in local dev against a hub on another port. */
@@ -1095,6 +1203,22 @@ async function postFileForLines(
     body: upload.data,
   });
   if (!response.ok) await failWith(path, response);
+  await readLines(response, onLine);
+}
+
+/** `POST` with no body and read the answer as JSON lines (an AI tool's
+ * install streams its output, SPEC-701). */
+async function postForLines(path: string, onLine: (line: unknown) => void): Promise<void> {
+  const headers: Record<string, string> = { Accept: "application/x-ndjson" };
+  const token = readCookie(CSRF_COOKIE);
+  if (token) headers[CSRF_HEADER] = token;
+  const response = await fetch(`${API_BASE}${path}`, { method: "POST", headers });
+  if (!response.ok) await failWith(path, response);
+  await readLines(response, onLine);
+}
+
+/** Hand each JSON line of `response` to `onLine` as it arrives. */
+async function readLines(response: Response, onLine: (line: unknown) => void): Promise<void> {
   let buffer = "";
   const take = (final: boolean) => {
     const parts = buffer.split("\n");
@@ -1713,6 +1837,29 @@ export const api = {
   ) => putJson<TelegramStatus>(`/api/telegram/grants/${seg(profile)}`, body),
   deleteTelegramGrant: (profile: string) =>
     deleteJson<TelegramStatus>(`/api/telegram/grants/${seg(profile)}`),
+  // ---- SPEC-701: AI tools on the palaia server, and the model choice ----
+  aiTools: () => getJson<AiToolsView>("/api/ai-tools"),
+  /** Detect again, skipping the helper's cache ("Check again"). */
+  refreshAiTools: () => postJson<AiToolsView>("/api/ai-tools/refresh", {}),
+  /** Run the tool's official installer; its output arrives line by line. */
+  installAiTool: (tool: AiToolName, onLine: (line: AiToolInstallLine) => void) =>
+    postForLines(`/api/ai-tools/${seg(tool)}/install`, (line) =>
+      onLine(line as AiToolInstallLine),
+    ),
+  /** A single-use ticket for the sign-in terminal's WebSocket. */
+  aiToolSignIn: (tool: AiToolName) =>
+    postJson<AiToolSignInTicket>(`/api/ai-tools/${seg(tool)}/sign-in`, {}),
+  aiToolSignOut: (tool: AiToolName) =>
+    postJson<{ ok: boolean; code: number }>(`/api/ai-tools/${seg(tool)}/sign-out`, {}),
+  /** The sign-in terminal's address: this page's origin, `wss:` under https. */
+  aiToolTerminalUrl: (ticket: string) => {
+    const base = new URL(API_BASE || window.location.origin, window.location.href);
+    const scheme = base.protocol === "https:" ? "wss:" : "ws:";
+    return `${scheme}//${base.host}/api/ai-tools/terminal?ticket=${encodeURIComponent(ticket)}`;
+  },
+  model: () => getJson<ModelView>("/api/model"),
+  /** 409 with a plain reason when the tool is not usable or the key is missing. */
+  updateModel: (body: ModelUpdate) => putJson<ModelView>("/api/model", body),
   /** The write-only secret store (SPEC-302): the one place a credential
    * travels inbound. The answer confirms *that* it was stored, never what. */
   storeSecret: (name: string, value: string) =>

@@ -22,6 +22,7 @@
     "gen:api": "npm run gen:api:schema && npm run gen:api:types"
   },
   "dependencies": {
+    "@xterm/xterm": "6.0.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "react-router-dom": "^7.18.2"

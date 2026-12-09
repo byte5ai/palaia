@@ -8,6 +8,7 @@
 # Customizes it offline (loop-mount + chroot, arm64 emulated via
 # binfmt_misc/qemu-user-static) to add Docker, the palaia.service unit, the
 # port-80 redirect (nftables + palaia-http-redirect.service, issue #620),
+# the helper for the AI tools (python3 + palaia-tools.socket, SPEC-701),
 # and nothing else — SSH stays exactly as the base image ships it (disabled by
 # default; see README.md for how an owner enables it).
 #
@@ -196,12 +197,14 @@ EOF
     # nftables (issue #620): the `nft` tool for the port-80 redirect, which
     # keeps its rule in a table of its own. Named explicitly rather than
     # relied on from the base image; docker.io only pulls in iptables.
+    # python3 (SPEC-701) runs the helper for the AI tools, named explicitly
+    # for the same reason.
     echo "build.sh[run ${run_id}]: installing Docker and nftables in the chroot..."
     chroot "${rootfs}" /bin/bash -c '
         set -euo pipefail
         export DEBIAN_FRONTEND=noninteractive LANG=C
         apt-get update
-        apt-get install -y --no-install-recommends docker.io nftables
+        apt-get install -y --no-install-recommends docker.io nftables python3
         apt-get clean
     '
 
@@ -230,6 +233,7 @@ EOF
     # container (see http-redirect.sh's own comment).
     install -D -m 755 "${SCRIPT_DIR}/http-redirect.sh" "${rootfs}/usr/local/lib/palaia/http-redirect"
     install -m 644 "${SCRIPT_DIR}/systemd/palaia-http-redirect.service" "${rootfs}/etc/systemd/system/palaia-http-redirect.service"
+    install_tools_helper "${rootfs}"
 
     # `systemctl --root=<path>` works entirely offline (pure [Install]
     # symlink math against the given tree) — no chroot/emulation needed for
@@ -252,6 +256,43 @@ EOF
     # Tear this run's own mounts/loop down now (in reverse order) so run 2
     # starts clean, rather than waiting for the script-wide EXIT trap.
     unwind_all
+}
+
+# ---------------------------------------------------------------------------
+# SPEC-701: the helper for the AI tools on this Pi (Claude Code, Codex,
+# Antigravity, Grok), from the same helper and unit templates the installer
+# takes out of the hub image (v3/deploy/tools-helper/). Raspberry Pi OS
+# creates its first user only at first boot (Imager settings or the console
+# wizard), so the image has no person's user to run it as: it runs as the
+# system user palaia-tools, home /var/lib/palaia-tools/home, never as root.
+# palaia.service mounts /var/lib/palaia-tools, where its socket is.
+# ---------------------------------------------------------------------------
+TOOLS_USER="palaia-tools"
+TOOLS_UNITS="${V3_ROOT}/deploy/tools-helper"
+TOOLS_HELPER="${V3_ROOT}/server/src/palaia_hub/aitools/helper.py"
+#: useradd stamps /etc/shadow's "last password change" day from
+#: SOURCE_DATE_EPOCH; one value for both runs keeps /etc/shadow identical
+#: between them, even across midnight.
+TOOLS_EPOCH="${SOURCE_DATE_EPOCH:-$(date -u +%s)}"
+
+install_tools_helper() {
+    local rootfs="$1" unit ids
+    if ! grep -q "^${TOOLS_USER}:" "${rootfs}/etc/passwd"; then
+        # --root: the build host's useradd works on the image's own user
+        # database and login.defs, no arm64 emulation needed.
+        SOURCE_DATE_EPOCH="${TOOLS_EPOCH}" useradd --root "${rootfs}" --system --user-group \
+            --no-create-home --home-dir /var/lib/palaia-tools/home \
+            --shell /usr/sbin/nologin "${TOOLS_USER}"
+    fi
+    ids="$(awk -F: -v u="${TOOLS_USER}" '$1 == u {print $3 ":" $4}' "${rootfs}/etc/passwd")"
+    install -d -m 0755 "${rootfs}/var/lib/palaia-tools"
+    install -d -m 0700 -o "${ids%%:*}" -g "${ids##*:}" "${rootfs}/var/lib/palaia-tools/home"
+    install -D -m 644 "${TOOLS_HELPER}" "${rootfs}/usr/local/lib/palaia/palaia-tools-helper.py"
+    for unit in palaia-tools.socket palaia-tools.service; do
+        sed "s/@HELPER_USER@/${TOOLS_USER}/g" "${TOOLS_UNITS}/${unit}" > "${rootfs}/etc/systemd/system/${unit}"
+        chmod 644 "${rootfs}/etc/systemd/system/${unit}"
+    done
+    systemctl --root="${rootfs}" enable palaia-tools.socket
 }
 
 build_one 1

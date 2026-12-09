@@ -1,0 +1,119 @@
+"""The doctor's look at model access (SPEC-701).
+
+When the model choice is an AI tool on the palaia server, every curation
+session goes through the host helper. A helper that is missing or not
+answering, or a chosen tool that is no longer signed in or no longer passes
+its restriction check, means the curator cannot run — so ``palaia doctor``
+says so and names the fix. Nothing is checked while another model (or none)
+is chosen.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Sequence
+
+from ..doctor.context import DoctorContext
+from ..doctor.framework import Finding
+from .client import (
+    HelperClient,
+    HelperError,
+    HelperProtocolError,
+    HelperUnavailable,
+    describe_failure,
+)
+
+#: The tool names as the dashboard shows them.
+_LABELS = {"claude": "Claude Code", "codex": "Codex", "agy": "Antigravity", "grok": "Grok Build"}
+
+
+class ModelAccessCheck:
+    """Can the chosen model actually be reached?"""
+
+    id = "model"
+    title = "Model access"
+
+    def __init__(self, client_factory: Callable[[], HelperClient] = HelperClient.from_env) -> None:
+        self._client_factory = client_factory
+
+    async def run(self, context: DoctorContext) -> Sequence[Finding]:
+        model = context.config.model
+        if model.choice != "tool" or model.tool is None:
+            return []
+        label = _LABELS.get(model.tool, model.tool)
+        client = self._client_factory()
+        reason = client.unavailable_reason()
+        if reason is not None:
+            return [
+                Finding(
+                    code="ai-tools-helper-missing",
+                    severity="error",
+                    detail=(
+                        f"the curator is set to use {label} on this server, but this palaia "
+                        "has no AI tools helper to start it, so no curation session can run."
+                    ),
+                    fix=(
+                        "Reinstall palaia with its installer (get-palaia.sh) and allow the AI "
+                        "tools helper, or choose an API key in Settings > Model."
+                    ),
+                    subject="model.tool",
+                )
+            ]
+        try:
+            result = await client.detect(refresh=False)
+        except HelperUnavailable as exc:
+            return [
+                Finding(
+                    code="ai-tools-helper-unreachable",
+                    severity="error",
+                    detail=(
+                        f"the curator is set to use {label} on this server, but the AI tools "
+                        f"helper does not answer: {exc}"
+                    ),
+                    fix=(
+                        "On the server, run `sudo systemctl restart palaia-tools.socket`; if "
+                        "that does not help, reinstall palaia with its installer."
+                    ),
+                    subject="model.tool",
+                )
+            ]
+        except (HelperError, HelperProtocolError) as exc:
+            failure = describe_failure(exc)
+            return [
+                Finding(
+                    code="ai-tools-helper-error",
+                    severity="error",
+                    detail=(
+                        f"the curator is set to use {label} on this server, but the AI tools "
+                        f"helper could not report on it: {failure.detail}"
+                    ),
+                    fix=(
+                        "Run `palaia doctor` again in a moment. If it stays, update palaia "
+                        "with its installer so palaia and its helper are the same version."
+                    ),
+                    subject="model.tool",
+                )
+            ]
+        row = result.tool(model.tool)
+        if row is None or not row.found or not row.signed_in or row.confinement == "failed":
+            if row is None or not row.found:
+                state = "is no longer installed"
+            elif not row.signed_in:
+                state = "is no longer signed in"
+            else:
+                state = "can no longer be confined"
+            return [
+                Finding(
+                    code="ai-tool-not-ready",
+                    severity="error",
+                    detail=(
+                        f"the curator is set to use {label}, which {state} on this server, so "
+                        "no curation session can run."
+                    ),
+                    fix=f"Open Settings > AI tools and fix {label}, or choose another model.",
+                    subject="model.tool",
+                )
+            ]
+        return []
+
+
+__all__ = ["ModelAccessCheck"]

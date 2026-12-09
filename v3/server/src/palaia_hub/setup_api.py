@@ -48,6 +48,7 @@ from .admin_session import owner_account_exists
 from .config import HubConfig, config_file_path
 from .events import EventBus, publish_event
 from .funnel import FunnelStore
+from .gateway.config import CURATOR_PROFILE_PATH
 from .security.files import harden_file
 from .vault import VaultRegistry
 from .vault.atomic import atomic_write_text
@@ -206,6 +207,13 @@ def build_setup_router(
 
     configured_cache = _ConfiguredConfig(home)
 
+    def _client_profiles(scopes: dict[str, list[str]]) -> dict[str, list[str]]:
+        # The curator's own profile is mounted on every hub with a memory
+        # (SPEC-701), but no AI app connects to it: curation sessions sign in
+        # with the hub's own short-lived tokens, never through the sign-in
+        # server. It is neither a profile to list nor one to wait a restart for.
+        return {name: value for name, value in scopes.items() if name != CURATOR_PROFILE_PATH}
+
     def _profiles(configured: HubConfig, keys: list[str]) -> list[str]:
         # Lazy: palaia_hub.cli imports the app that mounts this router.
         from .cli import _gateway_profiles_for_oauth, _profile_scopes
@@ -214,7 +222,7 @@ def build_setup_router(
             resolved = _gateway_profiles_for_oauth(configured, keys)
         except SystemExit:
             return []
-        return sorted(_profile_scopes(resolved))
+        return sorted(_client_profiles(_profile_scopes(resolved)))
 
     def _scopes_missing(configured: HubConfig, keys: list[str]) -> bool:
         if oauth_server is None:
@@ -222,7 +230,9 @@ def build_setup_router(
         from .cli import _gateway_profiles_for_oauth, _profile_scopes
 
         try:
-            wanted = _profile_scopes(_gateway_profiles_for_oauth(configured, keys))
+            wanted = _client_profiles(
+                _profile_scopes(_gateway_profiles_for_oauth(configured, keys))
+            )
         except SystemExit:
             return False
         granted = oauth_server.grantable_scopes()

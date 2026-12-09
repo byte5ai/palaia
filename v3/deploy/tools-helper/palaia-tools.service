@@ -1,0 +1,55 @@
+# palaia v3 — the helper for the AI tools on this server (SPEC-701, "The
+# host helper").
+#
+# Installed by get-palaia.sh and by the Pi image build, as
+# /etc/systemd/system/palaia-tools.service; @HELPER_USER@ is filled in then.
+# Started by palaia-tools.socket on the first connection (it hands over the
+# listening socket, LISTEN_FDS). The helper reports which AI command-line
+# tools (Claude Code, Codex, Antigravity, Grok) are installed and signed in,
+# and starts one of them for a palaia session; the hub sends only a request,
+# never a command line.
+#
+# It runs as an unprivileged user, never as root: the person who installed
+# palaia (whose tools and sign-ins it uses), or the system user
+# `palaia-tools` (home /var/lib/palaia-tools/home) when nobody but root did.
+# The tools keep their own sign-ins in that user's home; palaia never reads
+# them.
+[Unit]
+Description=palaia: helper for the AI tools on this server
+Documentation=https://github.com/byte5ai/palaia
+Requires=palaia-tools.socket
+After=palaia-tools.socket
+
+[Service]
+Type=simple
+User=@HELPER_USER@
+# The user's home: tools install into ~/.local/bin and keep their settings
+# and sign-ins under ~.
+WorkingDirectory=~
+ExecStart=/usr/bin/python3 /usr/local/lib/palaia/palaia-tools-helper.py serve
+# The uid the hub container runs as (the image's `palaia` user); the helper
+# answers no other caller.
+Environment=PALAIA_TOOLS_HUB_UID=1000
+Restart=on-failure
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=palaia-tools
+
+# Hardening, limited to what keeps the user's home and ~/.local/bin usable.
+# No setuid program (sudo, su) can raise the helper or a tool above its user.
+NoNewPrivileges=yes
+# A tool cannot create setuid or setgid files either.
+RestrictSUIDSGID=yes
+# /usr, /boot and /etc are read-only for the helper and every tool it starts;
+# the home stays writable (so no ProtectHome=: it would hide the tools, their
+# settings and their sign-ins).
+ProtectSystem=full
+# A /tmp of its own, emptied when the helper stops; nothing it or a tool
+# leaves there is seen by anyone else on the server.
+PrivateTmp=yes
+# Files the helper and the tools create are readable by their user only.
+UMask=0077
+# Not set on purpose: MemoryDenyWriteExecute= (the tools run JavaScript
+# engines that need writable, executable memory) and a system-call filter
+# (the tools are third-party programs whose needs change between versions).

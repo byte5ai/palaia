@@ -1,0 +1,351 @@
+/**
+ * One row per AI tool on the palaia server (SPEC-701 "Install and sign in
+ * from the dashboard"): its state, and the one action that moves it on —
+ * Install, Sign in, Sign out. Used by Settings › AI tools and by the model
+ * step of the first-run setup.
+ */
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
+
+import { Button, LinkButton } from "../../components/Button";
+import { Callout } from "../../components/Callout";
+import { Card } from "../../components/Card";
+import { ConfirmDialog } from "../../components/Dialog";
+import { ListRow } from "../../components/ListRow";
+import { StatusPill, type StatusTone } from "../../components/StatusPill";
+import { useToast } from "../../components/Toast";
+import type { AiToolRow, AiToolsView, AiToolState } from "../../lib/api/client";
+import { api } from "../../lib/api/client";
+import { useLocale, useMessages } from "../../lib/i18n";
+import { screenText, stripAnsi } from "../../lib/terminalText";
+import { aiToolsMessages } from "./AiTools.messages";
+import { aiToolError, aiToolErrorText } from "./aiToolErrors";
+import type { SignInEnd } from "./SignInTerminal";
+import type { AiToolsState } from "./useAiTools";
+import "./aiTools.css";
+
+// The terminal library loads only when a sign-in opens.
+const SignInTerminal = lazy(() =>
+  import("./SignInTerminal").then((m) => ({ default: m.SignInTerminal })),
+);
+
+const TONE: Record<AiToolState, StatusTone> = {
+  not_installed: "neutral",
+  signed_out: "warn",
+  signed_in: "ok",
+  checking: "info",
+  cannot_confine: "error",
+};
+
+interface InstallRun {
+  kind: "install";
+  tool: AiToolRow["tool"];
+  /** What the installer printed so far, without colour codes. */
+  text: string;
+  exit: number | null;
+  done: boolean;
+  error: string | null;
+}
+
+type Active = InstallRun | { kind: "sign-in"; tool: AiToolRow["tool"] };
+
+export function AiToolsPanel({
+  tools,
+  modelLink = true,
+}: {
+  tools: AiToolsState;
+  /** Point to Settings › Model when this install has no helper (off in
+   * setup, where the API key choice is on the same page). */
+  modelLink?: boolean;
+}) {
+  const t = useMessages(aiToolsMessages);
+  const locale = useLocale();
+  const toast = useToast();
+  const { view, error, reload } = tools;
+  const [active, setActive] = useState<Active | null>(null);
+  const [askSignOut, setAskSignOut] = useState<AiToolRow | null>(null);
+  const [signingOut, setSigningOut] = useState(false);
+
+  if (view === undefined) {
+    return (
+      <p className="t-muted" role="status">
+        {t.loading}
+      </p>
+    );
+  }
+  if (view === null) {
+    return (
+      <Callout
+        tone="error"
+        title={t.loadFailed}
+        actions={<Button onClick={() => void reload()}>{t.tryAgain}</Button>}
+      >
+        <p>{aiToolError(error, locale)}</p>
+      </Callout>
+    );
+  }
+  if (!view.available) {
+    return (
+      <Callout
+        tone="info"
+        title={t.unavailableTitle}
+        actions={modelLink ? <LinkButton to="/settings/model">{t.toModel}</LinkButton> : undefined}
+      >
+        <p>{t.unavailableText}</p>
+      </Callout>
+    );
+  }
+
+  const busy =
+    active !== null && (active.kind === "sign-in" || (active.kind === "install" && !active.done));
+
+  async function install(row: AiToolRow) {
+    setActive({ kind: "install", tool: row.tool, text: "", exit: null, done: false, error: null });
+    const update = (change: (run: InstallRun) => Partial<InstallRun>) =>
+      setActive((current) =>
+        current?.kind === "install" && current.tool === row.tool
+          ? { ...current, ...change(current) }
+          : current,
+      );
+    try {
+      await api.installAiTool(row.tool, (line) => {
+        if (line.type === "output") update((a) => ({ text: a.text + stripAnsi(line.text) }));
+        else if (line.type === "exit") update(() => ({ exit: line.code }));
+        else if (line.type === "error") update(() => ({ error: aiToolErrorText(line, locale) }));
+      });
+    } catch (err) {
+      update(() => ({ error: aiToolError(err, locale) }));
+    }
+    update(() => ({ done: true }));
+    await reload();
+  }
+
+  function signInEnded(row: AiToolRow, end: SignInEnd) {
+    setActive(null);
+    if (end.kind === "exit") {
+      toast.show(
+        end.timedOut
+          ? t.signInTimedOut
+          : end.code === 0
+            ? t.signInDone(row.label)
+            : t.signInEnded(row.label, end.code),
+      );
+    } else if (end.kind === "time-limit") {
+      toast.show(t.signInTimedOut);
+    }
+    void reload();
+  }
+
+  async function signOut(row: AiToolRow) {
+    setSigningOut(true);
+    try {
+      const result = await api.aiToolSignOut(row.tool);
+      toast.show(result.ok ? t.signedOut(row.label) : t.signOutFailed(result.code));
+    } catch (err) {
+      toast.show(aiToolError(err, locale));
+    } finally {
+      setSigningOut(false);
+      setAskSignOut(null);
+    }
+    await reload();
+  }
+
+  return (
+    <>
+      {error ? (
+        <Callout tone="error" title={t.loadFailed} role="alert">
+          <p>{aiToolError(error, locale)}</p>
+        </Callout>
+      ) : null}
+      <Card>
+        {view.tools.map((row) => (
+          <div
+            key={row.tool}
+            className={row.state === "cannot_confine" ? "aitools-row aitools-row--off" : "aitools-row"}
+            data-testid={`ai-tool-${row.tool}`}
+          >
+            <ListRow
+              title={row.label}
+              description={<RowText row={row} view={view} />}
+              meta={row.version && row.state !== "not_installed" ? t.version(row.version) : undefined}
+              trailing={
+                <>
+                  <StatusPill tone={TONE[row.state]}>{stateLabel(row.state, t)}</StatusPill>
+                  <RowAction
+                    row={row}
+                    disabled={busy}
+                    onInstall={() => void install(row)}
+                    onSignIn={() => setActive({ kind: "sign-in", tool: row.tool })}
+                    onSignOut={() => setAskSignOut(row)}
+                  />
+                </>
+              }
+            />
+            {active?.tool === row.tool && active.kind === "install" ? (
+              <InstallOutput row={row} active={active} onClose={() => setActive(null)} />
+            ) : null}
+            {active?.tool === row.tool && active.kind === "sign-in" ? (
+              <div className="aitools-panel">
+                <Suspense fallback={<p className="t-muted">{t.loading}</p>}>
+                  <SignInTerminal
+                    tool={row.tool}
+                    label={row.label}
+                    onEnd={(end) => signInEnded(row, end)}
+                  />
+                </Suspense>
+              </div>
+            ) : null}
+          </div>
+        ))}
+      </Card>
+      <ConfirmDialog
+        open={askSignOut !== null}
+        onCancel={() => setAskSignOut(null)}
+        onConfirm={() => askSignOut && void signOut(askSignOut)}
+        title={askSignOut ? t.signOutTitle(askSignOut.label) : ""}
+        confirmLabel={t.signOut}
+        busy={signingOut}
+      >
+        <p>{t.signOutText}</p>
+      </ConfirmDialog>
+    </>
+  );
+}
+
+type Texts = typeof aiToolsMessages.byLocale.en;
+
+function stateLabel(state: AiToolState, t: Texts): string {
+  switch (state) {
+    case "not_installed":
+      return t.stateNotInstalled;
+    case "signed_out":
+      return t.stateSignedOut;
+    case "signed_in":
+      return t.stateSignedIn;
+    case "checking":
+      return t.stateChecking;
+    case "cannot_confine":
+      return t.stateCannotConfine;
+  }
+}
+
+function RowText({ row, view }: { row: AiToolRow; view: AiToolsView }) {
+  const t = useMessages(aiToolsMessages);
+  const locale = useLocale();
+  const lines: string[] = [];
+  switch (row.state) {
+    case "not_installed":
+      lines.push(t.textNotInstalled);
+      break;
+    case "signed_out":
+      lines.push(t.textSignedOut);
+      if (row.sign_in_hint) lines.push(row.sign_in_hint);
+      break;
+    case "signed_in":
+      lines.push(row.plan ? t.plan(row.plan) : t.textSignedIn);
+      if (!row.can_sign_out) lines.push(t.signOutInside(row.label));
+      break;
+    case "checking":
+      lines.push(t.textChecking);
+      break;
+    case "cannot_confine":
+      lines.push(row.confinement_reason ? t.cannotConfine(row.confinement_reason) : t.cannotConfineNoReason);
+      break;
+  }
+  let ram: string | null = null;
+  if (row.ram_warning) {
+    const mb = view.helper?.mem_mb;
+    ram = mb
+      ? t.ramWarning(
+          row.label,
+          new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(mb / 1024),
+        )
+      : t.ramWarningUnknown(row.label);
+  }
+  return (
+    <>
+      {lines.join(" ")}
+      {ram ? <span className="aitools-warn">{ram}</span> : null}
+    </>
+  );
+}
+
+function RowAction({
+  row,
+  disabled,
+  onInstall,
+  onSignIn,
+  onSignOut,
+}: {
+  row: AiToolRow;
+  disabled: boolean;
+  onInstall: () => void;
+  onSignIn: () => void;
+  onSignOut: () => void;
+}) {
+  const t = useMessages(aiToolsMessages);
+  switch (row.state) {
+    case "not_installed":
+      return (
+        <Button size="sm" onClick={onInstall} disabled={disabled}>
+          {t.install}
+        </Button>
+      );
+    case "signed_out":
+      return (
+        <Button size="sm" variant="primary" onClick={onSignIn} disabled={disabled}>
+          {t.signIn}
+        </Button>
+      );
+    case "signed_in":
+    case "checking":
+    case "cannot_confine":
+      return row.can_sign_out && row.signed_in ? (
+        <Button size="sm" onClick={onSignOut} disabled={disabled}>
+          {t.signOut}
+        </Button>
+      ) : null;
+  }
+}
+
+function InstallOutput({
+  row,
+  active,
+  onClose,
+}: {
+  row: AiToolRow;
+  active: InstallRun;
+  onClose: () => void;
+}) {
+  const t = useMessages(aiToolsMessages);
+  const log = useRef<HTMLPreElement>(null);
+  // Follow the output as it arrives.
+  useEffect(() => {
+    if (log.current) log.current.scrollTop = log.current.scrollHeight;
+  }, [active.text]);
+  const status = !active.done
+    ? t.installing(row.label)
+    : active.error
+      ? active.error
+      : active.exit === null
+        ? t.installNoResult
+        : active.exit === 0
+          ? t.installDone(row.label)
+          : t.installFailed(active.exit);
+  return (
+    <div className="aitools-panel stack stack--3">
+      <p className={active.done && active.exit !== 0 ? "field__error" : "t-strong"} role="status">
+        {status}
+      </p>
+      <pre className="aitools-log" ref={log} role="log" aria-label={t.installOutput(row.label)}>
+        {screenText(active.text)}
+      </pre>
+      {active.done ? (
+        <div>
+          <Button size="sm" onClick={onClose}>
+            {t.close}
+          </Button>
+        </div>
+      ) : null}
+    </div>
+  );
+}

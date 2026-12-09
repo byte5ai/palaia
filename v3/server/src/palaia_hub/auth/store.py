@@ -43,6 +43,18 @@ remembered in memory by its SHA-256 digest for :data:`VERIFIED_TTL_SECONDS`,
 so a connected client is not queued behind a flood of bad tokens; revocation,
 rotation and outside changes to ``tokens.yaml`` are checked on every request
 regardless, and nothing of the cache is ever written to disk.
+
+**Short-lived tokens** (SPEC-701): the hub mints one token per background
+model session (the curator, later consolidation) with
+:meth:`TokenStore.issue_ephemeral` and drops it with
+:meth:`TokenStore.revoke_ephemeral` when the session ends. Such a token has
+the same ``plt_<id>.<secret>`` shape and the same profile and scope binding
+as any other, but it lives in this process's memory only: never in
+``tokens.yaml``, never listed, never counted as a client connecting, and
+gone at its expiry, its revocation or a restart. Its secret is 256 random
+bits, so the check is a constant-time compare of SHA-256 digests rather
+than argon2 (the slow hash protects low-entropy secrets at rest; this one
+is neither low-entropy nor at rest).
 """
 
 from __future__ import annotations
@@ -57,6 +69,7 @@ import time
 from collections import OrderedDict
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -138,6 +151,18 @@ _HEADER = (
 
 class TokenError(RuntimeError):
     """Raised for a caller-facing token-store failure (bad scope, no such id)."""
+
+
+@dataclass(frozen=True, slots=True)
+class _EphemeralToken:
+    """A short-lived, memory-only token (module docstring)."""
+
+    record: TokenRecord
+    digest: bytes
+    expires: float
+
+    def expired(self) -> bool:
+        return time.monotonic() >= self.expires
 
 
 def _new_token_id() -> str:
@@ -222,6 +247,9 @@ class TokenStore:
         #: the host kept working in the running hub until its restart, and
         #: the hub's next save silently dropped the CLI's change.
         self._disk_state: tuple[int, int, int] | None = None
+        #: token_id -> short-lived token (module docstring, "Short-lived
+        #: tokens"). Memory only.
+        self._ephemeral: dict[str, _EphemeralToken] = {}
         self._records = self._read()
         self._disk_state = self._stat()
 
@@ -402,6 +430,80 @@ class TokenStore:
         logger.info("revoked token %r (id=%s)", updated.name, token_id)
         return TokenInfo.from_record(updated)
 
+    # ------------------------------------------------------- short-lived tokens
+
+    def issue_ephemeral(
+        self, name: str, profile: str, scopes: Sequence[str], ttl_seconds: float
+    ) -> tuple[str, str]:
+        """Mint a memory-only token for one background session.
+
+        Returns ``(token_id, token)``. The token verifies like any other
+        until ``ttl_seconds`` pass or :meth:`revoke_ephemeral` drops it,
+        whichever comes first; nothing about it is ever written to disk.
+        """
+        if not name:
+            raise TokenError("token name must not be empty.")
+        if not profile:
+            raise TokenError("token profile must not be empty.")
+        if ttl_seconds <= 0:
+            raise TokenError("a short-lived token needs a positive lifetime.")
+        validated_scopes = _validate_scopes(scopes)
+        self._drop_expired_ephemeral()
+        self._refresh()
+        token_id = _new_token_id()
+        while token_id in self._records or token_id in self._ephemeral:
+            token_id = _new_token_id()
+        secret = secrets.token_urlsafe(32)
+        record = TokenRecord(
+            id=token_id,
+            name=name,
+            profile=profile,
+            scopes=validated_scopes,
+            # Not an argon2 hash and never persisted: a marker that cannot
+            # verify against anything if it ever reached the argon2 path.
+            hash="ephemeral",
+            created_at=_now(),
+        )
+        self._ephemeral[token_id] = _EphemeralToken(
+            record=record,
+            digest=hashlib.sha256(secret.encode("utf-8")).digest(),
+            expires=time.monotonic() + ttl_seconds,
+        )
+        return token_id, f"{TOKEN_PREFIX}_{token_id}.{secret}"
+
+    def revoke_ephemeral(self, token_id: str) -> None:
+        """Drop a short-lived token now. Unknown or already gone is a no-op."""
+        self._ephemeral.pop(token_id, None)
+
+    def is_ephemeral(self, token_id: str) -> bool:
+        """Is ``token_id`` a live short-lived token of this process?"""
+        entry = self._ephemeral.get(token_id)
+        return entry is not None and not entry.expired()
+
+    def ephemeral_name(self, token_id: str) -> str | None:
+        """The name a live short-lived token was minted with, for attribution."""
+        entry = self._ephemeral.get(token_id)
+        if entry is None or entry.expired():
+            return None
+        return entry.record.name
+
+    def _drop_expired_ephemeral(self) -> None:
+        for token_id in [k for k, v in self._ephemeral.items() if v.expired()]:
+            del self._ephemeral[token_id]
+
+    def _verify_ephemeral(self, token_id: str, secret: str) -> TokenRecord | None:
+        """The record of a live short-lived token whose secret matches."""
+        entry = self._ephemeral.get(token_id)
+        if entry is None:
+            return None
+        if entry.expired():
+            del self._ephemeral[token_id]
+            return None
+        presented = hashlib.sha256(secret.encode("utf-8")).digest()
+        if not secrets.compare_digest(presented, entry.digest):
+            return None
+        return entry.record
+
     # ------------------------------------------------------------- verification
 
     def verify(self, token: str) -> TokenRecord | None:
@@ -418,6 +520,10 @@ class TokenStore:
         if parsed is None:
             return None
         token_id, secret = parsed
+        if token_id in self._ephemeral:
+            # Never the persisted path, never the last-use bookkeeping or the
+            # `client.connected` hook: a background session is not a client.
+            return self._verify_ephemeral(token_id, secret)
         self._refresh()
         record = self._records.get(token_id)
         if record is None:
@@ -439,6 +545,8 @@ class TokenStore:
         if parsed is None:
             return None
         token_id, secret = parsed
+        if token_id in self._ephemeral:
+            return self._verify_ephemeral(token_id, secret)
         self._refresh()
         record = self._records.get(token_id)
         if record is None:

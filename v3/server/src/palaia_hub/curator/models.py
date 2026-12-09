@@ -87,6 +87,10 @@ class SessionResult:
     timed_out: bool = False
     duration_seconds: float = 0.0
     launched: bool = True
+    #: The model's usage limit (a subscription's, or the API spending
+    #: limit) stopped this session. Not the capture's fault: the runner
+    #: records no failed attempt and ends the pass (SPEC-701 "Usage limits").
+    limit_hit: bool = False
 
     @property
     def failed(self) -> bool:
@@ -124,6 +128,12 @@ class CuratorRunReport(BaseModel):
     pending: int = 0
     sessions: int = 0
     records: list[CaptureRecord] = Field(default_factory=list)
+    #: The model's usage limit stopped this pass early (SPEC-701); the
+    #: captures not reached stay pending for the next pass.
+    limit_hit: bool = False
+    #: No session could be started (no helper, tool missing or signed out,
+    #: a runner command that does not exist); the captures stay pending.
+    not_started: bool = False
 
     @property
     def ingested(self) -> int:
@@ -140,11 +150,20 @@ class CuratorRunReport(BaseModel):
     def summary(self) -> str:
         if not self.pending:
             return f"{self.vault}: inbox empty, no session started."
+        stopped = (
+            " Stopped early: the model's usage limit was reached; the rest wait for the next pass."
+            if self.limit_hit
+            else (
+                " Stopped early: no session could be started; the captures wait for the next pass."
+                if self.not_started
+                else ""
+            )
+        )
         return (
             f"{self.vault}: {self.pending} pending, {self.sessions} session(s) — "
             f"{self.ingested} ingested, {self.needs_review} needs-review, "
             f"{self.unverified} unverified "
-            f"({sum(1 for r in self.records if r.retired)} retired)."
+            f"({sum(1 for r in self.records if r.retired)} retired).{stopped}"
         )
 
 

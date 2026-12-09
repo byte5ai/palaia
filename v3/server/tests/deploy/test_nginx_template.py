@@ -289,3 +289,20 @@ def test_every_template_variable_is_rendered_by_the_entrypoint() -> None:
         line for line in ENTRYPOINT.read_text(encoding="utf-8").splitlines() if "envsubst" in line
     )
     assert used == set(re.findall(r"\$\{([A-Z_]+)\}", rendered_line))
+
+
+def test_the_private_door_forwards_the_sign_in_terminal_websocket() -> None:
+    """SPEC-701: /api/ai-tools/terminal is a WebSocket; nginx forwards an
+    upgrade only when the location passes Upgrade and Connection on."""
+    _, locations = _blocks()
+    private = next(body for header, body in locations.items() if "api|mcp" in header)
+    assert "proxy_http_version 1.1;" in private
+    assert "proxy_set_header Upgrade $http_upgrade;" in private
+    assert "proxy_set_header Connection $palaia_connection_upgrade;" in private
+    text = TEMPLATE.read_text(encoding="utf-8")
+    mapping = text[text.index("map $http_upgrade $palaia_connection_upgrade") :]
+    mapping = mapping[: mapping.index("}")]
+    assert re.search(r"default\s+upgrade;", mapping)
+    assert re.search(r'""\s+"";', mapping)
+    # The cloud entry serves no dashboard route, so no terminal either.
+    assert "Upgrade" not in _cloud_block()

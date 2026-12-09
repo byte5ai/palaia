@@ -31,6 +31,17 @@ is.
   shell to an unauthenticated browser is what lets it show a sign-in prompt
   instead of a blank page.
 
+**WebSockets.** Every WebSocket under ``/api/*`` is closed, except the
+paths in :data:`WEBSOCKET_PATHS` — today only the AI tools sign-in terminal
+(SPEC-701). Such a path is let through only when the session check passes
+exactly as it would for an HTTP request (or the gate is still open on a hub
+with no way in yet) *and* the handshake's ``Origin`` names the same host as
+its ``Host`` header (:func:`same_origin`): a WebSocket is not bound by the
+same-origin policy, so another site's page could otherwise open one with
+the owner's cookie. The route itself then demands a single-use ticket from
+a CSRF-checked ``POST``, which stands in for the header a browser cannot
+put on a handshake.
+
 **CSRF.** The session cookie is ``SameSite=Lax``, which already stops a
 cross-site *form* POST from carrying it — but not every browser in every
 version, and not a same-site-but-untrusted page. So state-changing methods
@@ -104,6 +115,14 @@ GUARDED_PREFIX = "/api/"
 #: answer the sign-in page itself reads. Nothing else — in particular not
 #: ``/api/events``, which streams vault activity.
 SIGN_IN_FREE_PATHS: frozenset[str] = frozenset({"/api/health", "/api/info"})
+
+#: The WebSocket paths under :data:`GUARDED_PREFIX` the gate lets through
+#: (module docstring, "WebSockets"). Every other one is closed.
+WEBSOCKET_PATHS: frozenset[str] = frozenset({"/api/ai-tools/terminal"})
+
+#: Close codes: 4401 "sign in first", 4403 "not allowed from here".
+WS_CLOSE_UNAUTHORIZED = 4401
+WS_CLOSE_FORBIDDEN = 4403
 
 #: Where the "sign in first" answer points a browser when the hub has no
 #: identity provider configured (the local password form, SPEC-203).
@@ -196,6 +215,35 @@ def sign_in_required(config: HubConfig) -> bool:
     return config.mode == "cloud"
 
 
+def _scope_header(scope: Scope, name: bytes) -> str | None:
+    for key, value in scope.get("headers") or ():
+        if key == name:
+            return str(value.decode("latin-1"))
+    return None
+
+
+def same_origin(scope: Scope) -> bool:
+    """Does the request's ``Origin`` name the host its ``Host`` header names?
+
+    Host and port are compared, case-insensitively; a missing or opaque
+    (``null``) origin is not the same origin. The scheme is not compared:
+    behind a TLS proxy the hub sees ``http`` for an ``https`` page.
+    """
+    origin = (_scope_header(scope, b"origin") or "").strip()
+    host = (_scope_header(scope, b"host") or "").strip().lower()
+    if not origin or not host or origin == "null":
+        return False
+    scheme, sep, rest = origin.partition("://")
+    if not sep or scheme.lower() not in ("http", "https"):
+        return False
+    origin_host = rest.split("/", 1)[0].lower()
+    if origin_host == host:
+        return True
+    # A default port may be spelled out on one side only.
+    default = ":443" if scheme.lower() == "https" else ":80"
+    return origin_host.removesuffix(default) == host.removesuffix(default)
+
+
 class AdminSessionMiddleware:
     """Require an owner session (and a CSRF token) on the admin surface."""
 
@@ -207,6 +255,7 @@ class AdminSessionMiddleware:
         sign_in_configured: Callable[[], bool],
         sign_in_url: str = PASSWORD_SIGN_IN_PATH,
         free_paths: frozenset[str] = SIGN_IN_FREE_PATHS,
+        websocket_paths: frozenset[str] = WEBSOCKET_PATHS,
     ) -> None:
         """Wire the gate.
 
@@ -234,6 +283,7 @@ class AdminSessionMiddleware:
         self._configured_latch = False
         self._sign_in_url = sign_in_url
         self._free_paths = free_paths
+        self._websocket_paths = websocket_paths
 
     def _configured(self) -> bool:
         if self._configured_latch:
@@ -257,11 +307,24 @@ class AdminSessionMiddleware:
         path = str(scope.get("path", ""))
         guarded = path.startswith(GUARDED_PREFIX) and path not in self._free_paths
         if scope_type == "websocket" and guarded:
-            # No websocket route exists under /api/* today — but the gate
-            # must fail CLOSED for every scope type, or the first such route
-            # added later ships unguarded by construction. 4401: the
-            # conventional "policy violation / auth required" close range.
-            await send({"type": "websocket.close", "code": 4401})
+            # Fail CLOSED for every WebSocket path but the listed ones, so a
+            # route added later ships guarded by construction (module
+            # docstring, "WebSockets"). 4401/4403: the conventional "policy
+            # violation / auth required" close range.
+            if path not in self._websocket_paths:
+                await send({"type": "websocket.close", "code": WS_CLOSE_UNAUTHORIZED})
+                return
+            if not same_origin(scope):
+                await send({"type": "websocket.close", "code": WS_CLOSE_FORBIDDEN})
+                return
+            cookies = request_cookies(scope)
+            gate_open, username = await asyncio.to_thread(
+                self._resolve, cookies.get(SESSION_COOKIE)
+            )
+            if not gate_open and username is None:
+                await send({"type": "websocket.close", "code": WS_CLOSE_UNAUTHORIZED})
+                return
+            await self._app(scope, receive, send)
             return
         if scope_type != "http" or not guarded:
             await self._app(scope, receive, send)
@@ -377,9 +440,13 @@ __all__ = [
     "PASSWORD_SIGN_IN_PATH",
     "SAFE_METHODS",
     "SIGN_IN_FREE_PATHS",
+    "WEBSOCKET_PATHS",
+    "WS_CLOSE_FORBIDDEN",
+    "WS_CLOSE_UNAUTHORIZED",
     "AdminSessionMiddleware",
     "build_admin_session_middleware_kwargs",
     "owner_account_exists",
+    "same_origin",
     "sign_in_available",
     "sign_in_configured",
     "sign_in_url_for",

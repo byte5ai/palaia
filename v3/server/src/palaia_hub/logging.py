@@ -87,6 +87,18 @@ _OAUTH_SECRET_RE = re.compile(
 _TELEGRAM_TOKEN_RE = re.compile(r"\d{6,}:[A-Za-z0-9_-]{20,}")
 
 
+# SPEC-701: provider API keys and palaia's own client tokens, matched by
+# their published shapes, because an AI tool's or a provider's error text can
+# echo one with no key name in front of it (`key=sk-ant-…`, a pasted
+# `plt_…` in a message). Each prefix is distinctive enough that an ordinary
+# diagnostic line never contains it: Anthropic `sk-ant-…`, OpenAI `sk-…` /
+# `sk-proj-…`, xAI `xai-…`, Google `AIza…`, palaia `plt_<id>.<secret>`.
+_KEY_SHAPE_RE = re.compile(
+    r"\b(?:sk-[A-Za-z0-9_-]{20,}|xai-[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{30,}"
+    r"|plt_[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{16,})"
+)
+
+
 def _mask(match: re.Match[str]) -> str:
     quote = match.group(3) or ""
     return f"{match.group(1)}{match.group(2)}{quote}{REDACTED}{quote}"
@@ -98,6 +110,7 @@ def redact(message: str) -> str:
     message = _KV_SECRET_RE.sub(_mask, message)
     message = _OAUTH_SECRET_RE.sub(_mask, message)
     message = _TELEGRAM_TOKEN_RE.sub(REDACTED, message)
+    message = _KEY_SHAPE_RE.sub(REDACTED, message)
     return message
 
 

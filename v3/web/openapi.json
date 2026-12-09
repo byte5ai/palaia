@@ -539,10 +539,417 @@
           }
         }
       }
+    },
+    "/api/ai-tools": {
+      "get": {
+        "tags": [
+          "ai-tools"
+        ],
+        "summary": "Get Ai Tools",
+        "operationId": "get_ai_tools_api_ai_tools_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiToolsView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ai-tools/refresh": {
+      "post": {
+        "tags": [
+          "ai-tools"
+        ],
+        "summary": "Refresh Ai Tools",
+        "operationId": "refresh_ai_tools_api_ai_tools_refresh_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiToolsView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ai-tools/{tool}/install": {
+      "post": {
+        "tags": [
+          "ai-tools"
+        ],
+        "summary": "Install Tool",
+        "operationId": "install_tool_api_ai_tools__tool__install_post",
+        "parameters": [
+          {
+            "name": "tool",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Tool"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ai-tools/{tool}/sign-in": {
+      "post": {
+        "tags": [
+          "ai-tools"
+        ],
+        "summary": "Sign In",
+        "operationId": "sign_in_api_ai_tools__tool__sign_in_post",
+        "parameters": [
+          {
+            "name": "tool",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Tool"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ai-tools/{tool}/sign-out": {
+      "post": {
+        "tags": [
+          "ai-tools"
+        ],
+        "summary": "Sign Out",
+        "operationId": "sign_out_api_ai_tools__tool__sign_out_post",
+        "parameters": [
+          {
+            "name": "tool",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Tool"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignOutOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/model": {
+      "get": {
+        "tags": [
+          "ai-tools"
+        ],
+        "summary": "Get Model",
+        "operationId": "get_model_api_model_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelView"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "ai-tools"
+        ],
+        "summary": "Put Model",
+        "operationId": "put_model_api_model_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModelUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
     "schemas": {
+      "AiToolsView": {
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "title": "Available"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "helper": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HelperOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tools": {
+            "items": {
+              "$ref": "#/components/schemas/ToolOut"
+            },
+            "type": "array",
+            "title": "Tools"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "available"
+        ],
+        "title": "AiToolsView"
+      },
+      "ApiModelSettings": {
+        "properties": {
+          "provider": {
+            "type": "string",
+            "enum": [
+              "anthropic",
+              "openai",
+              "gemini",
+              "xai",
+              "openai_compatible"
+            ],
+            "title": "Provider",
+            "default": "anthropic"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model",
+            "default": ""
+          },
+          "base_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Url"
+          },
+          "monthly_limit_usd": {
+            "type": "number",
+            "maximum": 100000.0,
+            "minimum": 0.0,
+            "title": "Monthly Limit Usd",
+            "default": 10.0
+          },
+          "price_input_per_mtok": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Input Per Mtok"
+          },
+          "price_output_per_mtok": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Output Per Mtok"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ApiModelSettings",
+        "description": "An API provider, its model and the monthly spending limit."
+      },
+      "ApiSettingsOut": {
+        "properties": {
+          "provider": {
+            "type": "string",
+            "enum": [
+              "anthropic",
+              "openai",
+              "gemini",
+              "xai",
+              "openai_compatible"
+            ],
+            "title": "Provider"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "base_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Url"
+          },
+          "monthly_limit_usd": {
+            "type": "number",
+            "title": "Monthly Limit Usd"
+          },
+          "price_input_per_mtok": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Input Per Mtok"
+          },
+          "price_output_per_mtok": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Output Per Mtok"
+          },
+          "has_key": {
+            "type": "boolean",
+            "title": "Has Key"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "provider",
+          "model",
+          "base_url",
+          "monthly_limit_usd",
+          "price_input_per_mtok",
+          "price_output_per_mtok",
+          "has_key"
+        ],
+        "title": "ApiSettingsOut"
+      },
       "ChecklistItemOut": {
         "properties": {
           "id": {
@@ -745,6 +1152,47 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "HelperOut": {
+        "properties": {
+          "version": {
+            "type": "string",
+            "title": "Version"
+          },
+          "user": {
+            "type": "string",
+            "title": "User"
+          },
+          "arch": {
+            "type": "string",
+            "title": "Arch"
+          },
+          "glibc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Glibc"
+          },
+          "mem_mb": {
+            "type": "integer",
+            "title": "Mem Mb"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "version",
+          "user",
+          "arch",
+          "glibc",
+          "mem_mb"
+        ],
+        "title": "HelperOut"
       },
       "ModeChangeRequest": {
         "properties": {
@@ -949,6 +1397,130 @@
         ],
         "title": "ModeStatusOut"
       },
+      "ModelUpdate": {
+        "properties": {
+          "choice": {
+            "type": "string",
+            "enum": [
+              "none",
+              "tool",
+              "api"
+            ],
+            "title": "Choice"
+          },
+          "tool": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "claude",
+                  "codex",
+                  "agy",
+                  "grok"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tool"
+          },
+          "api": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApiModelSettings"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "choice"
+        ],
+        "title": "ModelUpdate",
+        "description": "``PUT /api/model``. Omitted ``tool``/``api`` keep their current value."
+      },
+      "ModelView": {
+        "properties": {
+          "choice": {
+            "type": "string",
+            "enum": [
+              "none",
+              "tool",
+              "api"
+            ],
+            "title": "Choice"
+          },
+          "tool": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "claude",
+                  "codex",
+                  "agy",
+                  "grok"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tool"
+          },
+          "api": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApiSettingsOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "providers": {
+            "items": {
+              "$ref": "#/components/schemas/ProviderOut"
+            },
+            "type": "array",
+            "title": "Providers"
+          },
+          "usage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UsageOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "runner_override": {
+            "type": "boolean",
+            "title": "Runner Override"
+          },
+          "curator_active": {
+            "type": "boolean",
+            "title": "Curator Active"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "choice",
+          "tool",
+          "api",
+          "providers",
+          "usage",
+          "runner_override",
+          "curator_active"
+        ],
+        "title": "ModelView"
+      },
       "OwnerAccountState": {
         "properties": {
           "configured": {
@@ -963,6 +1535,57 @@
         ],
         "title": "OwnerAccountState",
         "description": "Whether the hub has an owner account. Deliberately nothing more."
+      },
+      "ProviderOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "enum": [
+              "anthropic",
+              "openai",
+              "gemini",
+              "xai",
+              "openai_compatible"
+            ],
+            "title": "Id"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "default_model": {
+            "type": "string",
+            "title": "Default Model"
+          },
+          "needs_base_url": {
+            "type": "boolean",
+            "title": "Needs Base Url"
+          },
+          "key_secret": {
+            "type": "string",
+            "title": "Key Secret"
+          },
+          "default_price_input_per_mtok": {
+            "type": "number",
+            "title": "Default Price Input Per Mtok"
+          },
+          "default_price_output_per_mtok": {
+            "type": "number",
+            "title": "Default Price Output Per Mtok"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "label",
+          "default_model",
+          "needs_base_url",
+          "key_secret",
+          "default_price_input_per_mtok",
+          "default_price_output_per_mtok"
+        ],
+        "title": "ProviderOut"
       },
       "RestartOut": {
         "properties": {
@@ -1400,6 +2023,178 @@
         "type": "object",
         "title": "SetupUpdate"
       },
+      "SignOutOut": {
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "title": "Ok"
+          },
+          "code": {
+            "type": "integer",
+            "title": "Code"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "ok",
+          "code"
+        ],
+        "title": "SignOutOut"
+      },
+      "TicketOut": {
+        "properties": {
+          "ticket": {
+            "type": "string",
+            "title": "Ticket"
+          },
+          "expires_in": {
+            "type": "integer",
+            "title": "Expires In"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "ticket",
+          "expires_in"
+        ],
+        "title": "TicketOut"
+      },
+      "ToolOut": {
+        "properties": {
+          "tool": {
+            "type": "string",
+            "enum": [
+              "claude",
+              "codex",
+              "agy",
+              "grok"
+            ],
+            "title": "Tool"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "found": {
+            "type": "boolean",
+            "title": "Found"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          },
+          "signed_in": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signed In"
+          },
+          "plan": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan"
+          },
+          "confinement": {
+            "type": "string",
+            "enum": [
+              "passed",
+              "failed",
+              "pending"
+            ],
+            "title": "Confinement"
+          },
+          "confinement_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confinement Reason"
+          },
+          "can_sign_out": {
+            "type": "boolean",
+            "title": "Can Sign Out"
+          },
+          "sign_in_hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sign In Hint"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "not_installed",
+              "signed_out",
+              "signed_in",
+              "cannot_confine",
+              "checking"
+            ],
+            "title": "State"
+          },
+          "ram_warning": {
+            "type": "boolean",
+            "title": "Ram Warning"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "tool",
+          "label",
+          "found",
+          "path",
+          "version",
+          "signed_in",
+          "plan",
+          "confinement",
+          "confinement_reason",
+          "can_sign_out",
+          "sign_in_hint",
+          "state",
+          "ram_warning"
+        ],
+        "title": "ToolOut"
+      },
       "TunnelGuidanceOut": {
         "properties": {
           "label": {
@@ -1486,6 +2281,45 @@
           "kind"
         ],
         "title": "TunnelRequest"
+      },
+      "UsageOut": {
+        "properties": {
+          "month": {
+            "type": "string",
+            "title": "Month"
+          },
+          "cost_usd": {
+            "type": "number",
+            "title": "Cost Usd"
+          },
+          "input_tokens": {
+            "type": "integer",
+            "title": "Input Tokens"
+          },
+          "output_tokens": {
+            "type": "integer",
+            "title": "Output Tokens"
+          },
+          "runs": {
+            "type": "integer",
+            "title": "Runs"
+          },
+          "limit_reached": {
+            "type": "boolean",
+            "title": "Limit Reached"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "month",
+          "cost_usd",
+          "input_tokens",
+          "output_tokens",
+          "runs",
+          "limit_reached"
+        ],
+        "title": "UsageOut"
       },
       "ValidationError": {
         "properties": {

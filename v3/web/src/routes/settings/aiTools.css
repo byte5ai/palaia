@@ -1,0 +1,32 @@
+/* Settings › AI tools, Settings › Model and the setup's model step
+   (SPEC-701). Every value is a token (tokens.css) or a component constant. */
+
+.aitools-row + .aitools-row { border-top: 1px solid var(--border); }
+/* Found, but cannot be confined: shown, never offered. */
+.aitools-row--off .listrow__main { opacity: 0.55; }
+.aitools-warn { display: block; margin-top: var(--space-1); color: var(--warn); }
+
+/* Install output and the sign-in terminal, under their row. */
+.aitools-panel { padding: 0 var(--space-5) var(--space-5); min-width: 0; }
+.aitools-log { margin: 0; max-height: 280px; overflow: auto; padding: var(--space-3) var(--space-4);
+  background: var(--surface-muted); border: 1px solid var(--border); border-radius: var(--radius-sm);
+  font-family: var(--font-mono); font-size: var(--type-mono-size); line-height: var(--type-mono-lh);
+  white-space: pre-wrap; overflow-wrap: anywhere; }
+.aitools-terminal { max-width: 100%; overflow-x: auto; padding: var(--space-2);
+  background: var(--surface-muted); border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.aitools-code { font-family: var(--font-mono); font-size: var(--type-title-1-size); line-height: var(--type-title-1-lh);
+  letter-spacing: 0.08em; font-weight: var(--type-title-2-weight); }
+
+/* The model chooser. */
+.model-choices .radiocard { text-align: left; font: inherit; color: inherit; width: 100%; }
+.model-choices .radiocard[aria-disabled="true"] { cursor: not-allowed; }
+.model-choices .radiocard[aria-disabled="true"] .radiocard__name,
+.model-choices .radiocard[aria-disabled="true"] .radiocard__when { opacity: 0.6; }
+.model-section-title { font-size: var(--type-body-strong-size); line-height: var(--type-body-strong-lh);
+  font-weight: var(--type-body-strong-weight); margin: 0; }
+.model-api { display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-4);
+  border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.model-prices { display: grid; gap: var(--space-4); grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 767px) {
+  .model-prices { grid-template-columns: minmax(0, 1fr); }
+}

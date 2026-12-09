@@ -8,6 +8,11 @@ license = "MIT"
 dependencies = [
     "fastapi>=0.115",
     "uvicorn>=0.30",
+    # SPEC-701: the dashboard's sign-in terminal is a WebSocket served by
+    # uvicorn, which handles a WebSocket upgrade only with a WebSocket
+    # library installed. It arrives with fastmcp today; a transitive
+    # dependency is not a contract.
+    "websockets>=17.4",
     "pydantic>=2.7",
     "pyyaml>=6.0",
     "platformdirs>=4.2",
@@ -95,6 +100,12 @@ target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
+
+[tool.ruff.lint.per-file-ignores]
+# The SPEC-701 host helper runs on the host's own python3 >= 3.9, where
+# asyncio.TimeoutError is not yet the builtin TimeoutError (UP041 would
+# rewrite it into a bug there).
+"src/palaia_hub/aitools/helper.py" = ["UP041"]
 
 [tool.mypy]
 python_version = "3.12"
