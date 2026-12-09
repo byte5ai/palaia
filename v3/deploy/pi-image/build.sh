@@ -8,8 +8,10 @@
 # Customizes it offline (loop-mount + chroot, arm64 emulated via
 # binfmt_misc/qemu-user-static) to add Docker, the palaia.service unit, the
 # port-80 redirect (nftables + palaia-http-redirect.service, issue #620),
-# and nothing else — SSH stays exactly as the base image ships it (disabled by
-# default; see README.md for how an owner enables it).
+# the host updater behind the dashboard's update button (python3 +
+# palaia-updater.*, issue #783), and nothing else — SSH stays exactly as
+# the base image ships it (disabled by default; see README.md for how an
+# owner enables it).
 #
 # Runs the customization step TWICE, against two independent copies of the
 # same verified base image, and diffs a content-hash manifest of the
@@ -194,14 +196,16 @@ EOF
     chmod +x "${rootfs}/usr/sbin/policy-rc.d"
 
     # nftables (issue #620): the `nft` tool for the port-80 redirect, which
-    # keeps its rule in a table of its own. Named explicitly rather than
-    # relied on from the base image; docker.io only pulls in iptables.
-    echo "build.sh[run ${run_id}]: installing Docker and nftables in the chroot..."
+    # keeps its rule in a table of its own. python3 (issue #783) runs the
+    # host updater behind the dashboard's update button. Both named
+    # explicitly rather than relied on from the base image; docker.io only
+    # pulls in iptables.
+    echo "build.sh[run ${run_id}]: installing Docker, nftables and python3 in the chroot..."
     chroot "${rootfs}" /bin/bash -c '
         set -euo pipefail
         export DEBIAN_FRONTEND=noninteractive LANG=C
         apt-get update
-        apt-get install -y --no-install-recommends docker.io nftables
+        apt-get install -y --no-install-recommends docker.io nftables python3
         apt-get clean
     '
 
@@ -234,10 +238,26 @@ EOF
     install -D -m 755 "${SCRIPT_DIR}/http-redirect.sh" "${rootfs}/usr/local/lib/palaia/http-redirect"
     install -m 644 "${SCRIPT_DIR}/systemd/palaia-http-redirect.service" "${rootfs}/etc/systemd/system/palaia-http-redirect.service"
 
+    # Issue #783: the dashboard's update button. palaia-updater.path watches
+    # host/update-request.json in palaia's data volume (Docker's default
+    # place for the palaia_home volume on this image) and starts
+    # palaia-updater.service, which pins the image in /etc/palaia/palaia.env
+    # and restarts palaia.service. palaia-updater-setup.service writes
+    # host/updater.json once palaia runs, which turns the button on.
+    install -D -m 755 "${V3_ROOT}/deploy/palaia-updater.py" "${rootfs}/usr/local/lib/palaia/palaia-updater"
+    install -D -m 644 "${SCRIPT_DIR}/updater.conf" "${rootfs}/etc/palaia/updater.conf"
+    host_dir="$(sed -n 's/^ *"host_dir": "\(.*\)",$/\1/p' "${SCRIPT_DIR}/updater.conf")"
+    [ -n "${host_dir}" ] || { echo "build.sh: updater.conf has no host_dir" >&2; exit 1; }
+    sed "s|@HOST_DIR@|${host_dir}|g" "${SCRIPT_DIR}/systemd/palaia-updater.path" > "${rootfs}/etc/systemd/system/palaia-updater.path"
+    chmod 644 "${rootfs}/etc/systemd/system/palaia-updater.path"
+    install -m 644 "${SCRIPT_DIR}/systemd/palaia-updater.service" "${rootfs}/etc/systemd/system/palaia-updater.service"
+    install -m 644 "${SCRIPT_DIR}/systemd/palaia-updater-setup.service" "${rootfs}/etc/systemd/system/palaia-updater-setup.service"
+
     # `systemctl --root=<path>` works entirely offline (pure [Install]
     # symlink math against the given tree) — no chroot/emulation needed for
     # this step, unlike installing the docker.io package itself above.
-    systemctl --root="${rootfs}" enable docker.service palaia.service palaia-addons.service palaia-http-redirect.service
+    systemctl --root="${rootfs}" enable docker.service palaia.service palaia-addons.service palaia-http-redirect.service \
+        palaia-updater.path palaia-updater.service palaia-updater-setup.service
     # Debian ships nftables.service disabled; keep it that way explicitly.
     # Its default /etc/nftables.conf starts with `flush ruleset`, which would
     # wipe Docker's rules and the port-80 redirect alike.

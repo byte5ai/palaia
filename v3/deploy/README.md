@@ -124,9 +124,11 @@ Tailscale Funnel forwards palaia's *cloud entry* — the AI-connection routes
 only, never the dashboard or its API — so ChatGPT and Claude reach the hub over
 HTTPS; if your tailnet has not allowed Funnel yet, the page shows Tailscale's
 own "allow" link, and "Keep it private" skips the step (`PALAIA_CLOUD=0` skips
-it up front). The image channel follows this release (`beta` while it is a
-release candidate), so the command above needs nothing added. Other options are
-listed in the script header.
+it up front). It installs the newest release (`:stable`); while there is
+none yet, the newest test version (`:beta`), and it says so in one line.
+`PALAIA_CHANNEL=beta` installs whichever of the two is newer; the check
+(`PALAIA_CHECK=1`) names the image it would install. The command above
+needs nothing added. Other options are listed in the script header.
 
 The install runs on the server on its own, as root in a service of its own
 (`systemd-run`; `setsid` where systemd is missing): closing the window or SSH
@@ -165,7 +167,8 @@ then ends in that port and the installer says why), and is skipped when all
 three are taken.
 
 **Update or start fresh.** Running the line again updates palaia and keeps
-its data. `PALAIA_FRESH=1` starts from scratch instead: it stops palaia, backs
+its data. The installer also sets up the host updater behind the dashboard's
+**Update now** button — see [The update button](#the-update-button-installer-and-pi-image). `PALAIA_FRESH=1` starts from scratch instead: it stops palaia, backs
 up its data volume to `/var/backups/palaia/` (a `tar.gz` only root can read,
 checked before anything is deleted), then deletes palaia's container and its
 data volume, and nothing else; if the backup fails, nothing is deleted and
@@ -483,6 +486,66 @@ pretend otherwise. What it does ship:
   update button — a store deployment's dashboard banner points at that
   store by name instead of showing the compose helper (see
   `v3/deploy/stores/`).
+
+### The update button (installer and Pi image)
+
+The hub's container has no Docker socket, so it cannot replace itself.
+Installs made with `get-palaia.sh` and the Raspberry Pi image get a small
+**host updater** instead (SPEC-501 amendment 2026-12-09, issue #783):
+[`palaia-updater.py`](palaia-updater.py), installed as
+`/usr/local/lib/palaia/palaia-updater` with two systemd units
+([`pi-image/systemd/palaia-updater.path`](pi-image/systemd/palaia-updater.path)
+and [`palaia-updater.service`](pi-image/systemd/palaia-updater.service)).
+
+- **How it is started.** The hub writes `host/update-request.json` into its
+  data volume (`/data/host/` in the container; on the host the volume's
+  folder, found with `docker volume inspect` or the `PALAIA_VOLUME` path).
+  `palaia-updater.path` watches that file and starts the one-shot
+  `palaia-updater.service` as root. Nothing listens on a port.
+- **What it accepts.** Exactly
+  `{"action": "update", "version": "<semver>", "request_id": "<uuid4>", "requested_at": "<ISO-8601 UTC>"}`.
+  The version must be published as `ghcr.io/byte5ai/palaia:<version>` and
+  newer than the running one (the hub's own version order). Anything else is
+  rejected, and nothing changes. A request that arrives while an update runs
+  is rejected too.
+- **What it does.** On an installer install it downloads that release's
+  installer (`https://get.palaia.ai/v3.<version>/install`) and runs it with
+  `PALAIA_IMAGE` pinned to the version and the options the install was made
+  with (container name, `PALAIA_NO_TAILSCALE`, `PALAIA_CLOUD`, the tailnet
+  name and login server, the data folder; never a key or setup code). That is
+  the installer's own update path: data, ports, tailnet name and cloud access
+  stay. On the Pi it pulls the image, writes `PALAIA_IMAGE=…` into
+  `/etc/palaia/palaia.env` (read by `palaia.service` and by
+  `palaia-addons.service`, the add-on supervisor, which runs the same
+  image) and restarts both; it counts as started only when both run the
+  new version and the hub answers.
+- **When it fails.** A failed download or pull changes nothing. If the new
+  version does not start, it goes back to the one that ran before (the
+  installer again with the previous image's digest; on the Pi the previous
+  environment file).
+- **What it reports.** Progress and result go to `host/update-status.json`
+  (`running`, `done`, `failed` or `rejected`, the versions, one plain
+  sentence and the last log lines), which the dashboard shows. Every end
+  of a run leaves `done`, `failed` or `rejected` there, never `running`:
+  a stop (`systemctl stop`, shutdown, time limit) is caught and written as
+  `failed`; after a kill or crash the unit's `ExecStopPost` step
+  (`palaia-updater finish`) does it; and the service also runs once at
+  boot, which closes an update cut off by a power loss. The hub can then
+  ask again.
+  `host/updater.json` (`{"kind": "installer" | "pi", "updater_version": 1}`)
+  tells the hub that the button works here.
+- **What it cannot do.** It never downgrades, never installs another image,
+  and never takes a download address from the request (only the unit's own
+  environment can change it, for tests). Compose and app-store installs have
+  no updater; their dashboard keeps showing the steps above. Installs from
+  before the updater get it when the installer runs once more.
+- **Why Python.** `host/` belongs to the hub's user, so the updater, which
+  runs as root, must never follow a link placed there. It opens every file
+  relative to the folder without following links and writes new files
+  that are renamed into place; plain `sh` cannot do that. The installer
+  makes sure `python3` is there (it already needs it on every Tailscale
+  install); where it cannot, the button stays off and the installer says
+  so.
 
 ### Channel and deployment
 

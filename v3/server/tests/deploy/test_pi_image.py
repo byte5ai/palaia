@@ -167,9 +167,11 @@ def test_palaia_service_leaves_its_image_channel_to_the_build() -> None:
 
 
 def test_the_rendered_unit_runs_the_channel_of_its_release(tmp_path: Path) -> None:
-    """What build.sh installs into the image: the unit with the installer's
-    DEFAULT_CHANNEL, which must be the channel that exists for v3/VERSION."""
-    installer = (DEPLOY_ROOT / "get-palaia.sh").read_text(encoding="utf-8")
+    """What build.sh installs into the image: the unit with install.sh's
+    DEFAULT_CHANNEL, which must be the channel that exists for v3/VERSION.
+    (get-palaia.sh picks its image at install time, issue #783; a unit baked
+    into an image cannot.)"""
+    installer = (DEPLOY_ROOT / "install.sh").read_text(encoding="utf-8")
     assert _INSTALLER_CHANNEL_RE.findall(installer) == [_release_channel()]
 
     out = tmp_path / "palaia.service"
@@ -205,7 +207,7 @@ def test_release_channel_refuses_an_installer_without_exactly_one_channel(
     (tmp_path / "pi-image").mkdir()
     script = tmp_path / "pi-image" / "release-channel.sh"
     shutil.copy(PI_IMAGE_ROOT / "release-channel.sh", script)
-    (tmp_path / "get-palaia.sh").write_text("#!/bin/sh\n" + installer_lines, encoding="utf-8")
+    (tmp_path / "install.sh").write_text("#!/bin/sh\n" + installer_lines, encoding="utf-8")
 
     result = _run_release_channel(script)
     assert result.returncode != 0
@@ -567,3 +569,138 @@ def test_readme_states_a_size_budget_matching_build_sh() -> None:
     assert budget in readme, (
         f"README.md's stated size budget doesn't mention build.sh's actual default ({budget}MB)"
     )
+
+
+# ---------------------------------------------------------------------------
+# Issue #783: the dashboard's update button on the Pi. palaia.service runs
+# the image PALAIA_IMAGE names — the release's channel tag by default, a
+# version the updater pinned in /etc/palaia/palaia.env otherwise.
+# ---------------------------------------------------------------------------
+
+UPDATER_CONF = PI_IMAGE_ROOT / "updater.conf"
+
+
+def _updater_conf() -> dict[str, str]:
+    import json
+
+    return dict(json.loads(UPDATER_CONF.read_text(encoding="utf-8")))
+
+
+def test_palaia_service_runs_the_image_its_environment_names() -> None:
+    unit = SYSTEMD_DIR / "palaia.service"
+    assert _values(unit, "Environment") == ["PALAIA_IMAGE=ghcr.io/byte5ai/palaia:@PALAIA_CHANNEL@"]
+    # The leading "-": without the file (no update yet) the default runs.
+    assert _values(unit, "EnvironmentFile") == [f"-{_updater_conf()['env_file']}"]
+    exec_start = (
+        unit.read_text(encoding="utf-8").split("ExecStart=", 1)[1].split("\nExecStop", 1)[0]
+    )
+    assert exec_start.rstrip().endswith("${PALAIA_IMAGE}"), exec_start
+    assert "--name palaia" in exec_start
+    # The order matters: EnvironmentFile= overrides Environment= only when
+    # both set the variable (systemd.exec), which they do.
+    text = unit.read_text(encoding="utf-8")
+    assert text.index("Environment=PALAIA_IMAGE=") < text.index("EnvironmentFile=")
+
+
+def test_the_add_on_supervisor_runs_the_image_palaia_service_runs() -> None:
+    hub = SYSTEMD_DIR / "palaia.service"
+    addons = SYSTEMD_DIR / "palaia-addons.service"
+    assert _values(addons, "Environment") == _values(hub, "Environment")
+    assert _values(addons, "EnvironmentFile") == _values(hub, "EnvironmentFile")
+    text = addons.read_text(encoding="utf-8")
+    assert re.search(r"^\s+\$\{PALAIA_IMAGE\} supervisor$", text, re.M)
+    assert text.index("Environment=PALAIA_IMAGE=") < text.index("EnvironmentFile=")
+
+
+def test_the_pi_updater_config_matches_the_unit_and_the_volume() -> None:
+    conf = _updater_conf()
+    assert conf["kind"] == "pi"
+    assert conf["container"] == "palaia"
+    # The hub and its add-on supervisor run one image and update together.
+    assert conf["services"] == ["palaia.service", "palaia-addons.service"]
+    assert conf["addons_container"] == "palaia-addons"
+    addons = (SYSTEMD_DIR / "palaia-addons.service").read_text(encoding="utf-8")
+    assert "--name palaia-addons" in addons
+    unit = (SYSTEMD_DIR / "palaia.service").read_text(encoding="utf-8")
+    # The volume palaia.service mounts, where Docker keeps it on this image.
+    assert "-v palaia_home:/data" in unit
+    assert conf["host_dir"] == "/var/lib/docker/volumes/palaia_home/_data/host"
+    assert conf["health_url"] == f"http://127.0.0.1:{_container_public_port()}/api/health"
+
+
+def test_build_sh_installs_and_enables_the_updater() -> None:
+    build_sh = (PI_IMAGE_ROOT / "build.sh").read_text(encoding="utf-8")
+    assert re.search(r"apt-get install -y --no-install-recommends .*\bpython3\b", build_sh)
+    assert (
+        'install -D -m 755 "${V3_ROOT}/deploy/palaia-updater.py" '
+        '"${rootfs}/usr/local/lib/palaia/palaia-updater"' in build_sh
+    )
+    assert (
+        'install -D -m 644 "${SCRIPT_DIR}/updater.conf" "${rootfs}/etc/palaia/updater.conf"'
+        in build_sh
+    )
+    for unit in ("palaia-updater.service", "palaia-updater-setup.service"):
+        assert (
+            f'install -m 644 "${{SCRIPT_DIR}}/systemd/{unit}" '
+            f'"${{rootfs}}/etc/systemd/system/{unit}"' in build_sh
+        )
+    assert re.search(
+        r"systemctl --root=.* enable [^\n]*\\\n"
+        r"\s*palaia-updater\.path palaia-updater\.service palaia-updater-setup\.service",
+        build_sh,
+    )
+
+
+def test_build_sh_fills_in_the_host_folder_the_config_names(tmp_path: Path) -> None:
+    """The two lines build.sh runs to write the path unit, run for real."""
+    build_sh = (PI_IMAGE_ROOT / "build.sh").read_text(encoding="utf-8")
+    lines = [
+        line.strip()
+        for line in build_sh.splitlines()
+        if line.strip().startswith(('host_dir="$(sed', 'sed "s|@HOST_DIR@|'))
+    ]
+    assert len(lines) == 2, lines
+    (tmp_path / "etc" / "systemd" / "system").mkdir(parents=True)
+    script = "set -eu\n" + "\n".join(lines) + "\n"
+    result = subprocess.run(
+        ["bash", "-c", script],
+        env={
+            "PATH": "/usr/bin:/bin",
+            "SCRIPT_DIR": str(PI_IMAGE_ROOT),
+            "rootfs": str(tmp_path),
+        },
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
+    rendered = (tmp_path / "etc" / "systemd" / "system" / "palaia-updater.path").read_text(
+        encoding="utf-8"
+    )
+    assert f"PathExists={_updater_conf()['host_dir']}/update-request.json" in rendered.splitlines()
+
+
+def test_the_setup_unit_waits_for_palaia_and_is_enabled_by_wanted_by() -> None:
+    unit = SYSTEMD_DIR / "palaia-updater-setup.service"
+    assert _values(unit, "Type") == ["oneshot"]
+    assert "palaia.service" in " ".join(_values(unit, "After")).split()
+    [exec_start] = _values(unit, "ExecStart")
+    assert exec_start.startswith(
+        "/usr/bin/python3 -I /usr/local/lib/palaia/palaia-updater setup --wait "
+    )
+    assert _values(unit, "WantedBy") == ["multi-user.target"]
+
+
+def test_inspect_sh_checks_the_updater_against_what_build_sh_installs() -> None:
+    inspect_sh = (PI_IMAGE_ROOT / "inspect.sh").read_text(encoding="utf-8")
+    assert "Environment=PALAIA_IMAGE=ghcr\\.io/byte5ai/palaia:${CHANNEL}" in inspect_sh
+    assert f"EnvironmentFile=-{_updater_conf()['env_file']}" in inspect_sh
+    assert f"PathExists={_updater_conf()['host_dir']}/update-request.json" in inspect_sh
+    enabled = re.search(r"for unit in (palaia-updater[^;]*); do\n    \[ -L", inspect_sh)
+    assert enabled, "inspect.sh no longer checks which updater units are enabled"
+    assert enabled.group(1).split() == [
+        "palaia-updater.path",
+        "palaia-updater.service",
+        "palaia-updater-setup.service",
+    ]
+    assert "/usr/bin/python3" in inspect_sh

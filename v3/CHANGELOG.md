@@ -12,7 +12,7 @@ capability a user would notice.
 
 ## Unreleased
 
-### Updates
+### Install and update
 
 - **Choose which updates you get.** Settings › Updates is a new area of the
   dashboard: it shows the version you're running and lets you choose
@@ -31,6 +31,18 @@ capability a user would notice.
 - **`:beta` gets releases too.** A release that is newer than the last
   test version is now also published as `:beta`, so `docker pull
   ghcr.io/byte5ai/palaia:beta` always gets the newest. (#783)
+- **An update helper on your server, for the dashboard's update button.**
+  The installer (`curl -fsSL https://get.palaia.ai | sh`) and the Raspberry
+  Pi image now set up a small helper that installs an update when palaia's
+  dashboard asks for one. It only installs a newer, published version of
+  palaia, keeps your data, ports, name and cloud access, goes back to the
+  version before if the new one does not start, and opens no port. Servers
+  installed earlier get it when you run the installer line once more. (#783)
+- **The installer installs the newest release.** Without options it
+  installs the newest release of palaia; while there is none yet, the
+  newest test version, and it says so. `PALAIA_CHANNEL=beta` installs
+  whichever is newer, the newest release or the newest test version, and
+  `PALAIA_CHECK=1` names the version it would install. (#783)
 
 ### A browser for your AI
 

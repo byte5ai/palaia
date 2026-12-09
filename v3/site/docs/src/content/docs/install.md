@@ -51,7 +51,8 @@ there the port is handed out instead.
 
 <!-- rc-channel-note -->
 > **Release candidate:** until `3.0.0` is final there is no `stable` image yet. The two
-> commands and the script below already pull `beta`; the compose file still says
+> commands already pull `beta`, and the script below installs the newest test version
+> until then (it says so); the compose file still says
 > `ghcr.io/byte5ai/palaia:stable` — use `ghcr.io/byte5ai/palaia:beta` there for now.
 
 The five extra flags on the hub close off what a non-root container process could
@@ -207,6 +208,15 @@ Running the line again on a server that has palaia updates it. It keeps
 palaia's data, its ports and its name. When palaia is already there, the
 AI-guided setup asks whether to update or to start fresh.
 
+The line installs the newest release of palaia. While there is no release
+yet, it installs the newest test version and says so. With
+`PALAIA_CHANNEL=beta` it installs whichever is newer: the newest release or
+the newest test version.
+
+**Update from the dashboard.** The line also sets up the small updater
+behind the dashboard's **Update now** button; see
+[Later: updating](#later-updating).
+
 To start from scratch instead, add `PALAIA_FRESH=1`. The installer stops
 palaia and backs up its data to `/var/backups/palaia/`, in a file only
 root can read. Only when that backup worked does it delete palaia's
@@ -262,6 +272,16 @@ ports, name and cloud access stay. If the new version doesn't start, the old
 one keeps running and the page says why. A server set up before the updater
 existed gets it when you run the `get.palaia.ai` line once more.
 
+What the updater can and cannot do:
+
+- It only updates to a newer, published version of palaia. It never goes
+  back to an older one and never installs anything else.
+- On a server set up with the line, it runs the new version's installer
+  with the options your palaia was installed with, just as running the line
+  again would. On the Raspberry Pi it switches palaia to the new image.
+- It opens no port and does not listen on the network. It only acts on a
+  request palaia writes into its own data folder.
+
 **Without the updater** (Docker Compose, a plain `docker run`), Settings ›
 Updates shows the steps for your kind of install instead. With the compose
 file:
@@ -275,8 +295,10 @@ If you started palaia with the `docker run` commands, remove both containers
 first (`docker rm -f palaia palaia-addons`), then run both commands again. The
 volumes keep your data.
 
-On a server set up with the `get.palaia.ai` line, running that line again
+On a server set up with the `get.palaia.ai` line, the dashboard's
+**Update now** button does this for you, and running that line again
 updates palaia too (see [Update or start fresh](#update-or-start-fresh)).
+The Raspberry Pi image has the same button.
 
 Your data lives in the named volume, not the container, so this is safe —
 pulling a newer image and recreating the container keeps everything.

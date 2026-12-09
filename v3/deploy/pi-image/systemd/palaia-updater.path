@@ -1,0 +1,15 @@
+# palaia v3 — the dashboard's update button, host half (SPEC-501 amendment
+# 2026-12-09, issue #783). The hub writes host/update-request.json into its
+# data volume; this starts palaia-updater.service when that file appears.
+# Nothing listens on a port. @HOST_DIR@ is the volume's host/ folder on this
+# server, filled in when the unit is installed.
+[Unit]
+Description=palaia: watch for an update the dashboard asks for
+Documentation=https://github.com/byte5ai/palaia/issues/783
+
+[Path]
+PathExists=@HOST_DIR@/update-request.json
+Unit=palaia-updater.service
+
+[Install]
+WantedBy=multi-user.target

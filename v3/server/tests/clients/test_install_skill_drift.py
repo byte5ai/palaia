@@ -332,10 +332,11 @@ def test_the_get_palaia_command_is_the_headers_own() -> None:
 
 def test_the_image_tag_is_never_named_by_the_skill() -> None:
     """Issue #449: "the image tag must follow v3/VERSION". The installer and
-    the setup file choose it themselves (get-palaia.sh's DEFAULT_CHANNEL,
-    which ``test_version_drift.py`` keeps in step with VERSION), so the skill
-    names no tag and adds no channel to the installer line — the literal
-    published command installs the matching release as it is."""
+    the setup file choose it themselves (get-palaia.sh's resolve_image: the
+    newest release, or the newest test version while there is none — issue
+    #783, run for real in deploy/test_get_palaia_sh.py), so the skill names
+    no tag and adds no channel to the installer line — the literal published
+    command installs the right release as it is."""
     body = _skill_body()
     assert not re.search(r"palaia:[A-Za-z0-9]", body), (
         "the skill hardcodes an image tag — it must follow v3/VERSION instead"
@@ -343,7 +344,8 @@ def test_the_image_tag_is_never_named_by_the_skill() -> None:
     assert "PALAIA_CHANNEL" not in body
     get_palaia = GET_PALAIA_PATH.read_text(encoding="utf-8")
     assert 'CHANNEL="${PALAIA_CHANNEL:-$DEFAULT_CHANNEL}"' in get_palaia
-    assert "ghcr.io/byte5ai/palaia:${CHANNEL}" in get_palaia
+    assert 'IMAGE_REPO="ghcr.io/byte5ai/palaia"' in get_palaia
+    assert 'IMAGE="${IMAGE_REPO}:${CHANNEL}"' in get_palaia
 
 
 def test_the_skill_never_puts_a_key_into_a_command_line() -> None:

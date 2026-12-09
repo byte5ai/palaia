@@ -117,15 +117,17 @@ def test_mcpb_build_script_never_hardcodes_a_release_version() -> None:
 #: Every install path that behaves differently during a release candidate
 #: carries an `rc-channel-note` (issue #326): the ones a person types and can
 #: adjust pin the `stable` channel tag and add a note to use `beta` instead;
-#: the installer (get-palaia.sh — see ``_UNATTENDED_CHANNEL_FILES`` below)
-#: defaults to `beta` directly and its note explains that the final tag flips
-#: it to `stable`. Either way the note is present only while `VERSION` is a
-#: pre-release. The generated Synology page is included: its generator emits
-#: the note. (cloud-init.yaml runs that same installer, so it names no image.)
+#: install.sh (see ``_UNATTENDED_CHANNEL_FILES`` below) defaults to `beta`
+#: directly and its note explains that the final tag flips it to `stable`.
+#: Either way the note is present only while `VERSION` is a pre-release. The
+#: generated Synology page is included: its generator emits the note.
+#: get-palaia.sh is not: it finds the newest release itself and falls back to
+#: the newest test version while there is none (issue #783), so it behaves the
+#: same before and after the final tag. (cloud-init.yaml runs that installer,
+#: so it names no image.)
 _RC_CHANNEL_NOTE_FILES = (
     "deploy/README.md",
     "deploy/docker-compose.yml",
-    "deploy/get-palaia.sh",
     "deploy/install.sh",
     "docs/how-it-works.md",
     "site/docs/src/content/docs/install.md",
@@ -158,15 +160,18 @@ def test_compose_pins_the_stable_channel_tag_not_a_literal_version() -> None:
     assert match.group(1) == "ghcr.io/byte5ai/palaia:stable"
 
 
-#: The install path people run without reading it first: get-palaia.sh is
-#: what `curl -fsSL https://get.palaia.ai | sh` and the server-creation file
-#: (cloud-init.yaml) run, unattended or from an AI assistant. It must pull a
-#: tag that *exists at the moment it runs* — a `stable` alias that the release
-#: workflow only creates on the final tag would 404 mid-install. So its default
-#: channel matches `VERSION` directly — `beta` during a pre-release, `stable`
-#: once final. `RELEASING.md` §3 flips it on the final tag; this test is what
-#: forces that flip (and forbids shipping a dead `:stable` during an RC).
-_UNATTENDED_CHANNEL_FILES = ("deploy/get-palaia.sh", "deploy/install.sh")
+#: An install path people run without reading it first (unattended, from an
+#: AI assistant, or cloud-init.yaml) must pull a tag that
+#: *exists at the moment it runs* — a `stable` alias that the release workflow
+#: only creates on the final tag would 404 mid-install. install.sh
+#: (`get.palaia.ai/docker`) has a fixed default, so it matches `VERSION`
+#: directly — `beta` during a pre-release, `stable` once final — the same
+#: reasoning ``test_home_assistant_addon_version_is_this_version`` applies to
+#: the HA add-on, and the Pi image takes the same line (release-channel.sh).
+#: `RELEASING.md` §3 flips it on the final tag; this test is what forces that
+#: flip (and forbids shipping a dead `:stable` during an RC). get-palaia.sh
+#: checks for `:stable` itself — see the test below this one.
+_UNATTENDED_CHANNEL_FILES = ("deploy/install.sh",)
 
 _DEFAULT_CHANNEL_RE = re.compile(r'^DEFAULT_CHANNEL="([a-z]+)"$', re.M)
 
@@ -182,6 +187,19 @@ def test_unattended_install_paths_pin_the_channel_matching_version() -> None:
             f"{expected!r} — an unattended install must pull a tag that exists now, "
             "and RELEASING.md §3 flips this on the final tag"
         )
+
+
+def test_get_palaia_defaults_to_releases_and_finds_the_fallback_itself() -> None:
+    """SPEC-501 amendment 2026-12-09: get-palaia.sh (what `curl -fsSL
+    https://get.palaia.ai | sh` and cloud-init.yaml run) defaults to `stable`
+    in every release. While no `:stable` exists it installs the newest
+    `:beta` and says so (resolve_image; run for real in
+    deploy/test_get_palaia_sh.py), so it pulls a tag that exists during an
+    RC without a per-release flip."""
+    text = (V3_ROOT / "deploy" / "get-palaia.sh").read_text(encoding="utf-8")
+    assert _DEFAULT_CHANNEL_RE.findall(text) == ["stable"]
+    assert "rc-channel-note" not in text
+    assert "resolve_image </dev/null" in text
 
 
 def test_cloud_init_names_no_image_of_its_own() -> None:
