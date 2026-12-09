@@ -4,6 +4,20 @@
 import type { ConfigFormValues } from "../components/ConfigSchemaForm";
 import type { MarketConfigSchema } from "./api/client";
 
+/** The values an install form starts with: each field's `default`, except
+ * for a secret, which is always typed in. */
+export function configDefaults(
+  schema: MarketConfigSchema | null | undefined,
+): ConfigFormValues {
+  const values: ConfigFormValues = {};
+  for (const [key, prop] of Object.entries(schema?.properties ?? {})) {
+    if (prop.default !== undefined && prop.type !== "secret") {
+      values[key] = prop.default;
+    }
+  }
+  return values;
+}
+
 export function missingRequiredFields(
   schema: MarketConfigSchema | null | undefined,
   values: ConfigFormValues,

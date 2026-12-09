@@ -583,6 +583,10 @@ export interface MarketSourceLocator {
 export interface MarketConfigProperty {
   type?: "string" | "number" | "boolean" | "secret";
   title?: string;
+  /** One or two sentences under the field. */
+  description?: string;
+  /** What the field starts with in the install form. */
+  default?: string | number | boolean;
   enum?: string[];
   format?: string;
 }

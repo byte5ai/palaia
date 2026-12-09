@@ -248,6 +248,10 @@ the `:beta` channel.
 
 ### Add-ons
 
+- **The install form explains each setting.** The line an add-on gives
+  to explain a setting is now shown under it, and a setting with a
+  default starts with it, so the browser's website choice is set to all
+  websites until you change it. (#493)
 - **Browse leaves out add-ons palaia cannot run.** The public MCP registry
   lists thousands of servers, and many need something palaia cannot
   supply yet: a key in a header, or a program your server does not have.
@@ -299,6 +303,11 @@ the `:beta` channel.
   serves, and read its package fields in a spelling it does not use, so
   every npm, PyPI or NuGet listing was refused and container images were
   never recognized. (#735)
+- **The add-ons' internet network goes with the last add-on that used it.**
+  palaia creates one network through which add-ons with internet access
+  reach the internet; it stayed after the last such add-on was removed. It
+  is now removed with it, and kept while an add-on that uses it is only
+  stopped. (#813)
 - **A note's YAML can no longer use up the server's memory.** Frontmatter
   whose YAML aliases repeat each other (`b: [*a, *a]`, `c: [*b, *b]`, …)
   unfolds from a few hundred bytes into billions of values; indexing such

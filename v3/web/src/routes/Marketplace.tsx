@@ -40,7 +40,7 @@ import {
   useToast,
   type ConfigFormValues,
 } from "../components";
-import { missingRequiredFields } from "../lib/configSchema";
+import { configDefaults, missingRequiredFields } from "../lib/configSchema";
 import type {
   GatewayProfile,
   InstalledAddon,
@@ -107,7 +107,9 @@ function InstallPanel({
   onInstalled: () => void;
 }) {
   const toast = useToast();
-  const [config, setConfig] = useState<ConfigFormValues>({});
+  const [config, setConfig] = useState<ConfigFormValues>(() =>
+    configDefaults(entry.config_schema),
+  );
   const [selectedProfiles, setSelectedProfiles] = useState<Set<string>>(
     new Set(profiles.some((p) => p.path === "default") ? ["default"] : []),
   );
