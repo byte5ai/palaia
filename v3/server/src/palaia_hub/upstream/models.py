@@ -121,6 +121,12 @@ class UpstreamConfig(BaseModel):
             uses (SPEC-002 FINDINGS Q4; see
             :mod:`palaia_hub.gateway.naming`).
         connect_timeout: seconds a probe or connect may take.
+        stateful: ``http`` only. ``True`` keeps one session to the server
+            for each client session with palaia, so what a tool call leaves
+            behind (a page a browser opened) is still there for that client's
+            next call. ``False`` (the default) opens a fresh session per call,
+            which suits servers that keep no state between calls. Container
+            add-ons are installed stateful (#493).
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -144,6 +150,7 @@ class UpstreamConfig(BaseModel):
 
     tool_renames: dict[str, str] = Field(default_factory=dict)
     connect_timeout: float = DEFAULT_CONNECT_TIMEOUT
+    stateful: bool = False
 
     @field_validator("key")
     @classmethod
@@ -184,6 +191,11 @@ class UpstreamConfig(BaseModel):
 
     @model_validator(mode="after")
     def _check_kind_fields(self) -> UpstreamConfig:
+        if self.stateful and self.kind != "http":
+            raise ValueError(
+                f"upstream {self.key!r} is kind {self.kind!r}; `stateful` only applies to "
+                "an 'http' upstream (a 'stdio' server keeps one process for every call)"
+            )
         if self.kind == "http":
             if not self.url:
                 raise ValueError(f"upstream {self.key!r} is kind 'http' and needs a `url`")

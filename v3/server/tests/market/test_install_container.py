@@ -190,6 +190,8 @@ async def test_install_runs_the_consented_digest_and_connects_over_http(
         upstream = production.upstream_service.config("acme-tool")
         assert upstream.kind == "http"
         assert upstream.url == http_upstream.url
+        # Each client keeps its own session to the add-on (#493).
+        assert upstream.stateful is True
         async with Client(production.dynamic_gateway.profile_servers["default"]) as client:
             names = {tool.name for tool in await client.list_tools()}
         assert any(name.endswith("_echo") for name in names)
