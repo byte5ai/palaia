@@ -234,6 +234,10 @@ class RunResult(_Frame):
     exit_code: int
     timed_out: bool
     limit_hit: bool
+    #: The run failed and the tool's own status, checked again right after,
+    #: says it is not signed in (an expired or revoked sign-in). A helper
+    #: older than this field never sends it.
+    signed_out: bool = False
     text: str
     usage: RunUsage = Field(default_factory=RunUsage)
     # A float on the wire; JSON has no int/float distinction worth failing on.

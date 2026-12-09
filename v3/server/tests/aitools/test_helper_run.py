@@ -237,6 +237,7 @@ def test_text_and_usage_are_parsed(
     assert reply["exit_code"] == 0
     assert reply["timed_out"] is False
     assert reply["limit_hit"] is False
+    assert reply["signed_out"] is False
     assert reply["error"] is None
     assert reply["text"] == f"tidied by {tool}"
     assert reply["usage"] == {"input_tokens": input_tokens, "output_tokens": output_tokens}
@@ -265,14 +266,23 @@ def test_working_directory_and_secrets_are_removed(
     assert list(henv.tmp.iterdir()) == []
 
 
-def test_failed_run_is_not_a_limit(helper: HelperClient, henv: HelperEnv) -> None:
-    _ready(helper, henv, "codex")
-    (henv.home / "fake-codex-auth").unlink()  # signed out since the check
-    reply = helper.run("codex")
+@pytest.mark.parametrize("tool", ("claude", "codex", "agy", "grok"))
+def test_a_run_after_the_sign_in_expired_says_signed_out(
+    helper: HelperClient, henv: HelperEnv, tool: str
+) -> None:
+    """Not a usage limit and not the capture's fault: the tool's own status,
+    checked again after the failed run, says it is signed out."""
+    _ready(helper, henv, tool)
+    (henv.tool_state(tool) / f"fake-{tool}-auth").unlink()  # expired since the check
+    reply = helper.run(tool)
     assert reply["type"] == "result"
-    assert reply["exit_code"] == 1
+    assert reply["exit_code"] != 0
     assert reply["limit_hit"] is False
-    assert "Not logged in" in reply["error"]
+    assert reply["signed_out"] is True
+    row = helper.detect()[tool]
+    assert row["signed_in"] is False
+    # An expired sign-in withdraws nothing: signed in again, the tool runs.
+    assert row["confinement"] == "passed"
 
 
 def test_claude_with_another_mcp_server_is_stopped(helper: HelperClient, henv: HelperEnv) -> None:

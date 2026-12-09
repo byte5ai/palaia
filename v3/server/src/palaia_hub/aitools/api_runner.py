@@ -111,10 +111,13 @@ class _ToolOutcome:
 class _ApiError(Exception):
     """An API call failed; ``message`` is plain, scrubbed text for stderr."""
 
-    def __init__(self, message: str, *, limit_hit: bool = False) -> None:
+    def __init__(
+        self, message: str, *, limit_hit: bool = False, key_rejected: bool = False
+    ) -> None:
         super().__init__(message)
         self.message = message
         self.limit_hit = limit_hit
+        self.key_rejected = key_rejected
 
 
 class _Wire(Protocol):
@@ -228,7 +231,8 @@ async def _post(
         # Never the body: some providers echo part of the rejected key.
         raise _ApiError(
             f"the {info.label} API rejected the API key (HTTP {status}). "
-            "Fix: store a valid key for this provider in Settings › Model."
+            "Fix: store a valid key for this provider in Settings › Model.",
+            key_rejected=True,
         )
     if status == 429:
         detail = _scrub(_provider_error_detail(response), [key])
@@ -546,6 +550,7 @@ class ApiSessionRunner:
                 duration_seconds=duration,
                 launched=result.launched,
                 limit_hit=result.limit_hit,
+                not_signed_in=result.not_signed_in,
             )
 
         try:
@@ -668,9 +673,18 @@ class ApiSessionRunner:
                     try:
                         turn = await wire.call(http, messages, definitions)
                     except _ApiError as exc:
-                        state.outcome = "rate_limited" if exc.limit_hit else "api_error"
+                        state.outcome = (
+                            "rate_limited"
+                            if exc.limit_hit
+                            else "key_rejected"
+                            if exc.key_rejected
+                            else "api_error"
+                        )
                         return SessionResult(
-                            exit_code=1, stderr=exc.message, limit_hit=exc.limit_hit
+                            exit_code=1,
+                            stderr=exc.message,
+                            limit_hit=exc.limit_hit,
+                            not_signed_in=exc.key_rejected,
                         )
                     state.turns += 1
                     state.input_tokens += turn.input_tokens

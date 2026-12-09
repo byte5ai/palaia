@@ -91,6 +91,11 @@ class SessionResult:
     #: limit) stopped this session. Not the capture's fault: the runner
     #: records no failed attempt and ends the pass (SPEC-701 "Usage limits").
     limit_hit: bool = False
+    #: The model refused the sign-in: the AI tool is no longer signed in, or
+    #: the provider rejected the API key. Not the capture's fault either: the
+    #: runner records no failed attempt and ends the pass, like a session
+    #: that never started.
+    not_signed_in: bool = False
 
     @property
     def failed(self) -> bool:

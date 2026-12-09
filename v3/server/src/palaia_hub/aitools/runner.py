@@ -181,6 +181,7 @@ class HelperSessionRunner:
             timed_out=result.timed_out,
             duration_seconds=result.duration_seconds,
             limit_hit=result.limit_hit,
+            not_signed_in=result.signed_out,
         )
 
 

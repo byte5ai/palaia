@@ -346,6 +346,8 @@ async def test_401_reports_a_plain_error_without_the_key(
 
     assert result.exit_code != 0
     assert not result.limit_hit
+    # A rejected key is not the capture's fault: the curator stops the pass.
+    assert result.not_signed_in is True
     assert "rejected the API key" in result.stderr
     assert "401" in result.stderr
     _assert_no_secret(result.stderr)
@@ -379,6 +381,7 @@ async def test_server_error_is_a_plain_failure(tmp_path: Path) -> None:
     result = await rig.runner.run(make_request())
     assert result.exit_code != 0
     assert not result.limit_hit
+    assert not result.not_signed_in
     assert "HTTP 500" in result.stderr and "Internal server error" in result.stderr
 
 

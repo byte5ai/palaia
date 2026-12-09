@@ -1842,7 +1842,18 @@ class Helper:
             )
         finally:
             lock.release()
-        if outcome.violation:
+        # A run that failed for no reason of its own may have met an expired
+        # sign-in: the tool's own status says so, fresh. The hub then stops
+        # the pass instead of counting it against the capture. A signed-out
+        # tool reaches no model, so what looked like a step outside palaia
+        # (no tool list reported, mostly) is that, not a violation.
+        signed_out = False
+        if (outcome.exit_code != 0 or outcome.is_error) and not (
+            outcome.timed_out or outcome.limit_hit
+        ):
+            signed_in, _plan = await self.status(tool, path, version, refresh=True)
+            signed_out = signed_in is False
+        if outcome.violation and not signed_out:
             # A run that stepped outside palaia withdraws the version's pass.
             assert version is not None
             self.canary.set(
@@ -1857,6 +1868,7 @@ class Helper:
                 "exit_code": outcome.exit_code,
                 "timed_out": outcome.timed_out,
                 "limit_hit": outcome.limit_hit,
+                "signed_out": signed_out,
                 "text": outcome.text,
                 "usage": {
                     "input_tokens": outcome.input_tokens,
@@ -1870,6 +1882,8 @@ class Helper:
             return "timed_out"
         if outcome.limit_hit:
             return "limit_hit"
+        if signed_out:
+            return "signed_out"
         return (
             "ok" if outcome.exit_code == 0 and not outcome.is_error else f"exit:{outcome.exit_code}"
         )

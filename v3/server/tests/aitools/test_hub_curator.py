@@ -113,6 +113,48 @@ async def test_a_usage_limit_stops_the_pass_without_blaming_the_capture(
 
 
 @pytest.mark.parametrize(
+    "refused",
+    [
+        SessionResult(exit_code=1, stderr="Not logged in", not_signed_in=True),
+        SessionResult(
+            exit_code=1,
+            stderr="the Anthropic API rejected the API key (HTTP 401).",
+            not_signed_in=True,
+        ),
+    ],
+)
+async def test_an_expired_sign_in_or_a_rejected_key_retires_nothing(
+    engine: VaultEngine, refused: SessionResult
+) -> None:
+    """The session ran but the model refused the sign-in: not the captures'
+    fault, so after more passes than the retry cap they are still pending."""
+    await _capture(engine, "first thing")
+    await _capture(engine, "second thing")
+    events: list[tuple[str, dict[str, Any]]] = []
+    session = _Scripted([refused for _ in range(5)])
+    runner = CuratorRunner(
+        engine,
+        session_runner=session,
+        audit=CuratorAudit(publish=lambda event, data: events.append((event, data))),
+        max_attempts=3,
+    )
+
+    for _ in range(4):
+        report = await runner.run_once()
+        assert report.not_started is True
+        assert report.records == []
+
+    assert len(session.requests) == 4  # one try per pass, then the pass stops
+    assert len(await runner.pending_captures()) == 2
+    bodies = await _bodies(engine)
+    assert not any(FAILURE_PREFIX in body for body in bodies)
+    assert not any("curation-failed" in body for body in bodies)
+    findings = [data for name, data in events if name == "doctor.finding"]
+    assert {f["code"] for f in findings} == {"model-session-not-started"}
+    assert refused.stderr in findings[0]["detail"]
+
+
+@pytest.mark.parametrize(
     "reason",
     [
         "the helper on the server is not reachable",
@@ -344,6 +386,22 @@ async def test_a_helper_run_maps_onto_the_session_result(fake: FakeHelper) -> No
     assert result.stdout == "partial" and result.stderr == "Claude AI usage limit reached"
     assert result.duration_seconds == 2.5
     assert fake.requests[0]["timeout"] == 30  # clamped to the helper's minimum
+
+
+async def test_a_signed_out_tool_maps_onto_a_session_that_was_refused(fake: FakeHelper) -> None:
+    fake.run_handler = lambda request: {
+        "exit_code": 1,
+        "timed_out": False,
+        "limit_hit": False,
+        "signed_out": True,
+        "text": "",
+        "usage": {"input_tokens": 0, "output_tokens": 0},
+        "duration_seconds": 0.4,
+        "error": "Not logged in",
+    }
+    result = await _helper_runner(HelperClient(fake.path)).run(_REQUEST)
+
+    assert result.not_signed_in and result.failed and not result.limit_hit
 
 
 async def test_a_tool_that_cannot_be_confined_is_a_failed_session(fake: FakeHelper) -> None:

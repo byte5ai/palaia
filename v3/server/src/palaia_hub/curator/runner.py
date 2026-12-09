@@ -27,6 +27,11 @@ finds the capture landed anyway, no failure line is appended, the pass
 stops there (every further session would hit the same limit), and the
 audit says the curator tries again at its next scheduled pass.
 
+The same holds for a session that never started, and for one the model
+refused to sign in to (``SessionResult.not_signed_in``: the AI tool's
+sign-in expired or the provider rejected the API key): no failure line, the
+pass stops, and the audit's finding says why.
+
 Nothing in here is allowed to raise on a single bad capture: one unparseable
 note or one failing session must not stop the rest of the run.
 """
@@ -280,7 +285,7 @@ class CuratorRunner:
         stop: tuple[str, str] | None = None
         if session.limit_hit:
             stop = ("limit", self._limit_reason(session))
-        elif not session.launched:
+        elif not session.launched or session.not_signed_in:
             stop = ("not_started", self._not_started_reason(session))
         if stop is not None and verification.outcome == "unverified":
             return None, stop
