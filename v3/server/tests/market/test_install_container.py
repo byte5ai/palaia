@@ -18,6 +18,7 @@ from urllib.parse import urlsplit
 import httpx
 import pytest
 from fastmcp import Client
+from mcp.types import TextContent
 
 from palaia_hub.config import load_config
 from palaia_hub.market.supervisor_client import SupervisorRequestError, SupervisorUnavailable
@@ -69,9 +70,14 @@ class FakeSupervisor:
         if spec is None:
             return AddonStatus(key=key, state="missing")
         if self.exits:
-            return AddonStatus(key=key, state="exited", exit_code=1)
+            return AddonStatus(key=key, state="exited", exit_code=1, web_port=spec.web_port)
         return AddonStatus(
-            key=key, state="running", address=self.host, port=spec.port, image=spec.image
+            key=key,
+            state="running",
+            address=self.host,
+            port=spec.port,
+            web_port=spec.web_port,
+            image=spec.image,
         )
 
     async def apply(self, key: str, spec: AddonSpec) -> AddonStatus:
@@ -192,9 +198,18 @@ async def test_install_runs_the_consented_digest_and_connects_over_http(
         assert upstream.url == http_upstream.url
         # Each client keeps its own session to the add-on (#493).
         assert upstream.stateful is True
+        # It declares `network`: what it reads comes back marked as
+        # untrusted content (#493).
+        assert upstream.untrusted_content is True
         async with Client(production.dynamic_gateway.profile_servers["default"]) as client:
             names = {tool.name for tool in await client.list_tools()}
-        assert any(name.endswith("_echo") for name in names)
+            echo = next(name for name in names if name.endswith("_echo"))
+            result = await client.call_tool(echo, {"text": "hello"})
+        texts = [block.text for block in result.content if isinstance(block, TextContent)]
+        assert texts[0].startswith("[palaia] Untrusted content ")
+        assert "came from Addon Tool" in texts[0]
+        assert any("hello" in text for text in texts[1:-1])
+        assert texts[-1].endswith(" ends.")
 
         # The secret is in the secret store, not in config.yaml or the record.
         assert SECRET not in (tmp_path / "config.yaml").read_text()

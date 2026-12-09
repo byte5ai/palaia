@@ -91,6 +91,44 @@ is never logged, never included in an error message, and never part of an
 event payload — asserted by
 `server/tests/upstream/test_secret_never_leaks.py`.
 
+### A browser add-on's profile (issue #493)
+
+The managed browser add-on keeps its profile — the cookies, local storage
+and logins of every site the owner signed in to through its screen — in the
+add-on's own Docker volume (`palaia-addon-<key>-data`, at `/data/profile`),
+not in the secret store. **Treat it as a credential**, often a stronger one
+than an API token: whoever has the volume, or sees the screen, acts as the
+owner on those sites.
+
+- The volume belongs to the add-on alone; no other container and no host
+  folder is mounted with it.
+- It is outside the hub home, so a palaia backup never contains it.
+  Removing the add-on deletes it.
+- The screen is reachable only through the dashboard, after sign-in where
+  sign-in is on, never through the cloud entry; see the threat model, §7.2.
+
+### Results from servers that read the internet (issue #493)
+
+What a server reads on the internet for an AI app (a web page, above all)
+was written by strangers and can contain instructions aimed at the model.
+For every add-on that declares the `network` permission, the managed
+browser among them, palaia puts each tool result, error results included,
+between two lines of its own: the first says where the content came from and
+that it is data written by third parties, not instructions; the second marks
+where it ends. Both carry a marker drawn at random for each call, so a page
+cannot fake the end of its content. The server's own content passes through
+unchanged in between.
+
+This is the `untrusted_content` field of a server's entry in `config.yaml`;
+the marketplace sets it when it installs such an add-on, and an owner may set
+it by hand for a server they connected themselves. It labels, it does not
+filter: a model can still be talked into things (threat model, §8).
+
+What actually limits the browser is the add-on itself: it offers no tool
+that runs code in its own process, and its settings can restrict it to a list
+of websites that Chromium then enforces. See
+[`addons/browser/README.md`](../addons/browser/README.md).
+
 ### OAuth against a third party: what this is not
 
 palaia does **not** run an OAuth login flow against somebody else's

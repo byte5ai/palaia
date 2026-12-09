@@ -1,0 +1,260 @@
+"""SPEC-703 tool behaviour, table-driven over the whole catalog.
+
+* without ``hub:admin`` every admin tool refuses, even when called directly
+  (past fastmcp's listing), and nothing is journaled or run;
+* every read-only tool answers on a fully built hub, and every route it reads
+  exists there (a wrong path would otherwise hide in a summary);
+* every tool that can ask for ``confirm`` changes nothing without it: it
+  answers with a preview (or a refusal) and no route that changes anything
+  runs; with ``confirm: true`` it goes past the preview;
+* a change that cuts the calling connection's own access says so first.
+"""
+
+from __future__ import annotations
+
+import base64
+import io
+import zipfile
+from collections.abc import Callable
+from typing import Any
+
+import pytest
+from auth._asgi_mcp_client import mcp_client_transport
+from fastmcp import Client
+from fastmcp.server.auth import AccessToken
+
+from palaia_hub.admin import AdminToolkit
+from palaia_hub.admin.guard import REFUSED
+from palaia_hub.admin.invoker import RouteResponse
+from palaia_hub.admin.tools import CONFIRM_ARG
+from palaia_hub.serve import ProductionApp
+
+from .conftest import VAULT_SCOPES, access_token
+
+pytestmark = pytest.mark.anyio
+
+MUTATING = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+#: POST routes that change nothing: the import's dry run.
+DRY_RUNS = frozenset({("POST", "/api/vaults/{vault_key}/import/preview")})
+APP_CLIENT = "https://app.example.test/client.json"
+MANUAL_ENTRY = "acme-remote"
+
+
+def _zip() -> str:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("note.md", "# A note\n\nSome text.\n")
+    return base64.b64encode(buffer.getvalue()).decode()
+
+
+#: Every tool that can ask for confirm, the arguments for this test, and what
+#: it answers without confirm: ``preview``, or ``failed`` with the reason it
+#: cannot describe the change (it still changes nothing).
+CONFIRM_CASES: dict[str, tuple[dict[str, Any], str]] = {
+    "palaia_settings_set": ({"key": "mode", "value": "open"}, "preview"),
+    "palaia_restart": ({}, "preview"),
+    "palaia_memory_push_remove": ({"vault": "work"}, "preview"),
+    "palaia_memory_close": ({"vault_key": "work"}, "preview"),
+    "palaia_memory_import": ({"vault_key": "work", "zip_base64": _zip()}, "preview"),
+    "palaia_token_create": (
+        {"name": "helper", "profile": "default", "manage_palaia": True},
+        "preview",
+    ),
+    "palaia_token_revoke": ({"token_id": "{other}"}, "preview"),
+    "palaia_token_manage_palaia": ({"token_id": "{other}", "allowed": True}, "preview"),
+    "palaia_sign_in_revoke": ({"client_id": APP_CLIENT, "profile": "default"}, "preview"),
+    "palaia_sign_in_manage_palaia": (
+        {"client_id": APP_CLIENT, "profile": "default", "allowed": True},
+        "preview",
+    ),
+    "palaia_addon_install": ({"entry_id": MANUAL_ENTRY}, "preview"),
+    # Nothing is installed, so there is no update to describe.
+    "palaia_addon_update": ({"upstream_key": "nothing-installed"}, "failed"),
+    "palaia_addon_remove": ({"upstream_key": "nothing-installed"}, "preview"),
+    # Confirm only because of the lock-out: it hides admin tools from the
+    # caller's own tool set.
+    "palaia_tool_set_update": (
+        {"profile_path": "default", "hidden_tools": ["palaia_status"]},
+        "preview",
+    ),
+    "palaia_tool_set_delete": ({"profile_path": "default"}, "preview"),
+    "palaia_server_disconnect": ({"key": "nothing-connected"}, "preview"),
+    "palaia_secret_delete": ({"name": "api-key"}, "preview"),
+    "palaia_telegram_bot_remove": ({"key": "bot"}, "preview"),
+    "palaia_telegram_route_remove": ({"bot": "bot", "chat": "1"}, "preview"),
+    "palaia_telegram_grant_remove": ({"profile": "default"}, "preview"),
+    "palaia_automation_delete": ({"automation_id": "a1"}, "preview"),
+    "palaia_webhook_delete": ({"hook_id": "h1"}, "preview"),
+    # This hub (an edge image) is never offered an update, so there is no
+    # version to describe; the offered case is test_admin_e2e's update test.
+    "palaia_update_install": ({}, "failed"),
+}
+
+
+def _toolkit(production: ProductionApp) -> AdminToolkit:
+    assert production.admin_toolkit is not None
+    return production.admin_toolkit
+
+
+def _record_calls(toolkit: AdminToolkit, monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
+    calls: list[tuple[str, str]] = []
+    real = toolkit.invoker.call
+
+    async def recording(method: str, template: str, **kwargs: Any) -> RouteResponse:
+        calls.append((method, template))
+        return await real(method, template, **kwargs)
+
+    monkeypatch.setattr(toolkit.invoker, "call", recording)
+    return calls
+
+
+def _admin(production: ProductionApp, name: str = "ops") -> AccessToken:
+    created = production.token_store.create(name, "default", [*VAULT_SCOPES, "hub:admin"])
+    return access_token(created)
+
+
+async def test_every_admin_tool_refuses_without_the_scope_even_called_directly(
+    production: ProductionApp,
+    as_caller: Callable[[AccessToken | None], None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    toolkit = _toolkit(production)
+    calls = _record_calls(toolkit, monkeypatch)
+    plain = access_token(production.token_store.create("plain", "default", VAULT_SCOPES))
+    for token in (None, plain):
+        as_caller(token)
+        for spec in toolkit.specs.values():
+            result = await toolkit.run_tool(spec, {CONFIRM_ARG: True} if spec.takes_confirm else {})
+            assert REFUSED in str(result.content), spec.name
+    assert calls == []
+    assert toolkit.journal.entries() == []
+
+
+async def test_without_the_scope_no_admin_tool_is_listed_or_callable_over_mcp(
+    production: ProductionApp,
+) -> None:
+    toolkit = _toolkit(production)
+    created = production.token_store.create("plain", "default", VAULT_SCOPES)
+    transport = mcp_client_transport(
+        production.app, "https://testserver/mcp/default/", token=created.token
+    )
+    async with Client(transport) as client:
+        listed = {t.name for t in await client.list_tools()}
+        assert not listed & set(toolkit.specs)
+        for name in toolkit.specs:
+            result = await client.call_tool_mcp(name, {})
+            assert result.isError, name
+    assert toolkit.journal.entries() == []
+
+
+async def test_every_read_only_tool_answers_from_routes_the_hub_has(
+    production_oauth: ProductionApp,
+    as_caller: Callable[[AccessToken | None], None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    toolkit = _toolkit(production_oauth)
+    calls = _record_calls(toolkit, monkeypatch)
+    as_caller(_admin(production_oauth))
+    answered = []
+    for spec in toolkit.specs.values():
+        if not spec.read_only or spec.parameters.get("required"):
+            continue
+        result = await toolkit.run_tool(spec, {})
+        assert not getattr(result, "is_error", False), (spec.name, result.content)
+        answered.append(spec.name)
+    assert len(answered) >= 15
+    assert {m for m, _ in calls} == {"GET"} | {m for m, p in calls if (m, p) in DRY_RUNS} | {
+        m for m, p in calls if p == "/api/exposure/tunnel"
+    }
+    for method, path in calls:
+        assert toolkit.invoker.mounts(method, path), f"{method} {path} is no route of the hub"
+
+
+async def test_no_confirm_changes_nothing_and_confirm_goes_past_the_preview(
+    production: ProductionApp,
+    as_caller: Callable[[AccessToken | None], None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("PALAIA_SELF_RESTART", raising=False)
+    toolkit = _toolkit(production)
+    confirm_tools = {s.name for s in toolkit.specs.values() if s.takes_confirm}
+    assert set(CONFIRM_CASES) == confirm_tools, "add the new confirm tool to CONFIRM_CASES"
+
+    as_caller(_admin(production))
+    other = production.token_store.create("other", "default", VAULT_SCOPES).info.id
+    added = await toolkit.run_tool(
+        toolkit.specs["palaia_marketplace_add_entry"],
+        {
+            "id": MANUAL_ENTRY,
+            "name": "Acme",
+            "one_liner": "A remote test server.",
+            "kind": "remote",
+            "source": {"type": "url", "value": "https://mcp.acme.example.test/mcp"},
+            "maintainer": "Acme",
+        },
+    )
+    assert not getattr(added, "is_error", False), added.content
+
+    calls = _record_calls(toolkit, monkeypatch)
+    for name, (template, expected) in CONFIRM_CASES.items():
+        arguments = {k: (other if v == "{other}" else v) for k, v in template.items()}
+        spec = toolkit.specs[name]
+        calls.clear()
+        unconfirmed = await toolkit.run_tool(spec, dict(arguments))
+        changed = [c for c in calls if c[0] in MUTATING and c not in DRY_RUNS]
+        assert changed == [], f"{name} changed {changed} without confirm"
+        entry = toolkit.journal.entries(limit=1)[0]
+        assert (entry.tool, entry.outcome) == (name, expected), (name, unconfirmed.content)
+        if expected == "preview":
+            assert unconfirmed.structured_content is not None
+            assert unconfirmed.structured_content["done"] is False
+            assert "Nothing was changed yet" in str(unconfirmed.content)
+
+        await toolkit.run_tool(spec, {**arguments, CONFIRM_ARG: True})
+        assert toolkit.journal.entries(limit=1)[0].outcome != "preview", name
+
+
+async def test_cutting_ones_own_access_is_announced_and_then_done(
+    production: ProductionApp,
+    as_caller: Callable[[AccessToken | None], None],
+) -> None:
+    toolkit = _toolkit(production)
+    own = _admin(production, "self")
+    as_caller(own)
+    cases: list[tuple[str, dict[str, Any]]] = [
+        ("palaia_token_manage_palaia", {"token_id": own.client_id, "allowed": False}),
+        ("palaia_token_revoke", {"token_id": own.client_id}),
+    ]
+    for name, arguments in cases:
+        spec = toolkit.specs[name]
+        preview = await toolkit.run_tool(spec, dict(arguments))
+        assert preview.structured_content is not None
+        assert preview.structured_content["lockout_warning"], name
+        assert "Warning:" in str(preview.content)
+        done = await toolkit.run_tool(spec, {**arguments, CONFIRM_ARG: True})
+        assert not getattr(done, "is_error", False), (name, done.content)
+        if name == "palaia_token_manage_palaia":
+            # It took effect: the same token may no longer manage palaia.
+            refused = await toolkit.run_tool(toolkit.specs["palaia_status"], {})
+            assert REFUSED in str(refused.content)
+            production.token_store.set_hub_admin(own.client_id, True)
+    info = production.token_store.get(own.client_id)
+    assert info.revoked_at is not None
+
+
+async def test_changing_someone_elses_access_carries_no_lockout_warning(
+    production: ProductionApp,
+    as_caller: Callable[[AccessToken | None], None],
+) -> None:
+    toolkit = _toolkit(production)
+    as_caller(_admin(production))
+    other = production.token_store.create("other", "default", VAULT_SCOPES).info.id
+    preview = await toolkit.run_tool(toolkit.specs["palaia_token_revoke"], {"token_id": other})
+    assert preview.structured_content is not None
+    assert preview.structured_content["lockout_warning"] is None
+    # A tool set change that leaves the caller's admin tools alone runs at once.
+    done = await toolkit.run_tool(
+        toolkit.specs["palaia_tool_set_update"], {"profile_path": "default", "label": "Main"}
+    )
+    assert not getattr(done, "is_error", False), done.content
+    assert toolkit.journal.entries(limit=1)[0].outcome == "done"

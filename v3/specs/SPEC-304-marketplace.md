@@ -31,7 +31,11 @@ Assistant's add-on store."
      (the browser's open page) is there for that client's next call, and a
      session the add-on lost by restarting is renewed on the next call
      (#493); Docker restarts it on crash; uninstall removes container,
-     network and volume;
+     network and volume. An entry whose `container` block declares
+     `web_port` has a screen (VNC over a WebSocket, #493): the Installed
+     list offers "Open screen", and the dashboard's own VNC client shows it
+     through the hub's relay (`/api/market/installed/{key}/screen`, session
+     plus one-time ticket);
    - `stdio` command entries → SPEC-302 `stdio` upstream;
    - `skill`/`mcpb` → hand off to the connect page (SPEC-207's skill panel /
      SPEC-306's bundle download) — the marketplace lists them, it does not

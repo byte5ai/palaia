@@ -100,6 +100,9 @@ function mount(props: Partial<Parameters<typeof ConnectPanel>[0]> = {}) {
   );
 }
 
+/** The memory permission boxes (Read …, Save to …), not the manage-palaia one. */
+const PERMISSION = { name: /^(Read|Save to) / };
+
 /** The "More options" disclosure of the panel. */
 function more(): HTMLDetailsElement {
   return screen.getByText("More options", { selector: "summary" }).closest("details")!;
@@ -137,7 +140,7 @@ describe("one step at a time (issue 703)", () => {
     expect(screen.getByRole("button", { name: "Create access key" })).toBeInTheDocument();
     // The permissions, the tool set: there, but folded away.
     expect(more().open).toBe(false);
-    expect(within(more()).getAllByRole("checkbox")).toHaveLength(4);
+    expect(within(more()).getAllByRole("checkbox", PERMISSION)).toHaveLength(4);
     expect(within(more()).getByLabelText("Tool set")).toBeInTheDocument();
     // Nothing of a later step yet, and no second status line.
     const shown = atAGlance();
@@ -214,7 +217,7 @@ describe("choosing what the app can use (issue 270)", () => {
     expect(await screen.findByText("Choose what Test Client can use")).toBeInTheDocument();
     expect(await screen.findByText("work")).toBeInTheDocument();
     expect(screen.getByText("personal")).toBeInTheDocument();
-    const boxes = screen.getAllByRole("checkbox") as HTMLInputElement[];
+    const boxes = screen.getAllByRole("checkbox", PERMISSION) as HTMLInputElement[];
     expect(boxes).toHaveLength(4);
     expect(boxes.every((box) => box.checked)).toBe(true);
     expect(screen.getByLabelText("Save to work")).toBeChecked();
@@ -274,7 +277,7 @@ describe("choosing what the app can use (issue 270)", () => {
     mount();
     fireEvent.click(await screen.findByRole("button", { name: /create access key/i }));
 
-    expect(screen.queryAllByRole("checkbox")).toHaveLength(0);
+    expect(screen.queryAllByRole("checkbox", PERMISSION)).toHaveLength(0);
     await waitFor(() => expect(create).toHaveBeenCalledWith({ name: "Test Client", profile: "default" }));
   });
 });
@@ -674,5 +677,28 @@ describe("copying on the plain-HTTP dashboard", () => {
     fireEvent.click(within(command.closest(".snippet")!).getByRole("button", { name: /copy/i }));
     expect(await screen.findByText(/the text is selected/i)).toBeInTheDocument();
     expect(window.getSelection()?.toString()).toBe(command.textContent);
+  });
+});
+
+describe("managing palaia (SPEC-703)", () => {
+  it("offers the permission unticked and sends it only once ticked", async () => {
+    vi.spyOn(api, "listTokens").mockResolvedValue([]);
+    vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([DEFAULT_PROFILE]);
+    const create = vi.spyOn(api, "createToken").mockResolvedValue(ISSUED);
+
+    mount();
+    await screen.findByText("work");
+    openMore();
+    const box = screen.getByRole("checkbox", { name: /let test client manage palaia/i });
+    expect(box).not.toBeChecked();
+    fireEvent.click(box);
+    fireEvent.click(screen.getByRole("button", { name: /create access key/i }));
+
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+    expect(create).toHaveBeenCalledWith({
+      name: "Test Client",
+      profile: "default",
+      manage_palaia: true,
+    });
   });
 });

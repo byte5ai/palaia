@@ -76,6 +76,11 @@ export const connectPanelMessages = defineMessages("connectPanel", {
     everyMemory: "Every memory, read and save.",
     creatingKey: "Creating access key…",
     createKey: "Create access key",
+    managePalaia: (app: string) =>
+      `Let ${app} manage palaia: updates, settings, backups, connections`,
+    managePalaiaHint:
+      "Only tick this for an app you trust like yourself. It could change every setting and " +
+      "start every action the dashboard has. You can take it back under AI apps.",
     setUp: "Set up the connection",
     pasteInto: (app: string) => `Paste into ${app}`,
     howToConnect: (app: string) => `How to connect ${app}`,
@@ -175,6 +180,12 @@ export const connectPanelMessages = defineMessages("connectPanel", {
     everyMemory: "Jedes Gedächtnis, lesen und speichern.",
     creatingKey: "Zugangsschlüssel wird erstellt…",
     createKey: "Zugangsschlüssel erstellen",
+    managePalaia: (app: string) =>
+      `${app} darf palaia verwalten: Updates, Einstellungen, Backups, Verbindungen`,
+    managePalaiaHint:
+      "Setz den Haken nur bei einer App, der du wie dir selbst vertraust. Sie könnte jede " +
+      "Einstellung ändern und alles starten, was das Dashboard kann. Unter „AI apps“ kannst du es " +
+      "jederzeit zurücknehmen.",
     setUp: "Verbindung einrichten",
     pasteInto: (app: string) => `In ${app} einfügen`,
     howToConnect: (app: string) => `So verbindest du ${app}`,

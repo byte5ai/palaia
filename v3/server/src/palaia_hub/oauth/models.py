@@ -226,6 +226,8 @@ class SignedInApp(BaseModel):
     profile: str | None
     #: ISO 8601, UTC: when the app finished signing in (its newest live sign-in).
     signed_in_at: str
+    #: SPEC-703: one of its live sign-ins for this tool set may manage palaia.
+    manages_palaia: bool = False
 
 
 __all__ = [

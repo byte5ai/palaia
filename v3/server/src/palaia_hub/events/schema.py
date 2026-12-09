@@ -178,6 +178,11 @@ EventName = Literal[
     # `bot/chat` pair or a profile path; never a token, never a secret's
     # name.
     "telegram.config.updated",
+    # SPEC-703: an admin tool call finished (done, preview or failed). `data`
+    # is the admin journal entry (`palaia_hub.admin.journal.JournalEntry`):
+    # which connection, which tool, the arguments with every secret hidden,
+    # the outcome. Never a secret's value.
+    "admin.action",
     "health",
 ]
 

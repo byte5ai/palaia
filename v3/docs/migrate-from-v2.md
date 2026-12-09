@@ -65,6 +65,11 @@ Docker runs the command above inside its container; the steps are in
   reachable from any device on your network, not just the machine it runs
   on, and it is where sign-in, the memory library, and every tool's
   connection status now live.
+- **Your AI can run the hub for you.** Where v2 had commands to type, v3
+  lets one AI app you trust manage the hub itself: ask it to install an
+  update, run a backup or change a setting. It is off until you allow it
+  for that app, and every call is listed in the dashboard — see
+  [Let your AI manage palaia](https://palaia.byte5.ai/docs/manage-palaia/).
 
 ## What v3 doesn't have yet
 

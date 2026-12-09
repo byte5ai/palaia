@@ -5,6 +5,8 @@ import { AppShell, type PageHandle } from "../shell/AppShell";
 import { Home } from "./Home";
 import {
   About,
+  Activity,
+  AddonScreen,
   Agents,
   AiApps,
   Automations,
@@ -104,6 +106,12 @@ export const routes: RouteObject[] = [
             ...page("Add-ons"),
           },
           {
+            // Issue 493: an add-on's screen (the managed browser's sign-in view).
+            path: "add-ons/:key/screen",
+            element: <AddonScreen />,
+            ...page("Add-on screen"),
+          },
+          {
             path: "automations",
             element: <Automations />,
             ...page("Automations"),
@@ -132,6 +140,11 @@ export const routes: RouteObject[] = [
                 path: "advanced",
                 element: <ToolProfiles />,
                 ...page("Advanced"),
+              },
+              {
+                path: "activity",
+                element: <Activity />,
+                ...page("Activity"),
               },
               {
                 path: "updates",

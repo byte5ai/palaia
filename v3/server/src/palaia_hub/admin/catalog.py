@@ -1,0 +1,1602 @@
+"""The admin tool families of SPEC-703, and the routes no tool stands for.
+
+Each family is a function returning :class:`~palaia_hub.admin.tools.
+AdminToolSpec` objects. Most tools stand for exactly one dashboard route
+(:func:`~palaia_hub.admin.tools.route_tool`): their arguments are that
+route's own request model, so a field added to the route reaches the tool
+too. A few combine routes the dashboard also uses together — an add-on is
+installed with a consent token and the install call; an import is previewed,
+then applied — and a few summarize (status, connections, settings).
+
+:data:`ROUTE_EXCEPTIONS` is SPEC-703 principle 1's "short, justified
+exception list": every mutating route of the hub has a tool here or a line
+there, and ``tests/admin/test_parity.py`` turns red for a route with
+neither.
+"""
+
+from __future__ import annotations
+
+import base64
+import binascii
+from collections.abc import Sequence
+from typing import TYPE_CHECKING, Any
+
+from ..auth.routes import CreateTokenRequest, HubAdminRequest
+from ..automations.routes import (
+    CreateAutomationRequest,
+    TestFireRequest,
+    UpdateAutomationRequest,
+)
+from ..automations.routes import SetEnabledRequest as AutomationEnabledRequest
+from ..dashboard_api import CreateVaultRequest, PromoteRequest, ReviewDecisionRequest
+from ..gateway.api import (
+    CreateGatewayProfileRequest,
+    UpdateGatewayProfileRequest,
+    UpdateGatewayVaultRequest,
+)
+from ..hooks.routes import CreateHookRequest
+from ..hooks.routes import SetEnabledRequest as HookEnabledRequest
+from ..market.install import InstallRequest
+from ..market.models import ManualEntryCreate
+from ..messenger_api import SendAsOwnerRequest
+from ..modes.api import SelfTestRequest, TunnelRequest
+from ..oauth.sign_ins_api import SignInAdminRequest, SignOutRequest
+from ..stash_api import SetBody
+from ..telegram.dashboard_api import BotCreate, BotUpdate, GrantUpdate
+from ..telegram.models import TelegramRoute
+from ..update_api import UpdateInstallIn
+from ..upstream.api import ConnectUpstreamRequest, SecretPutRequest, UpdateUpstreamRequest
+from ..vault_remote_api import VaultRemoteIn
+from .guard import AdminCaller
+from .settings import Setting, mode_settings, settings_by_key, update_settings
+from .tools import (
+    CONFIRM_ARG,
+    CONFIRM_SCHEMA,
+    AdminToolError,
+    AdminToolSpec,
+    CallContext,
+    RouteRef,
+    body_schema,
+    object_schema,
+    route_tool,
+    string_param,
+)
+
+if TYPE_CHECKING:  # pragma: no cover - typing only
+    from .tools import AdminToolkit
+
+#: Mutating routes no admin tool stands for, each with the reason. SPEC-703:
+#: "browser-only flows such as OAuth callbacks, setup-page-only steps".
+ROUTE_EXCEPTIONS: dict[tuple[str, str], str] = {
+    ("POST", "/api/auth/owner"): (
+        "Creates the owner account during first-run setup and signs that browser in; "
+        "only the setup page, in the owner's browser, does that."
+    ),
+    ("PUT", "/api/setup"): (
+        "Remembers the first-run setup page's own progress (goal, finished, skipped "
+        "steps); it changes nothing in how palaia runs."
+    ),
+    ("POST", "/oauth/authorize"): (
+        "The owner's answer on the browser consent page; an app must never answer it for itself."
+    ),
+    ("POST", "/oauth/login"): "The browser sign-in form of the owner.",
+    ("POST", "/oauth/logout"): "Signs the owner's browser out of the dashboard.",
+    ("POST", "/oauth/register"): (
+        "OAuth protocol: an app registers itself while connecting; not a dashboard action."
+    ),
+    ("POST", "/oauth/token"): ("OAuth protocol: an app exchanges its sign-in for access tokens."),
+    ("POST", "/oauth/revoke"): (
+        "OAuth protocol: an app gives back its own sign-in. The owner's way is "
+        "palaia_sign_in_revoke."
+    ),
+    ("POST", "/api/ws-tickets"): (
+        "Hands the dashboard a one-time ticket for opening one of its own WebSockets "
+        "(an add-on's screen); it changes nothing, and an app has no screen to open."
+    ),
+    ("POST", "/telegram/webhook/{bot}"): (
+        "Telegram's own delivery address for incoming messages, checked by Telegram's "
+        "secret header; not a dashboard action."
+    ),
+}
+
+
+# --------------------------------------------------------------------- helpers
+
+
+def _same_token(caller: AdminCaller, token_id: Any) -> bool:
+    return caller.kind == "token" and caller.id == token_id
+
+
+def _same_sign_in(caller: AdminCaller, client_id: Any, profile: Any) -> bool:
+    return caller.kind == "oauth" and caller.id == client_id and caller.profile == profile
+
+
+def _quoted(value: Any) -> str:
+    return f"“{value}”"
+
+
+def _static(text: str) -> Any:
+    async def preview(context: CallContext, arguments: dict[str, Any]) -> str:
+        return text.format(**{k: _quoted(v) for k, v in arguments.items()})
+
+    return preview
+
+
+# ---------------------------------------------------------------------- status
+
+
+def status_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
+    async def status(context: CallContext, arguments: dict[str, Any]) -> Any:
+        info = await context.maybe("GET", "/api/info") or {}
+        update = await context.maybe("GET", "/api/update/check")
+        update_status = await context.maybe("GET", "/api/update/status") or {}
+        vaults = await context.maybe("GET", "/api/vaults") or []
+        tokens = await context.maybe("GET", "/api/auth/tokens") or []
+        sign_ins = await context.maybe("GET", "/api/auth/sign-ins") or []
+        addons = await context.maybe("GET", "/api/market/installed")
+        backups = await context.maybe("GET", "/api/backup/targets")
+        setup = await context.maybe("GET", "/api/setup") or {}
+        live = [t for t in tokens if not t.get("revoked_at")]
+        return {
+            "version": info.get("version"),
+            "mode": info.get("mode"),
+            "image_channel": info.get("channel"),
+            "uptime_seconds": info.get("uptime_seconds"),
+            "update": update,
+            "update_channel": update_status.get("update_channel"),
+            "update_running": update_status.get("pending"),
+            "last_update": update_status.get("last_run"),
+            "memories": [
+                {
+                    "key": v.get("key"),
+                    "notes": v.get("note_count"),
+                    "ephemeral": v.get("ephemeral"),
+                }
+                for v in vaults
+            ],
+            "connections": {
+                "access_keys": len(live),
+                "signed_in_apps": len(sign_ins),
+                "may_manage_palaia": sum("hub:admin" in t.get("scopes", []) for t in live)
+                + sum(bool(s.get("manages_palaia")) for s in sign_ins),
+            },
+            "add_ons": None
+            if addons is None
+            else [
+                {
+                    "key": a.get("upstream_key"),
+                    "name": a.get("name"),
+                    "up": a.get("up"),
+                    "update_available": a.get("update_available"),
+                }
+                for a in addons
+            ],
+            "backups": None
+            if backups is None
+            else [
+                {"target": t.get("name"), "last_run": t.get("last_run")}
+                for t in backups.get("targets", [])
+            ],
+            "restart_required": setup.get("restart_required"),
+            "problems": setup.get("problems", []),
+        }
+
+    return [
+        AdminToolSpec(
+            name="palaia_status",
+            family="status",
+            description=(
+                "How this palaia is doing, in one answer: version, update, operating mode, "
+                "memories, connections, add-ons, last backups, whether a restart is due, and "
+                "problems found at start."
+            ),
+            parameters=object_schema({}),
+            handler=status,
+            read_only=True,
+        )
+    ]
+
+
+# -------------------------------------------------------------------- settings
+
+
+def settings_family(toolkit: AdminToolkit, settings: Sequence[Setting]) -> list[AdminToolSpec]:
+    by_key = settings_by_key(settings)
+    keys = sorted(by_key)
+    key_param = {"type": "string", "enum": keys, "description": "The setting's key."}
+
+    def setting_for(arguments: dict[str, Any]) -> Setting:
+        key = arguments.get("key")
+        if key not in by_key:
+            raise AdminToolError(f"There is no setting {key!r}. Settings: {', '.join(keys)}.")
+        return by_key[key]
+
+    async def list_settings(context: CallContext, arguments: dict[str, Any]) -> Any:
+        out = []
+        for setting in by_key.values():
+            try:
+                current = await setting.read(context)
+            except AdminToolError:
+                current = None
+            out.append(setting.describe(current))
+        return out
+
+    async def get_setting(context: CallContext, arguments: dict[str, Any]) -> Any:
+        setting = setting_for(arguments)
+        return setting.describe(await setting.read(context))
+
+    async def set_setting(context: CallContext, arguments: dict[str, Any]) -> Any:
+        setting = setting_for(arguments)
+        value = setting.check(arguments.get("value"))
+        await setting.write(context, value)
+        return {
+            **setting.describe(await setting.read(context)),
+            "changed_to": value,
+        }
+
+    async def preview_set(context: CallContext, arguments: dict[str, Any]) -> str:
+        setting = setting_for(arguments)
+        value = setting.check(arguments.get("value"))
+        try:
+            current = await setting.read(context)
+        except AdminToolError:
+            current = None
+        return (
+            f"change {setting.key} ({setting.where}) from {_quoted(current)} to "
+            f"{_quoted(value)}. It takes effect {setting.applies}."
+        )
+
+    def lockout(caller: AdminCaller, arguments: dict[str, Any]) -> str | None:
+        setting = by_key.get(arguments.get("key", ""))
+        if setting is None or setting.lockout is None:
+            return None
+        return setting.lockout(caller, arguments.get("value"))
+
+    return [
+        AdminToolSpec(
+            name="palaia_settings_list",
+            family="settings",
+            description=(
+                "Every palaia setting with its type, allowed values, current value, where "
+                "the dashboard shows it, and whether changing it needs confirm."
+            ),
+            parameters=object_schema({}),
+            handler=list_settings,
+            read_only=True,
+        ),
+        AdminToolSpec(
+            name="palaia_settings_get",
+            family="settings",
+            description="One palaia setting: its current value and rules.",
+            parameters=object_schema({"key": key_param}, ["key"]),
+            handler=get_setting,
+            read_only=True,
+        ),
+        AdminToolSpec(
+            name="palaia_settings_set",
+            family="settings",
+            description=(
+                "Change one palaia setting, exactly as the dashboard does. Settings that "
+                "change who can reach palaia need confirm: true; without it you get what "
+                "would happen."
+            ),
+            parameters=object_schema(
+                {
+                    "key": key_param,
+                    "value": {
+                        "type": ["string", "boolean"],
+                        "description": "The new value (see palaia_settings_list).",
+                    },
+                    CONFIRM_ARG: CONFIRM_SCHEMA,
+                },
+                ["key", "value"],
+            ),
+            handler=set_setting,
+            routes=tuple(dict.fromkeys(s.route for s in settings)),
+            confirm="when",
+            needs_confirm=lambda arguments: bool(
+                by_key.get(arguments.get("key", "")) and by_key[arguments["key"]].risky
+            ),
+            preview=preview_set,
+            lockout=lockout,
+        ),
+    ]
+
+
+# --------------------------------------------------------------------- updates
+
+UPDATE_INSTALL = RouteRef("POST", "/api/update/install")
+
+
+def updates_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
+    """SPEC-501 amendment: check, install and follow updates, through the
+    dashboard's own ``/api/update/*`` routes (one ``UpdateService``)."""
+
+    async def version_to_install(
+        context: CallContext, arguments: dict[str, Any]
+    ) -> tuple[str, dict[str, Any]]:
+        check = await context.route("GET", "/api/update/check") or {}
+        wanted = arguments.get("version") or check.get("latest_version")
+        if check.get("state") != "update_available" or not wanted:
+            raise AdminToolError(
+                f"There is no update to install: palaia {check.get('current_version')} on "
+                f"the {check.get('channel')} channel is {check.get('state')}"
+                + (f" ({check['reason']})" if check.get("reason") else "")
+                + "."
+            )
+        if not check.get("updater_present"):
+            raise AdminToolError(
+                "This palaia cannot update itself: its server has no updater. "
+                + str((check.get("guidance") or {}).get("message") or "")
+            )
+        return str(wanted), check
+
+    async def preview_install(context: CallContext, arguments: dict[str, Any]) -> str:
+        version, check = await version_to_install(context, arguments)
+        return (
+            f"install palaia {version} in place of {check.get('current_version')} "
+            f"({check.get('channel')} channel). palaia restarts while it updates: every AI "
+            "app, this one included, loses its connection for a minute or two and "
+            "reconnects. palaia_update_status shows how it went."
+        )
+
+    async def install(context: CallContext, arguments: dict[str, Any]) -> Any:
+        version, _check = await version_to_install(context, arguments)
+        return await context.route(
+            UPDATE_INSTALL.method, UPDATE_INSTALL.path, json_body={"version": version}
+        )
+
+    return [
+        AdminToolSpec(
+            name="palaia_update_check",
+            family="updates",
+            description=(
+                "Check now whether a newer palaia is available on this palaia's update "
+                "channel, and whether it can install it itself."
+            ),
+            parameters=object_schema({}),
+            handler=_get("/api/update/check"),
+            read_only=True,
+        ),
+        AdminToolSpec(
+            name="palaia_update_status",
+            family="updates",
+            description=(
+                "The update channel, whether this server has an updater, an update waiting "
+                "to be installed, and how the last update went."
+            ),
+            parameters=object_schema({}),
+            handler=_get("/api/update/status"),
+            read_only=True,
+        ),
+        AdminToolSpec(
+            name="palaia_update_install",
+            family="updates",
+            description=(
+                "Install the available palaia update, as the dashboard's Update now does. "
+                "palaia restarts while it updates. Without confirm it says which version "
+                "would be installed."
+            ),
+            parameters=object_schema(
+                {
+                    "version": string_param(
+                        "The version to install; leave out for the one palaia_update_check "
+                        "offers. Only that one is accepted."
+                    ),
+                    CONFIRM_ARG: CONFIRM_SCHEMA,
+                }
+            ),
+            handler=install,
+            routes=(UPDATE_INSTALL,),
+            body_models=((UPDATE_INSTALL, UpdateInstallIn),),
+            confirm="always",
+            preview=preview_install,
+        ),
+    ]
+
+
+# ------------------------------------------------------------------- lifecycle
+
+
+def lifecycle_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
+    return [
+        route_tool(
+            "palaia_restart",
+            "lifecycle",
+            "Restart palaia, to apply settings that need a restart. Every connection, this "
+            "one included, drops for a few seconds.",
+            "POST",
+            "/api/hub/restart",
+            confirm="always",
+            preview=_static(
+                "stop palaia and start it again. Every AI app, this one included, loses "
+                "its connection for a few seconds and reconnects; settings waiting for a "
+                "restart take effect."
+            ),
+        )
+    ]
+
+
+# --------------------------------------------------------------------- backups
+
+
+def backups_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
+    async def list_backups(context: CallContext, arguments: dict[str, Any]) -> Any:
+        return {
+            "targets": await context.route("GET", "/api/backup/targets"),
+            "pushed_memories": await context.maybe("GET", "/api/backup/vault-remotes"),
+        }
+
+    return [
+        AdminToolSpec(
+            name="palaia_backup_list",
+            family="backups",
+            description=(
+                "The backup destinations, when each last ran, the schedule, and which "
+                "memories are pushed to a git repository."
+            ),
+            parameters=object_schema({}),
+            handler=list_backups,
+            read_only=True,
+        ),
+        route_tool(
+            "palaia_backup_run",
+            "backups",
+            "Write a backup to one configured destination now.",
+            "POST",
+            "/api/backup/targets/{name}/run",
+            params={"name": "The destination's name, from palaia_backup_list."},
+        ),
+        route_tool(
+            "palaia_memory_push_setup",
+            "backups",
+            "Push a memory to a git repository on every backup run (or change where). "
+            "The access token is stored as a secret and never shown again.",
+            "PUT",
+            "/api/backup/vault-remotes/{vault}",
+            body=VaultRemoteIn,
+            params={"vault": "The memory's key."},
+            secret_args=("token",),
+        ),
+        route_tool(
+            "palaia_memory_push_remove",
+            "backups",
+            "Stop pushing a memory to its git repository. The repository is not touched.",
+            "DELETE",
+            "/api/backup/vault-remotes/{vault}",
+            params={"vault": "The memory's key."},
+            confirm="always",
+            preview=_static(
+                "stop pushing memory {vault} to its git repository and forget the "
+                "repository's address and token. What was pushed stays there."
+            ),
+        ),
+        route_tool(
+            "palaia_memory_push_now",
+            "backups",
+            "Push a memory to its git repository now.",
+            "POST",
+            "/api/backup/vault-remotes/{vault}/push",
+            params={"vault": "The memory's key."},
+        ),
+    ]
+
+
+# -------------------------------------------------------------------- memories
+
+
+IMPORT_PREVIEW = RouteRef("POST", "/api/vaults/{vault_key}/import/preview")
+IMPORT_APPLY = RouteRef("POST", "/api/vaults/{vault_key}/import/apply")
+
+
+def memories_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
+    close_ref = RouteRef("POST", "/api/vaults/{vault_key}/close")
+
+    async def list_memories(context: CallContext, arguments: dict[str, Any]) -> Any:
+        return await context.route("GET", "/api/vaults")
+
+    async def close(context: CallContext, arguments: dict[str, Any]) -> Any:
+        key = arguments["vault_key"]
+        return await context.route(
+            close_ref.method,
+            close_ref.path,
+            path_params={"vault_key": key},
+            json_body={"confirm": key},
+        )
+
+    import_query = ("source", "exported_at", "destination", "filename")
+
+    def zip_bytes(arguments: dict[str, Any]) -> bytes:
+        try:
+            return base64.b64decode(str(arguments["zip_base64"]), validate=True)
+        except (binascii.Error, ValueError) as exc:
+            raise AdminToolError("zip_base64 is not valid base64.") from exc
+
+    async def run_import(context: CallContext, arguments: dict[str, Any], ref: RouteRef) -> Any:
+        return await context.route(
+            ref.method,
+            ref.path,
+            path_params={"vault_key": arguments["vault_key"]},
+            query={q: arguments.get(q) for q in import_query},
+            raw_body=zip_bytes(arguments),
+            content_type="application/zip",
+        )
+
+    async def import_apply(context: CallContext, arguments: dict[str, Any]) -> Any:
+        lines = await run_import(context, arguments, IMPORT_APPLY)
+        if isinstance(lines, list) and lines:
+            final = lines[-1]
+            if isinstance(final, dict) and final.get("error"):
+                raise AdminToolError(str(final.get("error")))
+            return final
+        return lines
+
+    async def import_preview(context: CallContext, arguments: dict[str, Any]) -> str:
+        report = await run_import(context, arguments, IMPORT_PREVIEW)
+        summary = {
+            k: v
+            for k, v in (report or {}).items()
+            if not isinstance(v, list | dict) or k in ("counts", "totals")
+        }
+        return (
+            f"import into memory {_quoted(arguments['vault_key'])} what this zip holds. "
+            f"The dry run found: {summary}"
+        )
+
+    import_parameters = object_schema(
+        {
+            "vault_key": string_param("The memory to import into."),
+            "zip_base64": string_param(
+                "The zip to import, base64-encoded (the same zip the dashboard's "
+                "Memories › Import takes)."
+            ),
+            "source": string_param(
+                "Where the files come from (see the import guide), or 'auto' to detect it."
+            ),
+            "exported_at": string_param("When the export was made, if the files do not say."),
+            "destination": {
+                "type": "string",
+                "enum": ["note", "capture"],
+                "description": "Import as notes (default) or into the memory's inbox.",
+            },
+            "filename": string_param("The zip's file name, for the report."),
+            CONFIRM_ARG: CONFIRM_SCHEMA,
+        },
+        ["vault_key", "zip_base64"],
+    )
+
+    return [
+        AdminToolSpec(
+            name="palaia_memories_list",
+            family="memories",
+            description="Every memory: key, purpose, notes, whether it is temporary.",
+            parameters=object_schema({}),
+            handler=list_memories,
+            read_only=True,
+        ),
+        route_tool(
+            "palaia_memory_create",
+            "memories",
+            "Create a memory (a vault), as the dashboard's 'New memory' does. "
+            "Apps connected to an affected tool set reconnect afterwards.",
+            "POST",
+            "/api/vaults",
+            body=CreateVaultRequest,
+        ),
+        AdminToolSpec(
+            name="palaia_memory_close",
+            family="memories",
+            description=(
+                "Close a temporary memory: its tools leave every tool set and its files move "
+                "to palaia's archive. Nothing is deleted."
+            ),
+            parameters=object_schema(
+                {
+                    "vault_key": string_param("The temporary memory to close."),
+                    CONFIRM_ARG: CONFIRM_SCHEMA,
+                },
+                ["vault_key"],
+            ),
+            handler=close,
+            routes=(close_ref,),
+            confirm="always",
+            preview=_static(
+                "close the temporary memory {vault_key}: AI apps can no longer read or save "
+                "into it, and its files move to palaia's archive (nothing is deleted)."
+            ),
+        ),
+        route_tool(
+            "palaia_memory_promote",
+            "memories",
+            "Copy notes from a temporary memory into a lasting one.",
+            "POST",
+            "/api/vaults/{vault_key}/promote",
+            body=PromoteRequest,
+            params={"vault_key": "The temporary memory the notes come from."},
+        ),
+        route_tool(
+            "palaia_memory_review_decide",
+            "memories",
+            "Approve or reject one proposal in a memory's review queue.",
+            "POST",
+            "/api/vaults/{vault_key}/review/{permalink:path}/decision",
+            body=ReviewDecisionRequest,
+            params={
+                "vault_key": "The memory.",
+                "permalink": "The proposal's permalink, from the review queue.",
+            },
+        ),
+        AdminToolSpec(
+            name="palaia_memory_import",
+            family="memories",
+            description=(
+                "Import a zip of notes or another tool's memory export into a memory. "
+                "Without confirm it runs a dry run and says what would be imported."
+            ),
+            parameters=import_parameters,
+            handler=import_apply,
+            routes=(IMPORT_PREVIEW, IMPORT_APPLY),
+            confirm="always",
+            preview=import_preview,
+            secret_args=frozenset({"zip_base64"}),
+        ),
+    ]
+
+
+# ----------------------------------------------------------------- connections
+
+
+def connections_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
+    async def list_connections(context: CallContext, arguments: dict[str, Any]) -> Any:
+        tokens = await context.maybe("GET", "/api/auth/tokens") or []
+        sign_ins = await context.maybe("GET", "/api/auth/sign-ins") or []
+        caller = context.caller
+        return {
+            "access_keys": [
+                {
+                    **{k: t.get(k) for k in ("id", "name", "profile", "created_at")},
+                    "revoked": bool(t.get("revoked_at")),
+                    "last_used_at": t.get("last_used_at"),
+                    "manages_palaia": "hub:admin" in t.get("scopes", []),
+                    "this_connection": _same_token(caller, t.get("id")),
+                }
+                for t in tokens
+            ],
+            "signed_in_apps": [
+                {
+                    **s,
+                    "this_connection": _same_sign_in(caller, s.get("client_id"), s.get("profile")),
+                }
+                for s in sign_ins
+            ],
+        }
+
+    create_ref = RouteRef("POST", "/api/auth/tokens")
+    fields, required, defs = body_schema(CreateTokenRequest)
+
+    async def create_token(context: CallContext, arguments: dict[str, Any]) -> Any:
+        created = await context.route(create_ref.method, create_ref.path, json_body=arguments)
+        return {
+            **(created or {}),
+            "note": "The token is shown this once; palaia keeps only its hash.",
+        }
+
+    async def preview_create(context: CallContext, arguments: dict[str, Any]) -> str:
+        return (
+            f"create an access key {_quoted(arguments.get('name'))} for tool set "
+            f"{_quoted(arguments.get('profile'))} that may also manage palaia: change every "
+            "setting and start every action the dashboard has."
+        )
+
+    def token_lockout(caller: AdminCaller, arguments: dict[str, Any]) -> str | None:
+        if _same_token(caller, arguments.get("token_id")):
+            return (
+                "This is the access key this connection uses. Revoking it ends this "
+                "connection right away; connect the app again from the dashboard."
+            )
+        return None
+
+    def token_admin_lockout(caller: AdminCaller, arguments: dict[str, Any]) -> str | None:
+        if arguments.get("allowed") is False and _same_token(caller, arguments.get("token_id")):
+            return (
+                "This is the access key this connection uses. Afterwards it can no longer "
+                "manage palaia; allow it again in the dashboard under AI apps."
+            )
+        return None
+
+    def sign_in_lockout(caller: AdminCaller, arguments: dict[str, Any]) -> str | None:
+        if _same_sign_in(caller, arguments.get("client_id"), arguments.get("profile")):
+            return (
+                "This is the sign-in this connection uses. The app can no longer renew it "
+                "and stops working within 15 minutes; sign it in again to continue."
+            )
+        return None
+
+    def sign_in_admin_lockout(caller: AdminCaller, arguments: dict[str, Any]) -> str | None:
+        if arguments.get("allowed") is False and _same_sign_in(
+            caller, arguments.get("client_id"), arguments.get("profile")
+        ):
+            return (
+                "This is the sign-in this connection uses. Afterwards it can no longer "
+                "manage palaia; allow it again in the dashboard under AI apps."
+            )
+        return None
+
+    async def preview_admin(context: CallContext, arguments: dict[str, Any]) -> str:
+        target = (
+            f"access key {_quoted(arguments['token_id'])}"
+            if "token_id" in arguments
+            else f"the app {_quoted(arguments.get('client_id'))} on tool set "
+            f"{_quoted(arguments.get('profile'))}"
+        )
+        if arguments.get("allowed"):
+            return (
+                f"let {target} manage palaia: change every setting and start every action "
+                "the dashboard has."
+            )
+        return f"take back from {target} the permission to manage palaia."
+
+    return [
+        AdminToolSpec(
+            name="palaia_connections_list",
+            family="connections",
+            description=(
+                "Every connection: access keys and apps signed in with the palaia account, "
+                "their tool sets, last use, and whether they may manage palaia."
+            ),
+            parameters=object_schema({}),
+            handler=list_connections,
+            read_only=True,
+        ),
+        AdminToolSpec(
+            name="palaia_token_create",
+            family="connections",
+            description=(
+                "Create an access key for an AI app. The key is returned once. "
+                "manage_palaia: true lets that app manage palaia too (needs confirm)."
+            ),
+            parameters=object_schema({**fields, CONFIRM_ARG: CONFIRM_SCHEMA}, required, defs),
+            handler=create_token,
+            routes=(create_ref,),
+            body_models=((create_ref, CreateTokenRequest),),
+            confirm="when",
+            needs_confirm=lambda arguments: bool(arguments.get("manage_palaia")),
+            preview=preview_create,
+        ),
+        route_tool(
+            "palaia_token_revoke",
+            "connections",
+            "Revoke an access key; the app using it can no longer reach palaia.",
+            "DELETE",
+            "/api/auth/tokens/{token_id}",
+            params={"token_id": "The access key's id, from palaia_connections_list."},
+            confirm="always",
+            preview=_static(
+                "revoke access key {token_id}: the app using it can no longer reach palaia."
+            ),
+            lockout=token_lockout,
+        ),
+        route_tool(
+            "palaia_token_manage_palaia",
+            "connections",
+            "Let the app behind an access key manage palaia, or take that back.",
+            "POST",
+            "/api/auth/tokens/{token_id}/admin",
+            body=HubAdminRequest,
+            params={"token_id": "The access key's id, from palaia_connections_list."},
+            confirm="always",
+            preview=preview_admin,
+            lockout=token_admin_lockout,
+        ),
+        route_tool(
+            "palaia_sign_in_revoke",
+            "connections",
+            "Sign an app out of one tool set (an app that signed in with the palaia account).",
+            "POST",
+            "/api/auth/sign-ins/revoke",
+            body=SignOutRequest,
+            confirm="always",
+            preview=_static(
+                "sign the app {client_id} out of tool set {profile}: it can no longer renew "
+                "its sign-in and stops working within 15 minutes."
+            ),
+            lockout=sign_in_lockout,
+        ),
+        route_tool(
+            "palaia_sign_in_manage_palaia",
+            "connections",
+            "Let an app signed in with the palaia account manage palaia through one tool "
+            "set, or take that back. Allowing reaches the app within 15 minutes.",
+            "POST",
+            "/api/auth/sign-ins/admin",
+            body=SignInAdminRequest,
+            confirm="always",
+            preview=preview_admin,
+            lockout=sign_in_admin_lockout,
+        ),
+    ]
+
+
+# --------------------------------------------------------------------- add-ons
+
+CONSENT = RouteRef("POST", "/api/market/entry/{entry_id:path}/consent")
+INSTALL = RouteRef("POST", "/api/market/entry/{entry_id:path}/install")
+ADDON_UPDATE = RouteRef("POST", "/api/market/installed/{upstream_key}/update")
+
+
+def _describe_plan(plan: dict[str, Any]) -> str:
+    kind = plan.get("kind")
+    if kind == "container":
+        what = f"run the container image {plan.get('image')} on this server"
+    elif kind == "stdio":
+        what = f"run the program {plan.get('command')} {' '.join(plan.get('args') or [])}"
+    else:
+        what = f"connect to {plan.get('url')}"
+    return f"{what} (plan_hash {plan.get('plan_hash')})"
+
+
+async def _consent_matching(context: CallContext, entry_id: str, plan_hash: Any) -> str:
+    """A consent token for ``entry_id``, when its plan is still the previewed one."""
+    if not plan_hash:
+        raise AdminToolError(
+            "Call this tool without confirm first: it shows what would run and its "
+            "plan_hash. Then pass that plan_hash with confirm: true."
+        )
+    consent = await context.route(CONSENT.method, CONSENT.path, path_params={"entry_id": entry_id})
+    preview = (consent or {}).get("preview", {})
+    if preview.get("plan_hash") != plan_hash:
+        raise AdminToolError(
+            "What this add-on runs changed since the preview. Nothing was installed. "
+            f"Now it would {_describe_plan(preview)}; ask the user again."
+        )
+    return str(consent["token"])
+
+
+def addons_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
+    install_fields, _install_required, install_defs = body_schema(InstallRequest)
+    install_fields.pop("consent_token", None)
+    plan_hash_param = string_param("The plan_hash the preview (the call without confirm) gave.")
+
+    async def plan_of(context: CallContext, entry_id: str) -> dict[str, Any]:
+        plan = await context.route(
+            "GET", "/api/market/entry/{entry_id:path}/plan", path_params={"entry_id": entry_id}
+        )
+        return plan if isinstance(plan, dict) else {}
+
+    async def preview_install(context: CallContext, arguments: dict[str, Any]) -> str:
+        plan = await plan_of(context, arguments["entry_id"])
+        return (
+            f"install the add-on {_quoted(arguments['entry_id'])}: palaia would "
+            f"{_describe_plan(plan)}. Pass plan_hash {plan.get('plan_hash')} with confirm."
+        )
+
+    async def install(context: CallContext, arguments: dict[str, Any]) -> Any:
+        entry_id = arguments["entry_id"]
+        token = await _consent_matching(context, entry_id, arguments.get("plan_hash"))
+        body = {k: v for k, v in arguments.items() if k in InstallRequest.model_fields}
+        body["consent_token"] = token
+        return await context.route(
+            INSTALL.method, INSTALL.path, path_params={"entry_id": entry_id}, json_body=body
+        )
+
+    async def installed_entry(context: CallContext, upstream_key: str) -> dict[str, Any]:
+        for addon in await context.route("GET", "/api/market/installed") or []:
+            if addon.get("upstream_key") == upstream_key:
+                return dict(addon)
+        raise AdminToolError(f"No add-on is installed under {upstream_key!r}.")
+
+    async def preview_update(context: CallContext, arguments: dict[str, Any]) -> str:
+        addon = await installed_entry(context, arguments["upstream_key"])
+        plan = await plan_of(context, str(addon.get("entry_id")))
+        return (
+            f"update the add-on {_quoted(addon.get('name'))} from {addon.get('installed_ref')} "
+            f"to what the marketplace lists now: palaia would {_describe_plan(plan)}. It "
+            f"restarts. Pass plan_hash {plan.get('plan_hash')} with confirm."
+        )
+
+    async def update(context: CallContext, arguments: dict[str, Any]) -> Any:
+        addon = await installed_entry(context, arguments["upstream_key"])
+        token = await _consent_matching(
+            context, str(addon.get("entry_id")), arguments.get("plan_hash")
+        )
+        return await context.route(
+            ADDON_UPDATE.method,
+            ADDON_UPDATE.path,
+            path_params={"upstream_key": arguments["upstream_key"]},
+            json_body={"consent_token": token},
+        )
+
+    async def list_addons(context: CallContext, arguments: dict[str, Any]) -> Any:
+        return {
+            "installed": await context.route("GET", "/api/market/installed"),
+            "container_support": await context.maybe("GET", "/api/market/supervisor"),
+        }
+
+    async def search(context: CallContext, arguments: dict[str, Any]) -> Any:
+        return await context.route(
+            "GET",
+            "/api/market/search",
+            query={"q": arguments.get("query", ""), "source": arguments.get("source")},
+        )
+
+    return [
+        AdminToolSpec(
+            name="palaia_addons_list",
+            family="add-ons",
+            description=(
+                "The installed add-ons (MCP servers palaia runs or connects to): running or "
+                "not, update available, tool sets."
+            ),
+            parameters=object_schema({}),
+            handler=list_addons,
+            read_only=True,
+        ),
+        AdminToolSpec(
+            name="palaia_addon_search",
+            family="add-ons",
+            description="Search palaia's marketplace for add-ons.",
+            parameters=object_schema(
+                {
+                    "query": string_param("What to look for."),
+                    "source": string_param("Optional: only this source (registry, curated…)."),
+                }
+            ),
+            handler=search,
+            read_only=True,
+        ),
+        AdminToolSpec(
+            name="palaia_addon_install",
+            family="add-ons",
+            description=(
+                "Install an add-on from the marketplace. Without confirm it says exactly "
+                "what would run and gives a plan_hash; with confirm and that plan_hash it "
+                "installs."
+            ),
+            parameters=object_schema(
+                {
+                    "entry_id": string_param("The marketplace entry's id."),
+                    **install_fields,
+                    "plan_hash": plan_hash_param,
+                    CONFIRM_ARG: CONFIRM_SCHEMA,
+                },
+                ["entry_id"],
+                install_defs,
+            ),
+            handler=install,
+            routes=(CONSENT, INSTALL),
+            body_models=((INSTALL, InstallRequest),),
+            confirm="always",
+            preview=preview_install,
+            secret_args=frozenset({"config"}),
+        ),
+        AdminToolSpec(
+            name="palaia_addon_update",
+            family="add-ons",
+            description=(
+                "Update an installed container add-on to the image the marketplace lists "
+                "now. Without confirm it says what would run and gives a plan_hash."
+            ),
+            parameters=object_schema(
+                {
+                    "upstream_key": string_param("The installed add-on's key."),
+                    "plan_hash": plan_hash_param,
+                    CONFIRM_ARG: CONFIRM_SCHEMA,
+                },
+                ["upstream_key"],
+            ),
+            handler=update,
+            routes=(CONSENT, ADDON_UPDATE),
+            confirm="always",
+            preview=preview_update,
+        ),
+        route_tool(
+            "palaia_addon_remove",
+            "add-ons",
+            "Remove an installed add-on: its tools leave every tool set and its container stops.",
+            "DELETE",
+            "/api/market/installed/{upstream_key}",
+            params={"upstream_key": "The installed add-on's key."},
+            confirm="always",
+            preview=_static(
+                "remove the add-on {upstream_key}: its tools leave every tool set, a "
+                "container it runs is stopped and removed, and its settings are forgotten."
+            ),
+        ),
+        route_tool(
+            "palaia_addons_check_updates",
+            "add-ons",
+            "Check every installed add-on for a newer version now.",
+            "POST",
+            "/api/market/installed/check_updates",
+        ),
+        route_tool(
+            "palaia_marketplace_refresh",
+            "add-ons",
+            "Fetch palaia's curated add-on list again now.",
+            "POST",
+            "/api/market/curated/refresh",
+        ),
+        route_tool(
+            "palaia_marketplace_add_entry",
+            "add-ons",
+            "Add your own entry to the marketplace (an MCP server palaia does not list).",
+            "POST",
+            "/api/market/manual",
+            body=ManualEntryCreate,
+        ),
+    ]
+
+
+# --------------------------------------------------------------------- gateway
+
+
+def gateway_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
+    def profile_delete_lockout(caller: AdminCaller, arguments: dict[str, Any]) -> str | None:
+        if caller.profile is not None and arguments.get("profile_path") == caller.profile:
+            return (
+                "This connection uses this tool set. Deleting it ends this connection; "
+                "connect the app again to another tool set."
+            )
+        return None
+
+    def profile_update_lockout(caller: AdminCaller, arguments: dict[str, Any]) -> str | None:
+        if caller.profile is None or arguments.get("profile_path") != caller.profile:
+            return None
+        hidden = set(arguments.get("hidden_tools") or ()) & set(toolkit.specs)
+        if hidden:
+            return (
+                "This connection uses this tool set, and the change hides "
+                f"{', '.join(sorted(hidden))} from it. Afterwards it cannot use those to "
+                "manage palaia; undo it in the dashboard under Settings › Advanced."
+            )
+        return None
+
+    async def list_profiles(context: CallContext, arguments: dict[str, Any]) -> Any:
+        return {
+            "tool_sets": await context.route("GET", "/api/gateway/profiles"),
+            "memories": await context.maybe("GET", "/api/gateway/vaults"),
+        }
+
+    return [
+        AdminToolSpec(
+            name="palaia_tool_sets_list",
+            family="gateway",
+            description=(
+                "The tool sets (profiles) AI apps connect to: which memories, built-in "
+                "tools and outside servers each carries, and each memory's tool names."
+            ),
+            parameters=object_schema({}),
+            handler=list_profiles,
+            read_only=True,
+        ),
+        route_tool(
+            "palaia_tool_set_create",
+            "gateway",
+            "Create a tool set (profile) AI apps can connect to at /mcp/<path>.",
+            "POST",
+            "/api/gateway/profiles",
+            body=CreateGatewayProfileRequest,
+        ),
+        route_tool(
+            "palaia_tool_set_update",
+            "gateway",
+            "Change a tool set: its memories, built-in tools, outside servers, hidden tools. "
+            "Apps connected to an affected tool set reconnect afterwards.",
+            "PATCH",
+            "/api/gateway/profiles/{profile_path}",
+            body=UpdateGatewayProfileRequest,
+            params={"profile_path": "The tool set's path."},
+            preview=_static("change tool set {profile_path} as given."),
+            lockout=profile_update_lockout,
+        ),
+        route_tool(
+            "palaia_tool_set_delete",
+            "gateway",
+            "Delete a tool set; apps connected to it lose their connection.",
+            "DELETE",
+            "/api/gateway/profiles/{profile_path}",
+            params={"profile_path": "The tool set's path."},
+            confirm="always",
+            preview=_static(
+                "delete tool set {profile_path}: every app connected to it loses its tools."
+            ),
+            lockout=profile_delete_lockout,
+        ),
+        route_tool(
+            "palaia_memory_identity_update",
+            "gateway",
+            "Change how a memory introduces itself to AI apps: name, purpose, tool names. "
+            "Apps connected to an affected tool set reconnect afterwards.",
+            "PATCH",
+            "/api/gateway/vaults/{vault_key}",
+            body=UpdateGatewayVaultRequest,
+            params={"vault_key": "The memory's key."},
+        ),
+        AdminToolSpec(
+            name="palaia_servers_list",
+            family="gateway",
+            description=(
+                "The outside MCP servers palaia connects AI apps to, with their state and "
+                "tool sets."
+            ),
+            parameters=object_schema({}),
+            handler=_get("/api/gateway/upstreams"),
+            read_only=True,
+        ),
+        route_tool(
+            "palaia_server_connect",
+            "gateway",
+            "Connect an outside MCP server and offer its tools in tool sets. "
+            "Apps connected to an affected tool set reconnect afterwards.",
+            "POST",
+            "/api/gateway/upstreams",
+            body=ConnectUpstreamRequest,
+        ),
+        route_tool(
+            "palaia_server_update",
+            "gateway",
+            "Change an outside server: name, address, command, tool names, tool sets; "
+            "enabled false stops it, true starts it again.",
+            "PATCH",
+            "/api/gateway/upstreams/{key}",
+            body=UpdateUpstreamRequest,
+            params={"key": "The server's key."},
+        ),
+        route_tool(
+            "palaia_server_disconnect",
+            "gateway",
+            "Disconnect an outside server; its tools leave every tool set.",
+            "DELETE",
+            "/api/gateway/upstreams/{key}",
+            params={"key": "The server's key."},
+            confirm="always",
+            preview=_static(
+                "disconnect the outside server {key}: its tools leave every tool set and "
+                "its settings are forgotten."
+            ),
+        ),
+        route_tool(
+            "palaia_server_check",
+            "gateway",
+            "Check now whether an outside server answers.",
+            "POST",
+            "/api/gateway/upstreams/{key}/probe",
+            params={"key": "The server's key."},
+        ),
+        AdminToolSpec(
+            name="palaia_secrets_list",
+            family="gateway",
+            description=(
+                "The names of the secrets palaia stores (API keys, tokens). Never their values."
+            ),
+            parameters=object_schema({}),
+            handler=_get("/api/secrets"),
+            read_only=True,
+        ),
+        route_tool(
+            "palaia_secret_set",
+            "gateway",
+            "Store a secret (an API key or token) under a name. It can be used by outside "
+            "servers and bots, and is never shown again.",
+            "PUT",
+            "/api/secrets/{name}",
+            body=SecretPutRequest,
+            params={"name": "The secret's name."},
+            secret_args=("value",),
+        ),
+        route_tool(
+            "palaia_secret_delete",
+            "gateway",
+            "Delete a stored secret.",
+            "DELETE",
+            "/api/secrets/{name}",
+            params={"name": "The secret's name."},
+            confirm="always",
+            preview=_static(
+                "delete the secret {name}: whatever uses it (an outside server, a bot) stops "
+                "working until it is stored again."
+            ),
+        ),
+    ]
+
+
+def _get(path: str) -> Any:
+    async def handler(context: CallContext, arguments: dict[str, Any]) -> Any:
+        return await context.route("GET", path)
+
+    return handler
+
+
+# -------------------------------------------------------------------- exposure
+
+
+def exposure_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
+    return [
+        AdminToolSpec(
+            name="palaia_exposure_status",
+            family="exposure",
+            description=(
+                "How palaia is reachable: mode, addresses, tunnel, which tunnel tools are "
+                "installed, and the safety checklist."
+            ),
+            parameters=object_schema({}),
+            handler=_get("/api/exposure"),
+            read_only=True,
+        ),
+        route_tool(
+            "palaia_tunnel_guidance",
+            "exposure",
+            "The commands to set up a tunnel (Tailscale or Cloudflare) for cloud access. "
+            "Changes nothing.",
+            "POST",
+            "/api/exposure/tunnel",
+            body=TunnelRequest,
+            read_only=True,
+        ),
+        route_tool(
+            "palaia_exposure_selftest",
+            "exposure",
+            "Test from this server whether palaia's public address works, as the dashboard's "
+            "self-test does.",
+            "POST",
+            "/api/exposure/selftest",
+            body=SelfTestRequest,
+        ),
+    ]
+
+
+# ------------------------------------------------------------------- messaging
+
+
+def messaging_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
+    async def list_messages(context: CallContext, arguments: dict[str, Any]) -> Any:
+        return {
+            "flows": await context.route(
+                "GET",
+                "/api/messenger/",
+                query={k: arguments.get(k) for k in ("handle", "type", "state", "limit")},
+            ),
+            "owner_inbox": await context.maybe("GET", "/api/messenger/inbox"),
+        }
+
+    async def read_notifications(context: CallContext, arguments: dict[str, Any]) -> Any:
+        notification = arguments.get("notification_id")
+        if notification is None:
+            return await context.route("POST", "/api/notifications/read_all")
+        return await context.route(
+            "POST",
+            "/api/notifications/{notification_id}/read",
+            path_params={"notification_id": notification},
+        )
+
+    return [
+        AdminToolSpec(
+            name="palaia_messages_list",
+            family="messaging",
+            description="Messages between AI sessions, and the owner's inbox.",
+            parameters=object_schema(
+                {
+                    "handle": string_param("Optional: only this session's messages."),
+                    "type": string_param("Optional: only this message type."),
+                    "state": string_param("Optional: only this delivery state."),
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 500},
+                }
+            ),
+            handler=list_messages,
+            read_only=True,
+        ),
+        route_tool(
+            "palaia_message_send",
+            "messaging",
+            "Send a message to an AI session as the owner.",
+            "POST",
+            "/api/messenger/send",
+            body=SendAsOwnerRequest,
+        ),
+        route_tool(
+            "palaia_message_ack",
+            "messaging",
+            "Mark a message in the owner's inbox as handled.",
+            "POST",
+            "/api/messenger/inbox/{envelope_id}/ack",
+            params={"envelope_id": "The message's id."},
+        ),
+        route_tool(
+            "palaia_conversation_end",
+            "messaging",
+            "End a conversation between AI sessions.",
+            "POST",
+            "/api/messenger/threads/{envelope_id}/end",
+            params={"envelope_id": "The id of a message in the conversation."},
+        ),
+        AdminToolSpec(
+            name="palaia_sessions_list",
+            family="messaging",
+            description="The AI sessions registered in palaia's session directory.",
+            parameters=object_schema({}),
+            handler=_get("/api/directory/"),
+            read_only=True,
+        ),
+        route_tool(
+            "palaia_session_remove",
+            "messaging",
+            "Remove a session from the session directory.",
+            "POST",
+            "/api/directory/{handle}/deregister",
+            params={"handle": "The session's handle."},
+        ),
+        AdminToolSpec(
+            name="palaia_stash_list",
+            family="messaging",
+            description="The shared scratch space: namespaces and how full it is.",
+            parameters=object_schema({}),
+            handler=_get("/api/stash/"),
+            read_only=True,
+        ),
+        route_tool(
+            "palaia_stash_set",
+            "messaging",
+            "Put a value into the shared scratch space.",
+            "PUT",
+            "/api/stash/{namespace}/{key}",
+            body=SetBody,
+            params={"namespace": "The namespace.", "key": "The key."},
+        ),
+        route_tool(
+            "palaia_stash_delete",
+            "messaging",
+            "Delete a value from the shared scratch space.",
+            "DELETE",
+            "/api/stash/{namespace}/{key}",
+            params={"namespace": "The namespace.", "key": "The key."},
+        ),
+        AdminToolSpec(
+            name="palaia_notifications_list",
+            family="messaging",
+            description="The dashboard's notifications.",
+            parameters=object_schema(
+                {"unread_only": {"type": "boolean", "description": "Only unread ones."}}
+            ),
+            handler=lambda context, arguments: context.route(
+                "GET",
+                "/api/notifications",
+                query={"unread_only": arguments.get("unread_only")},
+            ),
+            read_only=True,
+        ),
+        AdminToolSpec(
+            name="palaia_notifications_read",
+            family="messaging",
+            description="Mark one notification as read, or all of them without an id.",
+            parameters=object_schema(
+                {"notification_id": {"type": "integer", "description": "Optional: just this one."}}
+            ),
+            handler=read_notifications,
+            routes=(
+                RouteRef("POST", "/api/notifications/{notification_id}/read"),
+                RouteRef("POST", "/api/notifications/read_all"),
+            ),
+        ),
+    ]
+
+
+# -------------------------------------------------------------------- telegram
+
+
+def telegram_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
+    return [
+        AdminToolSpec(
+            name="palaia_telegram_status",
+            family="telegram",
+            description="The Telegram bots, routes and grants, and whether each bot works.",
+            parameters=object_schema({}),
+            handler=_get("/api/telegram/status"),
+            read_only=True,
+        ),
+        route_tool(
+            "palaia_telegram_bot_add",
+            "telegram",
+            "Add a Telegram bot. Store its token first with palaia_secret_set.",
+            "POST",
+            "/api/telegram/bots",
+            body=BotCreate,
+        ),
+        route_tool(
+            "palaia_telegram_bot_update",
+            "telegram",
+            "Change a Telegram bot: label, transport, on or off, secret names.",
+            "PATCH",
+            "/api/telegram/bots/{key}",
+            body=BotUpdate,
+            params={"key": "The bot's key."},
+        ),
+        route_tool(
+            "palaia_telegram_bot_remove",
+            "telegram",
+            "Remove a Telegram bot and its routes.",
+            "DELETE",
+            "/api/telegram/bots/{key}",
+            params={"key": "The bot's key."},
+            confirm="always",
+            preview=_static("remove the Telegram bot {key} and every route through it."),
+        ),
+        route_tool(
+            "palaia_telegram_bot_check",
+            "telegram",
+            "Check now whether a Telegram bot's token works.",
+            "POST",
+            "/api/telegram/bots/{key}/check",
+            params={"key": "The bot's key."},
+        ),
+        route_tool(
+            "palaia_telegram_route_add",
+            "telegram",
+            "Route a Telegram chat's messages somewhere in palaia.",
+            "POST",
+            "/api/telegram/routes",
+            body=TelegramRoute,
+        ),
+        route_tool(
+            "palaia_telegram_route_replace",
+            "telegram",
+            "Change where a Telegram chat's messages go.",
+            "PUT",
+            "/api/telegram/routes/{bot}/{chat}",
+            body=TelegramRoute,
+        ),
+        route_tool(
+            "palaia_telegram_route_remove",
+            "telegram",
+            "Stop routing a Telegram chat's messages.",
+            "DELETE",
+            "/api/telegram/routes/{bot}/{chat}",
+            params={"bot": "The bot's key.", "chat": "The chat's id."},
+            confirm="always",
+            preview=_static("stop routing chat {chat} of bot {bot}."),
+        ),
+        route_tool(
+            "palaia_telegram_grant_set",
+            "telegram",
+            "Set which bots and chats a tool set may send to.",
+            "PUT",
+            "/api/telegram/grants/{profile}",
+            body=GrantUpdate,
+            params={"profile": "The tool set's path."},
+        ),
+        route_tool(
+            "palaia_telegram_grant_remove",
+            "telegram",
+            "Take away a tool set's permission to send through Telegram.",
+            "DELETE",
+            "/api/telegram/grants/{profile}",
+            params={"profile": "The tool set's path."},
+            confirm="always",
+            preview=_static("stop tool set {profile} from sending anything through Telegram."),
+        ),
+    ]
+
+
+# ------------------------------------------------------ automations and hooks
+
+
+def automations_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
+    automation = {"automation_id": "The automation's id."}
+    hook = {"hook_id": "The webhook's id."}
+    return [
+        AdminToolSpec(
+            name="palaia_automations_list",
+            family="automations",
+            description="The automations (when something happens, do something).",
+            parameters=object_schema({}),
+            handler=_get("/api/automations"),
+            read_only=True,
+        ),
+        route_tool(
+            "palaia_automation_create",
+            "automations",
+            "Create an automation: a trigger event, optional conditions, one action.",
+            "POST",
+            "/api/automations",
+            body=CreateAutomationRequest,
+        ),
+        route_tool(
+            "palaia_automation_update",
+            "automations",
+            "Change an automation.",
+            "PUT",
+            "/api/automations/{automation_id}",
+            body=UpdateAutomationRequest,
+            params=automation,
+        ),
+        route_tool(
+            "palaia_automation_enable",
+            "automations",
+            "Switch an automation on or off.",
+            "PATCH",
+            "/api/automations/{automation_id}",
+            body=AutomationEnabledRequest,
+            params=automation,
+        ),
+        route_tool(
+            "palaia_automation_delete",
+            "automations",
+            "Delete an automation.",
+            "DELETE",
+            "/api/automations/{automation_id}",
+            params=automation,
+            confirm="always",
+            preview=_static("delete automation {automation_id} and its delivery log."),
+        ),
+        route_tool(
+            "palaia_automation_test",
+            "automations",
+            "Run an automation once with sample event data, to try it.",
+            "POST",
+            "/api/automations/{automation_id}/test_fire",
+            body=TestFireRequest,
+            params=automation,
+        ),
+        AdminToolSpec(
+            name="palaia_webhooks_list",
+            family="automations",
+            description="The webhooks palaia sends its events to.",
+            parameters=object_schema({}),
+            handler=_get("/api/hooks"),
+            read_only=True,
+        ),
+        route_tool(
+            "palaia_webhook_create",
+            "automations",
+            "Send palaia's events to a web address. Returns the signing secret once.",
+            "POST",
+            "/api/hooks",
+            body=CreateHookRequest,
+        ),
+        route_tool(
+            "palaia_webhook_enable",
+            "automations",
+            "Switch a webhook on or off.",
+            "PATCH",
+            "/api/hooks/{hook_id}",
+            body=HookEnabledRequest,
+            params=hook,
+        ),
+        route_tool(
+            "palaia_webhook_delete",
+            "automations",
+            "Delete a webhook.",
+            "DELETE",
+            "/api/hooks/{hook_id}",
+            params=hook,
+            confirm="always",
+            preview=_static("delete webhook {hook_id}: palaia stops sending events there."),
+        ),
+    ]
+
+
+# ---------------------------------------------------------------------- build
+
+
+def build_catalog(
+    toolkit: AdminToolkit, extra_settings: Sequence[Setting] = ()
+) -> list[AdminToolSpec]:
+    """Every admin tool of this hub."""
+    settings = [*mode_settings(), *update_settings(), *extra_settings]
+    return [
+        *status_family(toolkit),
+        *settings_family(toolkit, settings),
+        *updates_family(toolkit),
+        *lifecycle_family(toolkit),
+        *backups_family(toolkit),
+        *memories_family(toolkit),
+        *connections_family(toolkit),
+        *addons_family(toolkit),
+        *gateway_family(toolkit),
+        *exposure_family(toolkit),
+        *messaging_family(toolkit),
+        *telegram_family(toolkit),
+        *automations_family(toolkit),
+    ]
+
+
+__all__ = ["ROUTE_EXCEPTIONS", "build_catalog"]

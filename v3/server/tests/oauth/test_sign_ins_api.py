@@ -80,6 +80,7 @@ async def test_an_app_is_listed_once_it_finished_signing_in(harness: Harness) ->
             "client_name": "Test connector",
             "profile": "alpha",
             "signed_in_at": _iso(harness.clock()),
+            "manages_palaia": False,
         }
     ]
 
