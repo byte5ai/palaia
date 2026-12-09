@@ -1,0 +1,167 @@
+name: v3 add-on browser image
+
+# Issue #493 / #784: the managed browser add-on image (v3/addons/browser/,
+# ADR-008).
+#   - Pull request touching v3/addons/browser/**: build for linux/amd64 and
+#     linux/arm64, each on a native runner (no QEMU), load the image and run
+#     smoke/smoke-test.sh under the add-on supervisor's runtime posture.
+#     Nothing is pushed.
+#   - Tag `addon-browser-v<version>`: the same build and smoke test, then push
+#     ghcr.io/byte5ai/palaia-addon-browser:<version> as one multi-arch image.
+#     Creating that tag is an owner action.
+# Independent of the hub image (v3-release.yml) and its `v3.*` tags.
+#
+# Actions are pinned by commit SHA (issue #400, see v3-release.yml);
+# test_action_pins.py checks every v3-*.yml for that.
+on:
+  pull_request:
+    paths:
+      - 'v3/addons/browser/**'
+      - '.github/workflows/v3-addon-browser.yml'
+  push:
+    tags: ['addon-browser-v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: v3-addon-browser-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  IMAGE: ghcr.io/byte5ai/palaia-addon-browser
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build-and-smoke:
+    name: build and smoke test (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            platform: linux/amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            platform: linux/arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build (${{ matrix.platform }}, not pushed)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: v3/addons/browser
+          platforms: ${{ matrix.platform }}
+          load: true
+          push: false
+          tags: palaia-addon-browser:ci
+          cache-from: type=gha,scope=addon-browser-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=addon-browser-${{ matrix.arch }}
+
+      - name: Smoke test under the supervisor's posture
+        run: v3/addons/browser/smoke/smoke-test.sh palaia-addon-browser:ci
+
+      - name: Summary
+        if: always()
+        run: |
+          size=$(docker image inspect palaia-addon-browser:ci --format '{{.Size}}' 2>/dev/null || echo 0)
+          echo "### Add-on browser image (${{ matrix.arch }}): $(( size / 1024 / 1024 )) MiB" >> "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    name: push (${{ matrix.arch }})
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/addon-browser-v')
+    needs: build-and-smoke
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            platform: linux/amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            platform: linux/arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Version from tag
+        id: version
+        run: |
+          version="${GITHUB_REF_NAME#addon-browser-v}"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::tag ${GITHUB_REF_NAME} is not addon-browser-v<semver>"
+            exit 1
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to GHCR
+        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Per-architecture tag; the `manifest` job joins both into
+      # :<version>. The layers come from the cache the smoke-tested build
+      # just wrote.
+      - name: Build and push (${{ matrix.platform }})
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: v3/addons/browser
+          platforms: ${{ matrix.platform }}
+          push: true
+          tags: ${{ env.IMAGE }}:${{ steps.version.outputs.version }}-${{ matrix.arch }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ steps.version.outputs.version }}
+            org.opencontainers.image.title=palaia add-on: managed browser
+          cache-from: type=gha,scope=addon-browser-${{ matrix.arch }}
+
+  manifest:
+    name: push multi-arch manifest
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to GHCR
+        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Create ${{ env.IMAGE }}:<version>
+        run: |
+          version="${GITHUB_REF_NAME#addon-browser-v}"
+          docker buildx imagetools create \
+            --tag "${IMAGE}:${version}" \
+            "${IMAGE}:${version}-amd64" \
+            "${IMAGE}:${version}-arm64"
+          digest=$(docker buildx imagetools inspect "${IMAGE}:${version}" --format '{{json .Manifest.Digest}}' | tr -d '"')
+          {
+            echo "### ${IMAGE}:${version}"
+            echo "Digest (pin this in the add-on index): \`${digest}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
