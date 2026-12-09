@@ -13,7 +13,7 @@ carries v2's setup, versioning and release process.
 ```bash
 git clone https://github.com/byte5ai/palaia.git
 cd palaia
-git config core.hooksPath .hooks   # pre-push hook: blocks direct pushes to protected branches
+git config core.hooksPath .hooks   # pre-commit: no commits from the main clone; pre-push: no direct pushes to protected branches
 cd v3
 just setup   # uv sync --all-packages; npm ci in web/
 just test    # pytest + vitest
@@ -49,9 +49,15 @@ Open a [GitHub Issue](https://github.com/byte5ai/palaia/issues). Include:
 |------|---------|
 | Direct push to main / v2-maintenance | Blocked |
 | Pull request required | Yes |
-| CI must pass | Yes — on `main`: `v3-ci-required`; on `v2-maintenance`: `test (3.9)`–`test (3.12)` and `test-plugin` |
+| CI must pass | Yes — on `main`: `v3-ci-required` and `ci-lint`; on `v2-maintenance`: `test (3.9)`–`test (3.12)` and `test-plugin` |
+| Branch up to date with its base before merge | Yes |
 | Force push | Blocked |
-| Owner bypass | Yes (emergencies only) |
+| Admin bypass | No — the rules apply to admins too |
+
+The repo follows the engineering-standards, tier **team** (marker
+`.github/engineering-standards.yml`). Every change lands in a worktree, never in the main
+clone (the pre-commit hook refuses commits there); `script/prune-worktrees` lists
+worktrees whose branch is merged or gone (`--yes` removes them).
 
 ### Two development tracks
 
@@ -116,7 +122,7 @@ is not involved.
 
 - `just test` passes and `just lint` is clean (`v3-ci.yml` runs the light part of them on every PR
   that touches `v3/`: lint, typecheck and the unit tests; the rest runs in the batch, see below)
-- The gate check `v3-ci-required` (from `v3-ci.yml`) is green.
+- The gate check `v3-ci-required` (from `v3-ci.yml`) and `ci-lint` are green.
   Both run on every PR to `main`; each fails if one of its lanes failed or was cancelled, and
   passes when the lanes passed or were skipped because their area was untouched
 - New features need tests
@@ -148,6 +154,8 @@ ClawHub, npm) live in `CONTRIBUTING.md` on `v2-maintenance`.
 
 | Workflow | Trigger | What it does |
 |----------|---------|-------------|
+| `ci-lint.yml` | Every PR, manual dispatch | Checks the workflows against the engineering-standards CI standard (`script/ci-lint`, copied from engineering-standards 1.11.0). Team tier: findings are hints, the check stays green |
+| `release-tag-guard.yml` | `v*` tags except `v2.*` | Fails when a stable tag does not point at a commit on `main`; pre-release tags (`-rc`, `-beta`, …) are exempt |
 | `v3-ci.yml` | Every PR; lanes run only when `v3/**` or a `v3-*` workflow changed (per area) | Light checks: lockfile, ruff, mypy, server unit tests (`-m "not integration"`), web/docs-site lint, typecheck and unit tests, SDK, bundle proxy tests; gate check `v3-ci-required` |
 | `v3-ci-batch.yml` | Manual dispatch on `main`, after a series of merges and before every release | Everything: full server suite, e2e scenarios, dashboard and docs-site builds, signed MCP bundle, dependency audits. A red batch is fixed or reverted before further merges |
 | `v3-release.yml` | `v3.*` tags, manual dispatch | Hub container image (`edge` by dispatch on `main`, `stable`/`beta` on tags) |
