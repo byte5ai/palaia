@@ -17,7 +17,7 @@ from palaia_hub.supervisor.policy import (
 )
 
 DIGEST = "sha256:" + "a" * 64
-IMAGE = f"ghcr.io/byte5ai/palaia-addon-browser:0.1.0@{DIGEST}"
+IMAGE = f"ghcr.io/byte5ai/palaia-browser:0.1.0@{DIGEST}"
 
 
 def _spec(**overrides: object) -> AddonSpec:
@@ -51,9 +51,9 @@ def test_the_spec_cannot_express_anything_beyond_its_fields(field: str) -> None:
 @pytest.mark.parametrize(
     "image",
     [
-        "ghcr.io/byte5ai/palaia-addon-browser:0.1.0",
-        "ghcr.io/byte5ai/palaia-addon-browser@sha256:short",
-        "ghcr.io/byte5ai/palaia-addon-browser@sha256:" + "A" * 64,
+        "ghcr.io/byte5ai/palaia-browser:0.1.0",
+        "ghcr.io/byte5ai/palaia-browser@sha256:short",
+        "ghcr.io/byte5ai/palaia-browser@sha256:" + "A" * 64,
         f"--privileged@{DIGEST}",
         f"bad image@{DIGEST}",
     ],

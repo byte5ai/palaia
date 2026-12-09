@@ -24,7 +24,7 @@ from .conftest import FakeDocker
 pytestmark = pytest.mark.anyio
 
 TOKEN = "t0ken"
-IMAGE = f"ghcr.io/byte5ai/palaia-addon-browser:0.1.0@sha256:{'d' * 64}"
+IMAGE = f"ghcr.io/byte5ai/palaia-browser:0.1.0@sha256:{'d' * 64}"
 
 
 async def _client(engine: DockerEngine) -> httpx.AsyncClient:
