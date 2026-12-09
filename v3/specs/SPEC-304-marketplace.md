@@ -26,8 +26,12 @@ Assistant's add-on store."
      as a long-running MCP server over HTTP on the port the entry's
      `container` block declares, with its env and secrets and only its own
      volume at `/data` (no server folders), then the hub connects it as a
-     SPEC-302 `http` upstream; Docker restarts it on crash; uninstall
-     removes container, network and volume;
+     SPEC-302 `http` upstream marked `stateful`: each client session with
+     palaia keeps one session to the add-on, so what a call leaves behind
+     (the browser's open page) is there for that client's next call, and a
+     session the add-on lost by restarting is renewed on the next call
+     (#493); Docker restarts it on crash; uninstall removes container,
+     network and volume;
    - `stdio` command entries → SPEC-302 `stdio` upstream;
    - `skill`/`mcpb` → hand off to the connect page (SPEC-207's skill panel /
      SPEC-306's bundle download) — the marketplace lists them, it does not
