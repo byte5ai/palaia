@@ -197,6 +197,8 @@ export function ConnectPanel({
   // `memory:write`. Absence means checked — so a memory this panel never
   // rendered a box for never ends up narrower by accident.
   const [unchecked, setUnchecked] = useState<Set<string>>(new Set());
+  // SPEC-703: never ticked by default; only the owner's click grants it.
+  const [managePalaia, setManagePalaia] = useState(false);
   const [wayChoice, setWayChoice] = useState<Way | null>(null);
   const [signIn, setSignIn] = useState<SignedInApp | null>(null);
   // "Connect again": the sign-in shown until then is not the new one, so
@@ -336,7 +338,9 @@ export function ConnectPanel({
         pickerTouched && explicitScopes.length > 0
           ? { name: client.name, profile: toolSet, scopes: explicitScopes }
           : { name: client.name, profile: toolSet };
-      const result: CreatedToken = await api.createToken(body);
+      const result: CreatedToken = await api.createToken(
+        managePalaia ? { ...body, manage_palaia: true } : body,
+      );
       setToken(result.info);
       setPlaintext(result.token);
       onTokenIssued?.(result.info);
@@ -783,6 +787,17 @@ export function ConnectPanel({
                     <p className="t-sm t-muted">{t.everyMemory}</p>
                   )}
                 </div>
+                <label className="checkrow">
+                  <input
+                    type="checkbox"
+                    checked={managePalaia}
+                    onChange={(event) => setManagePalaia(event.target.checked)}
+                  />
+                  <span className="stack stack--1">
+                    <span>{t.managePalaia(app)}</span>
+                    <span className="field__hint">{t.managePalaiaHint}</span>
+                  </span>
+                </label>
                 {toolSetPicker}
                 {signInInstead}
               </div>

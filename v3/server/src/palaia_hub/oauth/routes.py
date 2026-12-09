@@ -58,6 +58,7 @@ from .service import (
     IDP_STATE_TTL_SECONDS,
     JWKS_PATH,
     LOGIN_PATH,
+    MANAGE_PALAIA_FIELD,
     REGISTER_PATH,
     REVOKE_PATH,
     TOKEN_PATH,
@@ -296,7 +297,11 @@ def build_oauth_router(server: AuthorizationServer) -> APIRouter:
             # browsers check that hop against this page's form-action. The
             # URI was validated against the registration a moment ago.
             return HTMLResponse(
-                _consent_page(outcome, csrf=request.cookies.get(CSRF_COOKIE, "")),
+                _consent_page(
+                    outcome,
+                    csrf=request.cookies.get(CSRF_COOKIE, ""),
+                    german=_prefers_german(request.headers.get("accept-language", "")),
+                ),
                 headers={
                     **NO_STORE,
                     "Content-Security-Policy": oauth_page_csp(outcome.redirect_uri),
@@ -342,14 +347,21 @@ def build_oauth_router(server: AuthorizationServer) -> APIRouter:
                 )
             )
         decision = str(form.get("decision", "") or "")
+        # SPEC-703: the separate, unticked "manage palaia" box. A browser
+        # sends a checkbox only when it is ticked; the page never echoes
+        # this name as a hidden field (the service strips it from the
+        # request it hands back), so only the owner's own tick sends it.
+        manage_palaia = str(form.get(MANAGE_PALAIA_FIELD, "") or "") == "yes"
         params = {
             k: v
             for k, v in form.items()
-            if isinstance(v, str) and k not in (CSRF_FIELD, "decision")
+            if isinstance(v, str) and k not in (CSRF_FIELD, "decision", MANAGE_PALAIA_FIELD)
         }
         session = request.cookies.get(SESSION_COOKIE)
         try:
-            outcome = await server.authorize(params, session=session, decision=decision)
+            outcome = await server.authorize(
+                params, session=session, decision=decision, manage_palaia=manage_palaia
+            )
         except OAuthError as exc:
             return _authorize_error_page(exc)
         return _authorize_outcome(outcome, request)
@@ -640,6 +652,8 @@ def _describe_scope(scope: str) -> str:
     if len(parts) == 3 and parts[0] == "vault":
         verb = "Read" if parts[2] == "read" else "Save into"
         return f"{verb} the \u201c{parts[1]}\u201d memory"
+    if scope == "hub:admin":
+        return "Manage palaia: updates, settings, backups, connections"
     if len(parts) == 2:
         family, permission = parts
         subject = {
@@ -655,10 +669,49 @@ def _describe_scope(scope: str) -> str:
     return scope
 
 
-def _consent_page(outcome: ConsentRequired, *, csrf: str) -> str:
+#: SPEC-703: the consent page's "manage palaia" box, in the browser's language.
+_MANAGE_PALAIA_TEXT = {
+    False: (
+        "Let this app manage palaia: updates, settings, backups, connections",
+        "Only tick this for an app you trust like yourself. It could change every setting "
+        "and start every action the dashboard has. You can take it back under AI apps.",
+        "The app asked for this. It is up to you.",
+    ),
+    True: (
+        "Diese App darf palaia verwalten: Updates, Einstellungen, Backups, Verbindungen",
+        "Setz den Haken nur bei einer App, der du wie dir selbst vertraust. Sie könnte jede "
+        "Einstellung ändern und alles starten, was das Dashboard kann. Unter „AI apps“ kannst "
+        "du es jederzeit zurücknehmen.",
+        "Die App hat darum gebeten. Du entscheidest.",
+    ),
+}
+
+
+def _prefers_german(accept_language: str) -> bool:
+    """Is German the browser's first choice among English and German?"""
+    for part in accept_language.split(","):
+        tag = part.split(";", 1)[0].strip().lower()
+        if tag.startswith("de"):
+            return True
+        if tag.startswith("en"):
+            return False
+    return False
+
+
+def _consent_page(outcome: ConsentRequired, *, csrf: str, german: bool = False) -> str:
     hidden = "".join(
         f'<input type="hidden" name="{html.escape(name)}" value="{html.escape(value)}">'
         for name, value in outcome.params.items()
+        if name != MANAGE_PALAIA_FIELD
+    )
+    label, warning, asked = _MANAGE_PALAIA_TEXT[german]
+    manage_box = (
+        '<label class="check">'
+        f'<input type="checkbox" name="{MANAGE_PALAIA_FIELD}" value="yes">'
+        f"<span>{html.escape(label)}"
+        f"<span class='hint'>{html.escape(warning)}"
+        f"{' ' + html.escape(asked) if outcome.admin_requested else ''}</span></span>"
+        "</label>"
     )
     scope_items = (
         "".join(
@@ -680,6 +733,7 @@ def _consent_page(outcome: ConsentRequired, *, csrf: str) -> str:
             "If you didn't just start connecting an AI app, choose Deny.</p>"
             f'<form method="post" action="{html.escape(AUTHORIZE_PATH)}">'
             f"{hidden}"
+            f"{manage_box}"
             f'<input type="hidden" name="{CSRF_FIELD}" value="{html.escape(csrf)}">'
             '<div class="actions">'
             '<button type="submit" name="decision" value="allow" autofocus>Allow</button>'
@@ -778,6 +832,10 @@ _PAGE_STYLE = f"""
   .err {{ padding: 12px 16px; border-radius: 10px; background: var(--error-bg); color: var(--error);
           font-size: 13px; line-height: 18px; font-weight: 600; }}
   .hint {{ font-size: 13px; line-height: 18px; color: var(--text-2); }}
+  label.check {{ display: flex; gap: 10px; align-items: flex-start; margin: 4px 0 16px;
+                 padding: 12px; border: 1px solid var(--border); border-radius: 8px; }}
+  label.check input {{ flex: none; width: 16px; height: 16px; margin: 2px 0 0; }}
+  label.check .hint {{ display: block; margin-top: 4px; font-weight: 400; }}
   @media (max-width: 767px) {{ input, button {{ height: 44px; }} }}
   details {{ margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border); }}
   summary {{ cursor: pointer; color: var(--action); font-size: 13px; font-weight: 600; }}

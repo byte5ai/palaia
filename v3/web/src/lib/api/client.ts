@@ -360,6 +360,37 @@ export interface SignedInApp {
   profile: string | null;
   /** ISO 8601, UTC: when it finished signing in. */
   signed_in_at: string;
+  /** SPEC-703: whether the owner let this app manage palaia on this tool set. */
+  manages_palaia?: boolean;
+}
+
+/** SPEC-703: the scope that lets a connection manage palaia. */
+export const MANAGE_PALAIA_SCOPE = "hub:admin";
+
+/** SPEC-703: one admin tool call, as `GET /api/admin/journal` lists it.
+ * Mirrors `palaia_hub.admin.journal.JournalEntry`. */
+export interface AdminJournalEntry {
+  id: number;
+  /** ISO 8601, UTC. */
+  at: string;
+  tool: string;
+  connection: {
+    kind: "token" | "oauth";
+    id: string;
+    name: string;
+    profile: string | null;
+    via_cloud_entry: boolean;
+  };
+  /** The arguments, secrets replaced by `[hidden]`. */
+  arguments: Record<string, unknown>;
+  outcome: "done" | "preview" | "failed";
+  message: string;
+}
+
+export interface AdminJournalPage {
+  entries: AdminJournalEntry[];
+  /** Pass as `before` for the next older page; `null` at the end. */
+  next_before: number | null;
 }
 
 export interface CreatedToken {
@@ -1481,8 +1512,16 @@ export const api = {
    * a hub that does not count them. */
   tokenUsage: (days = 7) =>
     getJson<ClientUsage[]>(`/api/auth/tokens/usage?days=${days}`),
-  createToken: (body: { name: string; profile: string; scopes?: string[] }) =>
-    postJson<CreatedToken>("/api/auth/tokens", { scopes: [], ...body }),
+  createToken: (body: {
+    name: string;
+    profile: string;
+    scopes?: string[];
+    /** SPEC-703: also let this connection manage palaia. */
+    manage_palaia?: boolean;
+  }) => postJson<CreatedToken>("/api/auth/tokens", { scopes: [], ...body }),
+  /** SPEC-703: let an access key manage palaia, or take that back. */
+  setTokenManagesPalaia: (tokenId: string, allowed: boolean) =>
+    postJson<TokenInfo>(`/api/auth/tokens/${seg(tokenId)}/admin`, { allowed }),
   revokeToken: (tokenId: string) =>
     deleteRequest(`/api/auth/tokens/${seg(tokenId)}`),
   /** Issue #703: the apps signed in through the browser; 404 on a hub
@@ -1495,6 +1534,20 @@ export const api = {
       client_id: clientId,
       profile,
     }),
+  /** SPEC-703: let a signed-in app manage palaia on one tool set, or take
+   * that back. Taking back applies at once; allowing reaches the app at its
+   * next token refresh. */
+  setSignInManagesPalaia: (clientId: string, profile: string, allowed: boolean) =>
+    postJson<{ sign_ins: number; allowed: boolean }>("/api/auth/sign-ins/admin", {
+      client_id: clientId,
+      profile,
+      allowed,
+    }),
+  /** SPEC-703: what AI apps did as palaia's admin, newest first. */
+  adminJournal: (before?: number | null) =>
+    getJson<AdminJournalPage>(
+      `/api/admin/journal?limit=50${before ? `&before=${before}` : ""}`,
+    ),
 
   // ---- SPEC-201's webhook surface ----
   listHooks: () => getJson<HookInfo[]>("/api/hooks"),

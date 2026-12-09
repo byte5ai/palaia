@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import asyncio
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
 from .models import SignedInApp
@@ -33,6 +33,7 @@ from .service import AuthorizationServer
 
 SIGN_INS_PATH = "/api/auth/sign-ins"
 SIGN_OUT_PATH = "/api/auth/sign-ins/revoke"
+SIGN_IN_ADMIN_PATH = "/api/auth/sign-ins/admin"
 
 
 class SignOutRequest(BaseModel):
@@ -42,6 +43,25 @@ class SignOutRequest(BaseModel):
 
     client_id: str = Field(min_length=1, max_length=2048)
     profile: str = Field(min_length=1, max_length=200)
+
+
+class SignInAdminRequest(BaseModel):
+    """Let an app that signed in manage palaia through one tool set, or not (SPEC-703)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    client_id: str = Field(min_length=1, max_length=2048)
+    profile: str = Field(min_length=1, max_length=200)
+    allowed: bool
+
+
+class SignInAdminResult(BaseModel):
+    """How many of the app's sign-ins for that tool set now carry the choice."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    sign_ins: int
+    allowed: bool
 
 
 class SignOutResult(BaseModel):
@@ -65,7 +85,21 @@ def build_sign_ins_router(server: AuthorizationServer) -> APIRouter:
         revoked = await asyncio.to_thread(server.revoke_app_sign_ins, body.client_id, body.profile)
         return SignOutResult(revoked=revoked)
 
+    @router.post(SIGN_IN_ADMIN_PATH, response_model=SignInAdminResult)
+    async def set_sign_in_admin(body: SignInAdminRequest) -> SignInAdminResult:
+        """SPEC-703: the Clients screen's "may manage palaia" for a signed-in app."""
+        held = await asyncio.to_thread(
+            server.set_app_hub_admin, body.client_id, body.profile, body.allowed
+        )
+        if not held:
+            raise HTTPException(
+                status_code=404,
+                detail="That app is not signed in to this tool set. Fix: check the list of "
+                "signed-in apps.",
+            )
+        return SignInAdminResult(sign_ins=held, allowed=body.allowed)
+
     return router
 
 
-__all__ = ["SIGN_INS_PATH", "SIGN_OUT_PATH", "build_sign_ins_router"]
+__all__ = ["SIGN_INS_PATH", "SIGN_IN_ADMIN_PATH", "SIGN_OUT_PATH", "build_sign_ins_router"]

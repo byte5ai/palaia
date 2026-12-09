@@ -6,6 +6,7 @@ export const SETTINGS_AREAS: { to: string; label: string; end?: boolean }[] = [
   { to: "/settings/backups", label: "Backups" },
   { to: "/settings/telegram", label: "Telegram" },
   { to: "/settings/advanced", label: "Advanced" },
+  { to: "/settings/activity", label: "Activity" },
   { to: "/settings/updates", label: "Updates" },
   { to: "/settings/about", label: "About" },
 ];

@@ -22,6 +22,8 @@ from fastmcp import FastMCP
 from fastmcp.server.auth import AuthProvider
 
 from . import __version__
+from .admin import AdminToolkit
+from .admin.api import build_admin_journal_router
 from .admin_session import (
     AdminSessionMiddleware,
     build_admin_session_middleware_kwargs,
@@ -157,6 +159,7 @@ def create_app(
     secret_store: SecretStore | None = None,
     telegram_runtime: TelegramRuntime | None = None,
     home: Path | None = None,
+    admin_toolkit: AdminToolkit | None = None,
     update_service: UpdateService | None = None,
 ) -> FastAPI:
     """Build the hub's ASGI app.
@@ -344,6 +347,11 @@ def create_app(
             mounts the write-only ``/api/secrets`` surface — independent of
             ``dynamic_gateway`` on purpose, so a credential can be entered
             before anything is connected — and is closed at shutdown.
+        admin_toolkit: the admin tools (SPEC-703,
+            :class:`palaia_hub.admin.AdminToolkit`). Given, its journal is
+            served at ``GET /api/admin/journal``, its tools run against this
+            app's routes and report each call as ``admin.action`` on the
+            bus, and its journal is closed at shutdown.
         telegram_runtime: the Telegram connector (issue #411, wired by
             #439 — :class:`~palaia_hub.telegram.runtime.TelegramRuntime`).
             Given, its events go onto this app's bus (origin ``telegram``),
@@ -722,6 +730,8 @@ def create_app(
                 secret_store.close()
             if client_usage is not None:
                 client_usage.close()
+            if admin_toolkit is not None:
+                admin_toolkit.close()
             if dynamic_gateway is not None:
                 await dynamic_gateway.aclose()
             # Watchers before indexes: a batch landing during shutdown must
@@ -1145,6 +1155,17 @@ def create_app(
                     publish=_publish_telegram_config,
                 )
             )
+
+    # SPEC-703: the admin journal for Settings › Activity, and the admin
+    # tools bound to this app's own routes — last, so they see every route
+    # above (the dashboard's SPA fallback below is no route of theirs).
+    if admin_toolkit is not None:
+        app.include_router(build_admin_journal_router(admin_toolkit.journal))
+
+        def _publish_admin(name: str, data: dict[str, Any]) -> None:
+            publish_event(event_bus, name, origin="admin", data=data)
+
+        admin_toolkit.bind(app, publish=_publish_admin)
 
     _maybe_add_test_slow_route(app)
 
