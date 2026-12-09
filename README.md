@@ -41,7 +41,7 @@ Think Home Assistant, for your AI tools.
 </p>
 
 > [!NOTE]
-> **palaia v3 is a release candidate (`3.0.0-rc14`).** Everything below works and is
+> **palaia v3 is a release candidate (`3.0.0-rc15`).** Everything below works and is
 > tested. Try it, keep backups, and [tell us what breaks](https://github.com/byte5ai/palaia/issues).
 > palaia v2 is [retired](#already-using-palaia-v2) and gets critical fixes only.
 
@@ -54,8 +54,20 @@ Think Home Assistant, for your AI tools.
   into palaia". It brings notes and memories over from about 25 tools and apps, such as
   Claude Code, ChatGPT, Obsidian, Notion, Evernote and Mem0, and shows you what it
   would import before it does ([how](v3/site/docs/src/content/docs/bring-your-memory.md)).
+- **Filed by the AI you already pay for.** palaia files and tidies your memory with
+  Claude Code, Codex, Antigravity or Grok Build signed in on your palaia server with
+  your own plan, or with an API key and a monthly limit. It never sees those sign-ins
+  ([how](v3/site/docs/src/content/docs/ai-tools.md)).
 - **Set up a tool once, use it everywhere.** Install an add-on in palaia and every
   connected AI can use it. No more pasting the same configuration into five apps.
+  palaia's own browser add-on gives them a real browser, signed in to your websites,
+  which you watch and use on its screen in the dashboard
+  ([how](v3/site/docs/src/content/docs/marketplace.md#the-browser)).
+- **Your AI can run palaia for you.** Allow an AI app to manage palaia, and it checks
+  for and installs updates, changes settings and runs backups over the connection it
+  already has; before a risky change it tells you what would happen
+  ([how](v3/site/docs/src/content/docs/manage-palaia.md)). Or update yourself with one
+  click under Settings › Updates.
 - **Your agents can work as a team.** An AI session on your laptop can hand a task
   to one on your server, with the context attached, and find out who is already
   working on what.

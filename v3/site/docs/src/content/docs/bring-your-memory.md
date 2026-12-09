@@ -31,9 +31,9 @@ you don't need to know the details below.
   about you (claude.ai, ChatGPT, Gemini, MemPalace, Mem0) comes in as
   short entries listed under **To file** in Memories, for a background
   process to file into notes (see [Your memory](/memory/)). That process
-  runs an AI model, so it is off unless you turn it on, and the Docker
-  image does not include the program it starts; until it runs, these
-  entries stay under **To file**.
+  runs an AI model, so it starts once you choose one under
+  **Settings › Model** (see [AI tools on your server](/ai-tools/)); until
+  then, these entries stay under **To file**.
 - **Running it again is safe.** What came in before is skipped, so you can
   repeat an import after adding to the old tool.
 - **Passwords and keys stay with you.** Where a tool needs a key to export,

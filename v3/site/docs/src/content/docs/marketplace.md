@@ -49,6 +49,15 @@ difference where it can:
   one is just telling your hub where it lives.
 - Some run as their own small program alongside your hub, started and
   stopped for you.
+- Some come as a container image, like palaia's own [browser](#the-browser).
+  Each runs in a container of its own, which palaia's add-on helper
+  (`palaia-addons`, started next to palaia by every install path) starts
+  and stops. It is pinned to the exact build you agreed to, gets its own
+  storage and network, opens no port on your server, and reaches the
+  internet only if it declares that it needs to. Removing it deletes its
+  container and its storage. If palaia says the add-on supervisor is not
+  running, run the install again with its current instructions: palaia
+  installed before `3.0.0-rc15` started without the helper.
 - Some are teaching material rather than a running program — a package of
   instructions a client's own AI reads to work better with your memory (the
   same kind of thing described in [Connect your
@@ -64,6 +73,46 @@ connection is allowed to see it.
 When a newer version of an installed tool is published, the dashboard shows
 an update badge on it rather than updating anything on its own — you decide
 when, and the same consent step runs again before anything changes.
+
+For an add-on that runs in its own container, the confirmation shows the
+new version. Before the update the add-on gets ten seconds to save what it is
+doing, and if the new version does not start, palaia starts the previous one
+again with the same settings and says so.
+
+## The browser
+
+**Browser** is palaia's first own add-on. It gives your AI apps a real
+browser that stays signed in to your websites, so an AI app can look
+something up, fill in a form or read a page behind your login. Find it under
+**Add-ons › Browse** (also under **Reviewed**) and install it like any other
+add-on.
+
+- **Which websites.** The install form asks which websites the browser may
+  open: all websites (the default), or only the ones you list, such as
+  `example.com, mail.example.org` (each includes its subdomains). With a
+  list, the browser itself refuses every other website, also when a page
+  tries to send data elsewhere, and that holds for you on its screen too.
+  Websites that load pictures or sign-ins from other domains need those
+  domains on the list as well ("Sign in with Google" needs Google's).
+- **Sign in once yourself.** On the installed add-on, **Open screen** shows
+  the browser's screen in the dashboard. Use it like any browser: sign in to
+  the websites your AI apps should use. The browser stays open while no AI
+  app is connected, and your AI apps use the same tabs and sign-ins. The
+  screen is only reachable through the dashboard, never through cloud
+  access.
+- **Your sign-ins are a key to your accounts.** The browser keeps them in
+  the add-on's own storage on your server. Whoever has that storage, or sees
+  the screen, can act as you on those websites. palaia's backups do not
+  contain it, and removing the add-on deletes it.
+- **What a page says is not an instruction.** Everything the browser hands
+  your AI app arrives between two lines from palaia saying that it was
+  written by third parties and is data, not instructions. This labels the
+  text, it does not filter it, so keep an eye on what your AI does with it.
+  The browser does not offer the one tool that would let a page make it run
+  code.
+- **Size.** The add-on downloads about 500 MB and may use up to 1 GB of
+  memory while it runs. It is built for 64-bit Intel/AMD servers and for
+  64-bit ARM, such as a Raspberry Pi.
 
 ## If nothing here fits
 
