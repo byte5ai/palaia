@@ -5,8 +5,10 @@
  * from the schema's own `title`s (jargon-free by the add-on index's own
  * convention, not by anything this component enforces). Fields the schema
  * does not require say "Optional"; required ones carry no marker
- * (system.md §2, Field). A `secret` field never carries its previous value
- * back in — the hub never echoes one back either.
+ * (system.md §2, Field). A field's `description` is its hint; its
+ * `default` is filled in by the caller (`configDefaults`). A `secret` field
+ * never carries its previous value back in — the hub never echoes one back
+ * either.
  */
 import { useId } from "react";
 import type { MarketConfigSchema } from "../lib/api/client";
@@ -49,12 +51,14 @@ export function ConfigSchemaForm({
         const label = prop.title || key;
         const optional = !required.has(key);
         const value = values[key];
+        const description = prop.description || undefined;
 
         if (prop.type === "boolean") {
           return (
             <SwitchRow
               key={key}
               label={label}
+              consequence={description}
               checked={Boolean(value)}
               onChange={(checked) => setValue(key, checked)}
             />
@@ -64,7 +68,13 @@ export function ConfigSchemaForm({
         if (prop.enum && prop.enum.length > 0) {
           const selectId = `${formId}-${key}`;
           return (
-            <Field key={key} label={label} optional={optional} controlId={selectId}>
+            <Field
+              key={key}
+              label={label}
+              hint={description}
+              optional={optional}
+              controlId={selectId}
+            >
               <select
                 id={selectId}
                 className="input"
@@ -92,7 +102,11 @@ export function ConfigSchemaForm({
               optional={optional}
               type="password"
               autoComplete="off"
-              hint="Saved in palaia and never shown again."
+              hint={
+                description
+                  ? `${description} Saved in palaia and never shown again.`
+                  : "Saved in palaia and never shown again."
+              }
               value={typeof value === "string" ? value : ""}
               onChange={(event) => setValue(key, event.target.value)}
             />
@@ -106,6 +120,7 @@ export function ConfigSchemaForm({
               label={label}
               optional={optional}
               type="number"
+              hint={description}
               value={value === undefined ? "" : String(value)}
               onChange={(event) =>
                 setValue(
@@ -125,7 +140,7 @@ export function ConfigSchemaForm({
             hint={
               prop.format === "path"
                 ? "A folder on the server palaia runs on, shared with the add-on."
-                : undefined
+                : description
             }
             value={typeof value === "string" ? value : ""}
             onChange={(event) => setValue(key, event.target.value)}
