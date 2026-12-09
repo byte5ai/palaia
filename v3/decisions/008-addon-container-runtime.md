@@ -91,8 +91,13 @@ first official add-ons (#512) are due now. Checked against `main` on
    healthy, the hub connects to it as an `http` upstream, with the
    existing per-profile grants, secrets and health monitor. Docker's
    restart policy keeps it running. An optional second declared port
-   serves a web view (the browser's noVNC), which the hub proxies only
-   behind the owner's dashboard sign-in. This replaces SPEC-304's
+   (`web_port`) serves the add-on's screen as VNC over a WebSocket at
+   `/websockify` (the browser's websockify). The hub relays only that
+   WebSocket, as `/api/market/installed/{key}/screen`, behind the owner's
+   dashboard sign-in and a one-time ticket; the VNC client is part of the
+   dashboard build. The hub never proxies an add-on's web pages: served
+   under the hub's address, their script would act with the dashboard's
+   rights (issue #493). This replaces SPEC-304's
    `docker run -i` stdio model for container add-ons. That is a deviation
    from SPEC-304 deliverable #1, to be amended with the implementation.
 

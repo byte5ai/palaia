@@ -20,6 +20,9 @@ from typing import Any
 import httpx
 import pytest
 from fastapi import FastAPI
+from starlette.routing import WebSocketRoute
+from starlette.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
 from palaia_hub.admin_session import CSRF_HEADER, AdminSessionMiddleware, sign_in_required
 from palaia_hub.config import load_config
@@ -28,6 +31,7 @@ from palaia_hub.security.cross_site import (
     CROSS_SITE_DETAIL,
     NOT_JSON_DETAIL,
     STATE_CHANGING_METHODS,
+    WEBSOCKET_REFUSED_CODE,
 )
 from palaia_hub.serve import ProductionApp, build_production_app
 
@@ -368,3 +372,38 @@ async def test_the_sign_in_pages_still_take_their_forms(signed_in_hub: Hub) -> N
     assert login.status_code != 415
     assert _not_the_guard(token), token.text
     assert token.json()["error"] in {"invalid_request", "invalid_grant", "invalid_client"}
+
+
+# ------------------------------------------------------------- WebSockets
+
+
+def _websocket_paths(routes: Any) -> list[str]:
+    """Every WebSocket route's path template, following included routers."""
+    paths: list[str] = []
+    for route in routes:
+        original = getattr(route, "original_router", None)
+        if original is not None:
+            paths.extend(_websocket_paths(original.routes))
+        elif isinstance(route, WebSocketRoute):
+            paths.append(route.path)
+    return paths
+
+
+@pytest.mark.anyio
+async def test_every_websocket_under_api_opens_only_with_a_ticket(
+    private_hub: ProductionApp,
+) -> None:
+    """Issue #493: a page on another site can open a WebSocket and read what
+    comes back, so every one under ``/api/`` needs a one-time ticket, also on
+    the hub as installed, where no session gate runs. Walked, so a WebSocket
+    route added later is held to it too."""
+    paths = [p for p in _websocket_paths(private_hub.app.routes) if p.startswith("/api/")]
+    assert "/api/market/installed/{upstream_key}/screen" in paths
+    client = TestClient(private_hub.app, base_url=BASE_URL)
+    for template in paths:
+        path = re.sub(r"\{[^}]+\}", "placeholder", template)
+        for url in (path, f"{path}?ticket=guessed"):
+            with pytest.raises(WebSocketDisconnect) as refused:
+                with client.websocket_connect(url) as ws:
+                    ws.receive()
+            assert refused.value.code == WEBSOCKET_REFUSED_CODE, url

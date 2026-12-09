@@ -10,7 +10,8 @@ This middleware is the hub's own half of the rule, so it holds even when a
 tunnel or proxy is pointed somewhere unexpected:
 
 * a cloud-entry request for anything but :data:`CLOUD_ENTRY_PREFIXES` (the
-  dashboard, every ``/api`` route) gets 404;
+  dashboard, every ``/api`` route) gets 404, and a cloud-entry WebSocket is
+  refused wherever it points;
 * while the hub is in ``locked`` mode — cloud access not turned on — every
   cloud-entry request gets 403 with a plain explanation. The installer can
   therefore prepare the tunnel before the owner has decided anything: until
@@ -56,8 +57,14 @@ class CloudEntryMiddleware:
         self.mode = mode
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http" or not is_cloud_entry(scope):
+        if scope["type"] not in ("http", "websocket") or not is_cloud_entry(scope):
             await self.app(scope, receive, send)
+            return
+        if scope["type"] == "websocket":
+            # Nothing a cloud AI app needs is a WebSocket, and the screen of
+            # a browser add-on (issue #493) must never be one hop from the
+            # internet. 4404: refused before the handshake completes.
+            await send({"type": "websocket.close", "code": 4404})
             return
         if not _allowed(str(scope.get("path", ""))):
             await _answer(

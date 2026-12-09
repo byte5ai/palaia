@@ -31,8 +31,11 @@ RUN npm ci --omit=dev --no-audit --no-fund \
 
 # Display stack, VNC, noVNC and the init process, then Playwright's Chromium
 # with its OS dependencies. `--no-shell` skips the headless shell: this image
-# only runs the headed browser. `--browser chromium` in Playwright MCP 0.0.86
-# resolves to the channel "chrome-for-testing", an alias of this install.
+# only runs the headed browser. The entrypoint starts it from a fixed path,
+# `/usr/local/bin/palaia-chromium`, linked here to the one revision Playwright
+# installed (the build fails unless there is exactly one; the folder is
+# chrome-linux64 on amd64 and chrome-linux-arm64 on arm64), and Playwright MCP
+# attaches to it over CDP.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       tini \
@@ -41,6 +44,9 @@ RUN apt-get update \
       novnc \
       websockify \
  && ./node_modules/.bin/playwright-core install --with-deps --no-shell chromium \
+ && set -- /ms-playwright/chromium-*/chrome-linux*/chrome \
+ && [ "$#" -eq 1 ] && [ -x "$1" ] \
+ && ln -s "$1" /usr/local/bin/palaia-chromium \
  && rm -rf /var/lib/apt/lists/* /root/.cache /root/.npm /tmp/*
 
 # noVNC's index page is a directory listing on Debian; send the root to the
@@ -52,6 +58,15 @@ RUN printf '%s\n' \
 
 COPY entrypoint.sh /usr/local/bin/palaia-browser-entrypoint
 COPY healthcheck.mjs /opt/palaia-browser/healthcheck.mjs
+COPY mcp-server.cjs /opt/palaia-browser/mcp-server.cjs
+
+# Chromium (Chrome for Testing) reads managed policies from this directory.
+# The root filesystem is read-only, so it points into /tmp, where the
+# entrypoint writes the site-access policy at every start and then makes it
+# read-only. Nothing else in /etc/opt/chrome_for_testing exists or can be
+# created at runtime.
+RUN mkdir -p /etc/opt/chrome_for_testing/policies \
+ && ln -s /tmp/chromium-policies /etc/opt/chrome_for_testing/policies/managed
 
 # /data is the add-on's named volume. Docker fills a new, empty named volume
 # from this directory, ownership included, so it must exist and belong to

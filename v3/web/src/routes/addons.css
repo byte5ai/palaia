@@ -22,3 +22,10 @@
 
 .addons-row__actions { justify-content: flex-start; }
 }
+
+/* The add-on screen (issue 493): noVNC draws into this box and scales the
+   remote screen to fit it. */
+.addons-screen { width: 100%; height: min(75vh, 900px); min-height: 320px; overflow: hidden;
+  border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-muted); }
+.addons-screen[data-state="closed"] { opacity: 0.5; }
+.addons-screen__status { color: var(--text-2); font-size: var(--type-secondary-size); }

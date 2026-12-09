@@ -40,6 +40,9 @@ sets (:data:`~palaia_hub.oauth.login.CSRF_COOKIE`), echoed in the
 post at all, and the value cannot be read cross-origin, so the pair is
 unforgeable from another site. ``GET``/``HEAD``/``OPTIONS`` stay
 CSRF-free — they change nothing, and ``EventSource`` cannot send headers.
+A WebSocket needs the session too; in place of the header, which a browser's
+WebSocket cannot send, it presents a one-time ticket
+(:mod:`palaia_hub.security.ws_tickets`) fetched with a CSRF-checked POST.
 
 **When it is on** (:func:`sign_in_required`, MASTERPLAN §5.5's mode table):
 
@@ -257,11 +260,20 @@ class AdminSessionMiddleware:
         path = str(scope.get("path", ""))
         guarded = path.startswith(GUARDED_PREFIX) and path not in self._free_paths
         if scope_type == "websocket" and guarded:
-            # No websocket route exists under /api/* today — but the gate
-            # must fail CLOSED for every scope type, or the first such route
-            # added later ships unguarded by construction. 4401: the
-            # conventional "policy violation / auth required" close range.
-            await send({"type": "websocket.close", "code": 4401})
+            # A WebSocket needs the session like any other request. Its
+            # CSRF answer is the one-time ticket the cross-site guard spends
+            # for every WebSocket under /api/* (a browser's WebSocket cannot
+            # send the CSRF header). Any other scope type under /api/* is
+            # refused below, so a new one fails closed.
+            gate_open, username = await asyncio.to_thread(
+                self._resolve, request_cookies(scope).get(SESSION_COOKIE)
+            )
+            if not gate_open and username is None:
+                # 4401: the application range's "sign-in required", sent
+                # before the handshake completes.
+                await send({"type": "websocket.close", "code": 4401})
+                return
+            await self._app(scope, receive, send)
             return
         if scope_type != "http" or not guarded:
             await self._app(scope, receive, send)

@@ -50,6 +50,7 @@ from mcp.shared.exceptions import McpError
 
 from .models import UpstreamConfig
 from .secrets import SecretStore, SecretStoreError
+from .untrusted import UntrustedContentMiddleware
 
 logger = logging.getLogger("palaia_hub.upstream.service")
 
@@ -376,6 +377,8 @@ class UpstreamService:
                         connection.client, name=f"palaia-upstream-{config.key}"
                     )
                 _disable_inbound_header_forwarding(connection.transport)
+                if config.untrusted_content:
+                    connection.proxy.add_middleware(UntrustedContentMiddleware(config.display_name))
             return connection.proxy
 
     # ------------------------------------------------------------- teardown

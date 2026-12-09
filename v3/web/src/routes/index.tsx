@@ -6,6 +6,7 @@ import { Home } from "./Home";
 import {
   About,
   Activity,
+  AddonScreen,
   Agents,
   AiApps,
   Automations,
@@ -103,6 +104,12 @@ export const routes: RouteObject[] = [
             path: "add-ons",
             element: <Marketplace />,
             ...page("Add-ons"),
+          },
+          {
+            // Issue 493: an add-on's screen (the managed browser's sign-in view).
+            path: "add-ons/:key/screen",
+            element: <AddonScreen />,
+            ...page("Add-on screen"),
           },
           {
             path: "automations",

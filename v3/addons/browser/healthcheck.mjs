@@ -3,8 +3,9 @@
 // Healthy only when the MCP endpoint answers a real MCP `initialize` request
 // over streamable HTTP with a server result. The session it opens is closed
 // again right away (HTTP DELETE), so the check leaves nothing behind.
-// Initializing a session does not start Chromium; that happens on the first
-// tool call. Uses Node's built-in fetch, no extra packages.
+// Chromium itself is started by the entrypoint and watched there: if it
+// exits, the add-on stops and Docker restarts it. Uses Node's built-in
+// fetch, no extra packages.
 
 const URL_MCP = 'http://127.0.0.1:8931/mcp';
 const TIMEOUT_MS = 4000;
