@@ -60,7 +60,7 @@ Ask this first, in plain words:
   `https://github.com/byte5ai/palaia/releases/tag/v3.<version>`, then Step 5 at
   http://palaia.local/.
 - **Their own computer** — a quick try, private only. Linux: Step 3. Mac or Windows:
-  Docker Desktop, then the Docker Desktop line of "Quick start" in `v3/deploy/README.md`,
+  Docker Desktop, then the two Docker Desktop lines of "Quick start" in `v3/deploy/README.md`,
   as it is, in Terminal or PowerShell; then `http://localhost:8420/` and Step 5.
 
 ## Step 2 — Cloud access? Then: does the server exist?

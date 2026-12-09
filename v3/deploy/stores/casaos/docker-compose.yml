@@ -20,6 +20,11 @@ services:
       - type: bind
         source: /DATA/AppData/$AppID/data
         target: /data
+      # Where the add-on supervisor's control socket and token appear
+      # (ADR-008). The hub has no docker socket of its own.
+      - type: bind
+        source: /DATA/AppData/$AppID/addons-control
+        target: /run/palaia-addons
     x-casaos:
       envs:
         - container: PALAIA_MODE
@@ -36,7 +41,60 @@ services:
         - container: /data
           description:
             en_US: palaia's notes, search index, and settings.
+        - container: /run/palaia-addons
+          description:
+            en_US: How palaia talks to its add-on service. Leave as-is.
     container_name: palaia
+
+  # The add-on supervisor (ADR-008): the only palaia component with the
+  # docker socket. It starts and stops add-on containers under fixed rules
+  # (no privileged mode, no host folders, no host network, no published
+  # ports) and serves the hub only through a socket in the shared folder.
+  # Without it, add-ons from palaia's store cannot run.
+  addons:
+    image: ghcr.io/byte5ai/palaia:stable
+    entrypoint: ["palaia", "supervisor"]
+    # Not the image's home folder: only its own user may read that, and
+    # root without capabilities may not.
+    working_dir: /
+    # Root opens the docker socket without knowing the host's docker group;
+    # every capability except CHOWN (to hand its control socket to the
+    # hub's user) is dropped, and it has no network at all.
+    user: "0:0"
+    network_mode: none
+    environment:
+      # The hub container it joins to add-on networks.
+      PALAIA_HUB_CONTAINER: palaia
+    restart: unless-stopped
+    volumes:
+      - type: bind
+        source: /var/run/docker.sock
+        target: /var/run/docker.sock
+      - type: bind
+        source: /DATA/AppData/$AppID/addons-control
+        target: /run/palaia-addons
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+    x-casaos:
+      envs:
+        - container: PALAIA_HUB_CONTAINER
+          description:
+            en_US: The palaia container add-ons connect to. Leave as-is.
+      volumes:
+        - container: /var/run/docker.sock
+          description:
+            en_US: Lets palaia start the add-ons you install from its store.
+        - container: /run/palaia-addons
+          description:
+            en_US: How palaia talks to its add-on service. Leave as-is.
+    container_name: palaia-addons
 
 x-casaos:
   id: ai.byte5.palaia

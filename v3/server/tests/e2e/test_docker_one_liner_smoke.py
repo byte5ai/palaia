@@ -120,7 +120,8 @@ def test_hardening_flags_match_install_sh_verbatim() -> None:
     install_sh = (V3_ROOT / "deploy" / "install.sh").read_text(encoding="utf-8")
     for flag in {"--security-opt no-new-privileges:true", "--cap-drop ALL", "--read-only"}:
         assert flag in install_sh, f"install.sh no longer contains {flag!r}"
-    assert install_sh.count("--tmpfs") == 2
+    # The hub has two tmpfs mounts (/tmp, /run); the add-on supervisor has one.
+    assert install_sh.count("--tmpfs") == 3
 
 
 @pytest.fixture(scope="module")

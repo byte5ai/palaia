@@ -171,7 +171,7 @@ def test_any_semver_suffix_publishes_to_the_beta_channel_never_stable(
     assert "ghcr.io/byte5ai/palaia:beta" in tags
     assert "ghcr.io/byte5ai/palaia:stable" not in tags
     assert f"ghcr.io/byte5ai/palaia:v3.{version}" in tags
-    # Issue #394: Home Assistant pulls `image:<config.yaml version>`.
+    # The bare version tag, next to `v3.<version>` (docker's usual form).
     assert f"ghcr.io/byte5ai/palaia:{version}" in tags
     assert outputs["annotation_version"] == version
 

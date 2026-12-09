@@ -43,16 +43,26 @@ class SupervisorSettings:
     hub_gid: int
     docker_socket: str
     hub_container: str | None
+    #: ``PALAIA_HUB_NETWORK=host``: the hub shares the network namespace of
+    #: the daemon the supervisor drives (Umbrel) and reaches add-ons by address.
+    hub_on_daemon_network: bool = False
 
     @classmethod
     def from_env(cls, environ: dict[str, str] | None = None) -> SupervisorSettings:
         env = dict(os.environ if environ is None else environ)
+        hub_network = env.get("PALAIA_HUB_NETWORK", "")
+        if hub_network not in ("", "host"):
+            raise ValueError(f"PALAIA_HUB_NETWORK must be 'host' or unset, not {hub_network!r}")
+        hub_container = env.get("PALAIA_HUB_CONTAINER") or None
+        if hub_network and hub_container:
+            raise ValueError("set PALAIA_HUB_CONTAINER or PALAIA_HUB_NETWORK, not both")
         return cls(
             control_dir=Path(env.get("PALAIA_ADDONS_CONTROL_DIR", DEFAULT_CONTROL_DIR)),
             hub_uid=int(env.get("PALAIA_HUB_UID", "1000")),
             hub_gid=int(env.get("PALAIA_HUB_GID", "1000")),
             docker_socket=socket_path_from_env(env.get("DOCKER_HOST")),
-            hub_container=env.get("PALAIA_HUB_CONTAINER") or None,
+            hub_container=hub_container,
+            hub_on_daemon_network=hub_network == "host",
         )
 
 
@@ -109,7 +119,11 @@ async def _start_with_retry(supervisor: AddonSupervisor) -> None:
 
 def build_app(settings: SupervisorSettings, token: str) -> FastAPI:
     engine = DockerEngine(settings.docker_socket)
-    supervisor = AddonSupervisor(engine, hub_container=settings.hub_container)
+    supervisor = AddonSupervisor(
+        engine,
+        hub_container=settings.hub_container,
+        hub_on_daemon_network=settings.hub_on_daemon_network,
+    )
     app = build_supervisor_app(supervisor, token=token)
 
     @contextlib.asynccontextmanager

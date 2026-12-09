@@ -566,9 +566,10 @@ both verified, not assumed.
    `http://palaia.local`; first-run wizard does the rest. GHCR images, `stable` and
    `beta` channels, one-click self-update from the dashboard.
 2. **Launch:** listings in self-hosting app stores — Umbrel, CasaOS, Runtipi,
-   TrueNAS SCALE apps (submission mechanics in the research dossier) — plus a
-   Home-Assistant add-on variant is worth evaluating (HA users are exactly the
-   audience).
+   TrueNAS SCALE apps (submission mechanics in the research dossier). There is
+   no Home Assistant package: HA gives apps no way to start containers, and
+   add-ons must work on every install path ([ADR-008](decisions/008-addon-container-runtime.md),
+   Decision 6).
 3. **Onboarding site:** a v3 successor to palaia.byte5.ai — pick your platform,
    paste one thing, under N minutes. Same pattern, bigger promise.
 4. **Not the path:** OpenClaw-style multi-step terminal installs. If a step can't be

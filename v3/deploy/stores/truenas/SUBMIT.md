@@ -77,6 +77,19 @@ above flags.
    honesty check above.
 4. Open the PR.
 
+## The add-on supervisor (ADR-008)
+
+`templates/docker-compose.yaml` runs a second service, `addons`
+(`palaia supervisor` from the same image), with the host docker socket
+(declared in `app.yaml`'s `host_mounts`, as `truenas/apps`' Dockge does)
+and a volume shared with the hub. It runs as root with only `CHOWN`
+(declared under `capabilities` and `run_as_context`). Both containers get
+a `container_name` derived from `values.ix_context.app_name`, so the
+supervisor can join the hub to add-on networks by name. Not verified on a
+live TrueNAS here: that `container_name` is accepted next to the app
+framework's own naming. Porting to `ix_lib` (above) should keep both
+names stable.
+
 ## What to update before every release
 
 `app_version`/`human_version` in `app.yaml` and `image.tag` in

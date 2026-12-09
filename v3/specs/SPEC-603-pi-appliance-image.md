@@ -37,7 +37,7 @@ carries the context and the resource-measurement requirement).
    protocol — flash with Raspberry Pi Imager, boot, expected timeline,
    what to record (time to `palaia.local`, RSS/CPU idle and under the
    funnel walk, on which Pi model/RAM) — feeding the #280 measurement
-   requirement and the HA-add-on decision gate.
+   requirement.
 
 ## Acceptance criteria
 - [ ] image build green in the dispatch workflow (run it once for real;
