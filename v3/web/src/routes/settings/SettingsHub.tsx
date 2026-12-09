@@ -32,6 +32,7 @@ import { type ThemeMode, useTheme } from "../../lib/theme";
 import { __version__ } from "../../version";
 import {
   AppearanceIcon,
+  ClientsIcon,
   BackupIcon,
   DownloadIcon,
   InfoIcon,
@@ -227,6 +228,12 @@ export function SettingsHub() {
           icon={<SlidersIcon className="icon" />}
           title="Advanced"
           description="Tool sets and tool names. Most setups never need these."
+        />
+        <ListRow
+          to="/settings/activity"
+          icon={<ClientsIcon className="icon" />}
+          title="Activity"
+          description="What AI apps you allowed to manage palaia did here."
         />
         <ListRow
           to="/settings/updates"

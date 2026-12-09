@@ -208,6 +208,17 @@ def required_scope_for_telegram_action(action: str) -> str:
     return telegram_scope(permission)
 
 
+#: SPEC-703: the permission to manage palaia itself over MCP — every setting
+#: and action the dashboard has. Its own scope, deliberately outside every
+#: family above: no other scope implies it, no default grant includes it
+#: (not ``_default_scopes_for_profile``, not the OAuth server's grantable
+#: ceiling, not a Claude Desktop bundle), and only an explicit choice of the
+#: owner adds it — the consent page's own box, the dashboard's token form or
+#: its Clients screen. Whether a *call* may use it is decided in one place,
+#: :class:`palaia_hub.admin.guard.AdminGuard`.
+HUB_ADMIN_SCOPE = "hub:admin"
+
+
 def readable_vault_keys(scopes: Iterable[str]) -> frozenset[str]:
     """Which vaults these scopes grant *read* access to.
 
@@ -228,6 +239,7 @@ def readable_vault_keys(scopes: Iterable[str]) -> frozenset[str]:
 
 __all__ = [
     "DIRECTORY_READ_ACTIONS",
+    "HUB_ADMIN_SCOPE",
     "DIRECTORY_WRITE_ACTIONS",
     "MESSENGER_READ_ACTIONS",
     "MESSENGER_SEND_ACTIONS",

@@ -8,6 +8,9 @@ import { lazy } from "react";
 export const AddonScreen = lazy(() =>
   import("./AddonScreen").then((m) => ({ default: m.AddonScreen })),
 );
+export const Activity = lazy(() =>
+  import("./settings/Activity").then((m) => ({ default: m.Activity })),
+);
 export const About = lazy(() =>
   import("./settings/About").then((m) => ({ default: m.About })),
 );

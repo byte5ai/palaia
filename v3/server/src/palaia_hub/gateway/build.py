@@ -159,6 +159,7 @@ def _build_profile_server(
     telegram_service: TelegramService | None = None,
     vault_services: Mapping[str, VaultService] | None = None,
     client_usage: ClientUsageStore | None = None,
+    admin_server: FastMCP | None = None,
 ) -> FastMCP:
     # SPEC-302 deliverable #6, second half of the fence: `ProfileConfig`
     # already refuses to *hold* upstreams on the curator path, so reaching
@@ -300,6 +301,12 @@ def _build_profile_server(
     # vault/stash servers' own tool objects are never mutated. Applied
     # after every mount (vaults, stash, upstreams), since the names it
     # hides are final post-namespace names.
+    # SPEC-703: the admin tools, on every profile but the curator's. Each
+    # one carries its own auth check (`palaia_hub.admin.guard`), so a
+    # connection without `hub:admin` neither lists nor calls them; mounted
+    # before `hidden_tools`, so the owner can still hide some per profile.
+    if admin_server is not None and profile.path != CURATOR_PROFILE_PATH:
+        server.mount(admin_server)
     if profile.hidden_tools:
         server.disable(names=set(profile.hidden_tools))
     _attach_app_resources(server)
@@ -349,6 +356,7 @@ def build_gateway(
     messenger_service: MessengerService | None = None,
     telegram_service: TelegramService | None = None,
     client_usage: ClientUsageStore | None = None,
+    admin_server: FastMCP | None = None,
 ) -> GatewayASGI:
     """Build the full gateway from a validated config and its backing services.
 
@@ -384,6 +392,9 @@ def build_gateway(
             contract again, and never onto the curator. The tools are built
             per profile path, because that path is what the connector's
             outbound grant is keyed by.
+        admin_server: the admin tools (SPEC-703, :class:`palaia_hub.admin.
+            AdminToolkit`'s ``server``), mounted into every profile but the
+            curator's. ``None`` (the default) mounts none.
         upstream_mounts: external MCP servers ready to mount (SPEC-302),
             keyed by upstream key — built by the async caller via
             :meth:`palaia_hub.upstream.service.UpstreamService.proxy_for`.
@@ -418,6 +429,7 @@ def build_gateway(
             telegram_service,
             vault_services=vault_services,
             client_usage=client_usage,
+            admin_server=admin_server,
         )
         profile_servers[profile.path] = server
         asgi_app = server.http_app(path="/")

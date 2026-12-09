@@ -114,6 +114,7 @@ export default defineConfig({
         { label: "Edit in Obsidian", slug: "edit-in-obsidian" },
         { label: "Add-ons", slug: "marketplace" },
         { label: "Profiles & access", slug: "access" },
+        { label: "Let your AI manage palaia", slug: "manage-palaia" },
         { label: "Agents & messages", slug: "agents-messages" },
         { label: "Telegram", slug: "telegram" },
         { label: "Automations", slug: "automations" },

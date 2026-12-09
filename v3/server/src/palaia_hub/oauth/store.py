@@ -470,6 +470,48 @@ class OAuthStore:
                 )
         return len(grant_ids)
 
+    def grants_hold_scope(self, client_id: str, audience: str, scope: str) -> bool:
+        """Does any unrevoked grant of ``client_id`` for ``audience`` carry ``scope``?
+
+        SPEC-703's server-side check behind an access token's ``hub:admin``
+        claim: the claim is fixed when the token is signed, the grant is not.
+        """
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT scopes FROM grants "
+                "WHERE client_id = ? AND audience = ? AND revoked_at IS NULL",
+                (client_id, audience),
+            ).fetchall()
+        return any(scope in _load(str(row["scopes"])) for row in rows)
+
+    def set_grants_scope(self, client_id: str, audience: str, scope: str, present: bool) -> int:
+        """Add ``scope`` to, or remove it from, every live grant of an app for ``audience``.
+
+        SPEC-703: how the Clients screen lets an app that signed in manage
+        palaia, or takes that back. A refresh hands out what the grant holds
+        (:meth:`palaia_hub.oauth.service.AuthorizationServer._refresh`), so
+        the app's next access token carries the change. Returns how many
+        live grants the app holds for ``audience`` (each now matching
+        ``present``); ``0`` means it is not signed in there.
+        """
+        with self._write() as conn:
+            rows = conn.execute(
+                "SELECT grant_id, scopes FROM grants "
+                "WHERE client_id = ? AND audience = ? AND revoked_at IS NULL",
+                (client_id, audience),
+            ).fetchall()
+            for row in rows:
+                scopes = [s for s in _load(str(row["scopes"])) if s != scope]
+                if present:
+                    scopes.append(scope)
+                if tuple(scopes) == _load(str(row["scopes"])):
+                    continue
+                conn.execute(
+                    "UPDATE grants SET scopes = ? WHERE grant_id = ?",
+                    (_dump(scopes), str(row["grant_id"])),
+                )
+        return len(rows)
+
     # ----------------------------------------------------------------- codes
 
     def create_code(

@@ -34,6 +34,7 @@ from typing import Any
 
 from fastapi import FastAPI
 
+from .admin import AdminToolkit
 from .app import create_app
 from .auth import TokenStore
 from .auth.attribution import client_attribution
@@ -145,6 +146,9 @@ class ProductionApp:
     #: closes the Bot API client it created; the handle is here so a caller
     #: can read the pollers' state.
     telegram: TelegramRuntime | None = None
+    #: The admin tools (SPEC-703): mounted into every profile, bound to
+    #: ``app``; its journal is closed by the app's own lifespan.
+    admin_toolkit: AdminToolkit | None = None
     #: The update channel, check and update button (SPEC-501 amendment
     #: 2026-12-09) — the one instance the dashboard routes use, also on
     #: ``app.state.update_service`` for the admin tools over MCP (SPEC-703).
@@ -470,6 +474,14 @@ async def build_production_app(
             on_oauth_verified=on_oauth_verified,
         ).get(path)
 
+    # SPEC-703: the admin tools, mounted into every profile (each tool checks
+    # `hub:admin` itself) and bound to the app's routes by `create_app`.
+    admin_toolkit = AdminToolkit(
+        home=stash_home,
+        token_store=token_store,
+        oauth_server=oauth_server,
+        secret_store=secret_store,
+    )
     dynamic_gateway = DynamicGateway(
         gateway_config,
         vault_services,
@@ -483,6 +495,7 @@ async def build_production_app(
         messenger_service=messenger_service,
         telegram_service=telegram_runtime.service,
         client_usage=client_usage,
+        admin_server=admin_toolkit.server,
     )
     upstream_monitor = UpstreamHealthMonitor(
         upstream_service, on_change=dynamic_gateway.refresh_upstreams
@@ -538,6 +551,7 @@ async def build_production_app(
         secret_store=secret_store,
         telegram_runtime=telegram_runtime,
         home=home,
+        admin_toolkit=admin_toolkit,
         update_service=update_service,
     )
     return ProductionApp(
@@ -556,6 +570,7 @@ async def build_production_app(
         install_service=install_service,
         watchers=watchers,
         telegram=telegram_runtime,
+        admin_toolkit=admin_toolkit,
         update_service=update_service,
     )
 

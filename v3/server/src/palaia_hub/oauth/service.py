@@ -60,6 +60,7 @@ from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from ..auth.hashing import spend_constant_time_miss, verify_secret
+from ..auth.scopes import HUB_ADMIN_SCOPE
 from ..config import HubConfig, OAuthSettings, palaia_home
 from . import pkce
 from .cimd import CimdFetcher, match_redirect_uri
@@ -132,6 +133,15 @@ class ConsentRequired:
     audience: str
     scopes: tuple[str, ...]
     params: dict[str, str]
+    #: SPEC-703: the app's own request named ``hub:admin``. Only shown on the
+    #: page; the box that grants it starts unticked either way.
+    admin_requested: bool = False
+
+
+#: SPEC-703: the consent form's own box, "Let this app manage palaia". Never
+#: part of the authorization request it echoes back: a crafted ``/authorize``
+#: link that carries this name must not tick the box for the owner.
+MANAGE_PALAIA_FIELD = "manage_palaia"
 
 
 AuthorizeOutcome = AuthorizeRedirect | LoginRequired | ConsentRequired
@@ -313,6 +323,7 @@ class AuthorizationServer:
         *,
         session: str | None,
         decision: str | None = None,
+        manage_palaia: bool = False,
     ) -> AuthorizeOutcome:
         """Handle an authorization request.
 
@@ -330,8 +341,15 @@ class AuthorizationServer:
         ``POST`` (the route has already checked its CSRF token) and mints the
         code; ``"deny"`` sends the client ``access_denied``. Anything else is
         an ``invalid_request`` delivered to the client.
+
+        ``manage_palaia`` (SPEC-703) is the consent page's separate, unticked
+        box: only with ``decision="allow"`` *and* this set does the grant
+        carry ``hub:admin``. Nothing else adds it — not the app's own
+        ``scope`` (stripped below and shown as a request on the page), not
+        the resource's default scope set, which never contains it.
         """
         now = self.now()
+        params = {k: v for k, v in params.items() if k != MANAGE_PALAIA_FIELD}
 
         # Authenticate the resource owner FIRST, before touching anything a
         # request parameter controls. This ordering is a security choice, not a
@@ -390,7 +408,8 @@ class AuthorizationServer:
                 params.get("code_challenge"), params.get("code_challenge_method")
             )
             audience = self.resources.resolve(params.get("resource"))
-            scopes = self._resolve_scopes(params.get("scope"), audience)
+            requested_scope, admin_requested = _split_hub_admin(params.get("scope"))
+            scopes = self._resolve_scopes(requested_scope, audience)
 
             if decision is None:
                 return ConsentRequired(
@@ -400,6 +419,7 @@ class AuthorizationServer:
                     audience=audience,
                     scopes=scopes,
                     params={k: v for k, v in params.items() if isinstance(v, str)},
+                    admin_requested=admin_requested,
                 )
             if decision == "deny":
                 logger.info(
@@ -409,6 +429,12 @@ class AuthorizationServer:
                 raise OAuthError("access_denied", "The owner declined this request.")
             if decision != "allow":
                 raise OAuthError("invalid_request", "decision must be 'allow' or 'deny'.")
+            if manage_palaia:
+                scopes = (*scopes, HUB_ADMIN_SCOPE)
+                logger.info(
+                    "the owner let client %s manage palaia (consent box ticked)",
+                    client.client_id,
+                )
 
             code = self.store.create_code(
                 client_id=client.client_id,
@@ -984,6 +1010,7 @@ class AuthorizationServer:
         counts as signed in; the audience is turned back into the tool set
         it names.
         """
+        now = self.now()
         return [
             SignedInApp(
                 client_id=client_id,
@@ -992,10 +1019,9 @@ class AuthorizationServer:
                 signed_in_at=datetime.fromtimestamp(signed_in_at, UTC)
                 .isoformat(timespec="seconds")
                 .replace("+00:00", "Z"),
+                manages_palaia=self.store.grants_hold_scope(client_id, audience, HUB_ADMIN_SCOPE),
             )
-            for client_id, client_name, audience, signed_in_at in self.store.live_sign_ins(
-                self.now()
-            )
+            for client_id, client_name, audience, signed_in_at in self.store.live_sign_ins(now)
         ]
 
     def revoke_app_sign_ins(self, client_id: str, profile: str) -> int:
@@ -1013,6 +1039,44 @@ class AuthorizationServer:
         if revoked:
             logger.info("signed an app out of a tool set (%d sign-ins revoked)", revoked)
         return revoked
+
+    def set_app_hub_admin(self, client_id: str, profile: str, allowed: bool) -> int:
+        """Let ``client_id`` manage palaia through tool set ``profile``, or stop it.
+
+        SPEC-703, the Clients screen's choice for an app that signed in with
+        the owner's account: ``hub:admin`` is added to (or removed from) every
+        live grant the app holds for that tool set. Taking it back works at
+        once — :meth:`grant_allows_hub_admin` is asked on every admin call.
+        Allowing it reaches the app with its next access token, at the latest
+        when the current one runs out (``access_token_ttl``): an access token
+        already issued is signed and cannot change. Returns how many live
+        sign-ins the app holds for that tool set; ``0`` when it holds none
+        (or the tool set is not one this hub serves).
+        """
+        try:
+            audience = self.resources.audience(profile)
+        except KeyError:
+            return 0
+        held = self.store.set_grants_scope(client_id, audience, HUB_ADMIN_SCOPE, allowed)
+        if held:
+            logger.info(
+                "%s managing palaia for client %s (%d sign-ins)",
+                "allowed" if allowed else "took back",
+                client_id,
+                held,
+            )
+        return held
+
+    def grant_allows_hub_admin(self, client_id: str, audience: str) -> bool:
+        """Does a live grant of ``client_id`` for ``audience`` still hold ``hub:admin``?
+
+        The server-side half of the admin check for an OAuth access token
+        (:class:`palaia_hub.admin.guard.AdminGuard`): the token's own
+        ``scope`` claim is fixed when it is signed, so the grant behind it is
+        asked as well, which makes a revoked sign-in or a taken-back
+        permission count on the very next call.
+        """
+        return self.store.grants_hold_scope(client_id, audience, HUB_ADMIN_SCOPE)
 
     # ---------------------------------------------------------------- register
 
@@ -1088,6 +1152,23 @@ def _refuse_client_authentication(
     )
 
 
+def _split_hub_admin(requested: str | None) -> tuple[str | None, bool]:
+    """``requested`` without ``hub:admin``, and whether it was there.
+
+    SPEC-703: an app may name ``hub:admin`` in its ``scope``; that alone
+    grants nothing. It is taken out before the request is checked against
+    the resource's scope set (which never contains it), and the consent
+    page's own box decides.
+    """
+    if requested is None:
+        return None, False
+    asked = requested.split()
+    kept = [scope for scope in asked if scope != HUB_ADMIN_SCOPE]
+    if len(kept) == len(asked):
+        return requested, False
+    return (" ".join(kept) if kept else None), True
+
+
 def _with_query(url: str, params: Mapping[str, str | None]) -> str:
     """Append ``params`` (skipping ``None`` values) to ``url``'s query string."""
     parts = urlsplit(url)
@@ -1107,6 +1188,7 @@ __all__ = [
     "IDP_STATE_TTL_SECONDS",
     "JWKS_PATH",
     "LOGIN_PATH",
+    "MANAGE_PALAIA_FIELD",
     "REGISTER_PATH",
     "REVOKE_PATH",
     "SUPPORTED_GRANT_TYPES",

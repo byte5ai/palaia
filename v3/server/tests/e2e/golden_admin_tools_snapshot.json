@@ -1,0 +1,3498 @@
+{
+  "palaia_addon_install": {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Install an add-on from the marketplace. Without confirm it says exactly what would run and gives a plan_hash; with confirm and that plan_hash it installs.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "config": {
+          "additionalProperties": true,
+          "title": "Config",
+          "type": "object"
+        },
+        "confirm": {
+          "default": false,
+          "description": "true to really do it. Without it nothing changes: you get a plain description of what would happen, to show the user before asking them.",
+          "type": "boolean"
+        },
+        "display_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Display Name"
+        },
+        "entry_id": {
+          "description": "The marketplace entry's id.",
+          "type": "string"
+        },
+        "plan_hash": {
+          "description": "The plan_hash the preview (the call without confirm) gave.",
+          "type": "string"
+        },
+        "profiles": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Profiles",
+          "type": "array"
+        }
+      },
+      "required": [
+        "entry_id"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_addon_remove": {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Remove an installed add-on: its tools leave every tool set and its container stops.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "confirm": {
+          "default": false,
+          "description": "true to really do it. Without it nothing changes: you get a plain description of what would happen, to show the user before asking them.",
+          "type": "boolean"
+        },
+        "upstream_key": {
+          "description": "The installed add-on's key.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "upstream_key"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_addon_search": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": null
+    },
+    "description": "Search palaia's marketplace for add-ons.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "query": {
+          "description": "What to look for.",
+          "type": "string"
+        },
+        "source": {
+          "description": "Optional: only this source (registry, curated\u2026).",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    }
+  },
+  "palaia_addon_update": {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Update an installed container add-on to the image the marketplace lists now. Without confirm it says what would run and gives a plan_hash.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "confirm": {
+          "default": false,
+          "description": "true to really do it. Without it nothing changes: you get a plain description of what would happen, to show the user before asking them.",
+          "type": "boolean"
+        },
+        "plan_hash": {
+          "description": "The plan_hash the preview (the call without confirm) gave.",
+          "type": "string"
+        },
+        "upstream_key": {
+          "description": "The installed add-on's key.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "upstream_key"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_addons_check_updates": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Check every installed add-on for a newer version now.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    }
+  },
+  "palaia_addons_list": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": null
+    },
+    "description": "The installed add-ons (MCP servers palaia runs or connects to): running or not, update available, tool sets.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    }
+  },
+  "palaia_automation_create": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Create an automation: a trigger event, optional conditions, one action.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "description": "Capture into a chosen vault's inbox (format spec \u00a77), templated.",
+              "properties": {
+                "content_template": {
+                  "title": "Content Template",
+                  "type": "string"
+                },
+                "kind": {
+                  "const": "memory_write",
+                  "default": "memory_write",
+                  "title": "Kind",
+                  "type": "string"
+                },
+                "source_template": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Source Template"
+                },
+                "vault": {
+                  "title": "Vault",
+                  "type": "string"
+                },
+                "what_it_concerns_template": {
+                  "title": "What It Concerns Template",
+                  "type": "string"
+                },
+                "why_keep_template": {
+                  "title": "Why Keep Template",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "vault",
+                "what_it_concerns_template",
+                "why_keep_template",
+                "content_template",
+                "kind"
+              ],
+              "title": "MemoryWriteAction",
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "Set one stash entry (namespace/key/value), templated.",
+              "properties": {
+                "key_template": {
+                  "title": "Key Template",
+                  "type": "string"
+                },
+                "kind": {
+                  "const": "stash_set",
+                  "default": "stash_set",
+                  "title": "Kind",
+                  "type": "string"
+                },
+                "namespace": {
+                  "title": "Namespace",
+                  "type": "string"
+                },
+                "value_template": {
+                  "title": "Value Template",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "namespace",
+                "key_template",
+                "value_template",
+                "kind"
+              ],
+              "title": "StashSetAction",
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "Post one entry to the dashboard notification center, templated.",
+              "properties": {
+                "body_template": {
+                  "default": "",
+                  "title": "Body Template",
+                  "type": "string"
+                },
+                "kind": {
+                  "const": "notification",
+                  "default": "notification",
+                  "title": "Kind",
+                  "type": "string"
+                },
+                "title_template": {
+                  "title": "Title Template",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "title_template",
+                "kind"
+              ],
+              "title": "NotificationAction",
+              "type": "object"
+            }
+          ],
+          "title": "Action"
+        },
+        "condition": {
+          "default": [],
+          "items": {
+            "additionalProperties": false,
+            "description": "One ``field <op> value`` clause.\n\n``field`` is either one of :data:`ConditionField` or a ``data.<key>``\npath reaching into the envelope's ``data`` object \u2014 validated as a\nstring here (not a stricter ``Literal``) precisely because ``<key>`` is\nopen-ended; :mod:`.conditions` is what actually enforces the grammar.",
+            "properties": {
+              "field": {
+                "title": "Field",
+                "type": "string"
+              },
+              "op": {
+                "enum": [
+                  "equals",
+                  "contains",
+                  "prefix"
+                ],
+                "title": "Op",
+                "type": "string"
+              },
+              "value": {
+                "title": "Value",
+                "type": "string"
+              }
+            },
+            "required": [
+              "field",
+              "op",
+              "value"
+            ],
+            "title": "ConditionClause",
+            "type": "object"
+          },
+          "title": "Condition",
+          "type": "array"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "trigger_event": {
+          "title": "Trigger Event",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "trigger_event",
+        "action"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_automation_delete": {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Delete an automation.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "automation_id": {
+          "description": "The automation's id.",
+          "type": "string"
+        },
+        "confirm": {
+          "default": false,
+          "description": "true to really do it. Without it nothing changes: you get a plain description of what would happen, to show the user before asking them.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "automation_id"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_automation_enable": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Switch an automation on or off.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "automation_id": {
+          "description": "The automation's id.",
+          "type": "string"
+        },
+        "enabled": {
+          "title": "Enabled",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "automation_id",
+        "enabled"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_automation_test": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Run an automation once with sample event data, to try it.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "automation_id": {
+          "description": "The automation's id.",
+          "type": "string"
+        },
+        "data": {
+          "additionalProperties": true,
+          "default": {},
+          "title": "Data",
+          "type": "object"
+        }
+      },
+      "required": [
+        "automation_id"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_automation_update": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Change an automation.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "anyOf": [
+            {
+              "oneOf": [
+                {
+                  "additionalProperties": false,
+                  "description": "Capture into a chosen vault's inbox (format spec \u00a77), templated.",
+                  "properties": {
+                    "content_template": {
+                      "title": "Content Template",
+                      "type": "string"
+                    },
+                    "kind": {
+                      "const": "memory_write",
+                      "default": "memory_write",
+                      "title": "Kind",
+                      "type": "string"
+                    },
+                    "source_template": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "title": "Source Template"
+                    },
+                    "vault": {
+                      "title": "Vault",
+                      "type": "string"
+                    },
+                    "what_it_concerns_template": {
+                      "title": "What It Concerns Template",
+                      "type": "string"
+                    },
+                    "why_keep_template": {
+                      "title": "Why Keep Template",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "vault",
+                    "what_it_concerns_template",
+                    "why_keep_template",
+                    "content_template",
+                    "kind"
+                  ],
+                  "title": "MemoryWriteAction",
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "description": "Set one stash entry (namespace/key/value), templated.",
+                  "properties": {
+                    "key_template": {
+                      "title": "Key Template",
+                      "type": "string"
+                    },
+                    "kind": {
+                      "const": "stash_set",
+                      "default": "stash_set",
+                      "title": "Kind",
+                      "type": "string"
+                    },
+                    "namespace": {
+                      "title": "Namespace",
+                      "type": "string"
+                    },
+                    "value_template": {
+                      "title": "Value Template",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "namespace",
+                    "key_template",
+                    "value_template",
+                    "kind"
+                  ],
+                  "title": "StashSetAction",
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "description": "Post one entry to the dashboard notification center, templated.",
+                  "properties": {
+                    "body_template": {
+                      "default": "",
+                      "title": "Body Template",
+                      "type": "string"
+                    },
+                    "kind": {
+                      "const": "notification",
+                      "default": "notification",
+                      "title": "Kind",
+                      "type": "string"
+                    },
+                    "title_template": {
+                      "title": "Title Template",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "title_template",
+                    "kind"
+                  ],
+                  "title": "NotificationAction",
+                  "type": "object"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Action"
+        },
+        "automation_id": {
+          "description": "The automation's id.",
+          "type": "string"
+        },
+        "condition": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": false,
+                "description": "One ``field <op> value`` clause.\n\n``field`` is either one of :data:`ConditionField` or a ``data.<key>``\npath reaching into the envelope's ``data`` object \u2014 validated as a\nstring here (not a stricter ``Literal``) precisely because ``<key>`` is\nopen-ended; :mod:`.conditions` is what actually enforces the grammar.",
+                "properties": {
+                  "field": {
+                    "title": "Field",
+                    "type": "string"
+                  },
+                  "op": {
+                    "enum": [
+                      "equals",
+                      "contains",
+                      "prefix"
+                    ],
+                    "title": "Op",
+                    "type": "string"
+                  },
+                  "value": {
+                    "title": "Value",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "field",
+                  "op",
+                  "value"
+                ],
+                "title": "ConditionClause",
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Condition"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Name"
+        },
+        "trigger_event": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Trigger Event"
+        }
+      },
+      "required": [
+        "automation_id"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_automations_list": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": null
+    },
+    "description": "The automations (when something happens, do something).",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    }
+  },
+  "palaia_backup_list": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": null
+    },
+    "description": "The backup destinations, when each last ran, the schedule, and which memories are pushed to a git repository.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    }
+  },
+  "palaia_backup_run": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Write a backup to one configured destination now.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "The destination's name, from palaia_backup_list.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_connections_list": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": null
+    },
+    "description": "Every connection: access keys and apps signed in with the palaia account, their tool sets, last use, and whether they may manage palaia.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    }
+  },
+  "palaia_conversation_end": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "End a conversation between AI sessions.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "envelope_id": {
+          "description": "The id of a message in the conversation.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "envelope_id"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_exposure_selftest": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Test from this server whether palaia's public address works, as the dashboard's self-test does.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "profile": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Profile"
+        },
+        "public_url": {
+          "title": "Public Url",
+          "type": "string"
+        }
+      },
+      "required": [
+        "public_url"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_exposure_status": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": null
+    },
+    "description": "How palaia is reachable: mode, addresses, tunnel, which tunnel tools are installed, and the safety checklist.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    }
+  },
+  "palaia_marketplace_add_entry": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Add your own entry to the marketplace (an MCP server palaia does not list).",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "config_schema": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Config Schema"
+        },
+        "container": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "description": "How palaia reaches a ``container`` add-on once it runs (ADR-008 Decision 4).\n\nA container add-on is a long-running MCP server over streamable HTTP.\n``port`` and ``path`` say where; ``web_port`` is an optional second\nport serving a web view (the browser's screen), which the hub only\never proxies behind the owner's dashboard sign-in.",
+              "properties": {
+                "path": {
+                  "default": "/mcp",
+                  "maxLength": 200,
+                  "pattern": "^/[A-Za-z0-9._~/-]*$",
+                  "title": "Path",
+                  "type": "string"
+                },
+                "port": {
+                  "maximum": 65535,
+                  "minimum": 1,
+                  "title": "Port",
+                  "type": "integer"
+                },
+                "web_port": {
+                  "anyOf": [
+                    {
+                      "maximum": 65535,
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Web Port"
+                }
+              },
+              "required": [
+                "port"
+              ],
+              "title": "ContainerRuntime",
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "remote",
+            "container",
+            "mcpb",
+            "skill",
+            "plugin"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "maintainer": {
+          "title": "Maintainer",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "one_liner": {
+          "title": "One Liner",
+          "type": "string"
+        },
+        "permissions": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Permissions",
+          "type": "array"
+        },
+        "source": {
+          "additionalProperties": false,
+          "description": "Where to actually install this entry from.",
+          "properties": {
+            "type": {
+              "enum": [
+                "registry_ref",
+                "image",
+                "url"
+              ],
+              "title": "Type",
+              "type": "string"
+            },
+            "value": {
+              "title": "Value",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ],
+          "title": "SourceLocator",
+          "type": "object"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "one_liner",
+        "kind",
+        "source",
+        "maintainer"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_marketplace_refresh": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Fetch palaia's curated add-on list again now.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    }
+  },
+  "palaia_memories_list": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": null
+    },
+    "description": "Every memory: key, purpose, notes, whether it is temporary.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    }
+  },
+  "palaia_memory_close": {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Close a temporary memory: its tools leave every tool set and its files move to palaia's archive. Nothing is deleted.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "confirm": {
+          "default": false,
+          "description": "true to really do it. Without it nothing changes: you get a plain description of what would happen, to show the user before asking them.",
+          "type": "boolean"
+        },
+        "vault_key": {
+          "description": "The temporary memory to close.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "vault_key"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_memory_create": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Create a memory (a vault), as the dashboard's 'New memory' does. Apps connected to an affected tool set reconnect afterwards.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "ephemeral": {
+          "default": false,
+          "title": "Ephemeral",
+          "type": "boolean"
+        },
+        "key": {
+          "title": "Key",
+          "type": "string"
+        },
+        "path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Path"
+        },
+        "purpose": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Purpose"
+        },
+        "template": {
+          "default": false,
+          "title": "Template",
+          "type": "boolean"
+        },
+        "ttl_days": {
+          "anyOf": [
+            {
+              "maximum": 3650,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ttl Days"
+        }
+      },
+      "required": [
+        "key"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_memory_identity_update": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Change how a memory introduces itself to AI apps: name, purpose, tool names. Apps connected to an affected tool set reconnect afterwards.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Name"
+        },
+        "purpose": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Purpose"
+        },
+        "tool_renames": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tool Renames"
+        },
+        "vault_key": {
+          "description": "The memory's key.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "vault_key"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_memory_import": {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Import a zip of notes or another tool's memory export into a memory. Without confirm it runs a dry run and says what would be imported.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "confirm": {
+          "default": false,
+          "description": "true to really do it. Without it nothing changes: you get a plain description of what would happen, to show the user before asking them.",
+          "type": "boolean"
+        },
+        "destination": {
+          "description": "Import as notes (default) or into the memory's inbox.",
+          "enum": [
+            "note",
+            "capture"
+          ],
+          "type": "string"
+        },
+        "exported_at": {
+          "description": "When the export was made, if the files do not say.",
+          "type": "string"
+        },
+        "filename": {
+          "description": "The zip's file name, for the report.",
+          "type": "string"
+        },
+        "source": {
+          "description": "Where the files come from (see the import guide), or 'auto' to detect it.",
+          "type": "string"
+        },
+        "vault_key": {
+          "description": "The memory to import into.",
+          "type": "string"
+        },
+        "zip_base64": {
+          "description": "The zip to import, base64-encoded (the same zip the dashboard's Memories \u203a Import takes).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "vault_key",
+        "zip_base64"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_memory_promote": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Copy notes from a temporary memory into a lasting one.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "notes": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 500,
+          "minItems": 1,
+          "title": "Notes",
+          "type": "array"
+        },
+        "target": {
+          "title": "Target",
+          "type": "string"
+        },
+        "vault_key": {
+          "description": "The temporary memory the notes come from.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "vault_key",
+        "target",
+        "notes"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_memory_push_now": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Push a memory to its git repository now.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "vault": {
+          "description": "The memory's key.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "vault"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_memory_push_remove": {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Stop pushing a memory to its git repository. The repository is not touched.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "confirm": {
+          "default": false,
+          "description": "true to really do it. Without it nothing changes: you get a plain description of what would happen, to show the user before asking them.",
+          "type": "boolean"
+        },
+        "vault": {
+          "description": "The memory's key.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "vault"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_memory_push_setup": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Push a memory to a git repository on every backup run (or change where). The access token is stored as a secret and never shown again.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "branch": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Branch"
+        },
+        "token": {
+          "anyOf": [
+            {
+              "maxLength": 4096,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Token"
+        },
+        "url": {
+          "maxLength": 2048,
+          "minLength": 1,
+          "title": "Url",
+          "type": "string"
+        },
+        "username": {
+          "anyOf": [
+            {
+              "maxLength": 100,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Username"
+        },
+        "vault": {
+          "description": "The memory's key.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "vault",
+        "url"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_memory_review_decide": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Approve or reject one proposal in a memory's review queue.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "decision": {
+          "enum": [
+            "approved",
+            "rejected"
+          ],
+          "title": "Decision",
+          "type": "string"
+        },
+        "permalink": {
+          "description": "The proposal's permalink, from the review queue.",
+          "type": "string"
+        },
+        "vault_key": {
+          "description": "The memory.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "vault_key",
+        "permalink",
+        "decision"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_message_ack": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Mark a message in the owner's inbox as handled.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "envelope_id": {
+          "description": "The message's id.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "envelope_id"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_message_send": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Send a message to an AI session as the owner.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "body": {
+          "default": "",
+          "maxLength": 4096,
+          "title": "Body",
+          "type": "string"
+        },
+        "expects_reply": {
+          "default": false,
+          "title": "Expects Reply",
+          "type": "boolean"
+        },
+        "refs": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Refs"
+        },
+        "reply_to": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reply To"
+        },
+        "subject": {
+          "maxLength": 200,
+          "title": "Subject",
+          "type": "string"
+        },
+        "to": {
+          "title": "To",
+          "type": "string"
+        },
+        "ttl_seconds": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 604800.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ttl Seconds"
+        },
+        "type": {
+          "default": "inform",
+          "enum": [
+            "request",
+            "inform",
+            "question",
+            "handoff",
+            "broadcast"
+          ],
+          "title": "Type",
+          "type": "string"
+        },
+        "urgency": {
+          "default": "normal",
+          "enum": [
+            "low",
+            "normal",
+            "high"
+          ],
+          "title": "Urgency",
+          "type": "string"
+        }
+      },
+      "required": [
+        "to",
+        "subject"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_messages_list": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": null
+    },
+    "description": "Messages between AI sessions, and the owner's inbox.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "handle": {
+          "description": "Optional: only this session's messages.",
+          "type": "string"
+        },
+        "limit": {
+          "maximum": 500,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "state": {
+          "description": "Optional: only this delivery state.",
+          "type": "string"
+        },
+        "type": {
+          "description": "Optional: only this message type.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    }
+  },
+  "palaia_notifications_list": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": null
+    },
+    "description": "The dashboard's notifications.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "unread_only": {
+          "description": "Only unread ones.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    }
+  },
+  "palaia_notifications_read": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Mark one notification as read, or all of them without an id.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "notification_id": {
+          "description": "Optional: just this one.",
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    }
+  },
+  "palaia_restart": {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Restart palaia, to apply settings that need a restart. Every connection, this one included, drops for a few seconds.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "confirm": {
+          "default": false,
+          "description": "true to really do it. Without it nothing changes: you get a plain description of what would happen, to show the user before asking them.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    }
+  },
+  "palaia_secret_delete": {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Delete a stored secret.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "confirm": {
+          "default": false,
+          "description": "true to really do it. Without it nothing changes: you get a plain description of what would happen, to show the user before asking them.",
+          "type": "boolean"
+        },
+        "name": {
+          "description": "The secret's name.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_secret_set": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Store a secret (an API key or token) under a name. It can be used by outside servers and bots, and is never shown again.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "The secret's name.",
+          "type": "string"
+        },
+        "value": {
+          "title": "Value",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "value"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_secrets_list": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": null
+    },
+    "description": "The names of the secrets palaia stores (API keys, tokens). Never their values.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    }
+  },
+  "palaia_server_check": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Check now whether an outside server answers.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "description": "The server's key.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_server_connect": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Connect an outside MCP server and offer its tools in tool sets. Apps connected to an affected tool set reconnect afterwards.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "profiles": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Profiles",
+          "type": "array"
+        },
+        "upstream": {
+          "additionalProperties": false,
+          "description": "One external MCP server, as configured.\n\nArgs:\n    key: config identity (``[a-z0-9_-]``), set once.\n    kind: ``http`` for a remote streamable-HTTP endpoint, ``stdio`` for a\n        local command palaia spawns and talks to over its pipes.\n    display_name: what a person calls this server (\"Linear\", \"My\n        weather box\"). Shown in the dashboard and in the provenance line\n        a profile's IDENTITY block carries.\n    namespace: the tool-name prefix its tools appear under\n        (``<namespace>_<tool>``). Defaults to ``key`` with ``-`` turned\n        into ``_``.\n    enabled: ``False`` keeps the entry but mounts nothing \u2014 the way to\n        switch a server off without losing how it was configured.\n    url: the endpoint, for ``kind: http``.\n    command / args / cwd: the process to spawn, for ``kind: stdio``.\n    env: plain (non-secret) environment for a ``stdio`` child.\n    env_secrets: ``{ENV_VAR: secret name}`` \u2014 each named secret is\n        decrypted and injected into the child's environment at spawn\n        time, so a token never appears in ``config.yaml`` or in a\n        process listing's arguments.\n    headers: plain (non-secret) extra headers for an ``http`` upstream.\n    auth: static header auth from the secret store, for ``http``.\n    tool_renames: ``{upstream tool name: pre-namespace replacement}`` \u2014\n        the same pre-namespace contract every rename in this repository\n        uses (SPEC-002 FINDINGS Q4; see\n        :mod:`palaia_hub.gateway.naming`).\n    connect_timeout: seconds a probe or connect may take.\n    stateful: ``http`` only. ``True`` keeps one session to the server\n        for each client session with palaia, so what a tool call leaves\n        behind (a page a browser opened) is still there for that client's\n        next call. ``False`` (the default) opens a fresh session per call,\n        which suits servers that keep no state between calls. Container\n        add-ons are installed stateful (#493).",
+          "properties": {
+            "args": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Args",
+              "type": "array"
+            },
+            "auth": {
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "description": "Static header auth for an ``http`` upstream (SPEC-302 deliverable #3).\n\n``secret_name`` names an entry in the encrypted secret store; its value\nis substituted into ``value_template`` at connect time. The default\ntemplate produces the ordinary ``Authorization: Bearer <token>``; an\nupstream wanting ``X-API-Key: <key>`` sets ``header: X-API-Key`` and\n``value_template: \"{secret}\"``.\n\nFull OAuth *client* flows against a third-party authorization server are\nan explicit non-goal of this SPEC: the v1 path is pasting a token into\nthe secret store by hand, which the dashboard says plainly rather than\nimplying an automatic login.",
+                  "properties": {
+                    "header": {
+                      "default": "Authorization",
+                      "title": "Header",
+                      "type": "string"
+                    },
+                    "secret_name": {
+                      "title": "Secret Name",
+                      "type": "string"
+                    },
+                    "value_template": {
+                      "default": "Bearer {secret}",
+                      "title": "Value Template",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "secret_name"
+                  ],
+                  "title": "UpstreamAuthConfig",
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "command": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Command"
+            },
+            "connect_timeout": {
+              "default": 8.0,
+              "title": "Connect Timeout",
+              "type": "number"
+            },
+            "cwd": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Cwd"
+            },
+            "display_name": {
+              "title": "Display Name",
+              "type": "string"
+            },
+            "enabled": {
+              "default": true,
+              "title": "Enabled",
+              "type": "boolean"
+            },
+            "env": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "title": "Env",
+              "type": "object"
+            },
+            "env_secrets": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "title": "Env Secrets",
+              "type": "object"
+            },
+            "headers": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "title": "Headers",
+              "type": "object"
+            },
+            "key": {
+              "title": "Key",
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "http",
+                "stdio"
+              ],
+              "title": "Kind",
+              "type": "string"
+            },
+            "namespace": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Namespace"
+            },
+            "stateful": {
+              "default": false,
+              "title": "Stateful",
+              "type": "boolean"
+            },
+            "tool_renames": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "title": "Tool Renames",
+              "type": "object"
+            },
+            "url": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Url"
+            }
+          },
+          "required": [
+            "key",
+            "kind",
+            "display_name"
+          ],
+          "title": "UpstreamConfig",
+          "type": "object"
+        }
+      },
+      "required": [
+        "upstream"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_server_disconnect": {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Disconnect an outside server; its tools leave every tool set.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "confirm": {
+          "default": false,
+          "description": "true to really do it. Without it nothing changes: you get a plain description of what would happen, to show the user before asking them.",
+          "type": "boolean"
+        },
+        "key": {
+          "description": "The server's key.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_server_update": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Change an outside server: name, address, command, tool names, tool sets; enabled false stops it, true starts it again.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "args": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Args"
+        },
+        "command": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Command"
+        },
+        "display_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Display Name"
+        },
+        "enabled": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Enabled"
+        },
+        "key": {
+          "description": "The server's key.",
+          "type": "string"
+        },
+        "profiles": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Profiles"
+        },
+        "tool_renames": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tool Renames"
+        },
+        "url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Url"
+        }
+      },
+      "required": [
+        "key"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_servers_list": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": null
+    },
+    "description": "The outside MCP servers palaia connects AI apps to, with their state and tool sets.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    }
+  },
+  "palaia_session_remove": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Remove a session from the session directory.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "handle": {
+          "description": "The session's handle.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "handle"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_sessions_list": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": null
+    },
+    "description": "The AI sessions registered in palaia's session directory.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    }
+  },
+  "palaia_settings_get": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": null
+    },
+    "description": "One palaia setting: its current value and rules.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "description": "The setting's key.",
+          "enum": [
+            "auth_enabled",
+            "dashboard_require_sign_in",
+            "host",
+            "mode",
+            "oauth_enabled",
+            "oauth_issuer",
+            "public_url",
+            "tunnel",
+            "update_channel"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "key"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_settings_list": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": null
+    },
+    "description": "Every palaia setting with its type, allowed values, current value, where the dashboard shows it, and whether changing it needs confirm.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    }
+  },
+  "palaia_settings_set": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Change one palaia setting, exactly as the dashboard does. Settings that change who can reach palaia need confirm: true; without it you get what would happen.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "confirm": {
+          "default": false,
+          "description": "true to really do it. Without it nothing changes: you get a plain description of what would happen, to show the user before asking them.",
+          "type": "boolean"
+        },
+        "key": {
+          "description": "The setting's key.",
+          "enum": [
+            "auth_enabled",
+            "dashboard_require_sign_in",
+            "host",
+            "mode",
+            "oauth_enabled",
+            "oauth_issuer",
+            "public_url",
+            "tunnel",
+            "update_channel"
+          ],
+          "type": "string"
+        },
+        "value": {
+          "description": "The new value (see palaia_settings_list).",
+          "type": [
+            "string",
+            "boolean"
+          ]
+        }
+      },
+      "required": [
+        "key",
+        "value"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_sign_in_manage_palaia": {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Let an app signed in with the palaia account manage palaia through one tool set, or take that back. Allowing reaches the app within 15 minutes.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "allowed": {
+          "title": "Allowed",
+          "type": "boolean"
+        },
+        "client_id": {
+          "maxLength": 2048,
+          "minLength": 1,
+          "title": "Client Id",
+          "type": "string"
+        },
+        "confirm": {
+          "default": false,
+          "description": "true to really do it. Without it nothing changes: you get a plain description of what would happen, to show the user before asking them.",
+          "type": "boolean"
+        },
+        "profile": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Profile",
+          "type": "string"
+        }
+      },
+      "required": [
+        "client_id",
+        "profile",
+        "allowed"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_sign_in_revoke": {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Sign an app out of one tool set (an app that signed in with the palaia account).",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "client_id": {
+          "maxLength": 2048,
+          "minLength": 1,
+          "title": "Client Id",
+          "type": "string"
+        },
+        "confirm": {
+          "default": false,
+          "description": "true to really do it. Without it nothing changes: you get a plain description of what would happen, to show the user before asking them.",
+          "type": "boolean"
+        },
+        "profile": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Profile",
+          "type": "string"
+        }
+      },
+      "required": [
+        "client_id",
+        "profile"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_stash_delete": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Delete a value from the shared scratch space.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "description": "The key.",
+          "type": "string"
+        },
+        "namespace": {
+          "description": "The namespace.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "namespace",
+        "key"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_stash_list": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": null
+    },
+    "description": "The shared scratch space: namespaces and how full it is.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    }
+  },
+  "palaia_stash_set": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Put a value into the shared scratch space.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "description": "The key.",
+          "type": "string"
+        },
+        "namespace": {
+          "description": "The namespace.",
+          "type": "string"
+        },
+        "stale_after_seconds": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Stale After Seconds"
+        },
+        "ttl_seconds": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ttl Seconds"
+        },
+        "value": {
+          "title": "Value"
+        }
+      },
+      "required": [
+        "namespace",
+        "key",
+        "value"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_status": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": null
+    },
+    "description": "How this palaia is doing, in one answer: version, update, operating mode, memories, connections, add-ons, last backups, whether a restart is due, and problems found at start.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    }
+  },
+  "palaia_telegram_bot_add": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Add a Telegram bot. Store its token first with palaia_secret_set.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "default": true,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "key": {
+          "title": "Key",
+          "type": "string"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Label"
+        },
+        "token_secret": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Token Secret"
+        },
+        "transport": {
+          "default": "polling",
+          "enum": [
+            "polling",
+            "webhook"
+          ],
+          "title": "Transport",
+          "type": "string"
+        },
+        "webhook_secret": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Webhook Secret"
+        }
+      },
+      "required": [
+        "key"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_telegram_bot_check": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Check now whether a Telegram bot's token works.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "description": "The bot's key.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_telegram_bot_remove": {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Remove a Telegram bot and its routes.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "confirm": {
+          "default": false,
+          "description": "true to really do it. Without it nothing changes: you get a plain description of what would happen, to show the user before asking them.",
+          "type": "boolean"
+        },
+        "key": {
+          "description": "The bot's key.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_telegram_bot_update": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Change a Telegram bot: label, transport, on or off, secret names.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Enabled"
+        },
+        "key": {
+          "description": "The bot's key.",
+          "type": "string"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Label"
+        },
+        "token_secret": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Token Secret"
+        },
+        "transport": {
+          "anyOf": [
+            {
+              "enum": [
+                "polling",
+                "webhook"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Transport"
+        },
+        "webhook_secret": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Webhook Secret"
+        }
+      },
+      "required": [
+        "key"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_telegram_grant_remove": {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Take away a tool set's permission to send through Telegram.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "confirm": {
+          "default": false,
+          "description": "true to really do it. Without it nothing changes: you get a plain description of what would happen, to show the user before asking them.",
+          "type": "boolean"
+        },
+        "profile": {
+          "description": "The tool set's path.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "profile"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_telegram_grant_set": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Set which bots and chats a tool set may send to.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "bots": {
+          "default": [
+            "*"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "title": "Bots",
+          "type": "array"
+        },
+        "chats": {
+          "default": [
+            "*"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "title": "Chats",
+          "type": "array"
+        },
+        "profile": {
+          "description": "The tool set's path.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "profile"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_telegram_route_add": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Route a Telegram chat's messages somewhere in palaia.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "bot": {
+          "title": "Bot",
+          "type": "string"
+        },
+        "chat": {
+          "default": "*",
+          "title": "Chat",
+          "type": "string"
+        },
+        "destination": {
+          "additionalProperties": false,
+          "description": "Where a routed message lands: one of the hub's existing surfaces.\n\nThree kinds, and no fourth, because the issue's fourth (\"an automation\ntrigger\") already *is* one of these: automations fire off the hub's event\nbus (:mod:`palaia_hub.automations.dispatcher` subscribes to it), so\n``kind: event`` is how a Telegram message triggers an automation. Stated\nhere rather than discovered by an operator who wrote ``kind: automation``\nand got a validation error with no hint.",
+          "properties": {
+            "kind": {
+              "enum": [
+                "messenger",
+                "inbox",
+                "event"
+              ],
+              "title": "Kind",
+              "type": "string"
+            },
+            "label": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Label"
+            },
+            "message_type": {
+              "default": "inform",
+              "enum": [
+                "request",
+                "inform",
+                "question",
+                "handoff",
+                "broadcast"
+              ],
+              "title": "Message Type",
+              "type": "string"
+            },
+            "to": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "To"
+            },
+            "urgency": {
+              "default": "normal",
+              "enum": [
+                "low",
+                "normal",
+                "high"
+              ],
+              "title": "Urgency",
+              "type": "string"
+            },
+            "vault": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Vault"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "title": "TelegramDestination",
+          "type": "object"
+        }
+      },
+      "required": [
+        "bot",
+        "destination"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_telegram_route_remove": {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Stop routing a Telegram chat's messages.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "bot": {
+          "description": "The bot's key.",
+          "type": "string"
+        },
+        "chat": {
+          "description": "The chat's id.",
+          "type": "string"
+        },
+        "confirm": {
+          "default": false,
+          "description": "true to really do it. Without it nothing changes: you get a plain description of what would happen, to show the user before asking them.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "bot",
+        "chat"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_telegram_route_replace": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Change where a Telegram chat's messages go.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "bot": {
+          "title": "Bot",
+          "type": "string"
+        },
+        "chat": {
+          "default": "*",
+          "title": "Chat",
+          "type": "string"
+        },
+        "destination": {
+          "additionalProperties": false,
+          "description": "Where a routed message lands: one of the hub's existing surfaces.\n\nThree kinds, and no fourth, because the issue's fourth (\"an automation\ntrigger\") already *is* one of these: automations fire off the hub's event\nbus (:mod:`palaia_hub.automations.dispatcher` subscribes to it), so\n``kind: event`` is how a Telegram message triggers an automation. Stated\nhere rather than discovered by an operator who wrote ``kind: automation``\nand got a validation error with no hint.",
+          "properties": {
+            "kind": {
+              "enum": [
+                "messenger",
+                "inbox",
+                "event"
+              ],
+              "title": "Kind",
+              "type": "string"
+            },
+            "label": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Label"
+            },
+            "message_type": {
+              "default": "inform",
+              "enum": [
+                "request",
+                "inform",
+                "question",
+                "handoff",
+                "broadcast"
+              ],
+              "title": "Message Type",
+              "type": "string"
+            },
+            "to": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "To"
+            },
+            "urgency": {
+              "default": "normal",
+              "enum": [
+                "low",
+                "normal",
+                "high"
+              ],
+              "title": "Urgency",
+              "type": "string"
+            },
+            "vault": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Vault"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "title": "TelegramDestination",
+          "type": "object"
+        }
+      },
+      "required": [
+        "bot",
+        "chat",
+        "destination"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_telegram_status": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": null
+    },
+    "description": "The Telegram bots, routes and grants, and whether each bot works.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    }
+  },
+  "palaia_token_create": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Create an access key for an AI app. The key is returned once. manage_palaia: true lets that app manage palaia too (needs confirm).",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "confirm": {
+          "default": false,
+          "description": "true to really do it. Without it nothing changes: you get a plain description of what would happen, to show the user before asking them.",
+          "type": "boolean"
+        },
+        "manage_palaia": {
+          "default": false,
+          "title": "Manage Palaia",
+          "type": "boolean"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "profile": {
+          "title": "Profile",
+          "type": "string"
+        },
+        "scopes": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Scopes",
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "profile"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_token_manage_palaia": {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Let the app behind an access key manage palaia, or take that back.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "allowed": {
+          "title": "Allowed",
+          "type": "boolean"
+        },
+        "confirm": {
+          "default": false,
+          "description": "true to really do it. Without it nothing changes: you get a plain description of what would happen, to show the user before asking them.",
+          "type": "boolean"
+        },
+        "token_id": {
+          "description": "The access key's id, from palaia_connections_list.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "token_id",
+        "allowed"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_token_revoke": {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Revoke an access key; the app using it can no longer reach palaia.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "confirm": {
+          "default": false,
+          "description": "true to really do it. Without it nothing changes: you get a plain description of what would happen, to show the user before asking them.",
+          "type": "boolean"
+        },
+        "token_id": {
+          "description": "The access key's id, from palaia_connections_list.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "token_id"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_tool_set_create": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Create a tool set (profile) AI apps can connect to at /mcp/<path>.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "directory": {
+          "default": false,
+          "title": "Directory",
+          "type": "boolean"
+        },
+        "hidden_tools": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Hidden Tools",
+          "type": "array"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Label"
+        },
+        "messenger": {
+          "default": false,
+          "title": "Messenger",
+          "type": "boolean"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "semantic_routing": {
+          "default": false,
+          "title": "Semantic Routing",
+          "type": "boolean"
+        },
+        "stash": {
+          "default": false,
+          "title": "Stash",
+          "type": "boolean"
+        },
+        "telegram": {
+          "default": false,
+          "title": "Telegram",
+          "type": "boolean"
+        },
+        "upstreams": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Upstreams",
+          "type": "array"
+        },
+        "vaults": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Vaults",
+          "type": "array"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_tool_set_delete": {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Delete a tool set; apps connected to it lose their connection.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "confirm": {
+          "default": false,
+          "description": "true to really do it. Without it nothing changes: you get a plain description of what would happen, to show the user before asking them.",
+          "type": "boolean"
+        },
+        "profile_path": {
+          "description": "The tool set's path.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "profile_path"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_tool_set_update": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Change a tool set: its memories, built-in tools, outside servers, hidden tools. Apps connected to an affected tool set reconnect afterwards.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "confirm": {
+          "default": false,
+          "description": "true to really do it. Without it nothing changes: you get a plain description of what would happen, to show the user before asking them.",
+          "type": "boolean"
+        },
+        "directory": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Directory"
+        },
+        "hidden_tools": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Hidden Tools"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Label"
+        },
+        "messenger": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Messenger"
+        },
+        "profile_path": {
+          "description": "The tool set's path.",
+          "type": "string"
+        },
+        "semantic_routing": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Semantic Routing"
+        },
+        "stash": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Stash"
+        },
+        "telegram": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Telegram"
+        },
+        "upstreams": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Upstreams"
+        },
+        "vaults": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Vaults"
+        }
+      },
+      "required": [
+        "profile_path"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_tool_sets_list": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": null
+    },
+    "description": "The tool sets (profiles) AI apps connect to: which memories, built-in tools and outside servers each carries, and each memory's tool names.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    }
+  },
+  "palaia_tunnel_guidance": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": null
+    },
+    "description": "The commands to set up a tunnel (Tailscale or Cloudflare) for cloud access. Changes nothing.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "hostname": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Hostname"
+        },
+        "kind": {
+          "enum": [
+            "tailscale",
+            "cloudflared"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "local_port": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Local Port"
+        },
+        "mode": {
+          "anyOf": [
+            {
+              "enum": [
+                "cloud",
+                "open"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Mode"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_update_check": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": null
+    },
+    "description": "Check now whether a newer palaia is available on this palaia's update channel, and whether it can install it itself.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    }
+  },
+  "palaia_update_install": {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Install the available palaia update, as the dashboard's Update now does. palaia restarts while it updates. Without confirm it says which version would be installed.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "confirm": {
+          "default": false,
+          "description": "true to really do it. Without it nothing changes: you get a plain description of what would happen, to show the user before asking them.",
+          "type": "boolean"
+        },
+        "version": {
+          "description": "The version to install; leave out for the one palaia_update_check offers. Only that one is accepted.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    }
+  },
+  "palaia_update_status": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": null
+    },
+    "description": "The update channel, whether this server has an updater, an update waiting to be installed, and how the last update went.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    }
+  },
+  "palaia_webhook_create": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Send palaia's events to a web address. Returns the signing secret once.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "events": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Events",
+          "type": "array"
+        },
+        "url": {
+          "title": "Url",
+          "type": "string"
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_webhook_delete": {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Delete a webhook.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "confirm": {
+          "default": false,
+          "description": "true to really do it. Without it nothing changes: you get a plain description of what would happen, to show the user before asking them.",
+          "type": "boolean"
+        },
+        "hook_id": {
+          "description": "The webhook's id.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "hook_id"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_webhook_enable": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Switch a webhook on or off.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "hook_id": {
+          "description": "The webhook's id.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "hook_id",
+        "enabled"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_webhooks_list": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": null
+    },
+    "description": "The webhooks palaia sends its events to.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    }
+  }
+}

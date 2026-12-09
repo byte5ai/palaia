@@ -32,6 +32,24 @@ capability a user would notice.
   test version is now also published as `:beta`, so `docker pull
   ghcr.io/byte5ai/palaia:beta` always gets the newest. (#783)
 
+### Let your AI manage palaia
+
+- **Ask your AI to run palaia.** An AI app you allow can now do what the
+  dashboard does, over the connection it already uses: check for and
+  install an update, switch to test versions, run a backup, change a
+  setting, restart palaia, create a memory, connect a tool or an add-on,
+  create or revoke an access key. Changes that are hard to undo or
+  interrupt palaia come back first as a plain description of what would
+  happen, so the app can check with you; a change that would cut off the
+  app's own connection says so.
+- **Off until you allow it, per app.** Tick *Let this app manage palaia*
+  on the page where an app signs in with your account, or under *More
+  options* when you create an access key, or later under AI apps › Manage
+  palaia, where you also take it back. It is never ticked for you.
+- **See what it did.** Settings › Activity lists every call: which app,
+  what it did, with which values (secrets hidden), and how it ended.
+  Guide: "Let your AI manage palaia" in the docs.
+
 ## 3.0.0-rc14 — 2026-12-09 (release candidate)
 
 Bring the memory you already have into palaia, from about 25 tools and
