@@ -5,6 +5,7 @@ import { AppShell, type PageHandle } from "../shell/AppShell";
 import { Home } from "./Home";
 import {
   About,
+  Activity,
   Agents,
   AiApps,
   Automations,
@@ -132,6 +133,11 @@ export const routes: RouteObject[] = [
                 path: "advanced",
                 element: <ToolProfiles />,
                 ...page("Advanced"),
+              },
+              {
+                path: "activity",
+                element: <Activity />,
+                ...page("Activity"),
               },
               {
                 path: "updates",

@@ -233,7 +233,7 @@ def mode_settings() -> list[Setting]:
 
 
 def update_settings() -> list[Setting]:
-    """Settings › About & updates: what ``PUT /api/update/channel`` changes
+    """Settings › Updates: what ``PUT /api/update/channel`` changes
     (SPEC-501 amendment), through the same :class:`~palaia_hub.update_service.
     UpdateService` the dashboard uses."""
 
@@ -256,7 +256,7 @@ def update_settings() -> list[Setting]:
                 "Which updates palaia offers: stable (releases only) or beta (test versions "
                 "too). It only changes what the next check looks for; nothing is installed."
             ),
-            where="Settings › About & updates",
+            where="Settings › Updates",
             read=read,
             write=write,
             route=UPDATE_CHANNEL_ROUTE,
