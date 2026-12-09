@@ -1,0 +1,196 @@
+"""A fake Docker Engine API for the supervisor tests.
+
+It answers the endpoints :class:`~palaia_hub.supervisor.docker_api.DockerEngine`
+calls with the shapes the real daemon returns (Docker Engine API 1.51),
+keeps containers, networks and volumes in memory, and records every
+``containers/create`` body so tests can check the posture actually sent.
+"""
+
+from __future__ import annotations
+
+import itertools
+import json
+from dataclasses import dataclass, field
+from typing import Any
+from urllib.parse import unquote
+
+import httpx
+import pytest
+
+from palaia_hub.supervisor.docker_api import DockerEngine
+
+
+@pytest.fixture
+def anyio_backend() -> str:
+    return "asyncio"
+
+
+@dataclass
+class FakeDocker:
+    api_version: str = "1.51"
+    images: set[str] = field(default_factory=set)
+    remote_digests: dict[str, str] = field(default_factory=dict)
+    containers: dict[str, dict[str, Any]] = field(default_factory=dict)
+    networks: dict[str, dict[str, Any]] = field(default_factory=dict)
+    volumes: dict[str, dict[str, Any]] = field(default_factory=dict)
+    created: list[dict[str, Any]] = field(default_factory=list)
+    pulls: list[str] = field(default_factory=list)
+    pull_error: str | None = None
+    calls: list[str] = field(default_factory=list)
+    _ids: itertools.count[int] = field(default_factory=lambda: itertools.count(1))
+
+    def add_hub(self, *, mode: str) -> None:
+        self.containers["palaia"] = {
+            "Id": "hub-id",
+            "Name": "/palaia",
+            "Config": {"Labels": {}, "Image": "ghcr.io/byte5ai/palaia:stable"},
+            "HostConfig": {"NetworkMode": mode},
+            "State": {"Status": "running", "Running": True},
+            "NetworkSettings": {"Networks": {} if mode == "host" else {"bridge": {}}},
+        }
+
+    def _find_container(self, ref: str) -> dict[str, Any] | None:
+        for name, item in self.containers.items():
+            if ref in (name, item["Id"]):
+                return item
+        return None
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        path = unquote(request.url.path)
+        method = request.method
+        self.calls.append(f"{method} {path}")
+        if path == "/version":
+            return httpx.Response(200, json={"Version": "29.1.0", "ApiVersion": self.api_version})
+        _, _, path = path.partition("/v")
+        path = "/" + path.partition("/")[2]
+        body = json.loads(request.content) if request.content else None
+        params = request.url.params
+
+        if path.startswith("/distribution/") and path.endswith("/json"):
+            image = path[len("/distribution/") : -len("/json")]
+            if image not in self.remote_digests:
+                return httpx.Response(404, json={"message": f"{image}: not found"})
+            return httpx.Response(200, json={"Descriptor": {"digest": self.remote_digests[image]}})
+        if path == "/images/create" and method == "POST":
+            image = params["fromImage"]
+            self.pulls.append(image)
+            if self.pull_error:
+                return httpx.Response(200, text=json.dumps({"error": self.pull_error}) + "\n")
+            self.images.add(image)
+            return httpx.Response(200, text=json.dumps({"status": "Downloaded"}) + "\n")
+        if path.startswith("/images/") and path.endswith("/json"):
+            image = path[len("/images/") : -len("/json")]
+            if image in self.images:
+                return httpx.Response(200, json={"Id": "sha256:img"})
+            return httpx.Response(404, json={"message": "No such image"})
+
+        if path == "/containers/json":
+            label = json.loads(params["filters"])["label"][0]
+            k, _, v = label.partition("=")
+            found = [
+                {"Id": c["Id"], "Labels": c["Config"]["Labels"]}
+                for c in self.containers.values()
+                if c["Config"]["Labels"].get(k) == v
+            ]
+            return httpx.Response(200, json=found)
+        if path == "/containers/create":
+            assert body is not None
+            name = params["name"]
+            if name in self.containers:
+                return httpx.Response(409, json={"message": "Conflict. The name is in use"})
+            self.created.append(body)
+            cid = f"c{next(self._ids)}"
+            network = body["HostConfig"]["NetworkMode"]
+            self.containers[name] = {
+                "Id": cid,
+                "Name": f"/{name}",
+                "Config": {
+                    "Labels": dict(body["Labels"]),
+                    "Image": body["Image"],
+                    "ExposedPorts": body["ExposedPorts"],
+                },
+                "HostConfig": body["HostConfig"],
+                "State": {"Status": "created", "Running": False},
+                "NetworkSettings": {"Networks": {network: {"IPAddress": ""}}},
+            }
+            return httpx.Response(201, json={"Id": cid})
+        if path.startswith("/containers/"):
+            rest = path[len("/containers/") :]
+            ref, _, action = rest.partition("/")
+            item = self._find_container(ref)
+            if item is None:
+                return httpx.Response(404, json={"message": f"No such container: {ref}"})
+            if method == "GET" and action == "json":
+                return httpx.Response(200, json=item)
+            if action == "start":
+                item["State"] = {"Status": "running", "Running": True}
+                for index, net in enumerate(item["NetworkSettings"]["Networks"].values()):
+                    net["IPAddress"] = f"172.30.{index}.2"
+                return httpx.Response(204)
+            if action == "stop":
+                item["State"] = {"Status": "exited", "Running": False, "ExitCode": 0}
+                return httpx.Response(204)
+            if action == "logs":
+                payload = b"\x01\x00\x00\x00\x00\x00\x00\x06hello\n"
+                return httpx.Response(200, content=payload)
+            if method == "DELETE" and action == "":
+                name = item["Name"].lstrip("/")
+                del self.containers[name]
+                return httpx.Response(204)
+
+        if path == "/networks/create":
+            assert body is not None
+            self.networks[body["Name"]] = {
+                "Id": f"n-{body['Name']}",
+                "Name": body["Name"],
+                "Internal": body.get("Internal", False),
+                "Labels": body.get("Labels", {}),
+                "Options": body.get("Options", {}),
+            }
+            return httpx.Response(201, json={"Id": f"n-{body['Name']}"})
+        if path.startswith("/networks/"):
+            name, _, action = path[len("/networks/") :].partition("/")
+            net = self.networks.get(name)
+            if net is None:
+                return httpx.Response(404, json={"message": "network not found"})
+            if method == "GET" and action == "":
+                return httpx.Response(200, json=net)
+            if method == "DELETE":
+                del self.networks[name]
+                return httpx.Response(204)
+            assert body is not None
+            item = self._find_container(body["Container"])
+            assert item is not None
+            if action == "connect":
+                item["NetworkSettings"]["Networks"][name] = {"IPAddress": "172.31.0.9"}
+                return httpx.Response(200)
+            if action == "disconnect":
+                item["NetworkSettings"]["Networks"].pop(name, None)
+                return httpx.Response(200)
+
+        if path == "/volumes/create":
+            assert body is not None
+            self.volumes[body["Name"]] = {"Name": body["Name"], "Labels": body.get("Labels", {})}
+            return httpx.Response(201, json=self.volumes[body["Name"]])
+        if path.startswith("/volumes/"):
+            name = path[len("/volumes/") :]
+            if name not in self.volumes:
+                return httpx.Response(404, json={"message": "no such volume"})
+            if method == "DELETE":
+                del self.volumes[name]
+                return httpx.Response(204)
+            return httpx.Response(200, json=self.volumes[name])
+        return httpx.Response(500, json={"message": f"fake docker: unhandled {method} {path}"})
+
+
+@pytest.fixture
+def fake_docker() -> FakeDocker:
+    return FakeDocker()
+
+
+@pytest.fixture
+async def engine(fake_docker: FakeDocker) -> Any:
+    client = DockerEngine(transport=httpx.MockTransport(fake_docker.handler))
+    await client.negotiate()
+    yield client
+    await client.aclose()

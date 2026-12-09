@@ -1,0 +1,110 @@
+"""The supervisor's control API (ADR-008 Decision 2/3).
+
+Served only on a unix socket in the volume the hub and the supervisor
+share, and only to a caller presenting the token from that volume. The
+API knows add-ons, not containers: its bodies are
+:class:`~palaia_hub.supervisor.policy.AddonSpec` and nothing else, so it
+cannot express privileged mode, host paths, devices, host namespaces or
+published ports.
+"""
+
+from __future__ import annotations
+
+import hmac
+
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, field_validator
+
+from .docker_api import DockerAPIError
+from .policy import IMAGE_PATTERN, AddonSpec, PolicyError
+from .service import AddonStatus, AddonSupervisor, SupervisorInfo
+
+
+class ResolveRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    image: str
+
+    @field_validator("image")
+    @classmethod
+    def _image(cls, value: str) -> str:
+        if not IMAGE_PATTERN.match(value):
+            raise ValueError("not an image reference")
+        return value
+
+
+class ResolveResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    image: str
+
+
+class LogsResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    logs: str
+
+
+def build_supervisor_app(supervisor: AddonSupervisor, *, token: str) -> FastAPI:
+    app = FastAPI(title="palaia add-on supervisor", docs_url=None, redoc_url=None, openapi_url=None)
+
+    def _authorized(authorization: str | None = Header(default=None)) -> None:
+        presented = (authorization or "").removeprefix("Bearer ").strip()
+        if not presented or not hmac.compare_digest(presented, token):
+            raise HTTPException(status_code=401, detail="unauthorized")
+
+    @app.exception_handler(PolicyError)
+    async def _policy(_request: Request, exc: PolicyError) -> JSONResponse:
+        return JSONResponse(status_code=400, content={"detail": str(exc)})
+
+    @app.exception_handler(DockerAPIError)
+    async def _docker(_request: Request, exc: DockerAPIError) -> JSONResponse:
+        return JSONResponse(status_code=502, content={"detail": str(exc)})
+
+    guard = [Depends(_authorized)]
+
+    @app.get("/v1/info", dependencies=guard)
+    async def info() -> SupervisorInfo:
+        return await supervisor.info()
+
+    @app.post("/v1/resolve", dependencies=guard)
+    async def resolve(body: ResolveRequest) -> ResolveResponse:
+        return ResolveResponse(image=await supervisor.resolve(body.image))
+
+    @app.get("/v1/addons", dependencies=guard)
+    async def list_addons() -> list[AddonStatus]:
+        return await supervisor.list()
+
+    @app.get("/v1/addons/{key}", dependencies=guard)
+    async def addon_status(key: str) -> AddonStatus:
+        return await supervisor.status(key)
+
+    @app.put("/v1/addons/{key}", dependencies=guard)
+    async def apply(key: str, spec: AddonSpec) -> AddonStatus:
+        return await supervisor.apply(key, spec)
+
+    @app.post("/v1/addons/{key}/start", dependencies=guard)
+    async def start(key: str) -> AddonStatus:
+        return await supervisor.start_addon(key)
+
+    @app.post("/v1/addons/{key}/stop", dependencies=guard)
+    async def stop(key: str) -> AddonStatus:
+        return await supervisor.stop_addon(key)
+
+    @app.delete("/v1/addons/{key}", dependencies=guard, status_code=204)
+    async def remove(key: str, keep_data: bool = Query(default=False)) -> None:
+        await supervisor.remove(key, keep_data=keep_data)
+
+    @app.get("/v1/addons/{key}/logs", dependencies=guard)
+    async def logs(key: str, tail: int = Query(default=200, ge=1, le=1000)) -> LogsResponse:
+        return LogsResponse(logs=await supervisor.logs(key, tail=tail))
+
+    @app.post("/v1/hub/attach", dependencies=guard, status_code=204)
+    async def attach_hub() -> None:
+        await supervisor.attach_hub()
+
+    return app
+
+
+__all__ = ["build_supervisor_app"]
