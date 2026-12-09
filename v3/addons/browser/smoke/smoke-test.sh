@@ -11,8 +11,11 @@
 # owner's screen always shows a browser, issue #493); noVNC page on :6080
 # answers 200; neither the VNC port 5900 nor Chromium's DevTools port 9222 is
 # reachable from outside; a cookie and localStorage survive `docker restart`
-# while the browser is open; `docker stop` takes under 10 s and exits 0.
-# Cleans up after itself.
+# while the browser is open; `docker stop` takes under 10 s and exits 0;
+# browser_run_code_unsafe is not offered. Then site access 'listed'
+# (example.com only): example.org is refused as a page and as a request from
+# a page, and the policy cannot be changed from inside the container; an empty
+# list stops the add-on with a clear message. Cleans up after itself.
 set -euo pipefail
 
 IMAGE="${1:?usage: smoke-test.sh <image>}"
@@ -113,5 +116,31 @@ code=$(docker inspect -f '{{.State.ExitCode}}' "$NAME")
 echo "docker stop: ${took} ms, exit code $code"
 (( took < 10000 )) || fail "docker stop took ${took} ms"
 [[ "$code" == 0 ]] || fail "exit code $code after docker stop"
+
+echo "== site access 'listed' (example.com only)"
+docker rm "$NAME" >/dev/null
+docker run -d --name "$NAME" --network "$NET" --init \
+  --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp \
+  --shm-size 256m --memory 1g --pids-limit 512 \
+  -e SITE_ACCESS=listed -e ALLOWED_SITES=example.com \
+  -v "$VOL:/data" "$IMAGE" >/dev/null
+wait_healthy
+client "$MCP_URL" listed < "$HERE/client.mjs" || fail "site access check"
+for attempt in \
+  'echo "{}" > /tmp/chromium-policies/palaia-site-access.json' \
+  'echo "{}" > /tmp/chromium-policies/more.json'; do
+  if docker exec "$NAME" sh -c "$attempt" 2>/dev/null; then
+    fail "the policy could be changed from inside the container: $attempt"
+  fi
+done
+echo "policy directory: read-only from inside the container"
+docker rm -f "$NAME" >/dev/null
+
+echo "== site access 'listed' with no website stops the add-on"
+out=$(docker run --rm --network "$NET" --init \
+  --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp \
+  -e SITE_ACCESS=listed -v "$VOL:/data" "$IMAGE" 2>&1) && fail "started with an empty list"
+grep -q "names no website" <<<"$out" || fail "no clear message for an empty list: $out"
+echo "empty list: refused ($(grep -o 'site_access is .*' <<<"$out"))"
 
 echo "PASS"

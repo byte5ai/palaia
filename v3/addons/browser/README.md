@@ -15,7 +15,9 @@ One container runs:
   connected or not. Its DevTools port listens on `127.0.0.1:9222` only.
 - **Playwright MCP** [`@playwright/mcp`](https://github.com/microsoft/playwright-mcp)
   `0.0.86` (pinned in `package.json` and `package-lock.json`), attached to
-  that Chromium over CDP, so AI apps use the owner's tabs and sign-ins.
+  that Chromium over CDP, so AI apps use the owner's tabs and sign-ins. It
+  is started through `mcp-server.cjs`, which withholds the one tool that
+  runs arbitrary code (see "Tools" below).
 - **x11vnc** on the display, listening on `127.0.0.1:5900` inside the
   container only.
 - **websockify** on port 6080 (VNC over a WebSocket), bridged to that local
@@ -39,6 +41,89 @@ Nothing is meant to be published on the host. The VNC stream has no
 password of its own; the dashboard sign-in in front of it is the guard.
 The dashboard brings its own noVNC client and never loads the page this
 image serves. Never publish 6080 or 8931 directly.
+
+## Settings: which websites
+
+The add-on's settings decide which websites the browser may reach. They
+arrive as environment variables (the field names, upper-cased):
+
+| Field | Variable | Values |
+|-------|----------|--------|
+| `site_access` | `SITE_ACCESS` | `all` (the default): every website. `listed`: only the websites in `allowed_sites` |
+| `allowed_sites` | `ALLOWED_SITES` | Domain names such as `example.com, mail.example.org`, separated by commas, spaces or new lines. Each one includes all its subdomains (`example.com` covers `www.example.com`); a leading `*.` is accepted and means the same |
+
+For palaia's add-on index the entry's `config_schema` declares them as:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "site_access": {
+      "type": "string",
+      "enum": ["all", "listed"],
+      "default": "all",
+      "title": "Websites the browser may open",
+      "description": "All websites, or only the ones you list below."
+    },
+    "allowed_sites": {
+      "type": "string",
+      "title": "Allowed websites",
+      "description": "Only used when the browser may open listed websites only. Domain names separated by commas, such as example.com, mail.example.org. Each includes its subdomains."
+    }
+  }
+}
+```
+
+With `listed`, Chromium itself enforces the list, for the AI apps and for the
+owner on the screen alike (it is one browser):
+
+- Pages, frames and redirects to any other site are refused ("blocked by
+  administrator"), and so is every `file://` and `chrome://` address
+  except the new-tab page. A managed policy (`URLBlocklist` `*` plus
+  `URLAllowlist`) does this.
+- Every other request a page makes (fetch, images, scripts, WebSockets,
+  addresses given as IP numbers, the container's own loopback) goes to a
+  proxy at `127.0.0.1:9` where nothing listens, and fails. Only the listed
+  sites bypass it (policy `ProxySettings`).
+- WebRTC may not send UDP around that proxy (policy `WebRtcIPHandling`).
+- Chromium does not even look up the name of a site that is not listed
+  (`--host-resolver-rules`), so a page cannot leak data through DNS
+  queries.
+
+The entrypoint writes the policy to `/tmp/chromium-policies` (the image links
+`/etc/opt/chrome_for_testing/policies/managed` there, as the root filesystem
+is read-only) and then makes the file and its folder read-only, so nothing
+running in the container can change or add a policy afterwards.
+
+Consequences the owner should know:
+
+- Sites load their pictures, scripts and fonts from other domains (a CDN, a
+  separate static domain). Those have to be listed too, or the page loads
+  incompletely.
+- Signing in through another provider ("Sign in with Google") needs that
+  provider's domain on the list.
+- A misconfiguration stops the add-on with a message in its log instead of
+  starting a browser that reaches nothing: `listed` with an empty list, a
+  value of `site_access` other than `all` or `listed`, or an entry that is
+  not a domain name.
+
+## Tools
+
+The add-on offers Playwright MCP's core tools; the optional `vision`, `pdf`
+and `devtools` sets are not switched on. One core tool is withheld:
+`browser_run_code_unsafe` runs arbitrary JavaScript in the Playwright MCP
+process (its own description calls it "RCE-equivalent"). No flag or config
+file switches it off, so `mcp-server.cjs` removes it from the list Playwright
+MCP builds its tool set from before the server starts, and refuses to start
+if a new Playwright MCP version no longer has it where expected. An AI app
+that a web page talked into calling it could otherwise read and send
+anything the process can reach and rewrite the site-access policy.
+`browser_evaluate`, which runs JavaScript inside the page and so under the
+browser's own rules, stays.
+
+palaia itself marks every result of this add-on as untrusted content
+written by third parties, because it declares the `network` permission
+(the hub's `palaia_hub.upstream.untrusted`).
 
 ## Volume
 
@@ -73,7 +158,9 @@ The image is built for exactly what the supervisor always applies:
 
 Chromium is started by the entrypoint with `--user-data-dir /data/profile
 --no-sandbox --remote-debugging-address=127.0.0.1 --remote-debugging-port=9222`,
-maximized to the display. Playwright MCP is started with:
+maximized to the display, and with `--host-resolver-rules` when site access
+is `listed` (see "Settings"). Playwright MCP is started through
+`mcp-server.cjs` with:
 
 ```
 --port 8931 --host 0.0.0.0 --allowed-hosts '*'
@@ -123,7 +210,9 @@ matching Chromium build.
 
 To move to a newer Playwright MCP, change the version in `package.json`, run
 `npm install --package-lock-only` in this directory, check the CLI flags above
-against that release's README, and rebuild.
+against that release's README, check that `mcp-server.cjs` still mirrors
+that release's `cli.js`, and rebuild. The smoke test fails if the withheld
+tool comes back.
 
 ## Smoke test
 
@@ -144,7 +233,16 @@ the same network (using the image's own node as the client):
    and 9222 (DevTools) are refused;
 4. sets a cookie and a local storage value, restarts the container while the
    browser is open, and reads both back;
-5. checks that `docker stop` takes less than 10 seconds and exits 0.
+5. checks that `docker stop` takes less than 10 seconds and exits 0;
+6. starts it again with site access `listed` and only `example.com`:
+   a request from that page to `https://example.org` must fail while one to
+   `example.com` loads, `https://example.org` must be refused as a page, and
+   neither the policy file nor a new file in its folder can be written from
+   inside the container;
+7. starts it with `listed` and an empty list and expects it to stop with a
+   message saying so.
+
+Step 2 also checks that `browser_run_code_unsafe` is not offered.
 
 It removes its container, volume and network at the end. CI
 (`.github/workflows/v3-addon-browser.yml`) runs it on amd64 and arm64 for

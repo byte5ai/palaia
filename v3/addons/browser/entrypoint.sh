@@ -23,10 +23,93 @@ readonly CDP_PORT=9222
 readonly CHROMIUM=/usr/local/bin/palaia-chromium
 readonly PROFILE_DIR=/data/profile
 readonly OUTPUT_DIR=/tmp/playwright-output
+# Chromium reads its managed policies from
+# /etc/opt/chrome_for_testing/policies/managed, which the image links here
+# because the root filesystem is read-only.
+readonly POLICY_DIR=/tmp/chromium-policies
+# Requests to a site that is not allowed are sent to this proxy, where nothing
+# listens, so they fail. Port 9 (discard) is never used in the container.
+readonly DEAD_PROXY=http://127.0.0.1:9
 
 export DISPLAY=":${DISPLAY_NUM}"
 
 log() { printf '[palaia-browser] %s\n' "$*" >&2; }
+
+# Which websites the browser may reach, from the add-on's settings:
+#   SITE_ACCESS=all      (the default) every website
+#   SITE_ACCESS=listed   only the domains in ALLOWED_SITES, each with all its
+#                        subdomains; separated by commas, spaces or new lines
+SITE_ACCESS="${SITE_ACCESS:-all}"
+ALLOWED=() SITES=()
+case "$SITE_ACCESS" in
+  all) ;;
+  listed)
+    # Split without glob expansion: "*.example.com" stays as typed.
+    IFS=$' ,\t\n' read -r -d '' -a SITES < <(printf '%s' "${ALLOWED_SITES:-}") || true
+    for site in "${SITES[@]}"; do
+      site="${site,,}"
+      site="${site#\*.}"
+      site="${site%.}"
+      if [[ ! "$site" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]]; then
+        log "allowed_sites: '$site' is not a domain name such as example.com"
+        exit 1
+      fi
+      ALLOWED+=("$site")
+    done
+    if ((${#ALLOWED[@]} == 0)); then
+      log "site_access is 'listed' but allowed_sites names no website; list at least one, or choose 'all'"
+      exit 1
+    fi
+    ;;
+  *)
+    log "site_access must be 'all' or 'listed', not '$SITE_ACCESS'"
+    exit 1
+    ;;
+esac
+
+# The policy directory is created on every start and then made read-only, so
+# nothing running as this user can write a policy into it later. With
+# 'listed' it holds three rules Chromium enforces for the owner's browsing and
+# the AI apps' alike:
+#   - URLBlocklist/URLAllowlist: pages, frames and redirects to any other
+#     site, file:// and chrome:// URLs are refused ("blocked by administrator").
+#   - ProxySettings: every other request (fetch, images, WebSockets, IP
+#     addresses, loopback) goes to the dead proxy and fails.
+#   - WebRtcIPHandling: WebRTC may not send UDP around the proxy.
+# Chromium's --host-resolver-rules (below) also stops it from even looking up
+# the name of a site that is not allowed.
+# A restart may find the previous start's read-only policy still in /tmp.
+if ! { install -d -m 0755 "$POLICY_DIR" && find "$POLICY_DIR" -mindepth 1 -delete; }; then
+  log "cannot prepare the policy directory"
+  exit 1
+fi
+HOST_RULES=()
+if [[ "$SITE_ACCESS" == listed ]]; then
+  allow_json='"about:blank"' bypass='' rules='MAP * ~NOTFOUND'
+  for site in "${ALLOWED[@]}"; do
+    allow_json+=", \"$site\""
+    bypass+="$site;*.$site;"
+    rules+=", EXCLUDE $site, EXCLUDE *.$site"
+  done
+  cat > "$POLICY_DIR/palaia-site-access.json" <<EOF || { log "cannot write the site-access policy"; exit 1; }
+{
+  "URLBlocklist": ["*"],
+  "URLAllowlist": [${allow_json}],
+  "ProxySettings": {
+    "ProxyMode": "fixed_servers",
+    "ProxyServer": "${DEAD_PROXY}",
+    "ProxyBypassList": "${bypass}<-loopback>"
+  },
+  "WebRtcIPHandling": "disable_non_proxied_udp"
+}
+EOF
+  chmod 0444 "$POLICY_DIR/palaia-site-access.json"
+  HOST_RULES=(--host-resolver-rules="$rules")
+  log "site access: only ${ALLOWED[*]} (and their subdomains)"
+else
+  log "site access: every website"
+fi
+chmod 0555 "$POLICY_DIR"
 
 mkdir -p "$HOME" "$XDG_CACHE_HOME" "$XDG_CONFIG_HOME" "$OUTPUT_DIR" "$PROFILE_DIR" \
   || { log "cannot create runtime directories (is /tmp writable and /data mounted?)"; exit 1; }
@@ -136,6 +219,7 @@ log "starting Chromium (DevTools on 127.0.0.1:${CDP_PORT})"
   --window-position=0,0 \
   --window-size="${SCREEN_SIZE/x/,}" \
   --start-maximized \
+  "${HOST_RULES[@]}" \
   about:blank &
 PIDS[chromium]=$!
 wait_for "Chromium's DevTools port" 30 port_listening "$CDP_PORT"
@@ -150,7 +234,9 @@ mkfifo -m 0600 "$STDIN_FIFO"
 exec 3<>"$STDIN_FIFO"
 
 log "starting Playwright MCP on :${MCP_PORT}"
-node /opt/palaia-browser/node_modules/@playwright/mcp/cli.js \
+# mcp-server.cjs is Playwright MCP's own command line without the tool that
+# runs arbitrary code in this process (see that file).
+node /opt/palaia-browser/mcp-server.cjs \
   --port "$MCP_PORT" \
   --host 0.0.0.0 \
   --allowed-hosts '*' \

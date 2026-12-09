@@ -58,6 +58,15 @@ RUN printf '%s\n' \
 
 COPY entrypoint.sh /usr/local/bin/palaia-browser-entrypoint
 COPY healthcheck.mjs /opt/palaia-browser/healthcheck.mjs
+COPY mcp-server.cjs /opt/palaia-browser/mcp-server.cjs
+
+# Chromium (Chrome for Testing) reads managed policies from this directory.
+# The root filesystem is read-only, so it points into /tmp, where the
+# entrypoint writes the site-access policy at every start and then makes it
+# read-only. Nothing else in /etc/opt/chrome_for_testing exists or can be
+# created at runtime.
+RUN mkdir -p /etc/opt/chrome_for_testing/policies \
+ && ln -s /tmp/chromium-policies /etc/opt/chrome_for_testing/policies/managed
 
 # /data is the add-on's named volume. Docker fills a new, empty named volume
 # from this directory, ownership included, so it must exist and belong to
