@@ -639,7 +639,7 @@ use. Detailed specs + ADRs are written per phase, not upfront.
 | 1 | Stack | Python core + FastMCP, TS/React dashboard, Docker-first (§8) | **Decided: Accepted** (2026-08-22, [ADR-004](decisions/004-stack.md)) |
 | 2 | License for v3 | — | **Decided: MIT** (2026-08-22, [ADR-002](decisions/002-clean-room-licensing.md)) |
 | 3 | Name & versioning | Keep "palaia", version 3.0; product surface named "palaia hub" | Proposed |
-| 4 | Add-on runtime | Container add-ons run under a separate add-on supervisor that alone holds the docker socket; the hub never gets docker access ([ADR-008](decisions/008-addon-container-runtime.md)) | Proposed |
+| 4 | Add-on runtime | Container add-ons run under a separate add-on supervisor that alone holds the docker socket; the hub never gets docker access; installed and enabled by default ([ADR-008](decisions/008-addon-container-runtime.md)) | **Decided** (2026-12-09); store platforms open |
 | 5 | Memory entry taxonomy | Workshop during phase 0 (types, frontmatter schema, graph markup). Already decided: vault topology (one vs. many) is per-user configurable, and all exposed tool/connector names are user-renamable with vault-carrying defaults (§5.1/§5.2) | Open (narrowed) |
 | 6 | Messenger placement | Built-in pillar, not an add-on | Proposed |
 | 7 | Building in the open | This plan is public in a public repo — accepted implication of in-repo planning | Confirm |
