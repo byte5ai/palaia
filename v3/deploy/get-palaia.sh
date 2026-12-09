@@ -40,7 +40,8 @@
 #   PALAIA_SETUP_CODE=XXXX-XXXX-XXXX  code for the setup page (else made up)
 #   PALAIA_TSKEY_FILE=/path           join with an auth key read from this file;
 #                                     the file is deleted afterwards
-#   PALAIA_CLOUD=0                    do not offer cloud access (Funnel)
+#   PALAIA_CLOUD=0                    do not offer cloud access (Funnel); later
+#                                     runs keep it off until PALAIA_CLOUD=1
 #   PALAIA_TS_HOSTNAME=name           palaia's name in your tailnet (default:
 #                                     palaia); a server already on a tailnet
 #                                     keeps the name it has there
@@ -57,6 +58,10 @@
 #   PALAIA_NO_TAILSCALE=1             LAN/local without Tailscale (binds 0.0.0.0)
 #   PALAIA_TS_LOGIN_SERVER=URL        a self-hosted control server (Headscale)
 #   PALAIA_FIREWALL=on                switch an inactive ufw on (SSH stays open)
+#   PALAIA_NO_AI_TOOLS=1              no helper for the AI tools on this server
+#                                     (palaia can still use an API key); one an
+#                                     earlier run installed is removed. Later
+#                                     runs keep it so until PALAIA_NO_AI_TOOLS=0
 # A key in PALAIA_TSKEY still works but lands in your shell history; prefer
 # the file. The key never appears in a command line: Tailscale reads the file.
 set -eu
@@ -93,7 +98,7 @@ INSTALL_UNIT="palaia-install"
 INSTALL_VARS="PALAIA_SETUP_CODE PALAIA_TSKEY_FILE PALAIA_TSKEY PALAIA_CLOUD PALAIA_CLOUD_WAIT
 PALAIA_CHANNEL PALAIA_IMAGE PALAIA_NO_TAILSCALE PALAIA_TS_LOGIN_SERVER PALAIA_TS_HOSTNAME
 PALAIA_FIREWALL PALAIA_CONTAINER_NAME PALAIA_INSTALL_PORT PALAIA_CLOUD_PORT PALAIA_VOLUME
-PALAIA_FRESH PALAIA_CHECK"
+PALAIA_FRESH PALAIA_CHECK PALAIA_NO_AI_TOOLS PALAIA_INSTALLED_BY"
 # What the check (PALAIA_CHECK=1) reads: where palaia is, never a code or key.
 CHECK_VARS="PALAIA_CONTAINER_NAME PALAIA_INSTALL_PORT PALAIA_CLOUD_PORT PALAIA_VOLUME
 PALAIA_NO_TAILSCALE PALAIA_TS_HOSTNAME PALAIA_CHANNEL PALAIA_IMAGE"
@@ -273,6 +278,19 @@ launch() {
     return "$status"
 }
 
+# SPEC-701: who ran this command, when that is not root. The helper for the
+# AI tools runs as them, so the tools they installed and signed in to are
+# found; the install runs as root in a service of its own and cannot tell.
+launch_installed_by() {
+    if [ "$(id -u)" != "0" ]; then
+        id -un 2>/dev/null || true
+    elif [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != "root" ]; then
+        printf '%s\n' "$SUDO_USER"
+    fi
+}
+# shellcheck disable=SC2034 # launch_options reads it by name
+PALAIA_INSTALLED_BY="$(launch_installed_by)"
+
 # The shell reads all of the text below before `launch` runs, so the install
 # is complete in memory however it arrived (`| sh` reads it from stdin). Its
 # exit status is this command's.
@@ -306,15 +324,86 @@ ADDONS_CONTAINER="${CONTAINER_NAME}-addons"
 CONTROL_VOLUME="${CONTAINER_NAME}_addons_control"
 HOSTNAME_TS="${PALAIA_TS_HOSTNAME:-palaia}"
 LOGIN_SERVER="${PALAIA_TS_LOGIN_SERVER:-}"
-CLOUD="${PALAIA_CLOUD:-1}"
 CLOUD_TARGET="http://127.0.0.1:${CLOUD_PORT}"
+# What this server chose before: cloud access, the helper for the AI tools and
+# the user it runs as. The install keeps them in a file only root may change
+# and reads them on every run, the update button's too; an option set for a
+# run wins and is kept in turn.
+CHOICES_FILE="/etc/palaia/install-choices"
 
 log()  { echo "palaia: $*"; }
 err()  { echo "palaia: ERROR: $*" >&2; }
 die()  { err "$@"; exit 1; }
 
+# A name the helper for the AI tools may run as: a plain user name, not root
+# and not a number.
+plain_user_name() {
+    case "${1:-}" in
+        ''|root|[-.0-9]*|*[!A-Za-z0-9_.-]*) return 1 ;;
+    esac
+    return 0
+}
+
+# What this server chose for $1 before, or nothing. Only a value the option
+# allows counts, from a plain file root owns, so a damaged or planted file
+# changes nothing.
+recall_choice() {
+    if [ ! -f "$CHOICES_FILE" ] || [ -L "$CHOICES_FILE" ] || [ ! -O "$CHOICES_FILE" ]; then
+        return 0
+    fi
+    value="$(sed -n "s/^$1=//p" "$CHOICES_FILE" 2>/dev/null | tail -n1)"
+    case "$1:$value" in
+        PALAIA_CLOUD:[01]|PALAIA_NO_AI_TOOLS:[01]) printf '%s\n' "$value" ;;
+        PALAIA_INSTALLED_BY:*) if plain_user_name "$value"; then printf '%s\n' "$value"; fi ;;
+    esac
+    return 0
+}
+
+# Cloud access for this run, 1 or 0: PALAIA_CLOUD when set, else this
+# server's earlier choice, else on.
+cloud_choice() {
+    choice="${PALAIA_CLOUD:-}"
+    [ -n "$choice" ] || choice="$(recall_choice PALAIA_CLOUD)"
+    if [ "$choice" = "0" ]; then echo 0; else echo 1; fi
+}
+
+# PALAIA_CLOUD set for this run is this server's choice from now on.
+keep_cloud_choice() {
+    [ -z "${PALAIA_CLOUD:-}" ] || remember_choice PALAIA_CLOUD "$CLOUD"
+}
+
+# A rerun of an install made before this server kept its choices: no
+# PALAIA_CLOUD, nothing kept, the setup page did not ask, and palaia's
+# container is here. Cloud access then stays as palaia's Funnel is now, on or
+# off, and is kept from now on; a fresh install offers it as before.
+adopt_cloud_state() {
+    if [ "$CLOUD" = "0" ] || [ "${CLOUD_ASKED:-0}" = "1" ] || [ -n "${PALAIA_CLOUD:-}" ]; then
+        return 0
+    fi
+    [ -z "$(recall_choice PALAIA_CLOUD)" ] || return 0
+    $DOCKER inspect "$CONTAINER_NAME" >/dev/null 2>&1 || return 0
+    state="$($SUDO python3 /opt/palaia/setup-page.py cloud --target "$CLOUD_TARGET" --check-only </dev/null 2>/dev/null)" || true
+    if printf '%s\n' "$state" | grep -q '^cloud_url=.'; then
+        remember_choice PALAIA_CLOUD 1
+    else
+        CLOUD=0
+        remember_choice PALAIA_CLOUD 0
+        log "cloud access stays off, as before; PALAIA_CLOUD=1 turns it on."
+    fi
+}
+
+# Keeps $2 as this server's choice for $1.
+remember_choice() {
+    # shellcheck disable=SC2016
+    if ! { grep -v "^$1=" "$CHOICES_FILE" 2>/dev/null || true; printf '%s=%s\n' "$1" "$2"; } \
+        | $SUDO sh -c 'umask 022; mkdir -p "$(dirname "$1")" && cat > "$1.new" && mv -f "$1.new" "$1"' palaia "$CHOICES_FILE"; then
+        log "WARNING: could not keep ${1}=${2} in ${CHOICES_FILE}; a later run may not know it."
+    fi
+}
+
 SUDO=""
 [ "$(id -u)" = "0" ] || SUDO="sudo"
+CLOUD="$(cloud_choice)"
 
 # Tailscale's own installer ends with "Log in to start using Tailscale by
 # running: tailscale up". Here the setup page (or the key) does that login, and
@@ -506,14 +595,16 @@ setup_page_source() {
 # page shows the time it has left and warns in its last five minutes (#732).
 # Nothing without the code keeps it open.
 #
-# Exit status: 0 once the server is on the tailnet (cloud access on or not),
+# Exit status: 0 once the server is on the tailnet (cloud access on or not set up),
 # 1 when the page closed without the join, 4 when another program holds the
 # port, 5 when `tailscale up` fails: then Tailscale's own lines and the likely
 # cause go to stderr (issue #647), 6 when the server joined only as the page
 # closed (a login at Tailscale finished in its last seconds): it is on the
-# tailnet, but the page could no longer ask about cloud access (#732). Either
-# way the port is closed again the moment it exits; the installer then starts
-# the hub bound to the private-network address only.
+# tailnet, but the page could no longer ask about cloud access (#732), 7 once
+# the server is on the tailnet and the person chose "Keep it private": the
+# installer keeps that choice for every later run, the update button's too.
+# In every case the port is closed again the moment it exits; the installer then
+# starts the hub bound to the private-network address only.
 #
 # `setup-page.py cloud --target URL` runs only the cloud step, without a page:
 # it prints Tailscale's link if one is needed, waits, and ends with a line
@@ -1669,6 +1760,8 @@ def page_main(args):
                     state.cloud.run(state.left)
                     log(f"cloud access: {state.cloud.url or state.cloud.result}.")
                 time.sleep(args.linger)
+                if state.cloud is not None and state.cloud.result == "skipped":
+                    return 7
                 return 0
             left = state.left()
             if left <= 0:
@@ -1921,10 +2014,10 @@ install_updater() {
     updater_path_unit | sed "s|@HOST_DIR@|${host_dir}|g" | $SUDO tee "${UPDATER_UNITS}/palaia-updater.path" >/dev/null
     updater_service_unit | $SUDO tee "${UPDATER_UNITS}/palaia-updater.service" >/dev/null
     # What a re-run needs to find this install again; ports, data and the
-    # tailnet name it reads from the install itself. Never a key or code.
+    # tailnet name it reads from the install itself, and cloud access and the
+    # AI tools' helper from CHOICES_FILE, as every run does. Never a key or code.
     set -- --option "PALAIA_CONTAINER_NAME=${CONTAINER_NAME}"
     [ "${PALAIA_NO_TAILSCALE:-0}" != "1" ] || set -- "$@" --option "PALAIA_NO_TAILSCALE=1"
-    [ -z "${PALAIA_CLOUD:-}" ] || set -- "$@" --option "PALAIA_CLOUD=${PALAIA_CLOUD}"
     [ -z "${PALAIA_TS_LOGIN_SERVER:-}" ] || set -- "$@" --option "PALAIA_TS_LOGIN_SERVER=${PALAIA_TS_LOGIN_SERVER}"
     [ -z "${PALAIA_TS_HOSTNAME:-}" ] || set -- "$@" --option "PALAIA_TS_HOSTNAME=${PALAIA_TS_HOSTNAME}"
     [ -z "${PALAIA_VOLUME:-}" ] || set -- "$@" --option "PALAIA_VOLUME=${VOLUME}"
@@ -3375,12 +3468,17 @@ report_others() {
 
 # What the setup page's exit status ($1, setup-page.py's header lists them)
 # means for the install; sets CLOUD_ASKED=1 when the page asked about cloud
-# access. Before a page that closed counts as a failure, the tailnet is
+# access, and keeps "Keep it private" as this server's choice. Before a page that closed counts as a failure, the tailnet is
 # checked the way a rerun checks it: a login finished at Tailscale just as the
 # page closed joins the server all the same, and that is no failure (#732).
 setup_page_ended() {
     case "$1" in
         0) CLOUD_ASKED=1 ;;
+        7)
+            CLOUD_ASKED=1
+            CLOUD=0
+            remember_choice PALAIA_CLOUD 0
+            log "cloud access stays off, as chosen on the setup page; later runs and updates keep it so. PALAIA_CLOUD=1 turns it on." ;;
         4) port_taken "$PORT" "another program" ;;
         5) die "Tailscale could not join this server (what it said and the likely cause are above)." ;;
         *)
@@ -3409,6 +3507,7 @@ if [ "${PALAIA_CHECK:-0}" = "1" ]; then
     check_report </dev/null
     exit 0
 fi
+keep_cloud_choice
 # The key, if any, goes into a file only root can read; Tailscale reads it
 # from there (`--auth-key=file:`), so it is never a command-line argument.
 if [ -n "${PALAIA_TSKEY_FILE:-}" ]; then
@@ -3640,8 +3739,10 @@ PALAIA_START_ON_TAILNET
     log "tailnet address: ${BIND_ADDR}"
     TS_LOOK="$(ts_look </dev/null)"
 
-    # Cloud access: the setup page already asked; otherwise turn it on here
-    # (Tailscale may print a link to allow it for your tailnet first).
+    # Cloud access: the setup page already asked, or a rerun keeps it as it
+    # is; otherwise turn it on here (Tailscale may print a link to allow it
+    # for your tailnet first).
+    adopt_cloud_state
     if [ "$CLOUD" != "0" ]; then
         if [ "${CLOUD_ASKED:-0}" != "1" ]; then
             log "setting up cloud access (only palaia's AI connection, over HTTPS) ..."
@@ -3711,6 +3812,179 @@ start_fresh() {
 }
 [ "${PALAIA_FRESH:-0}" != "1" ] || start_fresh
 
+# --- The helper for the AI tools on this server (SPEC-701) --------------------
+# palaia can use an AI command-line tool the person has on this server (Claude
+# Code, Codex, Antigravity, Grok), signed in with their own subscription. The
+# hub's container cannot see or start programs on the server, so a small helper
+# does that for it: a systemd service started by a Unix socket in TOOLS_DIR,
+# which the container gets mounted read-only. No TCP port; only the hub's uid
+# may connect. The helper and its units come out of the image just pulled, so
+# they always match the hub. PALAIA_NO_AI_TOOLS=1 skips it (and removes one an
+# earlier run installed); palaia then uses an API key, as compose and app-store
+# installs do.
+#
+# The helper runs as the person who ran the install command (when that is not
+# root: PALAIA_INSTALLED_BY, set by get-palaia.sh), because their tools and
+# sign-ins live in their home; otherwise as the system user palaia-tools, with
+# its own home TOOLS_HOME. Never as root.
+TOOLS_DIR="/var/lib/palaia-tools"
+TOOLS_HOME="${TOOLS_DIR}/home"
+TOOLS_SYSTEM_USER="palaia-tools"
+TOOLS_HELPER_FILE="/usr/local/lib/palaia/palaia-tools-helper.py"
+TOOLS_UNIT_DIR="/etc/systemd/system"
+TOOLS_IMAGE_DIR="/usr/share/palaia/tools-helper"
+TOOLS_PYTHON="/usr/bin/python3"
+TOOLS_SYSTEMD_RUN="/run/systemd/system"
+# The container's part (run_hub): the socket folder, and the hub's address
+# from this server, which every bind case publishes (LOOPBACK_PUBLISH on the
+# tailnet, the 0.0.0.0 publish without it). Empty while no helper runs.
+TOOLS_HELPER_ARGS=""
+
+# The user the helper runs as. $1 is who ran the install command.
+tools_helper_user() {
+    name="${1:-}"
+    if ! plain_user_name "$name"; then
+        echo "$TOOLS_SYSTEM_USER"
+        return 0
+    fi
+    entry="$(getent passwd "$name" 2>/dev/null)" || entry=""
+    found="$(printf '%s\n' "$entry" | cut -d: -f1)"
+    uid="$(printf '%s\n' "$entry" | cut -d: -f3)"
+    home="$(printf '%s\n' "$entry" | cut -d: -f6)"
+    case "$uid" in
+        ''|0|*[!0-9]*) found="" ;;
+    esac
+    if [ "$found" != "$name" ] || [ -z "$home" ] || [ ! -d "$home" ]; then
+        echo "$TOOLS_SYSTEM_USER"
+        return 0
+    fi
+    echo "$name"
+}
+
+# python3 3.9 or newer where the helper's unit runs it; installed with apt
+# when it is missing.
+tools_helper_python() {
+    if [ ! -x "$TOOLS_PYTHON" ] && command -v apt-get >/dev/null 2>&1; then
+        log "  installing python3 for it ..."
+        $SUDO apt-get install -y python3 >/dev/null 2>&1 \
+            || { $SUDO apt-get update >/dev/null 2>&1 && $SUDO apt-get install -y python3 >/dev/null 2>&1; } \
+            || true
+    fi
+    [ -x "$TOOLS_PYTHON" ] \
+        && "$TOOLS_PYTHON" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)' >/dev/null 2>&1
+}
+
+# Copies the helper and its two unit templates out of IMAGE into $1.
+tools_helper_extract() {
+    cid="$($DOCKER create "${IMAGE}" 2>/dev/null)" || return 1
+    copied=0
+    $DOCKER cp "${cid}:${TOOLS_IMAGE_DIR}/." "$1/" >/dev/null 2>&1 && copied=1
+    # -v: the image declares a volume, and `create` made an empty one for it.
+    $DOCKER rm -v "$cid" >/dev/null 2>&1 || true
+    [ "$copied" = "1" ] || return 1
+    for file in palaia-tools-helper.py palaia-tools.socket palaia-tools.service; do
+        [ -s "$1/${file}" ] || return 1
+    done
+}
+
+# The system user palaia-tools and its home, only it may enter.
+tools_helper_system_user() {
+    if ! getent passwd "$TOOLS_SYSTEM_USER" >/dev/null 2>&1; then
+        $SUDO useradd --system --user-group --no-create-home --home-dir "$TOOLS_HOME" \
+            --shell /usr/sbin/nologin "$TOOLS_SYSTEM_USER" >/dev/null || return 1
+    fi
+    $SUDO install -d -m 0755 "$TOOLS_DIR" || return 1
+    $SUDO install -d -m 0700 "$TOOLS_HOME" || return 1
+    $SUDO chown "${TOOLS_SYSTEM_USER}:" "$TOOLS_HOME"
+}
+
+# A unit template ($1) for the helper's user ($2).
+tools_helper_render() {
+    sed "s/@HELPER_USER@/$2/g" "$1"
+}
+
+# PALAIA_NO_AI_TOOLS=1 on a server where an earlier run installed the helper:
+# its units and program go. The tools, their sign-ins and the user they
+# belong to stay.
+remove_tools_helper() {
+    if [ ! -f "${TOOLS_UNIT_DIR}/palaia-tools.socket" ] && [ ! -f "$TOOLS_HELPER_FILE" ]; then
+        log "PALAIA_NO_AI_TOOLS=1: no helper for the AI tools; palaia can use an AI provider's API key."
+        return 0
+    fi
+    $SUDO systemctl disable --now palaia-tools.socket palaia-tools.service >/dev/null 2>&1 || true
+    $SUDO rm -f "${TOOLS_UNIT_DIR}/palaia-tools.socket" "${TOOLS_UNIT_DIR}/palaia-tools.service" "$TOOLS_HELPER_FILE"
+    $SUDO systemctl daemon-reload >/dev/null 2>&1 || true
+    log "PALAIA_NO_AI_TOOLS=1: removed the helper for the AI tools an earlier install set up;"
+    log "  the tools and their sign-ins stay where they are."
+}
+
+# Installs (or replaces) the helper and sets TOOLS_HELPER_ARGS. Whatever it
+# cannot do, it says in one line and leaves out: palaia runs without it.
+install_tools_helper() {
+    TOOLS_HELPER_ARGS=""
+    # PALAIA_NO_AI_TOOLS set for this run is this server's choice from now
+    # on; without it, the earlier choice holds.
+    no_tools="${PALAIA_NO_AI_TOOLS:-}"
+    if [ -n "$no_tools" ]; then
+        [ "$no_tools" = "1" ] || no_tools=0
+        remember_choice PALAIA_NO_AI_TOOLS "$no_tools"
+    else
+        no_tools="$(recall_choice PALAIA_NO_AI_TOOLS)"
+    fi
+    if [ "$no_tools" = "1" ]; then
+        remove_tools_helper
+        return 0
+    fi
+    log "installing a small helper so palaia can use the AI tools on this server (Claude Code, Codex, Antigravity, Grok) that you sign in to. Skip it with PALAIA_NO_AI_TOOLS=1."
+    if [ ! -d "$TOOLS_SYSTEMD_RUN" ] || ! command -v systemctl >/dev/null 2>&1; then
+        log "  skipped: the helper needs systemd, which this server does not run. palaia can use an AI provider's API key instead."
+        return 0
+    fi
+    if ! tools_helper_python; then
+        log "  skipped: the helper needs python3 3.9 or newer (${TOOLS_PYTHON}), which this server does not have. palaia can use an AI provider's API key instead."
+        return 0
+    fi
+    tools_src="$(mktemp -d)"
+    if ! tools_helper_extract "$tools_src"; then
+        rm -rf "$tools_src"
+        log "  skipped: the image ${IMAGE} carries no helper."
+        return 0
+    fi
+    # A run as root alone (the update button's, a root shell) cannot tell who
+    # installed palaia: the user an earlier run chose for the helper stays.
+    installed_by="${PALAIA_INSTALLED_BY:-}"
+    [ -n "$installed_by" ] || installed_by="$(recall_choice PALAIA_INSTALLED_BY)"
+    tools_user="$(tools_helper_user "$installed_by")"
+    remember_choice PALAIA_INSTALLED_BY "$tools_user"
+    if [ "$tools_user" = "$TOOLS_SYSTEM_USER" ] && ! tools_helper_system_user; then
+        rm -rf "$tools_src"
+        log "  skipped: could not set up the system user ${TOOLS_SYSTEM_USER} for it."
+        return 0
+    fi
+    $SUDO install -d -m 0755 "$TOOLS_DIR" "$(dirname "$TOOLS_HELPER_FILE")"
+    $SUDO install -m 0644 "${tools_src}/palaia-tools-helper.py" "$TOOLS_HELPER_FILE"
+    for unit in palaia-tools.socket palaia-tools.service; do
+        tools_helper_render "${tools_src}/${unit}" "$tools_user" | $SUDO tee "${TOOLS_UNIT_DIR}/${unit}" >/dev/null
+        $SUDO chmod 644 "${TOOLS_UNIT_DIR}/${unit}"
+    done
+    rm -rf "$tools_src"
+    $SUDO systemctl daemon-reload >/dev/null 2>&1 || true
+    # A re-run replaces a running helper: stopped here, the socket starts the
+    # new one on the hub's next request.
+    $SUDO systemctl stop palaia-tools.service palaia-tools.socket >/dev/null 2>&1 || true
+    if ! $SUDO systemctl enable --now palaia-tools.socket >/dev/null 2>&1; then
+        log "  WARNING: its socket did not start ('journalctl -u palaia-tools.socket' shows why); palaia runs without it."
+        return 0
+    fi
+    TOOLS_HELPER_ARGS="-v ${TOOLS_DIR}:/palaia-tools:ro -e PALAIA_TOOLS_SOCKET=/palaia-tools/helper.sock -e PALAIA_TOOLS_HUB_URL=http://127.0.0.1:${PORT}"
+    if [ "$tools_user" = "$TOOLS_SYSTEM_USER" ]; then
+        log "  it runs as the system user ${TOOLS_SYSTEM_USER} (home ${TOOLS_HOME}), never as root."
+    else
+        log "  it runs as ${tools_user}, who installed palaia, so the tools ${tools_user} signed in to are found; never as root."
+    fi
+}
+install_tools_helper
+
 # --- Container --------------------------------------------------------------
 if $DOCKER inspect "${CONTAINER_NAME}" >/dev/null 2>&1; then
     # Keep the data the existing container uses: a volume or folder chosen
@@ -3750,6 +4024,7 @@ run_hub() {
         -e PALAIA_CLOUD_HOST_PORT="${CLOUD_PORT}" \
         -e PALAIA_HUB_HOST_PORT="${PORT}" \
         -e PALAIA_SELF_RESTART=1 \
+        $TOOLS_HELPER_ARGS \
         -v "${VOLUME}:/data" \
         -v "${CONTROL_VOLUME}:/run/palaia-addons" \
         --restart unless-stopped \

@@ -31,8 +31,9 @@ dependencies = [
     # Issue #493: the dashboard's view of an add-on's screen is a WebSocket
     # the hub relays to the add-on (palaia_hub.market.screen) — the client
     # side, and uvicorn's server side, which needs a WebSocket library to
-    # accept one at all. It already arrives with fastmcp.
-    "websockets>=15",
+    # accept one at all. SPEC-701's sign-in terminal is such a WebSocket too.
+    # It already arrives with fastmcp.
+    "websockets>=17.4",
 ]
 
 [project.scripts]
@@ -100,6 +101,12 @@ target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
+
+[tool.ruff.lint.per-file-ignores]
+# The SPEC-701 host helper runs on the host's own python3 >= 3.9, where
+# asyncio.TimeoutError is not yet the builtin TimeoutError (UP041 would
+# rewrite it into a bug there).
+"src/palaia_hub/aitools/helper.py" = ["UP041"]
 
 [tool.mypy]
 python_version = "3.12"

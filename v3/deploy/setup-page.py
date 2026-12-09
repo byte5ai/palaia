@@ -21,14 +21,16 @@
 # page shows the time it has left and warns in its last five minutes (#732).
 # Nothing without the code keeps it open.
 #
-# Exit status: 0 once the server is on the tailnet (cloud access on or not),
+# Exit status: 0 once the server is on the tailnet (cloud access on or not set up),
 # 1 when the page closed without the join, 4 when another program holds the
 # port, 5 when `tailscale up` fails: then Tailscale's own lines and the likely
 # cause go to stderr (issue #647), 6 when the server joined only as the page
 # closed (a login at Tailscale finished in its last seconds): it is on the
-# tailnet, but the page could no longer ask about cloud access (#732). Either
-# way the port is closed again the moment it exits; the installer then starts
-# the hub bound to the private-network address only.
+# tailnet, but the page could no longer ask about cloud access (#732), 7 once
+# the server is on the tailnet and the person chose "Keep it private": the
+# installer keeps that choice for every later run, the update button's too.
+# In every case the port is closed again the moment it exits; the installer then
+# starts the hub bound to the private-network address only.
 #
 # `setup-page.py cloud --target URL` runs only the cloud step, without a page:
 # it prints Tailscale's link if one is needed, waits, and ends with a line
@@ -1184,6 +1186,8 @@ def page_main(args):
                     state.cloud.run(state.left)
                     log(f"cloud access: {state.cloud.url or state.cloud.result}.")
                 time.sleep(args.linger)
+                if state.cloud is not None and state.cloud.result == "skipped":
+                    return 7
                 return 0
             left = state.left()
             if left <= 0:

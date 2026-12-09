@@ -140,9 +140,14 @@ def test_resolve_profiles_unknown_upstream_still_raises() -> None:
         resolve_profiles(settings, [], default_profile="default")
 
 
-def test_resolve_full_gateway_profiles_adds_curator_profile_when_enabled() -> None:
-    config = HubConfig(curator={"enabled": True})
-
+@pytest.mark.parametrize(
+    "config",
+    [HubConfig(curator={"enabled": True}), HubConfig()],
+    ids=["curator-enabled", "model-choice-decides-at-runtime"],
+)
+def test_resolve_full_gateway_profiles_adds_curator_profile(config: HubConfig) -> None:
+    # SPEC-701: the model choice switches the curator on while the hub runs,
+    # so its profile exists on every hub with a vault.
     profiles = resolve_full_gateway_profiles(config, ["work"], default_profile="default")
 
     paths = {p.path for p in profiles}

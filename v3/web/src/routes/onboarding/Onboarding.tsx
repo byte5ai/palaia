@@ -33,7 +33,7 @@ import { Field, Input } from "../../components/Field";
 import { RestartButton, RestartCallout } from "../../components/RestartHub";
 import { StatusPill } from "../../components/StatusPill";
 import { Stepper, StepperPanel, type StepperStep } from "../../components/Stepper";
-import type { SetupStatus } from "../../lib/api/client";
+import type { ModelView, SetupStatus } from "../../lib/api/client";
 import { api } from "../../lib/api/client";
 import { nearbyCode } from "../../lib/clipboard";
 import { describeApiError } from "../../lib/errors";
@@ -46,6 +46,7 @@ import { useCopy } from "../../lib/useCopy";
 import { ArrowRightIcon, CopyIcon } from "../../shell/icons";
 import { CloudStep } from "./CloudStep";
 import { ConnectStep } from "./ConnectStep";
+import { ModelStep } from "./ModelStep";
 import { onboardingMessages } from "./Onboarding.messages";
 import { RestartByHand } from "./RestartByHand";
 import "./onboarding.css";
@@ -54,6 +55,7 @@ import {
   goalOf,
   type Goal,
   isStepOf,
+  type ModelAnswer,
   signInPending,
   type StepId,
   stepViews,
@@ -95,10 +97,30 @@ function Setup() {
   // the step list): a status poll that finds a step done must not pull the
   // page away from the result they are reading.
   const [pinned, setPinned] = useState<StepId | "done" | null>(null);
+  // SPEC-701: the model choice, read once; `null` on a hub without it
+  // (no model step then), `undefined` until it answered.
+  const [model, setModel] = useState<ModelView | null | undefined>(undefined);
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .model()
+      .then((answer) => {
+        if (!cancelled) setModel(answer);
+      })
+      .catch(() => {
+        if (!cancelled) setModel(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
-  const views = useMemo(() => (status ? stepViews(status) : []), [status]);
+  const views = useMemo(
+    () => (status ? stepViews(status, modelAnswer(model)) : []),
+    [status, model],
+  );
   const open = status ? firstOpenStep(views) : null;
-  if (status && pinned === null) {
+  if (status && model !== undefined && pinned === null) {
     const asked = params.get("step");
     setPinned(isStepOf(views, asked) ? asked : (open ?? "done"));
   }
@@ -120,9 +142,9 @@ function Setup() {
     current !== "cloud" &&
     !(current === "account" && signInPending(status));
 
-  async function next() {
+  async function next(latestModel: ModelView | null | undefined = model) {
     const latest = await refresh();
-    if (latest) setPinned(firstOpenStep(stepViews(latest)) ?? "done");
+    if (latest) setPinned(firstOpenStep(stepViews(latest, modelAnswer(latestModel))) ?? "done");
   }
 
   const index = current === "done" ? views.length : views.findIndex((v) => v.id === current);
@@ -132,6 +154,7 @@ function Setup() {
     account: t.stepAccount,
     cloud: t.stepCloud,
     connect: t.stepConnect,
+    model: t.stepModel,
   };
   const steps: StepperStep[] = [
     ...views.map((view, i) => ({
@@ -164,7 +187,7 @@ function Setup() {
         ) : null
       }
     >
-      {!status ? (
+      {!status || model === undefined ? (
         <StepperPanel title={error ? t.cantReach : t.loading}>
           {error ? (
             <Callout tone="error" title={t.noAnswerTitle}>
@@ -209,11 +232,25 @@ function Setup() {
               }}
             />
           ) : null}
+          {current === "model" && model ? (
+            <ModelStep
+              status={status}
+              model={model}
+              onDone={async (saved) => {
+                setModel(saved);
+                await next(saved);
+              }}
+            />
+          ) : null}
           {current === "done" ? <DoneStep status={status} onFinish={finish} /> : null}
         </div>
       )}
     </Stepper>
   );
+}
+
+function modelAnswer(model: ModelView | null | undefined): ModelAnswer | null {
+  return model ? { chosen: model.choice !== "none" } : null;
 }
 
 function ContinueButton({ onClick, label }: { onClick: () => void; label?: string }) {

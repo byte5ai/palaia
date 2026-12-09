@@ -73,6 +73,10 @@ class CuratorWiring:
     _auto_apply: bool = field(default=True, repr=False)
     _mounts: list[VaultMountConfig] = field(default_factory=list, repr=False)
 
+    def active(self) -> bool:
+        """Does a model run the curator right now? (SPEC-701; read live.)"""
+        return self.scheduler.is_active()
+
     async def aclose(self) -> None:
         await self.scheduler.aclose()
         if self.stash_store is not None:
@@ -157,6 +161,7 @@ def build_curator(
     with_stash: bool = True,
     stash_service: StashService | None = None,
     subscribe: SchedulerSubscribe | None = None,
+    active: Callable[[], bool] | None = None,
 ) -> CuratorWiring:
     """Assemble runners, appliers, the scheduler and the profile guard.
 
@@ -189,6 +194,13 @@ def build_curator(
         subscribe: the event bus's ``on()``, so a capture wakes the curator
             (debounced). Omitted, the scheduler runs on its interval only —
             which is what the one-shot CLI wants.
+        active: whether a model is chosen, asked before every scheduled
+            pass (:class:`~palaia_hub.curator.service.CuratorScheduler`).
+            The hub passes its model runner's live answer
+            (:meth:`palaia_hub.aitools.runner.ModelSessionRunner.active`),
+            which is what lets it build the curator on every start and let
+            the dashboard's model choice switch it on and off. Omitted,
+            every pass runs.
     """
     settings = config.curator
     stash_store: StashStore | None = None
@@ -231,6 +243,7 @@ def build_curator(
         debounce_seconds=settings.debounce_seconds,
         interval_seconds=settings.interval_seconds,
         subscribe=subscribe,
+        active=active,
     )
     return CuratorWiring(
         scheduler=scheduler,

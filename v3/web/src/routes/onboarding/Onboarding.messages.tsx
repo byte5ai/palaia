@@ -25,6 +25,7 @@ export const onboardingMessages = defineMessages("onboarding", {
     stepAccount: "Your account",
     stepCloud: "Cloud access",
     stepConnect: "Connect an AI app",
+    stepModel: "Tidying up",
     stepDone: "Done",
     // How you'll use palaia
     goalTitle: "How do you want to use palaia?",
@@ -139,6 +140,7 @@ export const onboardingMessages = defineMessages("onboarding", {
     stepAccount: "Dein Konto",
     stepCloud: "Cloud-Zugang",
     stepConnect: "Eine KI-App verbinden",
+    stepModel: "Aufräumen",
     stepDone: "Fertig",
     goalTitle: "Wie willst du palaia nutzen?",
     goalDescription: "Du kannst das später unter Settings › Access & sign-in ändern.",

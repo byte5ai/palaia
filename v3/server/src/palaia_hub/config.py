@@ -33,6 +33,7 @@ from pydantic import (
 # Issue #187: the similar-note threshold's measured default. The nudges
 # package imports only the stdlib — nothing from MCP, the gateway or the
 # vault — so it is as safe to import this early as the modules below.
+from .aitools.model_settings import ModelSettings
 from .nudges.models import DEFAULT_SIMILAR_NOTE_THRESHOLD
 
 # SPEC-502: the hub's one on-disk posture rule, applied to `config.yaml`
@@ -1165,6 +1166,10 @@ class HubConfig(BaseModel):
     nudges: NudgeSettings = Field(default_factory=NudgeSettings)
     oauth: OAuthSettings = Field(default_factory=OAuthSettings)
     curator: CuratorSettings = Field(default_factory=CuratorSettings)
+    #: Which model the curator and consolidation use (SPEC-701): an AI tool
+    #: on the palaia server, an API key, or none. See
+    #: :class:`palaia_hub.aitools.model_settings.ModelSettings`.
+    model: ModelSettings = Field(default_factory=ModelSettings)
     exposure: ExposureSettings = Field(default_factory=ExposureSettings)
     market: MarketSettings = Field(default_factory=MarketSettings)
     #: Where this hub writes its own backups (issue #297). Empty by default.

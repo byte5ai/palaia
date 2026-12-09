@@ -181,6 +181,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/ws-tickets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Issue Ticket
+         * @description A one-time ticket for opening the WebSocket at ``path``.
+         */
+        post: operations["issue_ticket_api_ws_tickets_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/mode": {
         parameters: {
             query?: never;
@@ -394,10 +414,239 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/ai-tools": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Ai Tools */
+        get: operations["get_ai_tools_api_ai_tools_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ai-tools/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Refresh Ai Tools */
+        post: operations["refresh_ai_tools_api_ai_tools_refresh_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ai-tools/{tool}/install": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Install Tool */
+        post: operations["install_tool_api_ai_tools__tool__install_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ai-tools/{tool}/agent-sign-in": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Agent Sign In
+         * @description Start a tool's sign-in for an AI app; answers with the link and code.
+         */
+        post: operations["agent_sign_in_api_ai_tools__tool__agent_sign_in_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ai-tools/sign-ins/{sign_in_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Agent Sign In State */
+        get: operations["agent_sign_in_state_api_ai_tools_sign_ins__sign_in_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ai-tools/sign-ins/{sign_in_id}/code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Agent Sign In Code */
+        post: operations["agent_sign_in_code_api_ai_tools_sign_ins__sign_in_id__code_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ai-tools/{tool}/sign-out": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sign Out */
+        post: operations["sign_out_api_ai_tools__tool__sign_out_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/model": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Model */
+        get: operations["get_model_api_model_get"];
+        /** Put Model */
+        put: operations["put_model_api_model_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * AgentSignInOut
+         * @description A sign-in an AI app started (SPEC-703): what to hand to the user.
+         */
+        AgentSignInOut: {
+            /** Sign In Id */
+            sign_in_id: string;
+            /**
+             * Tool
+             * @enum {string}
+             */
+            tool: "claude" | "codex" | "agy" | "grok";
+            /** Running */
+            running: boolean;
+            /** Link */
+            link: string | null;
+            /** Links */
+            links: string[];
+            /** Device Code */
+            device_code: string | null;
+            /** Asks For Code */
+            asks_for_code: boolean;
+            /** Exit Code */
+            exit_code: number | null;
+            /** Timed Out */
+            timed_out: boolean;
+            /** Expires In */
+            expires_in: number;
+            /** Signed In */
+            signed_in?: boolean | null;
+        };
+        /** AiToolsView */
+        AiToolsView: {
+            /** Available */
+            available: boolean;
+            /** Reason */
+            reason?: string | null;
+            helper?: components["schemas"]["HelperOut"] | null;
+            /** Tools */
+            tools?: components["schemas"]["ToolOut"][];
+        };
+        /**
+         * ApiModelSettings
+         * @description An API provider, its model and the monthly spending limit.
+         */
+        ApiModelSettings: {
+            /**
+             * Provider
+             * @default anthropic
+             * @enum {string}
+             */
+            provider: "anthropic" | "openai" | "gemini" | "xai" | "openai_compatible";
+            /**
+             * Model
+             * @default
+             */
+            model: string;
+            /** Base Url */
+            base_url?: string | null;
+            /**
+             * Monthly Limit Usd
+             * @default 10
+             */
+            monthly_limit_usd: number;
+            /** Price Input Per Mtok */
+            price_input_per_mtok?: number | null;
+            /** Price Output Per Mtok */
+            price_output_per_mtok?: number | null;
+        };
+        /** ApiSettingsOut */
+        ApiSettingsOut: {
+            /**
+             * Provider
+             * @enum {string}
+             */
+            provider: "anthropic" | "openai" | "gemini" | "xai" | "openai_compatible";
+            /** Model */
+            model: string;
+            /** Base Url */
+            base_url: string | null;
+            /** Monthly Limit Usd */
+            monthly_limit_usd: number;
+            /** Price Input Per Mtok */
+            price_input_per_mtok: number | null;
+            /** Price Output Per Mtok */
+            price_output_per_mtok: number | null;
+            /** Has Key */
+            has_key: boolean;
+        };
         /** ChecklistItemOut */
         ChecklistItemOut: {
             /** Id */
@@ -460,6 +709,19 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** HelperOut */
+        HelperOut: {
+            /** Version */
+            version: string;
+            /** User */
+            user: string;
+            /** Arch */
+            arch: string;
+            /** Glibc */
+            glibc: string | null;
+            /** Mem Mb */
+            mem_mb: number;
+        };
         /**
          * ModeChangeRequest
          * @description The wizard's "change mode" step. Every field is optional — send only
@@ -513,6 +775,38 @@ export interface components {
             tunnel: string | null;
         };
         /**
+         * ModelUpdate
+         * @description ``PUT /api/model``. Omitted ``tool``/``api`` keep their current value.
+         */
+        ModelUpdate: {
+            /**
+             * Choice
+             * @enum {string}
+             */
+            choice: "none" | "tool" | "api";
+            /** Tool */
+            tool?: ("claude" | "codex" | "agy" | "grok") | null;
+            api?: components["schemas"]["ApiModelSettings"] | null;
+        };
+        /** ModelView */
+        ModelView: {
+            /**
+             * Choice
+             * @enum {string}
+             */
+            choice: "none" | "tool" | "api";
+            /** Tool */
+            tool: ("claude" | "codex" | "agy" | "grok") | null;
+            api: components["schemas"]["ApiSettingsOut"] | null;
+            /** Providers */
+            providers: components["schemas"]["ProviderOut"][];
+            usage: components["schemas"]["UsageOut"] | null;
+            /** Runner Override */
+            runner_override: boolean;
+            /** Curator Active */
+            curator_active: boolean;
+        };
+        /**
          * OwnerAccountState
          * @description Whether the hub has an owner account. Deliberately nothing more.
          */
@@ -530,6 +824,26 @@ export interface components {
             requested_at: string | null;
             /** Taken */
             taken: boolean;
+        };
+        /** ProviderOut */
+        ProviderOut: {
+            /**
+             * Id
+             * @enum {string}
+             */
+            id: "anthropic" | "openai" | "gemini" | "xai" | "openai_compatible";
+            /** Label */
+            label: string;
+            /** Default Model */
+            default_model: string;
+            /** Needs Base Url */
+            needs_base_url: boolean;
+            /** Key Secret */
+            key_secret: string;
+            /** Default Price Input Per Mtok */
+            default_price_input_per_mtok: number;
+            /** Default Price Output Per Mtok */
+            default_price_output_per_mtok: number;
         };
         /** RestartOut */
         RestartOut: {
@@ -592,7 +906,7 @@ export interface components {
             /** Goal */
             goal: ("cloud" | "private") | null;
             /** Skipped */
-            skipped: ("account" | "cloud" | "client")[];
+            skipped: ("account" | "cloud" | "client" | "model")[];
             /** Owner Configured */
             owner_configured: boolean;
             /** Vaults */
@@ -643,7 +957,69 @@ export interface components {
             /** Completed */
             completed?: boolean | null;
             /** Skipped */
-            skipped?: ("account" | "cloud" | "client")[] | null;
+            skipped?: ("account" | "cloud" | "client" | "model")[] | null;
+        };
+        /** SignInCodeIn */
+        SignInCodeIn: {
+            /** Code */
+            code: string;
+        };
+        /** SignOutOut */
+        SignOutOut: {
+            /** Ok */
+            ok: boolean;
+            /** Code */
+            code: number;
+        };
+        /** TicketOut */
+        TicketOut: {
+            /** Ticket */
+            ticket: string;
+            /** Expires In */
+            expires_in: number;
+        };
+        /** TicketRequest */
+        TicketRequest: {
+            /** Path */
+            path: string;
+        };
+        /** ToolOut */
+        ToolOut: {
+            /**
+             * Tool
+             * @enum {string}
+             */
+            tool: "claude" | "codex" | "agy" | "grok";
+            /** Label */
+            label: string;
+            /** Found */
+            found: boolean;
+            /** Path */
+            path: string | null;
+            /** Version */
+            version: string | null;
+            /** Signed In */
+            signed_in: boolean | null;
+            /** Plan */
+            plan: string | null;
+            /**
+             * Confinement
+             * @enum {string}
+             */
+            confinement: "passed" | "failed" | "pending";
+            /** Confinement Reason */
+            confinement_reason: string | null;
+            /** Can Sign Out */
+            can_sign_out: boolean;
+            /** Sign In Hint */
+            sign_in_hint: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "not_installed" | "signed_out" | "signed_in" | "cannot_confine" | "checking";
+            /** Ram Warning */
+            ram_warning: boolean;
         };
         /** TunnelGuidanceOut */
         TunnelGuidanceOut: {
@@ -797,6 +1173,21 @@ export interface components {
             kind: "installer" | "pi";
             /** Updater Version */
             updater_version: number | null;
+        };
+        /** UsageOut */
+        UsageOut: {
+            /** Month */
+            month: string;
+            /** Cost Usd */
+            cost_usd: number;
+            /** Input Tokens */
+            input_tokens: number;
+            /** Output Tokens */
+            output_tokens: number;
+            /** Runs */
+            runs: number;
+            /** Limit Reached */
+            limit_reached: boolean;
         };
         /** ValidationError */
         ValidationError: {
@@ -1019,6 +1410,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+        };
+    };
+    issue_ticket_api_ws_tickets_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TicketRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -1370,6 +1794,258 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OwnerAccountState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_ai_tools_api_ai_tools_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiToolsView"];
+                };
+            };
+        };
+    };
+    refresh_ai_tools_api_ai_tools_refresh_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiToolsView"];
+                };
+            };
+        };
+    };
+    install_tool_api_ai_tools__tool__install_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tool: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    agent_sign_in_api_ai_tools__tool__agent_sign_in_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tool: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentSignInOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    agent_sign_in_state_api_ai_tools_sign_ins__sign_in_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sign_in_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentSignInOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    agent_sign_in_code_api_ai_tools_sign_ins__sign_in_id__code_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sign_in_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SignInCodeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentSignInOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sign_out_api_ai_tools__tool__sign_out_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tool: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignOutOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_model_api_model_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelView"];
+                };
+            };
+        };
+    };
+    put_model_api_model_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModelUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelView"];
                 };
             };
             /** @description Validation Error */

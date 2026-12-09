@@ -316,6 +316,29 @@ async def test_the_dashboards_own_requests_pass(
 
 
 @pytest.mark.anyio
+async def test_the_dashboards_ai_tool_install_reaches_the_route(
+    private_hub: ProductionApp, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """SPEC-701: the install streams NDJSON back, but its request is JSON like
+    every other write (`postForLines` in `web/src/lib/api/client.ts`)."""
+    monkeypatch.delenv("PALAIA_TOOLS_SOCKET", raising=False)
+    own = {"sec-fetch-site": "same-origin", "origin": BASE_URL}
+    async with _client(private_hub.app) as client:
+        dashboard = await client.post(
+            "/api/ai-tools/codex/install",
+            json={},
+            headers={**own, "accept": "application/x-ndjson"},
+        )
+        bare = await client.post(
+            "/api/ai-tools/codex/install", headers={**own, "accept": "application/x-ndjson"}
+        )
+    # The route's own answer: this hub has no helper for the AI tools.
+    assert dashboard.status_code == 503, dashboard.text
+    assert dashboard.json()["code"] == "helper_unavailable"
+    assert (bare.status_code, bare.json()["detail"]) == (415, NOT_JSON_DETAIL)
+
+
+@pytest.mark.anyio
 async def test_a_client_that_is_not_a_browser_passes(private_hub: ProductionApp) -> None:
     """No `Sec-Fetch-Site`, JSON (with or without a charset), or a bare `DELETE`."""
     async with _client(private_hub.app) as client:

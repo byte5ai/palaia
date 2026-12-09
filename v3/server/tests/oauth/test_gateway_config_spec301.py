@@ -69,7 +69,9 @@ async def test_oauth_resources_follow_gateway_profiles_with_no_oauth_profiles_se
     assert oauth_server is not None
     # The AS learned about both profiles from `gateway:`, with no
     # `oauth.profiles` in sight — deliverable #3's "one source of truth".
-    assert set(oauth_server.resources.profiles) == {"alpha", "beta"}
+    # The curator's own profile is mounted on every hub with a memory
+    # (SPEC-701), so it is a resource of the same truth.
+    assert set(oauth_server.resources.profiles) == {"alpha", "beta", "curator"}
 
     production = await build_production_app(config, home=tmp_path, oauth_server=oauth_server)
     app = production.app

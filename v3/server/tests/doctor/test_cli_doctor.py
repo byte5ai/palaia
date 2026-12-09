@@ -56,6 +56,7 @@ def test_the_json_report_carries_every_check(capsys: pytest.CaptureFixture[str])
         "search",
         "clients",
         "storage",
+        "model",
     ]
     assert payload["counts"]["error"] == 0
     vaults = next(check for check in payload["checks"] if check["id"] == "vaults")

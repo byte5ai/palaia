@@ -89,16 +89,26 @@ copies or stores them.
    server (per-run config where the tool supports it — `claude
    --strict-mcp-config --mcp-config`, `codex -c mcp_servers.…`; a
    dedicated config entry otherwise); built-in tools off (`claude --tools
-   ""`, `codex` read-only sandbox with the shell tool off, `agy`/`grok`
-   deny rules and `--tools`); a turn limit where the tool has one and a
-   wall-clock limit always; output as JSON. The palaia token in a run is a
+   ""`, `codex` read-only sandbox with the shell tool off; `agy` has no
+   `--tools` flag, so it runs a per-run custom agent with an empty tool
+   list plus deny rules for commands, file writes and web access in a
+   per-run settings file, with only palaia's MCP server allowed; `grok`
+   gets `--tools`/`--disallowed-tools`, deny rules, its own sandbox
+   profile and a palaia-owned `GROK_HOME`, because it has no per-run MCP
+   config); a turn limit where the tool has one and a wall-clock limit
+   always; output as JSON. The palaia token in a run is a
    short-lived token for the curator or consolidation profile only.
 5. **Restriction check before first use.** For every tool version, the
    helper runs one canary session that asks the tool to run a shell command
    and to write a file. If anything happens on disk, the tool is reported
    as "found, but cannot be confined" and is not offered. (Needed because
-   `agy` restricts tools only through permission rules, with an open
-   bypass report — google-antigravity/antigravity-cli#1473.)
+   `agy` and `grok` restrict tools only through config files and
+   permission rules whose effect shows only in a run: in `agy` some tools
+   stay available even with an empty tool list (`manage_task`,
+   google-antigravity/antigravity-cli#1015), and old tool names in a
+   custom agent's tool list also unlock the new ones
+   (google-antigravity/antigravity-cli#1473, a naming bug, not a bypass
+   of deny rules).)
 6. **Logs** each run (tool, duration, outcome, no prompt content) to the
    journal; failures surface in the hub as `doctor.finding`.
 

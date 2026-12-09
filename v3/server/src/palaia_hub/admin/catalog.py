@@ -21,6 +21,9 @@ import binascii
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
+from ..aitools.agent_sign_in import screen_text
+from ..aitools.api import ModelUpdate, SignInCodeIn
+from ..aitools.model_settings import api_key_secret_name
 from ..auth.routes import CreateTokenRequest, HubAdminRequest
 from ..automations.routes import (
     CreateAutomationRequest,
@@ -91,7 +94,9 @@ ROUTE_EXCEPTIONS: dict[tuple[str, str], str] = {
     ),
     ("POST", "/api/ws-tickets"): (
         "Hands the dashboard a one-time ticket for opening one of its own WebSockets "
-        "(an add-on's screen); it changes nothing, and an app has no screen to open."
+        "(an add-on's screen, an AI tool's sign-in terminal); it changes nothing, and an "
+        "app has no screen to open. An app signs an AI tool in with "
+        "palaia_ai_tool_sign_in, which answers with the link and the code."
     ),
     ("POST", "/telegram/webhook/{bot}"): (
         "Telegram's own delivery address for incoming messages, checked by Telegram's "
@@ -1577,6 +1582,171 @@ def automations_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
 # ---------------------------------------------------------------------- build
 
 
+# -------------------------------------------------------------------- AI tools
+
+_TOOL_PARAM = {"tool": "claude, codex, agy (Antigravity) or grok (Grok Build)."}
+#: Output lines of an install the tool answers with (the end, where errors are).
+_INSTALL_TAIL_LINES = 25
+
+
+def ai_tools_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
+    """SPEC-701's AI tools on the palaia server, and the model choice."""
+
+    async def install(context: CallContext, arguments: dict[str, Any]) -> Any:
+        frames = await context.route(
+            "POST", "/api/ai-tools/{tool}/install", path_params={"tool": arguments["tool"]}
+        )
+        text: list[str] = []
+        exit_code: int | None = None
+        for frame in frames if isinstance(frames, list) else []:
+            if not isinstance(frame, dict):
+                continue
+            if frame.get("type") == "output":
+                text.append(str(frame.get("text", "")))
+            elif frame.get("type") == "exit":
+                exit_code = frame.get("code")
+            elif frame.get("type") == "error":
+                raise AdminToolError(str(frame.get("message") or "The install failed."))
+        return {
+            "installed": exit_code == 0,
+            "exit_code": exit_code,
+            "output_tail": screen_text("".join(text).encode()).splitlines()[-_INSTALL_TAIL_LINES:],
+            "next": "Check the tool's row with palaia_ai_tools_status, then sign in.",
+        }
+
+    async def install_preview(context: CallContext, arguments: dict[str, Any]) -> str:
+        return (
+            f"download and run the official installer of {arguments.get('tool')} on the "
+            "palaia server, as the user palaia's helper runs as."
+        )
+
+    async def model_preview(context: CallContext, arguments: dict[str, Any]) -> str:
+        api = arguments.get("api") or {}
+        provider = api.get("provider", "the chosen provider")
+        return (
+            f"use an API key for {provider} for palaia's background work: every run is "
+            "billed by the provider, up to the monthly spending limit. The key must be "
+            f"stored first (palaia_secret_set, name {api_key_secret_name(provider)!r})."
+            if provider in ("anthropic", "openai", "gemini", "xai", "openai_compatible")
+            else "use an API key for palaia's background work, billed per use."
+        )
+
+    return [
+        AdminToolSpec(
+            name="palaia_ai_tools_status",
+            family="ai_tools",
+            description=(
+                "The AI tools on this server (Claude Code, Codex, Antigravity, Grok "
+                "Build): installed or not, version, signed in, plan, and whether the tool "
+                "is confirmed to stay limited to the memories."
+            ),
+            parameters=object_schema({}),
+            handler=_get("/api/ai-tools"),
+            read_only=True,
+        ),
+        route_tool(
+            "palaia_ai_tools_check",
+            "ai_tools",
+            "Look again which AI tools are installed on this server and signed in (after "
+            "the user changed one by hand).",
+            "POST",
+            "/api/ai-tools/refresh",
+        ),
+        AdminToolSpec(
+            name="palaia_ai_tool_install",
+            family="ai_tools",
+            description=(
+                "Install an AI tool on this server with its vendor's official "
+                "installer. Answers when the installer has finished."
+            ),
+            parameters=object_schema(
+                {"tool": string_param(_TOOL_PARAM["tool"]), CONFIRM_ARG: CONFIRM_SCHEMA},
+                ["tool"],
+            ),
+            handler=install,
+            routes=(RouteRef("POST", "/api/ai-tools/{tool}/install"),),
+            confirm="always",
+            preview=install_preview,
+        ),
+        route_tool(
+            "palaia_ai_tool_sign_in",
+            "ai_tools",
+            "Start signing in to an AI tool on this server with the user's own "
+            "account. Answers with `link` (the user opens it) and, for most tools, "
+            "`device_code` (the user enters it there): hand both to the user. When "
+            "`asks_for_code` is true, the browser shows the user a code afterwards: ask "
+            "for it and pass it to palaia_ai_tool_sign_in_code. Otherwise ask for the "
+            "state with palaia_ai_tool_sign_in_status once the user is done. Open 15 minutes. "
+            "Grok Build signs in from the dashboard only.",
+            "POST",
+            "/api/ai-tools/{tool}/agent-sign-in",
+            params=_TOOL_PARAM,
+        ),
+        route_tool(
+            "palaia_ai_tool_sign_in_code",
+            "ai_tools",
+            "Pass the code the browser showed the user into a running sign-in "
+            "(one that answered asks_for_code). Answers whether the tool is "
+            "now signed in.",
+            "POST",
+            "/api/ai-tools/sign-ins/{sign_in_id}/code",
+            body=SignInCodeIn,
+            params={"sign_in_id": "The sign_in_id sign-in answered with."},
+            secret_args=("code",),
+        ),
+        route_tool(
+            "palaia_ai_tool_sign_in_status",
+            "ai_tools",
+            "Whether a sign-in started with the sign-in tool is still waiting, and "
+            "once it ended, whether the tool is signed in.",
+            "GET",
+            "/api/ai-tools/sign-ins/{sign_in_id}",
+            params={"sign_in_id": "The sign_in_id sign-in answered with."},
+            read_only=True,
+        ),
+        route_tool(
+            "palaia_ai_tool_sign_out",
+            "ai_tools",
+            "Sign an AI tool on this server out of the user's account (not "
+            "Antigravity, which signs out only inside itself).",
+            "POST",
+            "/api/ai-tools/{tool}/sign-out",
+            params=_TOOL_PARAM,
+            confirm="always",
+            preview=_static(
+                "sign {tool} on the palaia server out of the user's account; palaia can "
+                "no longer use it until someone signs in again."
+            ),
+        ),
+        AdminToolSpec(
+            name="palaia_model_status",
+            family="ai_tools",
+            description=(
+                "Which model files and tidies up memories (an AI tool on "
+                "the server, an API key, or none), the API providers, and this month's "
+                "API spending against its limit."
+            ),
+            parameters=object_schema({}),
+            handler=_get("/api/model"),
+            read_only=True,
+        ),
+        route_tool(
+            "palaia_model_set",
+            "ai_tools",
+            "Choose the model for filing and tidying up memories: choice 'tool' with a "
+            "signed-in tool from the AI tools list, 'api' with provider settings (the "
+            "key stored first with palaia_secret_set), or 'none'. Takes effect with the "
+            "next run.",
+            "PUT",
+            "/api/model",
+            body=ModelUpdate,
+            confirm="when",
+            needs_confirm=lambda arguments: arguments.get("choice") == "api",
+            preview=model_preview,
+        ),
+    ]
+
+
 def build_catalog(
     toolkit: AdminToolkit, extra_settings: Sequence[Setting] = ()
 ) -> list[AdminToolSpec]:
@@ -1596,6 +1766,7 @@ def build_catalog(
         *messaging_family(toolkit),
         *telegram_family(toolkit),
         *automations_family(toolkit),
+        *ai_tools_family(toolkit),
     ]
 
 

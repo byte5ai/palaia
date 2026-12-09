@@ -85,6 +85,18 @@ Raspberry Pi OS Lite.
   `palaia-updater-setup.service` writes `host/updater.json` once palaia
   runs, which turns the button on. See the deploy README's "The update
   button" for what it accepts. `python3` is installed explicitly for it.
+- **The helper for the AI tools** (SPEC-701): the same helper and unit
+  templates the installer sets up
+  ([`../tools-helper/`](../tools-helper/), see "AI tools on the server" in
+  [`../README.md`](../README.md)), with `python3` from the base image's
+  apt archive. `palaia-tools.socket` is enabled at boot and starts the
+  helper on the hub's first request; `palaia.service` mounts its folder
+  `/var/lib/palaia-tools` read-only and passes the hub's own address
+  (`http://127.0.0.1:8420`, host network). Raspberry Pi OS creates its
+  first user only at first boot, so the image has no person's user to run
+  the helper as: it runs as the system user `palaia-tools` (home
+  `/var/lib/palaia-tools/home`), never as root. Tools installed and signed
+  in to from the dashboard land in that home.
 - **SSH off by default** — the base image's own default, left untouched
   and asserted by CI (see [Verification](#verification)). To enable it:
   flash the image, then before first boot, use Raspberry Pi Imager's own
@@ -171,8 +183,10 @@ run of `.github/workflows/v3-pi-image.yml` (never on a PR — this is slow):
    release's channel (the one `release-channel.sh` prints) with
    host networking and its cloud entry on loopback,
    `palaia-http-redirect.service` enabled and redirecting port 80 to 8420
-   only when port 80 is free, `nft` present and `nftables.service` off, SSH
-   not enabled and no `/boot` ssh marker file.
+   only when port 80 is free, `nft` present and `nftables.service` off,
+   `palaia-tools.socket` enabled with its helper running as `palaia-tools`
+   and its folder mounted into the hub, SSH not enabled and no `/boot` ssh
+   marker file.
 3. **Size budget** — the compressed image against the number above.
 
 What CI *cannot* verify — the image never actually boots in CI, on real

@@ -1636,7 +1636,7 @@ requires-dist = [
     { name = "sqlite-vec", specifier = ">=0.1.6" },
     { name = "uvicorn", specifier = ">=0.30" },
     { name = "watchfiles", specifier = ">=0.22" },
-    { name = "websockets", specifier = ">=15" },
+    { name = "websockets", specifier = ">=17.4" },
     { name = "zeroconf", marker = "extra == 'mdns'", specifier = ">=0.140,<1" },
 ]
 provides-extras = ["embeddings", "mdns"]

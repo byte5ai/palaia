@@ -38,6 +38,13 @@ capability a user would notice.
   palaia, keeps your data, ports, name and cloud access, goes back to the
   version before if the new one does not start, and opens no port. Servers
   installed earlier get it when you run the installer line once more. (#783)
+- **"Keep it private" stays private.** Once you choose "Keep it private" on
+  the setup page or install with `PALAIA_CLOUD=0`, running the installer
+  again and the dashboard's update button no longer turn cloud access on;
+  only `PALAIA_CLOUD=1` does. The same holds for `PALAIA_NO_AI_TOOLS=1` and
+  for the user the AI tools' helper runs as. On a server installed before
+  this, running the installer again keeps cloud access as it is, on or off.
+  (#785)
 - **The installer installs the newest release.** Without options it
   installs the newest release of palaia; while there is none yet, the
   newest test version, and it says so. `PALAIA_CHANNEL=beta` installs
@@ -79,6 +86,23 @@ capability a user would notice.
 - **See what it did.** Settings › Activity lists every call: which app,
   what it did, with which values (secrets hidden), and how it ended.
   Guide: "Let your AI manage palaia" in the docs.
+
+### AI tools on your server
+
+- palaia can use the AI tools on your palaia server to file and tidy up
+  your memory: Claude Code, Codex, Antigravity and Grok Build, signed in
+  with your own plan. Install them and sign in from **Settings › AI
+  tools**; palaia never sees or stores those sign-ins, and each tool is
+  checked before use so it can only reach your memory. The installer and
+  the Raspberry Pi image set up the small helper this needs
+  (`PALAIA_NO_AI_TOOLS=1` skips it).
+- **Settings › Model** and a new setup step choose the model: a signed-in
+  tool on your server, an API key (Anthropic, OpenAI, Google Gemini, xAI
+  or any OpenAI-compatible service) with a monthly spending limit, or no
+  model.
+- An AI app allowed to manage palaia can do the same: install a tool, sign
+  it in (it hands you the link and the code), sign it out and choose the
+  model.
 
 ## 3.0.0-rc14 — 2026-12-09 (release candidate)
 

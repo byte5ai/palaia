@@ -179,7 +179,8 @@ go side by side, for example
 - **`PALAIA_FRESH=1`** — start from scratch instead of updating (see
   below).
 - **`PALAIA_CLOUD=0`** — keep palaia private: no cloud access for ChatGPT
-  and Claude.
+  and Claude. Later runs and updates keep it private, as they do after
+  "Keep it private" on the setup page, until a run with `PALAIA_CLOUD=1`.
 
 The comment at the top of the
 [installer](https://github.com/byte5ai/palaia/blob/main/v3/deploy/get-palaia.sh)

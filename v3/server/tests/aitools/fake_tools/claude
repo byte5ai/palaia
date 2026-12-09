@@ -1,0 +1,12 @@
+#!/usr/bin/env python3
+"""Fake `claude` for the host helper tests (see fake_tool.py)."""
+
+import os
+import sys
+
+sys.dont_write_bytecode = True  # leave no __pycache__ next to the fakes
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+
+import fake_tool  # noqa: E402
+
+sys.exit(fake_tool.main("claude"))

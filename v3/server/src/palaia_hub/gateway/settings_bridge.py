@@ -224,7 +224,7 @@ def resolve_full_gateway_profiles(
     default_profile: str,
     include_pending: bool = False,
 ) -> list[ProfileConfig]:
-    """:func:`resolve_profiles` plus the curator's own profile, when it runs.
+    """:func:`resolve_profiles` plus the curator's own profile.
 
     The one function both ``palaia_hub.cli`` (building the OAuth server,
     which needs to know every resource up front) and
@@ -240,11 +240,18 @@ def resolve_full_gateway_profiles(
     config surface of its own naming vaults ahead of their creation, and
     synthesizing it from a pending key would let curation start on a vault
     that does not exist.
+
+    The curator profile is part of every hub that has a vault (SPEC-701):
+    whether the curator runs is the model choice, which the dashboard
+    changes while the hub runs, so its profile has to be there already. It
+    admits only a curator token (``palaia curator token``, or the
+    short-lived one the hub mints per session) and only the curator's
+    guarded tools.
     """
     profiles = resolve_profiles(
         config.gateway, vault_keys, default_profile=default_profile, include_pending=include_pending
     )
-    if config.curator.enabled and vault_keys:
+    if vault_keys:
         # Deferred import: the curator package pulls in fastmcp, which this
         # module otherwise has no need for (it only touches config.py's
         # fastmcp-free settings and gateway.config's plain pydantic models).

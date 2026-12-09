@@ -49,6 +49,11 @@ class CuratorScheduler:
         subscribe: the event bus's ``on()`` (``EventBus.on``), used to
             listen for ``inbox.captured``. Omitted, the scheduler is
             interval-only.
+        active: asked before every pass; ``False`` skips the pass entirely —
+            no session, no failure line, no apply (SPEC-701: no model
+            chosen means the curator is idle). Read live, so choosing a
+            model in the dashboard starts curation without a restart.
+            Omitted, every pass runs.
     """
 
     def __init__(
@@ -59,7 +64,9 @@ class CuratorScheduler:
         debounce_seconds: float = DEFAULT_DEBOUNCE_SECONDS,
         interval_seconds: float = DEFAULT_INTERVAL_SECONDS,
         subscribe: Callable[[Callable[[Envelope], None]], Callable[[], None]] | None = None,
+        active: Callable[[], bool] | None = None,
     ) -> None:
+        self._active = active
         self._runners = dict(runners)
         self._appliers = dict(appliers or {})
         self._debounce = max(0.0, debounce_seconds)
@@ -150,10 +157,28 @@ class CuratorScheduler:
                 logger.exception("curator: scheduled pass failed")
             self.passes += 1
 
+    def is_active(self) -> bool:
+        """Would a pass run now? (``active`` from the constructor, live.)"""
+        if self._active is None:
+            return True
+        try:
+            return bool(self._active())
+        except Exception:  # noqa: BLE001 - an unreadable choice is "idle", never a crash
+            logger.exception("curator: could not tell whether a model is chosen")
+            return False
+
     async def run_all(self) -> tuple[list[CuratorRunReport], list[ApplyReport]]:
-        """One pass: curate every vault's inbox, then apply what was approved."""
+        """One pass: curate every vault's inbox, then apply what was approved.
+
+        Nothing at all while :meth:`is_active` says no model is chosen. A
+        vault whose run stopped at the model's usage limit ends the curation
+        half of the pass for every vault after it too (each would hit the
+        same limit); the apply half needs no model and still runs.
+        """
         runs: list[CuratorRunReport] = []
         applies: list[ApplyReport] = []
+        if not self.is_active():
+            return runs, applies
         # Snapshot both mappings before awaiting anything: `add_vault` can
         # be called from a different coroutine (a wizard-created vault,
         # SPEC-301) while a pass is in flight, and mutating a dict while
@@ -162,11 +187,16 @@ class CuratorScheduler:
         # curated on the *next* pass instead.
         for vault, runner in list(self._runners.items()):
             try:
-                runs.append(await runner.run_once())
+                report = await runner.run_once()
             except asyncio.CancelledError:
                 raise
             except Exception:  # noqa: BLE001 - one vault must not stop the rest
                 logger.exception("curator: run failed for vault %r", vault)
+                continue
+            runs.append(report)
+            # `getattr`: a runner stand-in may report nothing at all.
+            if getattr(report, "limit_hit", False):
+                break
         for vault, applier in list(self._appliers.items()):
             try:
                 applies.append(await applier.run_once())

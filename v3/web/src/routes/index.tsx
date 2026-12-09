@@ -9,6 +9,7 @@ import {
   AddonScreen,
   Agents,
   AiApps,
+  AiTools,
   Automations,
   Backups,
   Clients,
@@ -17,6 +18,7 @@ import {
   ImportMemories,
   Marketplace,
   Memories,
+  Model,
   Onboarding,
   ReviewQueue,
   SettingsHub,
@@ -135,6 +137,16 @@ export const routes: RouteObject[] = [
                 path: "telegram",
                 element: <Telegram />,
                 ...page("Telegram"),
+              },
+              {
+                path: "ai-tools",
+                element: <AiTools />,
+                ...page("AI tools"),
+              },
+              {
+                path: "model",
+                element: <Model />,
+                ...page("Model"),
               },
               {
                 path: "advanced",

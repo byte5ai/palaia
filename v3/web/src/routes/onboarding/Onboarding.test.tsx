@@ -409,7 +409,9 @@ describe("first-run setup", () => {
     renderWizard();
 
     fireEvent.click(await screen.findByText(/i don't have an address yet/i));
-    expect(screen.getByText("curl -fsSL https://get.palaia.ai | sh")).toBeInTheDocument();
+    expect(
+      screen.getByText("curl -fsSL https://get.palaia.ai | PALAIA_CLOUD=1 sh"),
+    ).toBeInTheDocument();
     expect(screen.getByText(/provider’s web console/i)).toBeInTheDocument();
     expect(screen.getByText(/add funnel to policy/i)).toBeInTheDocument();
   });

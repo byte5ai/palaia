@@ -294,10 +294,10 @@ what it shows; never read palaia's code to guess. One step at a time, in this or
 4. **Cloud access** (de: **Cloud-Zugang**) — filled in when the setup page turned on
    Funnel. Otherwise, with a shell on the server, run
    `sudo tailscale funnel --bg http://127.0.0.1:8422` and use the `https://` address it
-   shows. Without one, they paste the plain installer line,
-   `curl -fsSL https://get.palaia.ai | sh`, into the provider's web console again: it
-   keeps their data, opens only the AI connection, restarts palaia, and the address is
-   filled in after a reload. If it prints a `login.tailscale.com` link they cannot open:
+   shows. Without one, they paste the installer line with cloud access on,
+   `curl -fsSL https://get.palaia.ai | PALAIA_CLOUD=1 sh`, into the provider's
+   web console again: it keeps their data, opens only the AI connection, restarts
+   palaia, and the address is filled in after a reload. If it prints a `login.tailscale.com` link they cannot open:
    in Tailscale's admin console, **DNS** → **Enable HTTPS**, then **Access controls** →
    **Add Funnel to policy**, and the line again. Before **Turn on cloud access**
    (de: **Cloud-Zugang einschalten**) and **Restart palaia**

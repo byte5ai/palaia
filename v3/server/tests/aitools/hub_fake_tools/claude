@@ -1,0 +1,149 @@
+#!/usr/bin/env python3
+"""Fake `claude` that also curates, for the hub-to-helper end-to-end test.
+
+The shared fake (``../fake_tools/fake_tool.py``) prints Claude Code's output
+but never touches the MCP server it is given. For a curation prompt (one
+that names a ``capture_id``) this wrapper first does what a well-behaved
+model would: it opens the MCP server from ``--mcp-config`` with the bearer
+token there, searches the vault twice and writes one note carrying the
+capture's provenance line. Then it hands over to the shared fake for the
+output. Each MCP session is recorded in ``$HOME/hub-e2e-mcp.jsonl``.
+
+Standard library only, like the shared fake.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import os
+import re
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+from typing import Any
+
+HERE = Path(os.path.realpath(__file__)).parent
+sys.path.insert(0, str(HERE.parent / "fake_tools"))
+
+import fake_tool  # noqa: E402
+
+PROTOCOL = "2025-06-18"
+
+
+class Mcp:
+    """A minimal streamable-HTTP MCP client: one POST per JSON-RPC message."""
+
+    def __init__(self, url: str, headers: dict[str, str]) -> None:
+        self.url = url
+        self.headers = headers
+        self.session: str | None = None
+        self.next_id = 0
+
+    def _post(self, message: dict[str, Any]) -> dict[str, Any] | None:
+        headers = {
+            **self.headers,
+            "Content-Type": "application/json",
+            "Accept": "application/json, text/event-stream",
+        }
+        if self.session:
+            headers["mcp-session-id"] = self.session
+            headers["mcp-protocol-version"] = PROTOCOL
+        for _ in range(3):
+            request = urllib.request.Request(
+                self.url, data=json.dumps(message).encode(), headers=headers, method="POST"
+            )
+            try:
+                with urllib.request.urlopen(request, timeout=60) as response:
+                    self.session = response.headers.get("mcp-session-id") or self.session
+                    kind = response.headers.get("content-type", "")
+                    body = response.read().decode()
+                break
+            except urllib.error.HTTPError as error:
+                if error.code in (307, 308) and error.headers.get("location"):
+                    self.url = urllib.parse.urljoin(self.url, error.headers["location"])
+                    continue
+                raise
+        else:
+            raise RuntimeError("too many redirects")
+        if "id" not in message:
+            return None
+        if "text/event-stream" in kind:
+            for line in body.splitlines():
+                if line.startswith("data:"):
+                    reply = json.loads(line[5:].strip())
+                    if reply.get("id") == message["id"]:
+                        return dict(reply)
+            raise RuntimeError(f"no reply in the event stream: {body[:200]}")
+        return dict(json.loads(body))
+
+    def request(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
+        self.next_id += 1
+        reply = self._post(
+            {"jsonrpc": "2.0", "id": self.next_id, "method": method, "params": params}
+        )
+        assert reply is not None
+        if "error" in reply:
+            raise RuntimeError(f"{method}: {reply['error']}")
+        return dict(reply["result"])
+
+    def notify(self, method: str) -> None:
+        self._post({"jsonrpc": "2.0", "method": method})
+
+
+def curate(prompt: str, argv: list[str]) -> None:
+    match = re.search(r"^capture_id: (\S+)$", prompt, re.MULTILINE)
+    if match is None:
+        return  # not a curation prompt (the restriction check, say)
+    capture_id = match.group(1)
+    config_path = Path(argv[argv.index("--mcp-config") + 1])
+    server = next(iter(json.loads(config_path.read_text())["mcpServers"].values()))
+    mcp = Mcp(server["url"], dict(server.get("headers", {})))
+    entry: dict[str, Any] = {"url": server["url"], "capture_id": capture_id, "calls": []}
+    try:
+        mcp.request(
+            "initialize",
+            {
+                "protocolVersion": PROTOCOL,
+                "capabilities": {},
+                "clientInfo": {"name": "fake-claude", "version": "1.0.0"},
+            },
+        )
+        mcp.notify("notifications/initialized")
+        names = [tool["name"] for tool in mcp.request("tools/list", {})["tools"]]
+        search = next(name for name in names if name.endswith("_search"))
+        write = next(name for name in names if name.endswith("_write"))
+        calls: list[tuple[str, dict[str, Any]]] = [
+            (search, {"query": "meeting"}),
+            (search, {"query": "we met"}),
+            (
+                write,
+                {
+                    "title": "Team meeting",
+                    "body": f"We met.\n\n- [source] inbox capture {capture_id}\n",
+                    "folder": "projects",
+                },
+            ),
+        ]
+        for name, arguments in calls:
+            result = mcp.request("tools/call", {"name": name, "arguments": arguments})
+            entry["calls"].append({"tool": name, "is_error": bool(result.get("isError"))})
+    except Exception as exc:  # noqa: BLE001 - recorded for the test to show
+        entry["error"] = f"{type(exc).__name__}: {exc}"
+    with open(Path(os.environ["HOME"]) / "hub-e2e-mcp.jsonl", "a") as handle:
+        handle.write(json.dumps(entry) + "\n")
+
+
+def main() -> int:
+    argv = sys.argv[1:]
+    if "-p" in argv:
+        prompt = sys.stdin.read()
+        curate(prompt, argv)
+        sys.stdin = io.StringIO(prompt)
+    return fake_tool.main("claude")
+
+
+if __name__ == "__main__":
+    sys.exit(main())

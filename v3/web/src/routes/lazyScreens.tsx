@@ -17,6 +17,9 @@ export const About = lazy(() =>
 export const AiApps = lazy(() =>
   import("./AiApps").then((m) => ({ default: m.AiApps })),
 );
+export const AiTools = lazy(() =>
+  import("./settings/AiTools").then((m) => ({ default: m.AiTools })),
+);
 export const Agents = lazy(() =>
   import("./Agents").then((m) => ({ default: m.Agents })),
 );
@@ -43,6 +46,9 @@ export const Marketplace = lazy(() =>
 );
 export const Memories = lazy(() =>
   import("./Memories").then((m) => ({ default: m.Memories })),
+);
+export const Model = lazy(() =>
+  import("./settings/Model").then((m) => ({ default: m.Model })),
 );
 export const Onboarding = lazy(() =>
   import("./onboarding/Onboarding").then((m) => ({ default: m.Onboarding })),

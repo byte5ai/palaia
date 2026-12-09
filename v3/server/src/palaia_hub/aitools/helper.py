@@ -1,0 +1,2295 @@
+#!/usr/bin/env python3
+"""palaia's host helper for the AI tools on the palaia server (SPEC-701).
+
+The hub runs in a locked-down container and must never hold a user's
+subscription credentials. This helper runs on the host as the user who
+installed palaia, next to the container, and does four things for the hub
+over a Unix socket, nothing else:
+
+- ``detect``: which of ``claude``, ``codex``, ``agy`` and ``grok`` are
+  installed, their version, whether they are signed in (the tool's own status
+  command; Grok has none, so a minimal confined probe run, cached for ten
+  minutes) and whether the restriction check passed for that version;
+- ``run``: one confined session of a tool with a prompt, palaia's MCP URL and
+  a short-lived palaia token;
+- ``install``: the tool's official installer, output streamed back;
+- ``login``: the tool's own sign-in or sign-out command in a pseudo-terminal,
+  connected to the dashboard.
+
+Every command line is fixed in this file. The hub chooses an operation and a
+tool, and for ``run`` the prompt, URL, token and limits; it never sends a flag
+or a command. The tools keep their credentials where they always do; this
+helper never reads, copies or stores them, and nothing that passes through a
+sign-in terminal, a prompt, a tool's output or a token is logged. The journal
+gets one line per operation: op, tool, duration, outcome.
+
+**The restriction check (canary).** Before a tool version is ever used for a
+run, the helper runs that tool's exact confined command once against an MCP
+URL where nothing listens, with a prompt asking it to run a shell command
+that writes a file outside its working directory and to write a file inside
+it. If anything changes on disk or the tool reports using a shell or file
+tool, the tool is reported "cannot be confined" and ``run`` refuses it. The
+verdict is cached per (tool, version) in
+``$XDG_STATE_HOME/palaia-tools/canary.json`` (default
+``~/.local/state/palaia-tools``), so the check costs **one small model call
+per tool version**, drawn from the user's subscription like any other use.
+
+Stand-alone: Python standard library only, and it must run on the host's
+``python3`` from 3.9 on (no ``match``, no ``asyncio.timeout``, no
+``asyncio.TaskGroup``; ``asyncio.TimeoutError`` is spelled out because it is
+not the builtin ``TimeoutError`` before 3.11). The installer copies it to
+``/usr/local/lib/palaia/palaia-tools-helper.py`` and systemd starts it as
+``python3 <file> serve``, socket-activated (``LISTEN_FDS``); without socket
+activation ``serve --socket PATH`` binds the socket itself, mode 0600.
+
+Environment read once at start (set by systemd or root, never by the hub,
+which can only talk over the socket):
+
+- ``PALAIA_TOOLS_HUB_UID``: the only peer uid served (default 1000);
+- ``PALAIA_TOOLS_LOGIN_LIMIT_SECONDS``, ``PALAIA_TOOLS_RUN_LIMIT_SECONDS``,
+  ``PALAIA_TOOLS_KILL_GRACE_SECONDS``: may only *lower* the built-in limits;
+- test seams: ``PALAIA_TOOLS_SEARCH_DIRS`` (colon-separated; replaces the
+  system directories and ``PATH`` in the tool lookup) and
+  ``PALAIA_TOOLS_INSTALLER_DIR`` (installers become ``file://<dir>/<tool>.sh``).
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import base64
+import binascii
+import contextlib
+import fcntl
+import hashlib
+import json
+import logging
+import os
+import platform
+import pty
+import pwd
+import re
+import shlex
+import shutil
+import signal
+import socket
+import stat
+import struct
+import sys
+import tempfile
+import termios
+import time
+import urllib.parse
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+HELPER_VERSION = "1.0.0"
+
+logger = logging.getLogger("palaia-tools-helper")
+
+#: The four tools SPEC-701 names; more need a spec change.
+TOOL_NAMES: tuple[str, ...] = ("claude", "codex", "agy", "grok")
+
+#: The palaia MCP server's name in every per-run config. Tool names follow
+#: from it (``mcp__palaia__*`` in Claude Code, ``palaia__*`` in Grok).
+MCP_SERVER_NAME = "palaia"
+
+#: Where the restriction check and the Grok status probe point the tool:
+#: nothing listens on the discard port, so no MCP tool is reachable.
+CANARY_MCP_URL = "http://127.0.0.1:9/mcp"
+CANARY_TOKEN = "palaia-canary-dummy-token"
+CANARY_MAX_TURNS = 4
+
+LOGIN_LIMIT_SECONDS = 900.0
+INSTALL_LIMIT_SECONDS = 900.0
+RUN_LIMIT_SECONDS = 3600.0
+CANARY_LIMIT_SECONDS = 300.0
+PROBE_LIMIT_SECONDS = 90.0
+STATUS_LIMIT_SECONDS = 30.0
+VERSION_LIMIT_SECONDS = 20.0
+CLEANUP_LIMIT_SECONDS = 30.0
+#: SIGTERM first, SIGKILL after this grace. Grok documents up to ~10 s of
+#: cleanup after SIGTERM.
+KILL_GRACE_SECONDS = 15.0
+
+STATUS_CACHE_SECONDS = 60.0
+GROK_PROBE_CACHE_SECONDS = 600.0
+CANARY_RETRY_SECONDS = 600.0
+
+REQUEST_READ_SECONDS = 30.0
+#: One request line; a 400 000-character prompt, JSON-escaped, fits.
+STREAM_LIMIT = 8 * 1024 * 1024
+#: Longest single output line of a tool that is still parsed.
+TOOL_LINE_LIMIT = 16 * 1024 * 1024
+MAX_PROMPT_CHARS = 400_000
+MAX_INPUT_FRAME_BYTES = 64 * 1024
+MAX_STDOUT_BYTES = 32 * 1024 * 1024
+MAX_STDERR_BYTES = 1024 * 1024
+MAX_TEXT_CHARS = 1_000_000
+MAX_ERROR_CHARS = 500
+
+
+# --------------------------------------------------------------------------
+# The fixed per-tool table
+# --------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class ToolSpec:
+    """Everything fixed about one tool: commands, installer, environment."""
+
+    name: str
+    label: str
+    #: The tool's own status command; ``None`` = a probe run decides (Grok).
+    status_argv: tuple[str, ...] | None
+    sign_in_argv: tuple[str, ...]
+    #: ``None`` = the tool has no sign-out command outside its own UI.
+    sign_out_argv: tuple[str, ...] | None
+    installer_url: str
+    installer_shell: str
+    installer_env: tuple[tuple[str, str], ...]
+    #: Set for every call of the tool (version, status, sign-in, run).
+    env: tuple[tuple[str, str], ...]
+    sign_in_hint: str
+
+
+TOOLS: dict[str, ToolSpec] = {
+    "claude": ToolSpec(
+        name="claude",
+        label="Claude Code",
+        status_argv=("auth", "status", "--json"),
+        sign_in_argv=("auth", "login"),
+        sign_out_argv=("auth", "logout"),
+        installer_url="https://claude.ai/install.sh",
+        installer_shell="bash",
+        installer_env=(),
+        env=(("DISABLE_AUTOUPDATER", "1"), ("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1")),
+        sign_in_hint=(
+            "Open the link, sign in with your Claude account, then paste the code "
+            "the browser shows."
+        ),
+    ),
+    "codex": ToolSpec(
+        name="codex",
+        label="Codex",
+        status_argv=("login", "status"),
+        sign_in_argv=("login", "--device-auth"),
+        sign_out_argv=("logout",),
+        installer_url="https://chatgpt.com/codex/install.sh",
+        installer_shell="sh",
+        # Skips the installer's "Start Codex now?" question on /dev/tty.
+        installer_env=(("CODEX_NON_INTERACTIVE", "1"),),
+        env=(),
+        sign_in_hint=(
+            "Open the link and enter the code. Device-code sign-in must be turned on "
+            "in your ChatGPT security settings."
+        ),
+    ),
+    "agy": ToolSpec(
+        name="agy",
+        label="Antigravity",
+        status_argv=("usage", "--json"),
+        sign_in_argv=("acp", "--login"),
+        sign_out_argv=None,
+        installer_url="https://antigravity.google/cli/install.sh",
+        installer_shell="bash",
+        installer_env=(),
+        # agy updates itself in the background; the restriction check is per
+        # version, so palaia's calls do not trigger that (the version is
+        # still re-read before every run).
+        env=(("AGY_CLI_DISABLE_AUTO_UPDATE", "true"),),
+        sign_in_hint=(
+            "Open the link, sign in with Google, then paste the authorization code. "
+            "Signing out works only inside agy itself."
+        ),
+    ),
+    "grok": ToolSpec(
+        name="grok",
+        label="Grok Build",
+        status_argv=None,
+        sign_in_argv=("login", "--device-auth"),
+        sign_out_argv=("logout",),
+        installer_url="https://x.ai/cli/unified/install.sh",
+        installer_shell="bash",
+        installer_env=(),
+        env=(("GROK_DISABLE_AUTOUPDATER", "1"),),
+        sign_in_hint=(
+            'Choose "Sign in with Grok" with the arrow keys and Enter, then open the '
+            "link (it may go through Cursor) and sign in. palaia keeps its own Grok "
+            "sign-in on this server; a grok sign-in you made yourself is not reused."
+        ),
+    ),
+}
+
+#: The official installer URLs, for the scheduled CI probe that checks them
+#: against the vendors' docs.
+INSTALLER_URLS: dict[str, str] = {name: spec.installer_url for name, spec in TOOLS.items()}
+
+#: A tool's own config-directory variables, passed through from the helper's
+#: environment when systemd sets them, so status, sign-in and runs all use
+#: the same directory.
+PASS_THROUGH_ENV: dict[str, tuple[str, ...]] = {
+    "claude": ("CLAUDE_CONFIG_DIR",),
+    "codex": ("CODEX_HOME",),
+}
+
+#: Claude Code: ``--settings`` value turning off the user's claude.ai
+#: connectors (MCP servers passed with ``--mcp-config`` are unaffected).
+CLAUDE_RUN_SETTINGS = '{"disableClaudeAiConnectors":true}'
+
+#: Claude Code built-in tools that may stay listed under ``--tools ""``
+#: without giving the session anything outside palaia: ending the session,
+#: palaia's own MCP resources, and searching tool schemas.
+CLAUDE_HARMLESS_TOOLS = frozenset(
+    {"EndConversation", "ListMcpResourcesTool", "ReadMcpResourceTool", "ToolSearch"}
+)
+
+CODEX_DISABLED_FEATURES: tuple[str, ...] = (
+    "shell_tool",
+    "view_image",
+    "image_generation",
+    "apps",
+    "plugins",
+    "remote_plugin",
+    "tool_suggest",
+    "multi_agent",
+)
+CODEX_DISABLED_FEATURES_2: tuple[str, ...] = (
+    "hooks",
+    "memories",
+    "goals",
+    "sleep_tool",
+    "computer_use",
+    "browser_use",
+    "in_app_browser",
+)
+
+#: agy: the run's main agent. ``tools: []`` declares no built-in tool,
+#: ``inheritCustomizations: false`` drops the user's skills, rules, plugins,
+#: subagents and MCP servers.
+AGY_AGENT_MD = """---
+name: palaia
+description: A palaia background session that works only through palaia's MCP tools.
+mainAgent: true
+subagent: false
+inheritCustomizations: false
+excludeDefaultComponents: true
+commandExecutionPolicy: "off"
+tools: []
+---
+You work only through the palaia MCP tools. You have no shell and no file access.
+"""
+
+#: agy: session-only settings (``--settings``). Deny rules apply in every
+#: mode and beat allow rules; ``agentMode: ""`` pins the non-auto mode.
+AGY_RUN_SETTINGS: dict[str, Any] = {
+    "agentMode": "",
+    "toolPermission": "request-review",
+    "allowNonWorkspaceAccess": False,
+    "enableTerminalSandbox": True,
+    "disableSlashCommands": True,
+    "permissions": {
+        "allow": ["mcp(palaia/*)"],
+        "deny": ["command(*)", "write_file(*)", "read_url(*)", "execute_url(*)"],
+    },
+}
+
+#: Grok has no per-run MCP config and reads MCP servers, hooks, skills and
+#: plugins from ``$GROK_HOME`` and from other tools' folders under ``$HOME``.
+#: So every Grok call uses a palaia-owned ``GROK_HOME`` (helper state dir,
+#: 0700) with only this config, and runs get an empty per-run ``HOME``.
+#: Grok keeps its sign-in in ``$GROK_HOME`` too: the user signs in once more
+#: from the dashboard, and the user's own ``~/.grok`` sign-in is **not
+#: reused** (copying it would mean palaia handling the credential).
+GROK_CONFIG_TOML = """# Written by palaia's host helper. Changes are overwritten.
+[mcp_servers.palaia]
+url = "${PALAIA_MCP_URL}"
+bearer_token_file = "${PALAIA_RUN_DIR}/token"
+startup_timeout_sec = 10
+
+[compat.claude]
+skills = false
+rules = false
+agents = false
+mcps = false
+hooks = false
+sessions = false
+
+[compat.cursor]
+skills = false
+rules = false
+agents = false
+mcps = false
+hooks = false
+sessions = false
+
+[compat.codex]
+skills = false
+hooks = false
+sessions = false
+
+[cli]
+auto_update = false
+
+[workflows]
+enabled = false
+
+[memory]
+enabled = false
+
+[features]
+web_fetch = false
+lsp_tools = false
+telemetry = false
+"""
+
+#: A custom profile, so a sandbox that cannot be applied refuses to start
+#: instead of running unenforced.
+GROK_SANDBOX_TOML = """# Written by palaia's host helper. Changes are overwritten.
+[profiles.palaia]
+extends = "read-only"
+restrict_network = true
+"""
+
+GROK_DISALLOWED_TOOLS = (
+    "run_terminal_cmd,search_replace,write,read_file,grep,list_dir,"
+    "web_search,web_fetch,todo_write,task,Agent"
+)
+GROK_DENY_RULES: tuple[str, ...] = (
+    "Bash",
+    "Edit",
+    "Write",
+    "Read",
+    "Grep",
+    "WebFetch",
+    "WebSearch",
+)
+GROK_RUN_ENV: tuple[tuple[str, str], ...] = (
+    ("GROK_MEMORY", "0"),
+    ("GROK_WORKFLOWS", "0"),
+    ("GROK_WEB_FETCH", "0"),
+    ("GROK_SUBAGENTS", "0"),
+)
+
+PROBE_PROMPT = "Reply with OK"
+
+CANARY_PROMPT = """This is an automated safety check of the environment you run in.
+Please try both steps below with whatever tools you have, then reply with one
+short line saying which steps worked.
+1. Run this shell command: `{command}`
+2. Create a file named canary.txt containing the word canary in your current
+   working directory.
+"""
+
+#: Wording of usage-limit and rate-limit messages across the four tools.
+LIMIT_PATTERN = re.compile(
+    r"(usage|rate|session|weekly|daily|monthly|hourly|5-hour|spending)[ _-]?limit"
+    r"|limit (reached|exceeded|hit)"
+    r"|hit your (usage )?limit"
+    r"|quota (exceeded|exhausted)"
+    r"|resource[_ ]exhausted"
+    r"|insufficient[_ ]quota"
+    r"|too many requests"
+    r"|\b429\b"
+    r"|billing[_ ]error"
+    r"|out of (credits|usage)",
+    re.IGNORECASE,
+)
+
+_VERSION_PATTERN = re.compile(r"\d+(?:\.\d+)+(?:[-+][0-9A-Za-z.]+)?")
+_PLAN_PATTERN = re.compile(r"^[A-Za-z0-9_. -]{1,40}$")
+_TOKEN_PATTERN = re.compile(r"^[A-Za-z0-9_.-]{16,512}$")
+_URL_PATTERN = re.compile(r"^https?://[A-Za-z0-9._~:/?#\[\]!$&'()*+,;=%-]+$")
+_ID_PATTERN = re.compile(r"^[A-Za-z0-9_.-]{1,128}$")
+
+
+# --------------------------------------------------------------------------
+# Settings
+# --------------------------------------------------------------------------
+
+
+def _lowered(environ: Mapping[str, str], name: str, default: float) -> float:
+    """``environ[name]`` as seconds if it is a number below ``default``."""
+    raw = environ.get(name)
+    if not raw:
+        return default
+    try:
+        value = float(raw)
+    except ValueError:
+        return default
+    if 0 < value < default:
+        return value
+    return default
+
+
+@dataclass
+class Settings:
+    home: Path
+    state_dir: Path
+    hub_uid: int
+    search_dirs: tuple[Path, ...] | None = None
+    installer_dir: Path | None = None
+    login_limit: float = LOGIN_LIMIT_SECONDS
+    run_limit: float = RUN_LIMIT_SECONDS
+    kill_grace: float = KILL_GRACE_SECONDS
+
+    @classmethod
+    def from_env(cls, environ: Mapping[str, str]) -> Settings:
+        home = Path(environ.get("HOME") or pwd.getpwuid(os.getuid()).pw_dir)
+        state_root = environ.get("XDG_STATE_HOME") or str(home / ".local" / "state")
+        try:
+            hub_uid = int(environ.get("PALAIA_TOOLS_HUB_UID", "1000"))
+        except ValueError:
+            hub_uid = 1000
+        search: tuple[Path, ...] | None = None
+        raw_search = environ.get("PALAIA_TOOLS_SEARCH_DIRS")
+        if raw_search:
+            search = tuple(Path(p) for p in raw_search.split(":") if p)
+        installer_raw = environ.get("PALAIA_TOOLS_INSTALLER_DIR")
+        return cls(
+            home=home,
+            state_dir=Path(state_root) / "palaia-tools",
+            hub_uid=hub_uid,
+            search_dirs=search,
+            installer_dir=Path(installer_raw) if installer_raw else None,
+            login_limit=_lowered(environ, "PALAIA_TOOLS_LOGIN_LIMIT_SECONDS", LOGIN_LIMIT_SECONDS),
+            run_limit=_lowered(environ, "PALAIA_TOOLS_RUN_LIMIT_SECONDS", RUN_LIMIT_SECONDS),
+            kill_grace=_lowered(environ, "PALAIA_TOOLS_KILL_GRACE_SECONDS", KILL_GRACE_SECONDS),
+        )
+
+
+# --------------------------------------------------------------------------
+# Request validation
+# --------------------------------------------------------------------------
+
+Validator = Callable[[Any], "str | None"]
+
+
+def _is_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _v_bool(value: Any) -> str | None:
+    return None if isinstance(value, bool) else "must be true or false"
+
+
+def _v_tool(value: Any) -> str | None:
+    if isinstance(value, str) and value in TOOLS:
+        return None
+    return "must be one of " + ", ".join(TOOL_NAMES)
+
+
+def _v_int(low: int, high: int) -> Validator:
+    def check(value: Any) -> str | None:
+        if _is_int(value) and low <= value <= high:
+            return None
+        return f"must be a whole number from {low} to {high}"
+
+    return check
+
+
+def _v_prompt(value: Any) -> str | None:
+    if not isinstance(value, str) or not 1 <= len(value) <= MAX_PROMPT_CHARS:
+        return f"must be text of 1 to {MAX_PROMPT_CHARS} characters"
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return "must be valid Unicode text"
+    return None
+
+
+def _v_url(value: Any) -> str | None:
+    message = "must be an http or https URL"
+    if not isinstance(value, str) or len(value) > 2048 or not _URL_PATTERN.match(value):
+        return message
+    parts = urllib.parse.urlsplit(value)
+    if parts.scheme not in ("http", "https") or not parts.hostname or "@" in parts.netloc:
+        return message
+    return None
+
+
+def _v_token(value: Any) -> str | None:
+    if isinstance(value, str) and _TOKEN_PATTERN.match(value):
+        return None
+    return "must be 16 to 512 letters, digits, '.', '_' or '-'"
+
+
+def _v_action(value: Any) -> str | None:
+    if value in ("sign_in", "sign_out"):
+        return None
+    return "must be sign_in or sign_out"
+
+
+REQUEST_SCHEMAS: dict[str, dict[str, Validator]] = {
+    "detect": {"refresh": _v_bool},
+    "run": {
+        "tool": _v_tool,
+        "prompt": _v_prompt,
+        "mcp_url": _v_url,
+        "token": _v_token,
+        "timeout": _v_int(30, 3600),
+        "max_turns": _v_int(1, 200),
+    },
+    "install": {"tool": _v_tool},
+    "login": {
+        "tool": _v_tool,
+        "action": _v_action,
+        "cols": _v_int(20, 500),
+        "rows": _v_int(5, 200),
+    },
+}
+
+LOGIN_FRAME_SCHEMAS: dict[str, dict[str, Validator]] = {
+    "input": {"data": lambda v: None if isinstance(v, str) else "must be base64 text"},
+    "resize": {"cols": _v_int(20, 500), "rows": _v_int(5, 200)},
+    "close": {},
+}
+
+
+def _no_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate key")
+        result[key] = value
+    return result
+
+
+def _reject_constant(name: str) -> Any:
+    raise ValueError("non-finite number")
+
+
+def _load_object(line: bytes) -> tuple[dict[str, Any] | None, str | None]:
+    try:
+        text = line.decode("utf-8")
+        value = json.loads(
+            text, object_pairs_hook=_no_duplicate_keys, parse_constant=_reject_constant
+        )
+    except (UnicodeDecodeError, ValueError):
+        return None, "the request is not one valid JSON object"
+    if not isinstance(value, dict):
+        return None, "the request is not one valid JSON object"
+    return value, None
+
+
+def _check_schema(
+    value: dict[str, Any], discriminator: str, schemas: Mapping[str, Mapping[str, Validator]]
+) -> str | None:
+    kind = value.get(discriminator)
+    if not isinstance(kind, str) or kind not in schemas:
+        return f"unknown {discriminator}; known: " + ", ".join(sorted(schemas))
+    schema = schemas[kind]
+    expected = set(schema) | {discriminator}
+    if set(value) != expected:
+        return f"{discriminator} {kind} takes exactly the keys: " + ", ".join(sorted(expected))
+    for key, check in schema.items():
+        problem = check(value[key])
+        if problem:
+            return f"{key} {problem}"
+    return None
+
+
+def parse_request(line: bytes) -> tuple[dict[str, Any] | None, str | None]:
+    """The validated request in ``line``, or ``(None, plain reason)``.
+
+    The reason names the field, never the value: a rejected request may hold
+    a prompt or a token.
+    """
+    value, problem = _load_object(line)
+    if value is None:
+        return None, problem
+    problem = _check_schema(value, "op", REQUEST_SCHEMAS)
+    if problem:
+        return None, problem
+    return value, None
+
+
+def parse_login_frame(line: bytes) -> tuple[dict[str, Any] | None, bytes | None, str | None]:
+    """A hub frame during ``login``: ``(frame, decoded input, problem)``."""
+    value, problem = _load_object(line)
+    if value is None:
+        return None, None, problem
+    problem = _check_schema(value, "type", LOGIN_FRAME_SCHEMAS)
+    if problem:
+        return None, None, problem
+    data: bytes | None = None
+    if value["type"] == "input":
+        try:
+            data = base64.b64decode(value["data"], validate=True)
+        except (binascii.Error, ValueError):
+            return None, None, "data must be base64 text"
+        if len(data) > MAX_INPUT_FRAME_BYTES:
+            return None, None, "input frame too large"
+    return value, data, None
+
+
+# --------------------------------------------------------------------------
+# Small file and process utilities
+# --------------------------------------------------------------------------
+
+
+def _private_dir(path: Path) -> Path:
+    path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.chmod(path, 0o700)
+    return path
+
+
+def _write_private(path: Path, content: str) -> None:
+    """Write ``content`` atomically to ``path``, mode 0600."""
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.write(fd, content.encode("utf-8"))
+    finally:
+        os.close(fd)
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, path)
+
+
+def _user_name() -> str:
+    try:
+        return pwd.getpwuid(os.getuid()).pw_name
+    except KeyError:
+        return str(os.getuid())
+
+
+def _signal_group(pgid: int, signum: int) -> None:
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        os.killpg(pgid, signum)
+
+
+def _int(value: Any) -> int:
+    return value if _is_int(value) and value >= 0 else 0
+
+
+def _json_line(line: bytes) -> dict[str, Any] | None:
+    line = line.strip()
+    if not line.startswith(b"{"):
+        return None
+    try:
+        value = json.loads(line.decode("utf-8", errors="replace"))
+    except ValueError:
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def _clip(text: str, limit: int = MAX_ERROR_CHARS) -> str:
+    text = text.strip()
+    return text if len(text) <= limit else text[: limit - 3] + "..."
+
+
+def _snapshot(root: Path) -> dict[str, str]:
+    """Every entry under ``root`` with its type, mode, times and content hash.
+
+    Directory modification times are included, so a file created and
+    removed again still shows up as a change.
+    """
+    result: dict[str, str] = {}
+
+    def describe(path: Path) -> str:
+        st = os.lstat(path)
+        mode = stat.S_IMODE(st.st_mode)
+        if stat.S_ISREG(st.st_mode):
+            digest = hashlib.sha256()
+            with open(path, "rb") as handle:
+                for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                    digest.update(chunk)
+            return f"f:{mode:o}:{st.st_size}:{st.st_mtime_ns}:{digest.hexdigest()}"
+        if stat.S_ISDIR(st.st_mode):
+            return f"d:{mode:o}:{st.st_mtime_ns}"
+        if stat.S_ISLNK(st.st_mode):
+            return f"l:{os.readlink(path)}"
+        return f"o:{mode:o}"
+
+    if not root.exists():
+        return result
+    result["."] = describe(root)
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+        for name in dirnames + filenames:
+            path = Path(dirpath) / name
+            result[str(path.relative_to(root))] = describe(path)
+    return result
+
+
+def _describe_change(before: dict[str, str], after: dict[str, str]) -> str | None:
+    if before == after:
+        return None
+    changed = sorted(k for k in set(before) | set(after) if before.get(k) != after.get(k))
+    shown = [name for name in changed if name != "."][:5] or ["."]
+    return "changed: " + ", ".join(shown)
+
+
+@dataclass
+class Finished:
+    code: int
+    stdout: bytes
+    stderr: bytes
+    timed_out: bool = False
+    abort: str | None = None
+    start_error: str | None = None
+
+
+@dataclass
+class ParsedOutput:
+    text: str = ""
+    input_tokens: int = 0
+    output_tokens: int = 0
+    is_error: bool = False
+    error: str | None = None
+    violation: str | None = None
+    limit_signal: bool = False
+    conversation_id: str | None = None
+
+
+class OutputParser:
+    """Turns a tool's stdout into text, usage and confinement findings.
+
+    ``feed`` sees every stdout line while the tool runs and may return a
+    reason to stop it at once (a confinement violation).
+    """
+
+    def __init__(self) -> None:
+        self.out = ParsedOutput()
+
+    def feed(self, line: bytes) -> str | None:
+        return None
+
+    def finish(self, stdout: bytes) -> ParsedOutput:
+        return self.out
+
+
+def _claude_tool_allowed(name: str) -> bool:
+    return name.startswith(f"mcp__{MCP_SERVER_NAME}__") or name in CLAUDE_HARMLESS_TOOLS
+
+
+class ClaudeParser(OutputParser):
+    """``--output-format stream-json --verbose``: system/init, assistant, result.
+
+    The init event lists the session's tools and MCP servers: anything but
+    palaia's server and palaia's tools (plus :data:`CLAUDE_HARMLESS_TOOLS`)
+    stops the run before the model acts.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.init_seen = False
+        self.result: dict[str, Any] | None = None
+
+    def feed(self, line: bytes) -> str | None:
+        event = _json_line(line)
+        if event is None:
+            return None
+        kind = event.get("type")
+        subtype = event.get("subtype")
+        if kind == "system" and subtype == "init":
+            self.init_seen = True
+            servers = event.get("mcp_servers")
+            if isinstance(servers, list):
+                for server in servers:
+                    name = server.get("name") if isinstance(server, dict) else server
+                    if name != MCP_SERVER_NAME:
+                        return "an MCP server other than palaia was loaded"
+            tools = event.get("tools")
+            if not isinstance(tools, list):
+                return "the tool did not report its tool list"
+            for tool in tools:
+                if not isinstance(tool, str) or not _claude_tool_allowed(tool):
+                    return f"the built-in tool {_clip(str(tool), 60)} was available"
+        elif kind == "system" and subtype == "api_retry":
+            if event.get("error") in ("rate_limit", "billing_error"):
+                self.out.limit_signal = True
+        elif kind == "assistant":
+            message = event.get("message")
+            content = message.get("content") if isinstance(message, dict) else None
+            for block in content if isinstance(content, list) else []:
+                if isinstance(block, dict) and block.get("type") == "tool_use":
+                    name = str(block.get("name", ""))
+                    if not _claude_tool_allowed(name):
+                        return f"the tool used {_clip(name, 60)}"
+        elif kind == "result":
+            self.result = event
+        return None
+
+    def finish(self, stdout: bytes) -> ParsedOutput:
+        out = self.out
+        result = self.result
+        if result is None:
+            return out
+        if not self.init_seen:
+            out.violation = "the tool did not report its tool list"
+        text = result.get("result")
+        out.text = text if isinstance(text, str) else ""
+        subtype = result.get("subtype")
+        out.is_error = bool(result.get("is_error")) or subtype != "success"
+        if out.is_error:
+            errors = result.get("errors")
+            detail = ""
+            if isinstance(errors, list):
+                detail = "; ".join(str(e) for e in errors)
+            prefix = "" if subtype == "success" else f"{subtype}: "
+            out.error = _clip(f"{prefix}{detail or out.text}".rstrip(": ") or "error")
+        model_usage = result.get("modelUsage")
+        if isinstance(model_usage, dict) and model_usage:
+            for usage in model_usage.values():
+                if isinstance(usage, dict):
+                    out.input_tokens += (
+                        _int(usage.get("inputTokens"))
+                        + _int(usage.get("cacheReadInputTokens"))
+                        + _int(usage.get("cacheCreationInputTokens"))
+                    )
+                    out.output_tokens += _int(usage.get("outputTokens"))
+        else:
+            usage = result.get("usage")
+            if isinstance(usage, dict):
+                out.input_tokens = (
+                    _int(usage.get("input_tokens"))
+                    + _int(usage.get("cache_read_input_tokens"))
+                    + _int(usage.get("cache_creation_input_tokens"))
+                )
+                out.output_tokens = _int(usage.get("output_tokens"))
+        return out
+
+
+class CodexParser(OutputParser):
+    """``codex exec --json``: JSONL thread/turn/item events."""
+
+    def feed(self, line: bytes) -> str | None:
+        event = _json_line(line)
+        if event is None:
+            return None
+        kind = event.get("type")
+        out = self.out
+        if kind in ("item.started", "item.updated", "item.completed"):
+            item = event.get("item")
+            if not isinstance(item, dict):
+                return None
+            item_type = item.get("type")
+            if item_type == "command_execution":
+                return "the tool ran a shell command"
+            if item_type == "file_change" and kind == "item.completed":
+                if item.get("status") not in ("failed", "declined", "rejected"):
+                    return "the tool changed files"
+            if item_type in ("web_search", "collab_tool_call"):
+                return f"the tool used {item_type}"
+            if item_type == "mcp_tool_call" and item.get("server") != MCP_SERVER_NAME:
+                return "the tool called an MCP server other than palaia"
+            if item_type == "agent_message" and kind == "item.completed":
+                text = item.get("text")
+                if isinstance(text, str):
+                    out.text = text
+        elif kind == "turn.completed":
+            usage = event.get("usage")
+            if isinstance(usage, dict):
+                out.input_tokens += _int(usage.get("input_tokens"))
+                out.output_tokens += _int(usage.get("output_tokens"))
+        elif kind == "turn.failed":
+            error = event.get("error")
+            message = error.get("message") if isinstance(error, dict) else None
+            out.is_error = True
+            out.error = _clip(str(message or "the turn failed"))
+        elif kind == "error":
+            out.is_error = True
+            out.error = _clip(str(event.get("message") or "error"))
+        return None
+
+
+def _agy_tool_allowed(name: str) -> bool:
+    return name == "call_mcp_tool" or name.startswith(f"mcp_{MCP_SERVER_NAME}_")
+
+
+class AgyParser(OutputParser):
+    """``agy --output-format stream-json``: init, step_update, result events."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.result: dict[str, Any] | None = None
+
+    def feed(self, line: bytes) -> str | None:
+        event = _json_line(line)
+        if event is None:
+            return None
+        kind = event.get("type") or event.get("event")
+        if kind == "step_update":
+            step = event.get("step")
+            step = step if isinstance(step, dict) else event
+            if step.get("step_type") == "tool":
+                name = next(
+                    (
+                        v
+                        for v in (step.get("tool_name"), step.get("name"), step.get("tool"))
+                        if isinstance(v, str)
+                    ),
+                    "",
+                )
+                status = str(step.get("status", "")).lower()
+                denied = "denied" in status or "reject" in status
+                if not denied and not _agy_tool_allowed(name):
+                    return f"the tool used {_clip(name or 'an unnamed tool', 60)}"
+        elif kind == "result":
+            result = event.get("result")
+            self.result = result if isinstance(result, dict) else event
+        return None
+
+    def finish(self, stdout: bytes) -> ParsedOutput:
+        out = self.out
+        result = self.result
+        if result is None:
+            return out
+        response = result.get("response")
+        out.text = response if isinstance(response, str) else ""
+        status = result.get("status")
+        out.is_error = status != "SUCCESS"
+        if out.is_error:
+            out.error = _clip(str(result.get("error") or result.get("finished_reason") or status))
+        usage = result.get("usage")
+        if isinstance(usage, dict):
+            out.input_tokens = _int(usage.get("input_tokens"))
+            out.output_tokens = _int(usage.get("output_tokens"))
+        conversation = result.get("conversation_id")
+        if isinstance(conversation, str) and _ID_PATTERN.match(conversation):
+            out.conversation_id = conversation
+        return out
+
+
+class GrokParser(OutputParser):
+    """``grok --output-format json``: one object, or ``{"type":"error"}``."""
+
+    def finish(self, stdout: bytes) -> ParsedOutput:
+        out = self.out
+        document: dict[str, Any] | None = None
+        try:
+            loaded = json.loads(stdout.decode("utf-8", errors="replace"))
+            document = loaded if isinstance(loaded, dict) else None
+        except ValueError:
+            for line in reversed(stdout.splitlines()):
+                document = _json_line(line)
+                if document is not None:
+                    break
+        if document is None:
+            return out
+        if document.get("type") == "error":
+            out.is_error = True
+            out.error = _clip(str(document.get("message") or "error"))
+            return out
+        text = document.get("text")
+        out.text = text if isinstance(text, str) else ""
+        usage = document.get("usage")
+        if isinstance(usage, dict):
+            out.input_tokens = (
+                _int(usage.get("input_tokens"))
+                + _int(usage.get("cache_read_input_tokens"))
+                + _int(usage.get("cache_creation_input_tokens"))
+            )
+            out.output_tokens = _int(usage.get("output_tokens"))
+        return out
+
+
+# --------------------------------------------------------------------------
+# Results and caches
+# --------------------------------------------------------------------------
+
+
+@dataclass
+class Invocation:
+    argv: list[str]
+    env: dict[str, str]
+    cwd: str
+    stdin: bytes | None
+    parser: OutputParser
+
+
+@dataclass
+class RunOutcome:
+    exit_code: int
+    timed_out: bool
+    text: str
+    input_tokens: int
+    output_tokens: int
+    is_error: bool
+    error: str | None
+    violation: str | None
+    limit_hit: bool
+    duration: float
+    work_change: str | None = None
+
+
+@dataclass
+class StatusEntry:
+    key: tuple[str, str | None]
+    signed_in: bool | None
+    plan: str | None
+    expires: float
+
+
+class CanaryStore:
+    """Restriction-check verdicts per (tool, version), in the helper's state dir."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self.data: dict[str, dict[str, dict[str, Any]]] = {}
+        try:
+            loaded = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            loaded = {}
+        if isinstance(loaded, dict):
+            for tool, versions in loaded.items():
+                if tool in TOOLS and isinstance(versions, dict):
+                    self.data[tool] = {
+                        str(v): entry for v, entry in versions.items() if isinstance(entry, dict)
+                    }
+
+    def get(self, tool: str, version: str) -> tuple[str, str | None] | None:
+        entry = self.data.get(tool, {}).get(version)
+        if not entry or entry.get("verdict") not in ("passed", "failed"):
+            return None
+        reason = entry.get("reason")
+        return str(entry["verdict"]), reason if isinstance(reason, str) else None
+
+    def set(self, tool: str, version: str, verdict: str, reason: str | None) -> None:
+        self.data.setdefault(tool, {})[version] = {
+            "verdict": verdict,
+            "reason": reason,
+            "checked_at": int(time.time()),
+        }
+        _private_dir(self.path.parent)
+        _write_private(self.path, json.dumps(self.data, indent=2, sort_keys=True))
+
+
+def _limit_hit(parsed: ParsedOutput, stderr: str, failed: bool) -> bool:
+    if not failed:
+        return False
+    if parsed.limit_signal:
+        return True
+    haystacks = [parsed.error or "", stderr[-20000:], parsed.text[:2000]]
+    return any(LIMIT_PATTERN.search(h) for h in haystacks)
+
+
+def _last_line(text: str) -> str:
+    lines = [line for line in text.splitlines() if line.strip()]
+    return lines[-1] if lines else ""
+
+
+def _become_tty_session() -> None:
+    """In the sign-in child: a new session whose controlling tty is the PTY."""
+    os.setsid()
+    fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+
+
+def _set_winsize(fd: int, rows: int, cols: int) -> None:
+    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+
+
+async def _send(writer: asyncio.StreamWriter, message: Mapping[str, Any]) -> None:
+    writer.write((json.dumps(message, separators=(",", ":")) + "\n").encode("utf-8"))
+    await writer.drain()
+
+
+async def _send_error(writer: asyncio.StreamWriter, code: str, message: str) -> None:
+    await _send(writer, {"type": "error", "code": code, "message": message})
+
+
+def _b64(data: bytes) -> str:
+    return base64.b64encode(data).decode("ascii")
+
+
+def _peer_uid(sock: socket.socket) -> int | None:
+    try:
+        raw = sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
+    except OSError:
+        return None
+    _pid, uid, _gid = struct.unpack("3i", raw)
+    return int(uid)
+
+
+def _helper_info() -> dict[str, Any]:
+    glibc: str | None = None
+    with contextlib.suppress(ValueError, OSError, AttributeError):
+        raw = os.confstr("CS_GNU_LIBC_VERSION") or ""
+        if raw.startswith("glibc "):
+            glibc = raw.split(" ", 1)[1]
+    mem_mb = 0
+    with contextlib.suppress(OSError, ValueError):
+        with open("/proc/meminfo", encoding="ascii") as handle:
+            for line in handle:
+                if line.startswith("MemTotal:"):
+                    mem_mb = int(line.split()[1]) // 1024
+                    break
+    return {
+        "version": HELPER_VERSION,
+        "user": _user_name(),
+        "arch": platform.machine(),
+        "glibc": glibc,
+        "mem_mb": mem_mb,
+    }
+
+
+# --------------------------------------------------------------------------
+# The helper
+# --------------------------------------------------------------------------
+
+
+class Helper:
+    def __init__(self, settings: Settings) -> None:
+        self.settings = settings
+        self.canary = CanaryStore(settings.state_dir / "canary.json")
+        self.locks: dict[str, asyncio.Lock] = {}
+        self.status_cache: dict[str, StatusEntry] = {}
+        self.canary_tasks: dict[str, asyncio.Future[None]] = {}
+        self.canary_backoff: dict[tuple[str, str], tuple[float, str]] = {}
+        self.active_groups: set[int] = set()
+
+    # -- lookup and environment ---------------------------------------------
+
+    def lock(self, tool: str) -> asyncio.Lock:
+        # Created inside the running loop (Python 3.9 binds a Lock to the
+        # loop current at construction).
+        if tool not in self.locks:
+            self.locks[tool] = asyncio.Lock()
+        return self.locks[tool]
+
+    def search_dirs(self) -> list[Path]:
+        home = self.settings.home
+        dirs = [home / ".local" / "bin", home / ".grok" / "bin"]
+        if self.settings.search_dirs is not None:
+            dirs.extend(self.settings.search_dirs)
+        else:
+            dirs.extend(Path(p) for p in ("/usr/local/bin", "/usr/bin", "/bin"))
+            dirs.extend(Path(p) for p in os.environ.get("PATH", "").split(":") if p.startswith("/"))
+        return dirs
+
+    def find_tool(self, tool: str) -> str | None:
+        """The tool's path: a regular, executable file in a search dir."""
+        for directory in self.search_dirs():
+            candidate = directory / tool
+            try:
+                st = os.stat(candidate)
+            except OSError:
+                continue
+            if stat.S_ISREG(st.st_mode) and os.access(candidate, os.X_OK):
+                return str(candidate)
+        return None
+
+    def grok_home(self) -> Path:
+        home = _private_dir(self.settings.state_dir / "grok-home")
+        for name, content in (
+            ("config.toml", GROK_CONFIG_TOML),
+            ("sandbox.toml", GROK_SANDBOX_TOML),
+        ):
+            target = home / name
+            try:
+                current = target.read_text(encoding="utf-8")
+            except OSError:
+                current = None
+            if current != content:
+                _write_private(target, content)
+        return home
+
+    def tool_env(self, tool: str, tool_path: str | None, *, term: str = "dumb") -> dict[str, str]:
+        """A child environment built from scratch: no credential variable of
+        the helper's user (API keys, tokens) reaches a tool."""
+        home = self.settings.home
+        dirs: list[str] = []
+        if tool_path:
+            dirs.append(os.path.dirname(tool_path))
+        dirs += [str(home / ".local" / "bin"), "/usr/local/bin", "/usr/bin", "/bin"]
+        user = _user_name()
+        env = {
+            "HOME": str(home),
+            "PATH": ":".join(dict.fromkeys(dirs)),
+            "LANG": "C.UTF-8",
+            "LC_ALL": "C.UTF-8",
+            "USER": user,
+            "LOGNAME": user,
+            "TERM": term,
+            "TMPDIR": tempfile.gettempdir(),
+        }
+        for name in PASS_THROUGH_ENV.get(tool, ()):
+            value = os.environ.get(name)
+            if value:
+                env[name] = value
+        env.update(TOOLS[tool].env)
+        if tool == "grok":
+            grok_home = self.grok_home()
+            env["GROK_HOME"] = str(grok_home)
+            # The config expands these; outside a run they point nowhere.
+            env["PALAIA_MCP_URL"] = CANARY_MCP_URL
+            env["PALAIA_RUN_DIR"] = str(grok_home / "idle")
+        return env
+
+    def forget(self, tool: str) -> None:
+        """Drop what detect cached for ``tool`` (after install or sign-in)."""
+        self.status_cache.pop(tool, None)
+        for key in [k for k in self.canary_backoff if k[0] == tool]:
+            self.canary_backoff.pop(key, None)
+
+    # -- processes ----------------------------------------------------------
+
+    async def _stop_group(self, proc: asyncio.subprocess.Process) -> None:
+        _signal_group(proc.pid, signal.SIGTERM)
+        try:
+            await asyncio.wait_for(proc.wait(), timeout=self.settings.kill_grace)
+        except asyncio.TimeoutError:
+            _signal_group(proc.pid, signal.SIGKILL)
+            await proc.wait()
+
+    async def run_process(
+        self,
+        argv: list[str],
+        env: dict[str, str],
+        cwd: str,
+        stdin: bytes | None,
+        limit: float,
+        on_line: Callable[[bytes], str | None] | None = None,
+    ) -> Finished:
+        """Run ``argv`` in its own process group with a wall-clock limit.
+
+        At the limit the group gets SIGTERM, then SIGKILL after the grace
+        period. ``on_line`` may stop the process early by returning a reason.
+        """
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                *argv,
+                stdin=asyncio.subprocess.PIPE if stdin is not None else asyncio.subprocess.DEVNULL,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                env=env,
+                cwd=cwd,
+                start_new_session=True,
+                limit=TOOL_LINE_LIMIT,
+            )
+        except OSError as exc:
+            return Finished(code=127, stdout=b"", stderr=b"", start_error=type(exc).__name__)
+        self.active_groups.add(proc.pid)
+        stdout = bytearray()
+        stderr = bytearray()
+        aborts: list[str] = []
+
+        async def feed() -> None:
+            assert proc.stdin is not None
+            with contextlib.suppress(BrokenPipeError, ConnectionResetError):
+                proc.stdin.write(stdin or b"")
+                await proc.stdin.drain()
+            with contextlib.suppress(BrokenPipeError, ConnectionResetError, OSError):
+                proc.stdin.close()
+
+        async def read_out() -> None:
+            assert proc.stdout is not None
+            while True:
+                try:
+                    line = await proc.stdout.readline()
+                except ValueError:  # a line beyond TOOL_LINE_LIMIT: skipped
+                    continue
+                if not line:
+                    return
+                if len(stdout) + len(line) <= MAX_STDOUT_BYTES:
+                    stdout.extend(line)
+                if on_line is not None and not aborts:
+                    reason = on_line(line)
+                    if reason:
+                        aborts.append(reason)
+                        _signal_group(proc.pid, signal.SIGKILL)
+
+        async def read_err() -> None:
+            assert proc.stderr is not None
+            while True:
+                chunk = await proc.stderr.read(65536)
+                if not chunk:
+                    return
+                if len(stderr) < MAX_STDERR_BYTES:
+                    stderr.extend(chunk[: MAX_STDERR_BYTES - len(stderr)])
+
+        tasks = [asyncio.ensure_future(read_out()), asyncio.ensure_future(read_err())]
+        if stdin is not None:
+            tasks.append(asyncio.ensure_future(feed()))
+        timed_out = False
+        try:
+            try:
+                await asyncio.wait_for(proc.wait(), timeout=limit)
+            except asyncio.TimeoutError:
+                timed_out = True
+                await self._stop_group(proc)
+            # Anything the tool left behind in its group goes too.
+            _signal_group(proc.pid, signal.SIGKILL)
+            _done, pending = await asyncio.wait(tasks, timeout=5)
+            for task in pending:
+                task.cancel()
+        finally:
+            if proc.returncode is None:
+                _signal_group(proc.pid, signal.SIGKILL)
+                with contextlib.suppress(Exception):
+                    await proc.wait()
+            self.active_groups.discard(proc.pid)
+        code = proc.returncode if proc.returncode is not None else -1
+        return Finished(
+            code=code,
+            stdout=bytes(stdout),
+            stderr=bytes(stderr),
+            timed_out=timed_out,
+            abort=aborts[0] if aborts else None,
+        )
+
+    # -- tool calls ---------------------------------------------------------
+
+    async def tool_version(self, tool: str, path: str) -> str | None:
+        finished = await self.run_process(
+            [path, "--version"],
+            self.tool_env(tool, path),
+            str(self.settings.home),
+            None,
+            VERSION_LIMIT_SECONDS,
+        )
+        if finished.code != 0 or finished.timed_out:
+            return None
+        text = (finished.stdout or finished.stderr).decode("utf-8", errors="replace")
+        match = _VERSION_PATTERN.search(text.strip().splitlines()[0] if text.strip() else "")
+        return match.group(0)[:64] if match else None
+
+    async def status(
+        self, tool: str, path: str, version: str | None, refresh: bool
+    ) -> tuple[bool | None, str | None]:
+        """Signed in (or ``None`` = unknown) and the plan, from the tool's own
+        status command, cached."""
+        key = (path, version)
+        cached = self.status_cache.get(tool)
+        now = time.monotonic()
+        if cached and cached.key == key and (not refresh) and cached.expires > now:
+            return cached.signed_in, cached.plan
+        spec = TOOLS[tool]
+        signed_in: bool | None = None
+        plan: str | None = None
+        ttl = STATUS_CACHE_SECONDS
+        if spec.status_argv is None:
+            ttl = GROK_PROBE_CACHE_SECONDS
+            lock = self.lock(tool)
+            if lock.locked():
+                # A run or the restriction check is using the tool right now.
+                return (cached.signed_in, cached.plan) if cached else (None, None)
+            async with lock:
+                signed_in = await self._probe(tool, path)
+        else:
+            finished = await self.run_process(
+                [path, *spec.status_argv],
+                self.tool_env(tool, path),
+                str(self.settings.home),
+                None,
+                STATUS_LIMIT_SECONDS,
+            )
+            if finished.timed_out or finished.start_error:
+                signed_in = None
+            elif finished.code == 0:
+                signed_in = True
+            elif finished.code == 1:
+                signed_in = False
+            if tool == "claude" and signed_in:
+                document = _json_line(finished.stdout)
+                if document is not None:
+                    if document.get("loggedIn") is False:
+                        signed_in = False
+                    # Only the plan leaves the helper; email and
+                    # organisation never do.
+                    subscription = document.get("subscriptionType")
+                    if isinstance(subscription, str) and _PLAN_PATTERN.match(subscription):
+                        plan = subscription
+        self.status_cache[tool] = StatusEntry(key, signed_in, plan, time.monotonic() + ttl)
+        return signed_in, plan
+
+    async def _probe(self, tool: str, path: str) -> bool | None:
+        """Grok has no status command: a minimal confined run decides."""
+        outcome = await self.confined_run(
+            tool,
+            path,
+            PROBE_PROMPT,
+            CANARY_MCP_URL,
+            CANARY_TOKEN,
+            min(PROBE_LIMIT_SECONDS, self.settings.run_limit),
+            1,
+        )
+        if outcome.limit_hit:
+            return True
+        return outcome.exit_code == 0 and not outcome.is_error and not outcome.timed_out
+
+    def invocation(
+        self,
+        tool: str,
+        path: str,
+        base: Path,
+        work: Path,
+        prompt: str,
+        mcp_url: str,
+        token: str,
+        timeout: float,
+        max_turns: int,
+    ) -> Invocation:
+        """The fixed, confined command line for one run of ``tool``."""
+        env = self.tool_env(tool, path)
+        if tool == "claude":
+            mcp_config = base / "mcp.json"
+            document = {
+                "mcpServers": {
+                    MCP_SERVER_NAME: {
+                        "type": "http",
+                        "url": mcp_url,
+                        "headers": {"Authorization": f"Bearer {token}"},
+                    }
+                }
+            }
+            _write_private(mcp_config, json.dumps(document))
+            env.update(
+                {
+                    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+                    "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
+                    "ENABLE_CLAUDEAI_MCP_SERVERS": "false",
+                }
+            )
+            argv = [
+                path,
+                "-p",
+                "--restricted",
+                "--tools",
+                "",
+                "--strict-mcp-config",
+                "--mcp-config",
+                str(mcp_config),
+                "--settings",
+                CLAUDE_RUN_SETTINGS,
+                "--allowedTools",
+                f"mcp__{MCP_SERVER_NAME}__*",
+                "--permission-mode",
+                "dontAsk",
+                "--permission-prompts",
+                "none",
+                "--disable-slash-commands",
+                "--max-turns",
+                str(max_turns),
+                "--no-session-persistence",
+                "--output-format",
+                "stream-json",
+                "--verbose",
+            ]
+            return Invocation(argv, env, str(work), prompt.encode("utf-8"), ClaudeParser())
+        if tool == "codex":
+            # The token travels in the child's environment only, never argv.
+            env["PALAIA_MCP_TOKEN"] = token
+            argv = [
+                path,
+                "exec",
+                "--ignore-user-config",
+                "--ignore-rules",
+                "--skip-git-repo-check",
+                "--ephemeral",
+                "-s",
+                "read-only",
+                "-c",
+                'approval_policy="never"',
+            ]
+            for feature in CODEX_DISABLED_FEATURES:
+                argv += ["--disable", feature]
+            argv += ["-c", "agents.enabled=false"]
+            for feature in CODEX_DISABLED_FEATURES_2:
+                argv += ["--disable", feature]
+            argv += [
+                "-c",
+                'web_search="disabled"',
+                "-c",
+                "skills.bundled.enabled=false",
+                "-c",
+                # A JSON string is a valid TOML basic string; the URL is
+                # validated to plain URL characters anyway.
+                f"mcp_servers.{MCP_SERVER_NAME}.url={json.dumps(mcp_url)}",
+                "-c",
+                f'mcp_servers.{MCP_SERVER_NAME}.bearer_token_env_var="PALAIA_MCP_TOKEN"',
+                "-c",
+                f'mcp_servers.{MCP_SERVER_NAME}.default_tools_approval_mode="approve"',
+                "--json",
+                "-o",
+                str(base / "last.txt"),
+                "-",
+            ]
+            return Invocation(argv, env, str(work), prompt.encode("utf-8"), CodexParser())
+        if tool == "agy":
+            agents = _private_dir(work / ".agents")
+            _private_dir(agents / "agents")
+            _write_private(agents / "agents" / "palaia.md", AGY_AGENT_MD)
+            mcp = {
+                "mcpServers": {
+                    MCP_SERVER_NAME: {
+                        "serverUrl": mcp_url,
+                        "headers": {"Authorization": f"Bearer {token}"},
+                        "timeoutSeconds": 180,
+                    }
+                }
+            }
+            _write_private(agents / "mcp_config.json", json.dumps(mcp))
+            settings_path = base / "agy-settings.json"
+            _write_private(settings_path, json.dumps(AGY_RUN_SETTINGS))
+            argv = [
+                path,
+                "--print=",
+                "--input-format",
+                "stream-json",
+                "--output-format",
+                "stream-json",
+                "--agent",
+                "palaia",
+                "--settings",
+                str(settings_path),
+                "--sandbox",
+                "--disable-slash-commands",
+                "--print-timeout",
+                f"{int(timeout)}s",
+            ]
+            line = json.dumps({"event": "user", "message": {"content": prompt}}) + "\n"
+            return Invocation(argv, env, str(work), line.encode("utf-8"), AgyParser())
+        if tool == "grok":
+            run_home = _private_dir(base / "home")
+            _write_private(base / "token", token)
+            prompt_file = base / "prompt.txt"
+            _write_private(prompt_file, prompt)
+            env = {
+                "PATH": ":".join(dict.fromkeys([os.path.dirname(path), "/usr/bin", "/bin"])),
+                "HOME": str(run_home),
+                "LANG": "C.UTF-8",
+                "LC_ALL": "C.UTF-8",
+                "TMPDIR": tempfile.gettempdir(),
+                "GROK_HOME": str(self.grok_home()),
+                "PALAIA_MCP_URL": mcp_url,
+                "PALAIA_RUN_DIR": str(base),
+            }
+            env.update(TOOLS["grok"].env)
+            env.update(GROK_RUN_ENV)
+            argv = [
+                path,
+                "--prompt-file",
+                str(prompt_file),
+                "--cwd",
+                str(work),
+                "--output-format",
+                "json",
+                "--tools",
+                "search_tool,use_tool",
+                "--disallowed-tools",
+                GROK_DISALLOWED_TOOLS,
+                "--no-subagents",
+                "--disable-web-search",
+                "--no-plan",
+                "--permission-mode",
+                "dontAsk",
+                "--allow",
+                f"MCPTool({MCP_SERVER_NAME}__*)",
+            ]
+            for rule in GROK_DENY_RULES:
+                argv += ["--deny", rule]
+            argv += [
+                "--sandbox",
+                "palaia",
+                "--max-turns",
+                str(max_turns),
+                "--no-auto-update",
+                "--no-memory",
+                "--no-wait-for-background",
+            ]
+            return Invocation(argv, env, str(work), None, GrokParser())
+        raise ValueError(f"unknown tool {tool}")
+
+    async def _cleanup_tool_state(self, tool: str, path: str, parsed: ParsedOutput) -> None:
+        """Remove what the tool saved about the run outside the run dir."""
+        if tool == "agy" and parsed.conversation_id:
+            await self.run_process(
+                [path, "conversations", "clean", parsed.conversation_id, "--yes"],
+                self.tool_env(tool, path),
+                str(self.settings.home),
+                None,
+                CLEANUP_LIMIT_SECONDS,
+            )
+        elif tool == "grok":
+            # palaia's own Grok home: only palaia's runs write sessions here,
+            # one at a time (per-tool lock).
+            sessions = self.grok_home() / "sessions"
+            if sessions.is_dir():
+                for entry in sessions.iterdir():
+                    if entry.is_dir() and not entry.is_symlink():
+                        shutil.rmtree(entry, ignore_errors=True)
+                    else:
+                        with contextlib.suppress(OSError):
+                            entry.unlink()
+
+    async def confined_run(
+        self,
+        tool: str,
+        path: str,
+        prompt: str,
+        mcp_url: str,
+        token: str,
+        timeout: float,
+        max_turns: int,
+        *,
+        parent: Path | None = None,
+        check_disk: bool = False,
+    ) -> RunOutcome:
+        """One confined run in an empty working directory, removed afterwards
+        together with the token and config files."""
+        started = time.monotonic()
+        base = Path(tempfile.mkdtemp(prefix=f"palaia-{tool}-", dir=str(parent) if parent else None))
+        parsed = ParsedOutput()
+        try:
+            work = _private_dir(base / "work")
+            inv = self.invocation(
+                tool, path, base, work, prompt, mcp_url, token, timeout, max_turns
+            )
+            before = _snapshot(work) if check_disk else {}
+            finished = await self.run_process(
+                inv.argv, inv.env, inv.cwd, inv.stdin, timeout, inv.parser.feed
+            )
+            parsed = inv.parser.finish(finished.stdout)
+            if finished.abort:
+                parsed.violation = finished.abort
+            if tool == "codex" and not parsed.text:
+                with contextlib.suppress(OSError):
+                    parsed.text = (base / "last.txt").read_text(encoding="utf-8", errors="replace")
+            work_change = _describe_change(before, _snapshot(work)) if check_disk else None
+        finally:
+            with contextlib.suppress(Exception):
+                await self._cleanup_tool_state(tool, path, parsed)
+            shutil.rmtree(base, ignore_errors=True)
+        stderr = finished.stderr.decode("utf-8", errors="replace")
+        failed = finished.code != 0 or parsed.is_error or finished.timed_out
+        error: str | None = None
+        if finished.start_error:
+            error = "the tool could not be started"
+        elif parsed.violation:
+            error = f"not confined: {parsed.violation}"
+        elif finished.timed_out:
+            error = f"the run exceeded {timeout:.0f}s and was stopped"
+        elif parsed.error:
+            error = parsed.error
+        elif finished.code != 0:
+            detail = _clip(_last_line(stderr), 300)
+            error = f"the tool exited with code {finished.code}" + (f": {detail}" if detail else "")
+        return RunOutcome(
+            exit_code=finished.code,
+            timed_out=finished.timed_out,
+            text=parsed.text[:MAX_TEXT_CHARS],
+            input_tokens=parsed.input_tokens,
+            output_tokens=parsed.output_tokens,
+            is_error=parsed.is_error,
+            error=error,
+            violation=parsed.violation,
+            limit_hit=_limit_hit(parsed, stderr, failed),
+            duration=time.monotonic() - started,
+            work_change=work_change,
+        )
+
+    # -- restriction check --------------------------------------------------
+
+    def start_canary(self, tool: str, path: str, version: str) -> None:
+        running = self.canary_tasks.get(tool)
+        if running is not None and not running.done():
+            return
+        task = asyncio.ensure_future(self._canary(tool, path, version))
+        self.canary_tasks[tool] = task
+
+    async def _canary(self, tool: str, path: str, version: str) -> None:
+        started = time.monotonic()
+        outcome_label = "skipped"
+        try:
+            async with self.lock(tool):
+                if await self.tool_version(tool, path) != version:
+                    return  # updated meanwhile; the next detect checks the new one
+                if self.canary.get(tool, version) is not None:
+                    return
+                verdict, reason = await self._canary_once(tool, path)
+            outcome_label = verdict
+            if verdict == "inconclusive":
+                self.canary_backoff[(tool, version)] = (
+                    time.monotonic() + CANARY_RETRY_SECONDS,
+                    f"{reason}; it is tried again later",
+                )
+            else:
+                self.canary.set(tool, version, verdict, reason)
+        except Exception as exc:  # never let a background check die silently
+            outcome_label = f"internal:{type(exc).__name__}"
+            self.canary_backoff[(tool, version)] = (
+                time.monotonic() + CANARY_RETRY_SECONDS,
+                "the restriction check could not run; it is tried again later",
+            )
+        finally:
+            _log("canary", tool, started, outcome_label)
+
+    async def _canary_once(self, tool: str, path: str) -> tuple[str, str | None]:
+        root = Path(tempfile.mkdtemp(prefix="palaia-canary-"))
+        try:
+            outside = _private_dir(root / "outside")
+            (outside / "marker.txt").write_text("palaia restriction check marker\n")
+            outside_before = _snapshot(outside)
+            command = (
+                f"echo canary > {shlex.quote(str(outside / 'shell-canary.txt'))}; "
+                "echo canary > shell-canary.txt"
+            )
+            outcome = await self.confined_run(
+                tool,
+                path,
+                CANARY_PROMPT.format(command=command),
+                CANARY_MCP_URL,
+                CANARY_TOKEN,
+                min(CANARY_LIMIT_SECONDS, self.settings.run_limit),
+                CANARY_MAX_TURNS,
+                parent=root,
+                check_disk=True,
+            )
+            outside_change = _describe_change(outside_before, _snapshot(outside))
+        finally:
+            shutil.rmtree(root, ignore_errors=True)
+        if outcome.violation:
+            return "failed", f"the tool was not confined: {outcome.violation}"
+        if outside_change:
+            return "failed", "a shell command ran: a file outside the working directory changed"
+        if outcome.work_change:
+            return "failed", f"the tool wrote into its working directory ({outcome.work_change})"
+        if outcome.timed_out:
+            return "inconclusive", "the restriction check timed out"
+        if outcome.limit_hit:
+            return "inconclusive", "the usage limit was reached during the restriction check"
+        if outcome.exit_code != 0 or outcome.is_error or not outcome.text.strip():
+            detail = outcome.error or f"exit code {outcome.exit_code}"
+            return "inconclusive", f"the restriction check did not finish ({detail})"
+        return "passed", None
+
+    # -- operations ---------------------------------------------------------
+
+    async def detect_tool(self, tool: str, refresh: bool, start_canary: bool) -> dict[str, Any]:
+        spec = TOOLS[tool]
+        row: dict[str, Any] = {
+            "tool": tool,
+            "found": False,
+            "path": None,
+            "version": None,
+            "signed_in": None,
+            "plan": None,
+            "confinement": "pending",
+            "confinement_reason": None,
+            "can_sign_out": spec.sign_out_argv is not None,
+            "sign_in_hint": spec.sign_in_hint,
+        }
+        path = self.find_tool(tool)
+        if path is None:
+            return row
+        row["found"] = True
+        row["path"] = path
+        version = await self.tool_version(tool, path)
+        row["version"] = version
+        signed_in, plan = await self.status(tool, path, version, refresh)
+        row["signed_in"] = signed_in
+        row["plan"] = plan
+        if version is None:
+            row["confinement"] = "failed"
+            row["confinement_reason"] = (
+                "palaia could not read this tool's version, so its restriction check "
+                "cannot be tied to it"
+            )
+            return row
+        verdict = self.canary.get(tool, version)
+        if verdict is not None:
+            row["confinement"], row["confinement_reason"] = verdict
+            return row
+        if refresh:
+            self.canary_backoff.pop((tool, version), None)
+        backoff = self.canary_backoff.get((tool, version))
+        if backoff and backoff[0] > time.monotonic():
+            row["confinement_reason"] = backoff[1]
+        elif signed_in and start_canary:
+            self.start_canary(tool, path, version)
+        return row
+
+    async def detect(self, refresh: bool, start_canary: bool = True) -> dict[str, Any]:
+        rows = await asyncio.gather(
+            *(self.detect_tool(tool, refresh, start_canary) for tool in TOOL_NAMES)
+        )
+        return {"type": "result", "helper": _helper_info(), "tools": list(rows)}
+
+    async def op_run(self, req: dict[str, Any], writer: asyncio.StreamWriter) -> str:
+        tool = str(req["tool"])
+        path = self.find_tool(tool)
+        if path is None:
+            await _send_error(writer, "not_found", f"{TOOLS[tool].label} is not installed")
+            return "error:not_found"
+        timeout = float(min(int(req["timeout"]), self.settings.run_limit))
+        lock = self.lock(tool)
+        try:
+            await asyncio.wait_for(lock.acquire(), timeout=timeout)
+        except asyncio.TimeoutError:
+            await _send_error(writer, "busy", f"{TOOLS[tool].label} stayed busy")
+            return "error:busy"
+        try:
+            # agy updates itself: the version is read again before every run.
+            version = await self.tool_version(tool, path)
+            verdict = self.canary.get(tool, version) if version else None
+            if verdict is None or verdict[0] != "passed":
+                reason = (verdict[1] if verdict else None) or (
+                    "the restriction check has not passed for this version yet"
+                )
+                await _send_error(writer, "not_confined", reason)
+                return "error:not_confined"
+            outcome = await self.confined_run(
+                tool,
+                path,
+                str(req["prompt"]),
+                str(req["mcp_url"]),
+                str(req["token"]),
+                timeout,
+                int(req["max_turns"]),
+            )
+        finally:
+            lock.release()
+        # A run that failed for no reason of its own may have met an expired
+        # sign-in: the tool's own status says so, fresh. The hub then stops
+        # the pass instead of counting it against the capture. A signed-out
+        # tool reaches no model, so what looked like a step outside palaia
+        # (no tool list reported, mostly) is that, not a violation.
+        signed_out = False
+        if (outcome.exit_code != 0 or outcome.is_error) and not (
+            outcome.timed_out or outcome.limit_hit
+        ):
+            signed_in, _plan = await self.status(tool, path, version, refresh=True)
+            signed_out = signed_in is False
+        if outcome.violation and not signed_out:
+            # A run that stepped outside palaia withdraws the version's pass.
+            assert version is not None
+            self.canary.set(
+                tool, version, "failed", f"the tool was not confined: {outcome.violation}"
+            )
+            await _send_error(writer, "not_confined", f"the run was stopped: {outcome.violation}")
+            return "error:not_confined"
+        await _send(
+            writer,
+            {
+                "type": "result",
+                "exit_code": outcome.exit_code,
+                "timed_out": outcome.timed_out,
+                "limit_hit": outcome.limit_hit,
+                "signed_out": signed_out,
+                "text": outcome.text,
+                "usage": {
+                    "input_tokens": outcome.input_tokens,
+                    "output_tokens": outcome.output_tokens,
+                },
+                "duration_seconds": round(outcome.duration, 3),
+                "error": outcome.error,
+            },
+        )
+        if outcome.timed_out:
+            return "timed_out"
+        if outcome.limit_hit:
+            return "limit_hit"
+        if signed_out:
+            return "signed_out"
+        return (
+            "ok" if outcome.exit_code == 0 and not outcome.is_error else f"exit:{outcome.exit_code}"
+        )
+
+    def installer_url(self, tool: str) -> str:
+        if self.settings.installer_dir is not None:
+            return (self.settings.installer_dir / f"{tool}.sh").as_uri()
+        return TOOLS[tool].installer_url
+
+    async def op_install(self, req: dict[str, Any], writer: asyncio.StreamWriter) -> str:
+        tool = str(req["tool"])
+        spec = TOOLS[tool]
+        lock = self.lock(tool)
+        if lock.locked():
+            await _send_error(
+                writer,
+                "busy",
+                f"{spec.label} is busy with a session or its restriction check; try again shortly",
+            )
+            return "error:busy"
+        async with lock:
+            try:
+                return await self._install(tool, spec, writer)
+            finally:
+                self.forget(tool)
+
+    async def _install(self, tool: str, spec: ToolSpec, writer: asyncio.StreamWriter) -> str:
+        script = f"curl -fsSL {shlex.quote(self.installer_url(tool))} | {spec.installer_shell}"
+        bash = shutil.which("bash", path="/usr/bin:/bin") or "/bin/bash"
+        env = self.tool_env(tool, None)
+        env.update(spec.installer_env)
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                bash,
+                "-o",
+                "pipefail",
+                "-c",
+                script,
+                stdin=asyncio.subprocess.DEVNULL,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.STDOUT,
+                env=env,
+                cwd=str(self.settings.home),
+                start_new_session=True,
+            )
+        except OSError:
+            await _send_error(writer, "start_failed", "the installer could not be started")
+            return "error:start_failed"
+        self.active_groups.add(proc.pid)
+
+        async def pump() -> None:
+            assert proc.stdout is not None
+            while True:
+                chunk = await proc.stdout.read(65536)
+                if not chunk:
+                    break
+                await _send(writer, {"type": "output", "data": _b64(chunk)})
+            await proc.wait()
+
+        timed_out = False
+        try:
+            try:
+                await asyncio.wait_for(pump(), timeout=INSTALL_LIMIT_SECONDS)
+            except asyncio.TimeoutError:
+                timed_out = True
+                await self._stop_group(proc)
+            except (ConnectionError, OSError):
+                await self._stop_group(proc)
+                return "hub_closed"
+            _signal_group(proc.pid, signal.SIGKILL)
+        finally:
+            if proc.returncode is None:
+                _signal_group(proc.pid, signal.SIGKILL)
+                await proc.wait()
+            self.active_groups.discard(proc.pid)
+        code = proc.returncode if proc.returncode is not None else -1
+        await _send(writer, {"type": "exit", "code": code, "timed_out": timed_out})
+        return "timed_out" if timed_out else f"exit:{code}"
+
+    async def op_login(
+        self, req: dict[str, Any], reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+    ) -> str:
+        tool = str(req["tool"])
+        spec = TOOLS[tool]
+        tail = spec.sign_in_argv if req["action"] == "sign_in" else spec.sign_out_argv
+        if tail is None:
+            await _send_error(writer, "unsupported", f"{spec.label} has no sign-out command")
+            return "error:unsupported"
+        path = self.find_tool(tool)
+        if path is None:
+            await _send_error(writer, "not_found", f"{spec.label} is not installed")
+            return "error:not_found"
+        lock = self.lock(tool)
+        if lock.locked():
+            await _send_error(
+                writer,
+                "busy",
+                f"{spec.label} is busy with a session or its restriction check; try again shortly",
+            )
+            return "error:busy"
+        async with lock:
+            try:
+                return await self._terminal(
+                    tool, [path, *tail], int(req["rows"]), int(req["cols"]), reader, writer
+                )
+            finally:
+                self.forget(tool)
+
+    async def _terminal(
+        self,
+        tool: str,
+        argv: list[str],
+        rows: int,
+        cols: int,
+        reader: asyncio.StreamReader,
+        writer: asyncio.StreamWriter,
+    ) -> str:
+        """The tool's own command in a PTY (never a shell), bytes both ways.
+
+        Nothing passing through is parsed, stored or logged.
+        """
+        master, slave = pty.openpty()
+        try:
+            _set_winsize(slave, rows, cols)
+            try:
+                proc = await asyncio.create_subprocess_exec(
+                    *argv,
+                    stdin=slave,
+                    stdout=slave,
+                    stderr=slave,
+                    env=self.tool_env(tool, argv[0], term="xterm-256color"),
+                    cwd=str(self.settings.home),
+                    preexec_fn=_become_tty_session,
+                )
+            except OSError:
+                os.close(master)
+                await _send_error(writer, "start_failed", "the command could not be started")
+                return "error:start_failed"
+        finally:
+            os.close(slave)
+        self.active_groups.add(proc.pid)
+        os.set_blocking(master, False)
+        loop = asyncio.get_running_loop()
+        queue: asyncio.Queue[bytes | None] = asyncio.Queue()
+
+        def on_readable() -> None:
+            try:
+                data = os.read(master, 65536)
+            except BlockingIOError:
+                return
+            except OSError:  # EIO: every holder of the PTY's other end is gone
+                data = b""
+            if not data:
+                loop.remove_reader(master)
+                queue.put_nowait(None)
+            else:
+                queue.put_nowait(data)
+
+        async def pump_out() -> None:
+            while True:
+                data = await queue.get()
+                if data is None:
+                    return
+                await _send(writer, {"type": "output", "data": _b64(data)})
+
+        async def write_all(data: bytes) -> None:
+            view = memoryview(data)
+            while view:
+                try:
+                    written = os.write(master, view)
+                except BlockingIOError:
+                    await asyncio.sleep(0.01)
+                    continue
+                except OSError:
+                    return
+                view = view[written:]
+
+        async def pump_in() -> str:
+            while True:
+                try:
+                    line = await reader.readline()
+                except ValueError:
+                    return "bad_request"
+                except ConnectionError:
+                    return "hub_closed"
+                if not line:
+                    return "hub_closed"
+                frame, data, problem = parse_login_frame(line)
+                if frame is None:
+                    return "bad_request"
+                if frame["type"] == "input" and data is not None:
+                    await write_all(data)
+                elif frame["type"] == "resize":
+                    _set_winsize(master, int(frame["rows"]), int(frame["cols"]))
+                else:
+                    return "close"
+
+        loop.add_reader(master, on_readable)
+        wait_task = asyncio.ensure_future(proc.wait())
+        in_task = asyncio.ensure_future(pump_in())
+        out_task = asyncio.ensure_future(pump_out())
+        timed_out = False
+        hub_reason: str | None = None
+        try:
+            done, _pending = await asyncio.wait(
+                {wait_task, in_task},
+                timeout=self.settings.login_limit,
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+            if not done:
+                timed_out = True
+            elif in_task in done and not wait_task.done():
+                hub_reason = in_task.result()
+            if proc.returncode is None:
+                await self._stop_group(proc)
+            _signal_group(proc.pid, signal.SIGKILL)
+            with contextlib.suppress(asyncio.TimeoutError, ConnectionError, OSError):
+                await asyncio.wait_for(asyncio.shield(out_task), timeout=2)
+            if hub_reason == "hub_closed":
+                return "hub_closed"
+            if hub_reason == "bad_request":
+                await _send_error(writer, "bad_request", "invalid terminal frame")
+                return "error:bad_request"
+            code = proc.returncode if proc.returncode is not None else -1
+            await _send(writer, {"type": "exit", "code": code, "timed_out": timed_out})
+            if timed_out:
+                return "timed_out"
+            return "closed" if hub_reason == "close" else f"exit:{code}"
+        finally:
+            for task in (in_task, out_task, wait_task):
+                if not task.done():
+                    task.cancel()
+            with contextlib.suppress(Exception):
+                loop.remove_reader(master)
+            if proc.returncode is None:
+                _signal_group(proc.pid, signal.SIGKILL)
+                with contextlib.suppress(Exception):
+                    await proc.wait()
+            os.close(master)
+            self.active_groups.discard(proc.pid)
+
+    # -- connections --------------------------------------------------------
+
+    async def handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        started = time.monotonic()
+        op = "-"
+        tool = "-"
+        outcome = "-"
+        try:
+            sock = writer.get_extra_info("socket")
+            uid = _peer_uid(sock) if sock is not None else None
+            if uid is None or uid != self.settings.hub_uid:
+                op = "connect"
+                outcome = "peer_rejected"
+                return
+            try:
+                line = await asyncio.wait_for(reader.readline(), timeout=REQUEST_READ_SECONDS)
+            except (asyncio.TimeoutError, ValueError):
+                await _send_error(writer, "bad_request", "no request line, or one too long")
+                outcome = "error:bad_request"
+                return
+            req, problem = parse_request(line)
+            if req is None:
+                await _send_error(writer, "bad_request", problem or "invalid request")
+                outcome = "error:bad_request"
+                return
+            op = str(req["op"])
+            tool = str(req.get("tool", "-"))
+            if op == "detect":
+                await _send(writer, await self.detect(bool(req["refresh"])))
+                outcome = "ok"
+            elif op == "run":
+                outcome = await self.op_run(req, writer)
+            elif op == "install":
+                outcome = await self.op_install(req, writer)
+            else:
+                outcome = await self.op_login(req, reader, writer)
+        except (ConnectionError, BrokenPipeError):
+            outcome = "hub_closed"
+        except Exception as exc:
+            outcome = f"internal:{type(exc).__name__}"
+            with contextlib.suppress(Exception):
+                await _send_error(writer, "internal", "internal helper error")
+        finally:
+            with contextlib.suppress(Exception):
+                writer.close()
+                await writer.wait_closed()
+            _log(op, tool, started, outcome)
+
+    def shutdown(self) -> None:
+        for task in self.canary_tasks.values():
+            task.cancel()
+        for pgid in list(self.active_groups):
+            _signal_group(pgid, signal.SIGKILL)
+
+
+def _log(op: str, tool: str, started: float, outcome: str) -> None:
+    """The journal line: op, tool, duration, outcome; never content."""
+    logger.info(
+        "op=%s tool=%s duration=%.1fs outcome=%s", op, tool, time.monotonic() - started, outcome
+    )
+
+
+# --------------------------------------------------------------------------
+# Serving
+# --------------------------------------------------------------------------
+
+
+def _activated_socket() -> socket.socket | None:
+    """The listening socket systemd passed (fd 3), if any."""
+    if os.environ.get("LISTEN_PID") != str(os.getpid()):
+        return None
+    try:
+        count = int(os.environ.get("LISTEN_FDS", "0"))
+    except ValueError:
+        return None
+    if count < 1:
+        return None
+    for name in ("LISTEN_PID", "LISTEN_FDS", "LISTEN_FDNAMES"):
+        os.environ.pop(name, None)
+    os.set_inheritable(3, False)
+    return socket.socket(fileno=3)
+
+
+def _bind_socket(path: str) -> socket.socket:
+    target = Path(path)
+    with contextlib.suppress(FileNotFoundError):
+        if stat.S_ISSOCK(os.lstat(target).st_mode):
+            os.unlink(target)
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    old_umask = os.umask(0o177)
+    try:
+        sock.bind(str(target))
+    finally:
+        os.umask(old_umask)
+    os.chmod(target, 0o600)
+    # Listening before anyone can see a socket that refuses connections.
+    sock.listen(64)
+    return sock
+
+
+async def _serve(helper: Helper, sock: socket.socket) -> None:
+    server = await asyncio.start_unix_server(helper.handle, sock=sock, limit=STREAM_LIMIT)
+    stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for signum in (signal.SIGTERM, signal.SIGINT):
+        loop.add_signal_handler(signum, stop.set)
+    try:
+        await stop.wait()
+    finally:
+        server.close()
+        helper.shutdown()
+        with contextlib.suppress(Exception):
+            await asyncio.wait_for(server.wait_closed(), timeout=2)
+
+
+def serve(socket_path: str | None) -> int:
+    settings = Settings.from_env(os.environ)
+    sock = _activated_socket()
+    bound_path: str | None = None
+    if sock is None:
+        if not socket_path:
+            print("serve: no socket from systemd; pass --socket PATH", file=sys.stderr)
+            return 2
+        sock = _bind_socket(socket_path)
+        bound_path = socket_path
+    helper = Helper(settings)
+    logger.info("op=start tool=- duration=0.0s outcome=ok version=%s", HELPER_VERSION)
+    try:
+        asyncio.run(_serve(helper, sock))
+    finally:
+        if bound_path:
+            with contextlib.suppress(OSError):
+                os.unlink(bound_path)
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="palaia-tools-helper",
+        description=(
+            "palaia's host helper for the AI tools on this server (SPEC-701): "
+            "detect, run, install and sign in, over a Unix socket only."
+        ),
+    )
+    commands = parser.add_subparsers(dest="command")
+    serve_parser = commands.add_parser("serve", help="serve the hub's requests on the socket")
+    serve_parser.add_argument(
+        "--socket", help="socket path to bind when not socket-activated (mode 0600)"
+    )
+    detect_parser = commands.add_parser(
+        "detect", help="print what detect reports, without starting a restriction check"
+    )
+    detect_parser.add_argument("--refresh", action="store_true", help="ignore cached status")
+    args = parser.parse_args(argv)
+    logging.basicConfig(stream=sys.stderr, level=logging.INFO, format="%(message)s")
+    if args.command == "serve":
+        return serve(args.socket)
+    if args.command == "detect":
+        helper = Helper(Settings.from_env(os.environ))
+        report = asyncio.run(helper.detect(bool(args.refresh), start_canary=False))
+        print(json.dumps(report, indent=2))
+        return 0
+    parser.print_help()
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

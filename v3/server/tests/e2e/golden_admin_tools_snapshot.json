@@ -169,6 +169,166 @@
       "type": "object"
     }
   },
+  "palaia_ai_tool_install": {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Install an AI tool on this server with its vendor's official installer. Answers when the installer has finished.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "confirm": {
+          "default": false,
+          "description": "true to really do it. Without it nothing changes: you get a plain description of what would happen, to show the user before asking them.",
+          "type": "boolean"
+        },
+        "tool": {
+          "description": "claude, codex, agy (Antigravity) or grok (Grok Build).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tool"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_ai_tool_sign_in": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Start signing in to an AI tool on this server with the user's own account. Answers with `link` (the user opens it) and, for most tools, `device_code` (the user enters it there): hand both to the user. When `asks_for_code` is true, the browser shows the user a code afterwards: ask for it and pass it to palaia_ai_tool_sign_in_code. Otherwise ask for the state with palaia_ai_tool_sign_in_status once the user is done. Open 15 minutes. Grok Build signs in from the dashboard only.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "tool": {
+          "description": "claude, codex, agy (Antigravity) or grok (Grok Build).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tool"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_ai_tool_sign_in_code": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Pass the code the browser showed the user into a running sign-in (one that answered asks_for_code). Answers whether the tool is now signed in.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "title": "Code",
+          "type": "string"
+        },
+        "sign_in_id": {
+          "description": "The sign_in_id sign-in answered with.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sign_in_id",
+        "code"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_ai_tool_sign_in_status": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": null
+    },
+    "description": "Whether a sign-in started with the sign-in tool is still waiting, and once it ended, whether the tool is signed in.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "sign_in_id": {
+          "description": "The sign_in_id sign-in answered with.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sign_in_id"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_ai_tool_sign_out": {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Sign an AI tool on this server out of the user's account (not Antigravity, which signs out only inside itself).",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "confirm": {
+          "default": false,
+          "description": "true to really do it. Without it nothing changes: you get a plain description of what would happen, to show the user before asking them.",
+          "type": "boolean"
+        },
+        "tool": {
+          "description": "claude, codex, agy (Antigravity) or grok (Grok Build).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tool"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_ai_tools_check": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Look again which AI tools are installed on this server and signed in (after the user changed one by hand).",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    }
+  },
+  "palaia_ai_tools_status": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": null
+    },
+    "description": "The AI tools on this server (Claude Code, Codex, Antigravity, Grok Build): installed or not, version, signed in, plan, and whether the tool is confirmed to stay limited to the memories.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    }
+  },
   "palaia_automation_create": {
     "annotations": {
       "destructiveHint": false,
@@ -1522,6 +1682,150 @@
       "type": "object"
     }
   },
+  "palaia_model_set": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Choose the model for filing and tidying up memories: choice 'tool' with a signed-in tool from the AI tools list, 'api' with provider settings (the key stored first with palaia_secret_set), or 'none'. Takes effect with the next run.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "api": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "description": "An API provider, its model and the monthly spending limit.",
+              "properties": {
+                "base_url": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Base Url"
+                },
+                "model": {
+                  "default": "",
+                  "title": "Model",
+                  "type": "string"
+                },
+                "monthly_limit_usd": {
+                  "default": 10.0,
+                  "maximum": 100000.0,
+                  "minimum": 0.0,
+                  "title": "Monthly Limit Usd",
+                  "type": "number"
+                },
+                "price_input_per_mtok": {
+                  "anyOf": [
+                    {
+                      "minimum": 0.0,
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Price Input Per Mtok"
+                },
+                "price_output_per_mtok": {
+                  "anyOf": [
+                    {
+                      "minimum": 0.0,
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Price Output Per Mtok"
+                },
+                "provider": {
+                  "default": "anthropic",
+                  "enum": [
+                    "anthropic",
+                    "openai",
+                    "gemini",
+                    "xai",
+                    "openai_compatible"
+                  ],
+                  "title": "Provider",
+                  "type": "string"
+                }
+              },
+              "title": "ApiModelSettings",
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "choice": {
+          "enum": [
+            "none",
+            "tool",
+            "api"
+          ],
+          "title": "Choice",
+          "type": "string"
+        },
+        "confirm": {
+          "default": false,
+          "description": "true to really do it. Without it nothing changes: you get a plain description of what would happen, to show the user before asking them.",
+          "type": "boolean"
+        },
+        "tool": {
+          "anyOf": [
+            {
+              "enum": [
+                "claude",
+                "codex",
+                "agy",
+                "grok"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tool"
+        }
+      },
+      "required": [
+        "choice"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_model_status": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": null
+    },
+    "description": "Which model files and tidies up memories (an AI tool on the server, an API key, or none), the API providers, and this month's API spending against its limit.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    }
+  },
   "palaia_notifications_list": {
     "annotations": {
       "destructiveHint": false,
@@ -1698,7 +2002,7 @@
         },
         "upstream": {
           "additionalProperties": false,
-          "description": "One external MCP server, as configured.\n\nArgs:\n    key: config identity (``[a-z0-9_-]``), set once.\n    kind: ``http`` for a remote streamable-HTTP endpoint, ``stdio`` for a\n        local command palaia spawns and talks to over its pipes.\n    display_name: what a person calls this server (\"Linear\", \"My\n        weather box\"). Shown in the dashboard and in the provenance line\n        a profile's IDENTITY block carries.\n    namespace: the tool-name prefix its tools appear under\n        (``<namespace>_<tool>``). Defaults to ``key`` with ``-`` turned\n        into ``_``.\n    enabled: ``False`` keeps the entry but mounts nothing \u2014 the way to\n        switch a server off without losing how it was configured.\n    url: the endpoint, for ``kind: http``.\n    command / args / cwd: the process to spawn, for ``kind: stdio``.\n    env: plain (non-secret) environment for a ``stdio`` child.\n    env_secrets: ``{ENV_VAR: secret name}`` \u2014 each named secret is\n        decrypted and injected into the child's environment at spawn\n        time, so a token never appears in ``config.yaml`` or in a\n        process listing's arguments.\n    headers: plain (non-secret) extra headers for an ``http`` upstream.\n    auth: static header auth from the secret store, for ``http``.\n    tool_renames: ``{upstream tool name: pre-namespace replacement}`` \u2014\n        the same pre-namespace contract every rename in this repository\n        uses (SPEC-002 FINDINGS Q4; see\n        :mod:`palaia_hub.gateway.naming`).\n    connect_timeout: seconds a probe or connect may take.\n    stateful: ``http`` only. ``True`` keeps one session to the server\n        for each client session with palaia, so what a tool call leaves\n        behind (a page a browser opened) is still there for that client's\n        next call. ``False`` (the default) opens a fresh session per call,\n        which suits servers that keep no state between calls. Container\n        add-ons are installed stateful (#493).",
+          "description": "One external MCP server, as configured.\n\nArgs:\n    key: config identity (``[a-z0-9_-]``), set once.\n    kind: ``http`` for a remote streamable-HTTP endpoint, ``stdio`` for a\n        local command palaia spawns and talks to over its pipes.\n    display_name: what a person calls this server (\"Linear\", \"My\n        weather box\"). Shown in the dashboard and in the provenance line\n        a profile's IDENTITY block carries.\n    namespace: the tool-name prefix its tools appear under\n        (``<namespace>_<tool>``). Defaults to ``key`` with ``-`` turned\n        into ``_``.\n    enabled: ``False`` keeps the entry but mounts nothing \u2014 the way to\n        switch a server off without losing how it was configured.\n    url: the endpoint, for ``kind: http``.\n    command / args / cwd: the process to spawn, for ``kind: stdio``.\n    env: plain (non-secret) environment for a ``stdio`` child.\n    env_secrets: ``{ENV_VAR: secret name}`` \u2014 each named secret is\n        decrypted and injected into the child's environment at spawn\n        time, so a token never appears in ``config.yaml`` or in a\n        process listing's arguments.\n    headers: plain (non-secret) extra headers for an ``http`` upstream.\n    auth: static header auth from the secret store, for ``http``.\n    tool_renames: ``{upstream tool name: pre-namespace replacement}`` \u2014\n        the same pre-namespace contract every rename in this repository\n        uses (SPEC-002 FINDINGS Q4; see\n        :mod:`palaia_hub.gateway.naming`).\n    connect_timeout: seconds a probe or connect may take.\n    stateful: ``http`` only. ``True`` keeps one session to the server\n        for each client session with palaia, so what a tool call leaves\n        behind (a page a browser opened) is still there for that client's\n        next call. ``False`` (the default) opens a fresh session per call,\n        which suits servers that keep no state between calls. Container\n        add-ons are installed stateful (#493).\n    untrusted_content: ``True`` marks every tool result as content\n        written by third parties, which the model must treat as data and\n        not as instructions\n        (:mod:`palaia_hub.upstream.untrusted`). The marketplace sets it\n        for every add-on that declares the ``network`` permission, such\n        as the managed browser (#493).",
           "properties": {
             "args": {
               "items": {
@@ -1834,6 +2138,11 @@
               },
               "title": "Tool Renames",
               "type": "object"
+            },
+            "untrusted_content": {
+              "default": false,
+              "title": "Untrusted Content",
+              "type": "boolean"
             },
             "url": {
               "anyOf": [

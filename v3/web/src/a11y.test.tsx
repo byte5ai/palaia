@@ -43,6 +43,11 @@ async function expectNoSeriousViolations(): Promise<void> {
   expect(seriousOrWorse).toHaveLength(0);
 }
 
+// A lazy screen's chunk is compiled by vitest on its first import. On a
+// busy machine that alone can take longer than waitFor's 1 s default, and
+// load time is not what these tests check, so the wait is sized for it.
+const CHUNK_LOAD_MS = 15_000;
+
 describe("app shell accessibility", () => {
   afterEach(() => {
     document.body.innerHTML = "";
@@ -99,6 +104,8 @@ describe("feature screens accessibility (issue 383)", () => {
     "/settings/access",
     "/settings/backups",
     "/settings/telegram",
+    "/settings/ai-tools",
+    "/settings/model",
     "/settings/advanced",
     "/settings/about",
     "/onboarding",
@@ -117,11 +124,12 @@ describe("feature screens accessibility (issue 383)", () => {
       expect(document.body.textContent?.length ?? 0).toBeGreaterThan(0),
     );
     // Screens load lazily (issue 406): scan the screen, not its placeholder.
-    await waitFor(() =>
-      expect(document.body.textContent).not.toContain("Loading this screen"),
+    await waitFor(
+      () => expect(document.body.textContent).not.toContain("Loading this screen"),
+      { timeout: CHUNK_LOAD_MS },
     );
     await new Promise((resolve) => setTimeout(resolve, 50));
 
     await expectNoSeriousViolations();
-  });
+  }, CHUNK_LOAD_MS * 2);
 });

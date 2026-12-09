@@ -57,7 +57,8 @@ FAKE_TAILSCALE = textwrap.dedent(
     # finishes just as the page stops `up` (#732). `status` reports MagicDNS
     # on only when the `magicdns` file exists (it holds the machine's name).
     # Any `serve` or `funnel` call is logged: the address step must not
-    # change Tailscale's settings.
+    # change Tailscale's settings. With a `funnel-waits` file, `funnel` asks
+    # to allow Funnel for the tailnet and waits, as Tailscale does.
     marker="$FAKE_TS_DIR/logged-in"
     name="$(cat "$FAKE_TS_DIR/magicdns" 2>/dev/null || echo palaia.tail1234.ts.net)"
     case "$1" in
@@ -83,7 +84,14 @@ FAKE_TAILSCALE = textwrap.dedent(
         printf '{"Self": {"DNSName": "%s."}, "CurrentTailnet": '"$tailnet"'}\\n' \\
           "$name" "$enabled"
         exit 0 ;;
-      serve|funnel)
+      funnel)
+        echo "$*" >> "$FAKE_TS_DIR/serve-calls"
+        if [ -f "$FAKE_TS_DIR/funnel-waits" ]; then
+          echo "To allow, visit: https://login.tailscale.com/f/funnel?node=n1"
+          exec sleep 600
+        fi
+        exit 0 ;;
+      serve)
         echo "$*" >> "$FAKE_TS_DIR/serve-calls"
         exit 0 ;;
       logout)
@@ -224,7 +232,12 @@ def fake_ts(tmp_path: Path) -> Iterator[Path]:
 
 
 def _start(
-    fake_ts: Path, port: int, timeout: int = 60, code: str = CODE, port_80: str = "0"
+    fake_ts: Path,
+    port: int,
+    timeout: int = 60,
+    code: str = CODE,
+    port_80: str = "0",
+    cloud_target: str = "",
 ) -> subprocess.Popen[str]:
     env = {
         **os.environ,
@@ -246,6 +259,7 @@ def _start(
             str(timeout),
             "--linger",
             "1",
+            *(["--cloud-target", cloud_target] if cloud_target else []),
         ],
         env=env,
         stdout=subprocess.PIPE,
@@ -360,6 +374,40 @@ def test_after_login_it_reports_done_and_exits_zero(running, fake_ts: Path) -> N
     assert status == 200 and '"joined": true' in body
     _, page = _get(f"http://127.0.0.1:{port}/connect?code={CODE}")
     assert "http://100.64.0.7:8420/" in page
+    assert proc.wait(timeout=60) == 0
+
+
+def test_keep_it_private_ends_with_its_own_status(fake_ts: Path) -> None:
+    """The person's "Keep it private" ends the page with 7, so the
+    installer can keep it for every later run, the update button's too."""
+    (fake_ts / "funnel-waits").touch()
+    port = _free_port()
+    proc = _start(fake_ts, port, cloud_target="http://127.0.0.1:8422")
+    _wait_for_port(port, proc)
+    _connect_page(port, CODE)
+    (fake_ts / "logged-in").touch()
+    for _ in range(100):
+        _, body = _get(f"http://127.0.0.1:{port}/status?code={CODE}")
+        if '"phase": "cloud-link"' in body:
+            break
+        time.sleep(0.1)
+    assert '"phase": "cloud-link"' in body
+    request = urllib.request.Request(
+        f"http://127.0.0.1:{port}/skip?code={CODE}", data=b"", method="POST"
+    )
+    with urllib.request.urlopen(request, timeout=10) as response:
+        assert response.status == 200
+    assert proc.wait(timeout=60) == 7
+
+
+def test_cloud_access_that_is_not_set_up_still_ends_with_zero(fake_ts: Path) -> None:
+    """Funnel that did not come on is no choice of the person's: status 0,
+    and the installer offers it again on a later run."""
+    port = _free_port()
+    proc = _start(fake_ts, port, cloud_target="http://127.0.0.1:8422")
+    _wait_for_port(port, proc)
+    _connect_page(port, CODE)
+    (fake_ts / "logged-in").touch()
     assert proc.wait(timeout=60) == 0
 
 

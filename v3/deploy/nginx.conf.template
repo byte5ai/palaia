@@ -68,8 +68,8 @@ http {
         # webhook path, not all of `/telegram`: that is a dashboard address
         # (issue #570), which must reach the static SPA below.
         # Issue #493: the screen of a container add-on (the managed browser)
-        # is the one WebSocket the dashboard opens, so only its path is
-        # upgraded. The hub admits it only with the owner's session (where
+        # is a WebSocket the dashboard opens, so only its path is upgraded
+        # (and the AI tools' sign-in terminal's, below). The hub admits it only with the owner's session (where
         # sign-in is on) and a one-time ticket, and relays nothing but VNC.
         # Listed before the generic location below: nginx uses the first
         # regex location that matches.
@@ -86,6 +86,24 @@ http {
             proxy_buffering off;
             # The hub pings the dashboard every 20 s (uvicorn's default), so
             # an idle screen keeps its connection.
+            proxy_read_timeout 300s;
+        }
+
+        # SPEC-701: the AI tools' sign-in terminal is the other WebSocket.
+        # The hub admits it with the same session and one-time ticket.
+        location ~ ^/api/ai-tools/[^/]+/terminal$ {
+            proxy_pass http://${PALAIA_HOST}:${PALAIA_PORT};
+            proxy_http_version 1.1;
+            proxy_set_header Upgrade $http_upgrade;
+            proxy_set_header Connection "upgrade";
+            proxy_set_header Host $http_host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto $palaia_forwarded_proto;
+            proxy_set_header X-Palaia-Entry "";
+            proxy_buffering off;
+            # The hub pings the dashboard every 20 s (uvicorn's default), so
+            # a quiet sign-in window keeps its connection.
             proxy_read_timeout 300s;
         }
 

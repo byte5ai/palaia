@@ -12,12 +12,12 @@ from __future__ import annotations
 import asyncio
 import os
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import APIRouter, FastAPI, HTTPException, Request
 from fastmcp import FastMCP
 from fastmcp.server.auth import AuthProvider
 
@@ -163,6 +163,7 @@ def create_app(
     upstream_monitor: UpstreamHealthMonitor | None = None,
     secret_store: SecretStore | None = None,
     telegram_runtime: TelegramRuntime | None = None,
+    extra_routers: Sequence[APIRouter] = (),
     home: Path | None = None,
     admin_toolkit: AdminToolkit | None = None,
     update_service: UpdateService | None = None,
@@ -376,6 +377,11 @@ def create_app(
             stored token waking the bot's poller through the
             ``/api/secrets`` change hook. Omitted (the default), the hub has
             no Telegram surface at all.
+        extra_routers: further ``/api`` routers the caller built itself —
+            SPEC-701's AI tools and model surface
+            (:func:`palaia_hub.aitools.api.build_ai_tools_router`), which
+            :mod:`palaia_hub.serve` assembles next to the curator it steers.
+            Included before the dashboard mount, behind the same gate.
         hook_outbox: the durable delivery queue backing ``hook_store``.
             Defaults to :class:`~palaia_hub.hooks.HookOutbox` at its
             standard path under the hub's data directory when ``hook_store``
@@ -1164,6 +1170,12 @@ def create_app(
                     publish=_publish_telegram_config,
                 )
             )
+
+    # Routers the caller assembled itself (SPEC-701's AI tools and model
+    # surface, built in `palaia_hub.serve` next to the curator it steers).
+    # Before the dashboard mount, like every backend route.
+    for router in extra_routers:
+        app.include_router(router)
 
     # SPEC-703: the admin journal for Settings › Activity, and the admin
     # tools bound to this app's own routes — last, so they see every route

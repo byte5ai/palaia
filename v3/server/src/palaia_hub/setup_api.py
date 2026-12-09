@@ -39,7 +39,7 @@ import signal
 import threading
 from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, get_args
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict
@@ -48,6 +48,7 @@ from .admin_session import owner_account_exists
 from .config import HubConfig, config_file_path
 from .events import EventBus, publish_event
 from .funnel import FunnelStore
+from .gateway.config import CURATOR_PROFILE_PATH
 from .security.files import harden_file
 from .vault import VaultRegistry
 from .vault.atomic import atomic_write_text
@@ -68,8 +69,9 @@ CLOUD_URL_HINT_ENV = "PALAIA_CLOUD_URL_HINT"
 
 Goal = Literal["cloud", "private"]
 #: Wizard steps the owner may leave out on purpose: an account on a private
-#: hub, cloud access, connecting an AI app now.
-SkippableStep = Literal["account", "cloud", "client"]
+#: hub, cloud access, connecting an AI app now, and the model step answered
+#: with "no model" (SPEC-701).
+SkippableStep = Literal["account", "cloud", "client", "model"]
 
 
 class SetupStatus(BaseModel):
@@ -206,6 +208,13 @@ def build_setup_router(
 
     configured_cache = _ConfiguredConfig(home)
 
+    def _client_profiles(scopes: dict[str, list[str]]) -> dict[str, list[str]]:
+        # The curator's own profile is mounted on every hub with a memory
+        # (SPEC-701), but no AI app connects to it: curation sessions sign in
+        # with the hub's own short-lived tokens, never through the sign-in
+        # server. It is neither a profile to list nor one to wait a restart for.
+        return {name: value for name, value in scopes.items() if name != CURATOR_PROFILE_PATH}
+
     def _profiles(configured: HubConfig, keys: list[str]) -> list[str]:
         # Lazy: palaia_hub.cli imports the app that mounts this router.
         from .cli import _gateway_profiles_for_oauth, _profile_scopes
@@ -214,7 +223,7 @@ def build_setup_router(
             resolved = _gateway_profiles_for_oauth(configured, keys)
         except SystemExit:
             return []
-        return sorted(_profile_scopes(resolved))
+        return sorted(_client_profiles(_profile_scopes(resolved)))
 
     def _scopes_missing(configured: HubConfig, keys: list[str]) -> bool:
         if oauth_server is None:
@@ -222,7 +231,9 @@ def build_setup_router(
         from .cli import _gateway_profiles_for_oauth, _profile_scopes
 
         try:
-            wanted = _profile_scopes(_gateway_profiles_for_oauth(configured, keys))
+            wanted = _client_profiles(
+                _profile_scopes(_gateway_profiles_for_oauth(configured, keys))
+            )
         except SystemExit:
             return False
         granted = oauth_server.grantable_scopes()
@@ -251,7 +262,7 @@ def build_setup_router(
         else:
             raw_skipped = choices.get("skipped")
             if isinstance(raw_skipped, list):
-                skipped = [step for step in ("account", "cloud", "client") if step in raw_skipped]
+                skipped = [step for step in get_args(SkippableStep) if step in raw_skipped]
             completed = bool(choices.get("completed", False))
             raw_goal = choices.get("goal")
             goal = "cloud" if raw_goal == "cloud" else "private" if raw_goal == "private" else None

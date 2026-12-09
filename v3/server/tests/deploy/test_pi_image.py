@@ -572,6 +572,127 @@ def test_readme_states_a_size_budget_matching_build_sh() -> None:
 
 
 # ---------------------------------------------------------------------------
+# SPEC-701: the helper for the AI tools. The Pi has no person's user when the
+# image is built (Raspberry Pi OS creates it at first boot), so build.sh
+# installs the helper for the system user palaia-tools, from the same unit
+# templates the installer uses, and palaia.service hands the hub its socket.
+# ---------------------------------------------------------------------------
+
+TOOLS_UNITS = DEPLOY_ROOT / "tools-helper"
+
+
+def test_the_pi_hub_gets_the_helpers_socket_and_its_own_address() -> None:
+    unit = (SYSTEMD_DIR / "palaia.service").read_text(encoding="utf-8")
+    assert "-v /var/lib/palaia-tools:/palaia-tools:ro" in unit
+    assert "-e PALAIA_TOOLS_SOCKET=/palaia-tools/helper.sock" in unit
+    # Host network: the container's own front door is the Pi's.
+    assert f"-e PALAIA_TOOLS_HUB_URL=http://127.0.0.1:{_container_public_port()}" in unit
+    assert "--network host" in unit
+    socket = (TOOLS_UNITS / "palaia-tools.socket").read_text(encoding="utf-8")
+    assert "ListenStream=/var/lib/palaia-tools/helper.sock" in socket
+
+
+def _build_function(name: str) -> str:
+    text = (PI_IMAGE_ROOT / "build.sh").read_text(encoding="utf-8")
+    match = re.search(rf"^{name}\(\) \{{\n.*?^\}}\n", text, re.S | re.M)
+    assert match, f"build.sh no longer defines {name}()"
+    return match.group(0)
+
+
+def _pi_install_tools(tmp_path: Path, rootfs: Path) -> subprocess.CompletedProcess[str]:
+    bindir = tmp_path / "bin"
+    bindir.mkdir(exist_ok=True)
+    calls = tmp_path / "calls.log"
+    stubs = {
+        # useradd --root ROOTFS ... NAME: records the call and its epoch, adds the user.
+        "useradd": (
+            f'echo "useradd SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH $*" >> "{calls}"\n'
+            'root="$2"; eval "name=\\${$#}"\n'
+            'echo "$name:x:996:993::/var/lib/palaia-tools/home:/usr/sbin/nologin" '
+            '>> "$root/etc/passwd"\n'
+        ),
+        "systemctl": f'echo "systemctl $*" >> "{calls}"\n',
+        # install -o/-g needs root; the owner is recorded instead.
+        "install": (
+            'args=""; for a in "$@"; do case "$prev" in -o|-g) echo "owner $prev $a" '
+            f'>> "{calls}" ;; *) case "$a" in -o|-g) ;; *) args="$args \\"$a\\"" ;; esac ;; esac; '
+            'prev="$a"; done\n'
+            f'eval "{shutil.which("install")} $args"\n'
+        ),
+    }
+    for name, body in stubs.items():
+        path = bindir / name
+        path.write_text("#!/bin/sh\n" + body, encoding="utf-8")
+        path.chmod(0o755)
+    helper = tmp_path / "helper.py"
+    helper.write_text("# the helper\n", encoding="utf-8")
+    script = (
+        "set -euo pipefail\n"
+        'TOOLS_USER="palaia-tools"\n'
+        f'TOOLS_UNITS="{TOOLS_UNITS}"\n'
+        f'TOOLS_HELPER="{helper}"\n'
+        'TOOLS_EPOCH="1765000000"\n'
+        + _build_function("install_tools_helper")
+        + f'install_tools_helper "{rootfs}"\n'
+    )
+    return subprocess.run(
+        ["bash", "-c", script],
+        env={"PATH": f"{bindir}:/usr/bin:/bin"},
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+
+
+def test_build_sh_installs_the_helper_for_the_system_user(tmp_path: Path) -> None:
+    rootfs = tmp_path / "rootfs"
+    (rootfs / "etc" / "systemd" / "system").mkdir(parents=True)
+    (rootfs / "etc" / "passwd").write_text("root:x:0:0:root:/root:/bin/bash\n")
+    for _ in range(2):  # a second run must not add the user again
+        result = _pi_install_tools(tmp_path, rootfs)
+        assert result.returncode == 0, result.stdout + result.stderr
+    calls = (tmp_path / "calls.log").read_text(encoding="utf-8").splitlines()
+    useradds = [line for line in calls if line.startswith("useradd ")]
+    assert len(useradds) == 1
+    assert useradds[0].startswith(f"useradd SOURCE_DATE_EPOCH=1765000000 --root {rootfs} --system")
+    assert "--home-dir /var/lib/palaia-tools/home" in useradds[0]
+    assert useradds[0].endswith(" palaia-tools")
+    # Its home belongs to it (uid/gid from the image's passwd) and only it.
+    assert "owner -o 996" in calls and "owner -g 993" in calls
+    home = rootfs / "var/lib/palaia-tools/home"
+    assert home.stat().st_mode & 0o777 == 0o700
+    assert (rootfs / "usr/local/lib/palaia/palaia-tools-helper.py").read_text() == (
+        "# the helper\n"
+    )
+    service = (rootfs / "etc/systemd/system/palaia-tools.service").read_text(encoding="utf-8")
+    assert "\nUser=palaia-tools\n" in service and "@HELPER_USER@" not in service
+    socket = (rootfs / "etc/systemd/system/palaia-tools.socket").read_text(encoding="utf-8")
+    assert socket == (TOOLS_UNITS / "palaia-tools.socket").read_text(encoding="utf-8")
+    assert f"systemctl --root={rootfs} enable palaia-tools.socket" in calls
+
+
+def test_build_sh_installs_python_and_calls_the_helper_step() -> None:
+    build_sh = (PI_IMAGE_ROOT / "build.sh").read_text(encoding="utf-8")
+    assert re.search(r"apt-get install -y --no-install-recommends .*\bpython3\b", build_sh)
+    assert re.search(r'^    install_tools_helper "\$\{rootfs\}"$', build_sh, re.M)
+    # Pointed at the same helper the hub image carries.
+    assert 'TOOLS_HELPER="${V3_ROOT}/server/src/palaia_hub/aitools/helper.py"' in build_sh
+    assert 'TOOLS_UNITS="${V3_ROOT}/deploy/tools-helper"' in build_sh
+
+
+def test_inspect_sh_checks_the_helper_against_what_the_build_writes() -> None:
+    inspect_sh = (PI_IMAGE_ROOT / "inspect.sh").read_text(encoding="utf-8")
+    assert "sockets.target.wants/palaia-tools.socket" in inspect_sh
+    assert "grep -qx 'User=palaia-tools'" in inspect_sh
+    assert 'TOOLS_USER="palaia-tools"' in (PI_IMAGE_ROOT / "build.sh").read_text()
+    mount = "-v /var/lib/palaia-tools:/palaia-tools:ro"
+    assert f"grep -q -- '{mount}'" in inspect_sh
+    assert mount in (SYSTEMD_DIR / "palaia.service").read_text(encoding="utf-8")
+    assert "WantedBy=sockets.target" in (TOOLS_UNITS / "palaia-tools.socket").read_text()
+
+
+# ---------------------------------------------------------------------------
 # Issue #783: the dashboard's update button on the Pi. palaia.service runs
 # the image PALAIA_IMAGE names — the release's channel tag by default, a
 # version the updater pinned in /etc/palaia/palaia.env otherwise.

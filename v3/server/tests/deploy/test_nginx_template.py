@@ -319,3 +319,31 @@ def test_every_template_variable_is_rendered_by_the_entrypoint() -> None:
         line for line in ENTRYPOINT.read_text(encoding="utf-8").splitlines() if "envsubst" in line
     )
     assert used == set(re.findall(r"\$\{([A-Z_]+)\}", rendered_line))
+
+
+@pytest.mark.parametrize(
+    ("path", "upgraded"),
+    [
+        ("/api/ai-tools/claude/terminal", True),
+        ("/api/ai-tools/claude/terminal/x", False),
+        ("/api/ai-tools/terminal", False),
+        ("/api/ai-tools/a/b/terminal", False),
+        ("/mcp/ai-tools/claude/terminal", False),
+    ],
+)
+def test_the_sign_in_terminal_is_upgraded_to_a_websocket(path: str, upgraded: bool) -> None:
+    """SPEC-701: the AI tools' sign-in terminal is a WebSocket; nginx forwards
+    the upgrade only in that path's own location, as for the add-on screen."""
+    _, locations = _blocks()
+    header, body = next((h, b) for h, b in locations.items() if "terminal" in h)
+    assert bool(re.search(header.split("~", 1)[1].strip(), path)) is upgraded, path
+    assert "proxy_http_version 1.1;" in body
+    assert "proxy_set_header Upgrade $http_upgrade;" in body
+    assert 'proxy_set_header Connection "upgrade";' in body
+    assert 'proxy_set_header X-Palaia-Entry "";' in body
+    text = TEMPLATE.read_text(encoding="utf-8")
+    # First regex match wins in nginx: before the generic proxy, and never
+    # through the cloud entry.
+    assert text.index(header) < text.index("location ~ ^/(api|mcp")
+    assert text.index(header) < text.index("listen ${CLOUD_LISTEN};")
+    assert "Upgrade" not in _cloud_block()
