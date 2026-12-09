@@ -32,6 +32,24 @@ capability a user would notice.
   test version is now also published as `:beta`, so `docker pull
   ghcr.io/byte5ai/palaia:beta` always gets the newest. (#783)
 
+### A browser for your AI
+
+- **The first official add-on: Browser.** Add-ons › Browse offers it. It
+  gives your AI apps a real browser that stays signed in to your websites.
+  You sign in once yourself: *Open screen* on the installed add-on shows
+  the browser's screen in the dashboard, behind your dashboard sign-in, and
+  you use it like any browser. (#493)
+- **You choose which websites it may open.** All websites, or only the
+  ones you list. With a list, the browser itself refuses every other site,
+  also when a page tries to send data elsewhere, and this holds for you on
+  the screen too. Sites that load pictures or sign-ins from other domains
+  need those domains on the list. (#493)
+- **What it reads is marked as somebody else's words.** Everything an
+  add-on with internet access hands your AI arrives labelled as content
+  written by third parties, to be treated as data and not as instructions.
+  The browser does not offer the one tool that would let a page make it
+  run code. (#493)
+
 ### Let your AI manage palaia
 
 - **Ask your AI to run palaia.** An AI app you allow can now do what the
