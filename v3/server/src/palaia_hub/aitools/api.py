@@ -6,9 +6,11 @@ Settings > AI tools and Settings > Model, and the model step of the setup:
   helper finds on the palaia server, one row per tool with a plain state.
 * ``POST /api/ai-tools/{tool}/install`` — the tool's official installer,
   its output streamed as NDJSON.
-* ``POST /api/ai-tools/{tool}/sign-in`` — a single-use ticket for
-  ``WS /api/ai-tools/terminal``, which connects the browser's terminal panel
-  to the tool's own sign-in command running on the server.
+* ``WS /api/ai-tools/{tool}/terminal`` — connects the browser's terminal
+  panel to the tool's own sign-in command running on the server. Like every
+  WebSocket under ``/api/*`` it opens only with a one-time ticket the
+  dashboard fetched for its path from ``POST /api/ws-tickets``, which the
+  cross-site guard spends (:mod:`palaia_hub.security.ws_tickets`).
 * ``POST /api/ai-tools/{tool}/sign-out`` — the tool's own sign-out command.
 * ``POST /api/ai-tools/{tool}/agent-sign-in``, ``GET /api/ai-tools/sign-ins/
   {id}``, ``POST /api/ai-tools/sign-ins/{id}/code`` — the same sign-in for an
@@ -55,9 +57,9 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from ..admin_session import WS_CLOSE_FORBIDDEN, WS_CLOSE_UNAUTHORIZED, same_origin
 from ..modes.cloud_entry import is_cloud_entry
 from ..modes.patch import replace_config_section
+from ..security.cross_site import WEBSOCKET_REFUSED_CODE
 from ..upstream.secrets import SecretStore
 from .agent_sign_in import AgentSignIns, SignInError
 from .client import (
@@ -85,7 +87,6 @@ from .model_settings import (
 from .providers import PROVIDERS, resolve_model
 from .runner import ModelSelection
 from .spending import SpendingLedger, SpendingLedgerError
-from .tickets import TicketBook
 
 logger = logging.getLogger("palaia_hub.aitools.api")
 
@@ -148,13 +149,6 @@ class AiToolsView(BaseModel):
     reason: str | None = None
     helper: HelperOut | None = None
     tools: list[ToolOut] = Field(default_factory=list)
-
-
-class TicketOut(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    ticket: str
-    expires_in: int
 
 
 class SignOutOut(BaseModel):
@@ -358,7 +352,6 @@ def build_ai_tools_router(
     config_path: Path,
     secret_store: SecretStore | None,
     ledger: SpendingLedger | None,
-    tickets: TicketBook | None = None,
     sign_ins: AgentSignIns | None = None,
     runner_override: bool = False,
     curator_active: Callable[[], bool] | None = None,
@@ -373,14 +366,12 @@ def build_ai_tools_router(
         config_path: this hub's ``config.yaml``.
         secret_store: where API keys live (only their names are read here).
         ledger: the API-key spending ledger, for the usage line.
-        tickets: the sign-in ticket book (a fresh one by default).
         sign_ins: the sign-ins AI apps started (SPEC-703; a fresh registry
             by default).
         runner_override: ``curator.runner_command`` is the expert override.
         curator_active: whether the curator runs right now.
     """
     router = APIRouter(tags=["ai-tools"])
-    book = tickets or TicketBook()
     agent_sign_ins = sign_ins or AgentSignIns(client)
     model_lock = asyncio.Lock()
 
@@ -450,15 +441,6 @@ def build_ai_tools_router(
             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
         )
 
-    @router.post("/api/ai-tools/{tool}/sign-in", response_model=TicketOut)
-    @_plain_errors
-    async def sign_in(tool: str) -> TicketOut:
-        name = _check_tool(tool)
-        reason = client.unavailable_reason()
-        if reason is not None:
-            raise RouteFailure(503, "helper_unavailable", reason)
-        return TicketOut(ticket=book.issue(name, "sign_in"), expires_in=book.ttl_seconds)
-
     async def _sign_in_view(view: dict[str, Any]) -> AgentSignInOut:
         out = AgentSignInOut.model_validate(view)
         if out.running:
@@ -524,21 +506,25 @@ def build_ai_tools_router(
             raise RouteFailure(502, "helper_protocol", "Signing out ended without a result.")
         return SignOutOut(ok=code == 0, code=code)
 
-    @router.websocket("/api/ai-tools/terminal")
-    async def terminal(websocket: WebSocket) -> None:
-        # The admin gate (when on) already checked the session and the
-        # origin; these hold without it too (locked mode, no sign-in).
-        scope = cast(dict[str, Any], websocket.scope)
-        if is_cloud_entry(scope) or not same_origin(scope):
-            await websocket.close(code=WS_CLOSE_FORBIDDEN)
-            return
-        ticket = book.redeem(websocket.query_params.get("ticket"))
-        if ticket is None:
-            await websocket.close(code=WS_CLOSE_UNAUTHORIZED)
+    @router.websocket("/api/ai-tools/{tool}/terminal")
+    async def terminal(websocket: WebSocket, tool: str) -> None:
+        # The cross-site guard already spent this path's one-time ticket and
+        # the admin gate (when on) checked the session. The cloud entry
+        # never reaches the dashboard's surface.
+        if is_cloud_entry(cast(dict[str, Any], websocket.scope)):
+            await websocket.close(code=WEBSOCKET_REFUSED_CODE)
             return
         await websocket.accept()
         try:
-            session = await client.login(ticket.tool, ticket.action, _DEFAULT_COLS, _DEFAULT_ROWS)
+            name = _check_tool(tool)
+        except RouteFailure as failure:
+            await _send_json(
+                websocket, {"type": "error", "message": failure.detail, "code": failure.code}
+            )
+            await _close(websocket)
+            return
+        try:
+            session = await client.login(name, "sign_in", _DEFAULT_COLS, _DEFAULT_ROWS)
         except (HelperUnavailable, HelperError, HelperProtocolError) as exc:
             await _send_json(websocket, _error_frame(exc))
             await _close(websocket)

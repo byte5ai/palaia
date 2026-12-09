@@ -71,11 +71,6 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 #: Mutating routes no admin tool stands for, each with the reason. SPEC-703:
 #: "browser-only flows such as OAuth callbacks, setup-page-only steps".
 ROUTE_EXCEPTIONS: dict[tuple[str, str], str] = {
-    ("POST", "/api/ai-tools/{tool}/sign-in"): (
-        "Issues a one-time ticket for the dashboard's sign-in terminal, a browser "
-        "WebSocket. An AI app signs in with palaia_ai_tool_sign_in instead, which runs "
-        "the same sign-in and answers with the link and code."
-    ),
     ("POST", "/api/auth/owner"): (
         "Creates the owner account during first-run setup and signs that browser in; "
         "only the setup page, in the owner's browser, does that."
@@ -99,7 +94,9 @@ ROUTE_EXCEPTIONS: dict[tuple[str, str], str] = {
     ),
     ("POST", "/api/ws-tickets"): (
         "Hands the dashboard a one-time ticket for opening one of its own WebSockets "
-        "(an add-on's screen); it changes nothing, and an app has no screen to open."
+        "(an add-on's screen, an AI tool's sign-in terminal); it changes nothing, and an "
+        "app has no screen to open. An app signs an AI tool in with "
+        "palaia_ai_tool_sign_in, which answers with the link and the code."
     ),
     ("POST", "/telegram/webhook/{bot}"): (
         "Telegram's own delivery address for incoming messages, checked by Telegram's "

@@ -37,14 +37,6 @@ http {
         https https;
     }
 
-    # SPEC-701: the dashboard's sign-in terminal is a WebSocket
-    # (/api/ai-tools/terminal). nginx only forwards the upgrade when it is
-    # asked to, hop by hop; an ordinary request keeps an empty Connection.
-    map $http_upgrade $palaia_connection_upgrade {
-        default upgrade;
-        ""      "";
-    }
-
     server {
         listen ${PUBLIC_PORT};
         server_name _;
@@ -76,8 +68,8 @@ http {
         # webhook path, not all of `/telegram`: that is a dashboard address
         # (issue #570), which must reach the static SPA below.
         # Issue #493: the screen of a container add-on (the managed browser)
-        # is the one WebSocket the dashboard opens, so only its path is
-        # upgraded. The hub admits it only with the owner's session (where
+        # is a WebSocket the dashboard opens, so only its path is upgraded
+        # (and the AI tools' sign-in terminal's, below). The hub admits it only with the owner's session (where
         # sign-in is on) and a one-time ticket, and relays nothing but VNC.
         # Listed before the generic location below: nginx uses the first
         # regex location that matches.
@@ -97,6 +89,24 @@ http {
             proxy_read_timeout 300s;
         }
 
+        # SPEC-701: the AI tools' sign-in terminal is the other WebSocket.
+        # The hub admits it with the same session and one-time ticket.
+        location ~ ^/api/ai-tools/[^/]+/terminal$ {
+            proxy_pass http://${PALAIA_HOST}:${PALAIA_PORT};
+            proxy_http_version 1.1;
+            proxy_set_header Upgrade $http_upgrade;
+            proxy_set_header Connection "upgrade";
+            proxy_set_header Host $http_host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto $palaia_forwarded_proto;
+            proxy_set_header X-Palaia-Entry "";
+            proxy_buffering off;
+            # The hub pings the dashboard every 20 s (uvicorn's default), so
+            # a quiet sign-in window keeps its connection.
+            proxy_read_timeout 300s;
+        }
+
         location ~ ^/(api|mcp|oauth|telegram/webhook|\.well-known)(/|$) {
             proxy_pass http://${PALAIA_HOST}:${PALAIA_PORT};
             proxy_http_version 1.1;
@@ -113,11 +123,6 @@ http {
             # Requests through this door are never cloud-entry requests,
             # whatever a client sends (an empty value drops the header).
             proxy_set_header X-Palaia-Entry "";
-            # The sign-in terminal's WebSocket (see the map above). uvicorn
-            # pings an open WebSocket every 20 s, so a quiet sign-in window
-            # never reaches the read timeout below.
-            proxy_set_header Upgrade $http_upgrade;
-            proxy_set_header Connection $palaia_connection_upgrade;
             # MCP streaming responses (SSE-style) must not be buffered.
             proxy_buffering off;
             # The hub's /api/events stream sends a comment frame every 15 s

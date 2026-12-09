@@ -321,18 +321,29 @@ def test_every_template_variable_is_rendered_by_the_entrypoint() -> None:
     assert used == set(re.findall(r"\$\{([A-Z_]+)\}", rendered_line))
 
 
-def test_the_private_door_forwards_the_sign_in_terminal_websocket() -> None:
-    """SPEC-701: /api/ai-tools/terminal is a WebSocket; nginx forwards an
-    upgrade only when the location passes Upgrade and Connection on."""
+@pytest.mark.parametrize(
+    ("path", "upgraded"),
+    [
+        ("/api/ai-tools/claude/terminal", True),
+        ("/api/ai-tools/claude/terminal/x", False),
+        ("/api/ai-tools/terminal", False),
+        ("/api/ai-tools/a/b/terminal", False),
+        ("/mcp/ai-tools/claude/terminal", False),
+    ],
+)
+def test_the_sign_in_terminal_is_upgraded_to_a_websocket(path: str, upgraded: bool) -> None:
+    """SPEC-701: the AI tools' sign-in terminal is a WebSocket; nginx forwards
+    the upgrade only in that path's own location, as for the add-on screen."""
     _, locations = _blocks()
-    private = next(body for header, body in locations.items() if "api|mcp" in header)
-    assert "proxy_http_version 1.1;" in private
-    assert "proxy_set_header Upgrade $http_upgrade;" in private
-    assert "proxy_set_header Connection $palaia_connection_upgrade;" in private
+    header, body = next((h, b) for h, b in locations.items() if "terminal" in h)
+    assert bool(re.search(header.split("~", 1)[1].strip(), path)) is upgraded, path
+    assert "proxy_http_version 1.1;" in body
+    assert "proxy_set_header Upgrade $http_upgrade;" in body
+    assert 'proxy_set_header Connection "upgrade";' in body
+    assert 'proxy_set_header X-Palaia-Entry "";' in body
     text = TEMPLATE.read_text(encoding="utf-8")
-    mapping = text[text.index("map $http_upgrade $palaia_connection_upgrade") :]
-    mapping = mapping[: mapping.index("}")]
-    assert re.search(r"default\s+upgrade;", mapping)
-    assert re.search(r'""\s+"";', mapping)
-    # The cloud entry serves no dashboard route, so no terminal either.
+    # First regex match wins in nginx: before the generic proxy, and never
+    # through the cloud entry.
+    assert text.index(header) < text.index("location ~ ^/(api|mcp")
+    assert text.index(header) < text.index("listen ${CLOUD_LISTEN};")
     assert "Upgrade" not in _cloud_block()

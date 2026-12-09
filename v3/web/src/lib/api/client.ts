@@ -1058,11 +1058,6 @@ export type AiToolInstallLine =
   | { type: "exit"; code: number }
   | { type: "error"; code?: string; detail?: string };
 
-export interface AiToolSignInTicket {
-  ticket: string;
-  expires_in: number;
-}
-
 export type ModelChoice = "none" | "tool" | "api";
 export type ModelProviderId = "anthropic" | "openai" | "gemini" | "xai" | "openai_compatible";
 
@@ -1367,6 +1362,12 @@ function seg(value: string | number): string {
  * ticket from `api.issueWebSocketTicket` for this same path (issue 493). */
 export function addonScreenPath(upstreamKey: string): string {
   return `/api/market/installed/${seg(upstreamKey)}/screen`;
+}
+
+/** Where an AI tool's sign-in terminal answers (SPEC-701): a WebSocket that
+ * opens only with a ticket from `api.issueWebSocketTicket` for this same path. */
+export function aiToolTerminalPath(tool: string): string {
+  return `/api/ai-tools/${seg(tool)}/terminal`;
 }
 
 /** A permalink is a `/`-joined path — each segment encoded, the slashes kept. */
@@ -1919,16 +1920,15 @@ export const api = {
     postForLines(`/api/ai-tools/${seg(tool)}/install`, (line) =>
       onLine(line as AiToolInstallLine),
     ),
-  /** A single-use ticket for the sign-in terminal's WebSocket. */
-  aiToolSignIn: (tool: AiToolName) =>
-    postJson<AiToolSignInTicket>(`/api/ai-tools/${seg(tool)}/sign-in`, {}),
   aiToolSignOut: (tool: AiToolName) =>
     postJson<{ ok: boolean; code: number }>(`/api/ai-tools/${seg(tool)}/sign-out`, {}),
-  /** The sign-in terminal's address: this page's origin, `wss:` under https. */
-  aiToolTerminalUrl: (ticket: string) => {
+  /** The sign-in terminal's address with its one-time ticket: this page's
+   * origin, `wss:` under https. */
+  aiToolTerminalUrl: (tool: AiToolName, ticket: string) => {
     const base = new URL(API_BASE || window.location.origin, window.location.href);
     const scheme = base.protocol === "https:" ? "wss:" : "ws:";
-    return `${scheme}//${base.host}/api/ai-tools/terminal?ticket=${encodeURIComponent(ticket)}`;
+    const path = aiToolTerminalPath(tool);
+    return `${scheme}//${base.host}${path}?ticket=${encodeURIComponent(ticket)}`;
   },
   model: () => getJson<ModelView>("/api/model"),
   /** 409 with a plain reason when the tool is not usable or the key is missing. */

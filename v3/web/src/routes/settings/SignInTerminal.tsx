@@ -19,7 +19,7 @@ import { type MouseEvent, useEffect, useRef, useState } from "react";
 import { Button } from "../../components/Button";
 import { Callout } from "../../components/Callout";
 import type { AiToolName } from "../../lib/api/client";
-import { api } from "../../lib/api/client";
+import { aiToolTerminalPath, api } from "../../lib/api/client";
 import { nearbyCode } from "../../lib/clipboard";
 import { useLocale, useMessages } from "../../lib/i18n";
 import { findDeviceCode, findLinks } from "../../lib/terminalText";
@@ -148,10 +148,10 @@ export function SignInTerminal({
     }, SIGN_IN_LIMIT_MS);
 
     api
-      .aiToolSignIn(tool)
+      .issueWebSocketTicket(aiToolTerminalPath(tool))
       .then(({ ticket }) => {
         if (cancelled) return;
-        const ws = new WebSocket(api.aiToolTerminalUrl(ticket));
+        const ws = new WebSocket(api.aiToolTerminalUrl(tool, ticket));
         ws.binaryType = "arraybuffer";
         socket = ws;
         ws.onopen = () => {

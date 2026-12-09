@@ -137,6 +137,7 @@ function view(tools: AiToolRow[], overrides: Partial<AiToolsView> = {}): AiTools
 interface Call {
   method: string;
   path: string;
+  body: unknown;
 }
 
 /** A hub whose answers a test sets; an install's answer is a stream the
@@ -156,7 +157,8 @@ function fakeHub(initial: AiToolsView) {
   const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input), "http://palaia.local:8420");
     const method = (init?.method ?? "GET").toUpperCase();
-    calls.push({ method, path: url.pathname });
+    const body = typeof init?.body === "string" ? (JSON.parse(init.body) as unknown) : undefined;
+    calls.push({ method, path: url.pathname, body });
     const refusal = state.refusals.get(`${method} ${url.pathname}`);
     if (refusal) return json(refusal.body, refusal.status);
     if (method === "GET" && url.pathname === "/api/ai-tools") return json(state.view);
@@ -172,8 +174,8 @@ function fakeHub(initial: AiToolsView) {
         new Response(body, { status: 200, headers: { "content-type": "application/x-ndjson" } }),
       );
     }
-    if (method === "POST" && /\/sign-in$/.test(url.pathname)) {
-      return json({ ticket: "tkt-7f3a", expires_in: 60 });
+    if (method === "POST" && url.pathname === "/api/ws-tickets") {
+      return json({ ticket: "tkt-7f3a", expires_in: 30 });
     }
     if (method === "POST" && /\/sign-out$/.test(url.pathname)) return json({ ok: true, code: 0 });
     return json({ detail: "not in this fake" }, 404);
@@ -191,6 +193,9 @@ function fakeHub(initial: AiToolsView) {
     },
     count(method: string, path: string) {
       return calls.filter((c) => c.method === method && c.path === path).length;
+    },
+    bodies(method: string, path: string) {
+      return calls.filter((c) => c.method === method && c.path === path).map((c) => c.body);
     },
   };
 }
@@ -371,9 +376,10 @@ describe("Settings › AI tools", () => {
     fireEvent.click(await (await findRow("codex")).findByRole("button", { name: "Sign in" }));
 
     await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1));
-    expect(hub.count("POST", "/api/ai-tools/codex/sign-in")).toBe(1);
+    expect(hub.count("POST", "/api/ws-tickets")).toBe(1);
+    expect(hub.bodies("POST", "/api/ws-tickets")).toEqual([{ path: "/api/ai-tools/codex/terminal" }]);
     const socket = FakeWebSocket.instances[0]!;
-    expect(socket.url).toBe(`ws://${window.location.host}/api/ai-tools/terminal?ticket=tkt-7f3a`);
+    expect(socket.url).toBe(`ws://${window.location.host}/api/ai-tools/codex/terminal?ticket=tkt-7f3a`);
     expect(socket.binaryType).toBe("arraybuffer");
     expect(screen.getByText(/device code is turned on in your ChatGPT account's security settings/)).toBeInTheDocument();
 
@@ -544,19 +550,20 @@ describe("Settings › AI tools", () => {
       ).toBeInTheDocument();
     });
 
-    it("says a refused sign-in ticket in German for a German browser", async () => {
+    it("says a refused sign-in in German for a German browser", async () => {
       Object.defineProperty(navigator, "languages", { value: ["de-DE", "en"], configurable: true });
       try {
-        const hub = fakeHub(signedOut());
-        hub.state.refusals.set("POST /api/ai-tools/codex/sign-in", { status: 409, body: { code: "not_confined" } });
+        fakeHub(signedOut());
         renderPage();
         fireEvent.click(await (await findRow("codex")).findByRole("button", { name: "Anmelden" }));
+        await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1));
+        act(() => FakeWebSocket.instances[0]!.accept());
+        act(() => FakeWebSocket.instances[0]!.frame({ type: "error", code: "busy" }));
         expect(
           await screen.findByText(
-            "palaia konnte nicht sicherstellen, dass dieses Werkzeug nur dein Gedächtnis erreicht, deshalb wird es nicht genutzt.",
+            "palaia installiert dieses Werkzeug schon oder meldet es gerade an. Warte, bis das fertig ist.",
           ),
         ).toBeInTheDocument();
-        expect(FakeWebSocket.instances).toHaveLength(0);
       } finally {
         Object.defineProperty(navigator, "languages", { value: ["en-US", "en"], configurable: true });
       }

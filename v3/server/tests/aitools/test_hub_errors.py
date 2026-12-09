@@ -28,7 +28,6 @@ from palaia_hub.aitools.client import (
 from palaia_hub.aitools.doctor_check import ModelAccessCheck
 from palaia_hub.aitools.model_settings import ModelSettings
 from palaia_hub.aitools.runner import HelperSessionRunner, ModelSelection
-from palaia_hub.aitools.tickets import TicketBook
 from palaia_hub.app import create_app
 from palaia_hub.config import HubConfig
 from palaia_hub.curator.session import SessionRequest
@@ -70,7 +69,6 @@ def client(tmp_path: Path, fake: FakeHelper) -> Iterator[TestClient]:
         config_path=tmp_path / "config.yaml",
         secret_store=None,
         ledger=None,
-        tickets=TicketBook(),
     )
     app = create_app(HubConfig(), home=tmp_path, extra_routers=[router])
     with TestClient(app) as test_client:
@@ -132,10 +130,9 @@ def test_the_terminal_error_frame_carries_the_plain_message_and_code(
     client: TestClient, fake: FakeHelper, helper_code: str, expected: tuple[int, str, str]
 ) -> None:
     fake.errors["login"] = (helper_code, RAW)
-    ticket = client.post("/api/ai-tools/claude/sign-in", json={}).json()["ticket"]
-    with client.websocket_connect(
-        f"/api/ai-tools/terminal?ticket={ticket}", headers={"origin": "http://testserver"}
-    ) as ws:
+    path = "/api/ai-tools/claude/terminal"
+    ticket = client.post("/api/ws-tickets", json={"path": path}).json()["ticket"]
+    with client.websocket_connect(f"{path}?ticket={ticket}") as ws:
         frame = json.loads(ws.receive_text())
     _, code, phrase = expected
     assert frame["type"] == "error" and frame["code"] == code

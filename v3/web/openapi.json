@@ -221,6 +221,48 @@
         }
       }
     },
+    "/api/ws-tickets": {
+      "post": {
+        "tags": [
+          "security"
+        ],
+        "summary": "Issue Ticket",
+        "description": "A one-time ticket for opening the WebSocket at ``path``.",
+        "operationId": "issue_ticket_api_ws_tickets_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TicketRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/mode": {
       "get": {
         "tags": [
@@ -701,48 +743,6 @@
             "content": {
               "application/json": {
                 "schema": {}
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/ai-tools/{tool}/sign-in": {
-      "post": {
-        "tags": [
-          "ai-tools"
-        ],
-        "summary": "Sign In",
-        "operationId": "sign_in_api_ai_tools__tool__sign_in_post",
-        "parameters": [
-          {
-            "name": "tool",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Tool"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TicketOut"
-                }
               }
             }
           },
@@ -2447,7 +2447,7 @@
             "title": "Ticket"
           },
           "expires_in": {
-            "type": "integer",
+            "type": "number",
             "title": "Expires In"
           }
         },
@@ -2458,6 +2458,22 @@
           "expires_in"
         ],
         "title": "TicketOut"
+      },
+      "TicketRequest": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "maxLength": 512,
+            "minLength": 6,
+            "title": "Path"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "path"
+        ],
+        "title": "TicketRequest"
       },
       "ToolOut": {
         "properties": {

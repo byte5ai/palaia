@@ -21,24 +21,14 @@ from palaia_hub.aitools.client import HelperClient
 from palaia_hub.aitools.model_settings import ModelSettings, api_key_secret_name
 from palaia_hub.aitools.runner import HelperSessionRunner, ModelSelection, ModelSessionRunner
 from palaia_hub.aitools.spending import SpendingLedger
-from palaia_hub.aitools.tickets import TicketBook
 from palaia_hub.app import create_app
 from palaia_hub.config import HubConfig
 from palaia_hub.curator.models import SessionResult
 from palaia_hub.curator.session import SessionRequest
-from palaia_hub.oauth.login import CSRF_COOKIE, SESSION_COOKIE
+from palaia_hub.oauth.login import SESSION_COOKIE
 from palaia_hub.upstream.secrets import SecretStore
 
-ORIGIN = {"origin": "http://testserver"}
 CONFIG_TEXT = "# my own comment, keep it\nmode: locked\nport: 8420\n"
-
-
-class Clock:
-    def __init__(self) -> None:
-        self.now = 1000.0
-
-    def __call__(self) -> float:
-        return self.now
 
 
 @dataclass
@@ -48,12 +38,11 @@ class Hub:
     selection: ModelSelection
     secrets: SecretStore
     config_path: Path
-    clock: Clock
     home: Path
     extra: dict[str, object] = field(default_factory=dict)
 
 
-def _router(home: Path, fake_path: Path | None, selection: ModelSelection, clock: Clock):  # type: ignore[no-untyped-def]
+def _router(home: Path, fake_path: Path | None, selection: ModelSelection):  # type: ignore[no-untyped-def]
     secrets = SecretStore(home)
     router = build_ai_tools_router(
         client=HelperClient(fake_path),
@@ -61,7 +50,6 @@ def _router(home: Path, fake_path: Path | None, selection: ModelSelection, clock
         config_path=home / "config.yaml",
         secret_store=secrets,
         ledger=SpendingLedger(home),
-        tickets=TicketBook(clock=clock),
         curator_active=lambda: selection.current.choice != "none",
     )
     return router, secrets
@@ -82,11 +70,10 @@ def hub(tmp_path: Path, fake: FakeHelper) -> Iterator[Hub]:
     home.mkdir()
     (home / "config.yaml").write_text(CONFIG_TEXT)
     selection = ModelSelection(ModelSettings())
-    clock = Clock()
-    router, secrets = _router(home, fake.path, selection, clock)
+    router, secrets = _router(home, fake.path, selection)
     app = create_app(HubConfig(), home=home, extra_routers=[router])
     with TestClient(app) as client:
-        yield Hub(client, fake, selection, secrets, home / "config.yaml", clock, home)
+        yield Hub(client, fake, selection, secrets, home / "config.yaml", home)
     secrets.close()
 
 
@@ -128,14 +115,19 @@ def test_claude_gets_a_ram_warning_on_a_small_machine(hub: Hub) -> None:
 
 def test_no_helper_is_a_plain_view_not_an_error(tmp_path: Path) -> None:
     selection = ModelSelection(ModelSettings())
-    router, secrets = _router(tmp_path, None, selection, Clock())
+    router, secrets = _router(tmp_path, None, selection)
     app = create_app(HubConfig(), home=tmp_path, extra_routers=[router])
     with TestClient(app) as client:
         view = client.get("/api/ai-tools").json()
         assert view["available"] is False
         assert "API key" in view["reason"]
         assert view["tools"] == [] and view["helper"] is None
-        assert client.post("/api/ai-tools/claude/sign-in", json={}).status_code == 503
+        path = "/api/ai-tools/claude/terminal"
+        ticket = client.post("/api/ws-tickets", json={"path": path}).json()["ticket"]
+        with client.websocket_connect(f"{path}?ticket={ticket}") as ws:
+            frame = json.loads(ws.receive_text())
+        assert frame["type"] == "error" and frame["code"] == "helper_unavailable"
+        assert "API key" in frame["message"]
     secrets.close()
 
 
@@ -157,19 +149,25 @@ def test_install_streams_ndjson_text_then_the_exit(hub: Hub) -> None:
 
 def test_an_unknown_tool_is_404_and_never_reaches_the_helper(hub: Hub) -> None:
     assert hub.client.post("/api/ai-tools/sh/install", json={}).status_code == 404
-    assert hub.client.post("/api/ai-tools/sh/sign-in", json={}).status_code == 404
+    with hub.client.websocket_connect(_terminal(hub, "sh")) as ws:
+        frame = json.loads(ws.receive_text())
+    assert frame["type"] == "error" and frame["code"] == "unknown_tool"
     assert hub.fake.requests == []
 
 
 # ----------------------------------------------------------- sign in / out
 
 
-def _ticket(hub: Hub, tool: str = "claude") -> str:
-    response = hub.client.post(f"/api/ai-tools/{tool}/sign-in", json={})
-    assert response.status_code == 200
-    body = response.json()
-    assert body["expires_in"] == 60
-    return str(body["ticket"])
+def _terminal_path(tool: str) -> str:
+    return f"/api/ai-tools/{tool}/terminal"
+
+
+def _terminal(hub: Hub, tool: str = "claude") -> str:
+    """The terminal's address with a fresh one-time ticket (issue #493)."""
+    path = _terminal_path(tool)
+    response = hub.client.post("/api/ws-tickets", json={"path": path})
+    assert response.status_code == 200, response.text
+    return f"{path}?ticket={response.json()['ticket']}"
 
 
 def _read_until_exit(ws) -> tuple[bytes, dict]:  # type: ignore[no-untyped-def]
@@ -186,10 +184,7 @@ def _read_until_exit(ws) -> tuple[bytes, dict]:  # type: ignore[no-untyped-def]
 
 def test_sign_in_bridges_the_terminal_both_ways(hub: Hub) -> None:
     hub.fake.set_tool("claude", found=True, signed_in=False)
-    ticket = _ticket(hub)
-    with hub.client.websocket_connect(
-        f"/api/ai-tools/terminal?ticket={ticket}", headers=ORIGIN
-    ) as ws:
+    with hub.client.websocket_connect(_terminal(hub)) as ws:
         first = ws.receive_bytes()
         assert LINK.encode() in first and CODE.encode() in first
         ws.send_text(json.dumps({"type": "resize", "cols": 132, "rows": 41}))
@@ -208,64 +203,37 @@ def test_sign_in_bridges_the_terminal_both_ways(hub: Hub) -> None:
     assert rows["claude"]["state"] == "signed_in"
 
 
-def test_a_ticket_works_once(hub: Hub) -> None:
-    ticket = _ticket(hub)
-    with hub.client.websocket_connect(
-        f"/api/ai-tools/terminal?ticket={ticket}", headers=ORIGIN
-    ) as ws:
+def test_the_terminal_signs_in_the_tool_its_path_names(hub: Hub) -> None:
+    with hub.client.websocket_connect(_terminal(hub, "grok")) as ws:
         ws.receive_bytes()
-        ws.send_text(json.dumps({"type": "input", "data": "x\r"}))
-        _read_until_exit(ws)
-    with pytest.raises(WebSocketDisconnect) as refused:
-        with hub.client.websocket_connect(
-            f"/api/ai-tools/terminal?ticket={ticket}", headers=ORIGIN
-        ):
-            pass
-    assert refused.value.code == 4401
-    assert [r["op"] for r in hub.fake.requests].count("login") == 1
+    login = next(r for r in hub.fake.requests if r["op"] == "login")
+    assert (login["tool"], login["action"]) == ("grok", "sign_in")
 
 
-def test_a_ticket_expires_after_60_seconds(hub: Hub) -> None:
-    ticket = _ticket(hub)
-    hub.clock.now += 61
-    with pytest.raises(WebSocketDisconnect) as refused:
-        with hub.client.websocket_connect(
-            f"/api/ai-tools/terminal?ticket={ticket}", headers=ORIGIN
-        ):
-            pass
-    assert refused.value.code == 4401
-    assert "login" not in hub.fake.ops()
-
-
-def test_the_terminal_refuses_no_ticket_and_a_foreign_origin(hub: Hub) -> None:
-    for url, headers in (
-        ("/api/ai-tools/terminal", ORIGIN),
-        ("/api/ai-tools/terminal?ticket=made-up", ORIGIN),
-        (f"/api/ai-tools/terminal?ticket={_ticket(hub)}", {"origin": "http://evil.test"}),
-        (f"/api/ai-tools/terminal?ticket={_ticket(hub)}", {}),
+def test_the_terminal_needs_a_ticket_for_its_own_path(hub: Hub) -> None:
+    codex_ticket = _terminal(hub, "codex").split("?", 1)[1]
+    for url in (
+        _terminal_path("claude"),
+        f"{_terminal_path('claude')}?ticket=made-up",
+        # A ticket for another tool's terminal does not open this one.
+        f"{_terminal_path('claude')}?{codex_ticket}",
     ):
-        with pytest.raises(WebSocketDisconnect):
-            with hub.client.websocket_connect(url, headers=headers):
+        with pytest.raises(WebSocketDisconnect) as refused:
+            with hub.client.websocket_connect(url):
                 pass
+        assert refused.value.code == 4403
     assert "login" not in hub.fake.ops()
 
 
 def test_the_terminal_refuses_the_cloud_entry(hub: Hub) -> None:
-    ticket = _ticket(hub)
     with pytest.raises(WebSocketDisconnect):
-        with hub.client.websocket_connect(
-            f"/api/ai-tools/terminal?ticket={ticket}",
-            headers={**ORIGIN, "x-palaia-entry": "cloud"},
-        ):
+        with hub.client.websocket_connect(_terminal(hub), headers={"x-palaia-entry": "cloud"}):
             pass
     assert "login" not in hub.fake.ops()
 
 
 def test_closing_the_browser_ends_the_sign_in_command(hub: Hub) -> None:
-    ticket = _ticket(hub)
-    with hub.client.websocket_connect(
-        f"/api/ai-tools/terminal?ticket={ticket}", headers=ORIGIN
-    ) as ws:
+    with hub.client.websocket_connect(_terminal(hub)) as ws:
         ws.receive_bytes()
     assert hub.fake.login_closed.wait(10)
 
@@ -284,7 +252,7 @@ def test_sign_out_returns_only_the_exit_code(hub: Hub) -> None:
 
 def _gated_client(fake: FakeHelper, home: Path) -> tuple[TestClient, SecretStore]:
     selection = ModelSelection(ModelSettings())
-    router, secrets = _router(home, fake.path, selection, Clock())
+    router, secrets = _router(home, fake.path, selection)
     app = FastAPI()
     app.include_router(router)
     app.add_middleware(
@@ -298,46 +266,17 @@ def _gated_client(fake: FakeHelper, home: Path) -> tuple[TestClient, SecretStore
 def test_with_the_gate_on_the_terminal_needs_a_session(fake: FakeHelper, tmp_path: Path) -> None:
     client, secrets = _gated_client(fake, tmp_path)
     with client:
-        client.cookies.set(SESSION_COOKIE, "live-session")
-        client.cookies.set(CSRF_COOKIE, "c")
-        ticket = client.post(
-            "/api/ai-tools/claude/sign-in", json={}, headers={"x-palaia-csrf": "c"}
-        ).json()["ticket"]
-        client.cookies.delete(SESSION_COOKIE)
         with pytest.raises(WebSocketDisconnect) as refused:
-            with client.websocket_connect(
-                f"/api/ai-tools/terminal?ticket={ticket}", headers=ORIGIN
-            ):
+            with client.websocket_connect(_terminal_path("claude")):
                 pass
         assert refused.value.code == 4401
         assert "login" not in fake.ops()
 
         # The same handshake with the session is let through.
         client.cookies.set(SESSION_COOKIE, "live-session")
-        with client.websocket_connect(
-            f"/api/ai-tools/terminal?ticket={ticket}", headers=ORIGIN
-        ) as ws:
+        with client.websocket_connect(_terminal_path("claude")) as ws:
             assert LINK.encode() in ws.receive_bytes()
     secrets.close()
-
-
-def test_with_the_gate_on_a_foreign_origin_is_refused_before_the_route(
-    fake: FakeHelper, tmp_path: Path
-) -> None:
-    client, secrets = _gated_client(fake, tmp_path)
-    with client:
-        client.cookies.set(SESSION_COOKIE, "live-session")
-        with pytest.raises(WebSocketDisconnect) as refused:
-            with client.websocket_connect(
-                "/api/ai-tools/terminal?ticket=x", headers={"origin": "https://evil.test"}
-            ):
-                pass
-        assert refused.value.code == 4403
-        # Every other WebSocket under /api stays closed.
-        with pytest.raises(WebSocketDisconnect) as other:
-            with client.websocket_connect("/api/events", headers=ORIGIN):
-                pass
-        assert other.value.code == 4401
     secrets.close()
 
 
@@ -383,7 +322,7 @@ def test_a_tool_that_is_not_ready_is_refused(hub: Hub, row: dict, needle: str) -
 
 def test_a_tool_without_a_helper_is_refused(tmp_path: Path) -> None:
     selection = ModelSelection(ModelSettings())
-    router, secrets = _router(tmp_path, None, selection, Clock())
+    router, secrets = _router(tmp_path, None, selection)
     app = create_app(HubConfig(), home=tmp_path, extra_routers=[router])
     with TestClient(app) as client:
         response = client.put("/api/model", json={"choice": "tool", "tool": "claude"})

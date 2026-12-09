@@ -86,8 +86,9 @@ def _hits(home: Path, secrets: list[str]) -> list[str]:
 
 
 async def _sign_in_over_the_terminal(base: str, http: httpx.AsyncClient) -> bytes:
-    ticket = (await http.post("/api/ai-tools/claude/sign-in", json={})).json()["ticket"]
-    ws_url = base.replace("http://", "ws://") + f"/api/ai-tools/terminal?ticket={ticket}"
+    path = "/api/ai-tools/claude/terminal"
+    ticket = (await http.post("/api/ws-tickets", json={"path": path})).json()["ticket"]
+    ws_url = base.replace("http://", "ws://") + f"{path}?ticket={ticket}"
     screen = bytearray()
     exit_frame: dict[str, Any] | None = None
     async with connect(ws_url, origin=base) as ws:  # type: ignore[arg-type]
