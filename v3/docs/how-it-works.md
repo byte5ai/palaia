@@ -8,7 +8,7 @@ to understand it before they trust it.
 ## What you get, in detail
 
 Grouped by what it does for you, not by what module it lives in. Every item below
-ships in `3.0.0-rc14` unless it says it is planned; the full list is in
+ships in `3.0.0-rc15` unless it says it is planned; the full list is in
 [`CHANGELOG.md`](../CHANGELOG.md).
 
 ### Memory that outlives the session
@@ -40,6 +40,15 @@ ships in `3.0.0-rc14` unless it says it is planned; the full list is in
   where it belongs; an asynchronous curator files, merges and de-duplicates it.
   Adding knowledge is autonomous; rewriting or retiring existing notes only ever
   becomes a proposal you approve.
+- **The AI tools you already pay for as the curator's model.** palaia runs Claude
+  Code, Codex, Antigravity or Grok Build on your palaia server, signed in with your
+  own plan, through a small host helper with no network port. You install and sign
+  them in from Settings › AI tools; palaia never reads or stores those sign-ins, and
+  each run gets only your memory, for that one run. A tool version that cannot be
+  limited this way is not offered. An API key (Anthropic, OpenAI, Google Gemini,
+  xAI, any OpenAI-compatible service) with a monthly spending limit is the second
+  choice, under Settings › Model
+  ([AI tools on your server](../site/docs/src/content/docs/ai-tools.md)).
 - **Bring the memory you already have.** Tell any connected AI "bring my old memory
   into palaia" (German: "Hol mein altes Gedächtnis nach palaia"): it asks which tools
   held it, shows a preview and imports on your go; setup asks about it once at its
@@ -98,8 +107,19 @@ ships in `3.0.0-rc14` unless it says it is planned; the full list is in
   plus support for any [external MCP server](external-servers.md) with its
   credentials in an encrypted store: entered once, never again in a client config
   file. A curated add-on index from palaia is planned
-  ([#409](https://github.com/byte5ai/palaia/issues/409)), and so are palaia's own
-  add-ons ([#512](https://github.com/byte5ai/palaia/issues/512)).
+  ([#409](https://github.com/byte5ai/palaia/issues/409)), and so are more of
+  palaia's own add-ons ([#512](https://github.com/byte5ai/palaia/issues/512)).
+- **A browser for your AI.** palaia's first own add-on, in the bundled catalog: a
+  real browser your AI apps share, signed in to your websites. You sign in once on
+  its screen in the dashboard, choose whether it may open every website or only the
+  ones you list (the browser enforces the list), and everything it reads reaches
+  your AI labelled as third-party content, not instructions
+  ([the browser](../site/docs/src/content/docs/marketplace.md#the-browser)).
+- **Add-ons in their own containers.** An add-on that comes as a container image
+  runs in a container of its own, pinned to the build you agreed to, with its own
+  storage and network and no open port. A separate add-on helper starts and stops
+  these containers; palaia itself has no access to Docker
+  ([ADR-008](../decisions/008-addon-container-runtime.md)).
 - **An event bus with a rules editor.** A new note, a capture, a message, an idle
   session: hook any of it to webhooks, notifications, tool runs or memory writes
   ([events](events.md)). Recall is not on the bus — retrieval happens when an agent
@@ -154,6 +174,10 @@ ships in `3.0.0-rc14` unless it says it is planned; the full list is in
   the dashboard checks for the newest version on that choice, and on installer and
   Raspberry Pi installs updates palaia with one click
   ([updates](../deploy/README.md#updates-spec-501)).
+- **Let your AI manage palaia.** An AI app you allow can do what the dashboard does
+  over the connection it already has: updates, settings, backups, memories, access
+  keys, add-ons. Risky changes come back as a preview first, and Settings › Activity
+  lists every call ([manage palaia](../site/docs/src/content/docs/manage-palaia.md)).
 - **A hardened container.** Non-root, all capabilities dropped, read-only filesystem,
   `no-new-privileges`. The flags in the README's Quickstart are the real, tested
   configuration, the same ones the install script and compose file use.

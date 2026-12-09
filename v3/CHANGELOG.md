@@ -10,7 +10,13 @@ ADRs, phase-gate records, SPEC index docs, CI and release plumbing) are left
 out on purpose; they moved the project forward but nothing in them is a
 capability a user would notice.
 
-## Unreleased
+## 3.0.0-rc15 — 2026-12-09 (release candidate)
+
+Choose between releases and test versions and update palaia with one click
+from the dashboard; palaia uses the AI tools on your server as its model;
+an AI app you allow can manage palaia for you; and add-ons run in their own
+containers, starting with a browser your AI can use. Still a pre-release —
+the `:beta` channel.
 
 ### Install and update
 
@@ -36,8 +42,11 @@ capability a user would notice.
   Pi image now set up a small helper that installs an update when palaia's
   dashboard asks for one. It only installs a newer, published version of
   palaia, keeps your data, ports, name and cloud access, goes back to the
-  version before if the new one does not start, and opens no port. Servers
-  installed earlier get it when you run the installer line once more. (#783)
+  version before if the new one does not start, and opens no port. A
+  server set up with the installer before this release gets it when you
+  run `curl -fsSL https://get.palaia.ai | sh` on it once more. A Raspberry
+  Pi flashed from an earlier image does not get it that way; it comes with
+  this release's Pi image. (#783)
 - **"Keep it private" stays private.** Once you choose "Keep it private" on
   the setup page or install with `PALAIA_CLOUD=0`, running the installer
   again and the dashboard's update button no longer turn cloud access on;
@@ -50,24 +59,44 @@ capability a user would notice.
   newest test version, and it says so. `PALAIA_CHANNEL=beta` installs
   whichever is newer, the newest release or the newest test version, and
   `PALAIA_CHECK=1` names the version it would install. (#783)
+- **A second container for add-ons.** Every way of installing palaia — the
+  `get.palaia.ai` line, the `docker run` commands, Docker Compose,
+  Synology, the Raspberry Pi image and the CasaOS, Runtipi, TrueNAS and
+  Umbrel packages — now also starts `palaia-addons`, the add-on helper. It
+  runs from the same image, has no network, and only starts and stops
+  palaia's add-on containers when palaia asks; palaia itself still has no
+  access to Docker. If you start palaia with `docker run`, that is now two
+  commands (see the install guide). On Umbrel the package brings its own
+  Docker for add-ons. (#784)
+- **No Home Assistant package any more.** palaia's Home Assistant add-on
+  package is removed. (#784)
 
-### A browser for your AI
+### AI tools on your server
 
-- **The first official add-on: Browser.** Add-ons › Browse offers it. It
-  gives your AI apps a real browser that stays signed in to your websites.
-  You sign in once yourself: *Open screen* on the installed add-on shows
-  the browser's screen in the dashboard, behind your dashboard sign-in, and
-  you use it like any browser. (#493)
-- **You choose which websites it may open.** All websites, or only the
-  ones you list. With a list, the browser itself refuses every other site,
-  also when a page tries to send data elsewhere, and this holds for you on
-  the screen too. Sites that load pictures or sign-ins from other domains
-  need those domains on the list. (#493)
-- **What it reads is marked as somebody else's words.** Everything an
-  add-on with internet access hands your AI arrives labelled as content
-  written by third parties, to be treated as data and not as instructions.
-  The browser does not offer the one tool that would let a page make it
-  run code. (#493)
+- **The AI tools on your server become palaia's model.** palaia can use
+  Claude Code, Codex, Antigravity and Grok Build on your palaia server,
+  signed in with your own plan, to file and tidy up your memory. Install
+  them and sign in from **Settings › AI tools**: the dashboard runs each
+  tool's official installer and its own sign-in in a terminal, with the
+  link as a button and the code ready to copy. palaia never sees or stores
+  those sign-ins; it only starts the signed-in tool, and checks each tool
+  version before use so it can only reach your memory. A tool that cannot
+  be limited this way is not offered. The installer and the Raspberry Pi
+  image set up the small helper this needs (`PALAIA_NO_AI_TOOLS=1` skips
+  it). (#785)
+- **Or an API key, with a monthly limit.** **Settings › Model** and a new
+  setup step choose the model: a signed-in tool on your server, an API key
+  (Anthropic, OpenAI, Google Gemini, xAI or any OpenAI-compatible service)
+  with a monthly spending limit, or no model. (#785)
+- **Your inbox gets filed.** With a model chosen, the curator runs: it
+  files what your AI apps captured and what an import left in the inbox,
+  such as memories from chat apps, MemPalace or Mem0, with no model runner
+  needed inside palaia's container. An expired sign-in or a rejected API
+  key ends its pass without touching the captures. (#785)
+- **Your AI app can set it up too.** An AI app allowed to manage palaia can
+  install a tool, sign it in (it hands you the link and the code), sign it
+  out and choose the model. Grok Build signs in from the dashboard only.
+  (#785)
 
 ### Let your AI manage palaia
 
@@ -78,31 +107,59 @@ capability a user would notice.
   create or revoke an access key. Changes that are hard to undo or
   interrupt palaia come back first as a plain description of what would
   happen, so the app can check with you; a change that would cut off the
-  app's own connection says so.
+  app's own connection says so. (#792)
 - **Off until you allow it, per app.** Tick *Let this app manage palaia*
   on the page where an app signs in with your account, or under *More
   options* when you create an access key, or later under AI apps › Manage
-  palaia, where you also take it back. It is never ticked for you.
+  palaia, where you also take it back. It is never ticked for you. (#792)
 - **See what it did.** Settings › Activity lists every call: which app,
   what it did, with which values (secrets hidden), and how it ended.
-  Guide: "Let your AI manage palaia" in the docs.
+  Guide: "Let your AI manage palaia" in the docs. (#792)
 
-### AI tools on your server
+### Add-ons: a browser for your AI
 
-- palaia can use the AI tools on your palaia server to file and tidy up
-  your memory: Claude Code, Codex, Antigravity and Grok Build, signed in
-  with your own plan. Install them and sign in from **Settings › AI
-  tools**; palaia never sees or stores those sign-ins, and each tool is
-  checked before use so it can only reach your memory. The installer and
-  the Raspberry Pi image set up the small helper this needs
-  (`PALAIA_NO_AI_TOOLS=1` skips it).
-- **Settings › Model** and a new setup step choose the model: a signed-in
-  tool on your server, an API key (Anthropic, OpenAI, Google Gemini, xAI
-  or any OpenAI-compatible service) with a monthly spending limit, or no
-  model.
-- An AI app allowed to manage palaia can do the same: install a tool, sign
-  it in (it hands you the link and the code), sign it out and choose the
-  model.
+- **The first official add-on: Browser.** Add-ons › Browse offers it. It
+  gives your AI apps a real browser that stays signed in to your websites.
+  You sign in once yourself: *Open screen* on the installed add-on shows
+  the browser's screen in the dashboard, behind your dashboard sign-in, and
+  you use it like any browser. A message from the screen larger than
+  4 MiB closes it with a message saying why, so the screen cannot use up
+  the server's memory. (#493, #807)
+- **You choose which websites it may open.** All websites, or only the
+  ones you list. With a list, the browser itself refuses every other site,
+  also when a page tries to send data elsewhere, and this holds for you on
+  the screen too. Sites that load pictures or sign-ins from other domains
+  need those domains on the list. (#493)
+- **What it reads is marked as somebody else's words.** Everything an
+  add-on with internet access hands your AI arrives labelled as content
+  written by third parties, to be treated as data and not as instructions.
+  The browser does not offer the one tool that would let a page make it
+  run code. (#493)
+- **Add-ons that come as a container run in their own container.**
+  Installing one pins it to the exact build you agreed to; it gets its own
+  network and storage, publishes no port, and reaches the internet only
+  with the `network` permission. Updating shows the new version and asks
+  first; removing it deletes its container, network and storage. Before an
+  update or removal it gets ten seconds to shut down, so the browser saves
+  its sign-ins; if an update does not come up, palaia starts the previous
+  version again and says so. Two add-ons can never share one storage: an
+  install whose name would clash with an installed add-on is refused before
+  anything starts. The network for add-ons with internet access is removed
+  with the last add-on that uses it. (#784, #807, #813)
+- **An add-on keeps your AI app's session.** A container add-on keeps one
+  session per AI app connection, so the browser keeps its page from one
+  call to the next; after the add-on restarts, the next call opens a new
+  session by itself. (#797)
+- **The install form explains each setting.** The line an add-on gives
+  to explain a setting is now shown under it, and a setting with a
+  default starts with it, so the browser's website choice is set to all
+  websites until you change it. (#493)
+
+### Fixed
+
+- **A refused add-on setting no longer repeats your secret.** The message
+  for a setting palaia could not use listed every value entered, keys and
+  passwords too; it now names only the setting and what is wrong. (#807)
 
 ## 3.0.0-rc14 — 2026-12-09 (release candidate)
 
@@ -250,10 +307,6 @@ the `:beta` channel.
 
 ### Add-ons
 
-- **The install form explains each setting.** The line an add-on gives
-  to explain a setting is now shown under it, and a setting with a
-  default starts with it, so the browser's website choice is set to all
-  websites until you change it. (#493)
 - **Browse leaves out add-ons palaia cannot run.** The public MCP registry
   lists thousands of servers, and many need something palaia cannot
   supply yet: a key in a header, or a program your server does not have.
@@ -266,25 +319,6 @@ the `:beta` channel.
 
 ### Fixed
 
-- **An add-on stops cleanly before it is updated or removed.** palaia
-  ended its container at once, so an add-on could not save what it was
-  doing, for example the browser its sign-ins. It now gets ten seconds to
-  shut down. (#807)
-- **A failed add-on update brings back the version that worked.** When the
-  new version did not start, the add-on stayed broken; palaia now starts
-  the previous version again and says so. (#807)
-- **Two add-ons can no longer end up with the same storage.** Add-ons whose
-  names differ only in `.` or `_` (`acme.tool`, `acme_tool`) shared one
-  container name, so installing the second could replace the first and
-  delete its data. Each add-on now gets its own name, and an install that
-  would clash with an installed add-on is refused before anything starts.
-  (#807)
-- **A refused add-on setting no longer repeats your secret.** The message
-  for a setting palaia could not use listed every value entered, keys and
-  passwords too; it now names only the setting and what is wrong. (#807)
-- **An add-on's screen cannot use up the server's memory.** palaia passes
-  on a message from an add-on's screen of up to 4 MiB; a larger one closes
-  the screen with a message saying why. (#807)
 - **The cloud check in setup speaks German too.** In the German setup,
   step 4 named each check in German, but the result under it ("sign-in
   details found for …") was still English. Each result, also the reason a
@@ -305,11 +339,6 @@ the `:beta` channel.
   serves, and read its package fields in a spelling it does not use, so
   every npm, PyPI or NuGet listing was refused and container images were
   never recognized. (#735)
-- **The add-ons' internet network goes with the last add-on that used it.**
-  palaia creates one network through which add-ons with internet access
-  reach the internet; it stayed after the last such add-on was removed. It
-  is now removed with it, and kept while an add-on that uses it is only
-  stopped. (#813)
 - **A note's YAML can no longer use up the server's memory.** Frontmatter
   whose YAML aliases repeat each other (`b: [*a, *a]`, `c: [*b, *b]`, …)
   unfolds from a few hundred bytes into billions of values; indexing such
