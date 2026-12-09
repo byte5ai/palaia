@@ -62,6 +62,15 @@ Your AI picks the one that fits; you can also take one yourself.
   guide](https://github.com/byte5ai/palaia/blob/main/v3/deploy/README.md#importing-memory-from-another-tool-issue-739)
   has the steps.
 
+AI tools such as Claude Code keep files of the same name in several
+folders: a `CLAUDE.md` in your home folder and one in each project. Your
+AI sends them with their paths from your home folder, so they stay apart.
+For the dashboard or the command line, copy them into one folder under
+those paths first; otherwise the second file of a name is left out as
+already imported. The [import
+reference](https://github.com/byte5ai/palaia/blob/main/v3/docs/import-mappings.md#ai-tools)
+says which folder each tool counts from.
+
 Chat apps (claude.ai, ChatGPT, Gemini) have no download for their memory.
 Your AI gives you a short request to paste into a new chat in that app;
 you hand the answer back, and it goes through the same preview.
