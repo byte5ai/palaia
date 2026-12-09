@@ -127,7 +127,8 @@ filter: a model can still be talked into things (threat model, §8).
 What actually limits the browser is the add-on itself: it offers no tool
 that runs code in its own process, and its settings can restrict it to a list
 of websites that Chromium then enforces. See
-[`addons/browser/README.md`](../addons/browser/README.md).
+the add-on's README in
+[byte5ai/palaia-browser](https://github.com/byte5ai/palaia-browser#readme).
 
 ### OAuth against a third party: what this is not
 

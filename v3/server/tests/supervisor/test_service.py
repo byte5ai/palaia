@@ -15,7 +15,7 @@ from .conftest import FakeDocker
 pytestmark = pytest.mark.anyio
 
 DIGEST = "sha256:" + "b" * 64
-IMAGE = f"ghcr.io/byte5ai/palaia-addon-browser:0.1.0@{DIGEST}"
+IMAGE = f"ghcr.io/byte5ai/palaia-browser:0.1.0@{DIGEST}"
 
 
 def _spec(**overrides: Any) -> AddonSpec:
@@ -117,7 +117,7 @@ async def test_the_same_spec_keeps_the_container_and_a_new_one_replaces_it(
     await supervisor.apply("browser", _spec())
     assert fake_docker.containers["palaia-addon-browser"]["Id"] == first
     assert len(fake_docker.created) == 1
-    newer = f"ghcr.io/byte5ai/palaia-addon-browser:0.2.0@sha256:{'c' * 64}"
+    newer = f"ghcr.io/byte5ai/palaia-browser:0.2.0@sha256:{'c' * 64}"
     status = await supervisor.apply("browser", _spec(image=newer))
     assert fake_docker.containers["palaia-addon-browser"]["Id"] != first
     assert status.image == newer
@@ -223,8 +223,8 @@ async def test_resolve_pins_the_current_digest(
     engine: DockerEngine, fake_docker: FakeDocker
 ) -> None:
     supervisor = await _supervisor(engine, fake_docker, hub=None)
-    fake_docker.remote_digests["ghcr.io/byte5ai/palaia-addon-browser:0.1.0"] = DIGEST
-    assert await supervisor.resolve("ghcr.io/byte5ai/palaia-addon-browser:0.1.0") == IMAGE
+    fake_docker.remote_digests["ghcr.io/byte5ai/palaia-browser:0.1.0"] = DIGEST
+    assert await supervisor.resolve("ghcr.io/byte5ai/palaia-browser:0.1.0") == IMAGE
     assert await supervisor.resolve(IMAGE) == IMAGE
     with pytest.raises(DockerAPIError):
         await supervisor.resolve("ghcr.io/byte5ai/unknown:1")

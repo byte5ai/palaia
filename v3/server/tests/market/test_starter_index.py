@@ -9,10 +9,8 @@ must resolve in its registry.
 
 from __future__ import annotations
 
-import re
 import shutil
 import subprocess
-from pathlib import Path
 
 import pytest
 
@@ -60,24 +58,20 @@ def test_every_bundled_container_image_exists(image: str) -> None:
     )
 
 
-ADDON_DIR = Path(__file__).resolve().parents[3] / "addons" / "browser"
+def test_the_browser_entry_installs_the_browser_add_on() -> None:
+    """The browser entry names the image its own repository publishes, and
+    the settings palaia's install form offers for it (#493).
 
-
-def test_the_browser_entry_matches_the_add_on_it_installs() -> None:
-    """The entry's port, screen port and settings must be the ones the
-    add-on's entrypoint uses, or an install starts a browser palaia cannot
-    reach or settings it never reads (#493)."""
+    Whether the port, the screen port and the settings match what the
+    add-on's entrypoint uses is checked in that repository
+    (byte5ai/palaia-browser), against this file on palaia's main.
+    """
     (entry,) = [e for e in load_starter_index()["entries"] if e["id"] == "palaia.browser"]
-    entrypoint = (ADDON_DIR / "entrypoint.sh").read_text()
-    ports = dict(re.findall(r"^readonly (MCP_PORT|NOVNC_PORT)=(\d+)$", entrypoint, re.M))
-    assert entry["container"] == {
-        "port": int(ports["MCP_PORT"]),
-        "path": "/mcp",
-        "web_port": int(ports["NOVNC_PORT"]),
-    }
-    assert entry["source"]["value"].startswith("ghcr.io/byte5ai/palaia-addon-browser:")
+    assert entry["source"]["value"].startswith("ghcr.io/byte5ai/palaia-browser:")
+    assert entry["container"]["path"] == "/mcp"
+    assert entry["container"]["web_port"] is not None
     assert entry["permissions"] == ["network"]
     properties = entry["config_schema"]["properties"]
-    for name in properties:
-        assert f"${{{name.upper()}" in entrypoint, f"the entrypoint never reads {name.upper()}"
+    assert set(properties) == {"site_access", "allowed_sites"}
     assert properties["site_access"]["enum"] == ["all", "listed"]
+    assert properties["site_access"]["default"] == "all"

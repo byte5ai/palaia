@@ -71,11 +71,6 @@ def test_dependabot_keeps_the_pins_current() -> None:
     # v3/deploy/Dockerfile) and watched here, so Dependabot keeps each digest
     # current instead of letting it rot into a frozen, unpatched base.
     assert "docker" in ecosystems
-    # The browser add-on pins its base image by digest and its npm packages
-    # (Playwright decides the Chromium it ships) by lockfile (#493).
-    watched = {(entry["package-ecosystem"], entry["directory"]) for entry in config["updates"]}
-    assert ("docker", "/v3/addons/browser") in watched
-    assert ("npm", "/v3/addons/browser") in watched
 
 
 _DOCKERFILE = _REPO_ROOT / "v3" / "deploy" / "Dockerfile"

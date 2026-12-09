@@ -7,7 +7,7 @@
       "kind": "container",
       "source": {
         "type": "image",
-        "value": "ghcr.io/byte5ai/palaia-addon-browser:0.1.0"
+        "value": "ghcr.io/byte5ai/palaia-browser:0.1.0"
       },
       "permissions": [
         "network"
