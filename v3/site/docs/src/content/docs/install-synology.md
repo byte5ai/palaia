@@ -64,6 +64,9 @@ services:
     #   - "127.0.0.1:8422:8422"
     volumes:
       - palaia_home:/data
+      # Where the add-on supervisor's control socket and token appear
+      # (ADR-008). The hub has no docker socket of its own.
+      - palaia_addons_control:/run/palaia-addons
     environment:
       # The operating mode lives in config.yaml, where the dashboard changes
       # it; a PALAIA_MODE here would silently override every such change.
@@ -114,8 +117,49 @@ services:
       start_period: 20s
       retries: 3
 
+  # The add-on supervisor (ADR-008): the only palaia component with the
+  # docker socket. It starts and stops add-on containers under fixed rules
+  # (no privileged mode, no host folders, no host network, no published
+  # ports) and serves the hub only through a socket in the shared volume.
+  # Without it, add-ons from palaia's store cannot run, so it is part of
+  # every install.
+  addons:
+    image: ghcr.io/byte5ai/palaia:stable
+    container_name: palaia-addons
+    entrypoint: ["palaia", "supervisor"]
+    working_dir: /
+    # Root opens the docker socket without knowing the host's docker group;
+    # every capability except CHOWN (to hand its control socket to the
+    # hub's user) is dropped, and it has no network at all.
+    user: "0:0"
+    network_mode: none
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - palaia_addons_control:/run/palaia-addons
+    environment:
+      # The hub container it joins to add-on networks; host-network hubs
+      # reach add-ons by address and need no joining.
+      PALAIA_HUB_CONTAINER: palaia
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+    read_only: true
+    tmpfs:
+      - /tmp
+    healthcheck:
+      test: ["CMD", "test", "-S", "/run/palaia-addons/supervisor.sock"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+
 volumes:
   palaia_home:
+  palaia_addons_control:
 ```
 
 This is the same file the [Install it](/install/) page's Compose option uses — nothing Synology-specific has been changed, so it stays correct as that file does.

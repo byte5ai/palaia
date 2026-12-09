@@ -56,6 +56,17 @@ CasaOS also loads app stores by URL, no PR needed. Publishing this same
 same way, then adding that repo's URL as a custom store in CasaOS, works
 today — worth doing in parallel with the PR above.
 
+## The add-on supervisor (ADR-008)
+
+`docker-compose.yml` runs a second service, `addons` (`palaia supervisor`
+from the same image), with the host docker socket and a control folder
+shared with the hub (`/DATA/AppData/$AppID/addons-control`). It is the only
+palaia container with docker access, as CasaOS's own Portainer app has it.
+Not verified on a live CasaOS here: that the store's install dialog shows
+both services and mounts the socket without asking. Check that on a real
+CasaOS before submitting by installing palaia's browser add-on from the
+dashboard.
+
 ## What to update before every release
 
 `x-casaos.version` and the container's `image:` tag should track the

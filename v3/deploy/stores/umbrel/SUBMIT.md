@@ -78,6 +78,30 @@ Memories, AI apps, Add-ons), and this directory's `icon.png` as the logo.
 Re-read that guide before submitting; this section pins what it said on
 the date above.
 
+## The add-on supervisor and its Docker daemon (ADR-008)
+
+`docker-compose.yml` runs four services besides `app_proxy`: `hub`,
+`addons` (the add-on supervisor, `palaia supervisor`), `docker` (a
+`docker:dind` daemon the supervisor alone drives) and `netns` (holds the
+network namespace `hub` and `docker` share). Umbrel's linter refuses the
+host docker socket (`access.docker_socket`), so add-ons run on that
+daemon instead, the way Umbrel's own Portainer app runs one. Expect the
+linter warning `access.privileged` on `docker` and justify it in the PR
+body: a Docker daemon needs it, and Portainer's carries the same. No
+service uses host networking or the host socket.
+
+Checked with plain `docker compose` on Docker 29 (app_proxy replaced by a
+published port): the supervisor drives the daemon, the browser add-on
+installs, palaia reaches it, an add-on without the `network` permission
+has no internet, a container outside the shared namespace cannot reach
+it, and restarting the hub or the daemon keeps it working. Not verified
+on a live Umbrel: that umbrelOS accepts
+`network_mode: "service:netns"` without adding its own network to those
+services, and that `app_proxy` reaches the hub at `palaia_netns_1:8420`.
+Check both on a real Umbrel before submitting: install, open the
+dashboard, install the browser add-on from palaia's store, and use it
+from an assistant.
+
 ## What to update before every release
 
 `version` in `umbrel-app.yml` and the image tag in `docker-compose.yml`

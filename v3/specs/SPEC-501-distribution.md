@@ -26,11 +26,10 @@ research the platform's CURRENT submission docs and cite them.
    icon reference. Submission itself (opening PRs against third-party store
    repos) is an owner action: ship the packages + a per-platform
    `SUBMIT.md` with the exact steps.
-2. Home-Assistant add-on: an evaluation document (`v3/deploy/stores/
-   home-assistant/EVALUATION.md`) with a working add-on config IF the
-   evaluation lands positive — HA add-ons are containerized with a defined
-   config schema; state honestly what works and what doesn't (mDNS, host
-   networking).
+2. ~~Home-Assistant add-on~~ — **dropped** (2026-12-09). HA gives apps no
+   way to start containers, and add-ons must work on every install path, so
+   there is no Home Assistant package. See
+   [ADR-008](../decisions/008-addon-container-runtime.md), Decision 6.
 3. Release channels: GHCR `stable` and `beta` tags wired into the release
    workflow (SPEC-112's CI grows a channel input); `/api/update/check`
    compares the running version against the channel's latest GHCR digest

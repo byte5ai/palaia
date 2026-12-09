@@ -3,8 +3,49 @@ version: "3.7"
 services:
   app_proxy:
     environment:
-      APP_HOST: palaia_hub_1
+      # The hub listens inside the `netns` service's network namespace
+      # (see below), so the proxy reaches it there.
+      APP_HOST: palaia_netns_1
       APP_PORT: 8420
+
+  # Holds the network namespace the hub and the add-on Docker daemon share
+  # and does nothing else, so a restart of either keeps the other's network.
+  # Add-on containers run on that daemon's internal networks, which only
+  # this namespace routes to: the hub reaches them by address, no other app
+  # on this Umbrel can (ADR-008 Decision 5).
+  netns:
+    image: ghcr.io/byte5ai/palaia:stable
+    entrypoint: ["sleep", "infinity"]
+    init: true
+    user: "1000:1000"
+    restart: on-failure
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+  # The Docker daemon palaia's add-ons run on (ADR-008 Decision 6): Umbrel
+  # gives apps no access to its own daemon, so the add-on supervisor brings
+  # one, as Umbrel's Portainer app does. It listens only on a socket in the
+  # app's data directory that the supervisor alone mounts; the hub never
+  # sees it.
+  docker:
+    image: docker:29.10.1-dind@sha256:637dfe00c0d4978768f4037864ecf8cb35f7a7ca6125f588fda21846f324141f
+    privileged: true
+    network_mode: "service:netns"
+    restart: on-failure
+    stop_grace_period: 1m
+    command:
+      - dockerd
+      - --host=unix:///run/palaia-docker/docker.sock
+    # Daemon state lives on a fresh tmpfs each start, so a hard stop leaves
+    # no stale pid file behind; images, containers and volumes persist.
+    tmpfs:
+      - /run
+    volumes:
+      - ${APP_DATA_DIR}/docker:/var/lib/docker
+      - ${APP_DATA_DIR}/docker-run:/run/palaia-docker
 
   hub:
     image: ghcr.io/byte5ai/palaia:stable
@@ -12,6 +53,7 @@ services:
     # issue #329) — the ownership Umbrel gives ${APP_DATA_DIR}, so the bind
     # mount below is writable on first boot.
     user: "1000:1000"
+    network_mode: "service:netns"
     restart: on-failure
     stop_grace_period: 1m
     environment:
@@ -19,3 +61,35 @@ services:
       PALAIA_DEPLOYMENT: umbrel
     volumes:
       - ${APP_DATA_DIR}/data:/data
+      # Where the add-on supervisor's control socket and token appear.
+      - ${APP_DATA_DIR}/addons-control:/run/palaia-addons
+
+  # The add-on supervisor (ADR-008): starts and stops add-on containers on
+  # the daemon above under fixed rules and serves the hub only through the
+  # control socket. Without it, add-ons from palaia's store cannot run.
+  addons:
+    image: ghcr.io/byte5ai/palaia:stable
+    entrypoint: ["palaia", "supervisor"]
+    # Not the image's home folder: only its own user may read that, and
+    # root without capabilities may not.
+    working_dir: /
+    user: "0:0"
+    network_mode: none
+    restart: on-failure
+    environment:
+      DOCKER_HOST: unix:///run/palaia-docker/docker.sock
+      # The hub shares the daemon's network namespace and reaches add-ons by
+      # address; there is no hub container on that daemon to join.
+      PALAIA_HUB_NETWORK: host
+    volumes:
+      - ${APP_DATA_DIR}/docker-run:/run/palaia-docker
+      - ${APP_DATA_DIR}/addons-control:/run/palaia-addons
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN

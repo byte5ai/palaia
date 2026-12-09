@@ -43,9 +43,7 @@ from .security.bounded_fetch import ResponseTooLargeError, get_bounded
 
 Channel = Literal["edge", "beta", "stable"]
 UpdateState = Literal["up_to_date", "update_available", "cannot_check"]
-Deployment = Literal[
-    "compose", "umbrel", "casaos", "runtipi", "truenas", "home_assistant", "unknown"
-]
+Deployment = Literal["compose", "umbrel", "casaos", "runtipi", "truenas", "unknown"]
 
 #: The published image this hub's channel tags live on. Not configurable
 #: (like the curated index's pinned public key, MASTERPLAN-consistent):
@@ -87,7 +85,6 @@ _STORE_NAMES: dict[str, str] = {
     "casaos": "CasaOS",
     "runtipi": "Runtipi",
     "truenas": "TrueNAS SCALE",
-    "home_assistant": "Home Assistant",
 }
 
 

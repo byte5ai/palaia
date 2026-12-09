@@ -18,7 +18,10 @@ import pytest
 INSTALL_SH = Path(__file__).resolve().parents[3] / "deploy" / "install.sh"
 
 
-def _run(tmp_path: Path, operating_system: str, **env: str) -> tuple[list[str], str]:
+def _run_all(
+    tmp_path: Path, operating_system: str, existing: str = "", **env: str
+) -> tuple[list[list[str]], subprocess.CompletedProcess[str]]:
+    """Run install.sh; return each ``docker run`` it made (argv lists) and the result."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     record = tmp_path / "run-args"
@@ -30,8 +33,9 @@ def _run(tmp_path: Path, operating_system: str, **env: str) -> tuple[list[str], 
             case "$1" in
               info) [ "$2" = "--format" ] && echo "{operating_system}"; exit 0 ;;
               pull) exit 0 ;;
-              inspect) exit 1 ;;
-              run) shift; for arg in "$@"; do echo "$arg"; done > "{record}"; exit 0 ;;
+              inspect) [ "$2" = "{existing}" ] && exit 0; exit 1 ;;
+              run) shift; for arg in "$@"; do echo "$arg"; done >> "{record}"
+                   echo "--END--" >> "{record}"; exit 0 ;;
             esac
             exit 1
             """
@@ -47,8 +51,23 @@ def _run(tmp_path: Path, operating_system: str, **env: str) -> tuple[list[str], 
         timeout=30,
         check=False,
     )
+    runs: list[list[str]] = []
+    if record.exists():
+        current: list[str] = []
+        for line in record.read_text(encoding="utf-8").splitlines():
+            if line == "--END--":
+                runs.append(current)
+                current = []
+            else:
+                current.append(line)
+    return runs, result
+
+
+def _run(tmp_path: Path, operating_system: str, **env: str) -> tuple[list[str], str]:
+    """The hub's ``docker run`` arguments (the first one) and the script's output."""
+    runs, result = _run_all(tmp_path, operating_system, **env)
     assert result.returncode == 0, result.stdout + result.stderr
-    return record.read_text(encoding="utf-8").splitlines(), result.stdout
+    return runs[0], result.stdout
 
 
 def test_linux_runs_on_the_host_network_with_the_cloud_entry_on_loopback(tmp_path: Path) -> None:
@@ -90,3 +109,63 @@ def test_both_networks_keep_the_hardening_flags(tmp_path: Path) -> None:
             "--tmpfs /run",
         ):
             assert flag in joined, (name, flag)
+
+
+def _flag_values(args: list[str], flag: str) -> list[str]:
+    return [args[i + 1] for i, arg in enumerate(args) if arg == flag]
+
+
+@pytest.mark.parametrize("name", ["Ubuntu 24.04.3 LTS", "Docker Desktop"])
+def test_the_add_on_supervisor_starts_with_get_palaia_shs_flags(tmp_path: Path, name: str) -> None:
+    runs, result = _run_all(tmp_path, name)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert len(runs) == 2, runs
+    hub, sup = runs
+    assert hub[hub.index("--name") + 1] == "palaia"
+    assert sup[sup.index("--name") + 1] == "palaia-addons"
+    assert sup[sup.index("--entrypoint") + 1] == "palaia"
+    assert sup[sup.index("--user") + 1] == "0:0"
+    assert sup[sup.index("--network") + 1] == "none"
+    assert sup[-1] == "supervisor"
+    assert sup[-2] == hub[-1]  # the same image as the hub
+    assert "PALAIA_HUB_CONTAINER=palaia" in sup
+    assert "--restart" in sup and "unless-stopped" in sup
+    assert "no-new-privileges:true" in _flag_values(sup, "--security-opt")
+    assert _flag_values(sup, "--cap-drop") == ["ALL"]
+    assert _flag_values(sup, "--cap-add") == ["CHOWN"]
+    assert "--read-only" in sup
+    assert _flag_values(sup, "--tmpfs") == ["/tmp"]  # noqa: S108 - a container path
+    mounts = _flag_values(sup, "-v")
+    assert "/var/run/docker.sock:/var/run/docker.sock" in mounts
+    assert "palaia_addons_control:/run/palaia-addons" in mounts
+
+
+@pytest.mark.parametrize("name", ["Ubuntu 24.04.3 LTS", "Docker Desktop"])
+def test_the_hub_shares_only_the_control_volume_and_never_the_docker_socket(
+    tmp_path: Path, name: str
+) -> None:
+    runs, result = _run_all(tmp_path, name)
+    assert result.returncode == 0, result.stdout + result.stderr
+    hub = runs[0]
+    mounts = _flag_values(hub, "-v")
+    assert "palaia_addons_control:/run/palaia-addons" in mounts
+    assert not any("docker.sock" in arg for arg in hub)
+
+
+def test_the_volume_and_container_names_follow_the_container_name(tmp_path: Path) -> None:
+    runs, result = _run_all(tmp_path, "Ubuntu 24.04.3 LTS", PALAIA_CONTAINER_NAME="notes")
+    assert result.returncode == 0, result.stdout + result.stderr
+    hub, sup = runs
+    assert "notes_addons_control:/run/palaia-addons" in _flag_values(hub, "-v")
+    assert "notes_addons_control:/run/palaia-addons" in _flag_values(sup, "-v")
+    assert sup[sup.index("--name") + 1] == "notes-addons"
+    assert "PALAIA_HUB_CONTAINER=notes" in sup
+
+
+def test_an_existing_supervisor_container_stops_the_install_before_anything_starts(
+    tmp_path: Path,
+) -> None:
+    runs, result = _run_all(tmp_path, "Ubuntu 24.04.3 LTS", existing="palaia-addons")
+    assert result.returncode != 0
+    assert "palaia-addons" in result.stdout + result.stderr
+    assert runs == []

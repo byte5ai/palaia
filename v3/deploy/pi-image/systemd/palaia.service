@@ -36,6 +36,7 @@ ExecStart=/usr/bin/docker run --rm --name palaia \
     --network host \
     -e PALAIA_CLOUD_BIND=127.0.0.1 \
     -v palaia_home:/data \
+    -v palaia_addons_control:/run/palaia-addons \
     --security-opt no-new-privileges:true \
     --cap-drop ALL \
     --read-only \

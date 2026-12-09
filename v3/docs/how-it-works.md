@@ -261,8 +261,8 @@ On the command line it is pull-and-recreate:
 
 ```bash
 docker pull ghcr.io/byte5ai/palaia:stable
-docker stop palaia && docker rm palaia
-# re-run the same `docker run` command from the README's Quickstart
+docker stop palaia palaia-addons && docker rm palaia palaia-addons
+# re-run both `docker run` commands from the README's Quickstart
 ```
 
 With Compose, `palaia update --channel stable --file docker-compose.yml` rewrites

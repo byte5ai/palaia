@@ -391,7 +391,7 @@ class TestUpdateGuidance:
         assert guidance.commands == ()
 
     def test_every_known_store_deployment_names_a_different_store(self) -> None:
-        stores = {"umbrel", "casaos", "runtipi", "truenas", "home_assistant"}
+        stores = {"umbrel", "casaos", "runtipi", "truenas"}
         seen_messages = {update_guidance(store).message for store in stores}  # type: ignore[arg-type]
         assert len(seen_messages) == len(stores)
 

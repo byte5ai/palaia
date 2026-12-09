@@ -226,6 +226,9 @@ EOF
     echo "build.sh[run ${run_id}]: installing the palaia units..."
     "${SCRIPT_DIR}/release-channel.sh" --render "${SCRIPT_DIR}/systemd/palaia.service" "${rootfs}/etc/systemd/system/palaia.service"
     chmod 644 "${rootfs}/etc/systemd/system/palaia.service"
+    # ADR-008: the add-on supervisor, same image and channel as the hub.
+    "${SCRIPT_DIR}/release-channel.sh" --render "${SCRIPT_DIR}/systemd/palaia-addons.service" "${rootfs}/etc/systemd/system/palaia-addons.service"
+    chmod 644 "${rootfs}/etc/systemd/system/palaia-addons.service"
     # Issue #620: port 80 → the hub's 8420 in the kernel, outside the
     # container (see http-redirect.sh's own comment).
     install -D -m 755 "${SCRIPT_DIR}/http-redirect.sh" "${rootfs}/usr/local/lib/palaia/http-redirect"
@@ -234,7 +237,7 @@ EOF
     # `systemctl --root=<path>` works entirely offline (pure [Install]
     # symlink math against the given tree) — no chroot/emulation needed for
     # this step, unlike installing the docker.io package itself above.
-    systemctl --root="${rootfs}" enable docker.service palaia.service palaia-http-redirect.service
+    systemctl --root="${rootfs}" enable docker.service palaia.service palaia-addons.service palaia-http-redirect.service
     # Debian ships nftables.service disabled; keep it that way explicitly.
     # Its default /etc/nftables.conf starts with `flush ruleset`, which would
     # wipe Docker's rules and the port-80 redirect alike.

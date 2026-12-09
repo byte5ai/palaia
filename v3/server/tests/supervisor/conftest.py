@@ -153,9 +153,19 @@ class FakeDocker:
             net = self.networks.get(name)
             if net is None:
                 return httpx.Response(404, json={"message": "network not found"})
+            # Like Docker: the containers attached, keyed by id.
+            attached = {
+                c["Id"]: {"Name": c["Name"].lstrip("/")}
+                for c in self.containers.values()
+                if name in c["NetworkSettings"]["Networks"]
+            }
             if method == "GET" and action == "":
-                return httpx.Response(200, json=net)
+                return httpx.Response(200, json={**net, "Containers": attached})
             if method == "DELETE":
+                if attached:
+                    return httpx.Response(
+                        403, json={"message": f"network {name} has active endpoints"}
+                    )
                 del self.networks[name]
                 return httpx.Response(204)
             assert body is not None
@@ -165,7 +175,14 @@ class FakeDocker:
                 item["NetworkSettings"]["Networks"][name] = {"IPAddress": "172.31.0.9"}
                 return httpx.Response(200)
             if action == "disconnect":
-                item["NetworkSettings"]["Networks"].pop(name, None)
+                # Docker 29 refuses to disconnect what is not connected (seen
+                # with a host-network hub, which is never joined).
+                if name not in item["NetworkSettings"]["Networks"]:
+                    return httpx.Response(
+                        403,
+                        json={"message": f"container {item['Id']} is not connected to {name}"},
+                    )
+                item["NetworkSettings"]["Networks"].pop(name)
                 return httpx.Response(200)
 
         if path == "/volumes/create":

@@ -81,7 +81,6 @@ const STORE_NAME: Record<string, string> = {
   casaos: "CasaOS",
   runtipi: "Runtipi",
   truenas: "TrueNAS",
-  home_assistant: "Home Assistant",
 };
 
 function formatSize(bytes: number): string {
