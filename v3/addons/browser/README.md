@@ -52,7 +52,7 @@ arrive as environment variables (the field names, upper-cased):
 | `site_access` | `SITE_ACCESS` | `all` (the default): every website. `listed`: only the websites in `allowed_sites` |
 | `allowed_sites` | `ALLOWED_SITES` | Domain names such as `example.com, mail.example.org`, separated by commas, spaces or new lines. Each one includes all its subdomains (`example.com` covers `www.example.com`); a leading `*.` is accepted and means the same |
 
-palaia's bundled add-on index (`server/src/palaia_hub/market/data/starter-index.json`) declares them as follows. The dashboard's install form shows each field's `title`; leaving `site_access` unset means `all`:
+palaia's bundled add-on index (`server/src/palaia_hub/market/data/starter-index.json`) declares them as follows. The dashboard's install form shows each field's `title` with its `description` under it and starts with the `default`; leaving `site_access` unset means `all`:
 
 ```json
 {
@@ -62,12 +62,12 @@ palaia's bundled add-on index (`server/src/palaia_hub/market/data/starter-index.
       "type": "string",
       "enum": ["all", "listed"],
       "default": "all",
-      "title": "Websites the browser may open: all, or only those listed below",
+      "title": "Websites the browser may open",
       "description": "All websites, or only the ones you list below."
     },
     "allowed_sites": {
       "type": "string",
-      "title": "Allowed websites, when only listed ones (e.g. example.com, mail.example.org; subdomains included)",
+      "title": "Allowed websites",
       "description": "Only used when the browser may open listed websites only. Domain names separated by commas, such as example.com, mail.example.org. Each includes its subdomains."
     }
   }

@@ -226,6 +226,10 @@ the `:beta` channel.
 
 ### Add-ons
 
+- **The install form explains each setting.** The line an add-on gives
+  to explain a setting is now shown under it, and a setting with a
+  default starts with it, so the browser's website choice is set to all
+  websites until you change it. (#493)
 - **Browse leaves out add-ons palaia cannot run.** The public MCP registry
   lists thousands of servers, and many need something palaia cannot
   supply yet: a key in a header, or a program your server does not have.

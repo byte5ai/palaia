@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { MarketConfigSchema } from "../lib/api/client";
-import { missingRequiredFields } from "../lib/configSchema";
+import { configDefaults, missingRequiredFields } from "../lib/configSchema";
 import { ConfigSchemaForm } from "./ConfigSchemaForm";
 
 const SCHEMA: MarketConfigSchema = {
@@ -63,6 +63,49 @@ describe("ConfigSchemaForm (SPEC-304 deliverable #2)", () => {
     expect(screen.queryByText(/\(required\)/i)).not.toBeInTheDocument();
     expect(missingRequiredFields(SCHEMA, {})).toEqual(["api_key"]);
     expect(missingRequiredFields(SCHEMA, { api_key: "x" })).toEqual([]);
+  });
+
+  it("shows each field's description under it", () => {
+    const schema: MarketConfigSchema = {
+      type: "object",
+      properties: {
+        mode: {
+          type: "string",
+          title: "Websites",
+          enum: ["all", "listed"],
+          description: "All websites, or only the ones you list below.",
+        },
+        sites: { type: "string", title: "Allowed websites", description: "Domain names." },
+        token: { type: "secret", title: "Token", description: "From your account page." },
+        loud: { type: "boolean", title: "Verbose", description: "Writes more to the log." },
+      },
+    };
+    render(<ConfigSchemaForm schema={schema} values={{}} onChange={vi.fn()} />);
+
+    expect(screen.getByText("All websites, or only the ones you list below.")).toBeInTheDocument();
+    expect(screen.getByText("Domain names.")).toBeInTheDocument();
+    expect(
+      screen.getByText("From your account page. Saved in palaia and never shown again."),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Writes more to the log.")).toBeInTheDocument();
+  });
+
+  it("starts with each field's default, never a secret's", () => {
+    const schema: MarketConfigSchema = {
+      type: "object",
+      properties: {
+        mode: { type: "string", enum: ["all", "listed"], default: "all" },
+        retries: { type: "number", default: 3 },
+        loud: { type: "boolean", default: true },
+        token: { type: "secret", default: "leaked" },
+        sites: { type: "string" },
+      },
+    };
+    const values = configDefaults(schema);
+    expect(values).toEqual({ mode: "all", retries: 3, loud: true });
+
+    render(<ConfigSchemaForm schema={schema} values={values} onChange={vi.fn()} />);
+    expect(screen.getByRole("combobox")).toHaveValue("all");
   });
 
   it("hints that a path field is a shared folder", () => {

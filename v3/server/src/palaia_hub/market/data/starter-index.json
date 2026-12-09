@@ -27,12 +27,12 @@
               "listed"
             ],
             "default": "all",
-            "title": "Websites the browser may open: all, or only those listed below",
+            "title": "Websites the browser may open",
             "description": "All websites, or only the ones you list below."
           },
           "allowed_sites": {
             "type": "string",
-            "title": "Allowed websites, when only listed ones (e.g. example.com, mail.example.org; subdomains included)",
+            "title": "Allowed websites",
             "description": "Only used when the browser may open listed websites only. Domain names separated by commas, such as example.com, mail.example.org. Each includes its subdomains."
           }
         }
