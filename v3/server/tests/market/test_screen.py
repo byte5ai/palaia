@@ -18,7 +18,7 @@ from starlette.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 from websockets.sync.server import Server, ServerConnection, serve
 
-from palaia_hub.market.screen import CLOSE_NO_SCREEN, CLOSE_UNREACHABLE
+from palaia_hub.market.screen import ADD_ON_ENDED, CLOSE_NO_SCREEN, CLOSE_UNREACHABLE
 from palaia_hub.modes.cloud_entry import ENTRY_HEADER
 from palaia_hub.security.cross_site import WEBSOCKET_REFUSED_CODE
 
@@ -39,6 +39,9 @@ def websockify() -> Iterator[int]:
             connection.close(code=1008)
             return
         for message in connection:
+            if message == b"hang up":
+                connection.close()
+                return
             connection.send(message)
 
     server: Server = serve(handler, "127.0.0.1", 0)
@@ -177,3 +180,19 @@ async def test_a_screen_that_does_not_answer_or_is_stopped_is_reported(
             closed = ws.receive()
         assert closed["code"] == CLOSE_UNREACHABLE
         assert "not running" in closed["reason"]
+
+
+async def test_the_add_on_ending_the_screen_is_told_apart_from_a_normal_close(
+    tmp_path: Path, http_upstream: HttpUpstream, websockify: int
+) -> None:
+    production = await _hub(tmp_path, _fake(http_upstream))
+    async with _running(production) as http:
+        await _installed(http, http_upstream, web_port=websockify)
+        client = TestClient(production.app, base_url="http://testserver")
+
+        with client.websocket_connect(f"{SCREEN}?ticket={await _ticket(http)}") as ws:
+            ws.send_bytes(b"hang up")
+            closed = ws.receive()
+        assert closed["type"] == "websocket.close"
+        assert closed["code"] == CLOSE_UNREACHABLE
+        assert closed["reason"] == ADD_ON_ENDED

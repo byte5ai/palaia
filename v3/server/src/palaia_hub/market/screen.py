@@ -43,8 +43,11 @@ CONNECT_TIMEOUT_SECONDS = 10.0
 CLOSE_NO_SCREEN = 4404  # no such add-on, or it has no screen
 CLOSE_UNREACHABLE = 4502  # the add-on is not running or does not answer
 
-#: Normal closure, when either side ends the session.
+#: Normal closure, when the dashboard ends the session.
 CLOSE_NORMAL = 1000
+
+#: Sent with CLOSE_UNREACHABLE when the add-on's side closes first.
+ADD_ON_ENDED = "The add-on ended the screen, for example by restarting. Connect again in a moment."
 
 
 class ScreenUnavailable(RuntimeError):
@@ -94,15 +97,21 @@ async def relay_screen(websocket: WebSocket, source: ScreenSource, upstream_key:
             reason="The add-on's screen does not answer. Check that the add-on is running.",
         )
         return
+    add_on_ended = False
     try:
-        await _copy_both_ways(websocket, upstream)
+        add_on_ended = await _copy_both_ways(websocket, upstream)
     finally:
         await upstream.close()
         with contextlib.suppress(RuntimeError):
-            await websocket.close(code=CLOSE_NORMAL)
+            if add_on_ended:
+                await websocket.close(code=CLOSE_UNREACHABLE, reason=ADD_ON_ENDED)
+            else:
+                await websocket.close(code=CLOSE_NORMAL)
 
 
-async def _copy_both_ways(websocket: WebSocket, upstream: ClientConnection) -> None:
+async def _copy_both_ways(websocket: WebSocket, upstream: ClientConnection) -> bool:
+    """Copy until one side ends; True if the add-on's side ended first."""
+
     async def to_upstream() -> None:
         while True:
             message = await websocket.receive()
@@ -121,9 +130,11 @@ async def _copy_both_ways(websocket: WebSocket, upstream: ClientConnection) -> N
             else:
                 await websocket.send_text(data)
 
-    tasks = [asyncio.ensure_future(to_upstream()), asyncio.ensure_future(to_dashboard())]
+    from_dashboard = asyncio.ensure_future(to_upstream())
+    from_add_on = asyncio.ensure_future(to_dashboard())
+    tasks = [from_dashboard, from_add_on]
     try:
-        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        done, _pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
     finally:
         for task in tasks:
             task.cancel()
@@ -132,6 +143,7 @@ async def _copy_both_ways(websocket: WebSocket, upstream: ClientConnection) -> N
         expected = (asyncio.CancelledError, ConnectionClosed, WebSocketDisconnect, RuntimeError)
         if isinstance(result, BaseException) and not isinstance(result, expected):
             raise result
+    return from_add_on in done and from_dashboard not in done
 
 
 def _reason(text: str) -> str:
@@ -143,6 +155,7 @@ def _reason(text: str) -> str:
 
 
 __all__ = [
+    "ADD_ON_ENDED",
     "CLOSE_NO_SCREEN",
     "CLOSE_UNREACHABLE",
     "ScreenSource",

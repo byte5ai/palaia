@@ -9,12 +9,17 @@ supervisor starts it; the design is in
 One container runs:
 
 - **Xvfb**, a virtual display `:99` (1280x800, 24-bit).
+- **Chromium**, headed (Playwright's Chrome for Testing build), on that
+  display and the persistent profile, open for the add-on's whole life: the
+  owner signs in through it on the dashboard's screen whether an AI app is
+  connected or not. Its DevTools port listens on `127.0.0.1:9222` only.
 - **Playwright MCP** [`@playwright/mcp`](https://github.com/microsoft/playwright-mcp)
-  `0.0.86` (pinned in `package.json` and `package-lock.json`), driving a
-  **headed** Chromium (Playwright's Chrome for Testing build) on that display.
+  `0.0.86` (pinned in `package.json` and `package-lock.json`), attached to
+  that Chromium over CDP, so AI apps use the owner's tabs and sign-ins.
 - **x11vnc** on the display, listening on `127.0.0.1:5900` inside the
   container only.
-- **websockify** serving **noVNC** on port 6080, bridged to that local VNC.
+- **websockify** on port 6080 (VNC over a WebSocket), bridged to that local
+  VNC.
 - **tini**, which reaps zombie processes and forwards signals to the
   entrypoint script.
 
@@ -66,31 +71,35 @@ The image is built for exactly what the supervisor always applies:
 - Works with or without Docker's `--init`; the image's own tini runs as a
   subreaper below it.
 
-Playwright MCP is started with:
+Chromium is started by the entrypoint with `--user-data-dir /data/profile
+--no-sandbox --remote-debugging-address=127.0.0.1 --remote-debugging-port=9222`,
+maximized to the display. Playwright MCP is started with:
 
 ```
---port 8931 --host 0.0.0.0 --allowed-hosts '*' --browser chromium
---no-sandbox --user-data-dir /data/profile --output-dir /tmp/playwright-output
+--port 8931 --host 0.0.0.0 --allowed-hosts '*'
+--cdp-endpoint http://127.0.0.1:9222 --output-dir /tmp/playwright-output
 --shared-browser-context
 ```
 
-`--shared-browser-context` lets every MCP session use the one browser on the
-persistent profile. Without it, a second session (for example the hub
-reconnecting while its old session is still open) fails with "Browser is
-already in use for /data/profile". With it, `browser_close` is refused; the
-browser closes when the last session ends and starts again on the next tool
-call. A session alone does not start Chromium; the first tool call does.
+Playwright MCP does not start a browser of its own: launched with
+`--user-data-dir` it would open Chromium on the first tool call and close it
+when the last AI app disconnects, and the owner would see a black screen
+while nothing is connected. Attached over CDP it uses the one browser that is
+always open, and every MCP session shares its pages
+(`--shared-browser-context`).
 
 ## Lifecycle
 
-The entrypoint starts Xvfb, x11vnc, websockify and Playwright MCP in that
-order and waits for each to be ready.
+The entrypoint starts Xvfb, x11vnc, websockify, Chromium and Playwright MCP
+in that order and waits for each to be ready.
 
 - If any of them exits, it stops the others and exits with status 1, so
   Docker's restart policy restarts the add-on as a whole.
-- On `SIGTERM` (`docker stop`) it stops Playwright MCP first, which closes
-  Chromium cleanly and writes the profile to disk, then the rest, and exits 0,
+- On `SIGTERM` (`docker stop`) it stops Playwright MCP first, then Chromium,
+  which writes the profile to disk on `SIGTERM`, then the rest, and exits 0,
   well inside Docker's 10-second stop timeout.
+- If the owner closes Chromium's last window on the screen, Chromium exits
+  and the add-on restarts with a fresh window, profile intact.
 - A Chromium profile lock left behind by a killed or replaced container is
   removed at start; only this container ever uses the profile.
 - After a hard kill (`SIGKILL`, out of memory) Chromium may lose cookie
@@ -126,11 +135,13 @@ It needs only Docker. It starts the image under the posture above with a
 brand-new volume and no published ports, then, from a second container on
 the same network (using the image's own node as the client):
 
-1. waits for `healthy` and checks that `/data` belongs to 1000:1000;
+1. waits for `healthy`, checks that `/data` belongs to 1000:1000 and that
+   Chromium is already running;
 2. runs MCP `initialize` and `tools/list`, and calls `browser_navigate` to
-   `https://example.com`, expecting the title "Example Domain";
-3. fetches `:6080/vnc.html` (expects 200) and checks that port 5900 is
-   refused;
+   `https://example.com`, expecting the title "Example Domain"; Chromium must
+   still be running after that session ended;
+3. fetches `:6080/vnc.html` (expects 200) and checks that ports 5900 (VNC)
+   and 9222 (DevTools) are refused;
 4. sets a cookie and a local storage value, restarts the container while the
    browser is open, and reads both back;
 5. checks that `docker stop` takes less than 10 seconds and exits 0.
