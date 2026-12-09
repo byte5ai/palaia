@@ -43,6 +43,22 @@ class SourceLocator(BaseModel):
     value: str
 
 
+class ContainerRuntime(BaseModel):
+    """How palaia reaches a ``container`` add-on once it runs (ADR-008 Decision 4).
+
+    A container add-on is a long-running MCP server over streamable HTTP.
+    ``port`` and ``path`` say where; ``web_port`` is an optional second
+    port serving a web view (the browser's screen), which the hub only
+    ever proxies behind the owner's dashboard sign-in.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    port: int = Field(ge=1, le=65535)
+    path: str = Field(default="/mcp", pattern=r"^/[A-Za-z0-9._~/-]*$", max_length=200)
+    web_port: int | None = Field(default=None, ge=1, le=65535)
+
+
 class MarketEntry(BaseModel):
     """The merged shape every ``/api/market/*`` response uses."""
 
@@ -55,6 +71,8 @@ class MarketEntry(BaseModel):
     source: SourceLocator
     config_schema: dict[str, Any] | None = None
     permissions: list[str] = Field(default_factory=list)
+    #: Where a ``container`` entry serves MCP; required to install one.
+    container: ContainerRuntime | None = None
     maintainer: str
     verified: bool
     #: Which of the three data sources produced this listing. Always
@@ -74,10 +92,12 @@ class ManualEntryCreate(BaseModel):
     source: SourceLocator
     config_schema: dict[str, Any] | None = None
     permissions: list[str] = Field(default_factory=list)
+    container: ContainerRuntime | None = None
     maintainer: str
 
 
 __all__ = [
+    "ContainerRuntime",
     "EntryKind",
     "ManualEntryCreate",
     "MarketEntry",

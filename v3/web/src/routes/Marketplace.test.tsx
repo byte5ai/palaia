@@ -282,6 +282,32 @@ describe("Add-ons (SPEC-304, issue 570)", () => {
     ).toBeEnabled();
   });
 
+  it("shows the exact version a container add-on would run before asking for consent", async () => {
+    vi.spyOn(api, "searchMarket").mockResolvedValue({
+      entries: [FETCH_ENTRY],
+      stale: false,
+      notes: {},
+    });
+    vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([DEFAULT_PROFILE]);
+    vi.spyOn(api, "listInstalledAddons").mockResolvedValue([]);
+    const pinned = `ghcr.io/palaia/addon-fetch:1.0.0@sha256:${"b".repeat(64)}`;
+    const planSpy = vi.spyOn(api, "getMarketPlan").mockResolvedValue({
+      kind: "container",
+      command: null,
+      args: [],
+      url: null,
+      image: pinned,
+      plan_hash: "h3",
+    });
+
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: /details/i }));
+
+    await waitFor(() => expect(planSpy).toHaveBeenCalledWith("palaia.fetch"));
+    expect(await screen.findByTestId("install-plan")).toHaveTextContent(pinned);
+    expect(screen.getByRole("button", { name: /install add-on/i })).toBeEnabled();
+  });
+
   it("asks a public-registry server about a sign-in only when it is opened", async () => {
     const remote: MarketEntry = {
       ...REGISTRY_ENTRY,
@@ -366,6 +392,12 @@ describe("Add-ons (SPEC-304, issue 570)", () => {
     });
     vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([]);
     vi.spyOn(api, "listInstalledAddons").mockResolvedValue([INSTALLED_FETCH]);
+    const pinned = `ghcr.io/palaia/addon-fetch:1.1.0@sha256:${"a".repeat(64)}`;
+    const consentSpy = vi.spyOn(api, "issueMarketConsent").mockResolvedValue({
+      token: "tok-1",
+      expires_at: 0,
+      preview: { kind: "container", command: null, args: [], url: null, image: pinned, plan_hash: "h" },
+    });
     const updateSpy = vi.spyOn(api, "updateInstalledAddon").mockResolvedValue({
       ...INSTALLED_FETCH,
       update_available: false,
@@ -377,7 +409,14 @@ describe("Add-ons (SPEC-304, issue 570)", () => {
     expect(screen.getByText(/1 update available/)).toBeInTheDocument();
     fireEvent.click(await screen.findByRole("button", { name: /^update$/i }));
 
-    await waitFor(() => expect(updateSpy).toHaveBeenCalledWith("palaia-fetch"));
+    // ADR-008: the new version is shown and confirmed before it runs.
+    const dialog = await screen.findByRole("dialog", { name: "Update Fetch?" });
+    expect(consentSpy).toHaveBeenCalledWith("palaia.fetch");
+    expect(within(dialog).getByText(pinned)).toBeInTheDocument();
+    expect(updateSpy).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Update add-on" }));
+
+    await waitFor(() => expect(updateSpy).toHaveBeenCalledWith("palaia-fetch", "tok-1"));
   });
 
   it("removes an installed add-on after confirming", async () => {

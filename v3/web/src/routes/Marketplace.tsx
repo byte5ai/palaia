@@ -89,13 +89,6 @@ function plain(text: string): string {
   return text.replace(/`/g, "");
 }
 
-function declaredMounts(entry: MarketEntry): string[] {
-  const properties = entry.config_schema?.properties ?? {};
-  return Object.entries(properties)
-    .filter(([, prop]) => prop.format === "path")
-    .map(([key, prop]) => prop.title || key);
-}
-
 function ReviewPill({ entry }: { entry: MarketEntry }) {
   return entry.verified ? (
     <StatusPill tone="ok">Reviewed by palaia</StatusPill>
@@ -127,11 +120,13 @@ function InstallPanel({
   // whether it wants a sign-in palaia cannot do — browsing never asks.
   const checksSignIn =
     entry.provenance === "registry" && entry.kind === "remote" && entry.source.type === "url";
+  // ADR-008: a container add-on runs the exact version (digest) shown here.
   const needsPlan =
-    (entry.kind === "remote" && entry.source.type === "registry_ref") || checksSignIn;
+    (entry.kind === "remote" && entry.source.type === "registry_ref") ||
+    checksSignIn ||
+    entry.kind === "container";
   const [plan, setPlan] = useState<PlanPreview | null>(null);
   const [planError, setPlanError] = useState<string | null>(null);
-  const mounts = declaredMounts(entry);
   const missing = missingRequiredFields(entry.config_schema, config);
 
   useEffect(() => {
@@ -196,9 +191,9 @@ function InstallPanel({
               ? "Nothing beyond running."
               : `Access: ${entry.permissions.join(", ")}`}
           </li>
-          {entry.kind === "container" ? (
-            <li>
-              Runs on this server from <code>{entry.source.value}</code>
+          {needsPlan && plan?.kind === "container" ? (
+            <li data-testid="install-plan">
+              Runs on this server, exactly this version: <code>{plan.image}</code>
             </li>
           ) : null}
           {entry.kind === "remote" && entry.source.type === "url" && !needsPlan ? (
@@ -220,10 +215,11 @@ function InstallPanel({
             <li>
               {checksSignIn
                 ? "Checking whether it needs a sign-in…"
-                : "Looking up what it would run…"}
+                : entry.kind === "container"
+                  ? "Looking up the current version…"
+                  : "Looking up what it would run…"}
             </li>
           ) : null}
-          {mounts.length > 0 ? <li>Folders it reads and writes: {mounts.join(", ")}</li> : null}
         </ul>
         {planError ? (
           <p className="field__error" role="alert">
@@ -332,12 +328,30 @@ function InstalledRow({ addon, onChanged }: { addon: InstalledAddon; onChanged: 
   const toast = useToast();
   const [busy, setBusy] = useState<"update" | "remove" | null>(null);
   const [confirming, setConfirming] = useState(false);
+  // ADR-008: the new version runs only after the owner saw it and agreed.
+  const [pendingUpdate, setPendingUpdate] = useState<{ token: string; image: string } | null>(
+    null,
+  );
 
-  async function update() {
+  async function reviewUpdate() {
     setBusy("update");
     try {
-      await api.updateInstalledAddon(addon.upstream_key);
+      const consent = await api.issueMarketConsent(addon.entry_id);
+      setPendingUpdate({ token: consent.token, image: consent.preview.image ?? "" });
+    } catch (err) {
+      toast.show(describeApiError(err));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function update() {
+    if (!pendingUpdate) return;
+    setBusy("update");
+    try {
+      await api.updateInstalledAddon(addon.upstream_key, pendingUpdate.token);
       toast.show(`${addon.name} is up to date.`);
+      setPendingUpdate(null);
       onChanged();
     } catch (err) {
       toast.show(describeApiError(err));
@@ -372,8 +386,13 @@ function InstalledRow({ addon, onChanged }: { addon: InstalledAddon; onChanged: 
               {addon.up ? "Running" : "Not running"}
             </StatusPill>
             {addon.update_available ? (
-              <Button size="sm" onClick={() => void update()} loading={busy === "update"} disabled={busy !== null}>
-                {busy === "update" ? "Updating…" : "Update"}
+              <Button
+                size="sm"
+                onClick={() => void reviewUpdate()}
+                loading={busy === "update" && !pendingUpdate}
+                disabled={busy !== null}
+              >
+                Update
               </Button>
             ) : null}
             <Button
@@ -387,6 +406,19 @@ function InstalledRow({ addon, onChanged }: { addon: InstalledAddon; onChanged: 
           </span>
         }
       />
+      <ConfirmDialog
+        open={pendingUpdate !== null}
+        onCancel={() => setPendingUpdate(null)}
+        onConfirm={() => void update()}
+        title={`Update ${addon.name}?`}
+        confirmLabel="Update add-on"
+        busy={busy === "update"}
+      >
+        <p>
+          It restarts with this version and keeps its settings and stored data:{" "}
+          <code>{pendingUpdate?.image}</code>
+        </p>
+      </ConfirmDialog>
       <ConfirmDialog
         open={confirming}
         onCancel={() => setConfirming(false)}

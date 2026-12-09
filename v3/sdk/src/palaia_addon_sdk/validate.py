@@ -128,6 +128,36 @@ def _check_jargon(where: str, manifest: AddonManifest) -> list[Issue]:
     return issues
 
 
+def _check_container(where: str, manifest: AddonManifest) -> list[Issue]:
+    """A container add-on is an MCP server over HTTP with only its own
+    storage (ADR-008): it must say its port and may not ask for a server
+    folder."""
+    if manifest.kind != "container":
+        return []
+    issues: list[Issue] = []
+    if manifest.container is None:
+        issues.append(
+            Issue(
+                where,
+                'a container add-on needs "container": {"port": <port>} — the port its '
+                "MCP server listens on (streamable HTTP, path /mcp unless you set "
+                '"path")',
+            )
+        )
+    properties = (manifest.config_schema or {}).get("properties", {})
+    if isinstance(properties, dict):
+        for name, prop in properties.items():
+            if isinstance(prop, dict) and prop.get("format") == "path":
+                issues.append(
+                    Issue(
+                        where,
+                        f"config field {name!r} asks for a folder on the server; a "
+                        "container add-on gets only its own storage at /data",
+                    )
+                )
+    return issues
+
+
 def validate_manifest(target: Path) -> list[Issue]:
     """Every SPEC-406 validation rule, applied to the manifest at ``target``."""
     raw, issues = load_manifest_raw(target)
@@ -143,6 +173,7 @@ def validate_manifest(target: Path) -> list[Issue]:
     issues.extend(_check_permissions(where, manifest.permissions))
     issues.extend(_check_config_schema(where, raw.get("config_schema")))
     issues.extend(_check_jargon(where, manifest))
+    issues.extend(_check_container(where, manifest))
     return issues
 
 

@@ -16,7 +16,6 @@ import pytest
 from fastmcp import Client
 
 from palaia_hub.config import load_config
-from palaia_hub.market.docker_runtime import DockerError
 from palaia_hub.market.reachability import ReachResult
 from palaia_hub.registry.client import RegistryOfflineError
 from palaia_hub.registry.models import RegistryServer
@@ -415,44 +414,6 @@ async def test_registry_offline_during_resolution_is_a_plain_400(tmp_path: Path)
         production.install_service.market_service.registry_client = _OfflineRegistry()  # type: ignore[assignment]
 
         assert "registry" in (await _consent_refused(http, entry_id)).lower()
-
-
-# ---------------------------------------------------------- container path
-
-
-async def test_container_install_surfaces_a_pull_failure_plainly(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The install path for ``container`` entries (docker daemon interaction
-    itself is exercised, docker-gated, in ``test_install_container.py``) —
-    here only the "pull fails" branch, which needs no real daemon."""
-    from palaia_hub.market import install as install_module
-
-    async def _fail_pull(image: str, *, timeout: float = 300.0) -> None:
-        raise DockerError(f"docker pull {image!r} failed: no such image")
-
-    monkeypatch.setattr(install_module.docker_runtime, "pull_image", _fail_pull)
-
-    production = await _hub(tmp_path)
-    async with _running(production) as http:
-        entry_id = "acme.container-tool"
-        await http.post(
-            "/api/market/manual",
-            json={
-                "id": entry_id,
-                "name": "Container Tool",
-                "one_liner": "x",
-                "kind": "container",
-                "source": {"type": "image", "value": "ghcr.io/acme/does-not-exist:1.0.0"},
-                "maintainer": "tests",
-            },
-        )
-        token = await _consent(http, entry_id)
-        response = await http.post(
-            f"/api/market/entry/{entry_id}/install", json={"consent_token": token, "profiles": []}
-        )
-        assert response.status_code == 400
-        assert "no such image" in response.json()["detail"]
 
 
 # ------------------------------------------ the consent screen shows the plan

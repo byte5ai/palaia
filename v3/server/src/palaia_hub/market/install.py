@@ -25,10 +25,11 @@ consent gate deliverable #3 requires, and the small amount of bookkeeping
   resolved to a ``stdio`` upstream running ``npx``/``uvx``/``dnx``. Any
   other package kind is refused with a plain-language reason rather than a
   guess.
-- ``container`` — the declared image is pulled, then run as ``docker run
-  --rm -i`` and connected as a ``stdio`` upstream (see
-  :mod:`palaia_hub.market.docker_runtime` for why this is also how
-  restart-on-crash and "no leftover container" both fall out for free).
+- ``container`` — the add-on supervisor (ADR-008, :mod:`palaia_hub.supervisor`)
+  pins the declared image to its registry digest, which the consent screen
+  shows, then runs it as a long-running MCP server under its fixed rules;
+  the hub connects to it as an ``http`` upstream. The hub itself never
+  touches Docker (:mod:`palaia_hub.market.supervisor_client`).
 - ``skill`` / ``mcpb`` / ``plugin`` — refused here, by design: "the
   marketplace lists them, it does not reinvent their delivery" (the SPEC's
   own words). The dashboard hides the install button for these kinds and
@@ -40,23 +41,25 @@ fixed subset): ``"type": "secret"`` writes the submitted value into the
 secret store, named ``market.<entry id>.<field>``, and is never handed
 back — decrypted only at connect/spawn time, exactly like every other
 upstream secret (:mod:`palaia_hub.upstream.secrets`'s never-return-values
-rule, unchanged, reused). A string property with ``"format": "path"`` is a
-declared filesystem mount (container installs only) — bind-mounted
-read-write at the same absolute path inside the container. Everything else
-becomes a plain environment variable / header, named by the field's own
-key, upper-cased.
+rule, unchanged, reused). A string property with ``"format": "path"`` asks
+for a folder on the server, which ADR-008 rules out: a container add-on
+gets only its own named volume at ``/data``, so such an entry is refused.
+Everything else becomes a plain environment variable / header, named by
+the field's own key, upper-cased; a container add-on also receives its
+secrets as environment variables, handed to the supervisor at start.
 """
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import json
 import logging
 import secrets as secrets_module
 import time
-from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Literal
 
@@ -71,13 +74,14 @@ from ..gateway.config import CURATOR_PROFILE_PATH
 from ..gateway.dynamic import DynamicGateway
 from ..gateway.settings_bridge import persist_gateway_settings, snapshot_gateway_settings
 from ..registry.client import RegistryOfflineError
+from ..supervisor.policy import AddonSpec
+from ..supervisor.service import AddonStatus
 from ..upstream.models import UpstreamAuthConfig, UpstreamConfig, UpstreamConflictError
 from ..upstream.secrets import SecretStore, SecretStoreError
 from ..upstream.service import UpstreamNotConfiguredError, UpstreamService
-from . import docker_runtime
 from .curated import CuratedIndexResult
 from .installed_store import InstalledAddonRecord, InstalledAddonStore
-from .models import EntryKind, MarketEntry
+from .models import ContainerRuntime, EntryKind, MarketEntry
 from .registry_compat import (
     RegistryTargetError,
     check_listing,
@@ -86,6 +90,12 @@ from .registry_compat import (
     stdio_command,
 )
 from .service import MarketService
+from .supervisor_client import (
+    AddonRuntime,
+    SupervisorClient,
+    SupervisorRequestError,
+    SupervisorUnavailable,
+)
 
 logger = logging.getLogger("palaia_hub.market.install")
 
@@ -93,6 +103,13 @@ logger = logging.getLogger("palaia_hub.market.install")
 #: #3): long enough to fill in a config form, short enough that a leaked
 #: token (e.g. in a shared screen recording) is not useful for long.
 CONSENT_TTL_SECONDS = 600.0
+
+#: How long an installed container add-on may take to become ready.
+READY_TIMEOUT_SECONDS = 120.0
+READY_POLL_SECONDS = 1.0
+#: Retries for reconnecting container add-ons at startup (supervisor not up yet).
+RECONCILE_ATTEMPTS = 24
+RECONCILE_RETRY_SECONDS = 5.0
 
 _KIND_LABELS: dict[str, str] = {
     "skill": "a skill",
@@ -234,13 +251,14 @@ class InstallPlan:
     cannot carry."""
 
     upstream: UpstreamConfig
+    #: For a container: the digest-pinned image it runs.
     image: str | None = None
-    container_name: str | None = None
-    #: A container's resolved mounts and plain environment (issue #344) —
-    #: persisted on the install record so an update can rebuild the exact
-    #: ``docker run`` with a new image.
-    mounts: dict[str, str] = field(default_factory=dict)
+    #: For a container: the key the supervisor knows it by.
+    addon_key: str | None = None
+    #: For a container: its plain settings and ``{ENV NAME: secret name}``,
+    #: persisted so an update starts the new image with the same settings.
     plain_env: dict[str, str] = field(default_factory=dict)
+    secret_env: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -362,6 +380,101 @@ def _build_http_plan(
     return InstallPlan(upstream=upstream)
 
 
+def _container_runtime_of(entry: MarketEntry) -> ContainerRuntime:
+    if entry.container is None:
+        raise MarketInstallError(
+            f"{entry.name!r} does not say which port its MCP server listens on, "
+            "so palaia cannot connect to it."
+        )
+    return entry.container
+
+
+def _refuse_host_folders(entry: MarketEntry) -> None:
+    """ADR-008 rule 3: an add-on gets its own volume, never a server folder."""
+    properties = (entry.config_schema or {}).get("properties", {})
+    folders = sorted(
+        name
+        for name, prop in (properties.items() if isinstance(properties, dict) else [])
+        if isinstance(prop, dict) and prop.get("format") == "path"
+    )
+    if folders:
+        raise MarketInstallError(
+            f"{entry.name!r} asks for a folder on this server ({', '.join(folders)}). "
+            "Add-ons get only their own storage; palaia does not share server folders "
+            "with them."
+        )
+
+
+def _addon_key(upstream_key: str) -> str:
+    """The supervisor's key for an upstream key: lowercase, digits and '-'."""
+    cleaned = "".join(ch if ch.isalnum() or ch == "-" else "-" for ch in upstream_key.lower())
+    return cleaned.strip("-")[:48].strip("-") or "addon"
+
+
+async def _pin_image(entry: MarketEntry, runtime: AddonRuntime) -> str:
+    image = entry.source.value
+    if not image:
+        raise MarketInstallError(f"{entry.name!r} has no image declared to install.")
+    try:
+        return await runtime.resolve(image)
+    except (SupervisorUnavailable, SupervisorRequestError) as exc:
+        raise MarketInstallError(f"cannot look up {image!r}: {exc}") from exc
+
+
+def _addon_spec(
+    entry: MarketEntry, image: str, env: dict[str, str], secret_values: dict[str, str]
+) -> AddonSpec:
+    runtime_info = _container_runtime_of(entry)
+    try:
+        return AddonSpec(
+            image=image,
+            port=runtime_info.port,
+            web_port=runtime_info.web_port,
+            env={**env, **secret_values},
+            network="network" in entry.permissions,
+            writable_root="filesystem" in entry.permissions,
+        )
+    except ValidationError as exc:
+        raise MarketInstallError(f"{entry.name!r} cannot be started: {exc}") from exc
+
+
+async def _start_and_wait(
+    runtime: AddonRuntime, addon_key: str, spec: AddonSpec, *, name: str
+) -> AddonStatus:
+    """Apply ``spec`` and wait until the add-on is running (and healthy, if it checks)."""
+    try:
+        status = await runtime.apply(addon_key, spec)
+    except (SupervisorUnavailable, SupervisorRequestError) as exc:
+        raise MarketInstallError(f"{name!r} could not be started: {exc}") from exc
+    deadline = time.monotonic() + READY_TIMEOUT_SECONDS
+    while True:
+        if status.state in {"exited", "dead"}:
+            raise MarketInstallError(
+                f"{name!r} stopped right after starting (exit code {status.exit_code})."
+            )
+        ready = (
+            status.state == "running"
+            and status.address is not None
+            and status.health in (None, "healthy")
+        )
+        if ready:
+            return status
+        if time.monotonic() >= deadline:
+            raise MarketInstallError(
+                f"{name!r} did not become ready within {READY_TIMEOUT_SECONDS:.0f} seconds "
+                f"(state: {status.state}, health: {status.health or 'none'})."
+            )
+        await asyncio.sleep(READY_POLL_SECONDS)
+        try:
+            status = await runtime.status(addon_key)
+        except (SupervisorUnavailable, SupervisorRequestError) as exc:
+            raise MarketInstallError(f"{name!r} could not be started: {exc}") from exc
+
+
+def _addon_url(status: AddonStatus, runtime_info: ContainerRuntime) -> str:
+    return f"http://{status.address}:{runtime_info.port}{runtime_info.path}"
+
+
 async def _resolve_container_plan(
     entry: MarketEntry,
     config: dict[str, Any],
@@ -369,80 +482,38 @@ async def _resolve_container_plan(
     key: str,
     display_name: str,
     secret_store: SecretStore,
+    runtime: AddonRuntime,
+    pinned_image: str,
 ) -> InstallPlan:
-    image = entry.source.value
-    if not image:
-        raise MarketInstallError(f"{entry.name!r} has no image declared to install.")
-    await docker_runtime.ensure_image(image)
-    plain, secret_values, mounts = _split_config(entry.config_schema, config)
+    _refuse_host_folders(entry)
+    plain, secret_values, _folders = _split_config(entry.config_schema, config)
     env = {k.upper(): v for k, v in plain.items()}
-    env_secrets = {
-        field_name.upper(): _secret_name(entry.id, field_name) for field_name in secret_values
-    }
-    container_name = _container_name(key)
-    run_args = docker_runtime.build_stdio_run_args(
-        image,
-        container_name=container_name,
-        mounts=mounts,
-        plain_env=env,
-        secret_env_vars=list(env_secrets.keys()),
-        permissions=entry.permissions,
-    )
+    secret_env = {name.upper(): _secret_name(entry.id, name) for name in secret_values}
+    spec = _addon_spec(entry, pinned_image, env, {k.upper(): v for k, v in secret_values.items()})
+    addon_key = _addon_key(key)
+    try:
+        status = await _start_and_wait(runtime, addon_key, spec, name=entry.name)
+    except MarketInstallError:
+        # A fresh install that did not come up leaves nothing behind.
+        with contextlib.suppress(Exception):
+            await runtime.remove(addon_key)
+        raise
     upstream = _upstream_config(
         key=key,
-        kind="stdio",
+        kind="http",
         display_name=display_name,
-        command=run_args.command,
-        args=run_args.args,
-        env={},
-        env_secrets=env_secrets,
+        url=_addon_url(status, _container_runtime_of(entry)),
     )
     # Only a config that validated stores anything (issue #397).
     for field_name, value in secret_values.items():
         secret_store.put(_secret_name(entry.id, field_name), value)
     return InstallPlan(
         upstream=upstream,
-        image=image,
-        container_name=container_name,
-        mounts=mounts,
+        image=pinned_image,
+        addon_key=addon_key,
         plain_env=env,
+        secret_env=secret_env,
     )
-
-
-def _container_name(key: str) -> str:
-    return f"palaia-addon-{key}"
-
-
-def _plan_from_run_args(
-    args: Sequence[str], *, secret_env_vars: Iterable[str]
-) -> tuple[dict[str, str], dict[str, str]]:
-    """Recover ``(mounts, plain_env)`` from a ``docker run`` argv this hub built.
-
-    For install records written before the plan was persisted (issue #344):
-    :func:`~palaia_hub.market.docker_runtime.build_stdio_run_args` emits
-    ``-v host:host`` per mount and ``-e KEY=value`` per plain variable
-    (``-e KEY`` alone is a secret, injected at start and never stored).
-    """
-    secrets = set(secret_env_vars)
-    mounts: dict[str, str] = {}
-    plain: dict[str, str] = {}
-    index = 0
-    while index < len(args) - 1:
-        flag, value = args[index], args[index + 1]
-        if flag == "-v":
-            host_path = value.split(":", 1)[0]
-            if host_path:
-                mounts[host_path] = host_path
-            index += 2
-            continue
-        if flag == "-e":
-            key, separator, plain_value = value.partition("=")
-            if separator and key not in secrets:
-                plain[key] = plain_value
-            index += 2
-            continue
-        index += 1
-    return mounts, plain
 
 
 async def _build_plan(
@@ -453,6 +524,8 @@ async def _build_plan(
     display_name: str,
     market_service: MarketService,
     secret_store: SecretStore,
+    runtime: AddonRuntime,
+    pinned_image: str | None = None,
 ) -> InstallPlan:
     if entry.kind == "remote":
         if entry.source.type == "url":
@@ -483,6 +556,8 @@ async def _build_plan(
             key=key,
             display_name=display_name,
             secret_store=secret_store,
+            runtime=runtime,
+            pinned_image=pinned_image or await _pin_image(entry, runtime),
         )
     label = _KIND_LABELS.get(entry.kind, entry.kind)
     raise MarketInstallError(
@@ -521,7 +596,8 @@ class PlanPreview(BaseModel):
     args: list[str] = Field(default_factory=list)
     #: For ``http``: the address the hub will connect to.
     url: str | None = None
-    #: For ``container``: the image that will be pulled and run.
+    #: For ``container``: the image that will be pulled and run, pinned
+    #: to the digest the registry reports now.
     image: str | None = None
     plan_hash: str
 
@@ -552,10 +628,14 @@ def _preview(kind: str, **fields: Any) -> PlanPreview:
     )
 
 
+def _container_hash(image: str) -> str:
+    return _plan_hash("container", command=None, args=(), url=None, image=image)
+
+
 def _plan_identity(plan: InstallPlan) -> str:
     """The hash of what ``plan`` runs — the same function the preview used."""
     if plan.image is not None:
-        return _plan_hash("container", command=None, args=(), url=None, image=plan.image)
+        return _container_hash(plan.image)
     upstream = plan.upstream
     if upstream.kind == "stdio":
         return _plan_hash(
@@ -585,6 +665,26 @@ class InstallRequest(BaseModel):
     config: dict[str, Any] = Field(default_factory=dict)
     profiles: list[str] = Field(default_factory=list)
     display_name: str | None = None
+
+
+class UpdateRequest(BaseModel):
+    """``POST /api/market/installed/{key}/update`` — the consent token for
+    the entry's newly pinned image (ADR-008 Decision 7)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    consent_token: str
+
+
+class SupervisorStateOut(BaseModel):
+    """``GET /api/market/supervisor`` — whether container add-ons can run."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    available: bool
+    detail: str
+    docker_version: str | None = None
+    hub_network: str | None = None
 
 
 class InstalledAddonOut(BaseModel):
@@ -624,6 +724,9 @@ class InstallService:
         installed_store: persisted install records backing the update
             surface and ``GET /api/market/installed``.
         publish: optional ``(event, data)`` sink for ``addon.*`` events.
+        addon_runtime: the add-on supervisor client container installs go
+            through; defaults to :class:`SupervisorClient` on the shared
+            control socket.
     """
 
     def __init__(
@@ -637,6 +740,7 @@ class InstallService:
         config: HubConfig,
         installed_store: InstalledAddonStore | None = None,
         publish: Callable[[str, dict[str, Any]], None] | None = None,
+        addon_runtime: AddonRuntime | None = None,
     ) -> None:
         self.market_service = market_service
         self.dynamic_gateway = dynamic_gateway
@@ -648,6 +752,9 @@ class InstallService:
             home / "market_installed.json"
         )
         self.consent = ConsentStore()
+        #: The add-on supervisor (ADR-008); a fake in tests.
+        self.runtime: AddonRuntime = addon_runtime or SupervisorClient()
+        self._reconcile_task: asyncio.Task[None] | None = None
         self._publish = publish or (lambda event, data: None)
         #: Upstream keys whose `addon.update_available` already fired (#397).
         self._update_announced: set[str] = set()
@@ -671,9 +778,9 @@ class InstallService:
                 return _preview("http", url=target.url)
             return _preview("stdio", command=target.command, args=target.args)
         if entry.kind == "container":
-            if not entry.source.value:
-                raise MarketInstallError(f"{entry.name!r} has no image declared to install.")
-            return _preview("container", image=entry.source.value)
+            _container_runtime_of(entry)
+            _refuse_host_folders(entry)
+            return _preview("container", image=await _pin_image(entry, self.runtime))
         if entry.kind == "remote":
             raise MarketInstallError(
                 f"a 'remote' entry cannot install from a {entry.source.type!r} source."
@@ -719,6 +826,22 @@ class InstallService:
         # Issue #351: a bad profile path used to surface only after the
         # upstream was registered, leaving an orphan behind. Check first.
         self._check_profiles(request.profiles)
+        changed = HTTPException(
+            status_code=409,
+            detail=f"what {entry.name!r} would install changed since you reviewed it. "
+            "Fix: open the entry again, read the consent screen, and confirm again.",
+        )
+
+        pinned_image: str | None = None
+        if entry.kind == "container":
+            # ADR-008 Decision 7: the digest the owner consented to is the one
+            # that runs. Checked before anything starts.
+            try:
+                pinned_image = await _pin_image(entry, self.runtime)
+            except MarketInstallError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            if _container_hash(pinned_image) != consented_hash:
+                raise changed
 
         try:
             plan = await _build_plan(
@@ -728,21 +851,21 @@ class InstallService:
                 display_name=display_name,
                 market_service=self.market_service,
                 secret_store=self.secret_store,
+                runtime=self.runtime,
+                pinned_image=pinned_image,
             )
-        except (MarketInstallError, docker_runtime.DockerError, SecretStoreError) as exc:
+        except (MarketInstallError, SecretStoreError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         if _plan_identity(plan) != consented_hash:
             # Issue #349: the registry (or the entry) now says something
             # else than what the owner reviewed and consented to.
-            raise HTTPException(
-                status_code=409,
-                detail=f"what {entry.name!r} would install changed since you reviewed it. "
-                "Fix: open the entry again, read the consent screen, and confirm again.",
-            )
+            await self._remove_addon(plan)
+            raise changed
 
         try:
             await self.dynamic_gateway.register_upstream(plan.upstream)
         except (UpstreamConflictError, ValidationError, ValueError) as exc:
+            await self._remove_addon(plan)
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         try:
             await self.upstream_service.register(plan.upstream)
@@ -755,6 +878,7 @@ class InstallService:
             # retry answers "already installed" for an add-on the installed
             # list does not show.
             await self._forget_registration(key)
+            await self._remove_addon(plan)
             if isinstance(exc, GatewayConfigError):
                 raise HTTPException(status_code=400, detail=str(exc)) from exc
             raise
@@ -767,10 +891,11 @@ class InstallService:
             provenance=entry.provenance,
             installed_ref=entry.source.value,
             image=plan.image,
-            container_name=plan.container_name,
+            container_name=None,
             installed_at=time.time(),
-            mounts=plan.mounts,
+            addon_key=plan.addon_key,
             plain_env=plan.plain_env,
+            secret_env=plan.secret_env,
         )
         self.installed_store.put(record)
         self._publish(
@@ -794,6 +919,15 @@ class InstallService:
                 )
             if not any(p.path == path for p in self.dynamic_gateway.config.profiles):
                 raise HTTPException(status_code=404, detail=f"no profile at path {path!r}")
+
+    async def _remove_addon(self, plan: InstallPlan) -> None:
+        """Remove a container add-on whose install did not complete."""
+        if plan.addon_key is None:
+            return
+        try:
+            await self.runtime.remove(plan.addon_key)
+        except Exception:  # noqa: BLE001 - best effort, the original error is what matters
+            logger.exception("could not remove the add-on container %s", plan.addon_key)
 
     async def _forget_registration(self, key: str) -> None:
         """Undo an in-memory registration whose install did not complete."""
@@ -887,7 +1021,14 @@ class InstallService:
     async def list_installed(self) -> list[InstalledAddonOut]:
         return await self._outs()
 
-    async def update(self, upstream_key: str) -> InstalledAddonOut:
+    async def update(self, upstream_key: str, request: UpdateRequest) -> InstalledAddonOut:
+        """Start the image the marketplace lists now, with the same settings.
+
+        ADR-008 Decision 7: the new digest runs only after the owner
+        consented to it — the dashboard opens the entry's consent screen
+        (``POST /api/market/entry/{id}/consent``), which shows the newly
+        pinned image, and passes that token here.
+        """
         record = self.installed_store.get(upstream_key)
         if record is None:
             raise HTTPException(
@@ -899,72 +1040,73 @@ class InstallService:
                 detail="only a container add-on can be updated one-click — reconnect a "
                 "remote/stdio server through its own edit form instead.",
             )
+        if record.addon_key is None:
+            raise HTTPException(
+                status_code=400,
+                detail=f"{record.name!r} was installed by an older palaia that ran add-ons "
+                "differently. Uninstall it and install it again.",
+            )
         entry = await self.market_service.get_entry(record.entry_id)
         if entry is None:
             raise HTTPException(
                 status_code=404,
                 detail=f"the marketplace no longer lists {record.entry_id!r} — cannot update.",
             )
-        new_image = entry.source.value
         try:
-            await docker_runtime.ensure_image(new_image)
-        except docker_runtime.DockerError as exc:
+            consented_hash = self.consent.consume(request.consent_token, record.entry_id)
+            pinned_image = await _pin_image(entry, self.runtime)
+        except MarketInstallError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-
+        if _container_hash(pinned_image) != consented_hash:
+            raise HTTPException(
+                status_code=409,
+                detail=f"what {entry.name!r} would update to changed since you reviewed it. "
+                "Fix: review the update again and confirm again.",
+            )
         try:
             current = self.upstream_service.config(upstream_key)
         except UpstreamNotConfiguredError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
-        # Issue #344: the mounts and plain settings live in the run argv, not
-        # in `current.env` (which is empty by construction for a container
-        # add-on), so rebuilding from `env` alone started a bare container.
-        # Prefer the plan persisted at install time; a record from before
-        # that field existed recovers it from the argv this hub wrote.
-        mounts, plain_env = record.mounts, record.plain_env
-        if not mounts and not plain_env:
-            mounts, plain_env = _plan_from_run_args(
-                current.args, secret_env_vars=current.env_secrets.keys()
-            )
-        run_args = docker_runtime.build_stdio_run_args(
-            new_image,
-            container_name=record.container_name or _container_name(upstream_key),
-            mounts=mounts,
-            plain_env=plain_env,
-            secret_env_vars=list(current.env_secrets.keys()),
-            permissions=entry.permissions,
-        )
-        # `model_copy` skips validators (same caveat SPEC-302's own
-        # `PATCH /api/gateway/upstreams/{key}` documents) — re-construct so
-        # a now-invalid combination is refused rather than mounted.
-        updated = UpstreamConfig.model_validate(
-            current.model_copy(
-                update={"command": run_args.command, "args": run_args.args}
-            ).model_dump()
-        )
-        await self.dynamic_gateway.register_upstream(updated)
-        await self.upstream_service.register(updated)
-        await self.dynamic_gateway.refresh_upstreams([upstream_key])
-        self._persist()
+        try:
+            secret_values: dict[str, str] = {}
+            for env_name, secret_name in record.secret_env.items():
+                value = self.secret_store.get(secret_name)
+                if value is None:
+                    raise MarketInstallError(
+                        f"the stored setting {env_name} of {record.name!r} is gone; "
+                        "uninstall it and install it again."
+                    )
+                secret_values[env_name] = value
+            spec = _addon_spec(entry, pinned_image, record.plain_env, secret_values)
+            status = await _start_and_wait(self.runtime, record.addon_key, spec, name=entry.name)
+        except (MarketInstallError, SecretStoreError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        await self._point_upstream_at(current, _addon_url(status, _container_runtime_of(entry)))
 
-        new_record = InstalledAddonRecord(
-            upstream_key=record.upstream_key,
-            entry_id=record.entry_id,
-            name=record.name,
-            kind=record.kind,
-            provenance=record.provenance,
-            installed_ref=new_image,
-            image=new_image,
-            container_name=record.container_name,
-            installed_at=record.installed_at,
-            mounts=mounts,
-            plain_env=plain_env,
-        )
+        new_record = replace(record, installed_ref=entry.source.value, image=pinned_image)
         self.installed_store.put(new_record)
         self._publish(
             "addon.updated",
-            {"entry_id": record.entry_id, "upstream_key": upstream_key, "installed_ref": new_image},
+            {
+                "entry_id": record.entry_id,
+                "upstream_key": upstream_key,
+                "installed_ref": entry.source.value,
+            },
         )
         return await self._out(new_record)
+
+    async def _point_upstream_at(self, current: UpstreamConfig, url: str) -> None:
+        """Reconnect an upstream at ``url`` (a container add-on's address changed)."""
+        if current.url != url:
+            # `model_copy` skips validators (same caveat SPEC-302's own
+            # `PATCH /api/gateway/upstreams/{key}` documents) — re-construct.
+            updated = UpstreamConfig.model_validate(
+                current.model_copy(update={"url": url}).model_dump()
+            )
+            await self.dynamic_gateway.register_upstream(updated)
+            await self.upstream_service.register(updated)
+            self._persist()
+        await self.dynamic_gateway.refresh_upstreams([current.key])
 
     async def uninstall(self, upstream_key: str) -> None:
         record = self.installed_store.get(upstream_key)
@@ -972,23 +1114,105 @@ class InstallService:
             raise HTTPException(
                 status_code=404, detail=f"no add-on installed under {upstream_key!r}"
             )
+        if record.addon_key is not None:
+            # The container goes first: an add-on palaia forgot but that
+            # still runs would be invisible to the owner.
+            try:
+                await self.runtime.remove(record.addon_key)
+            except (SupervisorUnavailable, SupervisorRequestError) as exc:
+                raise HTTPException(
+                    status_code=503, detail=f"cannot remove {record.name!r} now: {exc}"
+                ) from exc
         try:
             await self.dynamic_gateway.remove_upstream(upstream_key)
         except KeyError:
             pass
         await self.upstream_service.unregister(upstream_key)
-        if record.container_name is not None:
-            # Best-effort: `docker run --rm` already reaps a cleanly-exited
-            # container the moment its stdio child process closes (which
-            # `unregister` above just triggered) — this only cleans up the
-            # rare case where it did not exit cleanly, so uninstall never
-            # leaves one behind (SPEC-304 acceptance criterion).
-            await docker_runtime.remove_container(record.container_name)
         self._persist()
         self.installed_store.delete(upstream_key)
         self._publish(
             "addon.uninstalled", {"entry_id": record.entry_id, "upstream_key": upstream_key}
         )
+
+    # ------------------------------------------------------- supervisor
+
+    async def supervisor_state(self) -> SupervisorStateOut:
+        try:
+            info = await self.runtime.info()
+        except (SupervisorUnavailable, SupervisorRequestError) as exc:
+            return SupervisorStateOut(available=False, detail=str(exc))
+        return SupervisorStateOut(
+            available=True,
+            detail="running",
+            docker_version=info.docker_version,
+            hub_network=info.hub_network,
+        )
+
+    async def reconcile_containers(self) -> int:
+        """Reconnect every container add-on where the supervisor says it is now.
+
+        After a hub update the new hub container is joined to nothing, and
+        an add-on restarted by Docker may have a new address. Returns how
+        many upstreams were pointed somewhere new.
+        """
+        records = [r for r in self.installed_store.list() if r.addon_key is not None]
+        if not records:
+            return 0
+        await self.runtime.attach_hub()
+        moved = 0
+        for record in records:
+            assert record.addon_key is not None
+            entry = await self.market_service.get_entry(record.entry_id)
+            status = await self.runtime.status(record.addon_key)
+            if entry is None or entry.container is None or status.address is None:
+                continue
+            try:
+                current = self.upstream_service.config(record.upstream_key)
+            except UpstreamNotConfiguredError:
+                continue
+            url = _addon_url(status, entry.container)
+            if current.url != url:
+                moved += 1
+            await self._point_upstream_at(current, url)
+        return moved
+
+    def start_reconcile(self) -> None:
+        """Run :meth:`reconcile_containers` in the background at startup.
+
+        The supervisor may start after the hub; it is retried for a while
+        before giving up (the health monitor reports the add-on as down).
+        """
+        if self._reconcile_task is not None or not any(
+            r.addon_key for r in self.installed_store.list()
+        ):
+            return
+
+        async def _run() -> None:
+            for attempt in range(RECONCILE_ATTEMPTS):
+                try:
+                    moved = await self.reconcile_containers()
+                    logger.info("container add-ons reconnected (%d moved)", moved)
+                    return
+                except (SupervisorUnavailable, SupervisorRequestError) as exc:
+                    logger.warning(
+                        "add-on supervisor not ready (%s); retry %d/%d",
+                        exc,
+                        attempt + 1,
+                        RECONCILE_ATTEMPTS,
+                    )
+                except Exception:  # noqa: BLE001 - never crash the hub over this
+                    logger.exception("reconnecting container add-ons failed")
+                    return
+                await asyncio.sleep(RECONCILE_RETRY_SECONDS)
+
+        self._reconcile_task = asyncio.create_task(_run())
+
+    async def aclose(self) -> None:
+        if self._reconcile_task is not None:
+            self._reconcile_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await self._reconcile_task
+            self._reconcile_task = None
 
     async def check_updates(self) -> list[InstalledAddonOut]:
         """Recompute every installed container's update status and publish
@@ -1037,8 +1261,13 @@ def build_market_install_router(service: InstallService) -> APIRouter:
         return await service.list_installed()
 
     @router.post("/installed/{upstream_key}/update", response_model=InstalledAddonOut)
-    async def update_installed(upstream_key: str) -> InstalledAddonOut:
-        return await service.update(upstream_key)
+    async def update_installed(upstream_key: str, body: UpdateRequest) -> InstalledAddonOut:
+        return await service.update(upstream_key, body)
+
+    @router.get("/supervisor", response_model=SupervisorStateOut)
+    async def supervisor_state() -> SupervisorStateOut:
+        """Whether the add-on supervisor runs, for the dashboard (ADR-008)."""
+        return await service.supervisor_state()
 
     @router.post("/installed/check_updates", response_model=list[InstalledAddonOut])
     async def check_updates() -> list[InstalledAddonOut]:
@@ -1088,6 +1317,8 @@ __all__ = [
     "InstallService",
     "InstalledAddonOut",
     "MarketInstallError",
+    "SupervisorStateOut",
+    "UpdateRequest",
     "build_market_install_router",
     "wire_market_index_updates",
 ]

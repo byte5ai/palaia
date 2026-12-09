@@ -20,6 +20,7 @@ GOOD_MANIFEST = {
         },
     },
     "permissions": ["network"],
+    "container": {"port": 8000},
     "maintainer": "example",
 }
 
@@ -123,3 +124,23 @@ def test_every_supported_config_field_kind_is_accepted(tmp_path: Path, field_typ
     }
     _write(tmp_path, manifest)
     assert validate_manifest(tmp_path) == []
+
+
+def test_a_container_add_on_must_declare_its_port(tmp_path: Path) -> None:
+    manifest = {k: v for k, v in GOOD_MANIFEST.items() if k != "container"}
+    _write(tmp_path, manifest)
+    issues = validate_manifest(tmp_path)
+    assert any('"container": {"port"' in issue.message for issue in issues), issues
+
+
+def test_a_container_add_on_cannot_ask_for_a_server_folder(tmp_path: Path) -> None:
+    manifest = {
+        **GOOD_MANIFEST,
+        "config_schema": {
+            "type": "object",
+            "properties": {"folder": {"type": "string", "format": "path"}},
+        },
+    }
+    _write(tmp_path, manifest)
+    issues = validate_manifest(tmp_path)
+    assert any("folder on the server" in issue.message for issue in issues), issues
