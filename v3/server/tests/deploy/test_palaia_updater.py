@@ -189,7 +189,9 @@ elif args[0] == "rm":
     s["containers"].pop(args[-1], None)
 elif args[0] == "fake-run":
     image_id = resolve(args[2])
-    crash = image_id is None or s["images"][image_id].get("crash", False)
+    info = s["images"].get(image_id, {})
+    crash = image_id is None or info.get("crash", False)
+    crash = crash or (args[1].endswith("-addons") and info.get("crash_addons", False))
     s["containers"][args[1]] = {"image": image_id or "missing", "running": not crash}
 save()
 sys.exit(code)
@@ -204,13 +206,16 @@ with open(state) as f:
 s["calls"].append("systemctl " + " ".join(args))
 with open(state, "w") as f:
     json.dump(s, f)
+# Both units read PALAIA_IMAGE from the same environment file.
+CONTAINERS = {"palaia.service": "palaia", "palaia-addons.service": "palaia-addons"}
 if args[:1] == ["restart"]:
     image = default
     if os.path.exists(env_file):
         for line in open(env_file):
             if line.startswith("PALAIA_IMAGE="):
                 image = line.strip().split("=", 1)[1]
-    subprocess.run([docker, "fake-run", "palaia", image], check=True)
+    for unit in args[1:]:
+        subprocess.run([docker, "fake-run", CONTAINERS[unit], image], check=True)
 """
 
 
@@ -270,7 +275,8 @@ class Host:
             cfg["install_options"] = {"PALAIA_NO_TAILSCALE": "1", "PALAIA_CLOUD": "0"}
         else:
             cfg.update(
-                service="palaia.service",
+                services=["palaia.service", "palaia-addons.service"],
+                addons_container="palaia-addons",
                 env_file=str(self.env_file),
                 health_url=f"{registry_url}/health",
             )
@@ -388,7 +394,11 @@ def host(tmp_path: Path, registry: tuple[Registry, str]) -> Host:
 
 @pytest.fixture
 def pi(tmp_path: Path, registry: tuple[Registry, str]) -> Host:
-    return Host(tmp_path, registry[1], kind="pi")
+    pi = Host(tmp_path, registry[1], kind="pi")
+    state = pi.state()
+    state["containers"]["palaia-addons"] = {"image": OLD_ID, "running": True}
+    pi.write_state(state)
+    return pi
 
 
 # --- the shipped files ----------------------------------------------------------
@@ -880,6 +890,9 @@ def test_versions_order_like_the_hub(host: Host, registry: tuple[Registry, str])
 # --- a Pi image -------------------------------------------------------------------
 
 
+RESTART_BOTH = "systemctl restart palaia.service palaia-addons.service"
+
+
 def test_a_pi_update_pins_the_image_and_restarts_the_service(pi: Host) -> None:
     pi.request()
     result = pi.run()
@@ -890,9 +903,11 @@ def test_a_pi_update_pins_the_image_and_restarts_the_service(pi: Host) -> None:
     assert stat.S_IMODE(pi.env_file.stat().st_mode) == 0o644
     calls = pi.calls()
     assert f"pull {REPO}:3.0.0-rc14" in calls
-    assert "systemctl restart palaia.service" in calls
-    assert calls.index(f"pull {REPO}:3.0.0-rc14") < calls.index("systemctl restart palaia.service")
+    assert RESTART_BOTH in calls
+    assert calls.index(f"pull {REPO}:3.0.0-rc14") < calls.index(RESTART_BOTH)
+    # The add-on supervisor runs the same image as the hub (ADR-008).
     assert pi.state()["containers"]["palaia"] == {"image": NEW_ID, "running": True}
+    assert pi.state()["containers"]["palaia-addons"] == {"image": NEW_ID, "running": True}
     assert pi.leftovers() == []
 
 
@@ -909,6 +924,7 @@ def test_a_failed_pi_pull_changes_nothing(pi: Host) -> None:
     assert pi.env_file.read_text(encoding="utf-8") == f"PALAIA_IMAGE={REPO}:3.0.0-rc13\n"
     assert not [call for call in pi.calls() if call.startswith("systemctl")]
     assert pi.state()["containers"]["palaia"] == {"image": OLD_ID, "running": True}
+    assert pi.state()["containers"]["palaia-addons"] == {"image": OLD_ID, "running": True}
 
 
 @pytest.mark.parametrize("had_env_file", [True, False])
@@ -933,10 +949,26 @@ def test_a_pi_version_that_does_not_start_is_rolled_back(pi: Host, had_env_file:
         assert pi.env_file.read_text(encoding="utf-8") == before
     else:
         assert not pi.env_file.exists()
-    assert [c for c in pi.calls() if c.startswith("systemctl")] == [
-        "systemctl restart palaia.service"
-    ] * 2
+    assert [c for c in pi.calls() if c.startswith("systemctl")] == [RESTART_BOTH] * 2
     assert pi.state()["containers"]["palaia"] == {"image": OLD_ID, "running": True}
+    assert pi.state()["containers"]["palaia-addons"] == {"image": OLD_ID, "running": True}
+
+
+def test_a_pi_version_whose_add_on_supervisor_does_not_start_is_rolled_back(pi: Host) -> None:
+    """The hub answering is not enough: without its supervisor no add-on runs."""
+    before = f"PALAIA_IMAGE={REPO}:3.0.0-rc13\n"
+    pi.env_file.write_text(before, encoding="utf-8")
+    state = pi.state()
+    state["images"][NEW_ID]["crash_addons"] = True
+    pi.write_state(state)
+    pi.request()
+    pi.run()
+    status = pi.status()
+    assert status["state"] == "failed"
+    assert status["message"] == "Version 3.0.0-rc14 did not start; palaia went back to 3.0.0-rc13."
+    assert pi.env_file.read_text(encoding="utf-8") == before
+    assert pi.state()["containers"]["palaia"] == {"image": OLD_ID, "running": True}
+    assert pi.state()["containers"]["palaia-addons"] == {"image": OLD_ID, "running": True}
 
 
 def test_a_pi_hub_that_never_answers_counts_as_not_started(

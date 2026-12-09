@@ -301,6 +301,9 @@ CONTAINER_NAME="${PALAIA_CONTAINER_NAME:-palaia}"
 PORT="${PALAIA_INSTALL_PORT:-8420}"
 CLOUD_PORT="${PALAIA_CLOUD_PORT:-8422}"
 VOLUME="${PALAIA_VOLUME:-palaia_home}"
+# The add-on supervisor (ADR-008) and the volume it shares with the hub.
+ADDONS_CONTAINER="${CONTAINER_NAME}-addons"
+CONTROL_VOLUME="${CONTAINER_NAME}_addons_control"
 HOSTNAME_TS="${PALAIA_TS_HOSTNAME:-palaia}"
 LOGIN_SERVER="${PALAIA_TS_LOGIN_SERVER:-}"
 CLOUD="${PALAIA_CLOUD:-1}"
@@ -2025,10 +2028,12 @@ updater_source() {
 #                       server was installed with; it keeps data, ports, the
 #                       tailnet name and cloud access. If the new version
 #                       does not start, it goes back to the one before.
-#   Pi image            pulls the pinned image, writes it into
-#                       palaia.service's environment file and restarts the
-#                       service; if the new version does not answer, it
-#                       restores the file and restarts the old version.
+#   Pi image            pulls the pinned image, writes it into the
+#                       environment file of palaia.service and
+#                       palaia-addons.service (the add-on supervisor, the
+#                       same image) and restarts both; if the new version
+#                       does not answer, it restores the file and restarts
+#                       the old version.
 #
 # `host/` belongs to the hub's user, so everything in it is opened relative
 # to the directory, never following a link, and written to a new file that is
@@ -2086,6 +2091,7 @@ VERSION_RE = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?")
 UUID4_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
 REQUESTED_AT_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|\+00:00)")
 CONTAINER_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
+UNIT_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.@-]{0,250}\.service")
 REQUEST_FIELDS = frozenset(("action", "version", "request_id", "requested_at"))
 #: The installer options a re-run needs to find this install again. Ports,
 #: data volume and tailnet name it reads from the running install itself.
@@ -2290,9 +2296,19 @@ def load_config(path: str = CONFIG) -> dict[str, Any]:
         ):
             raise ValueError(f"{path}: install_options holds an unknown option")
     else:
-        for key in ("service", "env_file", "health_url"):
+        for key in ("env_file", "health_url"):
             if not isinstance(cfg.get(key), str) or not cfg[key]:
                 raise ValueError(f"{path}: {key} is missing")
+        services = cfg.get("services")
+        if (
+            not isinstance(services, list)
+            or not services
+            or not all(isinstance(unit, str) and UNIT_RE.fullmatch(unit) for unit in services)
+        ):
+            raise ValueError(f"{path}: services must name the units to restart")
+        addons = cfg.get("addons_container")
+        if addons is not None and not (isinstance(addons, str) and CONTAINER_RE.fullmatch(addons)):
+            raise ValueError(f"{path}: addons_container is not a container name")
     return cfg
 
 
@@ -2746,10 +2762,19 @@ def _healthy(url: str) -> bool:
     return status == 200 and b'"status":"ok"' in data.replace(b" ", b"")
 
 
+def _all_on(run: Run, image_id: str | None) -> bool:
+    """The hub, and on the Pi the add-on supervisor next to it (the same
+    image, ADR-008), both run `image_id`."""
+    addons = run.cfg.get("addons_container")
+    return run.on(image_id) and (
+        addons is None or (container_running(addons) and container_image(addons) == image_id)
+    )
+
+
 def _wait_until_on(run: Run, image_id: str | None) -> bool:
     deadline = time.monotonic() + HEALTH_TIMEOUT
     while time.monotonic() < deadline:
-        if run.on(image_id) and _healthy(run.cfg["health_url"]):
+        if _all_on(run, image_id) and _healthy(run.cfg["health_url"]):
             return True
         run.reject_newcomer()
         time.sleep(POLL_SECONDS)
@@ -2760,7 +2785,7 @@ def update_pi(run: Run, version: str) -> None:
     current = run.status["from_version"]
     target = f"{IMAGE_REPO}:{version}"
     env_file: str = run.cfg["env_file"]
-    service: str = run.cfg["service"]
+    services: list[str] = run.cfg["services"]
     old_id = container_image(run.container)
     run.note(f"pulling {target}")
     new_info = image_info(target) if run.step(["docker", "pull", target]) == 0 else None
@@ -2777,8 +2802,8 @@ def update_pi(run: Run, version: str) -> None:
     except FileNotFoundError:
         before = None
     _write_root_file(env_file, f"PALAIA_IMAGE={target}\n".encode(), 0o644)
-    run.note(f"restarting {service} with {target}")
-    run.step(["systemctl", "restart", service])
+    run.note(f"restarting {' and '.join(services)} with {target}")
+    run.step(["systemctl", "restart", *services])
     if _wait_until_on(run, new_info.get("Id")):
         run.write("done", f"palaia was updated from {current} to {version}.")
         return
@@ -2788,7 +2813,7 @@ def update_pi(run: Run, version: str) -> None:
             os.unlink(env_file)
     else:
         _write_root_file(env_file, before, 0o644)
-    run.step(["systemctl", "restart", service])
+    run.step(["systemctl", "restart", *services])
     if _wait_until_on(run, old_id):
         run.write("failed", f"Version {version} did not start; palaia went back to {current}.")
     else:
@@ -3726,6 +3751,7 @@ run_hub() {
         -e PALAIA_HUB_HOST_PORT="${PORT}" \
         -e PALAIA_SELF_RESTART=1 \
         -v "${VOLUME}:/data" \
+        -v "${CONTROL_VOLUME}:/run/palaia-addons" \
         --restart unless-stopped \
         --security-opt no-new-privileges:true \
         --cap-drop ALL \
@@ -3733,6 +3759,32 @@ run_hub() {
         --tmpfs /tmp \
         --tmpfs /run \
         "${IMAGE}" >/dev/null
+}
+
+# The add-on supervisor (ADR-008): the only palaia container with the docker
+# socket. It starts add-on containers under fixed rules (never privileged, no
+# host folders, no host network, no published ports) and talks to the hub
+# only through a socket in the shared volume. Root opens the socket without
+# knowing the host's docker group; every capability but CHOWN is dropped and
+# it has no network. Without it add-ons cannot run, so every install has it.
+run_addons() {
+    $DOCKER rm -f "${ADDONS_CONTAINER}" >/dev/null 2>&1 || true
+    $DOCKER run -d \
+        --name "${ADDONS_CONTAINER}" \
+        --entrypoint palaia \
+        --workdir / \
+        --user 0:0 \
+        --network none \
+        -v /var/run/docker.sock:/var/run/docker.sock \
+        -v "${CONTROL_VOLUME}:/run/palaia-addons" \
+        -e PALAIA_HUB_CONTAINER="${CONTAINER_NAME}" \
+        --restart unless-stopped \
+        --security-opt no-new-privileges:true \
+        --cap-drop ALL \
+        --cap-add CHOWN \
+        --read-only \
+        --tmpfs /tmp \
+        "${IMAGE}" supervisor >/dev/null
 }
 
 # Starts the hub. When port 80 turns out to be taken after all (something
@@ -3763,6 +3815,8 @@ start_hub() {
 
 log "starting ${CONTAINER_NAME} on ${BIND_ADDR}:${PORT}${HTTP_PUBLISH:+ and ${BIND_ADDR}:80} ..."
 start_hub || die "could not start ${CONTAINER_NAME} (Docker's message is above). Run this again; your data is kept."
+log "starting ${ADDONS_CONTAINER}, which runs palaia's add-ons ..."
+run_addons || die "could not start ${ADDONS_CONTAINER} (Docker's message is above). Run this again; your data is kept."
 install_updater </dev/null
 
 # --- Each tailnet device keeps its own address (issue #621) -----------------

@@ -74,20 +74,31 @@ prerequisite list.
 ```bash
 docker run -d --name palaia \
   --network host -e PALAIA_CLOUD_BIND=127.0.0.1 \
-  -v palaia_home:/data \
+  -v palaia_home:/data -v palaia_addons_control:/run/palaia-addons \
   --restart unless-stopped \
   --security-opt no-new-privileges:true --cap-drop ALL \
   --read-only --tmpfs /tmp --tmpfs /run \
   ghcr.io/byte5ai/palaia:beta
+docker run -d --name palaia-addons --entrypoint palaia --workdir / --user 0:0 --network none \
+  -v /var/run/docker.sock:/var/run/docker.sock \
+  -v palaia_addons_control:/run/palaia-addons \
+  -e PALAIA_HUB_CONTAINER=palaia \
+  --restart unless-stopped \
+  --security-opt no-new-privileges:true --cap-drop ALL --cap-add CHOWN \
+  --read-only --tmpfs /tmp \
+  ghcr.io/byte5ai/palaia:beta supervisor
 ```
+
+The second command starts the add-on supervisor. It lets palaia run the add-ons you install from its store; it is the only palaia container with access to Docker, and it has no network.
 
 Then open **`http://palaia.local:8420`** in a browser on any device on the same
 network (or `http://<your-machine>:8420` if your network blocks the name). That is
 the command for a Linux machine; with Docker Desktop on a Mac or Windows PC, replace
-the `--network host …` line with `-p 8420:8420` and open `http://localhost:8420`.
+the `--network host …` line with `-p 8420:8420` and open `http://localhost:8420`
+(the second command stays as it is).
 palaia's setup opens by itself and takes it from there: your first memory, your
-account, cloud access if you want it, your first AI app. No config files, no second
-command.
+account, cloud access if you want it, your first AI app. No config files, and no
+more commands after these two.
 
 Once `3.0.0` is final, use `:stable` instead of `:beta`. Updating later is one click
 in the dashboard.

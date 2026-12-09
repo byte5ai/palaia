@@ -55,6 +55,19 @@ convention; not verified on a live Runtipi here). If the first boot logs a
 sudo chown -R 1000:1000 "${APP_DATA_DIR}/data"
 ```
 
+## The add-on supervisor (ADR-008)
+
+`docker-compose.yml` runs a second service, `addons` (`palaia supervisor`
+from the same image, container `palaia-addons`), with the host docker
+socket and a control folder shared with the hub
+(`${APP_DATA_DIR}/addons-control`). It is the only palaia container with
+docker access, as Runtipi's own Portainer app has it. It has no network
+(`network_mode: none`), so it must not be attached to
+`tipi_main_network`. Not verified on a live Runtipi here: that Runtipi's
+compose rewrite leaves `network_mode: none` alone. Check that on a real
+Runtipi before submitting by installing palaia's browser add-on from the
+dashboard.
+
 ## What to update before every release
 
 `version` in `config.json` and the image tag in `docker-compose.yml`

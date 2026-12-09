@@ -83,6 +83,21 @@ grep -qx 'EnvironmentFile=-/etc/palaia/palaia.env' "${PALAIA_UNIT}" \
     || fail "palaia.service does not read /etc/palaia/palaia.env, where the update button pins a version"
 pass "palaia.service runs ghcr.io/byte5ai/palaia:${CHANNEL}, the release's channel, unless an update pinned a version"
 
+# --- add-on supervisor unit enabled (ADR-008) ------------------------------
+ADDONS_UNIT="${ROOTFS}/etc/systemd/system/palaia-addons.service"
+[ -f "${ADDONS_UNIT}" ] || fail "palaia-addons.service unit file is missing — add-ons could not run"
+[ -L "${ROOTFS}/etc/systemd/system/multi-user.target.wants/palaia-addons.service" ] \
+    || fail "palaia-addons.service is not enabled — add-ons could not run"
+grep -qE "^Environment=PALAIA_IMAGE=ghcr\.io/byte5ai/palaia:${CHANNEL}\$" "${ADDONS_UNIT}" \
+    || fail "palaia-addons.service does not default to the :${CHANNEL} image"
+grep -qE '^[[:space:]]*\$\{PALAIA_IMAGE\} supervisor$' "${ADDONS_UNIT}" \
+    || fail "palaia-addons.service does not run the image palaia.service runs"
+grep -qx 'EnvironmentFile=-/etc/palaia/palaia.env' "${ADDONS_UNIT}" \
+    || fail "palaia-addons.service does not read the version the update button installed"
+grep -q -- '-v palaia_addons_control:/run/palaia-addons' "${PALAIA_UNIT}" \
+    || fail "palaia.service does not mount the add-on supervisor's control volume"
+pass "palaia-addons.service is enabled and runs the same image as palaia.service (:${CHANNEL} by default)"
+
 # --- mDNS on -----------------------------------------------------------------
 # The image's own mDNS announcer (v3/deploy/mdns_announce.py) runs inside
 # the palaia container and needs the host network to reach the LAN —

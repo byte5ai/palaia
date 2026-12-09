@@ -1,0 +1,46 @@
+[Unit]
+Description=palaia add-on supervisor (appliance image)
+Documentation=https://github.com/byte5ai/palaia
+After=docker.service palaia.service
+Requires=docker.service
+
+[Service]
+Type=simple
+# The add-on supervisor (ADR-008): the only palaia container with the docker
+# socket. It starts add-on containers under fixed rules (never privileged, no
+# host folders, no host network, no published ports) and talks to the hub
+# only through a socket in the palaia_addons_control volume, which
+# palaia.service mounts too. Root opens the docker socket; every capability
+# but CHOWN (to hand that socket to the hub's user) is dropped, and it has no
+# network. The hub runs on the host network here, so it reaches add-ons by
+# address and is never joined to their networks.
+#
+# PALAIA_IMAGE: always the same image as palaia.service, from the same
+# place: the channel tag (@PALAIA_CHANNEL@, filled in by build.sh) by
+# default, and the version the dashboard's update button installed once
+# the host updater (issue #783) has written /etc/palaia/palaia.env. The
+# updater restarts both units together.
+Environment=PALAIA_IMAGE=ghcr.io/byte5ai/palaia:@PALAIA_CHANNEL@
+EnvironmentFile=-/etc/palaia/palaia.env
+ExecStartPre=-/usr/bin/docker rm -f palaia-addons
+ExecStart=/usr/bin/docker run --rm --name palaia-addons \
+    --entrypoint palaia \
+    --workdir / \
+    --user 0:0 \
+    --network none \
+    -v /var/run/docker.sock:/var/run/docker.sock \
+    -v palaia_addons_control:/run/palaia-addons \
+    -e PALAIA_HUB_CONTAINER=palaia \
+    --security-opt no-new-privileges:true \
+    --cap-drop ALL \
+    --cap-add CHOWN \
+    --read-only \
+    --tmpfs /tmp \
+    ${PALAIA_IMAGE} supervisor
+ExecStop=/usr/bin/docker stop --time 15 palaia-addons
+Restart=on-failure
+RestartSec=5
+TimeoutStartSec=300
+
+[Install]
+WantedBy=multi-user.target

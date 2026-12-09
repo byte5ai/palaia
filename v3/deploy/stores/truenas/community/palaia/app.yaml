@@ -39,7 +39,9 @@ human_version: "0.1.0_1"
 # See SUBMIT.md.
 lib_version: 2.3.13
 lib_version_hash: 644cb2c53051941e9128fbd4d666094573af5c57a62c037bc56820d25427e454
-capabilities: []
+capabilities:
+  - description: The add-on supervisor hands its control socket to palaia's user
+    name: CHOWN
 # The image runs as its own non-root `palaia` user, pinned to uid/gid 1000
 # (v3/deploy/Dockerfile, issue #329) — the same pair ix_values.yaml feeds
 # the compose template's `user:`.
@@ -49,7 +51,16 @@ run_as_context:
     group_name: palaia
     uid: 1000
     user_name: palaia
-host_mounts: []
+  - description: The add-on supervisor runs as root to open the Docker socket.
+    gid: 0
+    group_name: root
+    uid: 0
+    user_name: root
+# The add-on supervisor (ADR-008) starts the add-ons installed from
+# palaia's store; it is the only container with the socket.
+host_mounts:
+  - description: Docker socket
+    host_path: /var/run/docker.sock
 annotations:
   min_scale_version: "24.04.0"
 changelog_url: https://github.com/byte5ai/palaia/releases

@@ -446,8 +446,7 @@ market:
 # `edge` image is never checked for updates. Neither changes how the hub
 # itself runs.
 #   channel: edge | beta | stable
-#   deployment: compose | umbrel | casaos | runtipi | truenas |
-#               home_assistant | unknown
+#   deployment: compose | umbrel | casaos | runtipi | truenas | unknown
 channel: edge
 deployment: unknown
 
@@ -1160,9 +1159,7 @@ class HubConfig(BaseModel):
     #: dashboard's "Update available" banner shows — a store deployment
     #: points at that store's own update mechanism by name instead of
     #: pretending the container can update itself.
-    deployment: Literal[
-        "compose", "umbrel", "casaos", "runtipi", "truenas", "home_assistant", "unknown"
-    ] = "unknown"
+    deployment: Literal["compose", "umbrel", "casaos", "runtipi", "truenas", "unknown"] = "unknown"
     recall: RecallSettings = Field(default_factory=RecallSettings)
     #: Smart Nudge tuning — the similar-note check (issue #187).
     nudges: NudgeSettings = Field(default_factory=NudgeSettings)

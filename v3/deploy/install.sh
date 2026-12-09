@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 # palaia v3 — optional convenience installer.
 #
-# This script is never required: `docker run` (see README.md) is the actual
-# one-liner. This just wraps it with a couple of sanity checks (Docker
-# present and running) and prints the URL to open at the end, for anyone who
-# would rather paste one command than read the README.
+# This script is never required: two `docker run` commands (see README.md)
+# are the actual install. The first starts the hub; the second starts the
+# add-on supervisor, the only palaia container with the docker socket, which
+# lets palaia run the add-ons you install from its store (ADR-008). This
+# just wraps both with a couple of sanity checks (Docker present and running)
+# and prints the URL to open at the end, for anyone who would rather paste one
+# command than read the README.
 set -euo pipefail
 
 # rc-channel-note — this release is a release candidate, so the default image
@@ -16,6 +19,10 @@ IMAGE="${PALAIA_IMAGE:-ghcr.io/byte5ai/palaia:${PALAIA_CHANNEL:-$DEFAULT_CHANNEL
 CONTAINER_NAME="${PALAIA_CONTAINER_NAME:-palaia}"
 PORT="${PALAIA_INSTALL_PORT:-8420}"
 VOLUME="${PALAIA_VOLUME:-palaia_home}"
+# The add-on supervisor and the volume it shares with the hub, named as in
+# get-palaia.sh.
+ADDONS_CONTAINER="${CONTAINER_NAME}-addons"
+CONTROL_VOLUME="${CONTAINER_NAME}_addons_control"
 
 if ! command -v docker >/dev/null 2>&1; then
     echo "palaia install: Docker is required but was not found on PATH." >&2
@@ -36,6 +43,13 @@ docker pull "${IMAGE}"
 if docker inspect "${CONTAINER_NAME}" >/dev/null 2>&1; then
     echo "palaia install: a container named '${CONTAINER_NAME}' already exists."
     echo "  Remove it first (docker rm -f ${CONTAINER_NAME}) or set PALAIA_CONTAINER_NAME" >&2
+    echo "  to a different name, then re-run this script." >&2
+    exit 1
+fi
+
+if docker inspect "${ADDONS_CONTAINER}" >/dev/null 2>&1; then
+    echo "palaia install: a container named '${ADDONS_CONTAINER}' already exists."
+    echo "  Remove it first (docker rm -f ${ADDONS_CONTAINER}) or set PALAIA_CONTAINER_NAME" >&2
     echo "  to a different name, then re-run this script." >&2
     exit 1
 fi
@@ -66,6 +80,7 @@ docker run -d \
     --name "${CONTAINER_NAME}" \
     "${NETWORK_ARGS[@]}" \
     -v "${VOLUME}:/data" \
+    -v "${CONTROL_VOLUME}:/run/palaia-addons" \
     --restart unless-stopped \
     --security-opt no-new-privileges:true \
     --cap-drop ALL \
@@ -73,6 +88,28 @@ docker run -d \
     --tmpfs /tmp \
     --tmpfs /run \
     "${IMAGE}"
+
+# The add-on supervisor (ADR-008): the same flags as get-palaia.sh's
+# run_addons. It is the only container with the docker socket and it has no
+# network; the hub shares only the control volume with it and never gets the
+# socket.
+echo "palaia install: starting ${ADDONS_CONTAINER} ..."
+docker run -d \
+    --name "${ADDONS_CONTAINER}" \
+    --entrypoint palaia \
+    --workdir / \
+    --user 0:0 \
+    --network none \
+    -v /var/run/docker.sock:/var/run/docker.sock \
+    -v "${CONTROL_VOLUME}:/run/palaia-addons" \
+    -e PALAIA_HUB_CONTAINER="${CONTAINER_NAME}" \
+    --restart unless-stopped \
+    --security-opt no-new-privileges:true \
+    --cap-drop ALL \
+    --cap-add CHOWN \
+    --read-only \
+    --tmpfs /tmp \
+    "${IMAGE}" supervisor
 
 echo ""
 if [ "${DESKTOP}" = "1" ]; then

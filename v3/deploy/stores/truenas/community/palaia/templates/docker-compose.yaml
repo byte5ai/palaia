@@ -8,6 +8,8 @@
 services:
   hub:
     image: "{{ ix_values.image.repository }}:{{ ix_values.image.tag }}"
+    # Named, so the add-on supervisor below can join it to add-on networks.
+    container_name: "{{ values.ix_context.app_name }}-hub"
     # The image's own non-root user, pinned to 1000:1000 (v3/deploy/Dockerfile,
     # issue #329); app.yaml's run_as_context declares the same pair. The
     # dataset bound to /data below must be owned by it — see SUBMIT.md.
@@ -26,8 +28,53 @@ services:
         target: /data
         volume:
           nocopy: true
+      # Where the add-on supervisor's control socket and token appear
+      # (ADR-008). The hub has no docker socket of its own.
+      - type: volume
+        source: palaia-addons-control
+        target: /run/palaia-addons
+
+  # The add-on supervisor (ADR-008): the only palaia component with the
+  # docker socket. It starts and stops add-on containers under fixed rules
+  # (no privileged mode, no host folders, no host network, no published
+  # ports) and serves the hub only through a socket in the shared volume.
+  # Without it, add-ons from palaia's store cannot run.
+  addons:
+    image: "{{ ix_values.image.repository }}:{{ ix_values.image.tag }}"
+    container_name: "{{ values.ix_context.app_name }}-addons"
+    entrypoint: ["palaia", "supervisor"]
+    # Not the image's home folder: only its own user may read that, and
+    # root without capabilities may not.
+    working_dir: /
+    # Root opens the docker socket without knowing the host's docker group;
+    # every capability except CHOWN (to hand its control socket to the
+    # hub's user) is dropped, and it has no network at all.
+    user: "0:0"
+    network_mode: none
+    restart: unless-stopped
+    environment:
+      PALAIA_HUB_CONTAINER: "{{ values.ix_context.app_name }}-hub"
+      PALAIA_HUB_UID: "{{ ix_values.palaia.uid }}"
+      PALAIA_HUB_GID: "{{ ix_values.palaia.gid }}"
+    volumes:
+      - type: bind
+        source: /var/run/docker.sock
+        target: /var/run/docker.sock
+      - type: volume
+        source: palaia-addons-control
+        target: /run/palaia-addons
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
 
 volumes:
+  palaia-addons-control: {}
   palaia-data:
     driver_opts:
       type: none

@@ -6,8 +6,7 @@ name: v3 hub image
 #                               build — runner minutes are spent per approved
 #                               run, not per merge)
 #   - `v3.<version>` + `<version>` + `stable` on a `v3.*` tag (release);
-#     the bare `<version>` tag exists for Home Assistant, whose add-on model
-#     pulls `image:<config.yaml version>` (issue #394)
+#     the bare `<version>` tag is docker's usual form for pinning a release
 #   - `beta`                    on any pre-release tag (`v3.*-*`: rc, beta,
 #                               alpha, dev — any SemVer suffix, issue #386),
 #                               and on a release tag whose version is newer
@@ -123,10 +122,8 @@ jobs:
               exit 1
             fi
             tags="${tags},${IMAGE}:v3.${version}"
-            # Issue #394: Home Assistant pulls `image:<version>` with the
-            # add-on config's own `version` field, and that field must be a
-            # real version for HA to ever offer an update — so the bare
-            # version is a tag too. Same manifest, one more name.
+            # The bare version (issue #394), docker's usual form for
+            # pinning a release. Same manifest, one more name.
             tags="${tags},${IMAGE}:${version}"
             annotation_version="${version}"
             # Any SemVer suffix is a pre-release (#386) — never `stable`.

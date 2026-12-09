@@ -13,24 +13,24 @@ available" banner at the right place (`v3/server/src/palaia_hub/update.py`).
 | `casaos/` | CasaOS | PR to `IceWhaleTech/CasaOS-AppStore`, or a third-party store by URL |
 | `runtipi/` | Runtipi | Publish your own app store (official repo is closed to new apps) |
 | `truenas/` | TrueNAS SCALE | PR to `truenas/apps`, `community` train |
-| `home-assistant/` | Home Assistant | `EVALUATION.md` + a working add-on `config.yaml` |
+
+There is no Home Assistant package: Home Assistant gives an app no way to
+start containers, so palaia's add-ons could not run there, and every
+install path must offer the same functions (ADR-008 Decision 6).
 
 Submitting any of these is an owner action — see each directory's own
-`SUBMIT.md` (or, for Home Assistant, `EVALUATION.md`) for the exact
+`SUBMIT.md` for the exact
 steps, what was verified against a real listing versus inferred from
 docs, and what to update on every release.
 
 ## What's shared across every package
 
-- **Image**: `ghcr.io/byte5ai/palaia:stable` (or, for Home Assistant,
-  `image` plus the release version in `version` — the Supervisor pulls
-  `image:<version>`, and only a changing version makes it offer an update;
-  issue #394) — never `beta` or `edge`. A
+- **Image**: `ghcr.io/byte5ai/palaia:stable` — never `beta` or `edge`. A
   store listing is what a new user finds first; it should always install
   the same thing `docker compose up -d` against the shipped
   `v3/deploy/docker-compose.yml` would.
 - **`PALAIA_DEPLOYMENT`**: set to that platform's own name
-  (`umbrel`/`casaos`/`runtipi`/`truenas`/`home_assistant`), so the
+  (`umbrel`/`casaos`/`runtipi`/`truenas`), so the
   dashboard's update banner says "open $STORE to update" by name instead
   of showing the compose helper a store user has no use for (SPEC-501
   deliverable #4 — see `update_guidance` in
@@ -41,10 +41,21 @@ docs, and what to update on every release.
   Named volumes take the image's ownership automatically; the bind mounts
   these stores use keep the *host's* — so each `SUBMIT.md` carries the
   one-line `chown -R 1000:1000 <data dir>` a user needs if the first boot
-  logs a `PermissionError` under `/data`. Home Assistant is the exception:
-  the Supervisor hands add-ons a root-owned `/data` and offers no way to run
-  one as another user, so that package cannot start this image today — see
-  `home-assistant/EVALUATION.md`.
+  logs a `PermissionError` under `/data`.
+- **The add-on supervisor** (ADR-008): every package starts a second
+  container from the same image (`palaia supervisor`) next to the hub. It
+  is the only palaia container with docker access, runs as root with every
+  capability dropped except CHOWN, has no network and a read-only root
+  filesystem, and shares only a control folder (`/run/palaia-addons`) with
+  the hub. CasaOS, Runtipi and TrueNAS give it the host's docker socket,
+  as their Portainer apps get it. Umbrel refuses the host socket in its
+  linter, so the Umbrel package brings its own Docker daemon (`docker`,
+  `docker:dind`, privileged, as Umbrel's Portainer app does), listening
+  only on a socket in the app's data folder. That daemon and the hub share
+  one network namespace held by the `netns` service, so the hub reaches
+  add-ons by address and no other Umbrel app can.
+  `server/tests/deploy/test_addon_supervisor_deploy.py` holds every
+  package to this.
 - **Jargon-free copy**: every description/tagline a store actually shows
   a browsing user avoids palaia's own internal vocabulary (checked
   against `palaia_addon_sdk.jargon`'s shared blocklist in
@@ -73,7 +84,6 @@ here so the packages are not submitted on an assumption.
 | CasaOS | `/DATA/AppData/palaia/data` | not yet run (expected to need the `chown` in its `SUBMIT.md`) | — |
 | Runtipi | `${APP_DATA_DIR}/data` | not yet run | — |
 | TrueNAS SCALE | the dataset picked at install | not yet run | — |
-| Home Assistant | Supervisor-provided `/data` | expected to fail — root-owned, no `user:` option (see `home-assistant/EVALUATION.md`) | — |
 
 ## Validation
 

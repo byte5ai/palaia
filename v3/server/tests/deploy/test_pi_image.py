@@ -602,11 +602,25 @@ def test_palaia_service_runs_the_image_its_environment_names() -> None:
     assert text.index("Environment=PALAIA_IMAGE=") < text.index("EnvironmentFile=")
 
 
+def test_the_add_on_supervisor_runs_the_image_palaia_service_runs() -> None:
+    hub = SYSTEMD_DIR / "palaia.service"
+    addons = SYSTEMD_DIR / "palaia-addons.service"
+    assert _values(addons, "Environment") == _values(hub, "Environment")
+    assert _values(addons, "EnvironmentFile") == _values(hub, "EnvironmentFile")
+    text = addons.read_text(encoding="utf-8")
+    assert re.search(r"^\s+\$\{PALAIA_IMAGE\} supervisor$", text, re.M)
+    assert text.index("Environment=PALAIA_IMAGE=") < text.index("EnvironmentFile=")
+
+
 def test_the_pi_updater_config_matches_the_unit_and_the_volume() -> None:
     conf = _updater_conf()
     assert conf["kind"] == "pi"
     assert conf["container"] == "palaia"
-    assert conf["service"] == "palaia.service"
+    # The hub and its add-on supervisor run one image and update together.
+    assert conf["services"] == ["palaia.service", "palaia-addons.service"]
+    assert conf["addons_container"] == "palaia-addons"
+    addons = (SYSTEMD_DIR / "palaia-addons.service").read_text(encoding="utf-8")
+    assert "--name palaia-addons" in addons
     unit = (SYSTEMD_DIR / "palaia.service").read_text(encoding="utf-8")
     # The volume palaia.service mounts, where Docker keeps it on this image.
     assert "-v palaia_home:/data" in unit

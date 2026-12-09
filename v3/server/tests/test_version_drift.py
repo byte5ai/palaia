@@ -160,7 +160,8 @@ def test_compose_pins_the_stable_channel_tag_not_a_literal_version() -> None:
     assert match.group(1) == "ghcr.io/byte5ai/palaia:stable"
 
 
-#: An install path people run without reading it first must pull a tag that
+#: An install path people run without reading it first (unattended, from an
+#: AI assistant, or cloud-init.yaml) must pull a tag that
 #: *exists at the moment it runs* — a `stable` alias that the release workflow
 #: only creates on the final tag would 404 mid-install. install.sh
 #: (`get.palaia.ai/docker`) has a fixed default, so it matches `VERSION`
@@ -222,7 +223,8 @@ _QUICK_START_IMAGE_RE = re.compile(r"ghcr\.io/byte5ai/palaia:([\w.-]+)")
 
 
 def test_the_readme_quick_start_commands_pull_a_tag_that_exists_now() -> None:
-    """Issue #651: the README's two `docker run` commands are what the
+    """Issue #651: the README's two command blocks (each the hub's `docker run`
+    plus the add-on supervisor's) are what the
     onboarding page and the install skill hand out to paste as they are, so
     they name the channel that exists for this release — `beta` during a
     pre-release, `stable` once final — like the installers' DEFAULT_CHANNEL.
@@ -240,14 +242,16 @@ def test_the_readme_quick_start_commands_pull_a_tag_that_exists_now() -> None:
     ]
     assert len(runs) == 2, runs
     for fence in runs:
-        assert _QUICK_START_IMAGE_RE.findall(fence) == [expected], (
+        # The hub and the add-on supervisor run the same image, one tag each.
+        assert _QUICK_START_IMAGE_RE.findall(fence) == [expected, expected], (
             f"a Quick start `docker run` pulls {_QUICK_START_IMAGE_RE.findall(fence)} but "
             f"VERSION {version!r} has only {expected!r} — see RELEASING.md §3"
         )
-    # The Docker Desktop one is a single line: Windows' PowerShell and Command
-    # Prompt do not continue a line ending in a backslash.
+    # The Docker Desktop block is one command per line: Windows' PowerShell and
+    # Command Prompt do not continue a line ending in a backslash.
     desktop = next(fence for fence in runs if "-p 8420:8420" in fence)
-    assert desktop.strip().count("\n") == 0, desktop
+    assert len(desktop.strip().splitlines()) == 2, desktop
+    assert not any(line.endswith("\\") for line in desktop.splitlines()), desktop
 
 
 @pytest.mark.parametrize(
@@ -263,25 +267,6 @@ def test_store_packages_pin_the_stable_channel_tag(compose_path: str) -> None:
     assert "ghcr.io/byte5ai/palaia:stable" in text, (
         f"{compose_path} must pin the stable channel tag, matching "
         "deploy/stores/README.md's shared contract"
-    )
-
-
-def test_home_assistant_addon_version_is_this_version() -> None:
-    """Issue #394: the Home Assistant Supervisor pulls `image:<version>` and
-    offers an update only when `version` changes — so the add-on config
-    carries the real release version, never a channel name, and moves with
-    `v3/VERSION` (the release workflow publishes the bare version tag)."""
-    import yaml
-
-    config = yaml.safe_load(
-        (V3_ROOT / "deploy" / "stores" / "home-assistant" / "config.yaml").read_text(
-            encoding="utf-8"
-        )
-    )
-    assert config["image"] == "ghcr.io/byte5ai/palaia"
-    assert str(config["version"]) == _read_version_file(), (
-        "deploy/stores/home-assistant/config.yaml `version` must equal v3/VERSION — "
-        "it is the image tag HA pulls and the only thing HA compares for updates"
     )
 
 

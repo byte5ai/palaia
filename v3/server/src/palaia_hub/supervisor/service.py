@@ -9,6 +9,11 @@ joined to each add-on network so a hub on a bridge network can reach its
 add-ons by name. A hub on the host network reaches them by address without
 joining (verified on Docker 29: the host reaches a container on an
 ``internal`` network, the container still has no egress).
+
+A hub that runs on another daemon but shares this daemon's network
+namespace (the Umbrel package, where the supervisor drives a Docker daemon
+of its own) is declared with ``PALAIA_HUB_NETWORK=host`` instead of a hub
+container: it reaches add-ons by address exactly like a host-network hub.
 """
 
 from __future__ import annotations
@@ -86,9 +91,18 @@ def _label_port(labels: dict[str, str], name: str) -> int | None:
 class AddonSupervisor:
     """Applies add-on specs to Docker under the fixed rules of :mod:`.policy`."""
 
-    def __init__(self, engine: DockerEngine, *, hub_container: str | None) -> None:
+    def __init__(
+        self,
+        engine: DockerEngine,
+        *,
+        hub_container: str | None,
+        hub_on_daemon_network: bool = False,
+    ) -> None:
+        if hub_container and hub_on_daemon_network:
+            raise ValueError("name the hub container or declare its network, not both")
         self.engine = engine
         self.hub_container = hub_container or None
+        self.hub_on_daemon_network = hub_on_daemon_network
         self._locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
         self._daemon: dict[str, Any] = {}
 
@@ -104,6 +118,8 @@ class AddonSupervisor:
         return await self.engine.inspect_container(self.hub_container)
 
     async def hub_network(self) -> Literal["host", "bridge", "unknown"]:
+        if self.hub_on_daemon_network:
+            return "host"
         hub = await self._hub()
         if hub is None:
             return "unknown"
@@ -247,9 +263,12 @@ class AddonSupervisor:
                 await self.engine.remove_container(str(existing["Id"]))
             network = await self.engine.inspect_network(network_name(key))
             if network is not None and is_managed(network.get("Labels"), key):
-                hub = await self._hub()
-                if hub is not None:
-                    await self.engine.disconnect_network(network_name(key), str(hub["Id"]))
+                # Whatever is still attached (the hub, when it was joined) is
+                # detached first; Docker refuses to remove a network in use and
+                # to detach a container that is not attached (a host-network
+                # hub never is).
+                for container_id in network.get("Containers") or {}:
+                    await self.engine.disconnect_network(network_name(key), str(container_id))
                 await self.engine.remove_network(network_name(key))
             if not keep_data:
                 volume = await self.engine.inspect_volume(volume_name(key))

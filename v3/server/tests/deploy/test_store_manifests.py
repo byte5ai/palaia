@@ -12,11 +12,10 @@ a real shipped app's manifest, cited in each model's docstring. Every
 package's own ``SUBMIT.md`` repeats the citation and names exactly which
 parts still want a live-instance check before a PR.
 
-TrueNAS/Home Assistant ship narrower published field lists (see each
-model below); those are checked structurally too, honestly short of a
-live render/install (no TrueNAS instance, no Home Assistant Supervisor,
-no docker daemon in this environment — see the packages' own SUBMIT.md /
-EVALUATION.md for exactly what that leaves unverified).
+TrueNAS ships a narrower published field list (see its model below);
+it is checked structurally too, honestly short of a live render/install
+(no TrueNAS instance in this environment — see its SUBMIT.md for exactly
+what that leaves unverified).
 """
 
 from __future__ import annotations
@@ -311,43 +310,6 @@ def test_truenas_questions_yaml_is_at_least_well_formed() -> None:
     assert "questions" in data
     variables = {q["variable"] for q in data["questions"]}
     assert {"web_port", "mode", "data_dataset"} <= variables
-
-
-# ---------------------------------------------------------------------------
-# Home Assistant — required fields per
-# https://developers.home-assistant.io/docs/add-ons/configuration.
-# ---------------------------------------------------------------------------
-class HomeAssistantAddonConfig(BaseModel):
-    model_config = ConfigDict(extra="allow")
-
-    name: str
-    version: str
-    slug: str
-    description: str
-    arch: list[Literal["armhf", "armv7", "aarch64", "amd64", "i386"]]
-    image: str
-    host_network: bool = False
-
-
-def test_home_assistant_config_has_the_required_fields() -> None:
-    data = _load_yaml(STORES_ROOT / "home-assistant" / "config.yaml")
-    config = HomeAssistantAddonConfig.model_validate(data)
-    assert config.slug == "palaia"
-    assert config.image == PINNED_IMAGE
-    # "If you are using a docker image with the image option, this needs
-    # to match the tag" — the docs' own wording for `version`. Since issue
-    # #394 that tag is the bare release version (v3-release.yml publishes
-    # it), not the `stable` channel: HA offers an update only when this
-    # field changes, so it moves with v3/VERSION.
-    version_file = (STORES_ROOT.parents[1] / "VERSION").read_text(encoding="utf-8").strip()
-    assert config.version == version_file
-    assert config.version != PINNED_CHANNEL
-    _assert_no_jargon(config.description, source="home-assistant config.yaml description")
-
-
-def test_home_assistant_evaluation_reaches_a_verdict() -> None:
-    text = (STORES_ROOT / "home-assistant" / "EVALUATION.md").read_text(encoding="utf-8")
-    assert "## Verdict" in text
 
 
 # ---------------------------------------------------------------------------
