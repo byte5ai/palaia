@@ -26,6 +26,10 @@ Everything the dashboard can change or start:
   and allow or take back this very permission for another app.
 - **Add-ons and tools** — install, update, switch on or off and remove
   add-ons, change tool sets, connect outside servers, store secrets.
+- **AI tools and model** — install an AI tool on your server, sign it in
+  to your account (the app hands you the link and the code), sign it out,
+  and choose which model files and tidies up your memories. See
+  [AI tools on your server](/ai-tools/).
 - **Messages, Telegram, automations and webhooks** — the same as their
   dashboard pages.
 
@@ -36,7 +40,8 @@ server, as [Back up & restore](/backup-restore/) describes.
 ## It says what happens before it happens
 
 Some changes are hard to undo or interrupt palaia for a moment: installing
-an update, restarting, changing who can reach palaia, removing an add-on,
+an update, restarting, changing who can reach palaia, installing or signing
+out an AI tool, switching to a paid API key, removing an add-on,
 revoking a connection, deleting a tool set. For these the app first gets a
 plain description of what would happen — "Nothing was changed yet. This
 would: …" — and is asked to check with you. Only when it calls again with

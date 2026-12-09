@@ -10,6 +10,11 @@ Settings > AI tools and Settings > Model, and the model step of the setup:
   ``WS /api/ai-tools/terminal``, which connects the browser's terminal panel
   to the tool's own sign-in command running on the server.
 * ``POST /api/ai-tools/{tool}/sign-out`` — the tool's own sign-out command.
+* ``POST /api/ai-tools/{tool}/agent-sign-in``, ``GET /api/ai-tools/sign-ins/
+  {id}``, ``POST /api/ai-tools/sign-ins/{id}/code`` — the same sign-in for an
+  AI app that manages palaia (SPEC-703), which has no terminal:
+  :mod:`palaia_hub.aitools.agent_sign_in` reads the link and device code out
+  of the tool's output in memory and hands them back.
 * ``GET``/``PUT /api/model`` — which model the curator (and consolidation)
   use, persisted to ``config.yaml``'s ``model:`` section and applied to the
   next session without a restart.
@@ -24,11 +29,13 @@ HELPER_ERROR_MESSAGES`, plus this module's). The install stream's and the
 terminal's ``error`` frames carry the same ``message`` and ``code``.
 
 **What passes through the terminal and the installer is never stored,
-logged or parsed here.** The bytes go from the helper to the browser and
-from the browser to the helper, and nothing else keeps them. The dashboard
-alone turns a printed link into a button. API keys are never part of this
-surface: the dashboard stores them with ``PUT /api/secrets/<name>``, and
-``/api/model`` only says whether one is there.
+logged or parsed here** (the agent sign-in above reads its output for the
+link and code only, in memory, and drops it when the sign-in ends). The
+bytes go from the helper to the browser and from the browser to the helper,
+and nothing else keeps them. The dashboard alone turns a printed link into
+a button. API keys are never part of this surface: the dashboard stores
+them with ``PUT /api/secrets/<name>``, and ``/api/model`` only says whether
+one is there.
 """
 
 from __future__ import annotations
@@ -52,6 +59,7 @@ from ..admin_session import WS_CLOSE_FORBIDDEN, WS_CLOSE_UNAUTHORIZED, same_orig
 from ..modes.cloud_entry import is_cloud_entry
 from ..modes.patch import replace_config_section
 from ..upstream.secrets import SecretStore
+from .agent_sign_in import AgentSignIns, SignInError
 from .client import (
     LOGIN_MAX_SECONDS,
     DetectResult,
@@ -154,6 +162,38 @@ class SignOutOut(BaseModel):
 
     ok: bool
     code: int
+
+
+class AgentSignInOut(BaseModel):
+    """A sign-in an AI app started (SPEC-703): what to hand to the user."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    sign_in_id: str
+    tool: ToolName
+    #: The sign-in command still runs (it waits for the user).
+    running: bool
+    #: The newest link the tool printed: the user opens it in a browser.
+    link: str | None
+    links: list[str]
+    #: The device code the tool showed, for the user to enter on that page.
+    device_code: str | None
+    #: The tool waits for the code the browser shows to be passed back
+    #: (``POST /api/ai-tools/sign-ins/{id}/code``).
+    asks_for_code: bool
+    exit_code: int | None
+    timed_out: bool
+    #: Seconds until the sign-in is closed.
+    expires_in: int
+    #: Whether the tool now reports itself signed in (after the command ended).
+    signed_in: bool | None = None
+
+
+class SignInCodeIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    #: The code the browser showed the user after signing in.
+    code: str
 
 
 class ApiSettingsOut(BaseModel):
@@ -319,6 +359,7 @@ def build_ai_tools_router(
     secret_store: SecretStore | None,
     ledger: SpendingLedger | None,
     tickets: TicketBook | None = None,
+    sign_ins: AgentSignIns | None = None,
     runner_override: bool = False,
     curator_active: Callable[[], bool] | None = None,
 ) -> APIRouter:
@@ -333,11 +374,14 @@ def build_ai_tools_router(
         secret_store: where API keys live (only their names are read here).
         ledger: the API-key spending ledger, for the usage line.
         tickets: the sign-in ticket book (a fresh one by default).
+        sign_ins: the sign-ins AI apps started (SPEC-703; a fresh registry
+            by default).
         runner_override: ``curator.runner_command`` is the expert override.
         curator_active: whether the curator runs right now.
     """
     router = APIRouter(tags=["ai-tools"])
     book = tickets or TicketBook()
+    agent_sign_ins = sign_ins or AgentSignIns(client)
     model_lock = asyncio.Lock()
 
     async def _detect(refresh: bool) -> AiToolsView:
@@ -414,6 +458,43 @@ def build_ai_tools_router(
         if reason is not None:
             raise RouteFailure(503, "helper_unavailable", reason)
         return TicketOut(ticket=book.issue(name, "sign_in"), expires_in=book.ttl_seconds)
+
+    async def _sign_in_view(view: dict[str, Any]) -> AgentSignInOut:
+        out = AgentSignInOut.model_validate(view)
+        if out.running:
+            return out
+        try:
+            row = (await client.detect(refresh=True)).tool(out.tool)
+        except (HelperUnavailable, HelperError, HelperProtocolError):
+            return out
+        return out.model_copy(update={"signed_in": row.signed_in if row else None})
+
+    @router.post("/api/ai-tools/{tool}/agent-sign-in", response_model=AgentSignInOut)
+    @_plain_errors
+    async def agent_sign_in(tool: str) -> AgentSignInOut:
+        """Start a tool's sign-in for an AI app; answers with the link and code."""
+        name = _check_tool(tool)
+        try:
+            view = await agent_sign_ins.start(name)
+        except (HelperUnavailable, HelperError, HelperProtocolError) as exc:
+            raise _helper_failure(exc) from exc
+        return await _sign_in_view(view)
+
+    @router.get("/api/ai-tools/sign-ins/{sign_in_id}", response_model=AgentSignInOut)
+    @_plain_errors
+    async def agent_sign_in_state(sign_in_id: str) -> AgentSignInOut:
+        try:
+            return await _sign_in_view(agent_sign_ins.get(sign_in_id))
+        except SignInError as exc:
+            raise RouteFailure(exc.status, exc.code, exc.detail) from exc
+
+    @router.post("/api/ai-tools/sign-ins/{sign_in_id}/code", response_model=AgentSignInOut)
+    @_plain_errors
+    async def agent_sign_in_code(sign_in_id: str, body: SignInCodeIn) -> AgentSignInOut:
+        try:
+            return await _sign_in_view(await agent_sign_ins.send_code(sign_in_id, body.code))
+        except SignInError as exc:
+            raise RouteFailure(exc.status, exc.code, exc.detail) from exc
 
     @router.post("/api/ai-tools/{tool}/sign-out", response_model=SignOutOut)
     @_plain_errors

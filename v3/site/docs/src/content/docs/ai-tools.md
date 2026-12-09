@@ -51,6 +51,12 @@ security settings of your ChatGPT account, or the sign-in is refused.
 may already use on the server, because Grok can only be limited that way.
 Sign in once from the dashboard, even if you already use Grok there.
 
+**From your AI app:** an app you allowed to [manage palaia](/manage-palaia/)
+can do the same for you. Ask it to sign in Claude Code, for example: it
+gives you the link and the code, and for Claude Code it asks for the code
+the browser shows you afterwards. It never sees your password or the
+tool's sign-in data.
+
 The rows appear only when palaia was installed with the installer
 (`get.palaia.ai`) or the Raspberry Pi image. With Docker Compose, Synology
 or an app store there is nothing to sign in to on the server; use an API

@@ -88,6 +88,13 @@ CONFIRM_CASES: dict[str, tuple[dict[str, Any], str]] = {
     # This hub (an edge image) is never offered an update, so there is no
     # version to describe; the offered case is test_admin_e2e's update test.
     "palaia_update_install": ({}, "failed"),
+    "palaia_ai_tool_install": ({"tool": "codex"}, "preview"),
+    "palaia_ai_tool_sign_out": ({"tool": "codex"}, "preview"),
+    # Confirm only for an API key: it is billed per use.
+    "palaia_model_set": (
+        {"choice": "api", "api": {"provider": "anthropic", "model": "claude-haiku-4-5"}},
+        "preview",
+    ),
 }
 
 

@@ -169,6 +169,166 @@
       "type": "object"
     }
   },
+  "palaia_ai_tool_install": {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Install an AI tool on this server with its vendor's official installer. Answers when the installer has finished.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "confirm": {
+          "default": false,
+          "description": "true to really do it. Without it nothing changes: you get a plain description of what would happen, to show the user before asking them.",
+          "type": "boolean"
+        },
+        "tool": {
+          "description": "claude, codex, agy (Antigravity) or grok (Grok Build).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tool"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_ai_tool_sign_in": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Start signing in to an AI tool on this server with the user's own account. Answers with `link` (the user opens it) and, for most tools, `device_code` (the user enters it there): hand both to the user. When `asks_for_code` is true, the browser shows the user a code afterwards: ask for it and pass it to palaia_ai_tool_sign_in_code. Otherwise ask for the state with palaia_ai_tool_sign_in_status once the user is done. Open 15 minutes.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "tool": {
+          "description": "claude, codex, agy (Antigravity) or grok (Grok Build).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tool"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_ai_tool_sign_in_code": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Pass the code the browser showed the user into a running sign-in (one that answered asks_for_code). Answers whether the tool is now signed in.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "title": "Code",
+          "type": "string"
+        },
+        "sign_in_id": {
+          "description": "The sign_in_id sign-in answered with.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sign_in_id",
+        "code"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_ai_tool_sign_in_status": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": null
+    },
+    "description": "Whether a sign-in started with the sign-in tool is still waiting, and once it ended, whether the tool is signed in.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "sign_in_id": {
+          "description": "The sign_in_id sign-in answered with.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sign_in_id"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_ai_tool_sign_out": {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Sign an AI tool on this server out of the user's account (not Antigravity, which signs out only inside itself).",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "confirm": {
+          "default": false,
+          "description": "true to really do it. Without it nothing changes: you get a plain description of what would happen, to show the user before asking them.",
+          "type": "boolean"
+        },
+        "tool": {
+          "description": "claude, codex, agy (Antigravity) or grok (Grok Build).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tool"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_ai_tools_check": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Look again which AI tools are installed on this server and signed in (after the user changed one by hand).",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    }
+  },
+  "palaia_ai_tools_status": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": null
+    },
+    "description": "The AI tools on this server (Claude Code, Codex, Antigravity, Grok Build): installed or not, version, signed in, plan, and whether the tool is confirmed to stay limited to the memories.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    }
+  },
   "palaia_automation_create": {
     "annotations": {
       "destructiveHint": false,
@@ -1519,6 +1679,150 @@
           "type": "string"
         }
       },
+      "type": "object"
+    }
+  },
+  "palaia_model_set": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Choose the model for filing and tidying up memories: choice 'tool' with a signed-in tool from the AI tools list, 'api' with provider settings (the key stored first with palaia_secret_set), or 'none'. Takes effect with the next run.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "api": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "description": "An API provider, its model and the monthly spending limit.",
+              "properties": {
+                "base_url": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Base Url"
+                },
+                "model": {
+                  "default": "",
+                  "title": "Model",
+                  "type": "string"
+                },
+                "monthly_limit_usd": {
+                  "default": 10.0,
+                  "maximum": 100000.0,
+                  "minimum": 0.0,
+                  "title": "Monthly Limit Usd",
+                  "type": "number"
+                },
+                "price_input_per_mtok": {
+                  "anyOf": [
+                    {
+                      "minimum": 0.0,
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Price Input Per Mtok"
+                },
+                "price_output_per_mtok": {
+                  "anyOf": [
+                    {
+                      "minimum": 0.0,
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Price Output Per Mtok"
+                },
+                "provider": {
+                  "default": "anthropic",
+                  "enum": [
+                    "anthropic",
+                    "openai",
+                    "gemini",
+                    "xai",
+                    "openai_compatible"
+                  ],
+                  "title": "Provider",
+                  "type": "string"
+                }
+              },
+              "title": "ApiModelSettings",
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "choice": {
+          "enum": [
+            "none",
+            "tool",
+            "api"
+          ],
+          "title": "Choice",
+          "type": "string"
+        },
+        "confirm": {
+          "default": false,
+          "description": "true to really do it. Without it nothing changes: you get a plain description of what would happen, to show the user before asking them.",
+          "type": "boolean"
+        },
+        "tool": {
+          "anyOf": [
+            {
+              "enum": [
+                "claude",
+                "codex",
+                "agy",
+                "grok"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tool"
+        }
+      },
+      "required": [
+        "choice"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_model_status": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": null
+    },
+    "description": "Which model files and tidies up memories (an AI tool on the server, an API key, or none), the API providers, and this month's API spending against its limit.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {},
       "type": "object"
     }
   },
