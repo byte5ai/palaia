@@ -254,7 +254,7 @@ EOF
     # symlink math against the given tree) — no chroot/emulation needed for
     # this step, unlike installing the docker.io package itself above.
     systemctl --root="${rootfs}" enable docker.service palaia.service palaia-http-redirect.service \
-        palaia-updater.path palaia-updater-setup.service
+        palaia-updater.path palaia-updater.service palaia-updater-setup.service
     # Debian ships nftables.service disabled; keep it that way explicitly.
     # Its default /etc/nftables.conf starts with `flush ruleset`, which would
     # wipe Docker's rules and the port-80 redirect alike.

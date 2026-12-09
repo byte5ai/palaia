@@ -1931,7 +1931,9 @@ install_updater() {
         return 0
     fi
     $SUDO systemctl daemon-reload >/dev/null 2>&1 || true
-    $SUDO systemctl enable palaia-updater.path >/dev/null 2>&1 || true
+    # The service runs once at boot too: an update cut off by a power loss
+    # then ends in a final status instead of `running` forever.
+    $SUDO systemctl enable palaia-updater.path palaia-updater.service >/dev/null 2>&1 || true
     if ! $SUDO systemctl restart palaia-updater.path >/dev/null 2>&1; then
         log "WARNING: the update helper did not start ('systemctl status palaia-updater.path' says why); palaia runs, and running this command again updates it."
         return 0
@@ -1966,6 +1968,12 @@ updater_service_unit() {
 # Started by palaia-updater.path; reads /etc/palaia/updater.conf, checks the
 # request, updates, and writes host/update-status.json. Runs as root because
 # it replaces the palaia container; it opens no port.
+#
+# Every end of a run leaves a final status, so the hub never waits for one
+# that is gone: a stop signal is turned into `failed` by the program itself;
+# ExecStopPost runs after every end, also a kill or crash, and turns a status
+# still `running` into `failed`; and at boot the service runs once, which
+# does the same for an update cut off by a power loss.
 [Unit]
 Description=palaia: carry out an update the dashboard asked for
 Documentation=https://github.com/byte5ai/palaia/issues/783
@@ -1975,7 +1983,11 @@ Wants=network-online.target
 [Service]
 Type=oneshot
 ExecStart=/usr/bin/python3 -I /usr/local/lib/palaia/palaia-updater run
+ExecStopPost=/usr/bin/python3 -I /usr/local/lib/palaia/palaia-updater finish
 TimeoutStartSec=3600
+
+[Install]
+WantedBy=multi-user.target
 PALAIA_UPDATER_SERVICE
 }
 
@@ -1994,6 +2006,8 @@ updater_source() {
 # (palaia-updater.service) when the file appears. Nothing listens on a port.
 #
 #   run                 act on the request: check it, update, write the status
+#   finish              after every end of a run (ExecStopPost): a status a
+#                       killed or crashed run left `running` becomes `failed`
 #   setup ...           write the configuration, create `host/` (owned by the
 #                       hub's user) and `host/updater.json`, which tells the
 #                       hub that the update button works here
@@ -2034,6 +2048,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -2115,6 +2130,32 @@ class Rejected(Exception):
 
 class RegistryError(Exception):
     pass
+
+
+class Stopped(BaseException):
+    """A stop signal (systemctl stop, shutdown, timeout) arrived mid-run."""
+
+
+def _on_signal(signum: int, _frame: object) -> None:
+    raise Stopped(signal.Signals(signum).name)
+
+
+#: Why a run ended early, as systemd reports it to ExecStopPost ($SERVICE_RESULT).
+_SERVICE_RESULTS = {
+    "signal": "it was killed",
+    "core-dump": "it crashed",
+    "timeout": "it ran out of time",
+    "exit-code": "it failed",
+    "oom-kill": "the server ran out of memory",
+    "watchdog": "it stopped answering",
+}
+
+
+def stopped_message(version: str, why: str) -> str:
+    what = f"The update to {version}" if version else "The update"
+    return (
+        f"{what} stopped before it finished because {why}; check which version of palaia runs now."
+    )
 
 
 # --- versions -----------------------------------------------------------------
@@ -2525,8 +2566,11 @@ class Run:
             "finished_at": None,
         }
         self.log_path: str | None = None
+        #: A final state (done, failed, rejected) has been written.
+        self.final = False
 
     def write(self, state: str, message: str) -> None:
+        self.final = state != "running"
         self.status["state"] = state
         self.status["message"] = message
         self.status["log_tail"] = log_tail(self.log_path)
@@ -2575,17 +2619,23 @@ class Run:
                 log.write(f"palaia-updater: could not start {argv[0]}: {exc}\n".encode())
                 return 127
             deadline = time.monotonic() + STEP_TIMEOUT
-            while True:
-                try:
-                    return proc.wait(timeout=POLL_SECONDS)
-                except subprocess.TimeoutExpired:
-                    pass
-                self.reject_newcomer()
-                if time.monotonic() > deadline:
-                    proc.kill()
-                    proc.wait()
-                    log.write(b"palaia-updater: stopped after the time limit\n")
-                    return 124
+            try:
+                while True:
+                    try:
+                        return proc.wait(timeout=POLL_SECONDS)
+                    except subprocess.TimeoutExpired:
+                        pass
+                    self.reject_newcomer()
+                    if time.monotonic() > deadline:
+                        proc.kill()
+                        proc.wait()
+                        log.write(b"palaia-updater: stopped after the time limit\n")
+                        return 124
+            except BaseException:
+                # Stopped (or crashed) while it ran: never leave it behind.
+                proc.kill()
+                proc.wait()
+                raise
 
     def on(self, image_id: str | None) -> bool:
         return (
@@ -2776,12 +2826,15 @@ def act(run: Run, raw: bytes | None) -> None:
             update_installer(run, version, work)
         else:
             update_pi(run, version)
-    except Exception as exc:  # noqa: BLE001 - every failure must end in a status
-        run.note(f"unexpected error: {exc!r}")
-        run.write(
-            "failed",
-            f"The update to {version} stopped on an unexpected error; check that palaia runs.",
-        )
+    except BaseException as exc:  # every way out of a run ends in a final status
+        if isinstance(exc, Stopped):
+            why = f"the update helper was stopped ({exc})"
+        else:
+            why = "the update helper hit an unexpected error"
+        run.note(f"{why}: {exc!r}")
+        run.write("failed", stopped_message(version, why))
+        if not isinstance(exc, Exception):
+            raise
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
@@ -2793,6 +2846,8 @@ def cmd_run() -> int:
     except (OSError, ValueError) as exc:
         say(f"cannot start: {exc}")
         return 1
+    for signum in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+        signal.signal(signum, _on_signal)
     lock = os.open(LOCK, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
     run = Run(host, cfg)
     try:
@@ -2811,26 +2866,68 @@ def cmd_run() -> int:
         # Nothing to do; a request an interrupted run took is cleared, and a
         # status it left `running` says that it stopped.
         host.remove(TAKEN)
-        _close_interrupted(host)
+        _close_interrupted(host, "the server restarted or the update helper was stopped")
         return 0
     try:
         act(run, host.read(TAKEN))
+    except BaseException as exc:
+        # Ended before act() wrote a final state (a stop signal while it
+        # checked the request, say): the consumed request still gets one.
+        if not run.final:
+            why = (
+                f"the update helper was stopped ({exc})"
+                if isinstance(exc, Stopped)
+                else "the update helper hit an unexpected error"
+            )
+            with contextlib.suppress(Exception):
+                run.write("failed", stopped_message(run.status["version"], why))
+        if isinstance(exc, Stopped):
+            return 1
+        raise
     finally:
         host.remove(TAKEN)
     return 0
 
 
-def _close_interrupted(host: HostDir) -> None:
+def _close_interrupted(host: HostDir, why: str) -> None:
+    """A status left `running` by a run that is gone becomes `failed`, so the
+    hub never waits for it."""
     raw = host.read(STATUS, MAX_MANIFEST_BYTES)
     try:
         status = json.loads(raw or b"")
     except (ValueError, UnicodeDecodeError):
         return
     if isinstance(status, dict) and status.get("state") == "running":
+        version = status.get("version")
         status["state"] = "failed"
-        status["message"] = "The update stopped before it finished (the server restarted)."
+        status["message"] = stopped_message(version if valid_version(version) else "", why)
         status["finished_at"] = now()
         host.write_json(STATUS, status)
+        say(f"failed: {status['message']}")
+
+
+def cmd_finish() -> int:
+    """ExecStopPost: runs after every end of palaia-updater.service, also
+    when the run was killed or crashed and could not write its own status."""
+    try:
+        cfg = load_config()
+        host = HostDir(cfg["host_dir"])
+        lock = os.open(LOCK, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    except (OSError, ValueError) as exc:
+        say(f"cannot check the last run: {exc}")
+        return 0
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return 0  # a run is still going; it writes its own status
+    result = os.environ.get("SERVICE_RESULT", "")
+    if result == "success" and not host.exists(TAKEN):
+        why = "the update helper ended without a final word"
+    else:
+        why = f"the update helper ended early: {_SERVICE_RESULTS.get(result, 'it stopped')}"
+    host.remove(TAKEN)
+    _close_interrupted(host, why)
+    return 0
 
 
 # --- setup --------------------------------------------------------------------
@@ -2906,6 +3003,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="palaia-updater")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("run")
+    sub.add_parser("finish")
     setup = sub.add_parser("setup")
     setup.add_argument("--kind", choices=("installer", "pi"))
     setup.add_argument("--host-dir")
@@ -2915,6 +3013,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.command == "run":
         return cmd_run()
+    if args.command == "finish":
+        return cmd_finish()
     if args.kind and not (args.host_dir and args.host_dir.startswith("/")):
         parser.error("--kind needs an absolute --host-dir")
     return cmd_setup(args)

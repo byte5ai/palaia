@@ -148,7 +148,7 @@ done
 grep -qx 'PathExists=/var/lib/docker/volumes/palaia_home/_data/host/update-request.json' \
     "${ROOTFS}/etc/systemd/system/palaia-updater.path" \
     || fail "palaia-updater.path does not watch palaia_home's host/update-request.json"
-for unit in palaia-updater.path palaia-updater-setup.service; do
+for unit in palaia-updater.path palaia-updater.service palaia-updater-setup.service; do
     [ -L "${ROOTFS}/etc/systemd/system/multi-user.target.wants/${unit}" ] \
         || fail "${unit} is not enabled — no multi-user.target.wants symlink found"
 done

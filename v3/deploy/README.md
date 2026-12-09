@@ -487,7 +487,13 @@ and [`palaia-updater.service`](pi-image/systemd/palaia-updater.service)).
   environment file).
 - **What it reports.** Progress and result go to `host/update-status.json`
   (`running`, `done`, `failed` or `rejected`, the versions, one plain
-  sentence and the last log lines), which the dashboard shows.
+  sentence and the last log lines), which the dashboard shows. Every end
+  of a run leaves `done`, `failed` or `rejected` there, never `running`:
+  a stop (`systemctl stop`, shutdown, time limit) is caught and written as
+  `failed`; after a kill or crash the unit's `ExecStopPost` step
+  (`palaia-updater finish`) does it; and the service also runs once at
+  boot, which closes an update cut off by a power loss. The hub can then
+  ask again.
   `host/updater.json` (`{"kind": "installer" | "pi", "updater_version": 1}`)
   tells the hub that the button works here.
 - **What it cannot do.** It never downgrades, never installs another image,

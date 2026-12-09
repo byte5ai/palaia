@@ -22,11 +22,27 @@ import pytest
 SCRIPT = Path(__file__).resolve().parents[3] / "deploy" / "get-palaia.sh"
 
 
+_HEREDOC = re.compile(r"<<-?\s*'?([A-Za-z_][A-Za-z0-9_]*)'?")
+
+
 def _function(name: str) -> str:
-    text = SCRIPT.read_text(encoding="utf-8")
-    match = re.search(rf"^{name}\(\) \{{\n.*?^\}}\n", text, re.S | re.M)
-    assert match, f"get-palaia.sh no longer defines {name}()"
-    return match.group(0)
+    """The function's source, up to its closing brace; a heredoc inside it
+    (the embedded update helper) may hold a `}` line of its own."""
+    lines = SCRIPT.read_text(encoding="utf-8").splitlines(keepends=True)
+    start = f"{name}() {{\n"
+    assert start in lines, f"get-palaia.sh no longer defines {name}()"
+    body: list[str] = []
+    until = None
+    for line in lines[lines.index(start) :]:
+        body.append(line)
+        if until is not None:
+            if line.rstrip("\n") == until:
+                until = None
+        elif line == "}\n":
+            return "".join(body)
+        elif heredoc := _HEREDOC.search(line):
+            until = heredoc.group(1)
+    raise AssertionError(f"{name}() in get-palaia.sh never closes")
 
 
 def _run(body: str, env: dict[str, str], tmp_path: Path) -> subprocess.CompletedProcess[str]:
@@ -1970,7 +1986,7 @@ def test_the_updater_watches_the_named_volumes_host_folder(tmp_path: Path) -> No
     assert (mount / "host" / "updater.json").read_text(encoding="utf-8").count('"installer"') == 1
     assert (tmp_path / "fake" / "systemctl.log").read_text(encoding="utf-8").splitlines() == [
         "systemctl daemon-reload",
-        "systemctl enable palaia-updater.path",
+        "systemctl enable palaia-updater.path palaia-updater.service",
         "systemctl restart palaia-updater.path",
     ]
 

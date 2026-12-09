@@ -15,6 +15,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -434,8 +435,10 @@ def test_the_service_runs_the_installed_program_once_and_listens_nowhere() -> No
     lines = _directives(SYSTEMD / "palaia-updater.service")
     assert "Type=oneshot" in lines
     assert "ExecStart=/usr/bin/python3 -I /usr/local/lib/palaia/palaia-updater run" in lines
-    # Started only by the path unit: no [Install] of its own, no socket.
-    assert "[Install]" not in lines
+    # After every end of a run, also a kill or crash: no status stays `running`.
+    assert "ExecStopPost=/usr/bin/python3 -I /usr/local/lib/palaia/palaia-updater finish" in lines
+    # Once at boot as well, for an update cut off by a power loss.
+    assert "WantedBy=multi-user.target" in lines
     assert not any(line.startswith(("Listen", "Sockets=")) for line in lines)
     assert not list(SYSTEMD.glob("*.socket"))
 
@@ -1030,3 +1033,125 @@ def test_pi_setup_waits_for_palaia_before_it_touches_the_volume(pi: Host) -> Non
         "kind": "pi",
         "updater_version": 1,
     }
+
+
+# --- every end of a run leaves a final status -------------------------------------
+# The hub refuses new requests while the status says `running`; a run that
+# is stopped, killed or cut off must never leave it there.
+
+SLOW_INSTALL = (
+    'if [ -f "$OUT/slow" ]; then echo $$ > "$OUT/installer.pid"; touch "$OUT/started"; '
+    "exec sleep 60; fi\n" + GOOD_INSTALL
+)
+
+
+def _start_slow_run(host: Host) -> subprocess.Popen[str]:
+    host.serve_installer("3.0.0-rc14", SLOW_INSTALL)
+    (host.tmp / "out" / "slow").touch()
+    host.request()
+    proc = subprocess.Popen(
+        [sys.executable, "-I", str(UPDATER), "run"],
+        env=host.env(),
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
+    for _ in range(400):
+        if (host.tmp / "out" / "started").exists():
+            break
+        time.sleep(0.05)
+    assert (host.tmp / "out" / "started").exists(), "the installer never started"
+    assert host.status()["state"] == "running"
+    return proc
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+def test_a_stopped_run_writes_failed_and_stops_what_it_started(host: Host) -> None:
+    """systemctl stop, a shutdown or the unit's time limit send SIGTERM."""
+    proc = _start_slow_run(host)
+    installer = int((host.tmp / "out" / "installer.pid").read_text())
+    proc.send_signal(signal.SIGTERM)
+    out, _ = proc.communicate(timeout=30)
+    assert proc.returncode == 1, out
+    status = host.status()
+    assert (status["request_id"], status["state"]) == (RID, "failed")
+    assert status["message"] == (
+        "The update to 3.0.0-rc14 stopped before it finished because the update helper "
+        "was stopped (SIGTERM); check which version of palaia runs now."
+    )
+    assert status["finished_at"] is not None
+    assert host.leftovers() == []
+    for _ in range(100):
+        if not _alive(installer):
+            break
+        time.sleep(0.05)
+    assert not _alive(installer), "the installer it started was left running"
+
+
+def test_a_killed_run_is_closed_by_finish_and_the_next_request_goes_through(host: Host) -> None:
+    """SIGKILL (or a crash) leaves no chance to write; ExecStopPost's
+    `finish` then turns the leftover `running` into `failed`."""
+    proc = _start_slow_run(host)
+    installer = int((host.tmp / "out" / "installer.pid").read_text())
+    proc.kill()
+    proc.communicate(timeout=30)
+    os.kill(installer, signal.SIGKILL)  # systemd ends the whole unit; here by hand
+    assert host.status()["state"] == "running"
+    assert host.leftovers() == ["update-request.json.taken"]
+
+    result = host.run("finish", SERVICE_RESULT="signal", EXIT_CODE="killed", EXIT_STATUS="KILL")
+    assert result.returncode == 0, result.stdout + result.stderr
+    status = host.status()
+    assert (status["request_id"], status["state"]) == (RID, "failed")
+    assert status["message"] == (
+        "The update to 3.0.0-rc14 stopped before it finished because the update helper "
+        "ended early: it was killed; check which version of palaia runs now."
+    )
+    assert host.leftovers() == []
+
+    # The hub can ask again, and this time it goes through.
+    (host.tmp / "out" / "slow").unlink()
+    host.request(rid=OTHER_RID)
+    host.run()
+    assert (host.status()["request_id"], host.status()["state"]) == (OTHER_RID, "done")
+
+
+def test_finish_leaves_a_finished_status_as_it_is(host: Host) -> None:
+    host.serve_installer("3.0.0-rc14", GOOD_INSTALL)
+    host.request()
+    host.run()
+    before = (host.host / "update-status.json").read_bytes()
+    result = host.run("finish", SERVICE_RESULT="success")
+    assert result.returncode == 0
+    assert (host.host / "update-status.json").read_bytes() == before
+
+
+def test_finish_never_touches_a_run_that_is_still_going(host: Host) -> None:
+    running = {"request_id": RID, "state": "running", "version": "3.0.0-rc14"}
+    (host.host / "update-status.json").write_text(json.dumps(running), encoding="utf-8")
+    fd = os.open(host.lock, os.O_RDWR | os.O_CREAT, 0o600)
+    fcntl.flock(fd, fcntl.LOCK_EX)
+    try:
+        result = host.run("finish", SERVICE_RESULT="exit-code")
+    finally:
+        os.close(fd)
+    assert result.returncode == 0
+    assert host.status() == running
+
+
+def test_a_boot_run_closes_an_update_cut_off_by_a_power_loss(host: Host) -> None:
+    """At boot the service runs once without a request (WantedBy=)."""
+    running = {"request_id": RID, "state": "running", "version": "3.0.0-rc14"}
+    (host.host / "update-status.json").write_text(json.dumps(running), encoding="utf-8")
+    result = host.run()
+    assert result.returncode == 0
+    assert host.status()["state"] == "failed"
+    assert "the server restarted or the update helper was stopped" in host.status()["message"]

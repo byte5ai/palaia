@@ -2,6 +2,12 @@
 # Started by palaia-updater.path; reads /etc/palaia/updater.conf, checks the
 # request, updates, and writes host/update-status.json. Runs as root because
 # it replaces the palaia container; it opens no port.
+#
+# Every end of a run leaves a final status, so the hub never waits for one
+# that is gone: a stop signal is turned into `failed` by the program itself;
+# ExecStopPost runs after every end, also a kill or crash, and turns a status
+# still `running` into `failed`; and at boot the service runs once, which
+# does the same for an update cut off by a power loss.
 [Unit]
 Description=palaia: carry out an update the dashboard asked for
 Documentation=https://github.com/byte5ai/palaia/issues/783
@@ -11,4 +17,8 @@ Wants=network-online.target
 [Service]
 Type=oneshot
 ExecStart=/usr/bin/python3 -I /usr/local/lib/palaia/palaia-updater run
+ExecStopPost=/usr/bin/python3 -I /usr/local/lib/palaia/palaia-updater finish
 TimeoutStartSec=3600
+
+[Install]
+WantedBy=multi-user.target

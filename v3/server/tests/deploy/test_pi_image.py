@@ -632,7 +632,7 @@ def test_build_sh_installs_and_enables_the_updater() -> None:
         )
     assert re.search(
         r"systemctl --root=.* enable [^\n]*\\\n"
-        r"\s*palaia-updater\.path palaia-updater-setup\.service",
+        r"\s*palaia-updater\.path palaia-updater\.service palaia-updater-setup\.service",
         build_sh,
     )
 
@@ -682,6 +682,11 @@ def test_inspect_sh_checks_the_updater_against_what_build_sh_installs() -> None:
     assert "Environment=PALAIA_IMAGE=ghcr\\.io/byte5ai/palaia:${CHANNEL}" in inspect_sh
     assert f"EnvironmentFile=-{_updater_conf()['env_file']}" in inspect_sh
     assert f"PathExists={_updater_conf()['host_dir']}/update-request.json" in inspect_sh
-    for unit in ("palaia-updater.path", "palaia-updater-setup.service"):
-        assert unit in inspect_sh
+    enabled = re.search(r"for unit in (palaia-updater[^;]*); do\n    \[ -L", inspect_sh)
+    assert enabled, "inspect.sh no longer checks which updater units are enabled"
+    assert enabled.group(1).split() == [
+        "palaia-updater.path",
+        "palaia-updater.service",
+        "palaia-updater-setup.service",
+    ]
     assert "/usr/bin/python3" in inspect_sh
