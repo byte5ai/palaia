@@ -21,8 +21,13 @@ spec PR, not code drift.
 
 1. **Two tiers.** INGEST (create a new note in the right place, or append
    observations to an existing one) is autonomous. MAINTENANCE (rewrite,
-   merge, rename, retire, move, dedupe existing notes) is NEVER autonomous:
-   it becomes a `review/` proposal per format spec §8, and a human approves.
+   merge, rename, retire, move, dedupe existing notes) is never done by the
+   curator session itself: it becomes a `review/` proposal per format spec
+   §8, and a human approves. The one exception is a memory whose user chose
+   automatic consolidation (SPEC-702, `mode: auto`): there the consolidation
+   run applies MAINTENANCE plans without approval, but still only through
+   hub code that checks each plan against SPEC-702's guards and journals it
+   for undo — the model never holds a MAINTENANCE write tool.
 2. **The tool surface IS the policy — enforced server-side.** The curator
    session authenticates with a dedicated curator token whose profile exposes
    ONLY: `search`, `read`, `list`, `recent_activity`, `build_context`,
@@ -78,7 +83,10 @@ live; absence is fine — format-spec defaults apply), (c) the capture itself.
    SPEC-201 (`inbox.captured`, debounced) plus interval fallback; per-capture
    bounded LLM sessions via a **config-driven runner command** (default:
    headless `claude -p` with strict MCP config pointing only at the curator
-   profile; the command template is provider-neutral config).
+   profile; the command template is provider-neutral config). Which model
+   runs, and whether the curator runs at all, is chosen by the user through
+   SPEC-701 (AI tools on the host, or an API key) and asked during setup
+   (SPEC-702 "The user decides").
 2. Curator gateway profile + scope middleware per policy rule 2.
 3. Verification + retry + retirement per rule 3; apply pass per rule 4.
 4. Audit: outcomes to stash (`ops:curator.*`) + events on the bus; failures
