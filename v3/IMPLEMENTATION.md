@@ -223,6 +223,23 @@ the in-flight issue-fix PRs to land first).
 | [604](specs/SPEC-604-backup-restore.md) | Backup & restore floor | 401, 501 | Sonnet 5 | high | **Fable 5 security review** (admin-gated secret-bearing endpoint) |
 | [605](specs/SPEC-605-setup-page.md) | Setup page: join the tailnet in the browser (#550) | 601 | Opus 5 | high | owner live onboarding test |
 
+## 4g. Phase 7 SPEC index (owner-directed, 2026-12-09: "a process that sifts, sorts, rearranges and dedupes memories — at least optionally fully automatic")
+
+Scope set with the owner: consolidation is the user's choice, asked during
+setup and before every import writes anything; the model preferably comes
+from an AI tool the user already has on the palaia server (Claude, Codex,
+Antigravity, Grok) with their own subscription, an API key is the second
+choice. Large imports become resumable background jobs (issue #782).
+
+Waves: **7a** = 701 (host helper, detection, runners) → **7b** = 702
+(consolidation; needs 701's runners and #782's job model for the import
+question).
+
+| SPEC | Title | Depends on | Model | Effort | Review gate |
+|---|---|---|---|---|---|
+| [701](specs/SPEC-701-model-access.md) | Model access: AI tools on the host, API keys | 206, 501, 601 | Opus 5 | high | **cross-provider security review** (host helper) |
+| [702](specs/SPEC-702-consolidation.md) | Memory consolidation, optionally automatic | 206, 701, 111, 104 | Opus 5 | high | owner test on a real imported memory |
+
 ## 5. Phase 2 work packages (superseded by §4b — kept for provenance)
 
 | Package | Content | Model | Effort |
