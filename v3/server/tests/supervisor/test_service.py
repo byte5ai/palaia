@@ -123,6 +123,13 @@ async def test_the_same_spec_keeps_the_container_and_a_new_one_replaces_it(
     assert status.image == newer
     # The data volume survives an update.
     assert "palaia-addon-browser-data" in fake_docker.volumes
+    # The running old container got its stop (SIGTERM, grace period)
+    # before it was removed, so it could write its profile out (#807).
+    old_calls = [c for c in fake_docker.calls if f"/containers/{first}" in c]
+    assert [c.split()[0] + " " + c.rsplit("/", 1)[-1] for c in old_calls][-2:] == [
+        "POST stop",
+        f"DELETE {first}",
+    ]
 
 
 async def test_a_stopped_add_on_is_started_by_apply(
@@ -191,6 +198,18 @@ async def test_remove_deletes_container_network_and_data(
     assert "palaia-addon-browser" not in fake_docker.networks
     assert "palaia-addon-browser-data" not in fake_docker.volumes
     assert (await supervisor.status("browser")).state == "missing"
+
+
+async def test_remove_stops_a_running_add_on_before_removing_it(
+    engine: DockerEngine, fake_docker: FakeDocker
+) -> None:
+    supervisor = await _supervisor(engine, fake_docker, hub=None)
+    await supervisor.apply("browser", _spec())
+    container_id = fake_docker.containers["palaia-addon-browser"]["Id"]
+    await supervisor.remove("browser")
+    calls = [c for c in fake_docker.calls if f"/containers/{container_id}" in c]
+    assert calls[-2].startswith("POST ") and calls[-2].endswith("/stop")
+    assert calls[-1].startswith("DELETE ")
 
 
 async def test_remove_can_keep_the_data(engine: DockerEngine, fake_docker: FakeDocker) -> None:

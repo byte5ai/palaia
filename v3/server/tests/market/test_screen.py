@@ -18,7 +18,13 @@ from starlette.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 from websockets.sync.server import Server, ServerConnection, serve
 
-from palaia_hub.market.screen import ADD_ON_ENDED, CLOSE_NO_SCREEN, CLOSE_UNREACHABLE
+from palaia_hub.market.screen import (
+    ADD_ON_ENDED,
+    CLOSE_NO_SCREEN,
+    CLOSE_UNREACHABLE,
+    MAX_MESSAGE_BYTES,
+    TOO_BIG,
+)
 from palaia_hub.modes.cloud_entry import ENTRY_HEADER
 from palaia_hub.security.cross_site import WEBSOCKET_REFUSED_CODE
 
@@ -42,6 +48,9 @@ def websockify() -> Iterator[int]:
             if message == b"hang up":
                 connection.close()
                 return
+            if message == b"flood":
+                connection.send(b"x" * (MAX_MESSAGE_BYTES + 1))
+                continue
             connection.send(message)
 
     server: Server = serve(handler, "127.0.0.1", 0)
@@ -196,3 +205,23 @@ async def test_the_add_on_ending_the_screen_is_told_apart_from_a_normal_close(
         assert closed["type"] == "websocket.close"
         assert closed["code"] == CLOSE_UNREACHABLE
         assert closed["reason"] == ADD_ON_ENDED
+
+
+async def test_a_message_over_the_limit_closes_the_screen_with_its_own_reason(
+    tmp_path: Path, http_upstream: HttpUpstream, websockify: int
+) -> None:
+    # #807: the hub assembles each message from the add-on in memory, so
+    # one over the limit ends the screen instead of being taken in.
+    production = await _hub(tmp_path, _fake(http_upstream))
+    async with _running(production) as http:
+        await _installed(http, http_upstream, web_port=websockify)
+        client = TestClient(production.app, base_url="http://testserver")
+
+        with client.websocket_connect(f"{SCREEN}?ticket={await _ticket(http)}") as ws:
+            ws.send_bytes(b"small")
+            assert ws.receive_bytes() == b"small"
+            ws.send_bytes(b"flood")
+            closed = ws.receive()
+        assert closed["type"] == "websocket.close"
+        assert closed["code"] == CLOSE_UNREACHABLE
+        assert closed["reason"] == TOO_BIG

@@ -260,6 +260,25 @@ the `:beta` channel.
 
 ### Fixed
 
+- **An add-on stops cleanly before it is updated or removed.** palaia
+  ended its container at once, so an add-on could not save what it was
+  doing, for example the browser its sign-ins. It now gets ten seconds to
+  shut down. (#807)
+- **A failed add-on update brings back the version that worked.** When the
+  new version did not start, the add-on stayed broken; palaia now starts
+  the previous version again and says so. (#807)
+- **Two add-ons can no longer end up with the same storage.** Add-ons whose
+  names differ only in `.` or `_` (`acme.tool`, `acme_tool`) shared one
+  container name, so installing the second could replace the first and
+  delete its data. Each add-on now gets its own name, and an install that
+  would clash with an installed add-on is refused before anything starts.
+  (#807)
+- **A refused add-on setting no longer repeats your secret.** The message
+  for a setting palaia could not use listed every value entered, keys and
+  passwords too; it now names only the setting and what is wrong. (#807)
+- **An add-on's screen cannot use up the server's memory.** palaia passes
+  on a message from an add-on's screen of up to 4 MiB; a larger one closes
+  the screen with a message saying why. (#807)
 - **The cloud check in setup speaks German too.** In the German setup,
   step 4 named each check in German, but the result under it ("sign-in
   details found for …") was still English. Each result, also the reason a
