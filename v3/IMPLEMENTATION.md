@@ -239,6 +239,12 @@ question).
 |---|---|---|---|---|---|
 | [701](specs/SPEC-701-model-access.md) | Model access: AI tools on the host, API keys | 206, 501, 601 | Opus 5 | high | **cross-provider security review** (host helper) |
 | [702](specs/SPEC-702-consolidation.md) | Memory consolidation, optionally automatic | 206, 701, 111, 104 | Opus 5 | high | owner test on a real imported memory |
+| [703](specs/SPEC-703-admin-over-mcp.md) | palaia administered over MCP (`hub:admin`) | 203, 301, 501, 604 | Opus 5 | high | **cross-provider security review** |
+
+Also owner-directed on 2026-12-09: SPEC-501's amendment (update channel
+choice, default `stable`, `beta` = newest of both, update button through a
+host updater; issue #783). Order: 501 amendment → 703 (its update tools
+call the amendment's service).
 
 ## 5. Phase 2 work packages (superseded by §4b — kept for provenance)
 
