@@ -262,7 +262,7 @@ the `:beta` channel.
   palaia creates one network through which add-ons with internet access
   reach the internet; it stayed after the last such add-on was removed. It
   is now removed with it, and kept while an add-on that uses it is only
-  stopped. (#807)
+  stopped. (#813)
 - **A note's YAML can no longer use up the server's memory.** Frontmatter
   whose YAML aliases repeat each other (`b: [*a, *a]`, `c: [*b, *b]`, …)
   unfolds from a few hundred bytes into billions of values; indexing such
