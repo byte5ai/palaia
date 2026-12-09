@@ -195,6 +195,8 @@ the `:beta` channel.
   such frontmatter as broken: the note is flagged and left untouched like
   any note with broken frontmatter, and an import lists the file with the
   reason. Aliases that repeat a little still work. (#776)
+- **A file-locking library the hub uses (`filelock`) is updated to 4.3.0**,
+  which closes 30 security advisories published against 4.2.7.
 
 ## 3.0.0-rc13 — 2026-11-30 (release candidate)
 
