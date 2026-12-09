@@ -6,6 +6,7 @@ or login with a known tool; the hub cannot pass flags or commands".
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import stat
@@ -173,7 +174,9 @@ def test_foreign_peer_uid_is_closed_without_reply(start_helper: Any, henv: Helpe
     henv.add_tool("claude", signed_in=True)
     client = start_helper(PALAIA_TOOLS_HUB_UID=str(os.getuid() + 1))
     conn = client.connect()
-    conn.send({"op": "detect", "refresh": False})
+    # The helper may close the connection before the request is written.
+    with contextlib.suppress(BrokenPipeError, ConnectionResetError):
+        conn.send({"op": "detect", "refresh": False})
     assert conn.frame(timeout=10) is None
     assert conn.raw == b""
     # Nothing was run for the stranger.
