@@ -8,7 +8,7 @@ to understand it before they trust it.
 ## What you get, in detail
 
 Grouped by what it does for you, not by what module it lives in. Every item below
-ships in `3.0.0-rc13` unless it says it is planned; the full list is in
+ships in `3.0.0-rc14` unless it says it is planned; the full list is in
 [`CHANGELOG.md`](../CHANGELOG.md).
 
 ### Memory that outlives the session
@@ -40,6 +40,20 @@ ships in `3.0.0-rc13` unless it says it is planned; the full list is in
   where it belongs; an asynchronous curator files, merges and de-duplicates it.
   Adding knowledge is autonomous; rewriting or retiring existing notes only ever
   becomes a proposal you approve.
+- **Bring the memory you already have.** Tell any connected AI "bring my old memory
+  into palaia" (German: "Hol mein altes Gedächtnis nach palaia"): it asks which tools
+  held it, shows a preview and imports on your go; setup asks about it once at its
+  end. 25 sources: memory files of AI tools (Claude Code, Codex, Gemini CLI, Cline,
+  Cursor, OpenClaw, Hermes Agent, Letta), memory tools (palaia v2, basic-memory,
+  MemPalace, Mem0), what claude.ai, ChatGPT and Gemini remember (through a prompt
+  you paste there), note apps (Obsidian, Logseq, Foam, Dendron, Joplin, Evernote,
+  Roam Research, Notion) and any Markdown folder. The same import runs through the
+  AI's own tools, the dashboard (Memories › Import) and `palaia import`. It only
+  adds, and running it again brings only what is new; attachments are not imported
+  yet. Machine-extracted memories (chat apps, MemPalace facts, Mem0) land in the
+  inbox for the curator
+  ([bring your existing memory](../site/docs/src/content/docs/bring-your-memory.md),
+  [mappings](import-mappings.md)).
 - **Skills that teach your tools to save and look things up on their own**, so you
   stop having to ask every time.
 - **A status check on every connection** (`memory_status`): an agent can see which

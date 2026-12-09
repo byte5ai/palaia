@@ -10,7 +10,104 @@ ADRs, phase-gate records, SPEC index docs, CI and release plumbing) are left
 out on purpose; they moved the project forward but nothing in them is a
 capability a user would notice.
 
-## Unreleased
+## 3.0.0-rc14 — 2026-12-09 (release candidate)
+
+Bring the memory you already have into palaia, from about 25 tools and
+apps, through your AI tool, the dashboard or the command line; the server
+password goes into a password window; and fixes for setup, add-ons and
+notes whose YAML could use up the server's memory. Still a pre-release —
+the `:beta` channel.
+
+### Import
+
+- **Ask your AI to bring your old memory along.** Say "bring my old memory
+  into palaia" (or "Hol mein altes Gedächtnis nach palaia") to any
+  connected AI tool: it asks which tools held your memory, where it is and
+  which palaia memory it goes into, says how to get each one out, and shows
+  the preview before importing. Each memory serves this guide as the
+  `import_guide` tool and the `migration_guide` resource; the new
+  `palaia-migrate` skill carries the same text. The docs page "Bring your
+  existing memory" lists every source with its status. (#744)
+- **Setup asks about the memory you already have.** At its end, once an AI
+  app has saved and found a note and your apps are connected, the setup
+  guide asks once whether you keep notes or an AI memory somewhere else
+  (Claude, ChatGPT, Obsidian, another memory tool). Yes: it brings it in
+  with you, first a preview, then the import on your go. Not now: it tells
+  you how to start it any time, by telling any AI app connected to palaia
+  "bring my old memory into palaia" (German: "Hol mein altes Gedächtnis
+  nach palaia"). The setup's last page in the dashboard says the same, in
+  English and German. Nothing in the old tool is changed. (#745)
+- **Import in the dashboard.** Memories › Import takes a zip of up to
+  16 MB from another tool, lets you pick the memory and say where the files
+  come from (or let palaia recognise it), and first shows what would be
+  created and every file it cannot take, with the reason. Only your go
+  imports; a progress count runs while it does. In English and German.
+  (#739)
+- **Your AI tool can import for you.** Each memory has two new tools for a
+  connected AI tool: one previews an import, the other imports, in batches
+  of up to 200 files and 4 MB. Both need a connection that may write; the
+  preview says which memory it would write into. Sending a batch twice
+  imports nothing twice. (#739)
+- **`palaia import` tells where your files come from.** `palaia import
+  auto` recognises which of the 25 sources a folder, a .zip or a single
+  export file comes from; when the files fit two equally well, it asks you
+  to name the source instead of guessing. `palaia import <source>`
+  names it yourself. (#739, #743)
+- **`palaia import` in the Docker install.** The deploy guide shows how to
+  copy an export into the container and run the import there, for exports
+  too big for the dashboard. (#739)
+- **Zips with bzip2 or LZMA compression.** An import reads the files of a
+  zip packed with standard compression. A file packed with bzip2 or LZMA
+  is listed in the report with the fix (zip it again with standard
+  compression) instead of being unpacked: a few KB of such a file could
+  use up the server's memory. (#776)
+- **Memories from 14 more tools.** The import reads the memory files of
+  Claude Code, Codex, Gemini CLI, Cline, Cursor, OpenClaw, Hermes Agent,
+  Letta and MemPalace exports, the notes of Obsidian, Logseq, Foam,
+  Dendron and Joplin, and any folder of Markdown files. It knows each
+  tool's layout: titles, tags, aliases and the original dates land in the
+  note, links between the imported notes keep working, instruction files
+  such as `CLAUDE.md` or Cursor rules become rules, Hermes and MemPalace
+  files become one note per entry, and settings, persona and generated
+  files are reported instead of imported. `auto` recognises the tool and
+  asks when a folder fits two. (#740)
+- **Bring along what claude.ai, ChatGPT and Gemini remember about you.**
+  These apps give no file of their memory, so palaia gives you a prompt for
+  each: paste it into a chat there and import the answer through your AI
+  tool, the dashboard or `palaia import claude-ai|chatgpt|gemini-app` (or
+  `auto`). Every memory lands in the inbox for the curator, with the app,
+  its category and the date it was saved. Lines that are no memory are
+  listed with the reason, and importing the same answer again adds
+  nothing. The prompts are in the migration guide and in
+  `docs/import-mappings.md`, which also says plainly that Copilot and
+  Windsurf memories have no way out. (#741)
+- **Bring your MemPalace knowledge graph and your Mem0 memories.**
+  `palaia import mempalace` reads the facts MemPalace's own
+  `mempalace_kg_timeline` tool lists; `palaia import mem0` reads what Mem0's
+  own listing returns (the Python library, the platform, or `mem0 list
+  --output json`). Each fact or memory lands in the inbox for the curator,
+  or as notes with `--as note`; facts that are no longer true come along as
+  history, and memories Mem0 replaced or let expire are left out unless you
+  ask for them. Your Mem0 API key stays on your computer. Running the
+  import again brings only what is new. (#742)
+- **Import from Evernote, Roam Research and Notion.** `palaia import
+  evernote|roam|notion` (or `auto`, or Memories › Import) reads Evernote
+  `.enex` files, a Roam "Export All → JSON" and a Notion "Markdown & CSV"
+  export. Notes keep their created and edited times, tags, checklists,
+  tables and code; links between notes, Roam block references and Notion
+  relations point at the imported notes, and Notion database properties
+  become searchable fields. Attachments are not imported yet: the report
+  names each one, and an Evernote note also says where one sat. For
+  Bear and Apple Notes, which have no importer of their own, and for
+  Logseq DB graphs and Joplin, `docs/import-mappings.md` says what to
+  export. (#743)
+- **Imported v2 tasks reach the curator.** A v2 task lands in the inbox as
+  a capture; it now carries the capture id the curator needs, so the
+  curator files it instead of skipping it. Running the import again never
+  brings back a capture the curator has already filed. (#739)
+- **No import into a memory palaia cannot write.** A memory made by a newer
+  palaia is refused already at the preview, with what to do, instead of
+  failing at the first note. (#739)
 
 ### Install
 
@@ -57,6 +154,18 @@ capability a user would notice.
   your private network before it reports a failure: a login that finished
   just as the page closed carries on with the install. (#732)
 
+### Add-ons
+
+- **Browse leaves out add-ons palaia cannot run.** The public MCP registry
+  lists thousands of servers, and many need something palaia cannot
+  supply yet: a key in a header, or a program your server does not have.
+  Browse now leaves those out, judged from the listing alone, so browsing
+  contacts none of the listed servers. Whether a server wants a sign-in
+  palaia cannot do yet is checked when you open it: palaia asks that one
+  server (never an address inside your network), says so, and offers no
+  install. A search reads further registry pages, so the list stays full.
+  (#735)
+
 ### Fixed
 
 - **The cloud check in setup speaks German too.** In the German setup,
@@ -73,126 +182,19 @@ capability a user would notice.
   line under it now says that "default" is palaia's default tool set, not
   a memory, and that it includes all your memories unless you change that
   under Settings › Advanced. (#734)
-
-### Add-ons
-
-- **Browse leaves out add-ons palaia cannot run.** The public MCP registry
-  lists thousands of servers, and many need something palaia cannot
-  supply yet: a key in a header, or a program your server does not have.
-  Browse now leaves those out, judged from the listing alone, so browsing
-  contacts none of the listed servers. Whether a server wants a sign-in
-  palaia cannot do yet is checked when you open it: palaia asks that one
-  server (never an address inside your network), says so, and offers no
-  install. A search reads further registry pages, so the list stays full.
-  (#735)
-
-### Fixed
-
 - **Add-ons from the public registry install again.** Their names contain
   a `/`, so opening, consenting to and installing one answered "not found";
   palaia also asked the registry for a listing at an address it no longer
   serves, and read its package fields in a spelling it does not use, so
   every npm, PyPI or NuGet listing was refused and container images were
   never recognized. (#735)
-
-### Import
-
-- **`palaia import` tells where your files come from.** `palaia import
-  auto <folder or .zip>` recognises a palaia v2 store or a basic-memory
-  vault on its own; when the files fit two tools equally well, it asks you
-  to name the source instead of guessing. Every import also takes a .zip of
-  the folder. (#739)
-- **Imported v2 tasks reach the curator.** A v2 task lands in the inbox as
-  a capture; it now carries the capture id the curator needs, so the
-  curator files it instead of skipping it. Running the import again never
-  brings back a capture the curator has already filed. (#739)
-- **Import in the dashboard.** Memories › Import takes a zip of up to
-  16 MB from another tool, lets you pick the memory and say where the files
-  come from (or let palaia recognise it), and first shows what would be
-  created and every file it cannot take, with the reason. Only your go
-  imports; a progress count runs while it does. In English and German.
-  (#739)
-- **Your AI tool can import for you.** Each memory has two new tools for a
-  connected AI tool: one previews an import, the other imports, in batches
-  of up to 200 files. Both need a connection that may write; the preview
-  says which memory it would write into. Sending a batch twice imports
-  nothing twice. (#739)
-- **`palaia import` in the Docker install.** The deploy guide shows how to
-  copy an export into the container and run the import there, for exports
-  too big for the dashboard. (#739)
-- **No import into a memory palaia cannot write.** A memory made by a newer
-  palaia is refused already at the preview, with what to do, instead of
-  failing at the first note. (#739)
-- **Bring your MemPalace knowledge graph and your Mem0 memories.**
-  `palaia import mempalace` reads the facts MemPalace's own
-  `mempalace_kg_timeline` tool lists; `palaia import mem0` reads what Mem0's
-  own listing returns (the Python library, the platform, or `mem0 list
-  --output json`). Each fact or memory lands in the inbox for the curator,
-  or as notes with `--as note`; facts that are no longer true come along as
-  history, and memories Mem0 replaced or let expire are left out unless you
-  ask for them. Your Mem0 API key stays on your computer. Running the
-  import again brings only what is new. (#742)
-- **Bring along what claude.ai, ChatGPT and Gemini remember about you.**
-  These apps give no file of their memory, so palaia gives you a prompt for
-  each: paste it into a chat there and import the answer through your AI
-  tool, the dashboard or `palaia import claude-ai|chatgpt|gemini-app` (or
-  `auto`). Every memory lands in the inbox for the curator, with the app,
-  its category and the date it was saved. Lines that are no memory are
-  listed with the reason, and importing the same answer again adds
-  nothing. The prompts are in
-  `docs/import-mappings.md`, which also says plainly that Copilot and
-  Windsurf memories have no way out. (#741)
-- **Import from Evernote, Roam Research and Notion.** `palaia import
-  evernote|roam|notion` (or `auto`, or Memories › Import) reads an Evernote
-  `.enex` file, a Roam "Export All → JSON" and a Notion "Markdown & CSV"
-  export. Notes keep their created and edited times, tags, checklists,
-  tables and code; links between notes, Roam block references and Notion
-  relations point at the imported notes, and Notion database properties
-  become searchable fields. Attachments are not imported yet: each one is
-  named in its note and in the report. For Logseq, Bear, Joplin and Apple
-  Notes, `docs/import-mappings.md` says how to export Markdown. (#743)
-- **Memories from 14 more tools.** The import reads the memory files of
-  Claude Code, Codex, Gemini CLI, Cline, Cursor, OpenClaw, Hermes Agent,
-  Letta and MemPalace exports, the notes of Obsidian, Logseq, Foam,
-  Dendron and Joplin, and any folder of Markdown files. It knows each
-  tool's layout: titles, tags, aliases and the original dates land in the
-  note, links between the imported notes keep working, instruction files
-  such as `CLAUDE.md` or Cursor rules become rules, Hermes and MemPalace
-  files become one note per entry, and settings, persona and generated
-  files are reported instead of imported. `auto` recognises the tool and
-  asks when a folder fits two. (#740)
-- **Ask your AI to bring your old memory along.** Say "bring my old memory
-  into palaia" (or "Hol mein altes Gedächtnis nach palaia") to any
-  connected AI tool: it asks which tools held your memory, where it is and
-  which palaia memory it goes into, says how to get each one out, and shows
-  the preview before importing. Each memory serves this guide as the
-  `import_guide` tool and the `migration_guide` resource; the new
-  `palaia-migrate` skill carries the same text. The docs page "Bring your
-  existing memory" lists every source with its status. (#744)
-- **Setup asks about the memory you already have.** At its end, once an AI
-  app has saved and found a note and your apps are connected, the setup
-  guide asks once whether you keep notes or an AI memory somewhere else
-  (Claude, ChatGPT, Obsidian, another memory tool). Yes: it brings it in
-  with you, first a preview, then the import on your go. Not now: it tells
-  you how to start it any time, by telling any AI app connected to palaia
-  "bring my old memory into palaia" (German: "Hol mein altes Gedächtnis
-  nach palaia"). The setup's last page in the dashboard says the same, in
-  English and German. Nothing in the old tool is changed. (#745)
-- **Zips with bzip2 or LZMA compression.** An import reads the files of a
-  zip packed with standard compression. A file packed with bzip2 or LZMA
-  is listed in the report with the fix (zip it again with standard
-  compression) instead of being unpacked: a few KB of such a file could
-  use up the server's memory.
-
-### Fixed
-
 - **A note's YAML can no longer use up the server's memory.** Frontmatter
   whose YAML aliases repeat each other (`b: [*a, *a]`, `c: [*b, *b]`, …)
   unfolds from a few hundred bytes into billions of values; indexing such
   a note, or importing it, used up the server's memory. palaia now treats
   such frontmatter as broken: the note is flagged and left untouched like
   any note with broken frontmatter, and an import lists the file with the
-  reason. Aliases that repeat a little still work.
+  reason. Aliases that repeat a little still work. (#776)
 
 ## 3.0.0-rc13 — 2026-11-30 (release candidate)
 

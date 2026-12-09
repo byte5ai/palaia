@@ -921,21 +921,23 @@ their values only.
 
 ## Other note apps
 
-Logseq, Bear, Joplin and Apple Notes have no importer of their own
-(issue #743: on demand). Their Markdown exports go through the Markdown
-importer (issue #740):
+Bear and Apple Notes have no importer of their own (issue #743: on
+demand); their Markdown exports go through the Markdown importer
+(`markdown`, issue #740). Logseq and Joplin have their own importers
+(`logseq` and `joplin`, above); what to export from them:
 
 - **Logseq DB graphs**: in Logseq, the three-dots menu → **Export graph** →
   **Export as standard Markdown (no block properties)** (Logseq docs,
-  `db-version.md`, "Graph Export"). Logseq says this export carries no
-  timestamps and not all properties; the EDN export is the lossless one,
-  which palaia does not read.
+  `db-version.md`, "Graph Export"), then import that folder. Logseq says
+  this export carries no timestamps and not all properties; the EDN export
+  is the lossless one, which palaia does not read. A file graph is imported
+  as it is, with `logseq`.
 - **Bear**: export the notes as `.md` (Bear FAQ, "Export Notes in
   Different Formats"; available in the free version).
 - **Joplin**: export as Markdown or Markdown + Front Matter (`export
   --format md` / `md_frontmatter` in the terminal app, Joplin's
-  `readme/apps/terminal.md`), not as JEX: JEX is a tar archive in Joplin's
-  own format, which palaia does not read.
+  `readme/apps/terminal.md`) and import it with `joplin`, not as JEX: JEX
+  is a tar archive in Joplin's own format, which palaia does not read.
 - **Apple Notes**: macOS 26 / iOS 26 and later export a note as Markdown
   (Apple's Notes User Guide, "Import, export, and print notes on Mac");
   earlier versions have no Markdown export.

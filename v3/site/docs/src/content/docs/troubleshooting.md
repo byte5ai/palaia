@@ -84,8 +84,9 @@ server is reached over your tailnet, not by this name.
 Ask the AI tool directly — a well-connected one tells you in one short
 line what it saved, right after saving it. To check independently, open
 your memory in the dashboard under **Memories**: brand-new saves show up in its
-`inbox` folder first (listed at the top of the tree), before a quiet
-background step files them into a proper note — see [Your memory](/memory/) for what that step does. If
+`inbox` folder first (listed at the top of the tree, as **To file**), and stay
+there until a background step files them into a proper note; that step is
+off until it is turned on — see [Your memory](/memory/) for what it does. If
 something you expected to be saved isn't showing up anywhere, the tool
 likely didn't call the save action at all — [Connect your AI](/connect/)'s
 "teach it to look things up and save things on its own" section for that
