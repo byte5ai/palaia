@@ -29,7 +29,11 @@ from typing import Protocol
 from fastapi import WebSocket
 from starlette.websockets import WebSocketDisconnect
 from websockets.asyncio.client import ClientConnection, connect
-from websockets.exceptions import ConnectionClosed, InvalidHandshake, InvalidURI
+from websockets.exceptions import (
+    ConnectionClosed,
+    InvalidHandshake,
+    InvalidURI,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +42,16 @@ WEBSOCKIFY_PATH = "/websockify"
 
 #: How long connecting to the add-on may take.
 CONNECT_TIMEOUT_SECONDS = 10.0
+
+#: The largest message the hub takes from an add-on's screen (#807). The
+#: hub assembles each message in memory before passing it on, so a broken
+#: or hostile add-on must not be able to send one of any size. websockify
+#: sends what it read from VNC in one go, at most 64 KiB; 4 MiB leaves
+#: ample room.
+MAX_MESSAGE_BYTES = 4 * 1024 * 1024
+
+#: The close code websockets uses when a message exceeds ``max_size``.
+_MESSAGE_TOO_BIG = 1009
 
 #: Close codes the dashboard can tell apart (application range 4000-4999).
 CLOSE_NO_SCREEN = 4404  # no such add-on, or it has no screen
@@ -48,6 +62,9 @@ CLOSE_NORMAL = 1000
 
 #: Sent with CLOSE_UNREACHABLE when the add-on's side closes first.
 ADD_ON_ENDED = "The add-on ended the screen, for example by restarting. Connect again in a moment."
+
+#: Sent with CLOSE_UNREACHABLE when the add-on sent more than palaia relays.
+TOO_BIG = "The add-on sent more at once than palaia passes on, so the screen was closed."
 
 
 class ScreenUnavailable(RuntimeError):
@@ -84,7 +101,7 @@ async def relay_screen(websocket: WebSocket, source: ScreenSource, upstream_key:
         upstream = await connect(
             url,
             open_timeout=CONNECT_TIMEOUT_SECONDS,
-            max_size=None,
+            max_size=MAX_MESSAGE_BYTES,
             compression=None,
             # The dashboard side keeps the connection alive; websockify
             # answers pings, but VNC itself needs none.
@@ -103,10 +120,21 @@ async def relay_screen(websocket: WebSocket, source: ScreenSource, upstream_key:
     finally:
         await upstream.close()
         with contextlib.suppress(RuntimeError):
-            if add_on_ended:
+            if _closed_for_size(upstream):
+                logger.warning(
+                    "screen of %s closed: a message over %d bytes", upstream_key, MAX_MESSAGE_BYTES
+                )
+                await websocket.close(code=CLOSE_UNREACHABLE, reason=TOO_BIG)
+            elif add_on_ended:
                 await websocket.close(code=CLOSE_UNREACHABLE, reason=ADD_ON_ENDED)
             else:
                 await websocket.close(code=CLOSE_NORMAL)
+
+
+def _closed_for_size(upstream: ClientConnection) -> bool:
+    """True if the hub closed the add-on's side for a message too big."""
+    sent = upstream.protocol.close_sent
+    return sent is not None and sent.code == _MESSAGE_TOO_BIG
 
 
 async def _copy_both_ways(websocket: WebSocket, upstream: ClientConnection) -> bool:
@@ -156,6 +184,8 @@ def _reason(text: str) -> str:
 
 __all__ = [
     "ADD_ON_ENDED",
+    "MAX_MESSAGE_BYTES",
+    "TOO_BIG",
     "CLOSE_NO_SCREEN",
     "CLOSE_UNREACHABLE",
     "ScreenSource",

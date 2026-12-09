@@ -236,6 +236,20 @@ class AddonSupervisor:
             )
         return existing
 
+    async def _stop_and_remove(self, existing: dict[str, Any]) -> None:
+        """Stop a running add-on with its grace period, then remove it.
+
+        Removing a running container outright kills it (SIGKILL), so its own
+        shutdown never runs: the browser add-on's Chromium would lose what
+        it had not yet written to its profile, such as a sign-in made just
+        before an update (#807). A stop sends SIGTERM first and waits up to
+        :data:`STOP_SECONDS`.
+        """
+        container_id = str(existing["Id"])
+        if (existing.get("State") or {}).get("Running"):
+            await self.engine.stop_container(container_id, seconds=STOP_SECONDS)
+        await self.engine.remove_container(container_id)
+
     async def apply(self, key: str, spec: AddonSpec) -> AddonStatus:
         """Make add-on ``key`` run exactly ``spec``: create, keep, or recreate."""
         check_key(key)
@@ -253,7 +267,7 @@ class AddonSupervisor:
                         await self.engine.start_container(str(existing["Id"]))
                     await self._attach_hub_to(network_name(key))
                     return await self._status(key)
-                await self.engine.remove_container(str(existing["Id"]))
+                await self._stop_and_remove(existing)
             container_id = await self.engine.create_container(
                 container_name(key), container_create_body(key, spec)
             )
@@ -290,7 +304,7 @@ class AddonSupervisor:
         async with self._locks[check_key(key)]:
             existing = await self._managed_container(key)
             if existing is not None:
-                await self.engine.remove_container(str(existing["Id"]))
+                await self._stop_and_remove(existing)
             network = await self.engine.inspect_network(network_name(key))
             if network is not None and is_managed(network.get("Labels"), key):
                 # Whatever is still attached (the hub, when it was joined) is
