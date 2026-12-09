@@ -8,11 +8,6 @@ license = "MIT"
 dependencies = [
     "fastapi>=0.115",
     "uvicorn>=0.30",
-    # SPEC-701: the dashboard's sign-in terminal is a WebSocket served by
-    # uvicorn, which handles a WebSocket upgrade only with a WebSocket
-    # library installed. It arrives with fastmcp today; a transitive
-    # dependency is not a contract.
-    "websockets>=17.4",
     "pydantic>=2.7",
     "pyyaml>=6.0",
     "platformdirs>=4.2",
@@ -33,6 +28,12 @@ dependencies = [
     # its anyio exception type (issue #627); anyio already arrives with
     # starlette and mcp.
     "anyio>=4",
+    # Issue #493: the dashboard's view of an add-on's screen is a WebSocket
+    # the hub relays to the add-on (palaia_hub.market.screen) — the client
+    # side, and uvicorn's server side, which needs a WebSocket library to
+    # accept one at all. SPEC-701's sign-in terminal is such a WebSocket too.
+    # It already arrives with fastmcp.
+    "websockets>=17.4",
 ]
 
 [project.scripts]

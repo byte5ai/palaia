@@ -4,3 +4,4 @@
 !package-lock.json
 !entrypoint.sh
 !healthcheck.mjs
+!mcp-server.cjs

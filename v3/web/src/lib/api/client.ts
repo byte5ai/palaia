@@ -649,6 +649,14 @@ export interface InstalledAddon {
   status: string;
   profiles: string[];
   installed_at: number;
+  /** Whether the add-on has a screen the dashboard can show (issue 493). */
+  screen: boolean;
+}
+
+/** A one-time ticket that opens one WebSocket under `/api/` (issue 493). */
+export interface WebSocketTicket {
+  ticket: string;
+  expires_in: number;
 }
 
 /** SPEC-402/403/405's session directory and messenger — opt-in on the hub
@@ -1355,6 +1363,12 @@ function seg(value: string | number): string {
   return encodeURIComponent(String(value));
 }
 
+/** Where an add-on's screen answers: a WebSocket that opens only with a
+ * ticket from `api.issueWebSocketTicket` for this same path (issue 493). */
+export function addonScreenPath(upstreamKey: string): string {
+  return `/api/market/installed/${seg(upstreamKey)}/screen`;
+}
+
 /** A permalink is a `/`-joined path — each segment encoded, the slashes kept. */
 function permalinkPath(permalink: string): string {
   return permalink.split("/").map(encodeURIComponent).join("/");
@@ -1799,6 +1813,8 @@ export const api = {
   ) =>
     postJson<InstalledAddon>(`/api/market/entry/${seg(entryId)}/install`, body),
   listInstalledAddons: () => getJson<InstalledAddon[]>("/api/market/installed"),
+  issueWebSocketTicket: (path: string) =>
+    postJson<WebSocketTicket>("/api/ws-tickets", { path }),
   /** ADR-008: an update runs the newly pinned image only with a consent
    * token from `issueMarketConsent` for the add-on's entry. */
   updateInstalledAddon: (upstreamKey: string, consentToken: string) =>

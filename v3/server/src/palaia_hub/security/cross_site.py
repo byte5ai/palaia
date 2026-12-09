@@ -39,6 +39,10 @@ No ``Origin``/``Host`` comparison: a reverse proxy that rewrites ``Host``
 would break the dashboard's own requests (the reasoning of issue #586's
 restart check, which this rule replaces).
 
+A WebSocket under ``/api/`` opens only with a one-time ticket for its path
+(:mod:`palaia_hub.security.ws_tickets`), also in every mode: a page on
+another site could open one and read what comes back.
+
 The admin session gate (:mod:`palaia_hub.admin_session`), where it runs,
 adds its double-submit CSRF token on top; this rule does not depend on it.
 """
@@ -48,6 +52,9 @@ from __future__ import annotations
 import json
 from collections.abc import Awaitable, Callable
 from typing import Any
+from urllib.parse import parse_qs
+
+from .ws_tickets import TICKET_PARAM, WebSocketTickets
 
 Scope = dict[str, Any]
 Receive = Callable[[], Awaitable[dict[str, Any]]]
@@ -112,13 +119,49 @@ def refusal(scope: Scope) -> tuple[int, str] | None:
     return None
 
 
-class CrossSiteRequestGuard:
-    """Apply :func:`refusal` to every request; pass everything else through."""
+def websocket_refused(scope: Scope, tickets: WebSocketTickets | None) -> bool:
+    """Must this WebSocket under ``/api/*`` be refused?
 
-    def __init__(self, app: ASGIApp) -> None:
+    Every one needs a one-time ticket for its path
+    (:mod:`palaia_hub.security.ws_tickets`); a browser that marks the
+    handshake as coming from another site is refused before the ticket is
+    looked at, so another site cannot use up the owner's ticket. Without a
+    ticket store every such WebSocket is refused.
+    """
+    path = str(scope.get("path", ""))
+    if not path.startswith(GUARDED_PREFIX):
+        return False
+    fetch_site = _header(scope, b"sec-fetch-site")
+    if fetch_site is not None and fetch_site.strip().lower() not in OWN_FETCH_SITES:
+        return True
+    if tickets is None:
+        return True
+    query = parse_qs(bytes(scope.get("query_string") or b"").decode("latin-1"))
+    presented = query.get(TICKET_PARAM, [""])
+    return len(presented) != 1 or not tickets.spend(path, presented[0])
+
+
+#: The close code for a WebSocket refused here: 4403, the application range's
+#: "forbidden". Sent before the handshake completes, so the browser sees the
+#: connection fail.
+WEBSOCKET_REFUSED_CODE = 4403
+
+
+class CrossSiteRequestGuard:
+    """Apply :func:`refusal` to every request and :func:`websocket_refused` to
+    every WebSocket; pass everything else through."""
+
+    def __init__(self, app: ASGIApp, *, tickets: WebSocketTickets | None = None) -> None:
         self.app = app
+        self.tickets = tickets
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope.get("type") == "websocket":
+            if websocket_refused(scope, self.tickets):
+                await send({"type": "websocket.close", "code": WEBSOCKET_REFUSED_CODE})
+                return
+            await self.app(scope, receive, send)
+            return
         refused = refusal(scope)
         if refused is None:
             await self.app(scope, receive, send)

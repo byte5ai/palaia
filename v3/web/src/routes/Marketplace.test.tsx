@@ -97,6 +97,7 @@ const INSTALLED_FETCH: InstalledAddon = {
   status: "Connected — 1 tool.",
   profiles: ["default"],
   installed_at: 1_700_000_000,
+  screen: false,
 };
 
 const BROWSE = "/add-ons?view=browse";
@@ -217,6 +218,7 @@ describe("Add-ons (SPEC-304, issue 570)", () => {
       status: "Connected.",
       profiles: [],
       installed_at: 1,
+      screen: false,
     });
 
     mount();
@@ -417,6 +419,27 @@ describe("Add-ons (SPEC-304, issue 570)", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Update add-on" }));
 
     await waitFor(() => expect(updateSpy).toHaveBeenCalledWith("palaia-fetch", "tok-1"));
+  });
+
+  it("links to the screen only of an add-on that has one (issue 493)", async () => {
+    vi.spyOn(api, "searchMarket").mockResolvedValue({ entries: [], stale: false, notes: {} });
+    vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([]);
+    vi.spyOn(api, "listInstalledAddons").mockResolvedValue([
+      { ...INSTALLED_FETCH, update_available: false },
+      {
+        ...INSTALLED_FETCH,
+        upstream_key: "palaia-browser",
+        name: "Browser",
+        update_available: false,
+        screen: true,
+      },
+    ]);
+
+    mount("/add-ons");
+
+    const link = await screen.findByRole("link", { name: "Open screen" });
+    expect(link).toHaveAttribute("href", "/add-ons/palaia-browser/screen");
+    expect(screen.getAllByRole("link", { name: "Open screen" })).toHaveLength(1);
   });
 
   it("removes an installed add-on after confirming", async () => {

@@ -97,6 +97,10 @@ ROUTE_EXCEPTIONS: dict[tuple[str, str], str] = {
         "OAuth protocol: an app gives back its own sign-in. The owner's way is "
         "palaia_sign_in_revoke."
     ),
+    ("POST", "/api/ws-tickets"): (
+        "Hands the dashboard a one-time ticket for opening one of its own WebSockets "
+        "(an add-on's screen); it changes nothing, and an app has no screen to open."
+    ),
     ("POST", "/telegram/webhook/{bot}"): (
         "Telegram's own delivery address for incoming messages, checked by Telegram's "
         "secret header; not a dashboard action."

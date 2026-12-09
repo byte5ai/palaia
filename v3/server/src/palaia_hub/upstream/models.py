@@ -127,6 +127,12 @@ class UpstreamConfig(BaseModel):
             next call. ``False`` (the default) opens a fresh session per call,
             which suits servers that keep no state between calls. Container
             add-ons are installed stateful (#493).
+        untrusted_content: ``True`` marks every tool result as content
+            written by third parties, which the model must treat as data and
+            not as instructions
+            (:mod:`palaia_hub.upstream.untrusted`). The marketplace sets it
+            for every add-on that declares the ``network`` permission, such
+            as the managed browser (#493).
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -151,6 +157,7 @@ class UpstreamConfig(BaseModel):
     tool_renames: dict[str, str] = Field(default_factory=dict)
     connect_timeout: float = DEFAULT_CONNECT_TIMEOUT
     stateful: bool = False
+    untrusted_content: bool = False
 
     @field_validator("key")
     @classmethod

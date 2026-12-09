@@ -54,6 +54,36 @@ def test_the_proxy_location_declares_no_browser_headers() -> None:
     proxy = next(body for header, body in locations.items() if "api|mcp" in header)
     assert "add_header" not in proxy
     assert "client_max_body_size" in proxy
+    # Only the add-on screen's location upgrades to a WebSocket (issue #493).
+    assert "Upgrade" not in proxy
+
+
+def _screen_location() -> tuple[str, str]:
+    _, locations = _blocks()
+    return next((h, b) for h, b in locations.items() if "screen" in h)
+
+
+@pytest.mark.parametrize(
+    ("path", "upgraded"),
+    [
+        ("/api/market/installed/browser/screen", True),
+        ("/api/market/installed/browser/screen/x", False),
+        ("/api/market/installed/browser", False),
+        ("/api/market/installed/a/b/screen", False),
+        ("/mcp/screen", False),
+    ],
+)
+def test_only_the_add_on_screen_is_upgraded_to_a_websocket(path: str, upgraded: bool) -> None:
+    header, body = _screen_location()
+    assert bool(re.search(header.split("~", 1)[1].strip(), path)) is upgraded, path
+    assert "proxy_set_header Upgrade $http_upgrade;" in body
+    assert 'proxy_set_header X-Palaia-Entry "";' in body
+    assert "proxy_set_header Host $http_host;" in body
+    text = TEMPLATE.read_text(encoding="utf-8")
+    # First regex match wins in nginx: the screen comes before the generic proxy.
+    assert text.index(header) < text.index("location ~ ^/(api|mcp")
+    # And never through the cloud entry.
+    assert text.index(header) < text.index("listen ${CLOUD_LISTEN};")
 
 
 def test_both_static_locations_carry_the_dashboard_policy() -> None:

@@ -63,7 +63,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, WebSocket
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from ..config import HubConfig, config_file_path
@@ -88,6 +88,13 @@ from .registry_compat import (
     choose_remote,
     server_body,
     stdio_command,
+)
+from .screen import (
+    CLOSE_NO_SCREEN,
+    CLOSE_UNREACHABLE,
+    ScreenUnavailable,
+    relay_screen,
+    websockify_url,
 )
 from .service import MarketService
 from .supervisor_client import (
@@ -155,6 +162,13 @@ def _upstream_config(**fields: Any) -> UpstreamConfig:
             "Fix: the entry's config_schema field names must be usable as environment "
             "variable names (letters, digits, underscores)."
         ) from exc
+
+
+def _reads_the_internet(entry: MarketEntry) -> bool:
+    """An add-on with the ``network`` permission hands the AI what it read
+    on the internet, so palaia marks its tool results as untrusted content
+    (:mod:`palaia_hub.upstream.untrusted`, #493)."""
+    return "network" in entry.permissions
 
 
 class ConsentStore:
@@ -336,6 +350,7 @@ async def _resolve_registry_ref_plan(
         args=args,
         env=env,
         env_secrets=env_secrets,
+        untrusted_content=_reads_the_internet(entry),
     )
     # Only a config that validated stores anything (issue #397).
     for field_name, value in secret_values.items():
@@ -373,6 +388,7 @@ def _build_http_plan(
         url=url,
         headers=headers,
         auth=auth,
+        untrusted_content=_reads_the_internet(entry),
     )
     # Only a config that validated stores anything (issue #397).
     for field_name, value in secret_values.items():
@@ -507,6 +523,7 @@ async def _resolve_container_plan(
         # per session (the browser's open page): each client keeps its own
         # session to it (#493).
         stateful=True,
+        untrusted_content=_reads_the_internet(entry),
     )
     # Only a config that validated stores anything (issue #397).
     for field_name, value in secret_values.items():
@@ -706,6 +723,9 @@ class InstalledAddonOut(BaseModel):
     status: str
     profiles: list[str]
     installed_at: float
+    #: Whether the add-on has a screen the dashboard can show (issue #493):
+    #: a container add-on whose listing declares ``web_port``.
+    screen: bool = False
 
 
 class InstallService:
@@ -987,6 +1007,12 @@ class InstallService:
         entry = await self.market_service.get_entry(record.entry_id, curated=curated)
         if entry is not None:
             current_ref = entry.source.value
+        screen = (
+            record.addon_key is not None
+            and entry is not None
+            and entry.container is not None
+            and entry.container.web_port is not None
+        )
         profiles = sorted(
             p.path
             for p in self.dynamic_gateway.config.profiles
@@ -1009,6 +1035,7 @@ class InstallService:
             status=detail,
             profiles=profiles,
             installed_at=record.installed_at,
+            screen=screen,
         )
 
     async def _outs(self) -> list[InstalledAddonOut]:
@@ -1137,6 +1164,34 @@ class InstallService:
         self._publish(
             "addon.uninstalled", {"entry_id": record.entry_id, "upstream_key": upstream_key}
         )
+
+    async def screen_url(self, upstream_key: str) -> str:
+        """Where the add-on's screen answers, for :func:`relay_screen`.
+
+        The port comes from the running container (the supervisor's label,
+        set from the listing the owner consented to), not from today's
+        listing.
+        """
+        record = self.installed_store.get(upstream_key)
+        if record is None or record.addon_key is None:
+            raise ScreenUnavailable(
+                f"No container add-on is installed under {upstream_key!r}.",
+                code=CLOSE_NO_SCREEN,
+            )
+        try:
+            status = await self.runtime.status(record.addon_key)
+        except (SupervisorUnavailable, SupervisorRequestError) as exc:
+            raise ScreenUnavailable(
+                f"palaia cannot reach its add-on supervisor: {exc}", code=CLOSE_UNREACHABLE
+            ) from exc
+        if status.web_port is None:
+            raise ScreenUnavailable(f"{record.name} has no screen.", code=CLOSE_NO_SCREEN)
+        if status.state != "running" or status.address is None:
+            raise ScreenUnavailable(
+                f"{record.name} is not running (state: {status.state}).",
+                code=CLOSE_UNREACHABLE,
+            )
+        return websockify_url(status.address, status.web_port)
 
     # ------------------------------------------------------- supervisor
 
@@ -1280,6 +1335,11 @@ def build_market_install_router(service: InstallService) -> APIRouter:
     @router.delete("/installed/{upstream_key}", status_code=204)
     async def uninstall_installed(upstream_key: str) -> None:
         await service.uninstall(upstream_key)
+
+    @router.websocket("/installed/{upstream_key}/screen")
+    async def screen(websocket: WebSocket, upstream_key: str) -> None:
+        """The add-on's screen as VNC over this WebSocket (issue #493)."""
+        await relay_screen(websocket, service, upstream_key)
 
     return router
 
