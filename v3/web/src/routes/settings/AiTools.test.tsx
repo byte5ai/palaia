@@ -138,6 +138,7 @@ interface Call {
   method: string;
   path: string;
   body: unknown;
+  contentType: string | undefined;
 }
 
 /** A hub whose answers a test sets; an install's answer is a stream the
@@ -158,7 +159,8 @@ function fakeHub(initial: AiToolsView) {
     const url = new URL(String(input), "http://palaia.local:8420");
     const method = (init?.method ?? "GET").toUpperCase();
     const body = typeof init?.body === "string" ? (JSON.parse(init.body) as unknown) : undefined;
-    calls.push({ method, path: url.pathname, body });
+    const contentType = new Headers(init?.headers).get("content-type") ?? undefined;
+    calls.push({ method, path: url.pathname, body, contentType });
     const refusal = state.refusals.get(`${method} ${url.pathname}`);
     if (refusal) return json(refusal.body, refusal.status);
     if (method === "GET" && url.pathname === "/api/ai-tools") return json(state.view);
@@ -193,6 +195,9 @@ function fakeHub(initial: AiToolsView) {
     },
     count(method: string, path: string) {
       return calls.filter((c) => c.method === method && c.path === path).length;
+    },
+    contentTypes(method: string, path: string) {
+      return calls.filter((c) => c.method === method && c.path === path).map((c) => c.contentType);
     },
     bodies(method: string, path: string) {
       return calls.filter((c) => c.method === method && c.path === path).map((c) => c.body);
@@ -331,6 +336,9 @@ describe("Settings › AI tools", () => {
     fireEvent.click(await (await findRow("codex")).findByRole("button", { name: "Install" }));
 
     await waitFor(() => expect(hub.count("POST", "/api/ai-tools/codex/install")).toBe(1));
+    // The hub refuses a POST under /api/ that is not JSON (security/cross_site.py).
+    expect(hub.contentTypes("POST", "/api/ai-tools/codex/install")).toEqual(["application/json"]);
+    expect(hub.bodies("POST", "/api/ai-tools/codex/install")).toEqual([{}]);
     await act(async () => {
       hub.line({ type: "output", text: "\u001b[32mDownloading codex 0.171.0\u001b[0m\n" });
     });

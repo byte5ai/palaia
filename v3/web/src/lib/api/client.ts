@@ -1236,10 +1236,15 @@ async function postFileForLines(
 /** `POST` with no body and read the answer as JSON lines (an AI tool's
  * install streams its output, SPEC-701). */
 async function postForLines(path: string, onLine: (line: unknown) => void): Promise<void> {
-  const headers: Record<string, string> = { Accept: "application/x-ndjson" };
+  // Every write is JSON, `{}` where the route takes no input: the hub refuses
+  // any other POST under /api/ (security/cross_site.py).
+  const headers: Record<string, string> = {
+    Accept: "application/x-ndjson",
+    "Content-Type": "application/json",
+  };
   const token = readCookie(CSRF_COOKIE);
   if (token) headers[CSRF_HEADER] = token;
-  const response = await fetch(`${API_BASE}${path}`, { method: "POST", headers });
+  const response = await fetch(`${API_BASE}${path}`, { method: "POST", headers, body: "{}" });
   if (!response.ok) await failWith(path, response);
   await readLines(response, onLine);
 }
