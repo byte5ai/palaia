@@ -101,6 +101,11 @@ def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="palaia")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
+    subparsers.add_parser(
+        "supervisor",
+        help="Run the add-on supervisor (its own container, holds the docker socket; ADR-008)",
+    )
+
     serve_parser = subparsers.add_parser("serve", help="Run the hub daemon")
     serve_parser.add_argument("--host", default=None, help="Override config host")
     serve_parser.add_argument("--port", type=int, default=None, help="Override config port")
@@ -1111,6 +1116,10 @@ def main(argv: Sequence[str] | None = None) -> None:
 def _dispatch(args: argparse.Namespace) -> None:
     if args.command == "serve":
         serve(host=args.host, port=args.port)
+    elif args.command == "supervisor":
+        from .supervisor.server import run_supervisor
+
+        run_supervisor()
     elif args.command == "token":
         if args.token_command == "create":
             _token_create(args.name, args.profile, args.scopes)

@@ -1,0 +1,204 @@
+"""The add-on lifecycle against a fake Docker Engine API."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+
+from palaia_hub.supervisor.docker_api import DockerAPIError, DockerEngine
+from palaia_hub.supervisor.policy import EGRESS_NETWORK, AddonSpec, PolicyError
+from palaia_hub.supervisor.service import AddonSupervisor
+
+from .conftest import FakeDocker
+
+pytestmark = pytest.mark.anyio
+
+DIGEST = "sha256:" + "b" * 64
+IMAGE = f"ghcr.io/byte5ai/palaia-addon-browser:0.1.0@{DIGEST}"
+
+
+def _spec(**overrides: Any) -> AddonSpec:
+    fields: dict[str, Any] = {"image": IMAGE, "port": 8931, "web_port": 6080}
+    fields.update(overrides)
+    return AddonSpec.model_validate(fields)
+
+
+async def _supervisor(
+    engine: DockerEngine, fake: FakeDocker, *, hub: str | None
+) -> AddonSupervisor:
+    if hub is not None:
+        fake.add_hub(mode=hub)
+    supervisor = AddonSupervisor(engine, hub_container="palaia" if hub else None)
+    await supervisor.start()
+    return supervisor
+
+
+async def test_install_creates_volume_internal_network_and_container(
+    engine: DockerEngine, fake_docker: FakeDocker
+) -> None:
+    supervisor = await _supervisor(engine, fake_docker, hub="host")
+    status = await supervisor.apply("browser", _spec())
+    assert fake_docker.pulls == [IMAGE]
+    assert fake_docker.networks["palaia-addon-browser"]["Internal"] is True
+    assert "palaia-addon-browser-data" in fake_docker.volumes
+    assert EGRESS_NETWORK not in fake_docker.networks
+    assert status.state == "running"
+    assert status.port == 8931 and status.web_port == 6080
+    assert status.network is False
+    # Host-network hub: reached by address, not joined.
+    assert status.address == "172.30.0.2"
+    assert (
+        "palaia-addon-browser"
+        not in fake_docker.containers["palaia"]["NetworkSettings"]["Networks"]
+    )
+
+
+async def test_the_network_permission_adds_the_egress_network(
+    engine: DockerEngine, fake_docker: FakeDocker
+) -> None:
+    supervisor = await _supervisor(engine, fake_docker, hub="host")
+    status = await supervisor.apply("browser", _spec(network=True))
+    assert fake_docker.networks[EGRESS_NETWORK]["Internal"] is False
+    assert status.network is True
+
+
+async def test_a_bridge_hub_is_joined_and_reaches_the_add_on_by_name(
+    engine: DockerEngine, fake_docker: FakeDocker
+) -> None:
+    supervisor = await _supervisor(engine, fake_docker, hub="bridge")
+    status = await supervisor.apply("browser", _spec())
+    assert status.address == "palaia-addon-browser"
+    assert "palaia-addon-browser" in fake_docker.containers["palaia"]["NetworkSettings"]["Networks"]
+
+
+async def test_a_replaced_hub_is_joined_again_on_attach(
+    engine: DockerEngine, fake_docker: FakeDocker
+) -> None:
+    supervisor = await _supervisor(engine, fake_docker, hub="bridge")
+    await supervisor.apply("browser", _spec())
+    fake_docker.add_hub(mode="bridge")  # a new hub container, joined to nothing
+    await supervisor.attach_hub()
+    assert "palaia-addon-browser" in fake_docker.containers["palaia"]["NetworkSettings"]["Networks"]
+
+
+async def test_the_same_spec_keeps_the_container_and_a_new_one_replaces_it(
+    engine: DockerEngine, fake_docker: FakeDocker
+) -> None:
+    supervisor = await _supervisor(engine, fake_docker, hub=None)
+    await supervisor.apply("browser", _spec())
+    first = fake_docker.containers["palaia-addon-browser"]["Id"]
+    await supervisor.apply("browser", _spec())
+    assert fake_docker.containers["palaia-addon-browser"]["Id"] == first
+    assert len(fake_docker.created) == 1
+    newer = f"ghcr.io/byte5ai/palaia-addon-browser:0.2.0@sha256:{'c' * 64}"
+    status = await supervisor.apply("browser", _spec(image=newer))
+    assert fake_docker.containers["palaia-addon-browser"]["Id"] != first
+    assert status.image == newer
+    # The data volume survives an update.
+    assert "palaia-addon-browser-data" in fake_docker.volumes
+
+
+async def test_a_stopped_add_on_is_started_by_apply(
+    engine: DockerEngine, fake_docker: FakeDocker
+) -> None:
+    supervisor = await _supervisor(engine, fake_docker, hub=None)
+    await supervisor.apply("browser", _spec())
+    stopped = await supervisor.stop_addon("browser")
+    assert stopped.state == "exited"
+    assert stopped.address is None
+    status = await supervisor.apply("browser", _spec())
+    assert status.state == "running"
+
+
+@pytest.mark.parametrize("kind", ["container", "network", "volume"])
+async def test_it_never_takes_over_objects_it_did_not_create(
+    engine: DockerEngine, fake_docker: FakeDocker, kind: str
+) -> None:
+    supervisor = await _supervisor(engine, fake_docker, hub=None)
+    if kind == "container":
+        fake_docker.containers["palaia-addon-browser"] = {
+            "Id": "foreign",
+            "Name": "/palaia-addon-browser",
+            "Config": {"Labels": {"ai.palaia.addon": "browser"}},
+            "State": {"Running": True},
+        }
+    elif kind == "network":
+        fake_docker.networks["palaia-addon-browser"] = {
+            "Name": "palaia-addon-browser",
+            "Internal": True,
+            "Labels": {},
+        }
+    else:
+        fake_docker.volumes["palaia-addon-browser-data"] = {
+            "Name": "palaia-addon-browser-data",
+            "Labels": {},
+        }
+    with pytest.raises(PolicyError):
+        await supervisor.apply("browser", _spec())
+    with pytest.raises(PolicyError) if kind == "container" else _no_error():
+        await supervisor.remove("browser")
+    # Whatever it did not create is still there.
+    store = {
+        "container": fake_docker.containers,
+        "network": fake_docker.networks,
+        "volume": fake_docker.volumes,
+    }[kind]
+    assert any(name.startswith("palaia-addon-browser") for name in store)
+
+
+class _no_error:
+    def __enter__(self) -> None:
+        return None
+
+    def __exit__(self, *exc: object) -> bool:
+        return False
+
+
+async def test_remove_deletes_container_network_and_data(
+    engine: DockerEngine, fake_docker: FakeDocker
+) -> None:
+    supervisor = await _supervisor(engine, fake_docker, hub="bridge")
+    await supervisor.apply("browser", _spec())
+    await supervisor.remove("browser")
+    assert "palaia-addon-browser" not in fake_docker.containers
+    assert "palaia-addon-browser" not in fake_docker.networks
+    assert "palaia-addon-browser-data" not in fake_docker.volumes
+    assert (await supervisor.status("browser")).state == "missing"
+
+
+async def test_remove_can_keep_the_data(engine: DockerEngine, fake_docker: FakeDocker) -> None:
+    supervisor = await _supervisor(engine, fake_docker, hub=None)
+    await supervisor.apply("browser", _spec())
+    await supervisor.remove("browser", keep_data=True)
+    assert "palaia-addon-browser-data" in fake_docker.volumes
+
+
+async def test_resolve_pins_the_current_digest(
+    engine: DockerEngine, fake_docker: FakeDocker
+) -> None:
+    supervisor = await _supervisor(engine, fake_docker, hub=None)
+    fake_docker.remote_digests["ghcr.io/byte5ai/palaia-addon-browser:0.1.0"] = DIGEST
+    assert await supervisor.resolve("ghcr.io/byte5ai/palaia-addon-browser:0.1.0") == IMAGE
+    assert await supervisor.resolve(IMAGE) == IMAGE
+    with pytest.raises(DockerAPIError):
+        await supervisor.resolve("ghcr.io/byte5ai/unknown:1")
+
+
+async def test_a_failed_pull_creates_nothing(engine: DockerEngine, fake_docker: FakeDocker) -> None:
+    supervisor = await _supervisor(engine, fake_docker, hub=None)
+    fake_docker.pull_error = "manifest unknown"
+    with pytest.raises(DockerAPIError, match="manifest unknown"):
+        await supervisor.apply("browser", _spec())
+    assert not fake_docker.created
+    assert not fake_docker.volumes and not fake_docker.networks
+
+
+async def test_list_and_logs(engine: DockerEngine, fake_docker: FakeDocker) -> None:
+    supervisor = await _supervisor(engine, fake_docker, hub="host")
+    await supervisor.apply("browser", _spec())
+    listed = await supervisor.list()
+    assert [s.key for s in listed] == ["browser"]
+    assert await supervisor.logs("browser") == "hello\n"
+    with pytest.raises(PolicyError):
+        await supervisor.logs("missing")

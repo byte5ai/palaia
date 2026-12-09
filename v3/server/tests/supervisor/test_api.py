@@ -1,0 +1,152 @@
+"""The control API: token, add-on-level bodies only, errors."""
+
+from __future__ import annotations
+
+import os
+import socket
+import stat
+from pathlib import Path
+
+import httpx
+import pytest
+
+from palaia_hub.supervisor.api import build_supervisor_app
+from palaia_hub.supervisor.docker_api import DockerEngine, demux_logs, socket_path_from_env
+from palaia_hub.supervisor.server import (
+    SupervisorSettings,
+    bind_control_socket,
+    write_token,
+)
+from palaia_hub.supervisor.service import AddonSupervisor
+
+from .conftest import FakeDocker
+
+pytestmark = pytest.mark.anyio
+
+TOKEN = "t0ken"
+IMAGE = f"ghcr.io/byte5ai/palaia-addon-browser:0.1.0@sha256:{'d' * 64}"
+
+
+async def _client(engine: DockerEngine) -> httpx.AsyncClient:
+    supervisor = AddonSupervisor(engine, hub_container=None)
+    await supervisor.start()
+    app = build_supervisor_app(supervisor, token=TOKEN)
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://sup")
+
+
+async def test_every_call_needs_the_token(engine: DockerEngine) -> None:
+    async with await _client(engine) as client:
+        for method, path in [
+            ("GET", "/v1/info"),
+            ("GET", "/v1/addons"),
+            ("PUT", "/v1/addons/browser"),
+            ("DELETE", "/v1/addons/browser"),
+            ("POST", "/v1/hub/attach"),
+        ]:
+            response = await client.request(method, path, headers={"Authorization": "Bearer no"})
+            assert response.status_code == 401, path
+            response = await client.request(method, path)
+            assert response.status_code == 401, path
+
+
+async def test_install_through_the_api(engine: DockerEngine, fake_docker: FakeDocker) -> None:
+    auth = {"Authorization": f"Bearer {TOKEN}"}
+    async with await _client(engine) as client:
+        response = await client.put(
+            "/v1/addons/browser", json={"image": IMAGE, "port": 8931}, headers=auth
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["state"] == "running"
+        listed = await client.get("/v1/addons", headers=auth)
+        assert [a["key"] for a in listed.json()] == ["browser"]
+        logs = await client.get("/v1/addons/browser/logs", headers=auth)
+        assert logs.json() == {"logs": "hello\n"}
+        removed = await client.delete("/v1/addons/browser", headers=auth)
+        assert removed.status_code == 204
+    assert not fake_docker.containers
+
+
+async def test_a_body_asking_for_more_is_refused(
+    engine: DockerEngine, fake_docker: FakeDocker
+) -> None:
+    auth = {"Authorization": f"Bearer {TOKEN}"}
+    async with await _client(engine) as client:
+        for extra in ({"privileged": True}, {"binds": ["/:/host"]}, {"network_mode": "host"}):
+            response = await client.put(
+                "/v1/addons/browser", json={"image": IMAGE, "port": 8931, **extra}, headers=auth
+            )
+            assert response.status_code == 422, extra
+        bad_key = await client.put(
+            "/v1/addons/Bad_Key", json={"image": IMAGE, "port": 8931}, headers=auth
+        )
+        assert bad_key.status_code == 400
+    assert not fake_docker.created
+
+
+async def test_docker_errors_come_back_as_bad_gateway(
+    engine: DockerEngine, fake_docker: FakeDocker
+) -> None:
+    fake_docker.pull_error = "denied"
+    auth = {"Authorization": f"Bearer {TOKEN}"}
+    async with await _client(engine) as client:
+        response = await client.put(
+            "/v1/addons/browser", json={"image": IMAGE, "port": 8931}, headers=auth
+        )
+    assert response.status_code == 502
+    assert "denied" in response.json()["detail"]
+
+
+def test_the_token_and_socket_are_only_for_the_hub_user(tmp_path: Path) -> None:
+    settings = SupervisorSettings(
+        control_dir=tmp_path / "control",
+        hub_uid=os.getuid(),
+        hub_gid=os.getgid(),
+        docker_socket="/var/run/docker.sock",
+        hub_container=None,
+    )
+    token = write_token(settings)
+    token_file = settings.control_dir / "token"
+    assert token_file.read_text() == token and len(token) >= 40
+    assert stat.S_IMODE(token_file.stat().st_mode) == 0o600
+    sock = bind_control_socket(settings)
+    try:
+        sock_path = settings.control_dir / "supervisor.sock"
+        assert stat.S_ISSOCK(sock_path.stat().st_mode)
+        assert stat.S_IMODE(sock_path.stat().st_mode) == 0o600
+        client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        client.connect(str(sock_path))
+        client.close()
+    finally:
+        sock.close()
+    # A second start writes a new token.
+    assert write_token(settings) != token
+
+
+def test_only_unix_docker_hosts_are_accepted() -> None:
+    assert socket_path_from_env(None) == "/var/run/docker.sock"
+    assert socket_path_from_env("unix:///data/docker.sock") == "/data/docker.sock"
+    with pytest.raises(Exception, match="unix socket"):
+        socket_path_from_env("tcp://10.0.0.1:2375")
+
+
+def test_logs_are_demultiplexed() -> None:
+    frames = b"\x01\x00\x00\x00\x00\x00\x00\x03out" + b"\x02\x00\x00\x00\x00\x00\x00\x03err"
+    assert demux_logs(frames) == "outerr"
+    assert demux_logs(b"plain tty output") == "plain tty output"
+
+
+async def test_an_old_daemon_is_refused(fake_docker: FakeDocker) -> None:
+    fake_docker.api_version = "1.40"
+    engine = DockerEngine(transport=httpx.MockTransport(fake_docker.handler))
+    with pytest.raises(Exception, match="too old"):
+        await engine.negotiate()
+    await engine.aclose()
+
+
+async def test_a_newer_daemon_is_spoken_to_at_the_tested_version(fake_docker: FakeDocker) -> None:
+    fake_docker.api_version = "1.60"
+    engine = DockerEngine(transport=httpx.MockTransport(fake_docker.handler))
+    await engine.negotiate()
+    await engine.inspect_container("x")
+    await engine.aclose()
+    assert "GET /v1.51/containers/x/json" in fake_docker.calls
