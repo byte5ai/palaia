@@ -100,7 +100,17 @@ gives it 30 minutes again, and it shows how long it stays open. Missed it?
 Restart the server from the provider's control panel: until the setup has
 finished once, every start runs it again (a cloud-init per-boot script) and
 opens a fresh page with the same code; afterwards a start leaves it alone. Prefer a key? Fill in
-`TAILSCALE_AUTH_KEY` instead and no page is shown. The onboarding page's "A rented server" entry shows the same
+`TAILSCALE_AUTH_KEY` instead and no page is shown. A server made this way is
+new, so the file also secures it (`PALAIA_SECURE="yes"`, see "Securing a new
+server" below; `PALAIA_SECURE="no"` leaves it as the provider made it). Your
+own account and key (`PALAIA_HARDEN_USER`, `PALAIA_HARDEN_KEY`) go in only
+together; without a key both stay empty and SSH keeps password login for now.
+It names the image's initial account as the provider's
+(`PALAIA_HARDEN_PROVIDER`): cloud-init's default user when that account exists
+(root included), else root when there is no person's account. When that is not
+clear, it guesses nothing: it makes no own account and key and secures the
+rest. It keeps securing and install apart: securing that did not finish runs
+again at the next start, the install does not. The onboarding page's "A rented server" entry shows the same
 file with a copy button; this is the file it copies from — never a second,
 hand-typed one.
 
@@ -144,8 +154,9 @@ page that an earlier, stopped run left open is closed for a fresh one.
 **Next to other services** (issue #706). On a server that already runs other
 things, palaia moves aside, never they. It shares Docker and the server's
 Tailscale connection and name (never `tailscale up --reset`), adds only Serve
-and Funnel entries and firewall rules of its own, and never stops, resets or
-deletes anything else. To see first what it would do, run the check; it only
+and Funnel entries of its own, leaves SSH, the firewall, accounts and updates as
+they are (an active `ufw` gets only the setup page's port, while that page is
+open), and never stops, resets or deletes anything else. To see first what it would do, run the check; it only
 looks and changes nothing:
 
 ```bash
@@ -195,14 +206,81 @@ The dashboard port is published on the tailnet address only (8420, and port 80
 there too when it is free — see "Opening it by name" below), plus two
 loopback-only ports for a tunnel on the server itself: `127.0.0.1:8422`, the
 cloud entry, and `127.0.0.1:8420`, the whole hub (for the deliberate "open"
-mode). An active `ufw` gets palaia's own rule for the tailnet and no other
-change. An inactive one is switched on only with `PALAIA_FIREWALL=on` (the
-setup file sets it, on a server that runs nothing else yet), because on a
-server that already runs other services it would cut them off; SSH is let in
-first. The installer counts as done only when the hub's own health check answers
+mode). An active `ufw` stays exactly as it is: the hub needs no rule there,
+since Docker forwards its ports to the tailnet address before `ufw` sees them.
+An inactive one is switched on only when a new server is secured (below) or
+with `PALAIA_FIREWALL=on`, SSH let in first. The installer counts as done only when the hub's own health check answers
 through the container's front door; otherwise it prints the hub's last log lines.
 The hub is reachable from your own devices on the tailnet and nowhere else;
 with cloud access on, the internet sees the AI connection only.
+
+**Securing a new server** (issue #823). Whoever sets palaia up on a server that
+ran nothing before relies on palaia for its safety. The check's `server:` line
+says whether a server is new: only SSH and the system's own services; no
+firewall on, and `ufw` (on or off, or its files left behind) as its package
+ships it; no account besides the provider's; SSH as the system ships it (the
+cloud image's `60-cloudimg-settings.conf` and cloud-init's `50-cloud-init.conf`
+only with exactly what the image or cloud-init write there); no container and
+no web server. Anything else is "already set up" (left as it is) or "not sure"
+(counts as set up unless you say it is new); palaia's own traces never count.
+No provider web console is assumed anywhere. On a new server the install guide
+asks once and, after a yes, runs the installer's steps (`PALAIA_HARDEN=<step>`,
+each safe to run again), each and the install through the provider's login
+(your own account's `sudo` asks for its password):
+
+1. `prepare` — your own account (`PALAIA_HARDEN_USER`, with sudo) with the
+   public key from your computer (`PALAIA_HARDEN_KEY`; the two go only
+   together), also put on the provider's account, which stays; automatic
+   security updates (`unattended-upgrades`); fail2ban against password
+   guessing; `ufw` on, letting in only `tailscale0`, Tailscale's port
+   `41641/udp` and SSH. palaia records that the firewall is its own before it
+   changes anything, so a run that stopped halfway goes on where it stopped; it
+   never resets `ufw`. It counts as done only once all of this is in place. An
+   `ufw` that is off but not as its package ships it (rules, before/after rules
+   or settings someone made) stops it before any change. You set the account's
+   password in a password window (`setup-key.sh --password <account>`, handed
+   to `chpasswd` over the login; nothing stores it).
+2. `keyonly` — once `prepare` is done, that account has a password and it
+   logged in with its key: writes
+   `/etc/ssh/sshd_config.d/00-palaia-hardening.conf` (it sorts before the
+   cloud image's `50-cloud-init.conf`, so its values win:
+   `PasswordAuthentication no`, `KbdInteractiveAuthentication no`,
+   `PermitRootLogin no`, or `prohibit-password` when the provider's account is
+   root), checks what SSH would really use with `sshd -T -C` for your account,
+   the provider's and root, from a tailnet address and a public one, and
+   reloads SSH. A `Match` block that can let passwords back in stops it before
+   any change; anything failing takes the drop-in out again. SSH stays open to
+   the internet, by key only.
+
+Then the guide asks once whether SSH should stay reachable from the internet
+with your key, and recommends keeping it: if Tailscale ever fails, your key
+still gets you in. No opinion keeps it. Only to close it:
+
+3. `close` — only after `keyonly`, with SSH still as it left it, `ufw` holding
+   exactly palaia's rules and default policy (anything else, or no answer from
+   `ufw`, stops it), a login of your account over Tailscale, and nothing else
+   listening on a public address: saves the firewall, arms an undo timer
+   (`palaia-harden-undo.timer`, 10 minutes, also after a reboot), takes SSH out
+   of the firewall and checks that exactly palaia's rules without SSH are left.
+   Anything failing puts the firewall back. Only then it marks sshd's log: only
+   a login after that mark, on a connection made after it, counts.
+4. `confirm` — after such a login over Tailscale, with SSH and the firewall
+   still as `close` left them: the undo goes. Without it, the timer (`undo`,
+   which runs before anything that asks Docker) puts the firewall back as
+   `close` found it (SSH open to the internet, key only), and ends only once
+   that is done; a failed or hung run is retried every minute.
+
+**Without a key** (no terminal on your computer, or the setup file without a
+key) only `prepare` runs, without an account: automatic updates, fail2ban and
+`ufw` letting in only SSH and Tailscale. SSH keeps password login, so anyone on
+the internet can still try to guess the password; nothing closes. Finish it
+later from a computer with a terminal: `prepare` with your account and key,
+then `keyonly`.
+
+palaia's AI-tools helper then runs as its own system user. Afterwards you log
+in as your account with your key, over the internet or, if you closed SSH, over
+Tailscale only. `/etc/palaia/hardening` records how far securing got. Without
+a yes, nothing of this happens and SSH stays open to the internet.
 
 **Opening it by name** (issues #619, #620). The installer's last line and the
 setup page's "Done" screen give palaia's address on the tailnet as a name, not
@@ -345,7 +423,9 @@ palaia never reads, copies or stores them.
   `palaia-tools`, home `/var/lib/palaia-tools/home` (only that user may enter
   it); tools installed from the dashboard land there. A run as root alone (the
   update button's, a root shell) keeps the user the run before chose; a run
-  with `sudo` from another account moves the helper to that account.
+  with `sudo` from another account moves the helper to that account. On a
+  server palaia secures (issue #823) it always runs as `palaia-tools`,
+  whoever ran the installer.
 - **How the hub reaches it.** A Unix socket, `/var/lib/palaia-tools/helper.sock`
   (systemd `palaia-tools.socket`, which starts `palaia-tools.service` on the
   first request): no TCP port, nothing on the network. The socket belongs to

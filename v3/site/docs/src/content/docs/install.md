@@ -136,9 +136,30 @@ curl -fsSL https://get.palaia.ai | sh
 On a server that already runs other services, palaia moves aside, never
 they. It shares Docker and the server's Tailscale connection and name,
 adds only Tailscale entries of its own, and never stops, resets or deletes
-anything else. An active firewall gets palaia's own rule and no other
-change. At the end, the installer says whether the other services are as
-before, and names any that are not.
+anything else. It leaves SSH, the firewall, the accounts and the updates
+exactly as they are. At the end, the installer says whether the other
+services are as before, and names any that are not.
+
+### A new server
+
+A server that ran nothing before relies on palaia for its safety, so the
+AI-guided setup offers to secure it and does so only after you agree: your
+own login with a key from your computer and a password you choose,
+password logins switched off (for every account, the provider's included),
+automatic security updates, protection against password guessing, and a
+firewall that lets in only SSH and your private Tailscale network. Your
+provider's login stays, with your key. SSH stays reachable from the
+internet with your key unless you choose to close it: the setup asks once
+and recommends keeping it, because if Tailscale ever fails, your key still
+gets you in. If you close it, the setup first checks that your login works
+over Tailscale; if that check does not pass within 10 minutes, the server
+opens SSH again by itself (key only). Without a terminal on your computer
+there is no key: you get automatic updates, the blocking of password
+guessers and the firewall, but password login stays, so anyone on the
+internet can still try to guess the password. The setup offers to finish
+the securing later from a computer with a terminal. The check below says
+whether a server counts as new; when it is not sure, it counts as one that
+was set up before, and nothing changes.
 
 When the server is not on your tailnet yet, the installer opens the same
 one-time setup page as a new cloud server, at
@@ -156,7 +177,8 @@ curl -fsSL https://get.palaia.ai | PALAIA_CHECK=1 sh
 
 It lists whether palaia is there already, the other containers and
 programs, Tailscale with its name and entries, and the firewall. Then it
-says what palaia would use: its port, its address and its cloud address.
+says what palaia would use: its port, its address and its cloud address,
+and whether the server is new.
 Its last line names the options to add to the install line, or says
 `options: none`. The AI-guided setup on [Get palaia running](/onboarding/)
 runs this check first.

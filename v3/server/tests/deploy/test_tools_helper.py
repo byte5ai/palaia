@@ -38,6 +38,7 @@ HELPERS = (
 )
 TOOLS_FUNCTIONS = (
     "plain_user_name",
+    "harden_get",
     "recall_choice",
     "remember_choice",
     "tools_helper_user",
@@ -159,6 +160,7 @@ class Host:
             "TOOLS_PYTHON": sys.executable,
             "TOOLS_SYSTEMD_RUN": str(self.systemd_run),
             "CHOICES_FILE": str(self.choices),
+            "HARDEN_STATE": str(self.tmp / "etc-palaia" / "hardening"),
             **extra,
         }
 
@@ -329,6 +331,23 @@ def test_opting_out_removes_a_helper_an_earlier_run_installed(tmp_path: Path) ->
 # --- what a later run keeps (PR #804 review) ---------------------------------
 # The update button runs the installer as root from a service: no SUDO_USER,
 # so PALAIA_INSTALLED_BY comes empty, and no PALAIA_NO_AI_TOOLS.
+
+
+@pytest.mark.parametrize("stage", ["prepared", "closing", "secured"])
+def test_on_a_server_palaia_secures_the_helper_runs_as_its_own_user(
+    tmp_path: Path, stage: str
+) -> None:
+    """#823 item 3: once securing started, palaia's helper runs as its own
+    system user, never as the provider's account that ran the installer,
+    and an update keeps it there."""
+    host = Host(tmp_path)
+    state = tmp_path / "etc-palaia" / "hardening"
+    state.parent.mkdir(parents=True)
+    state.write_text(f"provider=alice\nuser=anna\nstage={stage}\n", encoding="utf-8")
+    _args(host.install(PALAIA_INSTALLED_BY="alice"))
+    assert "User=palaia-tools\n" in host.unit("palaia-tools.service")
+    _args(host.install(PALAIA_INSTALLED_BY=""))
+    assert "User=palaia-tools\n" in host.unit("palaia-tools.service")
 
 
 def test_an_update_keeps_the_helper_with_the_person_who_installed_palaia(tmp_path: Path) -> None:

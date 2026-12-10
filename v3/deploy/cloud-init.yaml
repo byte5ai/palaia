@@ -17,6 +17,24 @@
 #
 #     PALAIA_TS_HOSTNAME="palaia"
 #
+# Securing the server (issue #823): a server made for palaia relies on palaia
+# for its security, so by default it gets automatic security updates,
+# protection against password guessing and a firewall that lets in only your
+# private network and SSH:
+#
+#     PALAIA_SECURE="yes"
+#
+# PALAIA_SECURE="no" leaves the server exactly as your provider made it.
+# Your AI assistant fills in the PALAIA_HARDEN_USER and PALAIA_HARDEN_KEY
+# lines further down only when it can read a public key from your computer
+# (the .pub file): then the server also gets your own account, with sudo and
+# that key, and the same key works for your provider's account too, whose
+# password stays. Without a key both stay empty and SSH keeps password login
+# for now; your assistant can finish the securing later from a computer with
+# a terminal. Switching SSH to key only (and, if you want, closing it to all
+# but your private network) comes after setup, once your assistant has
+# checked that your key gets you in.
+#
 # A few minutes after the server starts, open http://<server-address>:8420/,
 # enter that code and click "Connect with Tailscale" — the server joins your
 # private network (tailnet). The same page then offers cloud access for
@@ -32,16 +50,17 @@
 # copy of this file. Nothing else in this file needs to change.
 #
 # What it does: runs palaia's installer (https://get.palaia.ai/install, the
-# same script as `curl -fsSL https://get.palaia.ai | sh`), which installs
-# Docker and Tailscale, joins your tailnet, switches the firewall on (SSH
-# stays open) and starts the hub bound to the tailnet address only — so the
-# hub is never reachable from the public internet, only from your own
-# devices. See v3/deploy/README.md's "Cloud-init" section for what the data
+# same script as `curl -fsSL https://get.palaia.ai | sh`), first to secure the
+# server as above, then to install Docker and Tailscale, join your tailnet and
+# start the hub bound to the tailnet address only — so the hub is never
+# reachable from the public internet, only from your own devices. See v3/deploy/README.md's "Cloud-init" section for what the data
 # volume holds and how to back it up or move it.
 #
 # It runs at every start of the server until the setup has finished once
-# (cloud-init's per-boot scripts), then never again. Running it again by
-# hand (`sudo sh /opt/palaia/cloud-init-setup.sh`) is safe: the installer
+# (cloud-init's per-boot scripts), then never again. Securing and install
+# count apart: securing that did not finish (a package mirror down, say)
+# runs again at the next start, palaia's install does not. Running it again
+# by hand (`sudo sh /opt/palaia/cloud-init-setup.sh`) is safe: the installer
 # keeps your data and changes nothing that is already in place.
 #
 # Everything this does is also logged to /var/log/cloud-init-output.log —
@@ -67,7 +86,33 @@ write_files:
       PALAIA_SETUP_CODE="setup-code-REPLACE_ME"
       PALAIA_TS_HOSTNAME="palaia"
       TAILSCALE_AUTH_KEY="tskey-REPLACE_ME"
+      PALAIA_SECURE="yes"
+      PALAIA_HARDEN_USER=""
+      PALAIA_HARDEN_KEY=""
       INSTALLER_URL="https://get.palaia.ai/install"
+      # What finished: the securing (or PALAIA_SECURE="no") and the install.
+      SECURED=/opt/palaia/cloud-init-secured
+      DONE=/opt/palaia/cloud-init-done
+
+      # The provider's account, which keeps its key and password and gets
+      # the person's key as well: the image's initial account, which
+      # cloud-init reports as its default user (ubuntu, debian, root, ...),
+      # else root when there is no person's account at all. Anything else is
+      # not clear: no answer, and fails, so the file guesses no account.
+      provider_account() {
+          name="$(cloud-init query combined_cloud_config.system_info.default_user.name 2>/dev/null)" || name=""
+          case "$name" in *[!a-z0-9_-]*) name="" ;; esac
+          if [ -n "$name" ] && [ "$name" != "$PALAIA_HARDEN_USER" ] && getent passwd "$name" >/dev/null 2>&1; then
+              echo "$name"
+              return 0
+          fi
+          people="$(getent passwd | awk -F: -v own="$PALAIA_HARDEN_USER" '$3 >= 1000 && $3 < 60000 && $1 != own { print $1 }')"
+          if [ -z "$people" ]; then
+              echo root
+              return 0
+          fi
+          return 1
+      }
 
       # Which way to join the tailnet: a filled-in key wins; otherwise the
       # setup page with the filled-in code. The checks below look only for
@@ -75,7 +120,7 @@ write_files:
       # still passes them.
       USE_KEY=1
       case "${TAILSCALE_AUTH_KEY}" in *REPLACE_ME*|"") USE_KEY=0 ;; esac
-      if [ "$USE_KEY" = "0" ]; then
+      if [ ! -e "$DONE" ] && [ "$USE_KEY" = "0" ]; then
           case "${PALAIA_SETUP_CODE}" in
               *REPLACE_ME*|"")
                   log "ERROR: edit this file's PALAIA_SETUP_CODE (or TAILSCALE_AUTH_KEY) before pasting it."
@@ -86,30 +131,71 @@ write_files:
       # --- Run the installer ----------------------------------------------
       log "downloading the installer from ${INSTALLER_URL} ..."
       curl -fsSL --retry 5 --retry-delay 5 "${INSTALLER_URL}" -o /opt/palaia/get-palaia.sh
-      # The key goes into a file only root can read — only now, once the
-      # installer is here to delete it again: it hands the key to Tailscale
-      # as `--auth-key=file:...` (never a command-line argument) and removes
-      # the file however it ends.
-      if [ "$USE_KEY" = "1" ]; then
-          ( umask 077 && printf '%s' "${TAILSCALE_AUTH_KEY}" > /root/.palaia-tskey )
-          export PALAIA_TSKEY_FILE=/root/.palaia-tskey
+      # A server created for palaia is new: secure it first, unless the
+      # person said no (the installer's PALAIA_HARDEN=prepare, safe to run
+      # again). Securing that did not finish runs again at the next start,
+      # also once palaia is installed.
+      if [ ! -e "$SECURED" ]; then
+          if [ "$PALAIA_SECURE" = "yes" ]; then
+              user="$PALAIA_HARDEN_USER"
+              key="$PALAIA_HARDEN_KEY"
+              if [ -z "$user" ] || [ -z "$key" ]; then
+                  [ -z "$user$key" ] || log "the account and the key go together; with one of them missing, the server gets neither for now."
+                  user=""
+                  key=""
+              fi
+              if provider="$(provider_account)"; then
+                  log "securing the server (the provider's account: ${provider}) ..."
+              else
+                  provider=""
+                  if [ -n "$user" ]; then
+                      log "which account is your provider's login is not clear here, so no own account and key are made now (your AI assistant adds them through that login); securing the rest ..."
+                  else
+                      log "securing the server ..."
+                  fi
+                  user=""
+                  key=""
+              fi
+              if PALAIA_HARDEN=prepare PALAIA_HARDEN_USER="$user" PALAIA_HARDEN_KEY="$key" \
+                  PALAIA_HARDEN_PROVIDER="$provider" sh /opt/palaia/get-palaia.sh </dev/null; then
+                  touch "$SECURED"
+              else
+                  log "WARNING: securing the server did not finish (its reason is above); the next start of the server tries it again."
+              fi
+          else
+              touch "$SECURED"
+          fi
       fi
-      export PALAIA_SETUP_CODE PALAIA_TS_HOSTNAME
-      # A server created for palaia: switch ufw on (SSH stays open).
-      export PALAIA_FIREWALL=on
-      log "running the installer ..."
-      sh /opt/palaia/get-palaia.sh </dev/null
-      # Done: the next start of the server leaves it alone.
-      touch /opt/palaia/cloud-init-done
-      log "setup finished; later starts of the server do not run it again."
+      if [ ! -e "$DONE" ]; then
+          # The key goes into a file only root can read — only now, once the
+          # installer is here to delete it again: it hands the key to
+          # Tailscale as `--auth-key=file:...` (never a command-line
+          # argument) and removes the file however it ends.
+          if [ "$USE_KEY" = "1" ]; then
+              ( umask 077 && printf '%s' "${TAILSCALE_AUTH_KEY}" > /root/.palaia-tskey )
+              export PALAIA_TSKEY_FILE=/root/.palaia-tskey
+          fi
+          export PALAIA_SETUP_CODE PALAIA_TS_HOSTNAME
+          log "running the installer ..."
+          sh /opt/palaia/get-palaia.sh </dev/null
+          touch "$DONE"
+      fi
+      if [ -e "$SECURED" ]; then
+          log "setup finished; later starts of the server do not run it again."
+      else
+          log "palaia is installed; the next start of the server tries the securing again."
+      fi
   # cloud-init runs this at every start of the server, the first one
   # included. Until the setup has finished, each start runs it again, so a
   # restart from the provider's control panel opens a fresh setup page when
-  # the last one closed before anyone used it (issue #650) — no shell needed.
+  # the last one closed before anyone used it (issue #650) — no shell needed;
+  # likewise securing that did not finish (issue #823).
   - path: /var/lib/cloud/scripts/per-boot/palaia-setup.sh
     permissions: "0755"
     owner: root:root
     content: |
       #!/bin/sh
-      # Written by cloud-init.yaml: run palaia's setup until it has finished.
-      [ -e /opt/palaia/cloud-init-done ] || exec sh /opt/palaia/cloud-init-setup.sh
+      # Written by cloud-init.yaml: run palaia's setup until it has finished,
+      # the securing and the install.
+      [ -e /opt/palaia/cloud-init-done ] && [ -e /opt/palaia/cloud-init-secured ] \
+          || exec sh /opt/palaia/cloud-init-setup.sh
