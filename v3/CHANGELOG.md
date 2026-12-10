@@ -69,6 +69,10 @@ capability a user would notice.
 
 ### Fixed
 
+- **An AI tool whose sign-in couldn't be checked no longer shows as "not
+  signed in".** When the check of a tool's sign-in times out or fails, Settings
+  › AI tools and the model choice now say palaia couldn't check it just now and
+  point to **Check again**, instead of suggesting you sign in again. (#835)
 - **The dashboard import imports only the zip you checked.** Picking
   another zip or memory while a check was still running could show the old
   check and then import the new zip unchecked; now only a check of what is
