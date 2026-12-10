@@ -83,8 +83,7 @@ NEW_USER = "anna"
 EN_PW_TITLE = f"palaia: new password for {NEW_USER}"
 EN_AGAIN_TITLE = f"palaia: the password for {NEW_USER} again"
 EN_PW_WINDOW = (
-    f"New password for {NEW_USER} on 198.51.100.7, at least 8 characters. "
-    "palaia does not save it."
+    f"New password for {NEW_USER} on 198.51.100.7, at least 8 characters. palaia does not save it."
 )
 EN_AGAIN_WINDOW = f"Type the new password for {NEW_USER} again."
 EN_PW_SET = f"Password set for {NEW_USER}. palaia did not save it."
@@ -884,7 +883,7 @@ def _assert_the_password_went_to_chpasswd_only(box: Sandbox, password: str, outp
 
 
 def test_password_asks_twice_and_hands_it_to_chpasswd(tmp_path: Path) -> None:
-    password = "Grüße 1/2\"x$y"
+    password = 'Grüße 1/2"x$y'
     box = _sandbox(tmp_path, DISPLAY=":0")
     box.answers("zenity", f"{password}\n", f"{password}\n")
 
@@ -924,7 +923,10 @@ def test_password_logs_in_with_the_setup_key_when_there_is_one(tmp_path: Path) -
 @pytest.mark.parametrize(
     ("second", "line"),
     [
-        ("ok:different-one\n", "The two passwords differ, so nothing was changed. Run this line again."),
+        (
+            "ok:different-one\n",
+            "The two passwords differ, so nothing was changed. Run this line again.",
+        ),
         ("cancel:\n", "No password was given, so nothing was changed."),
     ],
 )

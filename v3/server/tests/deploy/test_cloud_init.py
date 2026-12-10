@@ -401,9 +401,7 @@ def test_without_an_account_the_setup_file_still_secures_the_rest(tmp_path: Path
 
 
 def test_a_no_leaves_the_server_as_the_provider_made_it(tmp_path: Path) -> None:
-    result = _boot(
-        tmp_path, installer_exit=0, edits={'PALAIA_SECURE="yes"': 'PALAIA_SECURE="no"'}
-    )
+    result = _boot(tmp_path, installer_exit=0, edits={'PALAIA_SECURE="yes"': 'PALAIA_SECURE="no"'})
     assert result.returncode == 0, result.stdout + result.stderr
     assert _calls(tmp_path) == ["install|||"]
     assert "securing" not in result.stdout

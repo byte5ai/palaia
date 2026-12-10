@@ -1114,7 +1114,7 @@ def test_the_check_decides_and_a_new_server_is_secured_only_after_one_question()
     assert "fixed only when they ask" in flat
     # 3d sends the assistant here before the installer line.
     step3 = " ".join(_step3().split())
-    assert "**Its `server:` line:** \"Securing a new server\" below, before the installer" in step3
+    assert '**Its `server:` line:** "Securing a new server" below, before the installer' in step3
 
 
 def test_securing_runs_the_installers_steps_in_order() -> None:
@@ -1127,7 +1127,9 @@ def test_securing_runs_the_installers_steps_in_order() -> None:
         "curl -fsSL https://get.palaia.ai | PALAIA_HARDEN=prepare PALAIA_HARDEN_USER=<account> "
         'PALAIA_HARDEN_KEY="<key>" sh'
     )
-    password = "curl -fsSL https://get.palaia.ai/key | bash -s <user>@<address> --password <account>"
+    password = (
+        "curl -fsSL https://get.palaia.ai/key | bash -s <user>@<address> --password <account>"
+    )
     close = "curl -fsSL https://get.palaia.ai | PALAIA_HARDEN=close sh"
     confirm = "curl -fsSL https://get.palaia.ai | PALAIA_HARDEN=confirm sh"
     order = [
@@ -1190,7 +1192,7 @@ def test_the_setup_file_carries_the_same_choice() -> None:
         assert f"`{line}`" in a and line in _setup_script(cloud_init), line
     assert 'An explicit no: `PALAIA_SECURE="no"` where it is set.' in a
     assert 'PALAIA_SECURE="no"' in cloud_init
-    assert "\"Securing a new server\" from step 3 as root with their key" in a
+    assert '"Securing a new server" from step 3 as root with their key' in a
 
 
 # --- the person's language, one action, ask before anything goes (#699, #702)
