@@ -32,7 +32,10 @@ server joins their private network. No key to create, copy or paste.
   one-time code; a wrong code gets nothing (no login link, no hint). After
   the server has joined the tailnet, or on timeout, the helper exits and the
   public port is closed; the installer then continues exactly as today
-  (hub bound to the tailnet address, ufw tailnet-only).
+  (hub bound to the tailnet address, ufw tailnet-only). A login started on
+  the page and not finished when it closes is ended, so it cannot join the
+  server later (#751); a firewall opening that a restart during the page
+  left behind is taken out by the installer's next run (#828).
 - **The key path stays.** `PALAIA_TSKEY` (installer) and the
   `TAILSCALE_AUTH_KEY` line (cloud-init) keep working for technical users.
   The setup page is the default only when no key is given.

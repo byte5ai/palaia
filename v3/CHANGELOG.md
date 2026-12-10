@@ -69,6 +69,28 @@ capability a user would notice.
 
 ### Fixed
 
+- **Securing a server no longer leaves your AI tools unusable without a
+  word.** On a secured server the AI tools run under palaia's own user. A
+  server set up before that ran them under your account, so after securing
+  they were missing or signed out and nothing said why. Now the installer
+  installs the tools from your account's home again for palaia's user, and
+  the end of the install, the Overview and Settings › AI tools name the
+  tools to sign in to again (and any it could not install). Your account's
+  own sign-ins can't come along: palaia never reads or copies them. (#826)
+- **Adding your key no longer breaks your provider's key.** When the
+  server's list of SSH keys had no line break at its end, your key was
+  joined onto the last key in it, often your provider's, and that key
+  stopped working. The installer and the key helpers for Mac, Linux and
+  Windows now start your key on a line of its own. (#827)
+- **A restart during the setup page no longer leaves port 8420 open.**
+  The firewall opening for the setup page stayed for good when the server
+  restarted while the page was open. The installer's next run now takes it
+  out (unless a setup page is open right then), and the server check names
+  it while it is there. A rule of your own for that port stays. (#828)
+- **A Tailscale login can no longer join the server after the setup page
+  closed.** A login started on the page and finished after the page had
+  closed still added the server to that Tailscale network. Closing the page
+  now ends a login that is still waiting at Tailscale. (#751)
 - **Registry add-ons start with the settings their listing declares.** A
   listed add-on that names a setting with a fixed value or a default (for
   example a mode) now gets it; before, the add-on started without it and

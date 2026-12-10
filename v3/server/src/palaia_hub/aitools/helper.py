@@ -12,7 +12,9 @@ over a Unix socket, nothing else:
   minutes) and whether the restriction check passed for that version;
 - ``run``: one confined session of a tool with a prompt, palaia's MCP URL and
   a short-lived palaia token;
-- ``install``: the tool's official installer, output streamed back;
+- ``install``: the tool's official installer, output streamed back (also
+  ``install TOOL`` on the command line, which the installer uses when
+  securing a server moves the helper to its own user, issue #826);
 - ``login``: the tool's own sign-in or sign-out command in a pseudo-terminal,
   connected to the dashboard.
 
@@ -81,7 +83,7 @@ import tempfile
 import termios
 import time
 import urllib.parse
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -1162,6 +1164,14 @@ def _helper_info() -> dict[str, Any]:
     }
 
 
+class InstallerNotStarted(Exception):
+    """The installer's shell could not be started."""
+
+
+class OutputClosed(Exception):
+    """Whoever reads the installer's output went away; the installer is stopped."""
+
+
 # --------------------------------------------------------------------------
 # The helper
 # --------------------------------------------------------------------------
@@ -1961,6 +1971,31 @@ class Helper:
                 self.forget(tool)
 
     async def _install(self, tool: str, spec: ToolSpec, writer: asyncio.StreamWriter) -> str:
+        async def output(chunk: bytes) -> None:
+            await _send(writer, {"type": "output", "data": _b64(chunk)})
+
+        try:
+            code, timed_out = await self.run_installer(tool, spec, output)
+        except InstallerNotStarted:
+            await _send_error(writer, "start_failed", "the installer could not be started")
+            return "error:start_failed"
+        except OutputClosed:
+            return "hub_closed"
+        await _send(writer, {"type": "exit", "code": code, "timed_out": timed_out})
+        return "timed_out" if timed_out else f"exit:{code}"
+
+    async def run_installer(
+        self,
+        tool: str,
+        spec: ToolSpec,
+        output: Callable[[bytes], Awaitable[None]],
+        limit: float = INSTALL_LIMIT_SECONDS,
+    ) -> tuple[int, bool]:
+        """Run the tool's official installer as this helper's user, its output
+        handed to ``output`` as it comes, stopped after ``limit`` seconds;
+        (exit code, timed out). Raises :class:`InstallerNotStarted`, or
+        :class:`OutputClosed` once the installer is stopped when ``output``
+        fails (the hub went away)."""
         script = f"curl -fsSL {shlex.quote(self.installer_url(tool))} | {spec.installer_shell}"
         bash = shutil.which("bash", path="/usr/bin:/bin") or "/bin/bash"
         env = self.tool_env(tool, None)
@@ -1979,9 +2014,8 @@ class Helper:
                 cwd=str(self.settings.home),
                 start_new_session=True,
             )
-        except OSError:
-            await _send_error(writer, "start_failed", "the installer could not be started")
-            return "error:start_failed"
+        except OSError as exc:
+            raise InstallerNotStarted from exc
         self.active_groups.add(proc.pid)
 
         async def pump() -> None:
@@ -1990,19 +2024,19 @@ class Helper:
                 chunk = await proc.stdout.read(65536)
                 if not chunk:
                     break
-                await _send(writer, {"type": "output", "data": _b64(chunk)})
+                await output(chunk)
             await proc.wait()
 
         timed_out = False
         try:
             try:
-                await asyncio.wait_for(pump(), timeout=INSTALL_LIMIT_SECONDS)
+                await asyncio.wait_for(pump(), timeout=min(limit, INSTALL_LIMIT_SECONDS))
             except asyncio.TimeoutError:
                 timed_out = True
                 await self._stop_group(proc)
-            except (ConnectionError, OSError):
+            except (ConnectionError, OSError) as exc:
                 await self._stop_group(proc)
-                return "hub_closed"
+                raise OutputClosed from exc
             _signal_group(proc.pid, signal.SIGKILL)
         finally:
             if proc.returncode is None:
@@ -2010,8 +2044,7 @@ class Helper:
                 await proc.wait()
             self.active_groups.discard(proc.pid)
         code = proc.returncode if proc.returncode is not None else -1
-        await _send(writer, {"type": "exit", "code": code, "timed_out": timed_out})
-        return "timed_out" if timed_out else f"exit:{code}"
+        return code, timed_out
 
     async def op_login(
         self, req: dict[str, Any], reader: asyncio.StreamReader, writer: asyncio.StreamWriter
@@ -2383,6 +2416,20 @@ def main(argv: list[str] | None = None) -> int:
         "detect", help="print what detect reports, without starting a restriction check"
     )
     detect_parser.add_argument("--refresh", action="store_true", help="ignore cached status")
+    install_parser = commands.add_parser(
+        "install",
+        help=(
+            "run a tool's official installer as this user, as the dashboard's Install "
+            "does; its output goes to stdout"
+        ),
+    )
+    install_parser.add_argument("tool", choices=TOOL_NAMES)
+    install_parser.add_argument(
+        "--limit",
+        type=float,
+        default=INSTALL_LIMIT_SECONDS,
+        help=f"seconds before the installer is stopped (at most {INSTALL_LIMIT_SECONDS:.0f})",
+    )
     args = parser.parse_args(argv)
     logging.basicConfig(stream=sys.stderr, level=logging.INFO, format="%(message)s")
     if args.command == "serve":
@@ -2392,8 +2439,36 @@ def main(argv: list[str] | None = None) -> int:
         report = asyncio.run(helper.detect(bool(args.refresh), start_canary=False))
         print(json.dumps(report, indent=2))
         return 0
+    if args.command == "install":
+        helper = Helper(Settings.from_env(os.environ))
+        return asyncio.run(_install_command(helper, str(args.tool), float(args.limit)))
     parser.print_help()
     return 2
+
+
+async def _install_command(helper: Helper, tool: str, limit: float) -> int:
+    """``install TOOL``: the installer's output to stdout; 0 when it succeeded."""
+    out = sys.stdout.buffer
+
+    async def output(chunk: bytes) -> None:
+        out.write(chunk)
+        out.flush()
+
+    try:
+        code, timed_out = await helper.run_installer(tool, TOOLS[tool], output, limit)
+    except InstallerNotStarted:
+        print("the installer could not be started", file=sys.stderr)
+        return 1
+    except OutputClosed:
+        return 1
+    if timed_out:
+        print(
+            f"the installer did not finish within {min(limit, INSTALL_LIMIT_SECONDS):.0f} "
+            "seconds and was stopped",
+            file=sys.stderr,
+        )
+        return 1
+    return code if 0 <= code <= 255 else 1
 
 
 if __name__ == "__main__":
