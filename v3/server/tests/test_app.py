@@ -1,3 +1,6 @@
+from pathlib import Path
+
+import pytest
 from fastapi.testclient import TestClient
 
 from palaia_hub import __version__
@@ -38,3 +41,16 @@ def test_test_slow_route_is_absent_by_default() -> None:
     response = client.get("/api/_test/slow")
 
     assert response.status_code == 404
+
+
+def test_test_slow_route_marks_the_request_as_started(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    marker = tmp_path / "started"
+    monkeypatch.setenv("PALAIA_TEST_SLOW_ENDPOINT_SECONDS", "0.01")
+    monkeypatch.setenv("PALAIA_TEST_SLOW_ENDPOINT_STARTED_FILE", str(marker))
+    client = TestClient(create_app(HubConfig()))
+
+    assert not marker.exists()
+    assert client.get("/api/_test/slow").status_code == 200
+    assert marker.exists()
