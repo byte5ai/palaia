@@ -33,7 +33,11 @@ after it has already put the hub's keys on a remote — see
 through a ``.part`` sibling that is renamed into place only once the archive
 is complete (so a hub killed mid-write never leaves a truncated file under a
 name that looks finished), at mode ``0600``, followed by retention over this
-hub's *own* archives in that directory and nothing else.
+hub's *own* archives in that directory and nothing else. Retention starts only
+once the new archive and its name are synced to disk
+(:func:`palaia_hub.backup.write_archive_file`, issue #840), so a power cut
+right after a run never leaves the older archives deleted and the new one
+empty.
 
 **Not implemented here, on purpose:** the user-defined external target and
 the per-vault git remote. They are named in the config's own
@@ -52,7 +56,7 @@ from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import Any, ClassVar
 
-from .backup import BackupError, archive_filename, iter_archive_bytes
+from .backup import PARTIAL_SUFFIX, BackupError, archive_filename, write_archive_file
 from .config import BackupSettings, LocalDirectoryBackupTarget
 from .events.schema import HubEventHook
 from .security.files import FILE_MODE
@@ -66,10 +70,10 @@ logger = logging.getLogger("palaia_hub.backup_targets")
 #: the first operator who points two things at one folder.
 ARCHIVE_GLOB = "palaia-backup-*.tar.gz"
 
-#: Appended while an archive is still being written. Deliberately outside
-#: :data:`ARCHIVE_GLOB`, so a half-written file is never a retention
-#: candidate and never looks like a restorable archive.
-PARTIAL_SUFFIX = ".part"
+# PARTIAL_SUFFIX (imported, and exported here as before) is appended while an
+# archive is still being written. Deliberately outside ARCHIVE_GLOB, so a
+# half-written file is never a retention candidate and never looks like a
+# restorable archive.
 
 #: Issue #297: "failures surface as events/notifications, never silently."
 SUCCEEDED_EVENT = "backup.target.succeeded"
@@ -210,18 +214,12 @@ class LocalDirectoryTarget(BackupTarget):
         self._refuse_inside_home(home)
         target = self.directory / archive_filename()
         partial = target.with_name(target.name + PARTIAL_SUFFIX)
-        written = 0
         try:
             self.directory.mkdir(parents=True, exist_ok=True)
-            with partial.open("wb") as handle:
-                for chunk in iter_archive_bytes(home):
-                    handle.write(chunk)
-                    written += len(chunk)
-            # 0600 before the rename, never after: between the two there
-            # would be a window where a finished-looking archive of every
-            # key this hub holds sits at whatever the umask allowed.
-            partial.chmod(FILE_MODE)
-            partial.replace(target)
+            # Returns only once the archive is on disk under its final name,
+            # so the retention below never deletes older archives while the
+            # new one could still come back empty after a power cut (#840).
+            written = write_archive_file(home, target, mode=FILE_MODE)
         except (OSError, BackupError) as exc:
             # A partial file left behind would be dead weight in a directory
             # retention deliberately does not touch, so clean it up — but
