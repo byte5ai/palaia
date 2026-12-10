@@ -456,7 +456,8 @@ first block's `key:: value` properties become frontmatter (`alias`,
 `tags` as above). A block with an `id::` gets a palaia block anchor
 (`^` and the uuid's 32 hex digits) instead of the `id::` line, and a
 `((uuid))` reference becomes a link to that anchor, shown as the block's
-text. `[[Page]]` and `#[[tag]]` references to imported pages become
+text; one inside code (inline, a fenced block, a block opened by `- ````)
+stays as written. `[[Page]]` and `#[[tag]]` references to imported pages become
 permalink links. *Lossy*: the outline stays a Markdown list; a reference
 to a page the graph has no file for stays as written. *Skipped*: Org-mode
 pages, whiteboards, attachments, `config.edn` (read, not imported). A

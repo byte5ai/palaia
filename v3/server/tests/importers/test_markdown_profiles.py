@@ -498,6 +498,41 @@ def test_openclaw_instructions_are_reported_not_imported() -> None:
     assert isinstance(mapped["MEMORY.md"], MappedNote)
 
 
+def test_a_logseq_block_reference_in_code_stays_as_written() -> None:
+    uuid = "6571a3c2-0d1e-4f00-8a3b-2c9d4e5f6a7b"
+    page = (
+        "- Ship on Friday\n"
+        f"  id:: {uuid}\n"
+        f"- See (({uuid})) here\n"
+        f"- Inline `(({uuid}))` stays\n"
+        "- ```\n"
+        f"  (({uuid}))\n"
+        "  ```\n"
+        "\t- Nested:\n"
+        "\t  ```text\n"
+        f"\t  (({uuid}))\n"
+        "\t  ```\n"
+        f"- After the code: (({uuid}))\n"
+    )
+    mapped = _map("logseq", {"logseq/config.edn": "{:meta/version 1}\n", "pages/Plan.md": page})
+    note = mapped["pages/Plan.md"]
+    assert isinstance(note, MappedNote)
+    link = f"[[{note.permalink}#^{uuid.replace('-', '')}|Ship on Friday]]"
+    assert note.body == (
+        f"- Ship on Friday ^{uuid.replace('-', '')}\n"
+        f"- See {link} here\n"
+        f"- Inline `(({uuid}))` stays\n"
+        "- ```\n"
+        f"  (({uuid}))\n"
+        "  ```\n"
+        "\t- Nested:\n"
+        "\t  ```text\n"
+        f"\t  (({uuid}))\n"
+        "\t  ```\n"
+        f"- After the code: {link}\n"
+    )
+
+
 DENDRON_NOTE = "---\nid: n1\ntitle: Note\n---\nA [[dendron://vaultB/root]], C [[dendron://vaultC/root]], [[root]].\n"
 
 
