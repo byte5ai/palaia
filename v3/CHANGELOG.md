@@ -99,6 +99,42 @@ capability a user would notice.
   file an earlier version left empty after such a power cut no longer keeps
   palaia from starting: palaia makes a new one, as long as nothing was saved
   with the old one. (#829)
+- **An update counts only when palaia's add-ons run too.** When the new
+  version starts but the container that runs palaia's add-ons does not,
+  the update through the dashboard now goes back to the version before
+  instead of reporting success, on a server set up with `get.palaia.ai` and
+  on the Raspberry Pi. That container also has its own health check now:
+  Docker shows it healthy only while it really takes requests, instead of
+  unhealthy all the time, or healthy because of a file an earlier version
+  left behind. (#805)
+- **No update button that nobody answers.** When the helper behind the
+  dashboard's **Update now** button does not start, the installer leaves
+  the button off and says so, instead of offering updates that would wait
+  forever. (#805)
+- **An update cut off at its very start still says so.** A power loss or a
+  stopped helper right after you asked for an update now leaves the result
+  "didn't work" in Settings › Updates, instead of the result of the update
+  before. (#805)
+- **Following an update survives an early restart.** When palaia restarts
+  right after you click **Update now**, Settings › Updates and the
+  dashboard notice keep following the update instead of saying it couldn't
+  be started. After an update that didn't work, they name the version that
+  actually runs now. (#805)
+- **Your own containers are safe from the installer.** A container named
+  like palaia's add-on container that palaia did not start is never
+  removed: the installer stops before changing anything and gives the one
+  command that solves it, and the setup counts it as another service when
+  it checks whether the server is new. A rerun or update also no longer
+  warns that palaia's own add-on container changed. (#805, #816)
+- **Who installed palaia stays who installed it.** `PALAIA_INSTALLED_BY`
+  given to the installer is kept, and when that person's account is gone
+  or renamed, the helper for the AI tools runs as the system user for now
+  without forgetting them; the installer gives the command that moves it to
+  the renamed account. (#805)
+- **`PALAIA_CLOUD=0` says what it does.** It sets up no cloud access and
+  turns none off that was set up before; the installer now says so and
+  points to **Private** in the dashboard, which keeps AI apps on the
+  internet out. (#805)
 
 ## 3.0.0-rc15 — 2026-12-09 (release candidate)
 

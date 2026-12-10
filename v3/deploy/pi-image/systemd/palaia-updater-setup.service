@@ -2,11 +2,13 @@
 # its data volume and writes host/updater.json, which tells the hub that its
 # update button works on this device. Docker creates the volume on the first
 # start, so this waits for the container instead of creating anything first.
+# It writes the marker only while palaia-updater.path watches for requests,
+# so it starts after that unit.
 [Unit]
 Description=palaia: let the dashboard's update button work on this device
 Documentation=https://github.com/byte5ai/palaia/issues/783
-After=palaia.service docker.service
-Wants=palaia.service
+After=palaia.service docker.service palaia-updater.path
+Wants=palaia.service palaia-updater.path
 
 [Service]
 Type=oneshot

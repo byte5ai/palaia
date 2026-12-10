@@ -6,7 +6,12 @@ import { Callout } from "../components/Callout";
 import type { UpdateRun } from "../lib/api/client";
 import { browserLocale, useMessages } from "../lib/i18n";
 import { LocaleProvider } from "../lib/LocaleProvider";
-import { progressText, type UpdatesText, useUpdateFlow } from "../routes/settings/updateFlow";
+import {
+  failedRunNote,
+  progressText,
+  type UpdatesText,
+  useUpdateFlow,
+} from "../routes/settings/updateFlow";
 import { UpdateInstructions } from "../routes/settings/UpdateInstructions";
 import { updatesMessages } from "../routes/settings/Updates.messages";
 import { __version__ } from "../version";
@@ -84,6 +89,7 @@ function UpdateBannerBody() {
     return (
       <RunResult
         run={run}
+        currentVersion={status.current_version}
         newVersionRuns={status.current_version !== __version__}
         onClose={() => setResultClosed(true)}
         t={t}
@@ -174,16 +180,19 @@ function DetailsLink({ t }: { t: UpdatesText }) {
  * banner offers to reload it. */
 function RunResult({
   run,
+  currentVersion,
   newVersionRuns,
   onClose,
   t,
 }: {
   run: UpdateRun;
+  currentVersion: string;
   newVersionRuns: boolean;
   onClose: () => void;
   t: UpdatesText;
 }) {
   const version = run.version ?? "";
+  const note = failedRunNote(run, currentVersion, t);
   const close = (
     <Button variant="plain" size="sm" onClick={onClose}>
       {t.dismiss}
@@ -225,9 +234,7 @@ function RunResult({
         }
       >
         {run.message ? <p>{run.message}</p> : null}
-        {run.state === "failed" && run.from_version ? (
-          <p>{t.stillRunning(run.from_version)}</p>
-        ) : null}
+        {note ? <p>{note}</p> : null}
       </Callout>
     </div>
   );
