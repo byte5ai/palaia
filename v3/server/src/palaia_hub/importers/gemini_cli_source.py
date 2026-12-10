@@ -9,9 +9,10 @@ retired memory tool):
   profile reads the default name; ``@file.md`` imports pull other files in
   (docs/reference/memport.md);
 - the old ``save_memory`` tool appended facts to the global file under
-  ``## Gemini Added Memories``, one ``- <fact>`` line each
+  ``## Gemini Added Memories``, one ``- <fact>`` item each
   (packages/core/src/tools/memoryTool.ts at v0.20.0: ``MEMORY_SECTION_HEADER``,
-  ``- ${processedText}``); the section ends at the next ``## `` heading;
+  ``- ${processedText}``; a fact keeps its own line breaks, and a user may
+  wrap one by hand); the section ends at the next ``## `` heading;
 - the private per-project memory is ``~/.gemini/tmp/<project>/memory/``
   with a ``MEMORY.md`` index (config/storage.ts ``getProjectMemoryDir``,
   memoryTool.ts ``PROJECT_MEMORY_INDEX_FILENAME``); the format of other
@@ -20,8 +21,10 @@ retired memory tool):
 Mapping: a GEMINI.md is a standing instruction — type ``rule``; its "Gemini
 Added Memories" section is facts, not instructions, and becomes a note of
 its own with each fact as a ``- [memory] …`` observation (format spec §5.1
-reads only explicit categories). ``@file`` imports stay as written. The
-private project memory files become notes.
+reads only explicit categories; a fact over several lines becomes one line,
+as Markdown reads a list item's continuation lines). Other text in the
+section stays in the instructions note. ``@file`` imports stay as written.
+The private project memory files become notes.
 """
 
 from __future__ import annotations
@@ -63,17 +66,36 @@ def _in_memory_folder(path: str) -> bool:
 
 
 def split_added_memories(body: str) -> tuple[str, list[str]]:
-    """``(body without the section, the saved facts)``."""
+    """``(body without the saved facts, the saved facts)``.
+
+    A fact is a list item of the section with the lines that continue it:
+    indented ones, and (lazy continuation) unindented ones right below it.
+    Any other text of the section stays in the body, where the header stood.
+    """
     lines = body.split("\n")
     try:
         start = next(i for i, line in enumerate(lines) if line.strip() == MEMORY_SECTION_HEADER)
     except StopIteration:
         return body, []
     end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("## ")), len(lines))
-    facts = [
-        match.group("text") for line in lines[start + 1 : end] if (match := _ITEM_RE.match(line))
-    ]
-    rest = [*lines[:start], *lines[end:]]
+    facts: list[str] = []
+    other: list[str] = []
+    open_fact = False
+    after_blank = False
+    for line in lines[start + 1 : end]:
+        match = _ITEM_RE.match(line)
+        if match:
+            facts.append(match.group("text"))
+            open_fact, after_blank = True, False
+        elif not line.strip():
+            after_blank = True
+        elif open_fact and (line[:1] in (" ", "\t") or not after_blank) and line[:1] != "#":
+            facts[-1] = f"{facts[-1]} {line.strip()}"
+            after_blank = False
+        else:
+            other.append(line)
+            open_fact, after_blank = False, False
+    rest = [*lines[:start], *other, *lines[end:]]
     return "\n".join(rest).strip("\n") + "\n", facts
 
 

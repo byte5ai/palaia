@@ -90,14 +90,17 @@ max_item_bytes, max_total_bytes)` per transport (`CLI_LIMITS`,
 **Sources** (`registry.py`). A source is an object satisfying
 `ImportSource`: `name` (slug; also the `imported/<name>/` folder, the CLI
 subcommand and the MCP `source` argument), `label`, `wants(path) -> bool`
-(files outside the source are dropped silently), `detect(items) -> int`
+(a file outside the source is not read; the report lists it as not imported,
+the files of a hidden folder such as `.obsidian/` as one line), `detect(items) -> int`
 (0 = not this source; ~100 a marker only this tool writes, ~50 strong but
 shareable evidence, ~10 a generic fallback) and `map(items, options) ->
 Iterable[MappedNote | SkippedItem]` (pure: no filesystem, network or vault
 access). Registration: one line in `SOURCE_MODULES`; the module defines a
 module-level `SOURCE`. Auto-detection (`source="auto"`) takes the single
 highest score; a shared highest score raises `AmbiguousSourceError` naming
-the candidates (the caller asks the user), no score raises
+the candidates (the caller asks the user), and so does a winner that
+would leave out Markdown notes of a note app's vault the files also are
+(`note_vault = True` on that source); no score raises
 `NoSourceDetectedError`.
 
 **Mapped items** (`models.py`, `compose.py`, `timestamps.py`).

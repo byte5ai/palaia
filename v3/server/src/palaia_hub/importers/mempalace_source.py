@@ -120,6 +120,9 @@ class _Page:
     count: int
     total: int
     facts: tuple[Fact, ...]
+    #: The subjects (canonical) of the entries that could not be read;
+    #: ``None`` for one whose subject cannot be read either.
+    unreadable: tuple[str | None, ...] = ()
 
 
 def canonical_name(name: str) -> str:
@@ -208,9 +211,12 @@ def _read_pages(item: SourceItem) -> tuple[list[_Page], list[SkippedItem]]:
     pages: list[_Page] = []
     for payload in payloads:
         facts: list[Fact] = []
+        unreadable: list[str | None] = []
         for index, entry in enumerate(payload["timeline"]):
             fact = _fact(entry, item.path)
             if fact is None:
+                subject = _optional_text(entry.get("subject")) if isinstance(entry, dict) else None
+                unreadable.append(canonical_name(subject) if subject else None)
                 skipped.append(
                     SkippedItem(
                         f"{item.path}#{(_int(payload.get('offset')) or 0) + index}",
@@ -227,6 +233,7 @@ def _read_pages(item: SourceItem) -> tuple[list[_Page], list[SkippedItem]]:
                 count=_int(payload.get("count")) or len(payload["timeline"]),
                 total=_int(payload.get("total")) or 0,
                 facts=tuple(facts),
+                unreadable=tuple(unreadable),
             )
         )
     return pages, skipped
@@ -283,20 +290,31 @@ def _gap_skip(pages: Sequence[_Page]) -> SkippedItem | None:
     )
 
 
-def _covered(complete: set[str]) -> Callable[[str], bool]:
+def _covered(complete: Sequence[tuple[str, frozenset[str]]]) -> Callable[[str], bool]:
     """Whether the export holds every fact of a subject (by canonical name):
-    a complete listing of the whole graph, or of that entity's own facts."""
-    if "all" in complete:
-        return lambda canonical: True
-    names = {canonical_name(entity) for entity in complete}
-    return lambda canonical: canonical in names
+    a complete listing of the whole graph, or of that entity's own facts,
+    with no unreadable entry about that subject.
+
+    ``complete`` holds each listing without a gap, as ``(entity, the
+    subjects of its unreadable entries)``; a listing with an unreadable
+    entry of unknown subject is complete for no subject and left out.
+    """
+
+    def covered(canonical: str) -> bool:
+        return any(
+            (entity == "all" or canonical_name(entity) == canonical) and canonical not in broken
+            for entity, broken in complete
+        )
+
+    return covered
 
 
 def _incomplete_note_reason(subject: str) -> str:
     return (
         f"no note about {subject}: the export lacks part of its facts (no complete "
-        f"{TIMELINE_TOOL} listing of the whole graph or of {subject}), and a note "
-        f"imported once is not completed by a later import. Fix: export the whole "
+        f"{TIMELINE_TOOL} listing of the whole graph or of {subject}, or an entry "
+        f"about it that cannot be read), and a note imported once is not completed "
+        f"by a later import. Fix: export the whole "
         f"timeline as docs/import-mappings.md ('MemPalace knowledge graph') shows and "
         f"import again, or import the facts as captures (the default) instead of notes."
     )
@@ -375,14 +393,17 @@ class MemPalaceSource:
         for page in pages:
             listings.setdefault(page.entity, []).append(page)
         facts: dict[str, Fact] = {}
-        complete: set[str] = set()
+        complete: list[tuple[str, frozenset[str]]] = []
         for entity in sorted(listings):
             listing = sorted(listings[entity], key=lambda page: (page.offset, page.path))
             gap = _gap_skip(listing)
+            # An unreadable entry is a fact the export lacks, like a gap; it
+            # is reported where it was read.
+            broken = {subject for page in listing for subject in page.unreadable}
             if gap is not None:
                 yield gap
-            else:
-                complete.add(entity)
+            elif None not in broken:
+                complete.append((entity, frozenset(s for s in broken if s is not None)))
             for page in listing:
                 for fact in page.facts:
                     facts.setdefault(fact.key, fact)

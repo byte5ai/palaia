@@ -469,7 +469,10 @@ class LinkIndex:
             return self.relative(name, from_path)
         name = name.lstrip("/")
         key = _strip_suffix(name).lower()
-        exact = self._paths.get(key)
+        # The written path first: with an extension it names one file
+        # (``a.markdown`` next to ``a.md``); the extension-less key is the
+        # fallback for ``[[a]]``.
+        exact = self._paths.get(name.lower()) or self._paths.get(key)
         if exact is not None:
             return exact
         relative = self.relative(name, from_path)
@@ -487,7 +490,7 @@ class LinkIndex:
         joined = posixpath.normpath(posixpath.join(folder(from_path), href))
         if joined.startswith("../") or joined == "..":
             return None
-        return self._paths.get(_strip_suffix(joined).lower()) or self._paths.get(joined.lower())
+        return self._paths.get(joined.lower()) or self._paths.get(_strip_suffix(joined).lower())
 
     def markdown(self, href: str, from_path: str) -> tuple[LinkTarget, str | None] | None:
         """The note a Markdown link destination names, plus its ``#anchor``."""

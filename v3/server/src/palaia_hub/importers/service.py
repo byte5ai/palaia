@@ -23,11 +23,12 @@ from .items import (
     LoadResult,
     check_limits,
 )
-from .models import ImportOptions, ImportReport
+from .models import ImportOptions, ImportReport, SkippedItem
 from .registry import (
     AmbiguousSourceError,
     NoSourceDetectedError,
     UnknownSourceError,
+    left_out,
     resolve_source,
 )
 from .runner import ImportRunner, ProgressHook
@@ -121,12 +122,15 @@ class ImportService:
         # stays off the event loop, like the mapping in the runner (#777).
         chosen, detected = await asyncio.to_thread(resolve_source, source, load.items)
         items = [item for item in load.items if chosen.wants(item.path)]
-        # An unsafe path is always reported: it names no file of any source.
-        loader_skips = [
-            skip
-            for skip in load.skipped
-            if skip.reason == UNSAFE_PATH_REASON or chosen.wants(skip.source_path)
-        ]
+        # Every file the source does not read is reported as not imported.
+        dropped = [item.path for item in load.items if not chosen.wants(item.path)]
+        loader_skips: list[SkippedItem] = []
+        for skip in load.skipped:
+            # An unsafe path is always reported: it names no file of any source.
+            if skip.reason == UNSAFE_PATH_REASON or chosen.wants(skip.source_path):
+                loader_skips.append(skip)
+            else:
+                dropped.append(skip.source_path)
         engine = await self._engine_for(vault)
         if not engine.writable:
             raise ReadOnlyVaultError(
@@ -146,7 +150,7 @@ class ImportService:
             vault=vault,
             progress=progress,
         )
-        report.skipped[:0] = loader_skips
+        report.skipped[:0] = [*loader_skips, *left_out(dropped, chosen)]
         report.detected = detected
         return report
 

@@ -26,8 +26,8 @@ graph line; file graphs now live in logseq/og) and logseq/docs (90ca0d2):
 Mapping: one note per Markdown page or journal; page properties become
 frontmatter (title, aliases, tags, other keys verbatim); a referenced
 block gets a palaia block anchor (``^`` + the uuid's 32 hex digits, format
-spec §5.4) in place of its ``id::`` line, and ``((uuid))`` becomes a link
-to that anchor; page references to imported pages become permalink
+spec §5.4) in place of its ``id::`` line, and ``((uuid))`` outside code
+becomes a link to that anchor; page references to imported pages become permalink
 links; ``#tags`` become note tags. Org-mode pages, whiteboards and
 attachments are reported, not imported. A Logseq DB-version graph is no
 file graph: it needs its Markdown mirror.
@@ -58,6 +58,7 @@ from .markdown import (
     stem,
     unique,
 )
+from .markup import outside_code
 from .models import ImportOptions, SkippedItem
 from .timestamps import filename_date
 
@@ -173,6 +174,8 @@ def page_tags(body: str) -> list[str]:
 class LogseqSource(MarkdownSource):
     name = "logseq"
     label = "Logseq graph"
+    #: A note app: the whole folder is its notes (registry: ``note_vault``).
+    note_vault = True
 
     def wants(self, path: str) -> bool:
         if path == CONFIG:
@@ -257,7 +260,7 @@ class LogseqSource(MarkdownSource):
             label = f"|{shown}" if shown else ""
             return f"[[{target.permalink}#^{anchor}{label}]]"
 
-        return _BLOCK_REF_RE.sub(block_link, linked)
+        return outside_code(linked, lambda text: _BLOCK_REF_RE.sub(block_link, text))
 
 
 SOURCE = LogseqSource()

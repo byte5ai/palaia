@@ -8,20 +8,40 @@ relations, times, databases, and what is reported.
 
 from __future__ import annotations
 
+import csv
+import io
+import shutil
+import zipfile
 from datetime import UTC, datetime
+from pathlib import Path
 from urllib.parse import quote
 
 import pytest
 
-from palaia_hub.importers import ImportOptions, MappedNote, SkippedItem, SourceItem
+from palaia_hub.importers import (
+    CLI_LIMITS,
+    ImportOptions,
+    ImportReport,
+    ImportService,
+    LoadResult,
+    MappedNote,
+    SkippedItem,
+    SourceItem,
+    items_from_directory,
+    items_from_zip,
+)
 from palaia_hub.importers.items import ATTACHMENT_REASON
-from palaia_hub.importers.notion_source import SOURCE, split_id
+from palaia_hub.importers.notion_source import SOURCE, export_root, split_id
+from palaia_hub.importers.registry import LEFT_OUT_REASON
+from palaia_hub.vault.engine import VaultEngine
 
 A = "a" * 32
 B = "b" * 32
 C = "c" * 32
 D = "d" * 32
 LATE = datetime(2030, 1, 1, tzinfo=UTC)
+FIXTURE = Path(__file__).parent.parent / "fixtures" / "import-notion" / "source"
+EXPORT = "Export-380f3f1d-b14f-41ad-b4b9-446b185caf9a"
 
 
 def _item(path: str, text: str, *, csv: bool = False) -> SourceItem:
@@ -57,6 +77,7 @@ def test_detection_needs_notion_ids_in_the_names() -> None:
     assert SOURCE.detect([page, plain, plain, plain]) == 30
     assert SOURCE.detect([plain, v2_entry]) == 0
     assert not SOURCE.wants("index.html") and SOURCE.wants("sub/index.html")
+    assert not SOURCE.wants(f"{EXPORT}/index.html")
 
 
 def test_permalinks_ignore_ids_so_both_layouts_agree() -> None:
@@ -65,6 +86,64 @@ def test_permalinks_ignore_ids_so_both_layouts_agree() -> None:
     assert old.permalink == new.permalink
     assert old.permalink.startswith("imported/notion/space/page-")
     assert A not in old.permalink and B not in old.permalink
+
+
+def test_the_export_folder_is_found_only_when_everything_sits_in_it() -> None:
+    assert export_root([f"{EXPORT}/Page {A}.md", f"{EXPORT}/Page {A}/Sub {B}.md"]) == f"{EXPORT}/"
+    assert export_root([f"{EXPORT}/Page {A}.md", f"Other {B}.md"]) == ""
+    assert export_root([f"{EXPORT}/Page {A}.md", f"{EXPORT[:-1]}0/Page {B}.md"]) == ""
+    assert export_root([f"Workspace/Page {A}.md"]) == ""
+
+
+async def _preview(load: LoadResult, tmp_path: Path) -> ImportReport:
+    engine = VaultEngine(tmp_path / "vault", "t")
+    await engine.open()
+
+    async def engine_for(_name: str) -> VaultEngine:
+        return engine
+
+    report = await ImportService(engine_for, limits=CLI_LIMITS).preview(
+        load, source="auto", vault="t"
+    )
+    assert report.source == "notion"
+    return report
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("transport", ["unpacked-folder", "zip-of-that-folder"])
+async def test_the_export_folder_leaves_the_permalinks_as_without_it(
+    transport: str, tmp_path: Path
+) -> None:
+    # Unpacked into a folder of its name, or that folder zipped again, the
+    # export keeps Notion's Export-<uuid> folder above its pages.
+    unpacked = tmp_path / "Export"
+    shutil.copytree(FIXTURE, unpacked / EXPORT)
+    (unpacked / EXPORT / "index.html").write_text("<html>contents</html>\n", encoding="utf-8")
+    if transport == "unpacked-folder":
+        load = items_from_directory(unpacked)
+    else:
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            for path in sorted(p for p in unpacked.rglob("*") if p.is_file()):
+                archive.write(path, f"Export/{path.relative_to(unpacked).as_posix()}")
+        load = items_from_zip(buffer.getvalue(), limits=CLI_LIMITS)
+    assert all(item.path.startswith(f"{EXPORT}/") for item in load.items)
+
+    nested = await _preview(load, tmp_path / "nested")
+    plain = await _preview(items_from_directory(FIXTURE), tmp_path / "plain")
+
+    # The same notes at the same permalinks: one export unpacked either way
+    # is imported once.
+    assert [(item.permalink, item.outcome) for item in nested.items] == [
+        (item.permalink, item.outcome) for item in plain.items
+    ]
+    # The same files reported, by their real paths; the table of contents
+    # is not a page.
+    toc = SkippedItem(f"{EXPORT}/index.html", LEFT_OUT_REASON.format(label=SOURCE.label))
+    assert set(nested.skipped) == {
+        toc,
+        *(SkippedItem(f"{EXPORT}/{skip.source_path}", skip.reason) for skip in plain.skipped),
+    }
 
 
 def test_title_comes_from_the_heading_or_the_name() -> None:
@@ -215,6 +294,30 @@ def test_a_database_page_takes_the_table_in_place_of_its_csv_link() -> None:
     assert "_all.csv" not in people
     assert f"- [[{notes['Ada'].permalink}|Ada]]" in people
     assert notes["Ada"].frontmatter["properties"] == {"Role": "Lead"}
+
+
+@pytest.mark.parametrize("with_page", [True, False], ids=["2026-with-page", "2024-csv-only"])
+def test_a_database_whose_csv_cannot_be_read_is_reported_not_written(with_page: bool) -> None:
+    # A cell longer than the CSV reader takes (a long text property).
+    long_cell = "x" * (csv.field_size_limit() + 1)
+    items = [
+        _item(f"People {A}_all.csv", f"Name,Bio\r\nAda,{long_cell}\r\n", csv=True),
+        _item(f"People/Ada {B}.md", "# Ada\n\nBio: short"),
+    ]
+    if with_page:
+        items.insert(0, _item(f"People {A}.md", f"# People\n\n[People](People%20{A}_all.csv)\n"))
+    out = _map(*items)
+
+    reasons = {entry.source_path: entry.reason for entry in out if isinstance(entry, SkippedItem)}
+    assert reasons.pop(f"People {A}_all.csv").startswith("the CSV cannot be read (")
+    if with_page:
+        assert reasons.pop(f"People {A}.md") == (
+            f"the page of the Notion database 'People', whose rows are in "
+            f"'People {A}_all.csv', which cannot be read; not imported without its rows"
+        )
+    assert reasons == {}
+    # No note claims the database, with or without rows.
+    assert [entry.title for entry in out if isinstance(entry, MappedNote)] == ["Ada"]
 
 
 def test_html_and_attachments_are_reported() -> None:

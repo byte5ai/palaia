@@ -26,7 +26,15 @@ Format sources (each rule below names the one it follows):
   per line, task groups as ``<div style="--en-task-group:true;
   --en-id:<id>">`` placeholders; the Obsidian importer's ENEX rules
   (github.com/obsidianmd/obsidian-importer, ``src/formats/evernote/``,
-  MIT) were read as a cross-check, no code was taken from it.
+  MIT) were read as a cross-check, no code was taken from it;
+- Markdown escaping of note text: turndown's escape list
+  (github.com/mixmark-io/turndown, ``src/utilities.js``,
+  ``markdownEscapes``), which that importer applies to ENEX text, with its
+  intraword ``_`` kept as written (CommonMark: an ``_`` inside a word is no
+  emphasis), at line starts instead of at text-node starts, and two
+  additions turndown lacks: ``<`` before a tag name, ``/``, ``!`` or ``?``
+  (an HTML tag, comment or autolink) and ``&`` before a character
+  reference, so ``&lt;em&gt;`` in a note stays the text ``<em>``.
 """
 
 from __future__ import annotations
@@ -56,6 +64,19 @@ _STRIKE_RE = re.compile(r"text-decoration[^;]*line-through", re.IGNORECASE)
 #: Evernote 10 ("--en-highlight:<colour>") highlights.
 _HIGHLIGHT_RE = re.compile(r"-evernote-highlight:\s*true|--en-highlight\s*:", re.IGNORECASE)
 _FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
+#: Note text that Markdown would read as syntax anywhere in a line: a
+#: backslash before punctuation, emphasis, code and link brackets, an ``_``
+#: not inside a word, an HTML tag or a character reference.
+_INLINE_SYNTAX_RE = re.compile(
+    r"\\(?=[!-/:-@\[-`{-~])"
+    r"|[*`\[\]]"
+    r"|_(?![^\W_])|(?<![^\W_])_"
+    r"|<(?=[A-Za-z/!?])"
+    r"|&(?=[A-Za-z][A-Za-z0-9]*;|#[0-9]+;|#[xX][0-9A-Fa-f]+;)"
+)
+#: Note text that Markdown reads as a block at the start of a line: a list
+#: item, a heading, a quote, a setext underline, a fence.
+_LINE_START_SYNTAX_RE = re.compile(r"^(?:[-=>]|\+ |#{1,6}(?= |$)|~~~|[0-9]{1,9}(?=[.)]( |$)))")
 
 
 @dataclass
@@ -133,9 +154,11 @@ class _Out:
     was written, so the line checks stay O(1) on large notes.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, tail: str = "") -> None:
         self.parts: list[str] = []
-        self.tail = ""
+        #: What precedes the buffer: an inline element's buffer starts with
+        #: the tail of the text it continues.
+        self.tail = tail[-2:]
         self.has_text = False
 
     def write(self, text: str) -> None:
@@ -150,7 +173,12 @@ class _Out:
         return "".join(self.parts)
 
     def at_line_start(self) -> bool:
+        """At a line start or after a space: leading spaces would double."""
         return not self.tail or self.tail.endswith(("\n", " "))
+
+    def at_line_begin(self) -> bool:
+        """At the very start of a line, where Markdown reads block syntax."""
+        return not self.tail or self.tail.endswith("\n")
 
     def newline(self) -> None:
         """Start a new line unless the buffer is empty or already at one."""
@@ -182,8 +210,11 @@ class _Renderer:
             else:
                 self._element(child, out, in_li=in_li)
 
-    def _inline(self, node: Node, *, in_li: bool = False) -> str:
-        out = _Out()
+    def _inline(self, node: Node, *, in_li: bool = False, after: _Out | None = None) -> str:
+        """``node``'s content as Markdown; ``after`` is the buffer it
+        continues (an inline element), so a space it starts with is kept
+        after text and dropped at a line start."""
+        out = _Out(after.tail if after is not None else "")
         self._children(node, out, in_li=in_li)
         return out.value()
 
@@ -194,7 +225,7 @@ class _Renderer:
         collapsed = _WS_RE.sub(" ", text)
         if out.at_line_start():
             collapsed = collapsed.lstrip(" ")
-        out.write(collapsed)
+        out.write(escape_text(collapsed, line_start=out.at_line_begin()))
 
     def _element(self, node: Node, out: _Out, *, in_li: bool) -> None:
         tag = node.tag
@@ -259,13 +290,17 @@ class _Renderer:
         elif tag == "en-crypt":
             self._encrypted(node, out)
         elif tag in ("b", "strong"):
-            out.write(_wrap(self._inline(node, in_li=in_li), "**"))
+            out.write(_wrap(self._inline(node, in_li=in_li, after=out), "**"))
         elif tag in ("i", "em", "cite", "dfn", "var"):
-            out.write(_wrap(self._inline(node, in_li=in_li), "*"))
+            out.write(_wrap(self._inline(node, in_li=in_li, after=out), "*"))
         elif tag in ("s", "strike", "del"):
-            out.write(_wrap(self._inline(node, in_li=in_li), "~~"))
+            out.write(_wrap(self._inline(node, in_li=in_li, after=out), "~~"))
         elif tag in ("code", "tt", "kbd", "samp"):
-            out.write(_code_span(self._inline(node, in_li=in_li)))
+            # Code is verbatim: its text, never escaped or styled.
+            code = _code_text(node)
+            if out.at_line_start():
+                code = code.lstrip()
+            out.write(_spaced(code, _code_span(code)))
         elif tag == "span":
             self._span(node, style, out, in_li=in_li)
         elif tag == "dt":
@@ -304,7 +339,7 @@ class _Renderer:
         out.newline()
 
     def _span(self, node: Node, style: str, out: _Out, *, in_li: bool) -> None:
-        inner = self._inline(node, in_li=in_li)
+        inner = self._inline(node, in_li=in_li, after=out)
         if _HIGHLIGHT_RE.search(style):
             inner = _wrap(inner, "==")
         if _BOLD_RE.search(style):
@@ -317,23 +352,26 @@ class _Renderer:
 
     def _link(self, node: Node, out: _Out) -> None:
         href = node.attrs.get("href", "").strip()
-        text = " ".join(self._inline(node).split())
+        inner = self._inline(node, after=out)
+        text = " ".join(inner.split())
+        # What the link shows, as plain text: the title a note link names.
+        shown = " ".join(_code_text(node).split())
         if not href:
-            out.write(text)
+            out.write(_spaced(inner, text))
             return
         if href.lower().startswith("evernote:"):
             # An ENEX export carries no note ids, so a note link can only
             # be matched by the title it shows (obsidian-importer, locale
             # "importer.evernote.msg-unresolved-links").
-            rendered = self.hooks.note_link(text, href)
+            rendered = self.hooks.note_link(shown, href)
             if rendered is not None:
-                out.write(rendered)
+                out.write(_spaced(inner, rendered))
                 return
-        if not text or text == href:
-            out.write(f"<{href}>")
+        if not text or shown == href:
+            out.write(_spaced(inner, f"<{href}>"))
             return
         destination = f"<{href}>" if any(char in href for char in " ()") else href
-        out.write(f"[{text}]({destination})")
+        out.write(_spaced(inner, f"[{text}]({destination})"))
 
     @staticmethod
     def _image(node: Node, out: _Out) -> None:
@@ -385,7 +423,7 @@ class _Renderer:
         for child in node.children:
             if isinstance(child, str):
                 if child.strip():
-                    lines.append(" ".join(child.split()))
+                    lines.append(escape_text(" ".join(child.split()), line_start=True))
                 continue
             if child.tag in ("ul", "ol"):
                 nested = self._list(child)
@@ -474,6 +512,31 @@ def _fence(code: str) -> str:
     return f"{fence}\n{code}\n{fence}"
 
 
+def escape_text(text: str, *, line_start: bool) -> str:
+    """Note text as Markdown that shows exactly that text (see the module
+    doc); ``line_start``: the text starts a line, where block syntax counts."""
+    escaped = _INLINE_SYNTAX_RE.sub(lambda match: "\\" + match.group(0), text)
+    if line_start:
+        escaped = _LINE_START_SYNTAX_RE.sub(_escape_line_start, escaped)
+    return escaped
+
+
+def _escape_line_start(match: re.Match[str]) -> str:
+    syntax = match.group(0)
+    if syntax[0].isdigit():
+        # "1. " / "1) " is an ordered item: escape its delimiter.
+        return syntax + "\\"
+    return "\\" + syntax
+
+
+def _spaced(inner: str, rendered: str) -> str:
+    """``rendered`` with the space ``inner`` starts or ends with kept outside
+    it: ``see<a> link</a>`` is ``see [link](…)``, not ``see[link](…)``."""
+    lead = " " if inner[:1].isspace() else ""
+    trail = " " if inner[-1:].isspace() and inner.strip() else ""
+    return f"{lead}{rendered}{trail}"
+
+
 def _code_span(text: str) -> str:
     text = " ".join(text.split())
     if not text:
@@ -538,4 +601,4 @@ def enml_to_markdown(content: str, hooks: Hooks) -> str:
     return _tidy(_Renderer(hooks).render(parse_enml(content)))
 
 
-__all__ = ["MAX_DEPTH", "Hooks", "Node", "enml_to_markdown", "parse_enml"]
+__all__ = ["MAX_DEPTH", "Hooks", "Node", "enml_to_markdown", "escape_text", "parse_enml"]
