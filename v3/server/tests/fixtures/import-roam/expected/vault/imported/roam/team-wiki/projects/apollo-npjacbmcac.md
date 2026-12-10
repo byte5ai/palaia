@@ -5,7 +5,7 @@ type: note
 created: '2025-12-01T11:34:00Z'
 modified: '2025-12-01T11:35:00Z'
 origin: {client: palaia-import}
-import: {source: roam, source_path: team-wiki.json, source_key: team-wiki#pApollo01, content_digest: 02131ace780b033f}
+import: {source: roam, source_path: team-wiki.json, source_key: team-wiki#pApollo01, content_digest: 84c22f0dd0483ebe}
 ---
 
 - Follows the [[imported/roam/team-wiki/release-process-ajgppcgjpd|Release Process]] and [[urgent]]
