@@ -32,6 +32,7 @@ from __future__ import annotations
 import datetime
 import logging
 import os
+import threading
 from pathlib import Path
 
 from cryptography import x509
@@ -40,6 +41,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
 
 from ..security.files import DIR_MODE, FILE_MODE, enforce_private_mode
+from ..vault.atomic import atomic_write_bytes
 
 logger = logging.getLogger("palaia_hub.mcpb.signing")
 
@@ -60,6 +62,10 @@ CERT_FILE_MODE = 0o644
 VALIDITY_DAYS = 3650
 
 
+#: Two downloads at once must not each write half a pair.
+_GENERATE_LOCK = threading.Lock()
+
+
 def mcpb_dir(home: Path) -> Path:
     """``<home>/mcpb``, created ``0700`` if it does not exist."""
     path = Path(home) / MCPB_DIR_NAME
@@ -75,8 +81,9 @@ def signing_cert_paths(home: Path) -> tuple[Path, Path]:
     together, and must already exist) for an operator supplying a real
     CA-issued code-signing certificate; generates and persists a
     self-signed one under ``<home>/mcpb/`` otherwise. Called on every
-    download request — cheap (existence checks only) after the first call,
-    which is the only one that ever writes anything.
+    download request — cheap after the first call (it reads the pair and
+    checks that it belongs together), which is the only one that writes,
+    unless a cut-off write left an incomplete pair (issue #829).
     """
     cert_env = os.environ.get("PALAIA_MCPB_CERT")
     key_env = os.environ.get("PALAIA_MCPB_KEY")
@@ -98,20 +105,53 @@ def signing_cert_paths(home: Path) -> tuple[Path, Path]:
     directory = mcpb_dir(home)
     cert_path = directory / CERT_FILE
     key_path = directory / KEY_FILE
-    if not cert_path.exists() or not key_path.exists():
-        _generate_self_signed(cert_path, key_path)
-    else:
-        enforce_private_mode(key_path, KEY_FILE_MODE)
+    with _GENERATE_LOCK:
+        if _usable_pair(cert_path, key_path):
+            enforce_private_mode(key_path, KEY_FILE_MODE)
+        else:
+            if cert_path.exists() or key_path.exists():
+                # Issue #829: what a cut-off first download left (a key
+                # without its certificate, or empty files) never signs again.
+                logger.warning(
+                    "the MCPB signing certificate in %s was incomplete (a download was "
+                    "cut off by a power cut or a crash), so palaia made a new one",
+                    directory,
+                )
+            _generate_self_signed(cert_path, key_path)
     return cert_path, key_path
+
+
+def _usable_pair(cert_path: Path, key_path: Path) -> bool:
+    """Whether both files exist, parse, and belong together.
+
+    What a cut-off write leaves (a missing, empty, zero-filled or
+    truncated file, or a key whose certificate never landed) fails the
+    parse or the public-key comparison. The RSA consistency check is
+    skipped: it finds only flipped bits, which a crash does not cause,
+    and it costs tens to hundreds of milliseconds for a 4096-bit key on
+    every download (``mcpb sign`` still rejects such a key loudly).
+    """
+    try:
+        cert = x509.load_pem_x509_certificate(cert_path.read_bytes())
+        key = serialization.load_pem_private_key(
+            key_path.read_bytes(), password=None, unsafe_skip_rsa_key_validation=True
+        )
+    except (OSError, ValueError, TypeError):
+        return False
+    public = serialization.PublicFormat.SubjectPublicKeyInfo
+    return cert.public_key().public_bytes(
+        serialization.Encoding.DER, public
+    ) == key.public_key().public_bytes(serialization.Encoding.DER, public)
 
 
 def _generate_self_signed(cert_path: Path, key_path: Path) -> None:
     """Writes a fresh self-signed RSA-4096 cert+key pair to disk.
 
-    ``O_CREAT | O_EXCL`` for the private key, same discipline as
-    :mod:`palaia_hub.oauth.keys`: never overwrite one that already exists
-    (a concurrent request racing this one loses, and reads what the winner
-    wrote), and never leave it world-readable even momentarily.
+    Each file is written in full to a ``0600`` temp file, synced and renamed
+    into place (:func:`palaia_hub.vault.atomic.atomic_write_bytes`), so the
+    key is never world-readable and never half-written. Called only under
+    ``_GENERATE_LOCK`` when no usable pair exists; a crash between the two
+    files leaves a pair that does not match, which the next call replaces.
     """
     key = rsa.generate_private_key(public_exponent=65537, key_size=4096)
     subject = x509.Name(
@@ -142,15 +182,10 @@ def _generate_self_signed(cert_path: Path, key_path: Path) -> None:
         format=serialization.PrivateFormat.TraditionalOpenSSL,
         encryption_algorithm=serialization.NoEncryption(),
     )
-    fd = os.open(key_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, KEY_FILE_MODE)
-    try:
-        os.write(fd, key_pem)
-    finally:
-        os.close(fd)
+    atomic_write_bytes(key_path, key_pem)
     enforce_private_mode(key_path, KEY_FILE_MODE)
 
-    cert_pem = cert.public_bytes(serialization.Encoding.PEM)
-    cert_path.write_bytes(cert_pem)
+    atomic_write_bytes(cert_path, cert.public_bytes(serialization.Encoding.PEM))
     enforce_private_mode(cert_path, CERT_FILE_MODE)
     logger.info("generated a new self-signed MCPB signing certificate at %s", cert_path)
 
