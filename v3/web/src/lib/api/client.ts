@@ -627,6 +627,9 @@ export interface PlanPreview {
   /** `stdio`: the exact executable and its arguments. */
   command: string | null;
   args: string[];
+  /** `stdio`: the settings (environment values) the listing passes to the
+   * program — bound to `plan_hash` like the command (rc16 review). */
+  env: Record<string, string>;
   /** `http`: the address the hub will connect to. */
   url: string | null;
   /** `container`: the image that will be pulled and run. */

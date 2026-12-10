@@ -860,6 +860,12 @@ def _describe_plan(plan: dict[str, Any]) -> str:
         what = f"run the container image {plan.get('image')} on this server"
     elif kind == "stdio":
         what = f"run the program {plan.get('command')} {' '.join(plan.get('args') or [])}"
+        env = plan.get("env") or {}
+        if env:
+            # rc16 review: the listing's environment values are part of
+            # what the user consents to, so the preview names them.
+            settings = ", ".join(f"{name}={value}" for name, value in sorted(env.items()))
+            what = f"{what} with the settings its listing sets: {settings}"
     else:
         what = f"connect to {plan.get('url')}"
     return f"{what} (plan_hash {plan.get('plan_hash')})"
