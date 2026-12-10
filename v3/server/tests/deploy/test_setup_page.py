@@ -14,6 +14,12 @@ promises the SPEC makes:
 - on timeout it exits 1 and the port is closed; each step behind the code
   gives the page its full time again, and a login that finishes as the page
   closes is no failure (#732);
+- the login the page started ends with the page: finished at Tailscale
+  later, it cannot join the server (#751). The fake keeps a waiting login as
+  tailscaled does, in the daemon, past the end of `tailscale up`, and
+  `tailscale logout` leaves it be; only tailscaled's local API (a fake on a
+  Unix socket here) or a restart of tailscaled (a fake ``systemctl``) ends
+  it. No test reaches a real tailscaled or systemd;
 - a page that is stopped (SIGTERM) or ends on its own leaves nothing it
   started running; every test checks that for each page it started (#716);
 - the copy embedded in ``get-palaia.sh`` is the same file, byte for byte
@@ -28,13 +34,16 @@ import os
 import re
 import signal
 import socket
+import socketserver
 import subprocess
 import sys
 import textwrap
+import threading
 import time
 import urllib.error
 import urllib.request
 from collections.abc import Iterator
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
 import pytest
@@ -51,11 +60,16 @@ CODE = "ABCD-EFGH-JKLM"
 FAKE_TAILSCALE = textwrap.dedent(
     """\
     #!/bin/sh
-    # Fake tailscale: `up` prints a login link and waits for the marker;
-    # `ip -4` answers only once the marker exists; with an `up-fails` file
-    # `up` prints that file and fails; with a `join-on-stop` file the login
-    # finishes just as the page stops `up` (#732). `status` reports MagicDNS
-    # on only when the `magicdns` file exists (it holds the machine's name).
+    # Fake tailscale: `up` starts a login in "tailscaled" (the `pending`
+    # file, holding its link, which outlives `up` as tailscaled's does),
+    # prints the link and waits for the marker; `ip -4` answers only once the
+    # marker exists; with an `up-fails` file `up` prints that file and fails;
+    # with a `join-on-stop` file the login finishes just as the page stops
+    # `up` (#732). `status` reports MagicDNS on only when the `magicdns` file
+    # exists (it holds the machine's name), and the login waiting (AuthURL)
+    # and whether there is a node key (the marker or a `node-key` file).
+    # `logout` logs out only with a node key; without one it changes nothing,
+    # as tailscaled's Logout (#751).
     # Any `serve` or `funnel` call is logged: the address step must not
     # change Tailscale's settings. With a `funnel-waits` file, `funnel` asks
     # to allow Funnel for the tailnet and waits, as Tailscale does.
@@ -68,8 +82,9 @@ FAKE_TAILSCALE = textwrap.dedent(
           exit 1
         fi
         if [ -f "$FAKE_TS_DIR/join-on-stop" ]; then
-          trap 'touch "$marker"; exit 143' TERM
+          trap 'touch "$marker"; rm -f "$FAKE_TS_DIR/pending"; exit 143' TERM
         fi
+        echo "@LOGIN_URL@" > "$FAKE_TS_DIR/pending"
         printf '\\nTo authenticate, visit:\\n\\n\\t@LOGIN_URL@\\n\\n' >&2
         while [ ! -f "$marker" ]; do sleep 0.2; done
         echo Success. >&2
@@ -80,9 +95,13 @@ FAKE_TAILSCALE = textwrap.dedent(
       status)
         enabled=false
         [ -f "$FAKE_TS_DIR/magicdns" ] && enabled=true
+        key=false
+        { [ -f "$marker" ] || [ -f "$FAKE_TS_DIR/node-key" ]; } && key=true
+        auth="$(cat "$FAKE_TS_DIR/pending" 2>/dev/null || true)"
         tailnet='{"Name": "t", "MagicDNSSuffix": "tail1234.ts.net", "MagicDNSEnabled": %s}'
-        printf '{"Self": {"DNSName": "%s."}, "CurrentTailnet": '"$tailnet"'}\\n' \\
-          "$name" "$enabled"
+        login='"AuthURL": "%s", "HaveNodeKey": %s'
+        printf '{"Self": {"DNSName": "%s."}, "CurrentTailnet": '"$tailnet"', '"$login"'}\\n' \\
+          "$name" "$enabled" "$auth" "$key"
         exit 0 ;;
       funnel)
         echo "$*" >> "$FAKE_TS_DIR/serve-calls"
@@ -95,13 +114,119 @@ FAKE_TAILSCALE = textwrap.dedent(
         echo "$*" >> "$FAKE_TS_DIR/serve-calls"
         exit 0 ;;
       logout)
-        touch "$FAKE_TS_DIR/logged-out"
+        echo logout >> "$FAKE_TS_DIR/logout-calls"
+        if [ -f "$marker" ] || [ -f "$FAKE_TS_DIR/node-key" ]; then
+          rm -f "$marker" "$FAKE_TS_DIR/pending"
+          touch "$FAKE_TS_DIR/logged-out"
+        fi
         exit 0 ;;
     esac
     exit 0
     """
 ).replace("@LOGIN_URL@", LOGIN_URL)
 MAGIC_NAME = "palaia.tail1234.ts.net"
+
+#: A stand-in for `systemctl`: `restart tailscaled` ends a waiting login,
+#: as a restart of the real daemon does (it keeps that login in memory only);
+#: with a `restart-fails` file it fails. Every call is logged.
+FAKE_SYSTEMCTL = textwrap.dedent(
+    """\
+    #!/bin/sh
+    echo "$*" >> "$FAKE_TS_DIR/systemctl-calls"
+    [ ! -f "$FAKE_TS_DIR/restart-fails" ] || exit 1
+    [ "$1 $2" != "restart tailscaled" ] || rm -f "$FAKE_TS_DIR/pending"
+    exit 0
+    """
+)
+
+
+class _FakeLocalApi(BaseHTTPRequestHandler):
+    """tailscaled's local API, as far as the page uses it (Tailscale 1.106.4,
+    ipn/localapi serveProfiles): GET profiles/ lists the kept profiles, PUT
+    profiles/ switches to a new empty one (the waiting login ends), POST
+    profiles/<id> switches to a kept one. A Host other than tailscaled's own
+    is refused, as its validHost does. With a `localapi-fails` file every
+    request fails; with `win-race` the login finished just before the switch
+    (tailscaled kept its profile, then left it for the empty one)."""
+
+    server: _LocalApiServer
+
+    def log_message(self, format: str, *args: object) -> None:  # noqa: A002 - stdlib signature
+        return
+
+    def address_string(self) -> str:
+        return "unix"
+
+    def _answer(self, status: int, body: bytes = b"") -> None:
+        self.send_response(status)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _take(self) -> bool:
+        folder = self.server.folder
+        with (folder / "localapi-calls").open("a", encoding="utf-8") as calls:
+            calls.write(f"{self.command} {self.path} host={self.headers.get('Host')}\n")
+        if self.headers.get("Host") not in ("", "local-tailscaled.sock"):
+            self._answer(403)
+            return False
+        if (folder / "localapi-fails").exists():
+            self._answer(500)
+            return False
+        return True
+
+    def do_GET(self) -> None:  # noqa: N802 - stdlib name
+        if not self._take():
+            return
+        kept = self.server.folder / "profiles"
+        ids = kept.read_text(encoding="utf-8").split() if kept.exists() else []
+        self._answer(200, json.dumps([{"ID": i} for i in ids]).encode())
+
+    def do_PUT(self) -> None:  # noqa: N802 - stdlib name
+        if not self._take():
+            return
+        folder = self.server.folder
+        if self.path != "/localapi/v0/profiles/":
+            self._answer(404)
+            return
+        if (folder / "win-race").exists() and (folder / "pending").exists():
+            with (folder / "profiles").open("a", encoding="utf-8") as kept:
+                kept.write("p1\n")
+        (folder / "pending").unlink(missing_ok=True)
+        (folder / "logged-in").unlink(missing_ok=True)
+        self._answer(201)
+
+    def do_POST(self) -> None:  # noqa: N802 - stdlib name
+        if not self._take():
+            return
+        folder = self.server.folder
+        kept = folder / "profiles"
+        wanted = self.path.removeprefix("/localapi/v0/profiles/")
+        if kept.exists() and wanted in kept.read_text(encoding="utf-8").split():
+            (folder / "logged-in").touch()
+            self._answer(204)
+            return
+        self._answer(500)
+
+
+class _LocalApiServer(socketserver.ThreadingUnixStreamServer):
+    daemon_threads = True
+
+    def __init__(self, path: Path, folder: Path) -> None:
+        self.folder = folder
+        super().__init__(str(path), _FakeLocalApi)
+
+
+def _finish_login_at_tailscale(fake_ts: Path) -> bool:
+    """The person finishes the page's login at Tailscale, now: tailscaled,
+    if it still waits for that login, joins the server. True when it did."""
+    if not (fake_ts / "pending").exists():
+        return False
+    (fake_ts / "pending").unlink()
+    (fake_ts / "logged-in").touch()
+    with (fake_ts / "profiles").open("a", encoding="utf-8") as kept:
+        kept.write("p-late\n")
+    return True
 
 
 def _free_port() -> int:
@@ -216,6 +341,12 @@ def _stop(proc: subprocess.Popen[str]) -> list[str]:
     return problems
 
 
+def _api_socket(fake_ts: Path) -> Path:
+    """The fake tailscaled's local API socket; every page a test starts is
+    pointed at it, never at a real tailscaled."""
+    return fake_ts / "ts.sock"
+
+
 @pytest.fixture
 def fake_ts(tmp_path: Path) -> Iterator[Path]:
     bin_dir = tmp_path / "bin"
@@ -223,10 +354,17 @@ def fake_ts(tmp_path: Path) -> Iterator[Path]:
     tailscale = bin_dir / "tailscale"
     tailscale.write_text(FAKE_TAILSCALE, encoding="utf-8")
     tailscale.chmod(0o755)
+    systemctl = bin_dir / "systemctl"
+    systemctl.write_text(FAKE_SYSTEMCTL, encoding="utf-8")
+    systemctl.chmod(0o755)
+    api = _LocalApiServer(_api_socket(tmp_path), tmp_path)
+    threading.Thread(target=api.serve_forever, daemon=True).start()
     _STARTED[tmp_path] = []
     yield tmp_path
     # Also after a failed or timed-out test: every page it started is stopped.
     problems = [problem for proc in _STARTED.pop(tmp_path) for problem in _stop(proc)]
+    api.shutdown()
+    api.server_close()
     if problems:
         pytest.fail("a setup-page test left processes behind:\n" + "\n".join(problems))
 
@@ -259,6 +397,8 @@ def _start(
             str(timeout),
             "--linger",
             "1",
+            "--tailscaled-socket",
+            str(_api_socket(fake_ts)),
             *(["--cloud-target", cloud_target] if cloud_target else []),
         ],
         env=env,
@@ -519,7 +659,8 @@ def test_timeout_exits_one_closes_the_port_and_drops_the_pending_login(fake_ts: 
     with socket.socket() as sock:
         assert sock.connect_ex(("127.0.0.1", port)) != 0
     # The login link must not stay usable after the page is gone.
-    assert (fake_ts / "logged-out").exists()
+    assert not (fake_ts / "pending").exists()
+    assert not _finish_login_at_tailscale(fake_ts)
 
 
 def test_a_step_behind_the_code_keeps_the_page_open_past_its_time(fake_ts: Path) -> None:
@@ -575,7 +716,7 @@ def test_a_plain_kill_still_cleans_up(fake_ts: Path) -> None:
     assert proc.wait(timeout=30) != 0
     with socket.socket() as sock:
         assert sock.connect_ex(("127.0.0.1", port)) != 0
-    assert (fake_ts / "logged-out").exists()
+    assert not _finish_login_at_tailscale(fake_ts)
     # The fake `tailscale up` (waiting for a login) was stopped, not orphaned.
     assert _left_behind(proc) == []
 
@@ -585,6 +726,81 @@ def test_a_joined_server_is_not_logged_out(running, fake_ts: Path) -> None:
     (fake_ts / "logged-in").touch()
     assert proc.wait(timeout=60) == 0
     assert not (fake_ts / "logged-out").exists()
+    assert "PUT" not in _localapi_calls(fake_ts)
+
+
+def _localapi_calls(fake_ts: Path) -> str:
+    calls = fake_ts / "localapi-calls"
+    return calls.read_text(encoding="utf-8") if calls.exists() else ""
+
+
+def test_a_login_finished_after_the_page_closed_cannot_join_the_server(fake_ts: Path) -> None:
+    """#751: tailscaled keeps the page's login waiting after `tailscale up`
+    ends, and `tailscale logout` leaves it be (no node key yet). The page
+    ends it through tailscaled's local API, as tailscaled's own host, so a
+    login finished at Tailscale minutes later finds nothing to join."""
+    proc = _start(fake_ts, _free_port(), timeout=2)
+    out, _ = proc.communicate(timeout=60)
+
+    assert proc.returncode == 1, out
+    assert not _finish_login_at_tailscale(fake_ts)
+    assert not (fake_ts / "logged-in").exists()
+    calls = _localapi_calls(fake_ts)
+    assert "PUT /localapi/v0/profiles/ host=local-tailscaled.sock" in calls, calls
+    assert not (fake_ts / "systemctl-calls").exists()
+    assert "WARNING" not in out
+
+
+def test_a_login_finished_just_before_it_ended_counts_as_joined(fake_ts: Path) -> None:
+    """The login finished at Tailscale in the moment between the page's last
+    look and the end of the login: tailscaled kept its profile. That is a
+    join (#732): the page switches back to it and says so (status 6)."""
+    (fake_ts / "win-race").touch()
+    proc = _start(fake_ts, _free_port(), timeout=2)
+    out, _ = proc.communicate(timeout=60)
+
+    assert proc.returncode == 6, out
+    assert "joined the tailnet as 100.64.0.7" in out
+    assert "POST /localapi/v0/profiles/p1" in _localapi_calls(fake_ts)
+    assert (fake_ts / "logged-in").exists()
+
+
+def test_without_the_local_api_a_restart_of_tailscaled_ends_the_login(fake_ts: Path) -> None:
+    (fake_ts / "localapi-fails").touch()
+    proc = _start(fake_ts, _free_port(), timeout=2)
+    out, _ = proc.communicate(timeout=60)
+
+    assert proc.returncode == 1, out
+    assert (fake_ts / "systemctl-calls").read_text(encoding="utf-8") == "restart tailscaled\n"
+    assert not _finish_login_at_tailscale(fake_ts)
+    assert "WARNING" not in out
+
+
+def test_a_login_nothing_could_end_is_named_with_the_one_command_that_ends_it(
+    fake_ts: Path,
+) -> None:
+    (fake_ts / "localapi-fails").touch()
+    (fake_ts / "restart-fails").touch()
+    proc = _start(fake_ts, _free_port(), timeout=2)
+    out, _ = proc.communicate(timeout=90)
+
+    assert proc.returncode == 1, out
+    assert (
+        "WARNING: the Tailscale login started on this page may still be finished at Tailscale,"
+        " and would then join this server. This ends it: sudo systemctl restart tailscaled"
+    ) in out
+
+
+def test_a_login_of_an_account_the_server_had_is_logged_out_as_before(fake_ts: Path) -> None:
+    """With a node key (an account this server had before, its key expired),
+    `tailscale logout` does end the login; the local API is left alone."""
+    (fake_ts / "node-key").touch()
+    proc = _start(fake_ts, _free_port(), timeout=2)
+    out, _ = proc.communicate(timeout=60)
+
+    assert proc.returncode == 1, out
+    assert (fake_ts / "logged-out").exists()
+    assert "PUT" not in _localapi_calls(fake_ts)
 
 
 def test_idle_connections_cannot_pile_up(running) -> None:

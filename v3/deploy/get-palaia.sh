@@ -593,6 +593,56 @@ ufw_allows_everyone() {
     $SUDO ufw status 2>/dev/null | grep -Eq "^$1(/tcp)?[[:space:]]+ALLOW( IN)?[[:space:]]+Anywhere([[:space:]]|$)"
 }
 
+# The setup page's rule carries this comment: it marks the rule as palaia's
+# (a rule for the same port without it is someone's own and stays). Only the
+# end of the run that opened the page takes it out; a restart while the page
+# is open skips that end, so later runs look for it too (issue #828).
+SETUP_RULE_NOTE="palaia setup page, temporary"
+
+# The ports ("8420/tcp") of the setup page rules ufw holds, one a line;
+# nothing without ufw. ufw keeps its rules while it is off, too.
+setup_rules() {
+    command -v ufw >/dev/null 2>&1 || return 0
+    $SUDO ufw show added </dev/null 2>/dev/null \
+        | sed -n "s|^ufw allow \([0-9][0-9]*/tcp\) comment '${SETUP_RULE_NOTE}'\$|\1|p"
+}
+
+# Is a setup page open, this run's or another's?
+setup_page_open() {
+    ps -eo args= 2>/dev/null | grep -q '/opt/palaia/setup-page\.py --port'
+}
+
+# Lets the setup page's port in, only if ufw is on and does not let it in
+# already; cleanup takes out only a rule this run owns (UFW_OPENED), also
+# when the run is interrupted. A rule of palaia's for this port that a
+# stopped run left is this run's now: it goes at this run's end (#828).
+open_setup_rule() {
+    drop_setup_rules
+    [ "$(ufw_state)" = active ] || return 0
+    if setup_rules | grep -qx "${PORT}/tcp"; then
+        UFW_OPENED=1
+    elif ! ufw_allows_everyone "$PORT"; then
+        $SUDO ufw allow "${PORT}/tcp" comment "$SETUP_RULE_NOTE" >/dev/null && UFW_OPENED=1
+    fi
+    return 0
+}
+
+# Takes out the setup page rules a run left that never reached its end, when
+# no setup page is open (an open page's own run takes its rule out).
+drop_setup_rules() {
+    rules="$(setup_rules)"
+    [ -n "$rules" ] || return 0
+    ! setup_page_open || return 0
+    for rule in $rules; do
+        if $SUDO ufw delete allow "$rule" </dev/null >/dev/null 2>&1 \
+            && ! setup_rules | grep -qx "$rule"; then
+            log "firewall: took out port ${rule}, which a setup page left open when its run stopped before its end (a restart)."
+        else
+            log "WARNING: the firewall still lets in port ${rule}, left open by a setup page that is closed now; this takes it out: sudo ufw delete allow ${rule}"
+        fi
+    done
+}
+
 # Port 80 of the tailnet address too, so palaia opens as http://palaia/,
 # without a port number (#620). Docker publishes it straight to the
 # container's front door: its forwarding keeps each caller's own tailnet
@@ -735,6 +785,7 @@ setup_page_source() {
 import argparse
 import hmac
 import html
+import http.client
 import json
 import math
 import os
@@ -837,6 +888,132 @@ def tailnet_ip():
         return None
     first = out.stdout.strip().splitlines()[:1]
     return first[0] if out.returncode == 0 and first else None
+
+
+# --- the page's Tailscale login (#751) -------------------------------------------
+#
+# While the login the page started waits for the person at Tailscale,
+# tailscaled holds it in memory only: the new node key and the wait for the
+# login link (Tailscale's controlclient Direct.tryingNewKey and
+# Auto.authRoutine). Ending `tailscale up` does not end that wait, and
+# `tailscale logout` leaves it be, since there is no node key to log out yet
+# (LocalBackend.Logout). So a login finished at Tailscale minutes after the
+# page closed would still join this server. Switching tailscaled to a new,
+# empty profile (its local API's PUT /localapi/v0/profiles/) drops the
+# waiting login and writes nothing to disk; restarting tailscaled does the
+# same where that fails. Read in Tailscale 1.106.4.
+
+#: Where tailscaled takes local requests: its systemd unit's --socket, then
+#: the CLI's default (a link to the first on most systems).
+TAILSCALED_SOCKETS = ("/run/tailscale/tailscaled.sock", "/var/run/tailscale/tailscaled.sock")
+
+
+class LocalApiConnection(http.client.HTTPConnection):
+    """HTTP to tailscaled's local API over its Unix socket."""
+
+    def __init__(self, path, timeout=15):
+        # The host name tailscaled's local API takes (its validHost).
+        super().__init__("local-tailscaled.sock", timeout=timeout)
+        self.socket_path = path
+
+    def connect(self):
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        sock.settimeout(self.timeout)
+        try:
+            sock.connect(self.socket_path)
+        except OSError:
+            sock.close()
+            raise
+        self.sock = sock
+
+
+def local_api(method, path, sockets):
+    """(status, body) of one request to tailscaled's local API, or None when
+    no socket in `sockets` answers."""
+    for socket_path in sockets:
+        conn = LocalApiConnection(socket_path)
+        try:
+            conn.request(method, path)
+            response = conn.getresponse()
+            return response.status, response.read()
+        except (OSError, http.client.HTTPException):
+            continue
+        finally:
+            conn.close()
+    return None
+
+
+def saved_profiles(sockets):
+    """The IDs of the Tailscale profiles tailscaled keeps (a profile is kept
+    once its login finished), or None when it does not say."""
+    answer = local_api("GET", "/localapi/v0/profiles/", sockets)
+    if not answer or answer[0] != 200:
+        return None
+    try:
+        profiles = json.loads(answer[1])
+    except ValueError:
+        return None
+    if not isinstance(profiles, list):
+        return None
+    return {str(p.get("ID")) for p in profiles if isinstance(p, dict) and p.get("ID")}
+
+
+def login_waits():
+    """Does a Tailscale login wait for someone at Tailscale? None when
+    tailscaled does not answer."""
+    status = tailscale_json("status")
+    if not status:
+        return None
+    return bool(status.get("AuthURL"))
+
+
+def stop_pending_login(sockets, profiles_before):
+    """Ends the login the page started, so that finishing it at Tailscale
+    later cannot join this server. A login that finished just before (a
+    profile tailscaled kept that was not there when the page opened) counts,
+    as #732 decided: tailscaled is switched back to it, and its tailnet
+    address is returned. None otherwise."""
+    if tailscale_json("status").get("HaveNodeKey"):
+        # A login of an account this server had before: it has a node key,
+        # and `tailscale logout` ends that one.
+        try:
+            subprocess.run(["tailscale", "logout"], capture_output=True, timeout=30, check=False)
+        except (OSError, subprocess.TimeoutExpired):
+            log("could not reset the pending Tailscale login — run 'tailscale logout'.")
+        return None
+    answer = local_api("PUT", "/localapi/v0/profiles/", sockets)
+    if answer and 200 <= answer[0] < 300:
+        new = (saved_profiles(sockets) or set()) - (profiles_before or set())
+        if profiles_before is not None and len(new) == 1:
+            joined = new.pop()
+            local_api("POST", f"/localapi/v0/profiles/{joined}", sockets)
+            for _ in range(15):
+                ip = tailnet_ip()
+                if ip:
+                    return ip
+                time.sleep(1)
+        if login_waits() is False:
+            return None
+    log(
+        "Tailscale's local API did not end the pending login; "
+        "restarting Tailscale's service to end it ..."
+    )
+    try:
+        subprocess.run(
+            ["systemctl", "restart", "tailscaled"], capture_output=True, timeout=60, check=False
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    for _ in range(15):
+        if login_waits() is False:
+            return None
+        time.sleep(1)
+    log(
+        "WARNING: the Tailscale login started on this page may still be finished at "
+        "Tailscale, and would then join this server. This ends it: "
+        "sudo systemctl restart tailscaled"
+    )
+    return None
 
 
 # --- cloud access (Tailscale Funnel) -------------------------------------------
@@ -1820,6 +1997,9 @@ def page_main(args):
         log(f"ERROR: cannot open port {args.port}: {exc.strerror or exc}.")
         return 4
     threading.Thread(target=server.serve_forever, daemon=True).start()
+    sockets = (args.tailscaled_socket,) if args.tailscaled_socket else TAILSCALED_SOCKETS
+    # Kept before the login starts: a profile that appears later is its.
+    profiles_before = saved_profiles(sockets)
     joiner = threading.Thread(
         target=run_tailscale, args=(state, args.hostname, args.login_server), daemon=True
     )
@@ -1875,20 +2055,12 @@ def page_main(args):
         # so before the page reports how it ended.
         joiner.join(timeout=15)
         # A login finished at Tailscale while the page closed has joined the
-        # server: no failure, and a logout would undo it (#732).
+        # server: no failure, and ending it would undo it (#732).
         late_ip = None if state.ip else tailnet_ip()
         if not state.ip and not late_ip:
-            # Drop the pending login. While it still waits for the person at
-            # Tailscale the server has no node key yet, and `tailscale logout`
-            # then leaves it be (Tailscale's LocalBackend.Logout), so a login
-            # finished later still joins the server; the installer checks the
-            # tailnet before it reports a failure.
-            try:
-                subprocess.run(
-                    ["tailscale", "logout"], capture_output=True, timeout=30, check=False
-                )
-            except (OSError, subprocess.TimeoutExpired):
-                log("could not reset the pending Tailscale login — run 'tailscale logout'.")
+            # Otherwise the login the page started ends here, so that
+            # finishing it at Tailscale later cannot join the server (#751).
+            late_ip = stop_pending_login(sockets, profiles_before)
     if late_ip:
         log(f"the Tailscale login finished as the page closed: joined the tailnet as {late_ip}.")
         return 6
@@ -1924,6 +2096,11 @@ def main(argv=None):
     parser.add_argument("--cloud-target", default="", help="offer cloud access for this URL")
     parser.add_argument("--timeout", type=int, default=1800, help="seconds")
     parser.add_argument("--linger", type=int, default=30, help="seconds to show 'done'")
+    parser.add_argument(
+        "--tailscaled-socket",
+        default="",
+        help="tailscaled's local API socket (default: where its service puts it)",
+    )
     return page_main(parser.parse_args(argv))
 
 
@@ -3643,9 +3820,20 @@ check_report() {
             echo "palaia check: cloud access: not possible here — all three ports Funnel offers (443, 8443 and 10000) are used by other Serve or Funnel entries, which palaia leaves as they are. palaia works on the private network."
         fi
     fi
+    # A setup page's port is let in only while that page is open; one a
+    # stopped run left is named too (#828), never left out of the line.
+    page_ports="$(setup_rules | sort -u | tr '\n' ' ' | sed 's/ $//')"
+    page_note=""
+    if [ -n "$page_ports" ]; then
+        if setup_page_open; then
+            page_note=" While the setup page is open it also lets in ${page_ports} for that page; the run that opened the page takes that out."
+        else
+            page_note=" It also still lets in ${page_ports}, left open by a setup page whose run stopped before its end (a restart); the installer's next run takes that out."
+        fi
+    fi
     case "$(ufw_state):$(harden_get firewall)" in
-        active:palaia) echo "palaia check: firewall (ufw): on, palaia's own: it lets in the Tailscale network, Tailscale's port ${TAILSCALE_UDP_PORT}/udp$( [ "$(harden_ufw_mode)" = tailnet ] || echo ' and SSH')." ;;
-        active:*) echo "palaia check: firewall (ufw): on; palaia changes none of its rules (only while its setup page is open it lets that page's port in, and takes that out again)." ;;
+        active:palaia) echo "palaia check: firewall (ufw): on, palaia's own: it lets in the Tailscale network, Tailscale's port ${TAILSCALE_UDP_PORT}/udp$( [ "$(harden_ufw_mode)" = tailnet ] || echo ' and SSH').${page_note}" ;;
+        active:*) echo "palaia check: firewall (ufw): on; palaia changes none of its rules (only while its setup page is open it lets that page's port in, and takes that out again).${page_note}" ;;
         inactive:*) echo "palaia check: firewall (ufw): off; the installer leaves it off (securing a new server switches it on, see the server line)." ;;
         none:*) echo "palaia check: firewall: no ufw; the installer adds none (securing a new server does, see the server line)." ;;
     esac
@@ -3687,7 +3875,10 @@ others_snapshot() {
     done | sort -u
     printf '%s\n' "$TS_LOOK" | sed -n 's/^name=\(..*\)$/tailscale name \1/p; s/^other_entry=/tailscale serve /p'
     if [ "$(ufw_state)" = "active" ]; then
-        { $SUDO ufw status </dev/null 2>/dev/null || true; } | sed -n '/^--/,$p' | sed '1d; /^$/d; s/^/firewall rule /'
+        # The setup page's rule is palaia's own, there only while a page is
+        # open (#828).
+        { $SUDO ufw status </dev/null 2>/dev/null || true; } | sed -n '/^--/,$p' \
+            | sed "1d; /^\$/d; /# ${SETUP_RULE_NOTE}\$/d; s/^/firewall rule /"
     fi
     return 0
 }
@@ -3877,7 +4068,9 @@ harden_key() {
 }
 
 # Adds the key $2 to the account $1's authorized_keys, once; changes nothing
-# else of that account.
+# else of that account. A last line without its line break (valid for sshd)
+# gets one first, so the key starts a line of its own and the key before it
+# stays whole (issue #827).
 harden_add_key() {
     home="$(getent passwd "$1" | cut -d: -f6)"
     group="$(id -gn "$1" 2>/dev/null)" || group=""
@@ -3895,7 +4088,14 @@ harden_add_key() {
     fi
     body="${2#* }"
     if ! $SUDO grep -qF " ${body}" "$home/.ssh/authorized_keys"; then
-        printf '%s\n' "$2" | $SUDO tee -a "$home/.ssh/authorized_keys" >/dev/null
+        line="$2"
+        # The last byte is a line of its own for grep: it matches unless
+        # that byte is a line break (or the file is empty).
+        if $SUDO tail -c 1 "$home/.ssh/authorized_keys" | grep -q .; then
+            line="
+$2"
+        fi
+        printf '%s\n' "$line" | $SUDO tee -a "$home/.ssh/authorized_keys" >/dev/null
     fi
 }
 
@@ -4733,6 +4933,9 @@ harden_undo() {
 }
 
 harden_step() {
+    # A firewall rule a setup page left open goes first (#828): no step
+    # reports or checks a firewall that lets in more than it says.
+    drop_setup_rules
     case "$1" in
         prepare) harden_prepare ;;
         keyonly) harden_keyonly ;;
@@ -4754,6 +4957,9 @@ if [ "${PALAIA_CHECK:-0}" = "1" ]; then
     check_report </dev/null
     exit 0
 fi
+# Every run, whatever path it takes below (a key, a server on its tailnet
+# already, an update): a setup page rule a stopped run left goes (#828).
+drop_setup_rules </dev/null
 keep_cloud_choice
 # The key, if any, goes into a file only root can read; Tailscale reads it
 # from there (`--auth-key=file:`), so it is never a command-line argument.
@@ -4952,14 +5158,9 @@ PALAIA_START_ON_TAILNET
         rm -f "$ts_out"
     else
         # SPEC-605: no key — a one-time setup page in the browser joins the
-        # tailnet (code-protected, closes itself afterwards). Open the port
-        # for it only if ufw is on and does not allow it already, and remove
-        # only the rule this run added, also when the run is interrupted.
+        # tailnet (code-protected, closes itself afterwards).
         free_setup_port
-        if command -v ufw >/dev/null 2>&1 && $SUDO ufw status 2>/dev/null | grep -q "Status: active" \
-            && ! ufw_allows_everyone "$PORT"; then
-            $SUDO ufw allow "${PORT}/tcp" comment 'palaia setup page, temporary' >/dev/null && UFW_OPENED=1
-        fi
+        open_setup_rule
         log "starting the setup page (it closes itself once nothing has happened on it for 30 minutes) ..."
         # The code travels in the environment, never as a command argument.
         # stdin is detached: when this script arrives through `| sh`, its own
@@ -5085,6 +5286,18 @@ TOOLS_UNIT_DIR="/etc/systemd/system"
 TOOLS_IMAGE_DIR="/usr/share/palaia/tools-helper"
 TOOLS_PYTHON="/usr/bin/python3"
 TOOLS_SYSTEMD_RUN="/run/systemd/system"
+# Where the helper finds a tool besides its user's ~/.local/bin and
+# ~/.grok/bin (helper.py, search_dirs).
+TOOLS_SYSTEM_DIRS="/usr/local/bin /usr/bin /bin"
+# The note a move of the helper to palaia-tools leaves for the dashboard
+# (issue #826): which account it ran as, and which tools that account had.
+TOOLS_MOVED_NOTE="${TOOLS_DIR}/moved"
+# Seconds each tool's installer may take when a move installs it again.
+TOOLS_MOVE_LIMIT=300
+# Set by a move on this run, for its end (report_tools_move).
+TOOLS_MOVED_FROM=""
+TOOLS_MOVED=""
+TOOLS_MOVED_MISSING=""
 # The container's part (run_hub): the socket folder, and the hub's address
 # from this server, which every bind case publishes (LOOPBACK_PUBLISH on the
 # tailnet, the 0.0.0.0 publish without it). Empty while no helper runs.
@@ -5162,6 +5375,122 @@ tools_helper_render() {
     sed "s/@HELPER_USER@/$2/g" "$1"
 }
 
+# The user the installed helper runs as (its unit's User= line); empty when
+# no helper is installed.
+tools_helper_previous_user() {
+    [ -f "${TOOLS_UNIT_DIR}/palaia-tools.service" ] || return 0
+    sed -n '/^User=/{s///p;q;}' "${TOOLS_UNIT_DIR}/palaia-tools.service"
+}
+
+# How the dashboard and this installer name tool $1.
+tools_helper_label() {
+    case "$1" in
+        claude) echo "Claude Code" ;;
+        codex) echo "Codex" ;;
+        agy) echo "Antigravity" ;;
+        grok) echo "Grok" ;;
+        *) echo "$1" ;;
+    esac
+}
+
+# The labels of the tools $1 (names, space-separated), as "A, B and C".
+tools_helper_labels() {
+    rest=""
+    last=""
+    for tool in $1; do
+        [ -z "$last" ] || rest="${rest:+${rest}, }${last}"
+        last="$(tools_helper_label "$tool")"
+    done
+    if [ -n "$rest" ]; then
+        echo "${rest} and ${last}"
+    else
+        echo "$last"
+    fi
+}
+
+# Where a helper running as the user with home $2 finds tool $1: "home"
+# (that home's ~/.local/bin or ~/.grok/bin, as helper.py looks first),
+# "system" (TOOLS_SYSTEM_DIRS), or nothing.
+tools_helper_where() {
+    if [ -n "$2" ]; then
+        for dir in "$2/.local/bin" "$2/.grok/bin"; do
+            if $SUDO test -f "${dir}/$1" && $SUDO test -x "${dir}/$1"; then
+                echo home
+                return 0
+            fi
+        done
+    fi
+    for dir in $TOOLS_SYSTEM_DIRS; do
+        if [ -f "${dir}/$1" ] && [ -x "${dir}/$1" ]; then
+            echo system
+            return 0
+        fi
+    done
+}
+
+# Installs tool $1 for palaia-tools with the helper just installed, the same
+# official installer as the dashboard's Install, at most TOOLS_MOVE_LIMIT
+# seconds. Its output stays out of this log: the dashboard shows it when the
+# person installs from there.
+tools_helper_install_tool() {
+    command -v runuser >/dev/null 2>&1 || return 1
+    (
+        umask 077
+        cd "$TOOLS_HOME" || exit 1
+        $SUDO runuser -u "$TOOLS_SYSTEM_USER" -- env -i HOME="$TOOLS_HOME" \
+            PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin LANG=C.UTF-8 \
+            "$TOOLS_PYTHON" "$TOOLS_HELPER_FILE" install --limit "$TOOLS_MOVE_LIMIT" "$1"
+    ) </dev/null >/dev/null 2>&1
+}
+
+# The helper moves from the account $1 to palaia-tools (a server palaia
+# secures, issue #826). That account's tools keep their sign-ins in its
+# home, which palaia never reads or copies (SPEC-701), so each needs signing
+# in again under palaia-tools. A tool installed in that home is installed
+# again for palaia-tools first; one in a system folder is found by both. A
+# note in TOOLS_DIR names the tools for the dashboard, which asks to sign in
+# to them (and to install the ones that could not be installed here).
+tools_helper_move() {
+    from="$1"
+    home="$(getent passwd "$from" 2>/dev/null | cut -d: -f6)" || home=""
+    [ -z "$home" ] || [ -d "$home" ] || home=""
+    had=""
+    missing=""
+    for tool in claude codex agy grok; do
+        where="$(tools_helper_where "$tool" "$home")"
+        [ -n "$where" ] || continue
+        had="${had:+${had} }${tool}"
+        [ "$where" = home ] || continue
+        log "  installing $(tools_helper_label "$tool") again for ${TOOLS_SYSTEM_USER}; ${from} had it in its home ..."
+        if tools_helper_install_tool "$tool" \
+            && [ "$(tools_helper_where "$tool" "$TOOLS_HOME")" = home ]; then
+            continue
+        fi
+        missing="${missing:+${missing} }${tool}"
+        log "  could not install $(tools_helper_label "$tool") again here; palaia's dashboard installs it under Settings > AI tools."
+    done
+    if [ -z "$had" ]; then
+        $SUDO rm -f "$TOOLS_MOVED_NOTE"
+        return 0
+    fi
+    printf 'from=%s\ntools=%s\n' "$from" "$had" | $SUDO tee "$TOOLS_MOVED_NOTE" >/dev/null
+    $SUDO chmod 644 "$TOOLS_MOVED_NOTE"
+    TOOLS_MOVED_FROM="$from"
+    TOOLS_MOVED="$had"
+    TOOLS_MOVED_MISSING="$missing"
+}
+
+# The end of a run that moved the helper says which tools to sign in to
+# again (issue #826), where the person reads it, not only mid-log.
+report_tools_move() {
+    [ -n "$TOOLS_MOVED" ] || return 0
+    log "AI tools: palaia now runs them as its own user ${TOOLS_SYSTEM_USER}, no longer as ${TOOLS_MOVED_FROM}. Sign in to $(tools_helper_labels "$TOOLS_MOVED") again in palaia's dashboard, under Settings > AI tools."
+    if [ -n "$TOOLS_MOVED_MISSING" ]; then
+        log "  Install $(tools_helper_labels "$TOOLS_MOVED_MISSING") there first; it could not be installed again during this run."
+    fi
+    log "  ${TOOLS_MOVED_FROM}'s own sign-ins stay as they are; palaia no longer uses them."
+}
+
 # PALAIA_NO_AI_TOOLS=1 on a server where an earlier run installed the helper:
 # its units and program go. The tools, their sign-ins and the user they
 # belong to stay.
@@ -5236,8 +5565,15 @@ install_tools_helper() {
         log "  skipped: could not set up the system user ${TOOLS_SYSTEM_USER} for it."
         return 0
     fi
+    previous_user="$(tools_helper_previous_user)"
     $SUDO install -d -m 0755 "$TOOLS_DIR" "$(dirname "$TOOLS_HELPER_FILE")"
     $SUDO install -m 0644 "${tools_src}/palaia-tools-helper.py" "$TOOLS_HELPER_FILE"
+    if [ "$tools_user" != "$TOOLS_SYSTEM_USER" ]; then
+        # The note is about a helper running as palaia-tools; this one does not.
+        $SUDO rm -f "$TOOLS_MOVED_NOTE"
+    elif [ -n "$previous_user" ] && [ "$previous_user" != "$TOOLS_SYSTEM_USER" ]; then
+        tools_helper_move "$previous_user"
+    fi
     for unit in palaia-tools.socket palaia-tools.service; do
         tools_helper_render "${tools_src}/${unit}" "$tools_user" | $SUDO tee "${TOOLS_UNIT_DIR}/${unit}" >/dev/null
         $SUDO chmod 644 "${TOOLS_UNIT_DIR}/${unit}"
@@ -5549,5 +5885,6 @@ fi
 report_others
 log "image ${DIGEST:-$IMAGE}"
 report_address
+report_tools_move
 # palaia installer: end
 PALAIA_INSTALLER

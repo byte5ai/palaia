@@ -189,6 +189,19 @@ helper an earlier run gave another user. Tools are installed and signed in
 from the dashboard into that user's home. Elsewhere "The host helper" point 1
 stands: the user who installed palaia, or `palaia-tools` when only root did.
 
+Moving a helper that already ran (issue #826): the tools' sign-ins stay in
+the earlier user's home, which palaia never reads or copies, so they do not
+come along. The installer installs every tool it finds in that home
+(`~/.local/bin`, `~/.grok/bin`) again for `palaia-tools`, with the same
+official installer as the dashboard's Install (`palaia-tools-helper.py
+install <tool>`, at most 5 minutes each); a tool in a system folder is found
+by both users. It leaves `/var/lib/palaia-tools/moved` (`from=<user>`,
+`tools=<names>`), names the tools to sign in to again at the end of its run,
+and the dashboard says the same: Settings › AI tools lists the tools of that
+note not yet installed or signed in, and the Overview links there until the
+person dismisses it. A later run that gives the helper a person's account
+again removes the note.
+
 ## Deliverables
 1. Host helper (small, no network, systemd unit), installer and Pi image
    integration with the user's consent, socket mount in `run_hub`.

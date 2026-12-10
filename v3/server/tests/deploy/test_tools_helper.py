@@ -47,6 +47,13 @@ TOOLS_FUNCTIONS = (
     "tools_helper_extract",
     "tools_helper_system_user",
     "tools_helper_render",
+    "tools_helper_previous_user",
+    "tools_helper_label",
+    "tools_helper_labels",
+    "tools_helper_where",
+    "tools_helper_install_tool",
+    "tools_helper_move",
+    "report_tools_move",
     "remove_tools_helper",
     "install_tools_helper",
 )
@@ -66,6 +73,15 @@ def _assignment(name: str) -> str:
     match = re.search(rf'^{name}="([^"$]*)"$', text, re.M)
     assert match, f"get-palaia.sh no longer sets {name}"
     return match.group(1)
+
+
+def _move_limit() -> str:
+    match = re.search(r"^TOOLS_MOVE_LIMIT=(\d+)$", SCRIPT.read_text(encoding="utf-8"), re.M)
+    assert match, "get-palaia.sh no longer sets TOOLS_MOVE_LIMIT"
+    return match.group(1)
+
+
+_MOVE_LIMIT = _move_limit()
 
 
 def _hub_uid() -> str:
@@ -99,6 +115,9 @@ class Host:
         self.unit_dir = tmp_path / "etc-systemd"
         self.unit_dir.mkdir()
         self.tools_dir = tmp_path / "var-lib-palaia-tools"
+        # The system's folders the helper finds a tool in (/usr/bin and so on).
+        self.system = tmp_path / "usr-bin"
+        self.system.mkdir()
         # What this server chose before (root's /etc/palaia/install-choices).
         self.choices = tmp_path / "etc-palaia" / "install-choices"
         self.home = tmp_path / "home-alice"
@@ -129,6 +148,19 @@ class Host:
             + f'>> "{self.passwd}"\n',
         )
         _stub(self.bin, "chown", log)
+        # runuser -u USER -- env -i HOME=... python helper install ... TOOL:
+        # the tool's installer, which puts it into that HOME's ~/.local/bin.
+        _stub(
+            self.bin,
+            "runuser",
+            log
+            + 'eval "tool=\\${$#}"\n'
+            + 'case " ${RUNUSER_FAILS:-} " in *" $tool "*) exit 1 ;; esac\n'
+            + 'for arg in "$@"; do case "$arg" in HOME=*) home="${arg#HOME=}" ;; esac; done\n'
+            + 'mkdir -p "$home/.local/bin"\n'
+            + 'printf "#!/bin/sh\\n" > "$home/.local/bin/$tool"\n'
+            + 'chmod 755 "$home/.local/bin/$tool"\n',
+        )
         _stub(
             self.bin,
             "systemctl",
@@ -160,6 +192,12 @@ class Host:
             "TOOLS_IMAGE_DIR": _assignment("TOOLS_IMAGE_DIR"),
             "TOOLS_PYTHON": sys.executable,
             "TOOLS_SYSTEMD_RUN": str(self.systemd_run),
+            "TOOLS_SYSTEM_DIRS": str(self.system),
+            "TOOLS_MOVED_NOTE": str(self.tools_dir / "moved"),
+            "TOOLS_MOVE_LIMIT": _MOVE_LIMIT,
+            "TOOLS_MOVED_FROM": "",
+            "TOOLS_MOVED": "",
+            "TOOLS_MOVED_MISSING": "",
             "CHOICES_FILE": str(self.choices),
             "HARDEN_STATE": str(self.tmp / "etc-palaia" / "hardening"),
             **extra,
@@ -383,6 +421,120 @@ def test_on_a_server_palaia_secures_the_helper_runs_as_its_own_user(
     assert "User=palaia-tools\n" in host.unit("palaia-tools.service")
     _args(host.install(PALAIA_INSTALLED_BY=""))
     assert "User=palaia-tools\n" in host.unit("palaia-tools.service")
+
+
+# --- a move to palaia-tools keeps the tools usable (issue #826) --------------
+# An rc15 server: the helper ran as the account that installed palaia, with
+# tools in its home. Securing it moves the helper to palaia-tools on the next
+# run (an update), which cannot take that account's sign-ins along.
+
+
+def _executable(path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("#!/bin/sh\n", encoding="utf-8")
+    path.chmod(0o755)
+
+
+def _secured_after_an_install_as_alice(tmp_path: Path) -> Host:
+    host = Host(tmp_path)
+    _args(host.install(PALAIA_INSTALLED_BY="alice"))
+    assert "User=alice\n" in host.unit("palaia-tools.service")
+    _executable(host.home / ".local" / "bin" / "claude")
+    _executable(host.home / ".grok" / "bin" / "grok")
+    _executable(host.system / "codex")
+    # Not executable: no tool the helper would have run.
+    (host.home / ".local" / "bin" / "agy").write_text("not a program\n", encoding="utf-8")
+    state = tmp_path / "etc-palaia" / "hardening"
+    state.parent.mkdir(parents=True, exist_ok=True)
+    state.write_text("provider=alice\nuser=anna\nstage=secured\n", encoding="utf-8")
+    host.calls.write_text("")
+    return host
+
+
+def _move(host: Host, **extra: str) -> subprocess.CompletedProcess[str]:
+    """The update's run: the helper's part, and the end of the run."""
+    result = host.run("install_tools_helper\nreport_tools_move\n", PALAIA_INSTALLED_BY="", **extra)
+    assert result.returncode == 0, result.stdout + result.stderr
+    return result
+
+
+def test_securing_installs_the_tools_from_the_old_home_again_and_names_them(
+    tmp_path: Path,
+) -> None:
+    host = _secured_after_an_install_as_alice(tmp_path)
+    result = _move(host)
+    assert "User=palaia-tools\n" in host.unit("palaia-tools.service")
+    tools_home = host.tools_dir / "home"
+    helper = tmp_path / "usr-local-lib-palaia" / "palaia-tools-helper.py"
+    # The tools in alice's home, installed again as palaia-tools with the
+    # helper's own installer; codex is in a system folder, found by both.
+    assert host.logged("runuser") == [
+        f"runuser -u palaia-tools -- env -i HOME={tools_home} "
+        "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin LANG=C.UTF-8 "
+        f"{sys.executable} {helper} install --limit {_MOVE_LIMIT} {tool}"
+        for tool in ("claude", "grok")
+    ]
+    note = host.tools_dir / "moved"
+    assert note.read_text(encoding="utf-8") == "from=alice\ntools=claude codex grok\n"
+    assert stat.S_IMODE(note.stat().st_mode) == 0o644
+    # The end of the run says what is left to do, and where.
+    assert result.stdout.splitlines()[-2:] == [
+        "palaia: AI tools: palaia now runs them as its own user palaia-tools, no longer as "
+        "alice. Sign in to Claude Code, Codex and Grok again in palaia's dashboard, under "
+        "Settings > AI tools.",
+        "palaia:   alice's own sign-ins stay as they are; palaia no longer uses them.",
+    ]
+    # alice's own tools stay where they are.
+    assert (host.home / ".local" / "bin" / "claude").exists()
+
+
+def test_a_tool_that_could_not_be_installed_again_is_left_to_the_dashboard(
+    tmp_path: Path,
+) -> None:
+    host = _secured_after_an_install_as_alice(tmp_path)
+    result = _move(host, RUNUSER_FAILS="grok")
+    assert (
+        "palaia:   could not install Grok again here; palaia's dashboard installs it under "
+        "Settings > AI tools."
+    ) in result.stdout.splitlines()
+    assert (
+        "palaia:   Install Grok there first; it could not be installed again during this run."
+    ) in result.stdout.splitlines()
+    note = host.tools_dir / "moved"
+    assert note.read_text(encoding="utf-8") == "from=alice\ntools=claude codex grok\n"
+
+
+def test_a_later_run_installs_nothing_again_and_keeps_the_note(tmp_path: Path) -> None:
+    host = _secured_after_an_install_as_alice(tmp_path)
+    _move(host)
+    host.calls.write_text("")
+    result = _move(host)
+    assert host.logged("runuser") == []
+    assert "AI tools:" not in result.stdout
+    note = host.tools_dir / "moved"
+    assert note.read_text(encoding="utf-8") == "from=alice\ntools=claude codex grok\n"
+
+
+def test_a_move_from_an_account_without_tools_leaves_no_note(tmp_path: Path) -> None:
+    host = Host(tmp_path)
+    _args(host.install(PALAIA_INSTALLED_BY="alice"))
+    state = tmp_path / "etc-palaia" / "hardening"
+    state.parent.mkdir(parents=True, exist_ok=True)
+    state.write_text("stage=prepared\n", encoding="utf-8")
+    result = _move(host)
+    assert "User=palaia-tools\n" in host.unit("palaia-tools.service")
+    assert host.logged("runuser") == []
+    assert not (host.tools_dir / "moved").exists()
+    assert "AI tools:" not in result.stdout
+
+
+def test_the_note_goes_once_the_helper_runs_as_a_person_again(tmp_path: Path) -> None:
+    host = Host(tmp_path)
+    _args(host.install(PALAIA_INSTALLED_BY=""))
+    (host.tools_dir / "moved").write_text("from=alice\ntools=claude\n", encoding="utf-8")
+    _args(host.install(PALAIA_INSTALLED_BY="alice"))
+    assert "User=alice\n" in host.unit("palaia-tools.service")
+    assert not (host.tools_dir / "moved").exists()
 
 
 def test_an_update_keeps_the_helper_with_the_person_who_installed_palaia(tmp_path: Path) -> None:
