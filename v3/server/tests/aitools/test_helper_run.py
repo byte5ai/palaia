@@ -285,6 +285,50 @@ def test_a_run_after_the_sign_in_expired_says_signed_out(
     assert row["confinement"] == "passed"
 
 
+#: Grok failures that say nothing about the sign-in: any other error (here a
+#: failed request) and Grok's own words for a sign-in it could not check
+#: just now (xai-org/grok-build, xai-grok-login/src/error.rs).
+GROK_INCONCLUSIVE = [
+    "error sending request for url (https://api.x.ai/v1/responses)",
+    "Authentication is temporarily unavailable. Run `grok login` if this persists.",
+    "Authentication could not be refreshed. Run `grok login` to sign in again.",
+    "auth refresh failed: operation timed out",
+]
+#: Grok's own words for a sign-in that is gone (same sources).
+GROK_SIGNED_OUT = [
+    "Your session has expired. Run `grok login` to sign in again.",
+    "Token expired. Run `grok login` to re-authenticate.",
+    "Authentication rejected by server. Run `grok login` to re-authenticate.",
+    "Session expired. Run `grok login` to re-authenticate.",
+    "Not logged in. Run `grok login`.",
+]
+
+
+@pytest.mark.parametrize("message", GROK_INCONCLUSIVE)
+def test_a_grok_failure_that_says_nothing_about_the_sign_in_is_no_sign_out(
+    helper: HelperClient, henv: HelperEnv, message: str
+) -> None:
+    """The run counts as the failure it was; Grok's sign-in is unknown, not
+    "signed out" (issue #808)."""
+    _ready(helper, henv, "grok", error_message=message)
+    reply = helper.run("grok")
+    assert reply["type"] == "result" and reply["exit_code"] != 0
+    assert reply["limit_hit"] is False
+    assert reply["signed_out"] is False
+    assert helper.detect()["grok"]["signed_in"] is None
+
+
+@pytest.mark.parametrize("message", GROK_SIGNED_OUT)
+def test_grok_saying_its_sign_in_is_gone_is_a_sign_out(
+    helper: HelperClient, henv: HelperEnv, message: str
+) -> None:
+    _ready(helper, henv, "grok", error_message=message)
+    reply = helper.run("grok")
+    assert reply["type"] == "result" and reply["exit_code"] != 0
+    assert reply["signed_out"] is True
+    assert helper.detect()["grok"]["signed_in"] is False
+
+
 def test_claude_with_another_mcp_server_is_stopped(helper: HelperClient, henv: HelperEnv) -> None:
     _ready(helper, henv, "claude", extra_mcp_server=True)
     reply = helper.run("claude")
