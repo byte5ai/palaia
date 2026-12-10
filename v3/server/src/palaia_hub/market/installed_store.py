@@ -27,6 +27,7 @@ from typing import Any
 
 from ..config import palaia_home
 from ..security.files import harden_file
+from ..vault.atomic import atomic_write_text
 
 INSTALLED_RELATIVE_PATH = "market_installed.json"
 
@@ -107,13 +108,11 @@ class InstalledAddonStore:
         return raw if isinstance(raw, dict) else {}
 
     def _write_all(self, records: dict[str, dict[str, Any]]) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(records), encoding="utf-8")
-        # SPEC-502: narrow the temp file *before* it becomes the real one,
-        # so there is no window in which the record set is world-readable.
-        harden_file(tmp)
-        tmp.replace(self.path)
+        # Synced before the rename (issue #829): after a power cut the file
+        # holds the old records or the new ones, never nothing; an unreadable
+        # file would make the hub forget every installed add-on. The temp
+        # file is 0600 from the start (SPEC-502: never world-readable).
+        atomic_write_text(self.path, json.dumps(records))
         harden_file(self.path)
 
     def put(self, record: InstalledAddonRecord) -> None:
