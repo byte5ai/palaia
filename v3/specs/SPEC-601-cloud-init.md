@@ -33,7 +33,33 @@ exposed to the public internet.
 3. `v3/deploy/README.md` section: what the file does, where the data
    lives, how to update/back up — same honesty rules as the rest.
 
+## Amendment 2026-12-10: the setup file secures the new server (issue #823)
+
+A server made with this file is new by definition, so it gets the securing of
+SPEC-605's amendment of the same day, where it applies without a person at a
+terminal. The file switches the firewall on no longer by itself
+(`PALAIA_FIREWALL=on` is gone from it) but through that securing:
+
+- `PALAIA_SECURE="yes"` is the recommended default; the install guide asks
+  first and writes `no` on an explicit no, which leaves the server as the
+  provider made it (no firewall, no other change).
+- With yes, the file runs the installer's `PALAIA_HARDEN=prepare` before the
+  install: automatic security updates, fail2ban for SSH, and ufw on with
+  `tailscale0`, `41641/udp` and SSH let in. When the guide can read the
+  person's key (a shell on their computer), it fills in
+  `PALAIA_HARDEN_USER` and `PALAIA_HARDEN_KEY` and `prepare` also makes
+  their account; empty, there is no own account and SSH stays as the
+  provider set it up.
+- Closing SSH to the internet needs a login over Tailscale from the person's
+  computer first, which the file cannot do: the install guide runs `close`
+  and `confirm` after setup when it can, and sets the account's password the
+  same way. Where it cannot, SSH stays open, by key or password as the
+  provider set it up, and the closing summary says so.
+
 ## Acceptance criteria
+- [ ] amendment 2026-12-10: the file carries `PALAIA_SECURE`, the account
+      lines and runs `PALAIA_HARDEN=prepare` before the installer only on
+      `yes`; it never sets `PALAIA_FIREWALL=on` (test)
 - [ ] cloud-init file passes `cloud-init schema --config-file` validation
       in CI (add to the python or e2e job the cheapest clean way)
 - [ ] drift test: the docker-run flags inside cloud-init.yaml are checked

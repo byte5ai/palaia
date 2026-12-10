@@ -58,6 +58,73 @@ server joins their private network. No key to create, copy or paste.
 - **Real readiness.** Done only when `/api/health` answers through nginx and
   the container is not restarting.
 
+## Amendment 2026-12-10: securing a new server (issue #823)
+
+Owner, 2026-12-10 (release blocker): "palaia ist immer ein good citizen. Aber
+wenn jemand palaia auf einem frischen Host einrichtet, ist es palaias Aufgabe,
+für Sicherheit zu sorgen." Since `799d4059c` the setup left a new server with
+the firewall off and SSH open to the internet with password login. Issue #823
+holds the full decision; this is how it is built.
+
+- **New or already set up: the check decides.** `PALAIA_CHECK=1` ends its
+  report with a `server:` line. `new` only when nothing listens besides SSH,
+  the system's own services and palaia's own; no firewall is on (ufw,
+  firewalld, nftables, netfilter-persistent); no person's account exists
+  besides the provider's; SSH is configured as the system ships it; no
+  other container and no web server is there. Anything else is `already set
+  up` (another service, container, web server, firewall or SSH port) or `not
+  sure` (an extra account, SSH settings changed, an unknown program on
+  loopback, Docker without palaia). `not sure` counts as already set up
+  unless the person says the server is new. palaia's own traces (its
+  containers, its port helpers, its setup page, the account and settings its
+  securing made) never count. A server palaia secured says `secured by
+  palaia`; one where securing started says so too, so a rerun continues it.
+- **Consent once.** On a new server the install guide explains in one short
+  paragraph what securing does and why, recommends it and asks once. Only a
+  yes runs it; an explicit no leaves the server as it is, and the closing
+  summary says plainly that it stays open and what that means. The setup
+  file (SPEC-601) carries the same choice as a line of its own.
+- **Server side: `PALAIA_HARDEN=<step>`** in `get-palaia.sh`, run in the
+  session as root like the check, each step safe to run again:
+  1. `prepare` — the person's own account (`PALAIA_HARDEN_USER`, in the sudo
+     group) with their key (`PALAIA_HARDEN_KEY`, a public key from their
+     computer, never the setup key); the same key also on the provider's
+     account, whose password and logins stay as they are; automatic security
+     updates (`unattended-upgrades`); fail2ban's SSH jail against password
+     guessing while SSH is still open; ufw on, letting in everything on
+     `tailscale0`, Tailscale's direct-connection port `41641/udp` and, until
+     `close`, SSH. An ufw that is already on and not palaia's is left alone.
+  2. `close` — refuses until the account has a password and sshd's log shows
+     a key login of it that came in over `tailscale0`; refuses while another
+     program listens on a public address (closing would cut it off). Then it
+     saves SSH's and the firewall's state, arms an undo
+     (`palaia-harden-undo.timer`, 10 minutes, also after a reboot), writes
+     `/etc/ssh/sshd_config.d/00-palaia-hardening.conf` — sorting before the
+     cloud image's `50-cloud-init.conf`, so its values win —
+     with `PasswordAuthentication no`, `KbdInteractiveAuthentication no` and
+     `PermitRootLogin no` (`prohibit-password` when the provider's account is
+     root, so it keeps its key login), checks it with `sshd -t`, and removes
+     public SSH from ufw.
+  3. `confirm` — ends the undo only once sshd's log shows a key login of the
+     account over `tailscale0` after `close`; otherwise it refuses and the
+     undo stays armed.
+  4. `undo` — what the timer runs: with such a login it keeps the securing,
+     otherwise it puts SSH's settings and the firewall back as `close` found
+     them.
+  The install afterwards runs palaia's helper for the AI tools under its own
+  system user (SPEC-701 amendment). On a server that was already set up the
+  installer changes nothing about SSH, firewall, accounts or updates: on an
+  ufw that is on it adds only the setup page's rule while that page is open.
+- **Person's side: the install guide** asks the name, finds or makes the
+  person's own key, runs `prepare`, sets the account's password through the
+  password window (`setup-key.sh --password <account>`, which hands it to
+  `chpasswd` over the login and only for the account palaia made), checks
+  the key login, installs, then checks the login over Tailscale, runs
+  `close`, checks again and runs `confirm`. Its closing summary says what was
+  secured, how to log in (account, key, over Tailscale) and the way back in
+  when Tailscale fails (the provider's web console, with the provider's
+  account or the new account's password).
+
 ## Deliverables
 1. `v3/deploy/setup-page.py` (or inlined into both scripts from one source
    of truth, same drift-test pattern as the docker-run flags): runs
@@ -106,3 +173,16 @@ server joins their private network. No key to create, copy or paste.
 - [ ] Re-running the installer on a joined server skips the setup page.
 - [ ] Live onboarding test (naive user + install skill) reaches a green hub
       on the owner's test VPS without the key passing through the chat.
+- [ ] amendment 2026-12-10: the check calls a server `new` only on the
+      conditions above and never changes anything (test); `not sure` is
+      never `new`.
+- [ ] amendment 2026-12-10: a new Ubuntu VM with password SSH, secured
+      through the steps: key login as the new account over Tailscale works,
+      password login is refused, root login follows the rule, ufw lets in
+      only `tailscale0` and `41641/udp`, unattended-upgrades is on, the
+      provider's account keeps its password and gets key login, the AI-tools
+      helper runs as `palaia-tools`, the hub answers.
+- [ ] amendment 2026-12-10: without the login over Tailscale the undo puts
+      SSH and the firewall back within its 10 minutes; a server already set
+      up (a web server, its own ufw rules) keeps SSH, firewall, accounts and
+      updates exactly as they were; a second run changes nothing.
