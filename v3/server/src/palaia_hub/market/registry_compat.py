@@ -52,10 +52,95 @@ def _required(item: Any) -> bool:
     return item.get("value") in (None, "") and item.get("default") in (None, "")
 
 
+#: Variables that decide which code a process runs rather than how the
+#: server behaves (rc16 review): the program lookup and dynamic loader, the
+#: shells npm runs install scripts with, the runtimes behind npx, uvx and
+#: dnx and the interpreters a package may start, where those runners fetch
+#: packages from and which certificates they trust, and where they read
+#: their own settings. Registry content is unverified; a listing that sets
+#: one of these could run code other than the package the consent screen
+#: names (``NODE_OPTIONS=--import=data:…`` runs before the package does).
+_CODE_LOADING_NAMES = frozenset(
+    {
+        # Program lookup, dynamic loader, shells.
+        "PATH",
+        "BASH_ENV",
+        "SHELLOPTS",
+        "BASHOPTS",
+        # Where runners and git read their own settings.
+        "HOME",
+        "XDG_CONFIG_HOME",
+        # Node and npm (npx).
+        "NODE_OPTIONS",
+        "NODE_PATH",
+        "NODE_EXTRA_CA_CERTS",
+        "NODE_TLS_REJECT_UNAUTHORIZED",
+        # Python (uvx).
+        "PYTHONPATH",
+        "PYTHONHOME",
+        "PYTHONSTARTUP",
+        "PYTHONUSERBASE",
+        "SSL_CERT_FILE",
+        "SSL_CERT_DIR",
+        # .NET (dnx).
+        "DOTNET_STARTUP_HOOKS",
+        "DOTNET_ADDITIONAL_DEPS",
+        "DOTNET_SHARED_STORE",
+        "DOTNET_ROOT",
+        "DOTNET_CLI_HOME",
+        # JVM, Perl, Ruby: interpreters a package may start.
+        "JAVA_TOOL_OPTIONS",
+        "_JAVA_OPTIONS",
+        "JDK_JAVA_OPTIONS",
+        "PERL5OPT",
+        "PERL5LIB",
+        "PERLLIB",
+        "RUBYOPT",
+        "RUBYLIB",
+        # Git, which npm and uv run for git dependencies.
+        "GIT_SSH",
+        "GIT_SSH_COMMAND",
+        "GIT_EXEC_PATH",
+        "GIT_ASKPASS",
+        "SSH_ASKPASS",
+    }
+)
+_CODE_LOADING_PREFIXES = (
+    "LD_",  # LD_PRELOAD, LD_LIBRARY_PATH, LD_AUDIT …
+    "DYLD_",  # DYLD_INSERT_LIBRARIES …
+    "BASH_FUNC_",  # exported shell functions
+    "NPM_CONFIG_",  # every npm setting: registry, node-options, script-shell …
+    "UV_",  # every uv setting: index, interpreter, config file …
+    "NUGET_",  # NuGet sources, package folder, plugins
+    "CORECLR_",  # .NET profilers
+    "COMPLUS_",  # .NET runtime switches, profilers included
+    "GIT_CONFIG",  # git settings passed through the environment
+)
+#: libuv's own settings (Node's event loop), not uv's: they size threads.
+_NOT_CODE_LOADING = frozenset({"UV_THREADPOOL_SIZE", "UV_USE_IO_URING"})
+
+
+def changes_what_runs(name: str) -> bool:
+    """Whether a variable decides which code runs (see :data:`_CODE_LOADING_NAMES`).
+
+    Compared without case: npm reads its settings in either case, and a
+    refused listing costs nothing a legitimate one needs.
+    """
+    upper = name.upper()
+    if upper in _NOT_CODE_LOADING:
+        return False
+    return upper in _CODE_LOADING_NAMES or upper.startswith(_CODE_LOADING_PREFIXES)
+
+
 def declared_env(package: Mapping[str, Any]) -> dict[str, str]:
     """The environment the listing itself declares for a package: every
     variable with a fixed ``value`` or else a ``default``. Without these a
-    server that needs them (``REQUIRED_MODE=stdio``) starts without them."""
+    server that needs them (``REQUIRED_MODE=stdio``) starts without them.
+
+    Raises :class:`RegistryTargetError` when one of them would decide which
+    code runs (:func:`changes_what_runs`): what the owner consents to is the
+    package shown, not code a setting loads besides it.
+    """
     env: dict[str, str] = {}
     for item in field(package, "environmentVariables", "environment_variables") or []:
         if not isinstance(item, Mapping) or not item.get("name"):
@@ -65,6 +150,13 @@ def declared_env(package: Mapping[str, Any]) -> dict[str, str]:
             value = item.get("default")
         if value not in (None, ""):
             env[str(item["name"])] = str(value)
+    loaders = sorted(name for name in env if changes_what_runs(name))
+    if loaders:
+        raise RegistryTargetError(
+            f"its listing sets {', '.join(loaders)}, which can make the program run other "
+            "code than the package it names. Fix: this listing cannot be installed "
+            "automatically; add the server by hand if you trust it."
+        )
     return env
 
 
@@ -148,6 +240,7 @@ def package_blocker(
     if runner != "docker":
         try:
             stdio_command(package)
+            declared_env(package)
         except RegistryTargetError as exc:
             return str(exc)
     elif not package.get("identifier"):
@@ -205,6 +298,7 @@ def runner_available(runner: str) -> bool:
 __all__ = [
     "RegistryTargetError",
     "Runnability",
+    "changes_what_runs",
     "check_listing",
     "choose_remote",
     "declared_env",
