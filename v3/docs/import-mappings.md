@@ -871,8 +871,14 @@ checklists (`--en-todo` lists and `en-todo` boxes), tables (GitHub tables,
 `|` escaped, line breaks as `<br>`), code blocks (`-en-codeblock`, fenced
 with a fence longer than any backtick run inside), inline code, highlights
 (`==text==`), and horizontal rules are kept. Colours, fonts and sizes are
-dropped. An encrypted block (`en-crypt`) is kept as its hint plus the
-ciphertext in a code block: palaia cannot decrypt it. An inline image
+dropped. The note's text stays text: characters Markdown would read as
+syntax are escaped as turndown (the Obsidian importer's converter) does it
+(`\*`, `\[`, `\_` outside a word, `\-` or `1\.` at a line start), and so
+are `<` before a tag and `&` before an entity, so `&lt;em&gt;` stays the
+text `<em>`; code is kept verbatim. A space at the start or end of an
+inline element stays (`see<a> link</a>` is `see [link](…)`). An
+encrypted block (`en-crypt`) is kept as its hint plus the ciphertext in a
+code block: palaia cannot decrypt it. An inline image
 (`data:` URL) becomes a line naming it. A note link (`evernote:///view/…`)
 becomes `[[permalink|text]]` when exactly one imported note carries that
 title (an ENEX file holds no note ids, so the title is the only key);
