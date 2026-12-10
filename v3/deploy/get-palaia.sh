@@ -3579,11 +3579,49 @@ listeners() {
 
 # One line per container other than palaia's: "<name>|<state>|<image>|<ports>".
 other_containers() {
+    me=""
+    [ "$(hub_owner)" != "ours" ] || me="$CONTAINER_NAME"
     skip=""
     [ "$(addons_owner)" != "ours" ] || skip="$ADDONS_CONTAINER"
     { docker_q ps -a --format '{{.Names}}|{{.State}}|{{.Image}}|{{.Ports}}' || true; } \
-        | awk -F'|' -v me="$CONTAINER_NAME" -v skip="$skip" '$1 != me && $1 != skip' | sort
+        | awk -F'|' -v me="$me" -v skip="$skip" '$1 != me && $1 != skip' | sort
     return 0
+}
+
+# Is the container named CONTAINER_NAME palaia's own hub? "ours", "none"
+# (there is no such container) or "foreign". palaia's image starts the hub
+# through its own entrypoint with palaia's data at /data: this installer,
+# install.sh and the compose files alike, since the first image. Anything
+# else of that name belongs to something else, which palaia never removes
+# (issue #838).
+hub_owner() {
+    found="$(docker_q inspect --format '{{json .Config.Entrypoint}}|{{range .Mounts}}{{if eq .Destination "/data"}}/data{{end}}{{end}}' "$CONTAINER_NAME")" \
+        || { echo none; return 0; }
+    if [ "$found" = '["/opt/palaia/entrypoint.sh"]|/data' ]; then
+        echo ours
+    else
+        echo foreign
+    fi
+}
+
+# Why a container named CONTAINER_NAME keeps palaia from installing, on two
+# lines (what, and the one step that solves it); nothing when it is palaia's
+# own hub or there is none.
+hub_name_clash() {
+    [ "$(hub_owner)" = "foreign" ] || return 0
+    echo "a container named '${CONTAINER_NAME}' is here that palaia did not start, and palaia needs that name for its own container. palaia leaves that container as it is."
+    echo "To install palaia beside it under another name, run: curl -fsSL https://get.palaia.ai | PALAIA_CONTAINER_NAME=$(free_container_name) sh"
+}
+
+# The first of palaia2 to palaia9 that neither a container nor its add-on
+# container uses yet (palaia9 when all are taken).
+free_container_name() {
+    for free in palaia2 palaia3 palaia4 palaia5 palaia6 palaia7 palaia8 palaia9; do
+        if ! docker_q inspect "$free" >/dev/null && ! docker_q inspect "${free}-addons" >/dev/null; then
+            break
+        fi
+    done
+    echo "$free"
 }
 
 # Is the container named ADDONS_CONTAINER palaia's own add-on supervisor?
@@ -3607,16 +3645,11 @@ addons_owner() {
 addons_name_clash() {
     [ "$(addons_owner)" = "foreign" ] || return 0
     echo "a container named '${ADDONS_CONTAINER}' is here that palaia did not start, and palaia needs that name for the container that runs its add-ons. palaia leaves that container as it is."
-    if docker_q inspect "$CONTAINER_NAME" >/dev/null; then
+    if [ "$(hub_owner)" = "ours" ]; then
         echo "Give that container another name, then run this again: docker rename ${ADDONS_CONTAINER} ${ADDONS_CONTAINER}-other"
         return 0
     fi
-    for free in palaia2 palaia3 palaia4 palaia5 palaia6 palaia7 palaia8 palaia9; do
-        if ! docker_q inspect "$free" >/dev/null && ! docker_q inspect "${free}-addons" >/dev/null; then
-            break
-        fi
-    done
-    echo "To install palaia beside it under another name, run: curl -fsSL https://get.palaia.ai | PALAIA_CONTAINER_NAME=${free} sh"
+    echo "To install palaia beside it under another name, run: curl -fsSL https://get.palaia.ai | PALAIA_CONTAINER_NAME=$(free_container_name) sh"
 }
 
 # What besides palaia uses TCP port $1 here, one line each: a program
@@ -3669,8 +3702,12 @@ ufw_state() {
 
 # Where palaia's data is: the volume or folder its container uses, else the
 # volume VOLUME still here without a container; empty when there is none.
+# A container of that name palaia did not start holds none of it.
 palaia_data() {
-    data="$(docker_q inspect --format '{{range .Mounts}}{{if eq .Destination "/data"}}{{if eq .Type "volume"}}{{.Name}}{{else}}{{.Source}}{{end}}{{end}}{{end}}' "$CONTAINER_NAME")" || data=""
+    data=""
+    if [ "$(hub_owner)" = "ours" ]; then
+        data="$(docker_q inspect --format '{{range .Mounts}}{{if eq .Destination "/data"}}{{if eq .Type "volume"}}{{.Name}}{{else}}{{.Source}}{{end}}{{end}}{{end}}' "$CONTAINER_NAME")" || data=""
+    fi
     if [ -z "$data" ] && docker_q volume inspect "$VOLUME" >/dev/null; then
         data="$VOLUME"
     fi
@@ -3680,6 +3717,7 @@ palaia_data() {
 # The ports palaia's own container publishes, one line each:
 # "<container port> <host address, * for every one> <host port>".
 palaia_bindings() {
+    [ "$(hub_owner)" = "ours" ] || return 0
     # shellcheck disable=SC2016
     docker_q inspect --format '{{range $p, $b := .HostConfig.PortBindings}}{{range $b}}{{$p}} {{if .HostIp}}{{.HostIp}}{{else}}*{{end}} {{.HostPort}}{{"\n"}}{{end}}{{end}}' "$CONTAINER_NAME" || true
 }
@@ -3745,7 +3783,10 @@ check_report() {
     echo "palaia check: what runs on this server (this check changes nothing)."
     options=""
     data="$(palaia_data)"
-    state="$(docker_q inspect --format '{{.State.Status}} {{.Config.Image}}' "$CONTAINER_NAME")" || state=""
+    state=""
+    if [ "$(hub_owner)" = "ours" ]; then
+        state="$(docker_q inspect --format '{{.State.Status}} {{.Config.Image}}' "$CONTAINER_NAME")" || state=""
+    fi
     if [ -n "$state" ]; then
         echo "palaia check: palaia: installed, ${state%% *} (container '${CONTAINER_NAME}', image ${state#* }), data in '${data:-?}', port ${PORT}. Running the installer again updates it and keeps everything; PALAIA_FRESH=1 starts from scratch instead: a backup first, then its data is deleted."
     elif [ -n "$data" ]; then
@@ -3765,7 +3806,8 @@ check_report() {
                 echo "palaia check:   container '${name}': ${cstate}, image ${image}${ports:+, ports ${ports}}"
             done
         fi
-        clash="$(addons_name_clash)"
+        clash="$(hub_name_clash)"
+        [ -n "$clash" ] || clash="$(addons_name_clash)"
         if [ -n "$clash" ]; then
             printf '%s\n' "$clash" | sed -n '1s/^/palaia check: the install would stop before changing anything: /p; 2s/^/palaia check:   /p'
         fi
@@ -4212,13 +4254,15 @@ server_reasons() {
             echo "in use: a web server (${server}) is installed"
         fi
     done
-    # A container named ADDONS_CONTAINER that palaia did not start is
-    # another service (issue #805).
+    # A container named CONTAINER_NAME or ADDONS_CONTAINER that palaia did
+    # not start is another service (issues #838 and #805).
+    own_hub=""
+    [ "$(hub_owner)" != "ours" ] || own_hub="$CONTAINER_NAME"
     own_addons=""
     [ "$(addons_owner)" != "ours" ] || own_addons="$ADDONS_CONTAINER"
     { docker_q ps -a --format '{{.Names}}' || true; } | while read -r name; do
         case "$name" in
-            ""|"$CONTAINER_NAME"|"$own_addons"|palaia-addon-*) continue ;;
+            ""|"$own_hub"|"$own_addons"|palaia-addon-*) continue ;;
         esac
         echo "in use: container '${name}'"
     done
@@ -5035,6 +5079,10 @@ fi
 # stop here deletes it too).
 OTHERS_BEFORE="$(others_snapshot </dev/null)"
 TS_LOOK="$(ts_look </dev/null)"
+# Someone else's container under palaia's name first: its way out, another
+# name, is then also the command the port stop below asks to run again.
+clash="$(hub_name_clash </dev/null)"
+[ -z "$clash" ] || die "$(printf '%s\n' "$clash" | head -n1) Nothing was changed. $(printf '%s\n' "$clash" | tail -n1)"
 taken="$(port_users "$PORT" </dev/null)"
 [ -z "$taken" ] || port_taken "$PORT" "$taken"
 clash="$(addons_name_clash </dev/null)"
@@ -5298,12 +5346,19 @@ start_fresh() {
     $DOCKER stop "${CONTAINER_NAME}" >/dev/null 2>&1 || true
     $SUDO mkdir -p "$FRESH_BACKUP_DIR"
     $SUDO chmod 700 "$FRESH_BACKUP_DIR"
+    # The backup is on the disk before anything is deleted (issue #861):
+    # `tar -tzf` reads it back from memory and passes while none of it may
+    # have reached the disk yet, and a power cut right after the deletion
+    # could then bring it back empty. So the file, its folder and the folder
+    # above (which `mkdir -p` may just have made) are synced, and a sync that
+    # fails stops here like a failed backup.
     # shellcheck disable=SC2016
     if ! $SUDO sh -c 'umask 077; tar -C "$1" -czf "$2" .' palaia "$source_dir" "$backup" \
-        || ! $SUDO tar -tzf "$backup" >/dev/null 2>&1; then
+        || ! $SUDO tar -tzf "$backup" >/dev/null 2>&1 \
+        || ! $SUDO sync "$backup" "$FRESH_BACKUP_DIR" "$(dirname "$FRESH_BACKUP_DIR")"; then
         $SUDO rm -f "$backup"
         $DOCKER start "${CONTAINER_NAME}" >/dev/null 2>&1 || true
-        die "the backup did not work, so nothing was deleted; palaia runs on with its data."
+        die "the backup did not work, so nothing was deleted; palaia runs on with its data. The disk may be full: make room on it, then run this again."
     fi
     $DOCKER rm -f "${CONTAINER_NAME}" >/dev/null 2>&1 || true
     $DOCKER volume rm "$data" >/dev/null || die "palaia's data '${data}' could not be deleted (does another container use it?). The backup is ${backup}; run this again without PALAIA_FRESH to start palaia with its data."
@@ -5646,6 +5701,11 @@ install_tools_helper() {
 install_tools_helper
 
 # --- Container --------------------------------------------------------------
+# Only palaia's own hub is replaced: the install stopped before any change
+# on a container of that name palaia did not start (issue #838), and one
+# that turned up since is left as it is too.
+clash="$(hub_name_clash </dev/null)"
+[ -z "$clash" ] || die "$(printf '%s\n' "$clash" | head -n1) $(printf '%s\n' "$clash" | tail -n1)"
 if $DOCKER inspect "${CONTAINER_NAME}" >/dev/null 2>&1; then
     # Keep the data the existing container uses: a volume or folder chosen
     # with PALAIA_VOLUME on the first run must not be swapped for an empty
