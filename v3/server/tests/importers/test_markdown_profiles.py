@@ -468,6 +468,53 @@ def test_links_in_code_and_unknown_targets_stay_as_written() -> None:
     )
 
 
+def _rewritten(body: str) -> str:
+    index = LinkIndex()
+    index.add("Other.md", "imported/x/other", ["Other"])
+    return rewrite_links(body, wiki=lambda target: index.wiki(target, "a.md"), markdown=None)
+
+
+@pytest.mark.parametrize(
+    ("body", "fenced"),
+    [
+        # Logseq writes every code block as a list item that opens the fence.
+        ("- ```python\n  x = [[Other]]\n  ```\n", "  x = [[Other]]"),
+        ("- ~~~\n  [[Other]]\n  ~~~\n", "  [[Other]]"),
+        ("1. ```\n   [[Other]]\n   ```\n", "   [[Other]]"),
+        ("- a\n  - ```\n    [[Other]]\n    ```\n", "    [[Other]]"),
+        ("- - ```\n    [[Other]]\n    ```\n", "    [[Other]]"),
+        ("- a\n  ```\n  [[Other]]\n  ```\n", "  [[Other]]"),
+        # A fence indented under a list item to the deeper content column.
+        ("- a\n  - b\n\n      ```\n      [[Other]]\n      ```\n", "      [[Other]]"),
+    ],
+)
+def test_links_inside_a_fence_that_opens_a_list_item_stay_as_written(
+    body: str, fenced: str
+) -> None:
+    after = "- after [[Other]]\n"
+    rewritten = _rewritten(f"{body}{after}")
+    assert fenced in rewritten  # the link in the code is untouched
+    assert rewritten.endswith("- after [[imported/x/other|Other]]\n")  # the fence closed
+
+
+def test_text_that_only_looks_like_a_fence_is_not_code() -> None:
+    # Inline code written with three backticks opens no block: the item
+    # after it is rewritten.
+    body = "- ```[[Other]]``` inline\n- b [[Other]]\n"
+    assert _rewritten(body) == "- ```[[Other]]``` inline\n- b [[imported/x/other|Other]]\n"
+    body = "```\nx\n``` more\n[[Other]]\n```\n[[Other]]\n"
+    assert _rewritten(body) == (  # the "``` more" line does not close the fence
+        "```\nx\n``` more\n[[Other]]\n```\n[[imported/x/other|Other]]\n"
+    )
+    body = "- ```\n  x\n- [[Other]]\n"
+    assert _rewritten(body) == "- ```\n  x\n- [[imported/x/other|Other]]\n"  # item ended
+
+
+def test_a_fence_that_ends_with_its_list_item_does_not_swallow_the_rest() -> None:
+    body = "- a\n  ```\n  x\n- b [[Other]]\n"
+    assert _rewritten(body) == "- a\n  ```\n  x\n- b [[imported/x/other|Other]]\n"
+
+
 # ------------------------------------------------------------ the dialects
 
 
