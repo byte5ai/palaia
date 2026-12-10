@@ -41,7 +41,7 @@ Think Home Assistant, for your AI tools.
 </p>
 
 > [!NOTE]
-> **palaia v3 is a release candidate (`3.0.0-rc15`).** Everything below works and is
+> **palaia v3 is a release candidate (`3.0.0-rc16`).** Everything below works and is
 > tested. Try it, keep backups, and [tell us what breaks](https://github.com/byte5ai/palaia/issues).
 > palaia v2 is [retired](#already-using-palaia-v2) and gets critical fixes only.
 
@@ -66,8 +66,9 @@ Think Home Assistant, for your AI tools.
 - **Your AI can run palaia for you.** Allow an AI app to manage palaia, and it checks
   for and installs updates, changes settings and runs backups over the connection it
   already has; before a risky change it tells you what would happen
-  ([how](v3/site/docs/src/content/docs/manage-palaia.md)). Or update yourself with one
-  click under Settings › Updates.
+  ([how](v3/site/docs/src/content/docs/manage-palaia.md)). Or update yourself under
+  Settings › Updates: one click where palaia has its updater, otherwise the one command
+  for your kind of install, ready to copy.
 - **Your agents can work as a team.** An AI session on your laptop can hand a task
   to one on your server, with the context attached, and find out who is already
   working on what.
@@ -75,8 +76,11 @@ Think Home Assistant, for your AI tools.
   a NAS, or a Raspberry Pi. No account with us, no subscription, no data leaving your
   infrastructure unless you say so.
 - **Safe by default.** Your dashboard stays on your private network. ChatGPT and Claude
-  reach only palaia's AI connection, over HTTPS, and sign in with your account. Back
-  everything up with one click.
+  reach only palaia's AI connection, over HTTPS, and sign in with your account. On a new
+  server, the setup offers to secure it first: your own login with your key, password
+  logins off, automatic security updates and a firewall
+  ([how](v3/site/docs/src/content/docs/install.md#a-new-server)). Back everything up
+  with one click.
 
 ## Get started in 60 seconds
 
@@ -124,7 +128,7 @@ dashboard shows the commands that install it, ready to copy.
 |---|---|
 | A Synology NAS | Paste one file into Container Manager, no terminal: [step-by-step guide](v3/site/docs/src/content/docs/install-synology.md) |
 | A Raspberry Pi | The command above works on 64-bit Raspberry Pi OS with Docker. A ready-to-flash card image is [in progress](v3/deploy/pi-image/) |
-| A rented server (Hetzner, DigitalOcean, AWS, …) | Paste [`cloud-init.yaml`](v3/deploy/cloud-init.yaml) into your provider's user-data field. It installs everything and keeps the hub off the open internet |
+| A rented server (Hetzner, DigitalOcean, AWS, …) | Paste [`cloud-init.yaml`](v3/deploy/cloud-init.yaml) into your provider's user-data field. It installs everything, secures the new server and keeps the hub off the open internet |
 | A Linux server you already use | Over SSH, run `curl -fsSL https://get.palaia.ai \| sh`. It shares Docker and Tailscale and leaves your other services running; `PALAIA_CHECK=1` before `sh` only shows what it would change ([details](v3/site/docs/src/content/docs/install.md#on-a-server-that-already-runs-other-things)) |
 | Umbrel, CasaOS, Runtipi, TrueNAS SCALE | [Packages are ready](v3/deploy/stores/); until they are in the official catalogs, use the command above |
 | Docker Compose or Portainer | [`docker-compose.yml`](v3/deploy/docker-compose.yml) |

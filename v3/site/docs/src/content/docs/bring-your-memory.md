@@ -25,7 +25,13 @@ you don't need to know the details below.
   deletes or edits the original.
 - **You see it first.** Before anything is written, you get a preview: how
   many notes would come in, what is left out and why, and a few example
-  titles. Nothing is written until you say yes.
+  titles. Every file the import does not read is listed too (a hidden
+  folder such as `.obsidian/` as one line). Nothing is written until you
+  say yes.
+- **It asks when it can't tell.** When the files could come from more than
+  one tool, for example a notes library that also holds Claude Code's
+  memory files, you are asked which one you mean instead of palaia
+  guessing and leaving your notes out.
 - **It only adds.** Notes land in their own folder, `imported/<source>/`,
   in the memory you chose. What a chat app or a memory service remembered
   about you (claude.ai, ChatGPT, Gemini, MemPalace, Mem0) comes in as
@@ -35,7 +41,14 @@ you don't need to know the details below.
   **Settings › Model** (see [AI tools on your server](/ai-tools/)); until
   then, these entries stay under **To file**.
 - **Running it again is safe.** What came in before is skipped, so you can
-  repeat an import after adding to the old tool.
+  repeat an import after adding to the old tool. Where the tool gives each
+  item its own id (a Notion page, a Mem0 memory), palaia recognises it
+  after you renamed or moved it, and links to it lead to the note it
+  already has. An item whose text changed is never imported a second time:
+  the preview names the note to update by hand (for an item that came in
+  with an earlier palaia, or whose entry under **To file** was filed away
+  already, it says only that it is already imported). A page that is twice
+  in one export comes in once.
 - **Passwords and keys stay with you.** Where a tool needs a key to export,
   you run the export on your own computer; only the exported files reach
   palaia.
@@ -53,7 +66,9 @@ Your AI picks the one that fits; you can also take one yourself.
 - **Upload a zip in the dashboard.** When you use your AI only in a browser
   or on your phone, zip the export and upload it under **Memories ›
   Import**. You see the same preview and import with one click (a zip of up
-  to 16 MB, at most 8 MB per file in it).
+  to 16 MB, at most 8 MB per file in it). If the connection drops during
+  the import, the page says palaia may still be importing; check again
+  before you start it once more.
 - **The command line on your hub.** If you can open a terminal on the
   machine that runs palaia, `palaia import <source> <folder, zip or file>
   --vault <memory folder> --dry-run` shows the preview; run it again
@@ -64,7 +79,8 @@ Your AI picks the one that fits; you can also take one yourself.
 
 AI tools such as Claude Code keep files of the same name in several
 folders: a `CLAUDE.md` in your home folder and one in each project. Your
-AI sends them with their paths from your home folder, so they stay apart.
+AI sends them with their paths from your home folder, so they stay apart;
+one from outside your home folder keeps its full path.
 For the dashboard or the command line, copy them into one folder under
 those paths first; otherwise the second file of a name is left out as
 already imported. The [import

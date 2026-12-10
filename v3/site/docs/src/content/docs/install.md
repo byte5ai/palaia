@@ -163,6 +163,16 @@ the securing later from a computer with a terminal. The check below says
 whether a server counts as new; when it is not sure, it counts as one that
 was set up before, and nothing changes.
 
+On a secured server, palaia's helper for the [AI tools on your
+server](/ai-tools/) runs under palaia's own user. If it ran under your
+account before, the installer installs the tools from your account again
+for palaia's user, and the end of the install, the Overview and
+**Settings › AI tools** name the tools to sign in to again; your own
+sign-ins stay with your account. A firewall rule you add later stays as it
+is, and the check names it. The setup file for a new cloud server on [Get
+palaia running](/onboarding/) secures the server the same way by default;
+`PALAIA_SECURE="no"` in it leaves the server as your provider made it.
+
 When the server is not on your tailnet yet, the installer opens the same
 one-time setup page as a new cloud server, at
 `http://<server-address>:8420/`, and prints its address and code. That
@@ -231,6 +241,16 @@ cloud address ends in that port, for example
 all three are taken, palaia skips cloud access and works on your private
 network only.
 
+### When a container has palaia's name
+
+palaia's containers are called `palaia` and `palaia-addons`. When a
+container of one of these names is already there and palaia did not start
+it, the installer never removes it. The check says so, and the install
+stops before it changes anything, with the one command that solves it, for
+example
+`curl -fsSL https://get.palaia.ai | PALAIA_CONTAINER_NAME=palaia2 sh`,
+which installs palaia beside it under another name.
+
 ### Update or start fresh
 
 Running the line again on a server that has palaia updates it. It keeps
@@ -250,9 +270,9 @@ behind the dashboard's **Update now** button; see
 
 To start from scratch instead, add `PALAIA_FRESH=1`. The installer stops
 palaia and backs up its data to `/var/backups/palaia/`, in a file only
-root can read. Only when that backup worked does it delete palaia's
-container and data, and nothing else. If the backup fails, nothing is
-deleted and palaia keeps running. To bring that data back later, see
+root can read. Only when that backup worked and is on the disk does it
+delete palaia's container and data, and nothing else. If the backup fails,
+nothing is deleted and palaia keeps running. To bring that data back later, see
 [Back up & restore](/backup-restore/#restore).
 
 ## Finding it on your network: `palaia.local`

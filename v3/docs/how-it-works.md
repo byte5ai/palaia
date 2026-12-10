@@ -8,7 +8,7 @@ to understand it before they trust it.
 ## What you get, in detail
 
 Grouped by what it does for you, not by what module it lives in. Every item below
-ships in `3.0.0-rc15` unless it says it is planned; the full list is in
+ships in `3.0.0-rc16` unless it says it is planned; the full list is in
 [`CHANGELOG.md`](../CHANGELOG.md).
 
 ### Memory that outlives the session
@@ -58,7 +58,11 @@ ships in `3.0.0-rc15` unless it says it is planned; the full list is in
   you paste there), note apps (Obsidian, Logseq, Foam, Dendron, Joplin, Evernote,
   Roam Research, Notion) and any Markdown folder. The same import runs through the
   AI's own tools, the dashboard (Memories › Import) and `palaia import`. It only
-  adds, and running it again brings only what is new; attachments are not imported
+  adds, and running it again brings only what is new: an item that keeps its own id
+  in the tool (a Notion page, a Mem0 memory) is recognised after you renamed or moved
+  it, and one whose text changed is listed with the note to update, never written
+  twice. When the files could come from more than one tool, it asks which one you
+  mean; the report lists every file it did not read. Attachments are not imported
   yet. Machine-extracted memories (chat apps, MemPalace facts, Mem0) land in the
   inbox for the curator
   ([bring your existing memory](../site/docs/src/content/docs/bring-your-memory.md),
@@ -106,7 +110,10 @@ ships in `3.0.0-rc15` unless it says it is planned; the full list is in
   palaia can tell it cannot run) and add-ons you add by hand,
   plus support for any [external MCP server](external-servers.md) with its
   credentials in an encrypted store: entered once, never again in a client config
-  file. A curated add-on index from palaia is planned
+  file. A registry add-on starts with the settings its listing declares, shown next
+  to its command before you agree; a listing whose settings could make its program
+  run other code than the package it names is left out. A curated add-on index from
+  palaia is planned
   ([#409](https://github.com/byte5ai/palaia/issues/409)), and so are more of
   palaia's own add-ons ([#512](https://github.com/byte5ai/palaia/issues/512)).
 - **A browser for your AI.** palaia's first own add-on, in the bundled catalog: a
@@ -154,14 +161,25 @@ ships in `3.0.0-rc15` unless it says it is planned; the full list is in
   new server or one in use. It shares Docker and the server's Tailscale connection
   and name, never stops, resets or deletes anything else, stops with a free port to
   use when palaia's is taken, and says at the end whether the other services are as
-  before.
+  before. A container named like palaia's that palaia did not start is never
+  removed: the install stops before any change and gives the one command that
+  solves it.
   `PALAIA_CHECK=1` only looks, `PALAIA_FRESH=1` backs palaia's data up and starts
   from scratch, and `PALAIA_TS_HOSTNAME` names palaia in the tailnet
   ([install](../site/docs/src/content/docs/install.md#on-a-server-that-already-runs-other-things)).
+- **A new server secured after one question.** When the check finds a server that
+  ran nothing before, the AI-guided setup asks once and then sets up your own login
+  with your key, switches password logins off, turns on automatic security updates
+  and fail2ban, and a firewall that lets in only SSH and Tailscale; the AI tools'
+  helper runs under palaia's own user. SSH stays reachable by key unless you choose
+  to close it, and closing it is undone after 10 minutes unless a login over
+  Tailscale confirms it. A server set up before stays as it is
+  ([a new server](../site/docs/src/content/docs/install.md#a-new-server)).
 - **One-click backup** of the entire hub home, and a documented offline restore
   ([backup & restore](backup-restore.md)). Backups can also run **on a schedule**
-  into folders you name, shown under Settings › Backups, and a memory can be
-  **pushed to a git repository** you own (notes only, never keys).
+  into folders you name, shown under Settings › Backups, readable only by you from
+  their first byte and on the disk before older ones are deleted, and a memory can
+  be **pushed to a git repository** you own (notes only, never keys).
 - **A health check for the whole hub.** `palaia doctor` checks memories,
   search, connected tools, configuration and storage, says what to do about each
   finding, and with `--fix` performs the repairs that cannot lose anything.
@@ -172,7 +190,8 @@ ships in `3.0.0-rc15` unless it says it is planned; the full list is in
   change).
 - **Updates from the dashboard.** You choose "Releases only" or "Test versions too";
   the dashboard checks for the newest version on that choice, and on installer and
-  Raspberry Pi installs updates palaia with one click
+  Raspberry Pi installs updates palaia with one click. Every other install gets the
+  one command for its kind, ready to copy
   ([updates](../deploy/README.md#updates-spec-501)).
 - **Let your AI manage palaia.** An AI app you allow can do what the dashboard does
   over the connection it already has: updates, settings, backups, memories, access
