@@ -105,7 +105,8 @@ docker run -d \
 # The add-on supervisor (ADR-008): the same flags as get-palaia.sh's
 # run_addons. It is the only container with the docker socket and it has no
 # network; the hub shares only the control volume with it and never gets the
-# socket.
+# socket. Its health check is its own (the image's checks the hub over HTTP,
+# which a container without a network never passes).
 echo "palaia install: starting ${ADDONS_CONTAINER} ..."
 docker run -d \
     --name "${ADDONS_CONTAINER}" \
@@ -116,6 +117,11 @@ docker run -d \
     -v /var/run/docker.sock:/var/run/docker.sock \
     -v "${CONTROL_VOLUME}:/run/palaia-addons" \
     -e PALAIA_HUB_CONTAINER="${CONTAINER_NAME}" \
+    --health-cmd 'test -S /run/palaia-addons/supervisor.sock' \
+    --health-interval 30s \
+    --health-timeout 5s \
+    --health-start-period 10s \
+    --health-retries 3 \
     --restart unless-stopped \
     --security-opt no-new-privileges:true \
     --cap-drop ALL \

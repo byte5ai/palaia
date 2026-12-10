@@ -166,6 +166,90 @@ def test_the_one_liner_starts_the_supervisor_with_the_fixed_posture() -> None:
     assert "docker.sock" not in hub
 
 
+#: The supervisor's own health check (#805): its control socket is there.
+#: The image's own checks the hub over HTTP, which a container without a
+#: network never passes, and the host updater waits for "healthy".
+HEALTH_TEST = ["CMD", "test", "-S", f"{CONTROL_DIR}/supervisor.sock"]
+HEALTH_TIMING = {"interval": "30s", "timeout": "5s", "start_period": "10s", "retries": "3"}
+
+
+@pytest.mark.parametrize("path", sorted(COMPOSE_PATHS))
+def test_every_package_gives_the_supervisor_its_own_health_check(path: str) -> None:
+    services, name = COMPOSE_PATHS[path]
+    check = dict(services[name]["healthcheck"])
+    assert check.pop("test") == HEALTH_TEST
+    assert {key: str(value) for key, value in check.items()} == HEALTH_TIMING
+
+
+_HEALTH_FLAG = re.compile(r"""--health-([a-z-]+)\s+(?:'([^']*)'|"([^"]*)"|(\S+))""")
+
+
+def _health_flags(text: str) -> dict[str, str]:
+    flags = {
+        m.group(1): next(g for g in m.groups()[1:] if g is not None)
+        for m in _HEALTH_FLAG.finditer(text)
+    }
+    return {key.replace("-", "_"): value for key, value in flags.items()}
+
+
+def _between(text: str, start: str, end: str) -> str:
+    body = text[text.index(start) :]
+    return body[: body.index(end)]
+
+
+@pytest.mark.parametrize(
+    ("path", "start", "end"),
+    [
+        ("get-palaia.sh", "run_addons() {", "\n}\n"),
+        ("install.sh", '--name "${ADDONS_CONTAINER}"', '"${IMAGE}" supervisor'),
+        ("pi-image/systemd/palaia-addons.service", "ExecStart=", "${PALAIA_IMAGE} supervisor"),
+    ],
+)
+def test_every_docker_run_gives_the_supervisor_the_same_health_check(
+    path: str, start: str, end: str
+) -> None:
+    text = (DEPLOY / path).read_text(encoding="utf-8")
+    flags = _health_flags(_between(text, start, end))
+    assert flags.pop("cmd").split() == HEALTH_TEST[1:]
+    assert flags == HEALTH_TIMING
+
+
+#: Every page that documents the `docker run` pair, and how many supervisor
+#: commands it holds.
+DOCUMENTED = {
+    "README.md": 1,  # the repository's own front page
+    "v3/deploy/README.md": 3,  # Linux, Docker Desktop, a local build
+    "v3/site/docs/src/content/docs/install.md": 2,  # Linux, Docker Desktop
+}
+_SUPERVISOR_RUN = re.compile(r"docker run -d --name palaia-addons .*? supervisor(?=\n|$)", re.S)
+
+
+@pytest.mark.parametrize("path", sorted(DOCUMENTED))
+def test_every_documented_supervisor_command_has_the_health_check(path: str) -> None:
+    """The commands people paste, and the ones the dashboard hands out for an
+    update (``palaia_hub.update``, kept equal to v3/deploy/README.md). The
+    double quotes paste into Command Prompt too, where single ones do not
+    quote."""
+    text = (DEPLOY.parents[1] / path).read_text(encoding="utf-8")
+    commands = _SUPERVISOR_RUN.findall(text)
+    assert len(commands) == DOCUMENTED[path], commands
+    for command in commands:
+        assert '--health-cmd "test -S /run/palaia-addons/supervisor.sock"' in command
+        flags = _health_flags(command)
+        assert flags.pop("cmd").split() == HEALTH_TEST[1:]
+        assert flags == HEALTH_TIMING
+
+
+@pytest.mark.parametrize("desktop", [False, True])
+def test_the_dashboards_update_commands_start_the_supervisor_with_it(desktop: bool) -> None:
+    from palaia_hub.update import docker_run_commands
+
+    _, supervisor = docker_run_commands(tag="stable", desktop=desktop)
+    flags = _health_flags(supervisor)
+    assert flags.pop("cmd").split() == HEALTH_TEST[1:]
+    assert flags == HEALTH_TIMING
+
+
 def test_the_pi_image_starts_the_supervisor_with_the_fixed_posture() -> None:
     units = DEPLOY / "pi-image" / "systemd"
     unit = (units / "palaia-addons.service").read_text(encoding="utf-8")

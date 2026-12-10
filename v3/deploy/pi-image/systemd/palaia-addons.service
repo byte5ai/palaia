@@ -13,7 +13,10 @@ Type=simple
 # palaia.service mounts too. Root opens the docker socket; every capability
 # but CHOWN (to hand that socket to the hub's user) is dropped, and it has no
 # network. The hub runs on the host network here, so it reaches add-ons by
-# address and is never joined to their networks.
+# address and is never joined to their networks. Its health check is its
+# own (the image's checks the hub over HTTP, which a container without a
+# network never passes); the update button counts the supervisor as started
+# once Docker reports it healthy.
 #
 # PALAIA_IMAGE: always the same image as palaia.service, from the same
 # place: the channel tag (@PALAIA_CHANNEL@, filled in by build.sh) by
@@ -31,6 +34,11 @@ ExecStart=/usr/bin/docker run --rm --name palaia-addons \
     -v /var/run/docker.sock:/var/run/docker.sock \
     -v palaia_addons_control:/run/palaia-addons \
     -e PALAIA_HUB_CONTAINER=palaia \
+    --health-cmd "test -S /run/palaia-addons/supervisor.sock" \
+    --health-interval 30s \
+    --health-timeout 5s \
+    --health-start-period 10s \
+    --health-retries 3 \
     --security-opt no-new-privileges:true \
     --cap-drop ALL \
     --cap-add CHOWN \
