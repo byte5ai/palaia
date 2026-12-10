@@ -4,10 +4,11 @@
 The helper (``v3/server/src/palaia_hub/aitools/helper.py``) keeps a table of
 each tool's official installer, ``INSTALLER_URLS`` (tool -> URL), which the
 dashboard's *Install* button runs. A vendor that moves its installer would
-turn that button into an error on every server; this probe, run weekly by
-``.github/workflows/v3-ai-tools-probe.yml`` (and once on every pull request
-that changes the helper, this script or that workflow), turns it into a
-failing check first.
+turn that button into an error on every server; this probe turns it into a
+failing check first. It runs in every v3 CI batch
+(``.github/workflows/v3-ci-batch.yml``, before every release) and, through
+``.github/workflows/v3-ai-tools-probe.yml``, once on every pull request that
+changes the helper, this script or that workflow.
 
 Each URL must answer 200 (after redirects) with a shell script: a body that
 starts with ``#!``. Nothing is run. Standard library only; the helper is

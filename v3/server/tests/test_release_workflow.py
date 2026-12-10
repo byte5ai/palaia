@@ -827,6 +827,21 @@ def test_dependency_audits_report_into_the_job_summary() -> None:
     assert "::warning" in script
 
 
+def test_the_batch_checks_the_ai_tools_installers_without_gating() -> None:
+    """The regular check of the AI tools' installer URLs (SPEC-701) runs in
+    the batch, not on a schedule (CI standard, cost rule 7, issue #841), and
+    reports without gating: a vendor being down must not hold up a release."""
+    workflow = yaml.safe_load(_BATCH_WORKFLOW_PATH.read_text(encoding="utf-8"))
+    probes = [
+        s
+        for s in workflow["jobs"]["dependency-audit"]["steps"]
+        if "python3 -I v3/tools/check_ai_tool_installers.py" in s.get("run", "")
+    ]
+    assert len(probes) == 1, "the batch runs the installer probe once"
+    assert probes[0]["continue-on-error"] is True, "reporting, not gating"
+    assert "::warning" in probes[0]["run"], "a failing probe is visible in the run"
+
+
 # ---------------------------------------------------------------------------
 # Issue #405: CI/build time.
 # ---------------------------------------------------------------------------
