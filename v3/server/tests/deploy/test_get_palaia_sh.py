@@ -2451,18 +2451,28 @@ _SECURE_STUBS = {
 call="$*"
 state="$(cat "$FAKE/ufw-state" 2>/dev/null || echo inactive)"
 case "$1" in
-  status) echo "Status: $state"; [ "$state" = active ] && cat "$FAKE/ufw-rules" 2>/dev/null; exit 0 ;;
+  status)
+    echo "Status: $state"
+    [ "$state" = active ] && cat "$FAKE/ufw-rules" 2>/dev/null
+    exit 0 ;;
   --force)
     case "$2" in
       enable) echo active > "$FAKE/ufw-state" ;;
       disable) echo inactive > "$FAKE/ufw-state" ;;
       reset) : > "$FAKE/ufw-rules" ;;
     esac ;;
-  allow) shift; grep -qxF "$*" "$FAKE/ufw-rules" 2>/dev/null || echo "$*" >> "$FAKE/ufw-rules" ;;
-  delete) shift 2; grep -v "^$1 " "$FAKE/ufw-rules" > "$FAKE/ufw-rules.new"; mv "$FAKE/ufw-rules.new" "$FAKE/ufw-rules" ;;
+  allow)
+    shift
+    grep -qxF "$*" "$FAKE/ufw-rules" 2>/dev/null || echo "$*" >> "$FAKE/ufw-rules" ;;
+  delete)
+    shift 2
+    grep -v "^$1 " "$FAKE/ufw-rules" > "$FAKE/ufw-rules.new"
+    mv "$FAKE/ufw-rules.new" "$FAKE/ufw-rules" ;;
 esac
 # Rules live in user.rules; enable, disable and reload leave it as it is.
-case "$call" in allow*|delete*|default*|"--force reset") echo "$call" >> "$UFW_DIR/user.rules" ;; esac
+case "$call" in
+  allow*|delete*|default*|"--force reset") echo "$call" >> "$UFW_DIR/user.rules" ;;
+esac
 exit 0
 """,
     "dpkg": '[ -f "$FAKE/pkg-$2" ]\n',
@@ -2498,7 +2508,9 @@ eval "exec \"$REAL_INSTALL\" $args"
 """,
     "passwd": r"""
 [ "$1" = -S ] || exit 1
-if [ -f "$FAKE/pw-$2" ]; then echo "$2 P 12/10/2026 0 99999 7 -1"; else echo "$2 L 12/10/2026 0 99999 7 -1"; fi
+status=L
+[ -f "$FAKE/pw-$2" ] && status=P
+echo "$2 $status 12/10/2026 0 99999 7 -1"
 """,
     "chpasswd": "exit 0\n",
     "usermod": "exit 0\n",
@@ -2658,7 +2670,9 @@ def _new_server(tmp_path: Path, *, provider: str = "ubuntu", ufw: str = "inactiv
             tmp_path,
             "apt-get",
             _LOG_CALL
-            + _SECURE_STUBS["apt-get"].lstrip("\n").replace(
+            + _SECURE_STUBS["apt-get"]
+            .lstrip("\n")
+            .replace(
                 "exit 0",
                 'case " $* " in *" ufw "*) cp "$FAKE/ufw.stub" "$FAKE/../bin/ufw"; '
                 'chmod +x "$FAKE/../bin/ufw" ;; esac\nexit 0',
@@ -2701,7 +2715,18 @@ def person_key(tmp_path_factory: pytest.TempPathFactory) -> str:
     """A real public key line from "the person's computer", with a comment."""
     folder = tmp_path_factory.mktemp("person")
     subprocess.run(
-        ["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "anna@laptop", "-f", str(folder / "k")],
+        [
+            "ssh-keygen",
+            "-q",
+            "-t",
+            "ed25519",
+            "-N",
+            "",
+            "-C",
+            "anna@laptop",
+            "-f",
+            str(folder / "k"),
+        ],
         check=True,
         timeout=30,
         stdin=subprocess.DEVNULL,
@@ -2710,15 +2735,25 @@ def person_key(tmp_path_factory: pytest.TempPathFactory) -> str:
 
 
 def _prepare(server: Server, key: str, account: str = "anna") -> subprocess.CompletedProcess[str]:
-    return server.run(
-        "harden_step prepare\n", PALAIA_HARDEN_USER=account, PALAIA_HARDEN_KEY=key
-    )
+    return server.run("harden_step prepare\n", PALAIA_HARDEN_USER=account, PALAIA_HARDEN_KEY=key)
 
 
 def _changes(server: Server) -> list[str]:
     """Calls that change something (everything but status and look-ups)."""
-    looks = ("ufw status", "getent ", "id ", "dpkg ", "passwd -S", "ip ", "tailscale ip",
-             "journalctl ", "systemctl is-", "sshd -T", "ss ", "ps ")
+    looks = (
+        "ufw status",
+        "getent ",
+        "id ",
+        "dpkg ",
+        "passwd -S",
+        "ip ",
+        "tailscale ip",
+        "journalctl ",
+        "systemctl is-",
+        "sshd -T",
+        "ss ",
+        "ps ",
+    )
     return [call for call in server.calls() if not call.startswith(looks)]
 
 
@@ -2751,8 +2786,10 @@ def test_prepare_makes_the_persons_account_and_switches_the_basics_on(
     assert state["firewall"] == "palaia"
     assert int(state["prepared_at"]) > 0
     assert any(
-        c.startswith("apt-get install -y -q") and "unattended-upgrades" in c
-        and "fail2ban" in c and "python3-systemd" in c
+        c.startswith("apt-get install -y -q")
+        and "unattended-upgrades" in c
+        and "fail2ban" in c
+        and "python3-systemd" in c
         for c in calls
     ), calls
     assert server.path("etc/apt/apt.conf.d/20auto-upgrades").read_text(encoding="utf-8") == (
@@ -2777,14 +2814,15 @@ def test_prepare_makes_the_persons_account_and_switches_the_basics_on(
 def test_prepare_again_changes_nothing_it_did_before(tmp_path: Path, person_key: str) -> None:
     server = _new_server(tmp_path)
     assert _prepare(server, person_key).returncode == 0
-    first = server.state()
+    state = server.path("etc/palaia/hardening")
+    first = state.read_bytes()
     keys = server.keys("ubuntu")
     (server.fake / "calls.log").unlink()
 
     again = _prepare(server, person_key)
 
     assert again.returncode == 0, again.stdout + again.stderr
-    assert server.state() == first
+    assert state.read_bytes() == first
     assert server.keys("ubuntu") == keys and len(server.keys("anna")) == 1
     calls = server.calls()
     assert not [c for c in calls if c.startswith(("useradd", "apt-get", "ufw --force reset"))]
@@ -2853,11 +2891,15 @@ def _prepared(tmp_path: Path, key: str, *, provider: str = "ubuntu") -> Server:
     """A server after prepare, with the password set, on Tailscale, and a
     key login of anna over Tailscale after prepare."""
     server = _new_server(tmp_path, provider=provider)
-    result = _prepare(server, key) if provider != "root" else server.run(
-        "harden_step prepare\n",
-        PALAIA_HARDEN_USER="anna",
-        PALAIA_HARDEN_KEY=key,
-        PALAIA_INSTALLED_BY="root",
+    result = (
+        _prepare(server, key)
+        if provider != "root"
+        else server.run(
+            "harden_step prepare\n",
+            PALAIA_HARDEN_USER="anna",
+            PALAIA_HARDEN_KEY=key,
+            PALAIA_INSTALLED_BY="root",
+        )
     )
     assert result.returncode == 0, result.stdout + result.stderr
     (server.fake / "pw-anna").touch()
@@ -3078,20 +3120,30 @@ def test_a_secured_server_stays_as_it_is_on_every_step_again(
     assert server.run("harden_step confirm\n").returncode == 0
     dropin = server.path("etc/ssh/sshd_config.d/00-palaia-hardening.conf").read_text("utf-8")
     rules = server.ufw_rules()
+    state = server.path("etc/palaia/hardening").read_bytes()
     (server.fake / "calls.log").unlink()
 
+    said = {}
     for step in ("prepare", "close", "confirm", "undo"):
         result = server.run(
             f"harden_step {step}\n", PALAIA_HARDEN_USER="anna", PALAIA_HARDEN_KEY=person_key
         )
         assert result.returncode == 0, (step, result.stdout + result.stderr)
+        said[step] = result.stdout
 
-    assert server.state()["stage"] == "secured"
+    # What prepare says about the firewall is what it lets in: SSH is out.
+    firewall = [line for line in said["prepare"].splitlines() if "firewall:" in line]
+    assert firewall == [
+        "palaia: firewall: on; it lets in your Tailscale network and Tailscale's port 41641/udp."
+    ], said["prepare"]
+    assert server.path("etc/palaia/hardening").read_bytes() == state
     assert server.path("etc/ssh/sshd_config.d/00-palaia-hardening.conf").read_text("utf-8") == (
         dropin
     )
     assert server.ufw_rules() == rules
-    assert not [c for c in server.calls() if c.startswith(("useradd", "ufw allow 22", "ufw delete"))]
+    assert not [
+        c for c in server.calls() if c.startswith(("useradd", "ufw allow 22", "ufw delete"))
+    ]
 
 
 # --- the check's `server:` line -------------------------------------------
@@ -3201,7 +3253,7 @@ def test_palaias_own_traces_never_count(tmp_path: Path, person_key: str) -> None
         tmp_path,
         "docker",
         'case "$1" in ps) printf "palaia\\npalaia-addons\\npalaia-addon-mail\\n" ;;'
-        ' volume) exit 0 ;; esac\nexit 0\n',
+        " volume) exit 0 ;; esac\nexit 0\n",
     )
     (server.fake / "ss-t").write_text(
         'LISTEN 0 4096 100.64.0.7:8420 0.0.0.0:* users:(("docker-proxy",pid=5,fd=4))\n'

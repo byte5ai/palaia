@@ -3632,6 +3632,8 @@ harden_get() {
 
 # Keeps $2 as the value of $1 in HARDEN_STATE.
 harden_set() {
+    # A value it holds already leaves the file as it is (a rerun changes nothing).
+    [ "$(harden_get "$1")" != "$2" ] || return 0
     # shellcheck disable=SC2016
     { grep -v "^$1=" "$HARDEN_STATE" 2>/dev/null || true; printf '%s=%s\n' "$1" "$2"; } \
         | $SUDO sh -c 'umask 022; mkdir -p "$(dirname "$1")" && cat > "$1.new" && mv -f "$1.new" "$1"' palaia "$HARDEN_STATE"
@@ -3996,7 +3998,10 @@ harden_prepare() {
     log "updates: security updates install themselves (unattended-upgrades)."
     log "fail2ban: an address that keeps guessing SSH passwords is blocked."
     harden_firewall
-    log "firewall: on; it lets in your Tailscale network, Tailscale's port ${TAILSCALE_UDP_PORT}/udp and, until SSH works over Tailscale, SSH."
+    case "$(harden_get stage)" in
+        closing|secured) log "firewall: on; it lets in your Tailscale network and Tailscale's port ${TAILSCALE_UDP_PORT}/udp." ;;
+        *) log "firewall: on; it lets in your Tailscale network, Tailscale's port ${TAILSCALE_UDP_PORT}/udp and, until SSH works over Tailscale, SSH." ;;
+    esac
 }
 
 # Saves what `close` changes (SSH's palaia drop-in and the firewall) to
