@@ -116,11 +116,18 @@ source should build items with `build_item(...)`, which supplies:
   `- [imported-title]` line;
 - `import` provenance in frontmatter: `source`, `source_path`, `source_key`
   (when the identity is not the path), `exported` (the export date when the
-  user gave one), plus source-specific keys;
+  user gave one), plus source-specific keys, and `content_digest` (a digest
+  of what the item says; links to other imported items count by their
+  identity digest, and a source whose key is the item's normalised wording
+  passes that instead of the body); the `MappedNote` carries the identity
+  digest as `identity`;
 - original times (`source_times`): created from frontmatter `created`/`date`
   → the tool's own field → a date in the file name → mtime; updated from
   `updated`/`modified` → tool field → file name → mtime; normalised to ISO
-  8601 UTC; the original text kept as `import.created_original` /
+  8601 UTC; when the last change would predate the creation, a guessed
+  creation time (file name, mtime) takes the stated last change's value
+  (`import.created_from: updated`), otherwise the last change takes the
+  creation time; the original text kept as `import.created_original` /
   `updated_original` when the conversion assumed a zone or time of day,
   `import.*_from` naming a guessed origin (file name, mtime), unreadable
   values under `import.unparsed_times`;
@@ -138,11 +145,19 @@ one attributed commit (`origin: {client: palaia-import}`) per item. The
 original times become the note's `created`/`modified` (git records the
 import time). A capture additionally gets `type: capture`, `status:
 uncurated`, `inbox` in `tags` and `capture_id = "cap-" +
-sha256(permalink)[:10]`. Idempotence: a note is already imported when its
-permalink resolves (also after a move); a capture also when its path is in
-the vault's git history — the curator deletes filed captures and a re-run
-must not bring them back. A dry run takes every step but the write, so its
-outcomes equal the apply's.
+sha256(permalink)[:10]`. Idempotence (issue #769): an item is already
+imported when its permalink resolves (also after a move) or when a note of
+the same source and destination carries its identity digest at the end of
+its permalink (the item was renamed or moved in the source since; links to
+its new permalink are pointed at that note); a capture also when its path,
+or a capture path with its identity digest, is in the vault's git history —
+the curator deletes filed captures and a re-run must not bring them back.
+An item found so whose `import.content_digest` differs from the earlier
+import's is reported as skipped, naming the note to update, never written
+again; a note without a digest (imported before it existed) counts as
+unchanged. Within one run a second item with the same identity is skipped
+like a second item with the same permalink. A dry run takes every step but
+the write, so its outcomes equal the apply's.
 
 **Service** (`service.py`). `ImportService(engine_for, limits=)` with
 `preview(load, source=, vault=, options=, origin=)` and `apply(...)` (both

@@ -5,7 +5,7 @@ type: note
 created: '2026-01-01T00:00:00Z'
 modified: '2026-01-01T00:00:00Z'
 origin: {client: palaia-import}
-import: {source: codex, source_path: memories/MEMORY.md, source_key: memories/MEMORY.md#task-group-payment webhooks, created_from: mtime, updated_from: mtime}
+import: {source: codex, source_path: memories/MEMORY.md, source_key: memories/MEMORY.md#task-group-payment webhooks, created_from: mtime, updated_from: mtime, content_digest: e33964a363c6a408}
 ---
 
 # Task Group: payment webhooks

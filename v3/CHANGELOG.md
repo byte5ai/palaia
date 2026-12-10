@@ -135,6 +135,19 @@ capability a user would notice.
   turns none off that was set up before; the installer now says so and
   points to **Private** in the dashboard, which keeps AI apps on the
   internet out. (#805)
+- **A renamed, moved or edited item is not imported twice.** Importing a
+  newer export recognises what came in before by the item's own id in the
+  tool (a Notion page, a Mem0 memory) or its path, not by its name: a page
+  you renamed or moved is reported as already imported, and links to it
+  lead to the note it already has. An item whose text changed since, or a
+  different file sent under a path imported before, is listed with the note
+  to update instead of becoming a second note or inbox entry, also when the
+  inbox entry was filed away already. A project's `CLAUDE.md` from outside
+  your home folder now goes in under its own path (`@root/…`), so it no
+  longer collides with one inside it. (#769)
+- **An imported note keeps its real last-change date.** When a file states
+  only when it was last changed, the time it was copied or zipped no longer
+  replaces that date. (#764)
 
 ## 3.0.0-rc15 — 2026-12-09 (release candidate)
 
