@@ -25,6 +25,7 @@ from ..aitools.agent_sign_in import screen_text
 from ..aitools.api import ModelUpdate, SignInCodeIn
 from ..aitools.model_settings import api_key_secret_name
 from ..auth.routes import CreateTokenRequest, HubAdminRequest
+from ..auth.scopes import HUB_ADMIN_SCOPE
 from ..automations.routes import (
     CreateAutomationRequest,
     TestFireRequest,
@@ -693,6 +694,15 @@ def connections_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
     create_ref = RouteRef("POST", "/api/auth/tokens")
     fields, required, defs = body_schema(CreateTokenRequest)
 
+    def creates_admin_key(arguments: dict[str, Any]) -> bool:
+        """Would the new key manage palaia? The route grants ``hub:admin`` for
+        ``manage_palaia`` and for the scope named outright (issue #806): both
+        need the confirm."""
+        scopes = arguments.get("scopes")
+        return bool(arguments.get("manage_palaia")) or (
+            isinstance(scopes, list) and HUB_ADMIN_SCOPE in scopes
+        )
+
     async def create_token(context: CallContext, arguments: dict[str, Any]) -> Any:
         created = await context.route(create_ref.method, create_ref.path, json_body=arguments)
         return {
@@ -772,14 +782,15 @@ def connections_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
             family="connections",
             description=(
                 "Create an access key for an AI app. The key is returned once. "
-                "manage_palaia: true lets that app manage palaia too (needs confirm)."
+                "manage_palaia: true lets that app manage palaia too; that, or hub:admin "
+                "among the scopes, needs confirm."
             ),
             parameters=object_schema({**fields, CONFIRM_ARG: CONFIRM_SCHEMA}, required, defs),
             handler=create_token,
             routes=(create_ref,),
             body_models=((create_ref, CreateTokenRequest),),
             confirm="when",
-            needs_confirm=lambda arguments: bool(arguments.get("manage_palaia")),
+            needs_confirm=creates_admin_key,
             preview=preview_create,
         ),
         route_tool(
@@ -1146,10 +1157,18 @@ def gateway_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
             "palaia_server_connect",
             "gateway",
             "Connect an outside MCP server and offer its tools in tool sets. "
-            "Apps connected to an affected tool set reconnect afterwards.",
+            "Apps connected to an affected tool set reconnect afterwards. "
+            "A token or API key never goes into headers or env: store it with "
+            "palaia_secret_set, then name that secret in upstream.auth (a server palaia "
+            "reaches by address) or upstream.env_secrets (a program palaia starts). "
+            "Header and environment values are kept out of the activity log.",
             "POST",
             "/api/gateway/upstreams",
             body=ConnectUpstreamRequest,
+            # Issue #806: plain headers and environment values are meant to be
+            # non-secret, but nothing stops a caller from putting a credential
+            # there; the journal and the admin.action event never carry them.
+            secret_args=("headers", "env"),
         ),
         route_tool(
             "palaia_server_update",
@@ -1458,10 +1477,17 @@ def telegram_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
         route_tool(
             "palaia_telegram_route_replace",
             "telegram",
-            "Change where a Telegram chat's messages go.",
+            "Change a Telegram rule: where its chat's messages go, and its bot or chat too. "
+            "old_bot and old_chat name the rule as it is now; bot, chat and destination are "
+            "the rule afterwards.",
             "PUT",
             "/api/telegram/routes/{bot}/{chat}",
             body=TelegramRoute,
+            params={
+                "bot": "The bot of the rule to change, as it is now (palaia_telegram_status).",
+                "chat": "The chat of the rule to change, as it is now (palaia_telegram_status).",
+            },
+            path_args={"bot": "old_bot", "chat": "old_chat"},
         ),
         route_tool(
             "palaia_telegram_route_remove",
