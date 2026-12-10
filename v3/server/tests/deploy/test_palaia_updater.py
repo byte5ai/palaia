@@ -635,7 +635,10 @@ def test_a_request_that_arrives_during_an_update_is_rejected_at_once(host: Host)
         "3.0.0-rc14",
         'touch "$OUT/started"\n'
         "i=0\n"
-        'while [ ! -f "$OUT/second-written" ] || [ -e "$HOST/update-request.json" ]; do\n'
+        # Wait for the outcome that is checked (the status names the second
+        # request), not for a step before it: the updater consumes the
+        # request first and writes the rejection a moment later.
+        f'until grep -q "{OTHER_RID}" "$HOST/update-status.json" 2>/dev/null; do\n'
         "  i=$((i + 1)); [ $i -lt 400 ] || exit 3; sleep 0.05\n"
         "done\n"
         'cp "$HOST/update-status.json" "$OUT/status-after-second"\n' + GOOD_INSTALL,
