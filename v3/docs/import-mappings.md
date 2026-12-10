@@ -909,8 +909,8 @@ graph (sources in the module docstring and the fixture README).
 | a page with text | one note in `imported/roam/<graph>/`; a namespace `A/B` becomes folders | Identity: graph file and page `uid`. |
 | `create-time`, newest `edit-time` of the page and its blocks | `created` / `modified` | — |
 | the block tree | a nested Markdown list, two spaces per level | A block of several lines continues under its bullet; an empty block's children move up a level; a top-level `heading` block is a Markdown heading with its children below it. |
-| `[[Page]]`, `#Page`, `#[[Page]]`, `[alias]([[Page]])` | `[[permalink\|Page]]` / `[[permalink\|alias]]` | A page without text is not imported, so links to it stay `[[Page]]`. |
-| `((uid))` block reference | `![[permalink#^uid]]`, an embed of that block, which gets the anchor `^uid` | A uid that is no valid anchor id gets a stable `r<hash>` anchor; a reference to a block of several lines links to its page instead; an unknown uid stays as written. |
+| `[[Page]]`, `#Page`, `#[[Page]]`, `[alias]([[Page]])` | `[[permalink\|Page]]` / `[[permalink\|alias]]` | A page without text is not imported, so links to it stay `[[Page]]`. A bare `#Page` starts the text or follows a space and runs to the next space or punctuation (`/` and `-` belong to it); `#2024` and a CSS class `#.rm-hide` stay as written. |
+| `((uid))` block reference | `![[permalink#^uid]]`, an embed of that block, which gets the anchor `^uid` at the end of its line | A uid that is no valid anchor id gets a stable `r<hash>` anchor; a reference to a block of several lines links to its page instead; an unknown uid stays as written. A reference to a block of the same page shows that block too (format spec §5.3). |
 | `[alias](((uid)))` | `[[permalink#^uid\|alias]]` | — |
 | `{{embed: ((uid))}}`, `{{[[embed]]: [[Page]]}}` | `![[permalink#^uid]]` / `![[permalink]]` | — |
 | `{{[[TODO]]}}` / `{{[[DONE]]}}` | `[ ]` / `[x]` | — |
