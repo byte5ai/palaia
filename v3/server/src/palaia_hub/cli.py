@@ -65,6 +65,7 @@ from .importers import (
     ImportOptions,
     ImportReport,
     ImportService,
+    LoaderFilter,
     items_from_directory,
     items_from_file,
     items_from_zip,
@@ -860,13 +861,15 @@ async def _run_import(
     path = Path(source_path)
     if source_name == "v2":
         path = v2_source.find_store_root(path)
-    wants = None if source_name == IMPORT_AUTO else get_import_source(source_name).wants
+    wants = None if source_name == IMPORT_AUTO else LoaderFilter(get_import_source(source_name))
     if path.is_file() and zipfile.is_zipfile(path):
         load = items_from_zip(path, limits=CLI_LIMITS, wants=wants)
     elif path.is_file():
         load = items_from_file(path, limits=CLI_LIMITS, wants=wants)
     else:
         load = items_from_directory(path, limits=CLI_LIMITS, wants=wants)
+    if wants is not None:
+        wants.add_left_out(load)
     engine, index = await _open_engine_and_index(vault_root, vault_name, dry_run=dry_run)
 
     async def engine_for(_name: str) -> VaultEngine:

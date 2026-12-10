@@ -265,9 +265,11 @@ it is copied or vendored.
 - **Skipped, with the reason in the report**: files that are not notes
   (attachments and other binaries — v3 import does not take attachments
   yet —, tool files such as canvases or schemas), empty files, broken YAML
-  frontmatter. Hidden folders (`.git`, `.trash`, a tool's settings) and
-  files a profile does not read at all (a tool's settings, caches, session
-  logs) are left out silently.
+  frontmatter. Files a profile does not read at all (a tool's settings,
+  caches, session logs) are listed as not imported, the files of a hidden
+  folder (`.obsidian`, `.trash`) as one line per folder; only version
+  control folders (`.git`) and OS clutter (`.DS_Store`) are left out
+  silently.
 - **Destination**: notes, except MemPalace drawers, which land in the inbox
   as captures. `--as capture` (or `destination: capture`) sends any
   profile's items through the curator instead; `--as note` files MemPalace
@@ -287,7 +289,11 @@ goes through the CLI or the dashboard, where the whole export is one import.
 ### Auto-detection
 
 `auto` scores every source and takes the single best; a tie is a question
-to the user (`AmbiguousSourceError`), never a guess. The levels:
+to the user (`AmbiguousSourceError`), never a guess. So is a best source
+that reads only some of the files while a note app (Obsidian, Logseq,
+Foam, Dendron, Joplin, Notion, basic-memory) recognises the folder as its
+vault and would import the Markdown notes the best source leaves out.
+The levels:
 
 | Source | Recognised by | Score |
 |---|---|---|
@@ -325,7 +331,13 @@ often holds such a file: an Obsidian or basic-memory vault with a
 `CLAUDE.md`, a `GEMINI.md` or a note named `progress.md` is the vault, and
 so is one whose notes carry `type: project` or `reference` (Claude Code's
 memory types), which count for Claude Code only next to its `MEMORY.md`
-index. `server/tests/importers/test_markdown_profiles.py` pins these cases.
+index. The markers above the note apps' do not win over a vault by score
+alone: a vault that also holds Claude Code's `MEMORY.md` with a typed
+memory file, or a `GEMINI.md` with saved memories, next to other notes is
+a question, since either tool reads only its own files and would leave the
+vault's notes out; a memory folder opened in Obsidian, where every note is
+a memory file, is the AI tool's.
+`server/tests/importers/test_markdown_profiles.py` pins these cases.
 
 ### AI tools
 

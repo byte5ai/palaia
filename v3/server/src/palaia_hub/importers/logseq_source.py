@@ -174,6 +174,8 @@ def page_tags(body: str) -> list[str]:
 class LogseqSource(MarkdownSource):
     name = "logseq"
     label = "Logseq graph"
+    #: A note app: the whole folder is its notes (registry: ``note_vault``).
+    note_vault = True
 
     def wants(self, path: str) -> bool:
         if path == CONFIG:

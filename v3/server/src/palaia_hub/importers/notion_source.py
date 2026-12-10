@@ -183,6 +183,8 @@ class NotionSource:
 
     name = NAME
     label = LABEL
+    #: A note app: the whole folder is its notes (registry: ``note_vault``).
+    note_vault = True
 
     def wants(self, path: str) -> bool:
         # The root index.html is the export's table of contents, not a page.

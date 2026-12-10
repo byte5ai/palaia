@@ -44,7 +44,7 @@ from palaia_hub.importers.hermes_source import split_entries
 from palaia_hub.importers.items import make_item
 from palaia_hub.importers.markdown import MALFORMED_REASON, LinkIndex, rewrite_links
 from palaia_hub.importers.models import Destination, MappedNote, SkippedItem
-from palaia_hub.importers.registry import detect_source
+from palaia_hub.importers.registry import HIDDEN_FOLDER_REASON, LEFT_OUT_REASON, detect_source
 from palaia_hub.vault.engine import VaultEngine
 from palaia_hub.vault.errors import NoteNotFoundError
 
@@ -261,6 +261,76 @@ def test_files_two_ai_tools_write_ask_which_one(files: dict[str, str]) -> None:
     with pytest.raises(AmbiguousSourceError) as caught:
         detect_source(_items(files))
     assert {source.name for source in caught.value.candidates} == {"claude-code", "gemini-cli"}
+
+
+TYPED_MEMORY = {
+    "MEMORY.md": "- [Orion](Orion.md)\n",
+    "Orion.md": "---\ntype: project\n---\nOrion\n",
+}
+GEMINI_MEMORIES = {
+    "GEMINI.md": "# Project\n\n## Gemini Added Memories\n- Deploys run on Fridays.\n",
+}
+
+
+@pytest.mark.parametrize(
+    ("files", "tool"),
+    [
+        # Claude Code's index with a typed memory file, Gemini CLI's saved
+        # memories: each scores above Obsidian, but reads only its own files.
+        pytest.param(
+            {**OBSIDIAN_CONFIG, **TYPED_MEMORY, "notes/a.md": "# A\n"},
+            "claude-code",
+            id="claude-memory-index-in-an-obsidian-vault",
+        ),
+        pytest.param(
+            {**OBSIDIAN_CONFIG, **NOTES, **GEMINI_MEMORIES},
+            "gemini-cli",
+            id="gemini-saved-memories-in-an-obsidian-vault",
+        ),
+    ],
+)
+def test_a_vault_that_also_holds_an_ai_tools_memory_asks_which_one(
+    files: dict[str, str], tool: str
+) -> None:
+    # Taking the AI tool would leave the vault's other notes out.
+    with pytest.raises(AmbiguousSourceError) as caught:
+        detect_source(_items(files))
+    assert [source.name for source in caught.value.candidates] == [tool, "obsidian"]
+    assert "the vault's notes would be left out" in str(caught.value)
+
+
+def test_a_memory_folder_opened_in_obsidian_is_the_ai_tools() -> None:
+    # Every note is a file the AI tool reads: nothing of the vault is left out.
+    assert detect_source(_items({**OBSIDIAN_CONFIG, **TYPED_MEMORY})).name == "claude-code"
+
+
+async def test_files_the_source_does_not_read_are_listed_in_the_report(tmp_path: Path) -> None:
+    engine = VaultEngine(tmp_path / "vault", "t")
+    await engine.open()
+
+    async def engine_for(_name: str) -> VaultEngine:
+        return engine
+
+    load = LoadResult()
+    load.items.extend(
+        _items(
+            {
+                **OBSIDIAN_CONFIG,
+                ".obsidian/workspace.json": "{}\n",
+                **TYPED_MEMORY,
+                "notes/a.md": "# A\n",
+            }
+        )
+    )
+    report = await ImportService(engine_for, limits=CLI_LIMITS).preview(
+        load, source="claude-code", vault="t"
+    )
+    assert [item.source_path for item in report.items] == ["MEMORY.md", "Orion.md"]
+    label = get_source("claude-code").label
+    assert report.skipped == [
+        SkippedItem(".obsidian/", HIDDEN_FOLDER_REASON.format(count=2, plural="s")),
+        SkippedItem("notes/a.md", LEFT_OUT_REASON.format(label=label)),
+    ]
 
 
 async def test_auto_imports_a_vault_with_a_project_note_whole(tmp_path: Path) -> None:
@@ -533,7 +603,10 @@ def test_a_logseq_block_reference_in_code_stays_as_written() -> None:
     )
 
 
-DENDRON_NOTE = "---\nid: n1\ntitle: Note\n---\nA [[dendron://vaultB/root]], C [[dendron://vaultC/root]], [[root]].\n"
+DENDRON_NOTE = (
+    "---\nid: n1\ntitle: Note\n---\n"
+    "A [[dendron://vaultB/root]], C [[dendron://vaultC/root]], [[root]].\n"
+)
 
 
 @pytest.mark.parametrize(
@@ -726,7 +799,12 @@ def test_cli_imports_a_profile_by_name_and_by_detection(
     vault = tmp_path / "vault"
     main(["import", "obsidian", str(fixture), "--vault", str(vault), "--dry-run", "--json"])
     dry = json.loads(capsys.readouterr().out)
-    assert (dry["source"], dry["created"], dry["unmappable"]) == ("obsidian", 4, 3)
+    assert (dry["source"], dry["created"], dry["unmappable"]) == ("obsidian", 4, 4)
+    # The settings folder the profile does not read is listed, as one line.
+    assert {
+        "source_path": ".obsidian/",
+        "reason": HIDDEN_FOLDER_REASON.format(count=1, plural=""),
+    } in dry["skipped"]
 
     main(["import", "auto", str(fixture), "--vault", str(vault), "--json"])
     applied = json.loads(capsys.readouterr().out)

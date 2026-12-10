@@ -121,6 +121,8 @@ def vault_folders(items: Sequence[SourceItem]) -> dict[str, str]:
 class DendronSource(MarkdownSource):
     name = "dendron"
     label = "Dendron vault"
+    #: A note app: the whole folder is its notes (registry: ``note_vault``).
+    note_vault = True
 
     def __init__(self, vaults: Mapping[str, str] | None = None) -> None:
         #: The vault folders of the import being mapped; ``None`` on the
