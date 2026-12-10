@@ -160,6 +160,8 @@ def test_the_limits_the_guide_quotes_are_the_import_cores() -> None:
 
 #: "`~/<path on disk>` is `<path to send>`": the guide's path examples.
 _PATH_EXAMPLE_RE = re.compile(r"`~/(?P<home>[^`]+)`\s+is\s+`(?P<path>[^`]+)`")
+#: "`/<path on disk>` is `<path to send>`": a file outside the home folder.
+_ROOT_EXAMPLE_RE = re.compile(r"`/(?P<disk>[^`]+)`\s+is\s+`(?P<path>[^`]+)`")
 
 
 @pytest.mark.anyio
@@ -187,6 +189,41 @@ async def test_the_guides_ai_tool_paths_keep_two_folders_files_apart(tmp_path: P
         load = items_from_batch([(path, f"# Instructions in {path}\n".encode(), None)])
         report = await service.apply(load, source="claude-code", vault="t")
         assert [(item.source_path, item.outcome) for item in report.items] == [(path, "created")]
+
+
+@pytest.mark.anyio
+async def test_a_project_outside_the_home_folder_keeps_its_own_path(tmp_path: Path) -> None:
+    """Comment on issue #769: with home ``/home/u``, both
+    ``/home/u/code/app/CLAUDE.md`` and ``/code/app/CLAUDE.md`` were sent as
+    ``code/app/CLAUDE.md``, and the second was left out as imported before."""
+    [(disk, outside)] = [
+        (match.group("disk"), match.group("path"))
+        for match in _ROOT_EXAMPLE_RE.finditer(migration_guide())
+    ]
+    home = {
+        match.group("home"): match.group("path")
+        for match in _PATH_EXAMPLE_RE.finditer(migration_guide())
+    }
+    inside = home[disk]  # the same project path, once inside the home folder
+    assert outside != inside
+
+    engine = VaultEngine(tmp_path / "vault", "t")
+    await engine.open()
+
+    async def engine_for(_name: str) -> VaultEngine:
+        return engine
+
+    service = ImportService(engine_for, limits=BATCH_LIMITS)
+    titles = []
+    for path in (inside, outside):
+        load = items_from_batch([(path, b"Run the tests first.\n", None)])
+        report = await service.apply(load, source="claude-code", vault="t")
+        assert [(item.source_path, item.outcome) for item in report.items] == [(path, "created")]
+        titles.append((await engine.read_note(report.items[0].permalink)).title)
+    assert titles == [
+        "Claude Code instructions for code/app",
+        "Claude Code instructions for /code/app",
+    ]
 
 
 # ------------------------------------------------------------------- skill

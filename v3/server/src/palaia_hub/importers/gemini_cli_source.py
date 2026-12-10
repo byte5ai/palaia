@@ -38,6 +38,7 @@ from .markdown import (
     is_markdown,
     markdown_doc,
     read_note,
+    shown_folder,
 )
 from .models import ImportOptions, SkippedItem
 from .timestamps import source_times
@@ -77,7 +78,7 @@ def split_added_memories(body: str) -> tuple[str, list[str]]:
 
 
 def _where(path: str) -> str:
-    where = folder(path)
+    where = shown_folder(path)
     # ``.gemini/GEMINI.md``, sent with its path from the home folder, is the
     # global file: titled like a bare ``GEMINI.md`` imported from ``~/.gemini``.
     if where == ".gemini" or where.endswith("/.gemini"):

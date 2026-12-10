@@ -47,7 +47,18 @@ All importers:
   can be volatile or absent. Re-running an import with an unchanged source
   therefore proposes the exact same permalinks, which is what makes the
   re-run idempotent: every one of them already resolves in the vault, so
-  the runner reports `already-imported` and writes nothing;
+  the runner reports `already-imported` and writes nothing. The readable
+  part of a permalink follows the item's name and folder, but its last part
+  is a digest of the source plus that stable key (issue #769): an item
+  renamed or moved in the source since (a Notion page, a Mem0 memory, a
+  file whose title changed) is found by it and reported as
+  `already-imported` with the note it was imported as, and links to it
+  point at that note. `import.content_digest` keeps a digest of what the
+  item said; when it differs on a re-run (edited in the source, or another
+  file sent under a known path) the item is reported as not written,
+  naming the note to update by hand, never imported a second time (import
+  is not a sync). A capture the curator filed and deleted is found the same
+  way, in the vault's history;
 - run through `VaultEngine.write_note(..., must_create=True)`, so each new
   note is its own attributed git commit — an import of *N* mappable items is
   *N* commits, in source order: a reviewable, revertable commit series, not
@@ -328,7 +339,9 @@ folder, the same in every import: the home folder for Claude Code, Gemini
 CLI, Cline and Cursor, whose files sit in the user folder and in each
 project (`.claude/CLAUDE.md`, `.claude/projects/<project>/memory/…`,
 `code/app/CLAUDE.md`, `code/app/.claude/rules/…`; a project outside the
-home folder by its full path without the leading `/`), the tool's own
+home folder starts with `@root` and then its full path, so `/code/app/CLAUDE.md`
+is `@root/code/app/CLAUDE.md` and never meets `~/code/app/CLAUDE.md`; its
+title shows `/code/app`), the tool's own
 folder for Codex, OpenClaw, Hermes and Letta (`memories/…` from `~/.codex`,
 `workspace-ops/MEMORY.md` from `~/.openclaw`). A connected agent sends them
 so, in as many batches as it needs, each folder's files in one batch (the
@@ -534,7 +547,8 @@ same rule `mempalace kg import-legacy` uses. A re-run finds every fact
 again; a fact that ended since the last import, or a new fact, is new. A
 fact listed on two overlapping pages is imported once. With `--as note` an
 entity note is one item: a re-run does not add facts learned since to a
-note already imported (import is not a sync). So a note is written only
+note already imported (import is not a sync; the re-run reports the note as
+changed since instead). So a note is written only
 when the export holds every fact of its subject — a complete listing of
 the whole graph, or of that entity (`entity` set to its name); otherwise
 the report names the subject and the fix instead of writing a note that

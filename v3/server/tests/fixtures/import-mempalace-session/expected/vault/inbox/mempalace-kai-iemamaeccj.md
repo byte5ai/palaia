@@ -8,7 +8,7 @@ modified: '2026-01-01T00:00:00Z'
 origin: {client: palaia-import}
 status: uncurated
 capture_id: cap-2b250f471e
-import: {source: mempalace, source_path: kg-timeline.jsonl, source_key: '["kai", "knows", "c#", "2024-09-01", null]', created_from: mtime, updated_from: mtime, subject: Kai, predicate: knows, object: C#, current: true, valid_from: '2024-09-01'}
+import: {source: mempalace, source_path: kg-timeline.jsonl, source_key: '["kai", "knows", "c#", "2024-09-01", null]', created_from: mtime, updated_from: mtime, subject: Kai, predicate: knows, object: C#, current: true, valid_from: '2024-09-01', content_digest: 95cf520d1f8c6c10}
 ---
 
 Kai.

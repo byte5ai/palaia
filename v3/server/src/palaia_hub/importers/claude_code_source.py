@@ -40,6 +40,7 @@ from .markdown import (
     is_markdown,
     markdown_doc,
     read_note,
+    shown_folder,
 )
 from .models import ImportOptions, SkippedItem
 
@@ -105,7 +106,7 @@ def _memory_fields(front: Mapping[str, Any]) -> tuple[str | None, tuple[str, Any
 
 def _instruction_title(path: str) -> str:
     local = path.endswith("CLAUDE.local.md")
-    where = folder(path)
+    where = shown_folder(path)
     if where == ".claude" or where.endswith("/.claude"):
         where = where.removesuffix(".claude").rstrip("/")
     base = "Claude Code local instructions" if local else "Claude Code instructions"

@@ -8,7 +8,7 @@ modified: '2026-01-01T00:00:00Z'
 origin: {client: palaia-import}
 status: uncurated
 capture_id: cap-724393e952
-import: {source: gemini-app, source_path: gemini-memory.txt, source_key: 'memory:c9a106f8acde8b5e7479', created_from: mtime, updated_from: mtime, line: 18, category: Things I learned from our chats}
+import: {source: gemini-app, source_path: gemini-memory.txt, source_key: 'memory:c9a106f8acde8b5e7479', created_from: mtime, updated_from: mtime, line: 18, category: Things I learned from our chats, content_digest: 20fc835c101c2eab}
 ---
 
 Bevorzugt Neovim als Editor.
