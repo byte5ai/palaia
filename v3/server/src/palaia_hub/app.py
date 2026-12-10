@@ -131,6 +131,9 @@ from .vault_remote_api import build_vault_remote_router
 # request in flight when SIGTERM arrives) against a real server process; it
 # never activates unless a test explicitly sets the env var.
 _TEST_SLOW_ENDPOINT_ENV = "PALAIA_TEST_SLOW_ENDPOINT_SECONDS"
+# Optional companion: a file path the slow route creates the moment its handler
+# starts, so a test can wait for "request is in flight" instead of sleeping.
+_TEST_SLOW_STARTED_FILE_ENV = "PALAIA_TEST_SLOW_ENDPOINT_STARTED_FILE"
 
 
 def create_app(
@@ -1262,8 +1265,11 @@ def _maybe_add_test_slow_route(app: FastAPI) -> None:
     if not raw_seconds:
         return
     seconds = float(raw_seconds)
+    started_file = os.environ.get(_TEST_SLOW_STARTED_FILE_ENV)
 
     @app.get("/api/_test/slow")
     async def _slow() -> dict[str, Any]:
+        if started_file:
+            Path(started_file).write_text("started", encoding="utf-8")
         await asyncio.sleep(seconds)
         return {"status": "done"}
