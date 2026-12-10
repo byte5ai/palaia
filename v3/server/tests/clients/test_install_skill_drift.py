@@ -128,6 +128,9 @@ _NOT_FROM_DEPLOY: dict[str, str] = {
     ),
     "rm -f ~/.palaia-setup/tskey": "deletes the local copy of the Tailscale key",
     "rm -rf ~/.palaia-setup": "deletes the setup key here when setup is done",
+    # Step 2a (review of #823): after the setup file, the provider's account
+    # is the one it named; the securing's state file (anchored below) says.
+    "cat /etc/palaia/hardening": "reads the provider= line of the securing's state file",
     "ssh-keygen -R <address>": "forgets a reset server's old host key",
     # Step 3's user-name question (#686): where the person's own ssh setup
     # may already name the user for this server.
@@ -1159,6 +1162,39 @@ def test_securing_runs_the_installers_steps_in_order() -> None:
     assert "which every login uses from now on" in flat
     assert "touch nothing, SSH reopens by itself within 10 minutes" in flat
     assert "HARDEN_UNDO_SECONDS=600" in installer
+    # Review of #823, finding 4: the person's own account has sudo only
+    # with its password, which no step can type; every step and the install
+    # run through the provider's login, theirs only after setup.
+    assert (
+        "every step and the install run through the checked login of `<user>`" in flat
+        and "their own login only after setup, as its `sudo` asks its password" in flat
+    )
+    assert "then install through `<user>` (3d, Step 4)" in flat
+    assert f"`{confirm}` through `<user>`'s login at `<tailnet-ip>`" in flat
+
+
+def test_without_a_shell_the_console_route_secures_all_but_the_key() -> None:
+    """Review of #823, finding 9: no shell on the person's computer means no
+    key; the account comes without one, its password is set at the
+    provider's web console, and close then shuts password and public SSH,
+    the console staying the way in. Each line is one the installer takes."""
+    securing = _securing()
+    flat = " ".join(securing.split())
+    route = flat[flat.index("**Console route**") : flat.index("**Closing summary**")]
+    prepare = (
+        "curl -fsSL https://get.palaia.ai | PALAIA_HARDEN=prepare PALAIA_HARDEN_USER=<account> sh"
+    )
+    close = "curl -fsSL https://get.palaia.ai | PALAIA_HARDEN=close sh"
+    order = [prepare, "`sudo passwd <account>`", close]
+    positions = [route.index(item) for item in order]
+    assert positions == sorted(positions), list(zip(order, positions, strict=True))
+    assert "3c, or the setup file without `<key>`" in route
+    assert "lines for the provider's web console" in route
+    installer = GET_PALAIA_PATH.read_text(encoding="utf-8")
+    # prepare without a key takes the console route; close asks for the
+    # password set there, in the same words.
+    assert "harden_set route console" in installer
+    assert "Set it at the provider's web console first ('sudo passwd ${user}')" in installer
 
 
 def test_the_closing_summary_says_how_to_get_in_and_what_a_no_means() -> None:
@@ -1169,13 +1205,17 @@ def test_the_closing_summary_says_how_to_get_in_and_what_a_no_means() -> None:
     summary = flat[flat.index("**Closing summary**") :]
     for part in (
         "what was secured",
-        "password and direct root login off",
+        # True for a provider's root too, which keeps its key login (#13).
+        "password login off, root's included",
         "as `<account>` with this computer's key, over Tailscale only",
         "`ssh <account>@<tailnet-ip>`",
         "the provider's web console, as `<user>` with its usual password or as `<account>` "
         "with the new one",
         "the server stays open to the internet, where anyone can keep trying passwords on "
         "its login",
+        # Finding 9: the console route says exactly what is left.
+        "Console route: they log in only at the provider's web console, as `<account>` with "
+        "its password; SSH takes no password and nothing from the internet.",
     ):
         assert part in summary, part
     body = " ".join(_skill_body().split())
@@ -1192,7 +1232,13 @@ def test_the_setup_file_carries_the_same_choice() -> None:
         assert f"`{line}`" in a and line in _setup_script(cloud_init), line
     assert 'An explicit no: `PALAIA_SECURE="no"` where it is set.' in a
     assert 'PALAIA_SECURE="no"' in cloud_init
-    assert '"Securing a new server" from step 3 as root with their key' in a
+    # Finding 4/8: the provider's account the setup file named, not root.
+    assert '"Securing a new server" from step 3 (no install), with `<key>` as `<user>`' in a
+    assert "`provider=` in 3a's line as `<account>@<address>` with `cat /etc/palaia/hardening`" in a
+    installer = GET_PALAIA_PATH.read_text(encoding="utf-8")
+    assert 'harden_set provider "$provider"' in installer
+    assert 'HARDEN_STATE="/etc/palaia/hardening"' in installer
+    assert "(none: stays empty)" in a
 
 
 # --- the person's language, one action, ask before anything goes (#699, #702)

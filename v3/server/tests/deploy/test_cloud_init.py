@@ -289,19 +289,31 @@ def _sandboxed(text: str, root: Path) -> str:
     )
 
 
+#: The accounts of a fresh Ubuntu cloud image: cloud-init's default user.
+_UBUNTU_PASSWD = (
+    "root:x:0:0:root:/root:/bin/bash\n"
+    "nobody:x:65534:65534:nobody:/nonexistent:/usr/sbin/nologin\n"
+    "ubuntu:x:1000:1000:Ubuntu:/home/ubuntu:/bin/bash\n"
+)
+
+
 def _boot(
     tmp_path: Path,
     installer_exit: int,
     *,
     prepare_exit: int = 0,
     edits: dict[str, str] | None = None,
+    default_user: str | None = "ubuntu",
+    passwd: str = _UBUNTU_PASSWD,
 ) -> subprocess.CompletedProcess[str]:
     """One start of the server: the per-boot script, with the real setup
     script behind it, a filled-in code (and ``edits`` to its lines), and
     stand-ins for the download and the installer, which records each run
     in ``runs`` (``install``, or the securing step it was asked for, with
-    the account and key it got) and exits with ``installer_exit``, or
-    ``prepare_exit`` for the securing."""
+    the account, key and provider's account it got) and exits with
+    ``installer_exit``, or ``prepare_exit`` for the securing. cloud-init's
+    default user is ``default_user`` (None: its query fails, as on an older
+    cloud-init), the server's accounts are ``passwd``."""
     (tmp_path / "opt").mkdir(exist_ok=True)
     setup = _sandboxed(_setup_script(), tmp_path).replace(
         'PALAIA_SETUP_CODE="setup-code-REPLACE_ME"', 'PALAIA_SETUP_CODE="K7QM-R2XD-9FTP"'
@@ -315,13 +327,36 @@ def _boot(
     installer = (
         'if [ -n "${PALAIA_HARDEN:-}" ]; then\n'
         f'  echo "$PALAIA_HARDEN|$PALAIA_HARDEN_USER|$PALAIA_HARDEN_KEY|'
-        f'${{PALAIA_FIREWALL:-}}" >> "{tmp_path}/runs"\n'
-        f"  exit {prepare_exit}\n"
+        f'${{PALAIA_FIREWALL:-}}|$PALAIA_HARDEN_PROVIDER" >> "{tmp_path}/runs"\n'
+        f"  exit $(cat {tmp_path}/prepare-exit)\n"
         "fi\n"
         f'echo "install||${{PALAIA_HARDEN_KEY:-}}|${{PALAIA_FIREWALL:-}}" >> "{tmp_path}/runs"\n'
         f"exit {installer_exit}\n"
     )
     (tmp_path / "installer.sh").write_text(installer, encoding="utf-8")
+    (tmp_path / "prepare-exit").write_text(str(prepare_exit), encoding="utf-8")
+    (tmp_path / "passwd").write_text(passwd, encoding="utf-8")
+    query = bindir / "cloud-init"
+    query.write_text(
+        "#!/bin/sh\n"
+        + (
+            f'[ "$*" = "query combined_cloud_config.system_info.default_user.name" ] '
+            f"&& echo {default_user}\n"
+            if default_user
+            else "exit 1\n"
+        ),
+        encoding="utf-8",
+    )
+    query.chmod(0o755)
+    getent = bindir / "getent"
+    getent.write_text(
+        "#!/bin/sh\n"
+        '[ "$1" = passwd ] || exit 2\n'
+        f'[ -n "${{2:-}}" ] || exec cat "{tmp_path}/passwd"\n'
+        f'grep "^$2:" "{tmp_path}/passwd"\n',
+        encoding="utf-8",
+    )
+    getent.chmod(0o755)
     curl = bindir / "curl"
     curl.write_text(
         "#!/bin/sh\n"
@@ -388,8 +423,8 @@ def test_the_setup_file_secures_the_server_before_the_install(tmp_path: Path) ->
         },
     )
     assert result.returncode == 0, result.stdout + result.stderr
-    assert _calls(tmp_path) == [f"prepare|anna|{_KEY}|", "install|||"]
-    assert "securing the server ..." in result.stdout
+    assert _calls(tmp_path) == [f"prepare|anna|{_KEY}||ubuntu", "install|||"]
+    assert "securing the server (the provider's account: ubuntu) ..." in result.stdout
     assert 'PALAIA_SECURE="yes"' in _setup_script()
     assert "PALAIA_FIREWALL" not in _setup_script()
 
@@ -397,7 +432,65 @@ def test_the_setup_file_secures_the_server_before_the_install(tmp_path: Path) ->
 def test_without_an_account_the_setup_file_still_secures_the_rest(tmp_path: Path) -> None:
     result = _boot(tmp_path, installer_exit=0)
     assert result.returncode == 0, result.stdout + result.stderr
-    assert _calls(tmp_path) == ["prepare|||", "install|||"]
+    assert _calls(tmp_path) == ["prepare||||ubuntu", "install|||"]
+
+
+def test_an_account_without_a_key_is_made_for_the_console_route(tmp_path: Path) -> None:
+    """Review of #823, finding 9: no shell on the person's computer, so no
+    key; the account still comes, its password set later at the provider's
+    web console."""
+    result = _boot(
+        tmp_path, installer_exit=0, edits={'PALAIA_HARDEN_USER=""': 'PALAIA_HARDEN_USER="anna"'}
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert _calls(tmp_path) == ["prepare|anna|||ubuntu", "install|||"]
+    header = CLOUD_INIT_PATH.read_text(encoding="utf-8")
+    assert "Without a key, the account gets its password at your provider's web console" in header
+
+
+@pytest.mark.parametrize(
+    ("default_user", "passwd", "provider"),
+    [
+        # Ubuntu's cloud image: cloud-init's default user.
+        ("ubuntu", _UBUNTU_PASSWD, "ubuntu"),
+        # An older cloud-init cannot be asked: the only person's account.
+        (None, _UBUNTU_PASSWD.replace("ubuntu", "debian"), "debian"),
+        # A provider that logs in as root (no person's account at all).
+        (None, "root:x:0:0:root:/root:/bin/bash\n", "root"),
+        # The default user cloud-init names was never made: not it.
+        ("ubuntu", "root:x:0:0:root:/root:/bin/bash\n", "root"),
+        # Two person's accounts: no way to tell, so root (it ran the file).
+        (
+            None,
+            _UBUNTU_PASSWD + "ops:x:1001:1001::/home/ops:/bin/bash\n",
+            "root",
+        ),
+    ],
+)
+def test_the_provider_is_the_images_initial_account(
+    tmp_path: Path, default_user: str | None, passwd: str, provider: str
+) -> None:
+    """Finding 8: the file runs as root, so the installer cannot see who the
+    provider's account is; the file names the image's initial account."""
+    result = _boot(tmp_path, installer_exit=0, default_user=default_user, passwd=passwd)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert _calls(tmp_path)[0] == f"prepare||||{provider}"
+    assert f"the provider's account: {provider}" in result.stdout
+
+
+def test_the_own_account_made_at_an_earlier_start_is_never_the_providers(
+    tmp_path: Path,
+) -> None:
+    passwd = "root:x:0:0:root:/root:/bin/bash\nanna:x:1000:1000::/home/anna:/bin/bash\n"
+    result = _boot(
+        tmp_path,
+        installer_exit=0,
+        default_user=None,
+        passwd=passwd,
+        edits={'PALAIA_HARDEN_USER=""': 'PALAIA_HARDEN_USER="anna"'},
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert _calls(tmp_path)[0] == "prepare|anna|||root"
 
 
 def test_a_no_leaves_the_server_as_the_provider_made_it(tmp_path: Path) -> None:
@@ -412,6 +505,45 @@ def test_securing_that_did_not_finish_still_installs_palaia(tmp_path: Path) -> N
     installing; the next start tries the securing again until setup ends."""
     result = _boot(tmp_path, installer_exit=0, prepare_exit=1)
     assert result.returncode == 0, result.stdout + result.stderr
-    assert _calls(tmp_path) == ["prepare|||", "install|||"]
+    assert _calls(tmp_path) == ["prepare||||ubuntu", "install|||"]
     assert "WARNING: securing the server did not finish" in result.stdout
+    assert "the next start of the server tries the securing again" in result.stdout
     assert (tmp_path / "opt" / "cloud-init-done").exists()
+
+
+def test_securing_that_did_not_finish_runs_again_at_the_next_start(tmp_path: Path) -> None:
+    """Finding 10: install and securing finish apart. A failed prepare
+    leaves the setup pending; the next start retries only the securing,
+    never the install, and once it worked, later starts do nothing."""
+    assert _boot(tmp_path, installer_exit=0, prepare_exit=1).returncode == 0
+    assert not (tmp_path / "opt" / "cloud-init-secured").exists()
+
+    again = _boot(tmp_path, installer_exit=0, prepare_exit=1)
+    assert again.returncode == 0, again.stdout + again.stderr
+    assert _calls(tmp_path) == ["prepare||||ubuntu", "install|||", "prepare||||ubuntu"]
+
+    worked = _boot(tmp_path, installer_exit=0, prepare_exit=0)
+    assert worked.returncode == 0, worked.stdout + worked.stderr
+    assert (tmp_path / "opt" / "cloud-init-secured").exists()
+    assert "setup finished; later starts of the server do not run it again." in worked.stdout
+    assert _runs(tmp_path) == 1
+
+    later = _boot(tmp_path, installer_exit=0)
+    assert later.returncode == 0
+    assert len(_calls(tmp_path)) == 4
+
+
+def test_an_install_that_failed_runs_again_without_securing_twice(tmp_path: Path) -> None:
+    assert _boot(tmp_path, installer_exit=1).returncode != 0
+    assert (tmp_path / "opt" / "cloud-init-secured").exists()
+
+    finished = _boot(tmp_path, installer_exit=0)
+    assert finished.returncode == 0, finished.stdout + finished.stderr
+    assert _calls(tmp_path) == ["prepare||||ubuntu", "install|||", "install|||"]
+
+
+def test_a_no_counts_as_finished_securing(tmp_path: Path) -> None:
+    edits = {'PALAIA_SECURE="yes"': 'PALAIA_SECURE="no"'}
+    assert _boot(tmp_path, installer_exit=0, edits=edits).returncode == 0
+    assert _boot(tmp_path, installer_exit=0, edits=edits).returncode == 0
+    assert _calls(tmp_path) == ["install|||"]

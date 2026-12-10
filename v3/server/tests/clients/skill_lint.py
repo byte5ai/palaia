@@ -96,9 +96,13 @@ MAX_BODY_LINES = 300
 #: question: what the check's verdict means, the question itself, the steps in
 #: their order (own login and key, the installer's prepare step, the password
 #: window, the logins checked before and after SSH closes), the route without
-#: a shell, and the closing summary the issue prescribes (64 lines).
+#: a shell, and the closing summary the issue prescribes (64 lines). Its
+#: review runs every step and the install through the provider's login (the
+#: person's own login has no sudo without its password) and gives a person
+#: without a shell the console route: the account without a key, its
+#: password at the provider's web console, then close (8 lines).
 #: This leaves room for those and no more.
-MAX_BODY_LINES_FOR: dict[str, int] = {"palaia-install": 461}
+MAX_BODY_LINES_FOR: dict[str, int] = {"palaia-install": 469}
 
 _FRONTMATTER_RE = re.compile(r"\A---\n(?P<yaml>.*?)\n---\n(?P<body>.*)\Z", re.DOTALL)
 

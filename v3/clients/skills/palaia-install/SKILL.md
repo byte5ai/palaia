@@ -100,14 +100,15 @@ there, check it yourself: `tailscale status` (Mac:
    both places it appears (the explanation at the top and where it is set); likewise
    `PALAIA_TS_HOSTNAME="palaia"` becomes `PALAIA_TS_HOSTNAME="<name>"` for another name.
    It secures the new server (`PALAIA_SECURE="yes"`): first ask "Securing a new server"'s
-   question (Step 3). An explicit no: `PALAIA_SECURE="no"` where it is set. A yes, with a
-   shell on their computer: its step 1; `PALAIA_HARDEN_USER=""` and `PALAIA_HARDEN_KEY=""`
-   get `<account>` and `<key>`.
+   question (Step 3). An explicit no: `PALAIA_SECURE="no"` where it is set. A yes: its
+   step 1 (`<key>` only with a shell on their computer); `PALAIA_HARDEN_USER=""` and
+   `PALAIA_HARDEN_KEY=""` get `<account>` and `<key>` (none: stays empty).
 2. Check: the first line is still `#cloud-config`, nothing else changed.
 3. Give them the whole file as one block to paste into the field their provider shows
    when creating a server (Hetzner: "Cloud config", others: "User data"), then create it.
 4. Ask for the server's address once it shows. Go to Step 4; then, with `<account>` in
-   the file, "Securing a new server" from step 3 as root with their key (no install).
+   the file, "Securing a new server" from step 3 (no install), with `<key>` as `<user>`:
+   `provider=` in 3a's line as `<account>@<address>` with `cat /etc/palaia/hardening`.
 
 ## Step 3 — An existing server: set it up remotely
 
@@ -163,7 +164,8 @@ what each shows. No `ssh`: they add the optional Windows feature "OpenSSH Client
 ssh -t <user>@<address> 'curl -fsSL https://get.palaia.ai | PALAIA_SETUP_CODE=<code> PALAIA_TS_HOSTNAME=<name> sh'
 ```
 
-After Step 5, or if they stop halfway, remove the key from the server and here:
+After Step 5, or if they stop halfway, remove the key from the server (at `<tailnet-ip>`
+once secured) and here:
 
 ```
 ssh -i ~/.palaia-setup/key -o IdentitiesOnly=yes -o BatchMode=yes <user>@<address> 'sed -i "/ palaia-setup$/d" .ssh/authorized_keys'
@@ -236,7 +238,8 @@ before stays as it is. The check's `server:` line decides; tell them what it fou
   gap goes only into your closing summary, fixed only when they ask.
 - **secured by palaia:** nothing to do; **securing started:** go on where it says.
 
-After a yes, through the checked login (3a, 3b or Windows' line), in this order:
+After a yes, every step and the install run through the checked login of `<user>` (3a, 3b
+or Windows' line); their own login only after setup, as its `sudo` asks its password:
 
 1. Ask the name of their own login (lowercase letters and digits, not root or `<user>`):
    `<account>`. Their key, never the setup key: `<key>` is the line in
@@ -257,25 +260,30 @@ curl -fsSL https://get.palaia.ai | PALAIA_HARDEN=prepare PALAIA_HARDEN_USER=<acc
 curl -fsSL https://get.palaia.ai/key | bash -s <user>@<address> --password <account>
 ```
 
-4. Check 3a's line as `<account>@<address>`, then install (3d, Step 4).
+4. Check 3a's line as `<account>@<address>`, then install through `<user>` (3d, Step 4).
 5. After the installer's end, `tailscale ip -4` through the login is `<tailnet-ip>`. Check
    3a's line as `<account>@<tailnet-ip>` (their Tailscale app on), run
    `curl -fsSL https://get.palaia.ai | PALAIA_HARDEN=close sh`, check again, and run
-   `curl -fsSL https://get.palaia.ai | PALAIA_HARDEN=confirm sh` through the login at
+   `curl -fsSL https://get.palaia.ai | PALAIA_HARDEN=confirm sh` through `<user>`'s login at
    `<tailnet-ip>`, which every login uses from now on. A check fails after close: touch
    nothing, SSH reopens by itself within 10 minutes; find out why, then redo this step.
 
-Without a shell on their computer (3c): only `curl -fsSL https://get.palaia.ai | PALAIA_HARDEN=prepare sh`
-before the installer line (updates, guessing protection, firewall; SSH stays open).
+**Console route**, no shell on their computer (3c, or the setup file without `<key>`):
+lines for the provider's web console, in its login. 3c only, before the installer line:
+`curl -fsSL https://get.palaia.ai | PALAIA_HARDEN=prepare PALAIA_HARDEN_USER=<account> sh`.
+Then `sudo passwd <account>` (a password they choose, typed twice); after Step 5
+`curl -fsSL https://get.palaia.ai | PALAIA_HARDEN=close sh`.
 
 **Closing summary** (end of Step 5), in their words: what was secured (own login; password
-and direct root login off; reachable only through Tailscale; automatic security updates;
+login off, root's included; reachable only through Tailscale; automatic security updates;
 palaia's helper under its own user); how to log in: as `<account>` with this computer's
 key, over Tailscale only (`ssh <account>@<tailnet-ip>`); if Tailscale fails: the
 provider's web console, as `<user>` with its usual password or as `<account>` with the new
-one. Without step 5 (a no, or no shell): the server stays open to the internet, where
-anyone can keep trying passwords on its login (after a no, with no firewall either);
-palaia itself stays private; they can ask to secure it any time.
+one. Console route: they log in only at the provider's web console, as `<account>` with
+its password; SSH takes no password and nothing from the internet. Without close (a no,
+or stopped before): the server stays open to the internet, where anyone can keep trying
+passwords on its login (after a no, with no firewall either); palaia itself stays
+private; they can ask to secure it any time.
 
 ## Step 4 — The setup page: private network and cloud access
 

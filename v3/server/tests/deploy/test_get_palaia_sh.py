@@ -2423,8 +2423,14 @@ SECURE_FUNCTIONS = (
     "other_listeners",
     "person_accounts",
     "server_reasons",
+    "cloud_dropin",
+    "ufw_saved_rules",
     "server_line",
+    "tailnet_address",
     "tailnet_login_since",
+    "tailnet_login_after",
+    "journal_mark",
+    "sshd_pids",
     "harden_packages",
     "harden_basics",
     "harden_firewall",
@@ -2432,10 +2438,15 @@ SECURE_FUNCTIONS = (
     "harden_save",
     "harden_restore",
     "harden_reload_ssh",
+    "harden_dropin_text",
+    "harden_ssh_closed",
+    "harden_ufw_closed",
+    "harden_still_closed",
     "harden_arm",
     "harden_disarm",
     "harden_undo_time",
     "harden_close",
+    "harden_back",
     "harden_keep",
     "harden_confirm",
     "harden_undo",
@@ -2444,16 +2455,30 @@ SECURE_FUNCTIONS = (
 
 #: Stand-ins, each logging "<name> <args>" to $FAKE/calls.log first. State
 #: lives in $FAKE: ufw (status, rules), packages, accounts (passwd), set
-#: passwords, the tailnet interface, sshd's log (journal: "<epoch> <line>"),
-#: active units.
+#: passwords, the tailnet interface, sshd's log (journal: "<epoch> <pid>
+#: <line>", its cursor the line count), active units, running processes.
+#: Faults on demand: $FAKE/ufw-fails-<command> (enable, disable, reload,
+#: delete) makes that ufw command fail, $FAKE/ufw-delete-ignored makes a
+#: delete leave the rule, $FAKE/reload-fails a failed SSH reload, and
+#: $FAKE/on-reload holds journal lines that appear while ufw reloads. A fault
+#: file ending in -once fails one call only and is gone afterwards.
 _SECURE_STUBS = {
     "ufw": r"""
 call="$*"
 state="$(cat "$FAKE/ufw-state" 2>/dev/null || echo inactive)"
+word="$1"
+[ "$1" != --force ] || word="$2"
+[ ! -f "$FAKE/ufw-fails-$word" ] || exit 1
+once="$FAKE/ufw-fails-$word-once"
+if [ -f "$once" ]; then rm -f "$once"; exit 1; fi
 case "$1" in
   status)
     echo "Status: $state"
-    [ "$state" = active ] && cat "$FAKE/ufw-rules" 2>/dev/null
+    if [ "$state" = active ]; then
+      printf '\n%-27s%-12s%s\n' To Action From
+      printf '%-27s%-12s%s\n' -- ------ ----
+      cat "$FAKE/ufw-rules" 2>/dev/null
+    fi
     exit 0 ;;
   --force)
     case "$2" in
@@ -2461,13 +2486,17 @@ case "$1" in
       disable) echo inactive > "$FAKE/ufw-state" ;;
       reset) : > "$FAKE/ufw-rules" ;;
     esac ;;
+  reload)
+    [ ! -f "$FAKE/on-reload" ] || cat "$FAKE/on-reload" >> "$FAKE/journal" ;;
   allow)
     shift
     grep -qxF "$*" "$FAKE/ufw-rules" 2>/dev/null || echo "$*" >> "$FAKE/ufw-rules" ;;
   delete)
     shift 2
-    grep -v "^$1 " "$FAKE/ufw-rules" > "$FAKE/ufw-rules.new"
-    mv "$FAKE/ufw-rules.new" "$FAKE/ufw-rules" ;;
+    if [ ! -f "$FAKE/ufw-delete-ignored" ]; then
+      grep -v "^$1 " "$FAKE/ufw-rules" > "$FAKE/ufw-rules.new"
+      mv "$FAKE/ufw-rules.new" "$FAKE/ufw-rules"
+    fi ;;
 esac
 # Rules live in user.rules; enable, disable and reload leave it as it is.
 case "$call" in
@@ -2528,38 +2557,88 @@ esac
 [ "$1" = ip ] && [ -f "$FAKE/tailscale0" ] && echo 100.64.0.7
 """,
     "journalctl": r"""
-since=0
-while [ "$#" -gt 0 ]; do [ "$1" = --since ] && since="${2#@}"; shift; done
+since=0 after="" show=0 count="" format=cat
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --since) since="${2#@}"; shift ;;
+    --after-cursor) after="${2##*i=}"; shift ;;
+    --show-cursor) show=1 ;;
+    -n) count="$2"; shift ;;
+    -o) format="$2"; shift ;;
+  esac
+  shift
+done
+lines=0
+[ ! -f "$FAKE/journal" ] || lines="$(wc -l < "$FAKE/journal")"
+if [ "$count" = 0 ]; then
+  [ "$show" = 0 ] || echo "-- cursor: s=fake;i=${lines}"
+  exit 0
+fi
 [ -f "$FAKE/journal" ] || exit 0
-while read -r when line; do
-  [ "$when" -ge "$since" ] && echo "$line"
+i=0
+while read -r when pid line; do
+  i=$((i + 1))
+  [ -z "$after" ] || [ "$i" -gt "$after" ] || continue
+  [ "$when" -ge "$since" ] || continue
+  if [ "$format" = short ]; then
+    echo "Dec 10 03:00:00 server sshd[$pid]: $line"
+  else
+    echo "$line"
+  fi
 done < "$FAKE/journal"
 exit 0
 """,
     "systemctl": r"""
 case "$1" in
   is-active|is-enabled) [ -f "$FAKE/active-$3" ] ;;
+  reload)
+    once="$FAKE/reload-fails-once"
+    if [ -f "$once" ]; then rm -f "$once"; exit 1; fi
+    [ ! -f "$FAKE/reload-fails" ] ;;
   *) [ ! -f "$FAKE/systemd-broken" ] ;;
 esac
 """,
-    # sshd -T: the drop-in's values first (sshd keeps the first it reads),
-    # unless $FAKE/sshd-ignores says sshd_config does not include them.
+    # sshd -T: each setting once, the first value sshd reads winning: the
+    # drop-in's (unless $FAKE/sshd-ignores says sshd_config does not include
+    # it), then the defaults. With -C, a Match block in $FAKE/sshd-match
+    # ("<address prefix> <setting> <value>" lines) wins for the addresses it
+    # names; every -C spec asked is kept in $FAKE/sshd-specs.
     "sshd": r"""
 [ "$1" = -T ] || exit 0
-echo "port 22"
-if [ -f "$HARDEN_DROPIN" ] && [ ! -f "$FAKE/sshd-ignores" ]; then
-  sed 's/prohibit-password/without-password/' "$HARDEN_DROPIN" | grep -v '^#' \
-    | awk '{ print tolower($1), $2 }'
-fi
-echo "passwordauthentication yes"
-echo "kbdinteractiveauthentication no"
-echo "permitrootlogin without-password"
+spec=""
+[ "${2:-}" != -C ] || spec="$3"
+[ -z "$spec" ] || echo "$spec" >> "$FAKE/sshd-specs"
+{
+  if [ -n "$spec" ] && [ -f "$FAKE/sshd-match" ]; then
+    addr="$(echo "$spec" | tr ',' '\n' | sed -n 's/^addr=//p')"
+    while read -r prefix key value; do
+      case "$addr" in "$prefix"*) echo "$key $value" ;; esac
+    done < "$FAKE/sshd-match"
+  fi
+  echo "port 22"
+  if [ -f "$HARDEN_DROPIN" ] && [ ! -f "$FAKE/sshd-ignores" ]; then
+    sed 's/prohibit-password/without-password/' "$HARDEN_DROPIN" | grep -v '^#' \
+      | awk '{ print tolower($1), $2 }'
+  fi
+  echo "passwordauthentication yes"
+  echo "kbdinteractiveauthentication no"
+  echo "permitrootlogin without-password"
+} | awk '!seen[$1]++'
 """,
     "ss": 'cat "$FAKE/ss-$(echo "$1" | tr -dc tu)" 2>/dev/null\nexit 0\n',
-    "ps": "exit 0\n",
+    # ps -eo: the processes in $FAKE/ps ("<pid> <name>" lines).
+    "ps": '[ "$1" != -eo ] || cat "$FAKE/ps" 2>/dev/null\nexit 0\n',
 }
 
 _LOG_CALL = 'echo "${0##*/} $*" >> "$FAKE/calls.log"\n'
+
+
+def _login_line(account: str, address: str, at: int, pid: int) -> str:
+    """A key login as sshd's log in the stand-in journal holds it."""
+    return (
+        f"{at} {pid} Accepted publickey for {account} from {address} port 50022 ssh2: "
+        "ED25519 SHA256:abc\n"
+    )
 
 
 @dataclass
@@ -2593,13 +2672,14 @@ class Server:
         rules = self.fake / "ufw-rules"
         return rules.read_text(encoding="utf-8").splitlines() if rules.exists() else []
 
-    def login(self, account: str, address: str, at: int) -> None:
-        """sshd's log gets a key login of ``account`` from ``address``."""
-        with (self.fake / "journal").open("a", encoding="utf-8") as journal:
-            journal.write(
-                f"{at} Accepted publickey for {account} from {address} port 50022 ssh2: "
-                "ED25519 SHA256:abc\n"
-            )
+    def login(self, account: str, address: str, at: int, pid: int = 0) -> None:
+        """sshd's log gets a key login of ``account`` from ``address``, by the
+        SSH process ``pid`` (by default one of its own)."""
+        journal = self.fake / "journal"
+        if not pid:
+            pid = 5000 + (len(journal.read_text("utf-8").splitlines()) if journal.exists() else 0)
+        with journal.open("a", encoding="utf-8") as log:
+            log.write(_login_line(account, address, at, pid))
 
     def run(self, body: str, **env: str) -> subprocess.CompletedProcess[str]:
         functions = "".join(_function(name) for name in SECURE_FUNCTIONS)
@@ -2854,7 +2934,7 @@ def test_prepare_without_an_account_secures_the_rest(tmp_path: Path) -> None:
         ("bob", None, "an account 'bob' exists already and palaia did not make it"),
         ("anna", "-----BEGIN OPENSSH PRIVATE KEY-----", "that is a private key"),
         ("anna", "ssh-ed25519 not-base64!", "PALAIA_HARDEN_KEY is not a public key"),
-        ("anna", "", "PALAIA_HARDEN_USER and PALAIA_HARDEN_KEY go together"),
+        ("", None, "PALAIA_HARDEN_KEY needs PALAIA_HARDEN_USER"),
     ],
 )
 def test_prepare_refuses_and_changes_nothing(
@@ -3146,6 +3226,339 @@ def test_a_secured_server_stays_as_it_is_on_every_step_again(
     ]
 
 
+# --- review of #823: a login that counts, failures that count -------------
+
+
+def test_the_cloud_images_own_drop_ins_as_shipped_keep_a_server_new(tmp_path: Path) -> None:
+    """Finding 5, the other side: what cloud-init and the Ubuntu cloud image
+    write (PasswordAuthentication alone) is the image's, not someone's."""
+    server = _new_server(tmp_path)
+    server.path("etc/ssh/sshd_config.d/60-cloudimg-settings.conf").write_text(
+        "PasswordAuthentication no\n", encoding="utf-8"
+    )
+
+    assert _verdict(server).startswith("new — "), _verdict(server)
+
+
+def test_prepare_stops_before_any_change_when_ufw_is_off_with_saved_rules(
+    tmp_path: Path, person_key: str
+) -> None:
+    """Finding 6: `ufw --force reset` would delete rules someone saved."""
+    server = _new_server(tmp_path)
+    rules = "### tuple ### allow tcp 9100 0.0.0.0/0 any 10.0.0.0/8 in\n"
+    server.path("etc/ufw/user.rules").write_text(rules, encoding="utf-8")
+
+    result = _prepare(server, person_key)
+
+    assert result.returncode == 1
+    assert "ufw is off but holds rules someone saved" in result.stderr
+    assert "Nothing was changed." in result.stderr
+    assert server.path("etc/ufw/user.rules").read_text(encoding="utf-8") == rules
+    assert server.state() == {}
+    assert _changes(server) == []
+
+
+def test_a_login_before_close_finished_never_counts(tmp_path: Path, person_key: str) -> None:
+    """Finding 1: a key login over Tailscale in the same second as close,
+    while it was still changing SSH and the firewall, proves nothing about
+    the result: neither the undo nor confirm may take it."""
+    server = _prepared(tmp_path, person_key)
+    # The login lands while close reloads the firewall, before it is done.
+    (server.fake / "on-reload").write_text(
+        _login_line("anna", "100.101.102.103", int(time.time()), 6001), encoding="utf-8"
+    )
+
+    assert _close(server).returncode == 0
+    (server.fake / "on-reload").unlink()
+    confirm = server.run("harden_step confirm\n")
+    undo = server.run("harden_step undo\n")
+
+    assert confirm.returncode == 1, confirm.stdout
+    assert "no login of anna over Tailscale since SSH was closed" in confirm.stderr
+    assert undo.returncode == 0, undo.stdout + undo.stderr
+    assert "undone: SSH and the firewall are back" in undo.stdout
+    assert server.state()["stage"] == "prepared"
+
+
+def test_only_a_connection_made_after_close_counts(tmp_path: Path, person_key: str) -> None:
+    """Finding 1: an SSH process that was already running when close ended
+    (a connection opened before, authenticated after) does not count; a new
+    one does."""
+    server = _prepared(tmp_path, person_key)
+    (server.fake / "ps").write_text("812 sshd\n4711 sshd\n", encoding="utf-8")
+    assert _close(server).returncode == 0
+    assert server.state()["closed_pids"].split() == ["812", "4711"]
+    after = int(server.state()["closed_at"]) + 5
+
+    server.login("anna", "100.101.102.103", after, pid=4711)
+    old = server.run("harden_step confirm\n")
+    server.login("anna", "100.101.102.103", after, pid=4712)
+    new = server.run("harden_step confirm\n")
+
+    assert old.returncode == 1, old.stdout
+    assert new.returncode == 0, new.stdout + new.stderr
+    assert server.state()["stage"] == "secured"
+
+
+def _whole_install_text(tmp_path: Path) -> Path:
+    text = SCRIPT.read_text(encoding="utf-8")
+    install = re.search(r"<<'PALAIA_INSTALLER'\n(.*?)^PALAIA_INSTALLER$", text, re.S | re.M)
+    assert install
+    script = tmp_path / "installer.sh"
+    script.write_text(install.group(1), encoding="utf-8")
+    return script
+
+
+def test_the_undo_runs_before_docker_is_asked(tmp_path: Path) -> None:
+    """Finding 2: the timer's run of the whole install text (PALAIA_HARDEN=
+    undo) reaches the undo even when Docker hangs."""
+    script = _whole_install_text(tmp_path)
+    calls = tmp_path / "calls.log"
+    log = f'echo "$(basename "$0") $*" >> "{calls}"\n'
+    _stub(tmp_path, "docker", log + "sleep 300\n")
+    _stub(tmp_path, "id", 'case "$1" in -u) echo 0 ;; *) echo root ;; esac\n')
+    for name in ("systemctl", "rm", "journalctl", "ufw", "sudo"):
+        _stub(tmp_path, name, log)
+
+    result = subprocess.run(
+        ["sh", str(script)],
+        env={
+            "PATH": f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}",
+            "PALAIA_HARDEN": "undo",
+            "HOME": str(tmp_path),
+        },
+        capture_output=True,
+        text=True,
+        timeout=20,
+        check=False,
+        stdin=subprocess.DEVNULL,
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "nothing to undo" in result.stdout
+    made = calls.read_text(encoding="utf-8").splitlines()
+    assert "systemctl disable --now palaia-harden-undo.timer" in made
+    assert not [line for line in made if line.startswith("docker")]
+
+
+def _arm_ssh(server: Server) -> None:
+    """sshd runs as ssh.service, so close reloads it."""
+    (server.fake / "active-ssh.service").touch()
+
+
+@pytest.mark.parametrize(
+    ("fault", "why"),
+    [
+        ("reload-fails-once", "SSH did not reload its settings"),
+        ("ufw-fails-reload-once", "the firewall did not reload"),
+        ("ufw-delete-ignored", "the firewall still lets SSH in from the internet"),
+    ],
+)
+def test_close_that_fails_halfway_puts_everything_back(
+    tmp_path: Path, person_key: str, fault: str, why: str
+) -> None:
+    """Finding 3: a failed SSH reload, a failed firewall reload or a rule
+    that stays is no success; close puts SSH and the firewall back and ends
+    the undo only once that is proven."""
+    server = _prepared(tmp_path, person_key)
+    _arm_ssh(server)
+    rules_before = server.path("etc/ufw/user.rules").read_text(encoding="utf-8")
+    (server.fake / fault).touch()
+
+    result = _close(server)
+
+    assert result.returncode == 1, result.stdout
+    assert why in result.stderr
+    assert "everything is as it was" in result.stderr
+    assert not server.path("etc/ssh/sshd_config.d/00-palaia-hardening.conf").exists()
+    assert server.path("etc/ufw/user.rules").read_text(encoding="utf-8") == rules_before
+    assert _units(server) == []
+    assert server.state()["stage"] == "prepared"
+
+
+def test_close_whose_put_back_fails_too_leaves_the_undo_armed(
+    tmp_path: Path, person_key: str
+) -> None:
+    """Finding 3: when the firewall fails to reload for good, putting things
+    back fails as well; close says so and leaves the undo to retry."""
+    server = _prepared(tmp_path, person_key)
+    (server.fake / "ufw-fails-reload").touch()
+
+    result = _close(server)
+
+    assert result.returncode == 1
+    assert "putting SSH and the firewall back did not work either" in result.stderr
+    assert "the undo stays armed and tries again every minute" in result.stderr
+    assert server.state()["stage"] == "closing"
+    assert _units(server) == ["palaia-harden-undo.service", "palaia-harden-undo.timer"]
+
+    (server.fake / "ufw-fails-reload").unlink()
+    undo = server.run("harden_step undo\n")
+
+    assert undo.returncode == 0, undo.stdout + undo.stderr
+    assert server.state()["stage"] == "prepared"
+    assert not server.path("etc/ssh/sshd_config.d/00-palaia-hardening.conf").exists()
+    assert _units(server) == []
+
+
+def test_an_undo_whose_restore_fails_stays_armed_and_succeeds_later(
+    tmp_path: Path, person_key: str
+) -> None:
+    """Finding 3: the undo ends itself only after the restore is proven; a
+    failed run exits non-zero, so systemd runs it again a minute later."""
+    server = _prepared(tmp_path, person_key)
+    assert _close(server).returncode == 0
+    service = server.path("etc/systemd/system/palaia-harden-undo.service").read_text("utf-8")
+    assert "TimeoutStartSec=120\nRestart=on-failure\nRestartSec=60\n" in service
+    assert "StartLimitIntervalSec=0\n" in service
+    (server.fake / "ufw-fails-enable").touch()
+
+    failed = server.run("harden_step undo\n")
+
+    assert failed.returncode == 1
+    assert "the undo stays armed and tries again in a minute" in failed.stderr
+    assert _units(server) == ["palaia-harden-undo.service", "palaia-harden-undo.timer"]
+    assert server.state()["stage"] == "closing"
+
+    (server.fake / "ufw-fails-enable").unlink()
+    again = server.run("harden_step undo\n")
+
+    assert again.returncode == 0, again.stdout + again.stderr
+    assert _units(server) == []
+    assert server.state()["stage"] == "prepared"
+    assert not server.path("etc/ssh/sshd_config.d/00-palaia-hardening.conf").exists()
+
+
+def test_confirm_refuses_when_ssh_is_open_again(tmp_path: Path, person_key: str) -> None:
+    """Finding 3: a login over Tailscale is not enough when public SSH came
+    back into the firewall after close; the undo stays armed."""
+    server = _prepared(tmp_path, person_key)
+    assert _close(server).returncode == 0
+    server.run("ufw allow 22/tcp\n")
+    server.login("anna", "100.101.102.103", int(server.state()["closed_at"]) + 1)
+
+    result = server.run("harden_step confirm\n")
+
+    assert result.returncode == 1
+    assert "SSH or the firewall is no longer as close left it" in result.stderr
+    assert server.state()["stage"] == "closing"
+    assert _units(server) == ["palaia-harden-undo.service", "palaia-harden-undo.timer"]
+
+
+def test_a_match_block_that_keeps_passwords_on_stops_close(tmp_path: Path, person_key: str) -> None:
+    """Finding 7: sshd -T without a connection ignores Match blocks; close
+    asks SSH for each login that matters, from the person's tailnet address
+    and from a public one."""
+    server = _prepared(tmp_path, person_key)
+    (server.fake / "sshd-match").write_text("100. passwordauthentication yes\n", encoding="utf-8")
+
+    result = _close(server)
+
+    assert result.returncode == 1, result.stdout
+    assert "SSH did not take palaia's settings for every login" in result.stderr
+    assert "everything is as it was" in result.stderr
+    assert not server.path("etc/ssh/sshd_config.d/00-palaia-hardening.conf").exists()
+    assert server.state()["stage"] == "prepared"
+
+
+def test_close_asks_ssh_for_every_login_that_matters(tmp_path: Path, person_key: str) -> None:
+    server = _prepared(tmp_path, person_key)
+
+    assert _close(server).returncode == 0
+
+    specs = (server.fake / "sshd-specs").read_text(encoding="utf-8").splitlines()
+    for account in ("anna", "ubuntu", "root"):
+        assert (
+            f"user={account},host=100.101.102.103,addr=100.101.102.103,laddr=100.64.0.7,lport=22"
+            in specs
+        ), specs
+        assert (
+            f"user={account},host=198.51.100.7,addr=198.51.100.7,laddr=203.0.113.5,lport=22"
+            in specs
+        ), specs
+
+
+def test_a_provider_account_named_for_a_run_as_root_gets_the_key_and_no_root_login(
+    tmp_path: Path, person_key: str
+) -> None:
+    """Finding 8: the setup file runs prepare as root and names the image's
+    initial account; that account is the provider's, not root."""
+    server = _new_server(tmp_path)
+
+    result = server.run(
+        "harden_step prepare\n",
+        PALAIA_HARDEN_USER="anna",
+        PALAIA_HARDEN_KEY=person_key,
+        PALAIA_INSTALLED_BY="",
+        PALAIA_HARDEN_PROVIDER="ubuntu",
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert server.state()["provider"] == "ubuntu"
+    assert " ".join(person_key.split()[:2]) in server.keys("ubuntu")
+    (server.fake / "pw-anna").touch()
+    (server.fake / "tailscale0").touch()
+    server.login("anna", "100.101.102.103", int(time.time()) + 1)
+    assert _close(server).returncode == 0
+    text = server.path("etc/ssh/sshd_config.d/00-palaia-hardening.conf").read_text("utf-8")
+    assert "PermitRootLogin no\n" in text
+
+
+def test_the_console_route_secures_without_a_key_once_the_password_is_set(
+    tmp_path: Path,
+) -> None:
+    """Finding 9: no shell on the person's computer, so no key: the account
+    comes without one, its password is set at the provider's web console,
+    and close then needs no login over Tailscale; it is kept at once, since
+    SSH is not the way in."""
+    server = _new_server(tmp_path)
+
+    prepared = server.run("harden_step prepare\n", PALAIA_HARDEN_USER="anna")
+
+    assert prepared.returncode == 0, prepared.stdout + prepared.stderr
+    assert server.state()["route"] == "console"
+    assert server.keys("anna") == []
+    assert server.keys("ubuntu") == ["ssh-ed25519 AAAAProvidersOwnKey provider@console"]
+    assert "gets its password at the provider's web console" in prepared.stdout
+    assert "until PALAIA_HARDEN=close, SSH" in prepared.stdout
+    assert "(account anna, without a key)" in _verdict(server)
+
+    early = _close(server)
+    assert early.returncode == 1
+    assert "Set it at the provider's web console first ('sudo passwd anna')" in early.stderr
+
+    (server.fake / "pw-anna").touch()
+    result = _close(server)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "secured: anna logs in at the provider's web console" in result.stdout
+    state = server.state()
+    assert state["stage"] == "secured"
+    assert "closed_mark" not in state
+    text = server.path("etc/ssh/sshd_config.d/00-palaia-hardening.conf").read_text("utf-8")
+    assert "PasswordAuthentication no\n" in text and "PermitRootLogin no\n" in text
+    assert "22/tcp comment palaia: SSH until it works over Tailscale" not in server.ufw_rules()
+    assert _units(server) == []
+    assert _verdict(server).startswith(
+        "secured by palaia: anna logs in at the provider's web console"
+    )
+
+
+def test_the_console_route_puts_everything_back_when_close_fails(tmp_path: Path) -> None:
+    server = _new_server(tmp_path)
+    assert server.run("harden_step prepare\n", PALAIA_HARDEN_USER="anna").returncode == 0
+    (server.fake / "pw-anna").touch()
+    (server.fake / "ufw-delete-ignored").touch()
+
+    result = _close(server)
+
+    assert result.returncode == 1
+    assert "the firewall still lets SSH in from the internet" in result.stderr
+    assert not server.path("etc/ssh/sshd_config.d/00-palaia-hardening.conf").exists()
+    assert server.state()["stage"] == "prepared"
+    assert _units(server) == []
+
+
 # --- the check's `server:` line -------------------------------------------
 
 
@@ -3189,6 +3602,9 @@ def test_a_server_as_the_provider_made_it_is_new(tmp_path: Path) -> None:
         ("account", "not sure", "an account 'alice' besides ubuntu"),
         ("sshd-edited", "not sure", "differ from what the system ships"),
         ("sshd-dropin", "not sure", "SSH has extra settings in"),
+        ("cloud-dropin-edited", "not sure", "SSH has its own settings in"),
+        ("cloudimg-dropin-edited", "not sure", "SSH has its own settings in"),
+        ("ufw-off-with-rules", "already set up", "ufw is off but holds saved rules"),
         ("docker", "not sure", "Docker is installed, without palaia"),
         ("in-use-and-unsure", "already set up", "an account 'alice' besides ubuntu"),
     ],
@@ -3233,6 +3649,22 @@ def test_anything_else_is_already_set_up_or_not_sure(
     elif change == "sshd-dropin":
         server.path("etc/ssh/sshd_config.d/10-hardening.conf").write_text(
             "PasswordAuthentication no\n", encoding="utf-8"
+        )
+    elif change == "cloud-dropin-edited":
+        # Review of #823, finding 5: the cloud image's file name alone does
+        # not make its content the image's.
+        server.path("etc/ssh/sshd_config.d/50-cloud-init.conf").write_text(
+            "PasswordAuthentication yes\nPermitRootLogin yes\n", encoding="utf-8"
+        )
+    elif change == "cloudimg-dropin-edited":
+        server.path("etc/ssh/sshd_config.d/60-cloudimg-settings.conf").write_text(
+            "PasswordAuthentication no\nMatch User deploy\n    PasswordAuthentication yes\n",
+            encoding="utf-8",
+        )
+    elif change == "ufw-off-with-rules":
+        # Finding 6: rules saved in an ufw that is off are someone's firewall.
+        server.path("etc/ufw/user.rules").write_text(
+            "### tuple ### allow tcp 9100 0.0.0.0/0 any 10.0.0.0/8 in\n", encoding="utf-8"
         )
     elif change == "docker":
         _stub(tmp_path, "docker", "exit 1\n")
