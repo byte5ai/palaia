@@ -8,7 +8,7 @@ modified: '2025-06-20T00:00:00Z'
 origin: {client: palaia-import}
 status: uncurated
 capture_id: cap-95dc1217b3
-import: {source: claude-ai, source_path: claude-memory.txt, source_key: 'memory:4813113e71bcdde029e7', exported: '2026-12-07T18:30:00Z', created_original: '2025-06-20', updated_original: '2025-06-20', line: 3, category: 'Work: Routenplaner service'}
+import: {source: claude-ai, source_path: claude-memory.txt, source_key: 'memory:4813113e71bcdde029e7', exported: '2026-12-07T18:30:00Z', created_original: '2025-06-20', updated_original: '2025-06-20', line: 3, category: 'Work: Routenplaner service', content_digest: da6e77a150713a26}
 ---
 
 Mara leads the Routenplaner rewrite in Go; the first milestone is the depot...

@@ -8,7 +8,7 @@ modified: '2025-09-02T00:00:00Z'
 origin: {client: palaia-import}
 status: uncurated
 capture_id: cap-3eeec492d3
-import: {source: chatgpt, source_path: chatgpt-memory.md, source_key: 'memory:10acc7b36a7cbf3cb286', created_original: '2025-09-02', updated_original: '2025-09-02', line: 15, category: Projects and goals, saved: 'September 2, 2025'}
+import: {source: chatgpt, source_path: chatgpt-memory.md, source_key: 'memory:10acc7b36a7cbf3cb286', created_original: '2025-09-02', updated_original: '2025-09-02', line: 15, category: Projects and goals, saved: 'September 2, 2025', content_digest: f4494af00a293bc7}
 ---
 
 Goal: give a talk at a Go meetup in spring.

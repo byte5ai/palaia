@@ -8,7 +8,7 @@ modified: '2026-01-01T00:00:00Z'
 origin: {client: palaia-import}
 status: uncurated
 capture_id: cap-717798851f
-import: {source: chatgpt, source_path: chatgpt-memory.md, source_key: 'memory:7c425b30a9c3fc97937f', created_from: mtime, updated_from: mtime, line: 8, category: Instructions}
+import: {source: chatgpt, source_path: chatgpt-memory.md, source_key: 'memory:7c425b30a9c3fc97937f', created_from: mtime, updated_from: mtime, line: 8, category: Instructions, content_digest: 891757c19fee2e57}
 ---
 
 Never use emojis.

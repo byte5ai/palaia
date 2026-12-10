@@ -154,6 +154,22 @@ def folder(path: str) -> str:
     return path.rsplit("/", 1)[0] if "/" in path else ""
 
 
+#: The first folder of an AI tool's file from outside the home folder: the
+#: migration guide has ``/srv/app/CLAUDE.md`` sent as
+#: ``@root/srv/app/CLAUDE.md``, so it never shares a path, and with it an
+#: identity, with ``~/srv/app/CLAUDE.md`` (sent as ``srv/app/CLAUDE.md``).
+OUTSIDE_HOME = "@root"
+
+
+def shown_folder(path: str) -> str:
+    """:func:`folder` as a person reads it: a folder outside the home folder
+    as its full path (``@root/srv/app`` is ``/srv/app``)."""
+    where = folder(path)
+    if where == OUTSIDE_HOME or where.startswith(f"{OUTSIDE_HOME}/"):
+        return "/" + where[len(OUTSIDE_HOME) + 1 :]
+    return where
+
+
 def in_hidden_folder(path: str) -> bool:
     """True when a folder on ``path`` starts with ``.`` (tool state, VCS, trash)."""
     return any(part.startswith(".") for part in path.split("/")[:-1])
@@ -702,6 +718,7 @@ __all__ = [
     "EMPTY_REASON",
     "MALFORMED_REASON",
     "NOT_A_NOTE_REASON",
+    "OUTSIDE_HOME",
     "SEMANTIC_KEYS",
     "TAXONOMY_TYPES",
     "Absorbed",
@@ -725,6 +742,7 @@ __all__ = [
     "read_note",
     "rewrite_links",
     "short_hash",
+    "shown_folder",
     "stem",
     "unique",
 ]

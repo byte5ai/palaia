@@ -8,7 +8,7 @@ modified: '2026-01-01T00:00:00Z'
 origin: {client: palaia-import}
 status: uncurated
 capture_id: cap-27dff31d54
-import: {source: claude-ai, source_path: claude-memory.txt, source_key: 'memory:846d33d605ecbf863239', exported: '2026-12-07T18:30:00Z', created_from: mtime, updated_from: mtime, line: 11, category: Personal context}
+import: {source: claude-ai, source_path: claude-memory.txt, source_key: 'memory:846d33d605ecbf863239', exported: '2026-12-07T18:30:00Z', created_from: mtime, updated_from: mtime, line: 11, category: Personal context, content_digest: 984a582a194ff387}
 ---
 
 Lives in Leipzig with her dog Juno.

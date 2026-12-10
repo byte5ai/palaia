@@ -153,7 +153,7 @@ services:
     tmpfs:
       - /tmp
     healthcheck:
-      test: ["CMD", "test", "-S", "/run/palaia-addons/supervisor.sock"]
+      test: ["CMD", "grep", "-qF", "/run/palaia-addons/supervisor.sock", "/proc/net/unix"]
       interval: 30s
       timeout: 5s
       start_period: 10s

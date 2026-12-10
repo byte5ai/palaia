@@ -10,9 +10,9 @@ a log line or a REST response.
 - ``<home>/secrets.sqlite3`` — one table, ``secrets(name, ciphertext,
   created_at, updated_at)``. Created ``0600`` inside the ``0700`` hub home.
 - ``<home>/secrets.key`` — a single Fernet key (``cryptography``, already a
-  dependency), created ``0600`` with ``O_CREAT | O_EXCL`` so the material is
-  never briefly world-readable between ``open`` and ``chmod``, and never
-  overwrites an existing key.
+  dependency), created ``0600`` and never briefly world-readable, never
+  overwriting an existing key, and on disk before the hub uses it
+  (:func:`palaia_hub.vault.atomic.atomic_create_bytes`; issue #829).
 
 Both are re-narrowed on every load via
 :func:`palaia_hub.security.files.enforce_private_mode` — the pattern
@@ -41,7 +41,6 @@ that (``tests/upstream/test_secrets.py``,
 from __future__ import annotations
 
 import logging
-import os
 import re
 import sqlite3
 import time
@@ -57,6 +56,7 @@ from ..security.files import (
     harden_directory,
     harden_sqlite_database,
 )
+from ..vault.atomic import atomic_create_bytes, atomic_write_bytes, is_blank
 
 logger = logging.getLogger("palaia_hub.upstream.secrets")
 
@@ -109,8 +109,13 @@ def load_or_create_key(home: Path) -> bytes:
     """Load ``<home>/secrets.key``, generating it if absent.
 
     The home directory is created ``0700`` if missing and re-narrowed if it
-    was widened; the key file is created with ``O_CREAT | O_EXCL`` and an
-    explicit ``0600`` mode, then re-narrowed on every load.
+    was widened; the key file is created ``0600``, complete and on disk before
+    it is used, then re-narrowed on every load.
+
+    A key file that holds nothing (issue #829: a power cut right after the
+    first start, before the key reached the disk) is replaced by a new key,
+    but only while the store holds no secret: nothing was ever encrypted
+    with it, so nothing is lost. With secrets stored it stays an error.
     """
     directory = Path(home)
     directory.mkdir(parents=True, exist_ok=True)
@@ -118,7 +123,19 @@ def load_or_create_key(home: Path) -> bytes:
     path = directory / SECRETS_KEY_NAME
     if path.exists():
         enforce_private_mode(path, FILE_MODE)
-        material = path.read_bytes().strip()
+        material = path.read_bytes()
+        if is_blank(material) and not _store_holds_secrets(directory):
+            material = Fernet.generate_key()
+            atomic_write_bytes(path, material)
+            enforce_private_mode(path, FILE_MODE)
+            logger.warning(
+                "%s was empty: a start was cut off (a power cut or a crash) before "
+                "the key reached the disk. No secret was stored with it, so palaia "
+                "made a new key.",
+                path,
+            )
+            return material
+        material = material.strip()
         try:
             Fernet(material)
         except (ValueError, TypeError) as exc:
@@ -130,14 +147,37 @@ def load_or_create_key(home: Path) -> bytes:
             ) from exc
         return material
     material = Fernet.generate_key()
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, FILE_MODE)
-    try:
-        os.write(fd, material)
-    finally:
-        os.close(fd)
+    if not atomic_create_bytes(path, material):
+        # Another start created it a moment ago: use that key, not this one.
+        return load_or_create_key(home)
     enforce_private_mode(path, FILE_MODE)
     logger.info("generated a new secret-store encryption key at %s", path)
     return material
+
+
+def _store_holds_secrets(home: Path) -> bool:
+    """Whether ``<home>/secrets.sqlite3`` holds at least one secret.
+
+    Anything that cannot be read counts as holding secrets, so a key is
+    never replaced on a guess.
+    """
+    path = home / SECRETS_DB_NAME
+    if not path.exists():
+        return False
+    try:
+        conn = sqlite3.connect(path)
+        try:
+            row = conn.execute("SELECT 1 FROM secrets LIMIT 1").fetchone()
+        finally:
+            conn.close()
+    except sqlite3.OperationalError as exc:
+        # A database created but never given its table holds nothing.
+        return "no such table" not in str(exc)
+    except sqlite3.Error:
+        return True
+    finally:
+        harden_sqlite_database(path)
+    return row is not None
 
 
 class SecretStore:

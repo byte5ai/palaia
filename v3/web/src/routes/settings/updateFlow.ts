@@ -12,6 +12,7 @@ import type {
   UpdateChannel,
   UpdateCheckResponse,
   UpdateRefusal,
+  UpdateRun,
   UpdateStatus,
 } from "../../lib/api/client";
 import { api, ApiError } from "../../lib/api/client";
@@ -149,7 +150,10 @@ export function useUpdateFlow(): UpdateFlow {
         .requestUpdateInstall(version)
         .then(() => {
           setFollowed(true);
-          return api.updateStatus().then(setStatus);
+          // The request is in: the updater may restart the hub any moment
+          // now, so no answer here means "restarting", and the view goes on
+          // following the update instead of saying it didn't start.
+          return api.updateStatus().then(setStatus, () => setUnreachable(true));
         })
         .catch((err: unknown) => {
           setError(refusalText(err, t));
@@ -177,6 +181,20 @@ export function useUpdateFlow(): UpdateFlow {
     changeChannel,
     updateNow,
   };
+}
+
+/** After an update that didn't work: which version runs now, the one the
+ * update started from (palaia went back to it, or never left it) or, when
+ * going back did not work either, the one that answers instead. */
+export function failedRunNote(
+  run: UpdateRun,
+  currentVersion: string,
+  t: UpdatesText,
+): string | null {
+  if (run.state !== "failed" || !currentVersion) return null;
+  return currentVersion === run.from_version
+    ? t.stillRunning(currentVersion)
+    : t.runningNow(currentVersion);
 }
 
 /** What an update under way is doing right now, in one sentence. */

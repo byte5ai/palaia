@@ -8,7 +8,7 @@ modified: '2026-01-01T00:00:00Z'
 origin: {client: palaia-import}
 status: uncurated
 capture_id: cap-38dad94890
-import: {source: chatgpt, source_path: chatgpt-memory.md, source_key: 'memory:994f40eeb61c91996c11', created_from: mtime, updated_from: mtime, line: 12, category: Personal details}
+import: {source: chatgpt, source_path: chatgpt-memory.md, source_key: 'memory:994f40eeb61c91996c11', created_from: mtime, updated_from: mtime, line: 12, category: Personal details, content_digest: 6ed8a02fab6f31c3}
 ---
 
 Has a dog named Juno.

@@ -8,7 +8,7 @@ modified: '2026-01-01T00:00:00Z'
 origin: {client: palaia-import}
 status: uncurated
 capture_id: cap-0d277e493a
-import: {source: mempalace, source_path: kg-timeline-004.json, source_key: '["maya", "completed", "auth migration", "2026-02-01", null]', created_from: mtime, updated_from: mtime, subject: Maya, predicate: completed, object: auth migration, current: true, valid_from: '2026-02-01'}
+import: {source: mempalace, source_path: kg-timeline-004.json, source_key: '["maya", "completed", "auth migration", "2026-02-01", null]', created_from: mtime, updated_from: mtime, subject: Maya, predicate: completed, object: auth migration, current: true, valid_from: '2026-02-01', content_digest: 5d9c6cee9996ab99}
 ---
 
 Maya.

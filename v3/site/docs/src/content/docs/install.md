@@ -26,6 +26,8 @@ docker run -d --name palaia-addons --entrypoint palaia --workdir / --user 0:0 --
   -v /var/run/docker.sock:/var/run/docker.sock \
   -v palaia_addons_control:/run/palaia-addons \
   -e PALAIA_HUB_CONTAINER=palaia \
+  --health-cmd "grep -qF /run/palaia-addons/supervisor.sock /proc/net/unix" \
+  --health-interval 30s --health-timeout 5s --health-start-period 10s --health-retries 3 \
   --restart unless-stopped \
   --security-opt no-new-privileges:true --cap-drop ALL --cap-add CHOWN \
   --read-only --tmpfs /tmp \
@@ -39,7 +41,7 @@ Terminal, PowerShell or Command Prompt:
 
 ```bash
 docker run -d --name palaia -p 8420:8420 -e PALAIA_INSTALL=docker -v palaia_home:/data -v palaia_addons_control:/run/palaia-addons --restart unless-stopped --security-opt no-new-privileges:true --cap-drop ALL --read-only --tmpfs /tmp --tmpfs /run ghcr.io/byte5ai/palaia:beta
-docker run -d --name palaia-addons --entrypoint palaia --workdir / --user 0:0 --network none -v /var/run/docker.sock:/var/run/docker.sock -v palaia_addons_control:/run/palaia-addons -e PALAIA_HUB_CONTAINER=palaia --restart unless-stopped --security-opt no-new-privileges:true --cap-drop ALL --cap-add CHOWN --read-only --tmpfs /tmp ghcr.io/byte5ai/palaia:beta supervisor
+docker run -d --name palaia-addons --entrypoint palaia --workdir / --user 0:0 --network none -v /var/run/docker.sock:/var/run/docker.sock -v palaia_addons_control:/run/palaia-addons -e PALAIA_HUB_CONTAINER=palaia --health-cmd "grep -qF /run/palaia-addons/supervisor.sock /proc/net/unix" --health-interval 30s --health-timeout 5s --health-start-period 10s --health-retries 3 --restart unless-stopped --security-opt no-new-privileges:true --cap-drop ALL --cap-add CHOWN --read-only --tmpfs /tmp ghcr.io/byte5ai/palaia:beta supervisor
 ```
 
 The two hub commands differ only in their network part; the supervisor
@@ -204,6 +206,9 @@ go side by side, for example
 - **`PALAIA_CLOUD=0`** — keep palaia private: no cloud access for ChatGPT
   and Claude. Later runs and updates keep it private, as they do after
   "Keep it private" on the setup page, until a run with `PALAIA_CLOUD=1`.
+  Cloud access set up before stays, and the installer says so: choose
+  **Private** in palaia's dashboard under Settings › Access & sign-in to
+  keep AI apps on the internet out.
 
 The comment at the top of the
 [installer](https://github.com/byte5ai/palaia/blob/main/v3/deploy/get-palaia.sh)
@@ -229,8 +234,10 @@ network only.
 ### Update or start fresh
 
 Running the line again on a server that has palaia updates it. It keeps
-palaia's data, its ports and its name. When palaia is already there, the
-AI-guided setup asks whether to update or to start fresh.
+palaia's data, its ports, its name and your choice about cloud access: a
+palaia kept private stays private, one with cloud access keeps it, until a
+run with `PALAIA_CLOUD=1` or `PALAIA_CLOUD=0`. When palaia is already
+there, the AI-guided setup asks whether to update or to start fresh.
 
 The line installs the newest release of palaia. While there is no release
 yet, it installs the newest test version and says so. With
