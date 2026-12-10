@@ -25,6 +25,11 @@ its identity, is in the vault's git history: the curator deletes a capture
 once it has filed it, and a re-run must not bring it back (format spec §7
 uses a capture path once per vault).
 
+Within one run, the first of several items of the same source item (two
+copies of one Notion page) is the one written; the others are reported as
+skipped, and links to them point at that first copy. Where each item lands
+is decided before anything is written.
+
 An item imported before is never written again: when what it says
 changed since (``import.content_digest`` differs), it is reported as not
 written, with the note it was imported as, instead of passing as already
@@ -84,6 +89,56 @@ class _EarlierImports:
     in_history: frozenset[_Identity]
 
 
+@dataclasses.dataclass(frozen=True, slots=True)
+class _Plan:
+    """Where the items of one run land, decided before anything is written."""
+
+    #: Position of an item among this run's mapped notes -> why it is not
+    #: written: an earlier item of this run maps to the same permalink or is
+    #: the same source item (two copies of one Notion page, one memory in
+    #: two export files). Only the first of them is kept.
+    duplicates: Mapping[int, str]
+    #: Permalink of an item of this run -> the permalink its source item
+    #: lands at, where the two differ: the note an earlier run imported it
+    #: as (renamed or moved in the source since, issue #769), else the copy
+    #: this run keeps. Links to the item are pointed there, so none is left
+    #: pointing at a note that is never written.
+    lands_at: Mapping[str, str]
+
+
+def _plan(notes: Sequence[MappedNote], earlier: _EarlierImports) -> _Plan:
+    """One destination per source item: the note imported before, else the
+    first of this run's items with its identity (or, without an identity,
+    its permalink)."""
+    first_at: dict[str, MappedNote] = {}
+    first_of: dict[_Identity, MappedNote] = {}
+    duplicates: dict[int, str] = {}
+    lands_at: dict[str, str] = {}
+    for index, note in enumerate(notes):
+        identity = (note.destination, note.identity) if note.identity else None
+        if (first := first_at.get(note.permalink)) is not None:
+            duplicates[index] = (
+                f"maps to the same permalink as {first.source_path!r} in this import; "
+                f"only the first is kept"
+            )
+        elif identity is not None and (first := first_of.get(identity)) is not None:
+            duplicates[index] = (
+                f"is the same source item as {first.source_path!r} in this import; "
+                f"only the first is kept"
+            )
+        else:
+            first_at[note.permalink] = note
+            if identity is not None:
+                first_of[identity] = note
+        if identity is None:
+            continue
+        kept = first_of.get(identity, note)
+        destination = earlier.in_vault.get(identity) or kept.permalink
+        if destination != note.permalink:
+            lands_at[note.permalink] = destination
+    return _Plan(duplicates=duplicates, lands_at=lands_at)
+
+
 class ImportRunner:
     """Runs a mapped-item iterable against one open :class:`VaultEngine`."""
 
@@ -110,24 +165,14 @@ class ImportRunner:
         notes = [entry for entry in entries if isinstance(entry, MappedNote)]
         total = len(notes)
         earlier = await asyncio.to_thread(self._earlier_imports, source_name, notes)
-        # An item renamed or moved in the source keeps the note it has; links
-        # to its new permalink point there instead (issue #769).
-        moved = {
-            note.permalink: existing
-            for note in notes
-            if note.identity is not None
-            and (existing := earlier.in_vault.get((note.destination, note.identity)))
-            and existing != note.permalink
-        }
-        seen: dict[str, str] = {}
-        for item in entries:
-            if isinstance(item, SkippedItem):
-                report.skipped.append(item)
-                continue
-            _check_contract(item, source_name)
-            if moved:
-                item = _link_to_existing(item, moved)
-            report.items.append(await self._one(item, seen, earlier, dry_run=dry_run))
+        plan = _plan(notes, earlier)
+        report.skipped.extend(entry for entry in entries if isinstance(entry, SkippedItem))
+        for position, note in enumerate(notes):
+            _check_contract(note, source_name)
+            if plan.lands_at:
+                note = _link_to_existing(note, plan.lands_at)
+            duplicate = plan.duplicates.get(position)
+            report.items.append(await self._one(note, duplicate, earlier, dry_run=dry_run))
             if progress is not None:
                 await progress(len(report.items), total)
         return report
@@ -166,7 +211,7 @@ class ImportRunner:
     async def _one(
         self,
         note: MappedNote,
-        seen: dict[str, str],
+        duplicate: str | None,
         earlier: _EarlierImports,
         *,
         dry_run: bool,
@@ -181,23 +226,8 @@ class ImportRunner:
                 destination=note.destination,
             )
 
-        first = seen.get(note.permalink)
-        if first is not None:
-            return outcome(
-                "skipped",
-                f"maps to the same permalink as {first!r} in this import; only the first is kept",
-            )
-        identity_mark = f"{note.destination}#{note.identity}" if note.identity else None
-        first = seen.get(identity_mark) if identity_mark else None
-        if first is not None:
-            return outcome(
-                "skipped",
-                f"is the same source item as {first!r} in this import; only the first is kept",
-            )
-        seen[note.permalink] = note.source_path
-        if identity_mark:
-            seen[identity_mark] = note.source_path
-
+        if duplicate is not None:
+            return outcome("skipped", duplicate)
         problem = _name_problem(note)
         if problem is not None:
             return outcome("skipped", problem)
@@ -284,10 +314,10 @@ def _content_digest(frontmatter: Mapping[str, Any]) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
-def _link_to_existing(note: MappedNote, moved: Mapping[str, str]) -> MappedNote:
-    """``note`` with its links to renamed or moved items pointed at the notes
-    those items were imported as."""
-    body, count = rewrite_targets(note.body, moved.get)
+def _link_to_existing(note: MappedNote, lands_at: Mapping[str, str]) -> MappedNote:
+    """``note`` with its links to renamed, moved or duplicate items pointed
+    at the notes those items land at."""
+    body, count = rewrite_targets(note.body, lands_at.get)
     return dataclasses.replace(note, body=body) if count else note
 
 

@@ -159,7 +159,9 @@ An item found so whose `import.content_digest` differs from the earlier
 import's is reported as skipped, naming the note to update, never written
 again; a note without a digest (imported before it existed) counts as
 unchanged. Within one run a second item with the same identity is skipped
-like a second item with the same permalink. A dry run takes every step but
+like a second item with the same permalink, and links to it are pointed at
+the item kept (or at the earlier import, when there is one): where every
+item lands is decided before anything is written. A dry run takes every step but
 the write, so its outcomes equal the apply's.
 
 **Service** (`service.py`). `ImportService(engine_for, limits=)` with
