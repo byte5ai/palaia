@@ -2493,6 +2493,8 @@ def test_the_check_runs_here_and_starts_no_install(tmp_path: Path) -> None:
 READ_ONLY_CALLS = re.compile(
     r"^(docker (ps|inspect|volume inspect) .*|ss .*|ps .*|tailscale (ip|status).*"
     r"|ufw status.*|ufw show added|python3 - look .*"
+    # The `server:` line reads SSH's settings and how the cloud image set them.
+    r"|sshd -T|cloud-init query combined_cloud_config\.ssh_pwauth"
     # The `server:` line (#823): whether a firewall service runs or starts.
     r"|systemctl (is-active|is-enabled) --quiet (firewalld|nftables|netfilter-persistent)"
     # The image choice (resolve_image): GETs on the registry's read API.
@@ -2530,6 +2532,11 @@ def test_the_real_install_text_in_check_mode_only_reads(tmp_path: Path) -> None:
         + "printf 'name=agents.tail1234.ts.net\\nmagicdns=1\\nfunnel_port=443\\n'\n",
     )
     _stub(tmp_path, "id", "echo 0\n")
+    # The real `cloud-init query` (a Python start-up, a metadata lookup on a cloud
+    # runner) and `sshd -T` would answer for the machine the test runs on, and
+    # took ~2.5 s here and >30 s on a slow runner (#884).
+    _stub(tmp_path, "cloud-init", log + "exit 1\n")
+    _stub(tmp_path, "sshd", log + "exit 1\n")
     for name in (
         "systemctl",
         "curl",
