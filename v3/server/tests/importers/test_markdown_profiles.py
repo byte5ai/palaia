@@ -657,6 +657,31 @@ def test_gemini_cli_global_file_from_the_home_folder_is_the_users() -> None:
     assert titles == ["Gemini CLI instructions", "Gemini added memories"]
 
 
+def test_gemini_cli_keeps_a_saved_memory_over_several_lines_and_the_rest() -> None:
+    text = (
+        "# Mine\n\n"
+        "## Gemini Added Memories\n"
+        "- Use the staging cluster\n"
+        "  for all production services.\n"
+        "- The standup is at 09:30\n"
+        "Berlin time.\n"
+        "- Third fact.\n\n"
+        "Written by hand below the facts.\n"
+    )
+    notes = [
+        entry
+        for entry in get_source("gemini-cli").map(_items({"GEMINI.md": text}), ImportOptions())
+        if isinstance(entry, MappedNote)
+    ]
+    assert [note.title for note in notes] == ["Gemini CLI instructions", "Gemini added memories"]
+    assert notes[0].body == "# Mine\n\nWritten by hand below the facts.\n"
+    assert notes[1].body == (
+        "- [memory] Use the staging cluster for all production services.\n"
+        "- [memory] The standup is at 09:30 Berlin time.\n"
+        "- [memory] Third fact.\n"
+    )
+
+
 def test_cli_imports_a_profile_by_name_and_by_detection(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

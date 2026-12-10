@@ -378,7 +378,8 @@ memory agent's procedures); other files are not memory.
 a `rule` note "Gemini CLI instructions" (`… for <folder>`); its
 `## Gemini Added Memories` section (the old `save_memory` tool's facts)
 becomes a note of its own, "Gemini added memories", each fact a
-`- [memory] …` observation. The private project memory
+`- [memory] …` observation (a fact over several lines on one line; other
+text in the section stays in the instructions note). The private project memory
 (`tmp/<project>/memory/`) becomes notes, `MEMORY.md` titled "Gemini CLI
 project memory". *Lossy*: `@file` imports stay as written; a context file
 renamed through `context.fileName` (for example `AGENTS.md`) is not read
