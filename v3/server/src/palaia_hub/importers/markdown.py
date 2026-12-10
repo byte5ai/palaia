@@ -61,7 +61,10 @@ MARKDOWN_SUFFIXES = frozenset({".md", ".markdown"})
 
 NOT_A_NOTE_REASON = "not a Markdown note; this import takes Markdown notes only"
 EMPTY_REASON = "empty file; nothing to import"
-MALFORMED_REASON = "frontmatter fence present but unparseable; fix the source YAML and re-run"
+MALFORMED_REASON = (
+    f"frontmatter fence present but unparseable ({fm.UNREADABLE_CAUSES}); "
+    f"fix the source YAML and re-run"
+)
 
 _FENCE_RE = re.compile(r"^\s{0,3}(`{3,}|~{3,})")
 _INLINE_CODE_RE = re.compile(r"`[^`\n]*`")
