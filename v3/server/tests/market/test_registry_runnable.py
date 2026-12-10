@@ -6,18 +6,24 @@ Listings mirror the live registry's shape (``server.json`` schema
 
 from __future__ import annotations
 
+import asyncio
 import ipaddress
 import zlib
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from typing import Any
 
+import fastmcp
 import httpx
 import pytest
 
 from palaia_hub.market.curated import CuratedIndexClient
 from palaia_hub.market.manual import ManualEntryStore
-from palaia_hub.market.reachability import ReachResult, RemoteReachability
+from palaia_hub.market.reachability import (
+    DEFAULT_TIMEOUT_SECONDS,
+    ReachResult,
+    RemoteReachability,
+)
 from palaia_hub.market.registry_compat import check_listing, stdio_command
 from palaia_hub.market.service import REGISTRY_TARGET, MarketService
 from palaia_hub.registry.client import RegistryClient
@@ -364,6 +370,34 @@ async def test_the_next_checked_address_is_tried_when_one_does_not_connect(
     assert [address for address, _ in net.reached] == ["2606:2800:220:1::1", "93.184.215.14"]
 
 
+@pytest.mark.anyio
+async def test_addresses_that_time_out_leave_time_for_the_one_that_answers(
+    tmp_path: Path,
+) -> None:
+    """#772: two addresses that never connect must not use up the whole time
+    before the third, reachable one is tried."""
+    waits: list[tuple[str, float]] = []
+
+    def answer(request: httpx.Request, address: str) -> httpx.Response:
+        waits.append((address, request.extensions["timeout"]["connect"]))
+        if address != "93.184.215.14":
+            raise httpx.ConnectTimeout("no answer")
+        return httpx.Response(200, json={})
+
+    net = _Network(
+        {"open.example.com": [["2606:2800:220:1::1", "2606:2800:220:1::2", "93.184.215.14"]]},
+        answer,
+    )
+
+    result = await net.probe(tmp_path).check("https://open.example.com/mcp")
+
+    assert result.usable is True
+    timeout = DEFAULT_TIMEOUT_SECONDS
+    # The ones that do not connect take at most one timeout between them.
+    assert sum(wait for _, wait in waits[:-1]) <= timeout
+    assert [address for address, _ in waits][-1] == "93.184.215.14"
+
+
 @pytest.mark.parametrize("encoding", ["identity", "gzip"])
 @pytest.mark.anyio
 async def test_ending_the_session_does_not_read_its_answer(tmp_path: Path, encoding: str) -> None:
@@ -412,3 +446,80 @@ async def test_a_camel_case_oci_listing_is_a_container_when_docker_is_there(
 
     assert entry.kind == "container"
     assert entry.source.value == "ghcr.io/a/b:1"
+
+
+# ---------------------------------------------------- behind an egress proxy
+
+
+class _ConnectProxy:
+    """A local proxy that records what a client asks it to CONNECT to, and
+    refuses: enough to see whether the name or an address was sent."""
+
+    def __init__(self) -> None:
+        self.requests: list[str] = []
+        self.port = 0
+        self._server: asyncio.Server | None = None
+
+    async def __aenter__(self) -> _ConnectProxy:
+        self._server = await asyncio.start_server(self._serve, "127.0.0.1", 0)
+        self.port = self._server.sockets[0].getsockname()[1]
+        return self
+
+    async def __aexit__(self, *exc: object) -> None:
+        assert self._server is not None
+        self._server.close()
+        await self._server.wait_closed()
+
+    async def _serve(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        head = await reader.readuntil(b"\r\n\r\n")
+        self.requests.append(head.split(b"\r\n", 1)[0].decode("ascii"))
+        writer.write(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n")
+        await writer.drain()
+        writer.close()
+
+
+def _no_dns(host: str, port: int) -> Any:
+    raise AssertionError("the proxy resolves names; the hub must not")
+
+
+@pytest.mark.anyio
+async def test_behind_a_trusted_proxy_the_name_goes_to_the_proxy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#772: with FASTMCP_SSRF_TRUST_PROXY the probe asks the proxy for the
+    server's name, as fastmcp does, instead of pinning a resolved address
+    (which the proxy tunnel then checked the certificate against)."""
+    async with _ConnectProxy() as proxy:
+        monkeypatch.setattr(fastmcp.settings, "ssrf_trust_proxy", True)
+        monkeypatch.setenv("HTTPS_PROXY", f"http://127.0.0.1:{proxy.port}")
+
+        async def resolver(host: str, port: int) -> list[str]:
+            _no_dns(host, port)
+            return []
+
+        probe = RemoteReachability(
+            cache_dir=tmp_path / "reach", resolver=resolver, timeout_seconds=3.0
+        )
+        try:
+            result = await probe.check("https://registry-server.example.com/mcp")
+        finally:
+            await probe.aclose()
+
+    assert proxy.requests == ["CONNECT registry-server.example.com:443 HTTP/1.1"]
+    assert result.usable is False  # this proxy refuses; what matters is what it was asked
+
+
+@pytest.mark.anyio
+async def test_a_trusted_proxy_with_none_configured_says_so(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(fastmcp.settings, "ssrf_trust_proxy", True)
+    for name in ("HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"):
+        monkeypatch.delenv(name, raising=False)
+    probe = RemoteReachability(cache_dir=tmp_path / "reach", resolver=_no_dns)  # type: ignore[arg-type]
+    try:
+        result = await probe.check("https://registry-server.example.com/mcp")
+    finally:
+        await probe.aclose()
+    assert result.usable is False
+    assert "no proxy address is configured" in result.reason

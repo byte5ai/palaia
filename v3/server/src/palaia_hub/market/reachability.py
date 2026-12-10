@@ -29,6 +29,7 @@ from __future__ import annotations
 import asyncio
 import ipaddress
 import logging
+import os
 import socket
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -37,6 +38,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urljoin, urlsplit
 
+import fastmcp
 import httpx
 
 from ..registry.cache import DiskCache
@@ -90,6 +92,16 @@ def _is_public(address: str) -> bool:
     return ip.is_global and not ip.is_multicast
 
 
+def _configured_proxy_url() -> str | None:
+    """The proxy the hub's environment names, read as fastmcp's own fetcher
+    reads it: ``HTTPS_PROXY``, else ``ALL_PROXY``, no ``NO_PROXY`` matching."""
+    for name in ("HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"):
+        value = os.environ.get(name)
+        if value:
+            return value
+    return None
+
+
 class RemoteReachability:
     """Checks, with a cache, whether remote MCP servers answer palaia."""
 
@@ -103,12 +115,20 @@ class RemoteReachability:
     ) -> None:
         self._cache = DiskCache(cache_dir)
         self._owns_client = client is None
+        # Behind an egress proxy the hub is told to trust (the setting the
+        # README names for proxied hubs, the one fastmcp's own fetcher
+        # follows): the proxy resolves names and decides what may be reached,
+        # so a request names the server, not an address checked here, and
+        # goes through the configured proxy or fails.
+        self._trust_proxy = bool(fastmcp.settings.ssrf_trust_proxy)
+        self._proxy = _configured_proxy_url() if self._trust_proxy else None
         # No cookie jar: a request names the checked address, which many hosts
         # can share, so a jar would hand one server's cookies to another.
         self._client = client or httpx.AsyncClient(
             timeout=timeout_seconds,
             follow_redirects=False,
             cookies=CookieJar(policy=DefaultCookiePolicy(allowed_domains=[])),
+            proxy=self._proxy,
         )
         self._timeout = timeout_seconds
         self._resolve = resolver or _system_resolver
@@ -152,10 +172,26 @@ class RemoteReachability:
             return "its address is not on the public internet."
         return list(dict.fromkeys(addresses))
 
+    async def _targets(self, url: str) -> list[str] | None | str:
+        """What to connect to: checked addresses, ``None`` for the name
+        itself through the trusted proxy, or the reason not."""
+        if not self._trust_proxy:
+            return await self._public(url)
+        parts = urlsplit(url)
+        if parts.scheme not in ("https", "http") or not parts.hostname:
+            return "its address is not a web address."
+        return None
+
     async def _probe(self, url: str) -> ReachResult:
         current = url
+        if self._trust_proxy and self._proxy is None:
+            return ReachResult(
+                False,
+                "this palaia is set to use a proxy for outgoing connections, "
+                "but no proxy address is configured.",
+            )
         for _ in range(MAX_REDIRECTS + 1):
-            addresses = await self._public(current)
+            addresses = await self._targets(current)
             if isinstance(addresses, str):
                 return ReachResult(False, addresses)
             try:
@@ -182,7 +218,7 @@ class RemoteReachability:
         self,
         method: str,
         url: str,
-        addresses: list[str],
+        addresses: list[str] | None,
         *,
         headers: dict[str, str],
         json: Any = None,
@@ -198,34 +234,54 @@ class RemoteReachability:
         status and the headers.
         """
         target = httpx.URL(url)
+        if addresses is None:
+            # Through the trusted proxy, by name.
+            async with self._client.stream(
+                method,
+                target,
+                json=json,
+                headers=headers,
+                timeout=self._timeout,
+                follow_redirects=False,
+            ) as response:
+                return target.host, response.status_code, response.headers
         name = {"Host": target.netloc.decode("ascii")}
         tls = {"sni_hostname": target.raw_host.decode("ascii")}
 
-        async def at(address: str) -> tuple[str, int, httpx.Headers]:
+        async def at(address: str, timeout: httpx.Timeout) -> tuple[str, int, httpx.Headers]:
             async with self._client.stream(
                 method,
                 target.copy_with(host=address),
                 json=json,
                 headers={**headers, **name},
                 extensions=tls,
-                timeout=self._timeout,
+                timeout=timeout,
                 follow_redirects=False,
             ) as response:
                 return address, response.status_code, response.headers
 
+        # Addresses that do not answer must not use up the whole time: each but
+        # the last waits only its share of one timeout to connect (a name with
+        # several unreachable IPv6 addresses still reaches its IPv4 one).
         *others, last = addresses
+        short = httpx.Timeout(self._timeout, connect=self._timeout / len(addresses))
         for address in others:
             try:
-                return await at(address)
+                return await at(address, short)
             except (httpx.ConnectError, httpx.ConnectTimeout):
                 continue
-        return await at(last)
+        return await at(last, httpx.Timeout(self._timeout))
 
     async def _end_session(self, url: str, address: str, session: str) -> None:
         """Close the session the check opened, as a polite client would,
         at the address that opened it."""
         try:
-            await self._send("DELETE", url, [address], headers={"mcp-session-id": session})
+            await self._send(
+                "DELETE",
+                url,
+                None if self._trust_proxy else [address],
+                headers={"mcp-session-id": session},
+            )
         except httpx.HTTPError:
             pass
 
