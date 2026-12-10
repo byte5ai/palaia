@@ -24,6 +24,18 @@ capability a user would notice.
   or the app store that updates it. Where palaia can't tell how it was
   installed, it links the update guide. No more "pull the new image and
   recreate the container". (#822)
+- **A new server is secured, after you agree.** Since 3.0.0-rc5 the setup
+  left a new server with its firewall off and SSH open to the internet with
+  password login. Now the setup checks first whether the server is new. If
+  it is, the guide asks once and then gives you your own login with a key
+  from your computer and a password you choose, turns on automatic security
+  updates and protection against password guessing, and closes SSH to the
+  internet, so the server is reachable only through your private Tailscale
+  network. Your provider's login stays for emergencies. Before SSH closes,
+  the setup checks that your login works over Tailscale; if that check does
+  not come within 10 minutes, the server opens SSH again by itself. A server
+  you set up yourself before keeps its SSH, firewall, accounts and updates
+  exactly as they are. The cloud setup file does the same by default. (#823)
 
 ## 3.0.0-rc15 — 2026-12-09 (release candidate)
 
