@@ -104,12 +104,18 @@ from pathlib import Path
 
 from .index.db import INDEX_RELATIVE_PATH
 from .index.embeddings import FASTEMBED_CACHE_RELATIVE_PATH, HF_HOME_RELATIVE_PATH
+from .vault.atomic import fsync_dir
 
 logger = logging.getLogger("palaia_hub.backup")
 
 #: The filename the download offers, timestamped so successive backups from
 #: the same hub never collide in a browser's downloads folder.
 ARCHIVE_MEDIA_TYPE = "application/gzip"
+
+#: Appended to an archive's name while it is still being written to a file
+#: (:func:`write_archive_file`). A half-written file never ends in
+#: ``.tar.gz``, so it never looks like a restorable archive.
+PARTIAL_SUFFIX = ".part"
 
 #: SQLite's own on-disk magic header (see the file format doc, §1.3) — used
 #: to find databases *by content*, since this repository's stores use both
@@ -600,10 +606,45 @@ def iter_archive_bytes(home: Path) -> Iterator[bytes]:
         builder.join(timeout=5.0)
 
 
+def write_archive_file(home: Path, target: Path, *, mode: int) -> int:
+    """Write the archive of ``home`` to the file ``target``; return its size.
+
+    The archive streams into a :data:`PARTIAL_SUFFIX` sibling, so a run killed
+    midway never leaves a cut-off file under a name that looks finished. Once
+    the last byte is written the file gets ``mode`` and is synced to disk, then
+    it is renamed to ``target`` and the directory is synced too. When this
+    returns, the archive is on disk under its final name, and only then may a
+    caller delete older archives (issue #840): without the two syncs, a power
+    cut shortly after a backup could bring the new archive back empty or under
+    its ``.part`` name, while the deletion of the older ones had already
+    reached the disk.
+
+    The caller creates ``target``'s directory, and removes the partial file if
+    this raises.
+    """
+    partial = target.with_name(target.name + PARTIAL_SUFFIX)
+    written = 0
+    with partial.open("wb") as handle:
+        for chunk in iter_archive_bytes(home):
+            handle.write(chunk)
+            written += len(chunk)
+        handle.flush()
+        # The mode before the rename, never after: between the two there
+        # would be a window where a finished-looking archive of every key
+        # this hub holds sits at whatever the umask allowed.
+        partial.chmod(mode)
+        os.fsync(handle.fileno())
+    partial.replace(target)
+    fsync_dir(target.parent)
+    return written
+
+
 __all__ = [
     "ARCHIVE_MEDIA_TYPE",
+    "PARTIAL_SUFFIX",
     "BackupError",
     "archive_filename",
     "archive_holds",
     "iter_archive_bytes",
+    "write_archive_file",
 ]

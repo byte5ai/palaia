@@ -14,8 +14,10 @@ by the vault's ``.gitignore``, ignored by the watcher, and recognizable by
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import os
+import stat
 import tempfile
 import time
 from pathlib import Path
@@ -79,6 +81,68 @@ def atomic_write_bytes(path: Path, data: bytes) -> None:
         tmp_path.unlink(missing_ok=True)
         raise
     fsync_dir(parent)
+
+
+def replace_file_bytes(path: Path, data: bytes) -> None:
+    """Give the existing file ``path`` the content ``data``, durably.
+
+    For a file the person keeps and edits themselves, such as the compose file
+    ``palaia update --channel`` rewrites (issue #840). The new content goes to
+    a temp file next to it with the file's mode and owner, is synced, renamed
+    over the file, and the directory is synced: a power cut leaves the old
+    content or the new one, never a cut-off file. A symlink is followed, so it
+    stays a link to the same file.
+
+    Where that cannot work (no new file may be created in the directory, the
+    owner cannot be kept, or the rename is refused, as for a single file
+    mounted into a container), the content is written over the file in place
+    and synced. That keeps the file as it is and never empties it first.
+    """
+    real = path.resolve()
+    before = real.stat()
+    parent = real.parent
+    try:
+        fd, tmp_name = tempfile.mkstemp(prefix=f".{real.name}.", suffix=TEMP_SUFFIX, dir=parent)
+    except PermissionError:
+        _overwrite_in_place(real, data)
+        return
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fchmod(handle.fileno(), stat.S_IMODE(before.st_mode))
+            created = os.fstat(handle.fileno())
+            if (created.st_uid, created.st_gid) != (before.st_uid, before.st_gid):
+                os.fchown(handle.fileno(), before.st_uid, before.st_gid)
+            os.fsync(handle.fileno())
+        os.replace(tmp_path, real)
+    except OSError as exc:
+        tmp_path.unlink(missing_ok=True)
+        if exc.errno not in _NO_REPLACE_ERRNOS:
+            raise
+        _overwrite_in_place(real, data)
+        return
+    except BaseException:
+        tmp_path.unlink(missing_ok=True)
+        raise
+    fsync_dir(parent)
+
+
+#: Why :func:`replace_file_bytes` may be unable to put a new file in place of
+#: the old one, while writing into the old one still works: the owner cannot
+#: be kept (``EPERM``), the file is a mount point (``EBUSY``), or the rename
+#: crosses file systems (``EXDEV``). A write error (a full disk) is not one of
+#: them; it is raised, and the old file is left untouched.
+_NO_REPLACE_ERRNOS = frozenset({errno.EPERM, errno.EBUSY, errno.EXDEV})
+
+
+def _overwrite_in_place(path: Path, data: bytes) -> None:
+    with path.open("r+b") as handle:
+        handle.write(data)
+        handle.truncate()
+        handle.flush()
+        os.fsync(handle.fileno())
 
 
 def atomic_create_bytes(path: Path, data: bytes) -> bool:
