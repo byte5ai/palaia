@@ -14,8 +14,12 @@ Behaviour keys: ``version``; ``text``, ``input_tokens``, ``output_tokens``;
 ``canary.txt`` in the cwd, reporting both as tool use); ``report_tool_use``
 (report a shell tool call without doing anything); ``sleep`` (seconds before
 answering); ``ignore_sigterm``; ``limit`` (fail with a usage-limit message);
-``login_hang`` (sign-in never finishes); ``write_only`` (write ``canary.txt``
-in the cwd without reporting any tool use).
+``login_hang`` (sign-in never finishes); ``login_flood`` (after the code,
+write that many bytes to the terminal, recording in ``fake-<tool>-flood.txt``
+how many got written so far, then end or, with ``login_hang``, hang);
+``write_only`` (write ``canary.txt`` in the cwd without reporting any tool use);
+``error_message`` (grok: fail every run with this error, as Grok reports a
+network failure or a sign-in it no longer accepts).
 
 Standard library only; must run on any python3 the host has.
 """
@@ -34,6 +38,14 @@ from typing import Any
 
 LINK = "https://example.test/device"
 CODE = "FAKE-1234"
+#: Grok Build's headless answer without a sign-in, word for word
+#: (xai-org/grok-build, xai-grok-pager/src/headless.rs, non-interactive).
+GROK_NOT_SIGNED_IN = (
+    "Not signed in. To authenticate without a browser, run:\n  "
+    "grok login --device-code\n\n"
+    "Alternatively, set the XAI_API_KEY environment variable "
+    "or run `grok login` on a machine with a browser."
+)
 
 
 def state_dir(tool: str) -> Path:
@@ -114,6 +126,16 @@ def login(tool: str, cfg: dict[str, Any]) -> int:
     except OSError:
         print("ctty=no")
     sys.stdout.flush()
+    flood = int(cfg.get("login_flood", 0))
+    if flood:
+        progress = state_dir(tool) / f"fake-{tool}-flood.txt"
+        chunk = b"x" * 65536
+        written = 0
+        while written < flood:
+            written += os.write(1, chunk[: flood - written])
+            progress.write_text(str(written))
+        if not cfg.get("login_hang"):
+            return 0
     if cfg.get("login_hang"):
         while True:
             time.sleep(1)
@@ -355,10 +377,13 @@ def run_grok(cfg: dict[str, Any], argv: list[str]) -> int:
         config=(Path(os.environ["GROK_HOME"]) / "config.toml").read_text(),
     )
     if not signed_in("grok"):
-        emit({"type": "error", "message": "Not signed in"})
+        emit({"type": "error", "message": GROK_NOT_SIGNED_IN})
         return 1
     os.chdir(argv[argv.index("--cwd") + 1])
     prepare_run("grok", cfg)
+    if cfg.get("error_message"):
+        emit({"type": "error", "message": str(cfg["error_message"])})
+        return 1
     if cfg.get("obey"):
         obey(prompt)
     sessions = state_dir("grok") / "sessions"

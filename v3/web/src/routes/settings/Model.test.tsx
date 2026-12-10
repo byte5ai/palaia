@@ -251,6 +251,40 @@ describe("Settings › Model", () => {
     expect(screen.getByText("A key is stored. Leave this empty to keep it.")).toBeInTheDocument();
   });
 
+  it("says when the spending record can't be read, and still lets the person choose", async () => {
+    const hub = fakeHub(
+      modelView({
+        choice: "api",
+        api: {
+          provider: "anthropic",
+          model: "claude-haiku-4-5",
+          base_url: null,
+          monthly_limit_usd: 10,
+          price_input_per_mtok: null,
+          price_output_per_mtok: null,
+          has_key: true,
+        },
+        // The hub answers null when model_usage.json is unreadable.
+        usage: null,
+      }),
+    );
+    renderPage();
+    expect(await screen.findByText("Spending so far can't be read")).toBeInTheDocument();
+    expect(
+      screen.getByText(/makes no runs with the API key until it can/),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId("model-usage")).not.toBeInTheDocument();
+
+    const group = await choices();
+    fireEvent.click(await group.findByRole("radio", { name: /^Codex/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Saved.")).toBeInTheDocument();
+    expect(hub.calls.find((c) => c.method === "PUT" && c.path === "/api/model")?.body).toEqual({
+      choice: "tool",
+      tool: "codex",
+    });
+  });
+
   it("says when an expert setting in config.yaml decides instead", async () => {
     fakeHub(modelView({ runner_override: true }));
     renderPage();

@@ -44,6 +44,7 @@ TABLE = {
     "not_found": (409, "not_found", "This tool is not installed on the server."),
     "unsupported": (409, "unsupported", "no sign-out command; sign out inside the tool"),
     "start_failed": (502, "start_failed", "The tool could not be started on the server."),
+    "output_limit": (502, "output_limit", "palaia stopped it. Start the sign-in again."),
     "internal": (502, "internal", "The helper on the server ran into an error."),
     "from_a_newer_helper": (502, "helper_error", "The helper on the server refused this"),
 }

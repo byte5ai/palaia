@@ -693,8 +693,9 @@ async def _curator_context(
     # SPEC-701: the model chosen in Settings > Model, like the hub's own
     # curator. This process cannot mint tokens the running hub accepts, so
     # sessions sign in with the static curator token (`palaia curator token`).
-    # Running this command is itself the request, so with no model chosen the
-    # old default command runs, as it always did.
+    # Running this command is itself the request, so with no model ever chosen
+    # the old default command runs, as it always did; a saved "No model" stays
+    # no model.
     session_runner = build_curator_model_runner(
         config,
         selection=ModelSelection(config.model),

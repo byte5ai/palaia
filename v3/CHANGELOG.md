@@ -68,6 +68,22 @@ capability a user would notice.
   chosen counts. And when the connection drops during an import, the page
   says palaia may still be importing and to check again, instead of "can't
   reach palaia". (#765)
+- **Settings › Model opens even when palaia can't read what the API key
+  has spent.** It used to show an empty page then. Now it says that palaia
+  makes no runs with the API key until it can read that again, and you can
+  still choose an AI tool or no model. (#808)
+- **"No model" switches tidying up off.** On a palaia whose config turned
+  the curator on, choosing "No model – don't tidy up" now stops it, instead
+  of palaia going on trying a command that isn't there. (#808)
+- **A sign-in on the palaia server can't fill its memory.** If an AI tool's
+  sign-in prints faster than your browser shows it, palaia now waits for the
+  browser instead of holding everything in memory, and stops a sign-in that
+  prints far more than any sign-in does, with a message to start it again.
+  (#808)
+- **Grok counts as signed out only when Grok says so.** A network problem or
+  a check that took too long no longer reads as an expired Grok sign-in, so
+  tidying up no longer stops for the wrong reason, and a run that really
+  failed counts as failed. (#808)
 
 ## 3.0.0-rc15 — 2026-12-09 (release candidate)
 

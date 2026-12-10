@@ -179,6 +179,8 @@ export const aiToolErrorMessages = defineMessages("aiToolErrors", {
     not_found: "This tool is not installed on the server.",
     unsupported: "This tool has no sign-out command; sign out inside the tool itself.",
     start_failed: "The tool could not be started on the server.",
+    output_limit:
+      "The sign-in printed far more than a sign-in does, so palaia stopped it. Start the sign-in again.",
     internal: "The helper on the server ran into an error. Check again in a moment.",
     no_helper:
       "This palaia can't use AI tools on its server: the small extra service for them isn't set up.",
@@ -194,6 +196,8 @@ export const aiToolErrorMessages = defineMessages("aiToolErrors", {
     unsupported:
       "Dieses Werkzeug hat keinen Befehl zum Abmelden; melde dich im Werkzeug selbst ab.",
     start_failed: "Das Werkzeug konnte auf dem Server nicht gestartet werden.",
+    output_limit:
+      "Die Anmeldung hat weit mehr ausgegeben, als eine Anmeldung braucht, deshalb hat palaia sie gestoppt. Starte die Anmeldung noch einmal.",
     internal:
       "Der Hilfsdienst auf dem Server ist auf einen Fehler gestoßen. Prüf es gleich noch einmal.",
     no_helper:

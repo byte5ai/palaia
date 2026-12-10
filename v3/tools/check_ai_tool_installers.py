@@ -2,11 +2,12 @@
 """Check the AI tools' official installer URLs the host helper runs (SPEC-701).
 
 The helper (``v3/server/src/palaia_hub/aitools/helper.py``) keeps a table of
-each tool's official installer, ``INSTALLERS`` (tool -> URL), which the
+each tool's official installer, ``INSTALLER_URLS`` (tool -> URL), which the
 dashboard's *Install* button runs. A vendor that moves its installer would
 turn that button into an error on every server; this probe, run weekly by
-``.github/workflows/v3-ai-tools-probe.yml``, turns it into a failing check
-first.
+``.github/workflows/v3-ai-tools-probe.yml`` (and once on every pull request
+that changes the helper, this script or that workflow), turns it into a
+failing check first.
 
 Each URL must answer 200 (after redirects) with a shell script: a body that
 starts with ``#!``. Nothing is run. Standard library only; the helper is
@@ -36,19 +37,30 @@ USER_AGENT = "palaia-installer-probe"
 HEAD_BYTES = 64
 
 
+#: The helper's table of official installer URLs (tool -> URL).
+TABLE = "INSTALLER_URLS"
+#: The name the helper is loaded under. Registered in ``sys.modules`` while
+#: it runs: its dataclasses resolve their string annotations through it.
+MODULE = "palaia_tools_helper"
+
+
 def load_installers(helper: Path) -> dict[str, str]:
-    """The helper's ``INSTALLERS`` table, read from its file."""
-    spec = importlib.util.spec_from_file_location("palaia_tools_helper", helper)
+    """The helper's ``INSTALLER_URLS`` table, read from its file."""
+    spec = importlib.util.spec_from_file_location(MODULE, helper)
     if spec is None or spec.loader is None:
         raise SystemExit(f"cannot load {helper}")
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    table = getattr(module, "INSTALLERS", None)
+    sys.modules[MODULE] = module
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.modules.pop(MODULE, None)
+    table = getattr(module, TABLE, None)
     if not isinstance(table, dict) or not table:
-        raise SystemExit(f"{helper} has no INSTALLERS table (tool -> installer URL)")
+        raise SystemExit(f"{helper} has no {TABLE} table (tool -> installer URL)")
     for tool, url in table.items():
         if not isinstance(url, str) or not url.startswith("https://"):
-            raise SystemExit(f"INSTALLERS[{tool!r}] is not an https URL: {url!r}")
+            raise SystemExit(f"{TABLE}[{tool!r}] is not an https URL: {url!r}")
     return dict(table)
 
 

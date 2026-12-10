@@ -1100,7 +1100,8 @@ export interface ModelView {
   tool: AiToolName | null;
   api: (ModelApiSettings & { has_key: boolean }) | null;
   providers: ModelProvider[];
-  usage: ModelUsage;
+  /** `null` when the hub cannot read its spending record (`model_usage.json`). */
+  usage: ModelUsage | null;
   /** `curator.runner_command` is set in config.yaml and wins. */
   runner_override: boolean;
   curator_active: boolean;
