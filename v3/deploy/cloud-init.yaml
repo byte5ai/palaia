@@ -142,7 +142,7 @@ write_files:
                   sh /opt/palaia/get-palaia.sh </dev/null; then
                   touch "$SECURED"
               else
-                  log "WARNING: securing the server did not finish (its reason is above); palaia installs anyway, and the next start of the server tries the securing again."
+                  log "WARNING: securing the server did not finish (its reason is above); the next start of the server tries it again."
               fi
           else
               touch "$SECURED"
