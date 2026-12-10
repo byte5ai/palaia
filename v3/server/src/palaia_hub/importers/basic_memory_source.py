@@ -49,6 +49,7 @@ from palaia_hub.vault import frontmatter as fm
 from palaia_hub.vault import permalink as pl
 
 from .items import SourceItem, path_sort_key
+from .markdown import MALFORMED_REASON
 from .models import ImportOptions, MappedNote, SkippedItem
 
 IMPORT_FOLDER = "imported/basic-memory"
@@ -134,7 +135,7 @@ def map_bm_entry(entry: BMSourceEntry) -> MappedNote | SkippedItem:
     if entry.malformed_frontmatter:
         return SkippedItem(
             entry.source_path,
-            "frontmatter fence present but unparseable; fix the source YAML and re-run",
+            MALFORMED_REASON,
         )
 
     old_permalink_raw = entry.frontmatter.get("permalink")

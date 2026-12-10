@@ -152,6 +152,15 @@ capability a user would notice.
 - **An imported note keeps its real last-change date.** When a file states
   only when it was last changed, the time it was copied or zipped no longer
   replaces that date. (#764)
+- **A large or broken import no longer holds palaia up.** Every file in an
+  uploaded zip counts against the import's limits as it is read, also the
+  ones that are skipped, and pictures, documents and other attachments are
+  skipped by name without unpacking them, so a zip of thousands of tiny or
+  broken files is refused in seconds. Reading and sorting the files runs
+  beside palaia's other work instead of stopping it until the import is
+  done. A note whose frontmatter nests very deep or is larger than 256 KB is
+  reported as broken frontmatter instead of ending the import with an
+  error. (#777)
 
 ## 3.0.0-rc15 — 2026-12-09 (release candidate)
 
