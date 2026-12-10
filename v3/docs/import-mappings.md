@@ -473,7 +473,10 @@ folders: `project.orion.release.md` lands at
 `imported/dendron/<vault>/project/orion/release-…`. `title`, the
 millisecond `created`/`updated`, `#tags` with dots; `id`, `desc` and other
 keys kept. Alias-left wikilinks `[[shown|note.name]]` and cross-vault
-`[[dendron://vault/note]]` are rewritten. *Skipped*: `*.schema.yml`.
+`[[dendron://vault/note]]` are rewritten; a cross-vault link resolves in the
+vault it names only (the vault names `dendron.yml` gives, else the vault
+folders' names), and one to a vault the import does not hold stays as
+written. *Skipped*: `*.schema.yml`; `dendron.yml` (read for the vault names).
 
 **Joplin** (`joplin`; a "Markdown + Front Matter" or "Markdown" export).
 Notebook folders stay folders; `title`, `tags`, `created`, `updated` (UTC)

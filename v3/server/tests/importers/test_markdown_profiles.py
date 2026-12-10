@@ -498,6 +498,55 @@ def test_openclaw_instructions_are_reported_not_imported() -> None:
     assert isinstance(mapped["MEMORY.md"], MappedNote)
 
 
+DENDRON_NOTE = "---\nid: n1\ntitle: Note\n---\nA [[dendron://vaultB/root]], C [[dendron://vaultC/root]], [[root]].\n"
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        pytest.param(
+            {
+                "dendron.yml": (
+                    "version: 5\nworkspace:\n  vaults:\n    - fsPath: vaultA\n"
+                    "    - fsPath: vaults/second\n      name: vaultB\n"
+                ),
+                "vaultA/root.md": "Root A\n",
+                "vaultA/note.md": DENDRON_NOTE,
+                "vaults/second/root.md": "Root B\n",
+            },
+            id="vault-named-in-dendron-yml",
+        ),
+        pytest.param(
+            {
+                "vaultA/root.md": "Root A\n",
+                "vaultA/note.md": DENDRON_NOTE,
+                "vaultB/root.md": "Root B\n",
+            },
+            id="vault-folders-without-dendron-yml",
+        ),
+    ],
+)
+def test_a_dendron_cross_vault_link_resolves_in_the_vault_it_names(
+    files: dict[str, str],
+) -> None:
+    mapped = _map("dendron", files)
+    note = mapped["vaultA/note.md"]
+    root_a = mapped["vaultA/root.md"]
+    root_b = next(
+        entry for path, entry in mapped.items() if path.endswith("/root.md") and entry is not root_a
+    )
+    assert isinstance(note, MappedNote)
+    assert isinstance(root_a, MappedNote)
+    assert isinstance(root_b, MappedNote)
+    assert note.body == (
+        f"A [[{root_b.permalink}|dendron://vaultB/root]], C [[dendron://vaultC/root]], "
+        f"[[{root_a.permalink}|root]].\n"
+    )
+    if "dendron.yml" in files:
+        config = mapped["dendron.yml"]
+        assert isinstance(config, SkippedItem)
+
+
 def test_frontmatter_whose_yaml_aliases_multiply_is_reported_not_expanded() -> None:
     """rc14 review: the mapping copies every frontmatter value, so YAML aliases
     that share one list multiplied into millions of elements (2**17 here; the
