@@ -4,16 +4,19 @@ name: v3 AI tools installer probe
 # Code, Codex, Antigravity, Grok) from the table in
 # v3/server/src/palaia_hub/aitools/helper.py. A vendor that moves its
 # installer must show up here as a failing check, not as a broken Install
-# button on every server. Weekly, by hand, and once on every pull request that
-# changes the helper's table, the probe or this workflow, so a broken probe
-# shows up in that pull request (issue #808). Not a required check: a vendor
-# being down never blocks a merge. Nothing is run, only fetched.
+# button on every server. Here once on every pull request that changes the
+# helper's table, the probe or this workflow, so a broken probe shows up in
+# that pull request (issue #808), and by hand. The regular check is in every
+# v3 CI batch run (v3-ci-batch.yml, job dependency-audit), which runs after a
+# series of merges and before every release; no schedule, since the CI
+# standard starts no runner without a change (cost rule 7, issue #841). Not a
+# required check: a vendor being down never blocks a merge. Nothing is run,
+# only fetched.
 #
 # Actions are pinned by commit SHA (issue #400, see v3-release.yml);
 # test_action_pins.py checks every v3-*.yml for that.
 on:
-  schedule:
-    - cron: '23 5 * * 1'
+  # ci-lint: allow-CI010  not a required check, so a pull request it skips is never blocked; it only needs to run when the table, the probe or this workflow changes
   pull_request:
     paths:
       - 'v3/server/src/palaia_hub/aitools/helper.py'

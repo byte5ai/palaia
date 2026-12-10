@@ -372,3 +372,18 @@ jobs:
         run: |
           npm ci
           bash ../../../.github/scripts/report-audit.sh "npm audit (mcpb tooling)" npm audit
+
+      # SPEC-701: the AI tools' official installers (the host helper's table,
+      # which the dashboard's Install button runs) still answer with a shell
+      # script. The regular check of the vendors, here instead of on a
+      # schedule (CI standard, cost rule 7, issue #841); v3-ai-tools-probe.yml
+      # runs the same probe on every pull request that changes the table.
+      # Reported like the advisories above, never gating: a vendor being down
+      # must not hold up a release.
+      - name: AI tools installer URLs (SPEC-701)
+        continue-on-error: true
+        run: |
+          if ! python3 -I v3/tools/check_ai_tool_installers.py; then
+            echo "::warning title=AI tools installers::an installer URL no longer answers with a shell script, see this step's log"
+            exit 1
+          fi
