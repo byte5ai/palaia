@@ -135,6 +135,12 @@ capability a user would notice.
 - **"No model" switches tidying up off.** On a palaia whose config turned
   the curator on, choosing "No model – don't tidy up" now stops it, instead
   of palaia going on trying a command that isn't there. (#808)
+- **Tidying up stops only when you choose "No model".** On a palaia whose
+  config turns the curator on and where no model was ever chosen, the
+  curator keeps running as in 3.0.0-rc15. Test builds since then stopped it
+  on every palaia started from the palaia image (the installer, the
+  Raspberry Pi, compose and the app stores), as if "No model" had been
+  chosen.
 - **A sign-in on the palaia server can't fill its memory.** If an AI tool's
   sign-in prints faster than your browser shows it, palaia now waits for the
   browser instead of holding everything in memory, and stops a sign-in that
