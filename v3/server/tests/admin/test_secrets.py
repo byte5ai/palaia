@@ -13,13 +13,17 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
+from auth._asgi_mcp_client import mcp_client_transport
+from fastmcp import Client
 from fastmcp.server.auth import AccessToken
 
 from palaia_hub.admin import AdminToolkit, AdminToolSpec
 from palaia_hub.admin.journal import HIDDEN
 from palaia_hub.admin.tools import CallContext, object_schema
 from palaia_hub.auth.store import TokenStore
+from palaia_hub.config import load_config
 from palaia_hub.serve import ProductionApp
 from palaia_hub.upstream.secrets import SecretStore
 
@@ -29,6 +33,9 @@ pytestmark = pytest.mark.anyio
 
 API_KEY = "sk-test-api-key-0123456789"
 GIT_TOKEN = "ghp_test_push_token_9876543210"
+HEADER_TOKEN = "Bearer hdr-test-credential-4711"  # noqa: S105 - test value, not a credential
+ENV_TOKEN = "env-test-credential-0815"  # noqa: S105 - test value, not a credential
+BASE_URL = "https://testserver"
 
 
 def _seen(result: Any) -> str:
@@ -120,3 +127,71 @@ async def test_a_stored_secret_in_an_answer_is_hidden(
     finally:
         toolkit.close()
         secrets.close()
+
+
+async def test_server_headers_and_environment_stay_out_of_the_journal_and_events(
+    production: ProductionApp, tmp_path: Path
+) -> None:
+    """Issue #806: an outside server's plain headers and environment are meant
+    to be non-secret, but an app can still put a credential there. The call
+    keeps them as given; the journal, the dashboard's activity list and the
+    ``admin.action`` event (which every ``*`` webhook gets) never show them."""
+    toolkit = production.admin_toolkit
+    assert toolkit is not None
+    events = production.event_bus.subscribe()
+    admin = production.token_store.create("ops", "default", [*VAULT_SCOPES, "hub:admin"])
+    servers = [
+        {
+            "key": "remote",
+            "kind": "http",
+            "display_name": "Remote",
+            # Nothing answers here: the server is kept and shown as down.
+            "url": "http://127.0.0.1:9/mcp",
+            "connect_timeout": 0.5,
+            "headers": {"Authorization": HEADER_TOKEN, "X-Tenant": "acme"},
+        },
+        {
+            "key": "local",
+            "kind": "stdio",
+            "display_name": "Local",
+            "command": "palaia-test-no-such-program",
+            "env": {"API_TOKEN": ENV_TOKEN},
+        },
+    ]
+    for server in servers:
+        transport = mcp_client_transport(
+            production.app, f"{BASE_URL}/mcp/default/", token=admin.token
+        )
+        async with Client(transport) as client:
+            connected = await client.call_tool("palaia_server_connect", {"upstream": server})
+        assert connected.structured_content is not None, connected
+        assert connected.structured_content["result"]["key"] == server["key"]
+
+    # The servers were connected with what the app gave.
+    saved = load_config(home=tmp_path, create_if_missing=False).gateway
+    assert saved is not None
+    by_key = {u.key: u for u in saved.upstreams}
+    assert by_key["remote"].headers["Authorization"] == HEADER_TOKEN
+    assert by_key["local"].env["API_TOKEN"] == ENV_TOKEN
+
+    entries = [e for e in toolkit.journal.entries() if e.tool == "palaia_server_connect"]
+    assert [e.outcome for e in entries] == ["done", "done"]
+    upstreams = {e.arguments["upstream"]["key"]: e.arguments["upstream"] for e in entries}
+    assert upstreams["remote"]["headers"] == HIDDEN
+    assert upstreams["local"]["env"] == HIDDEN
+    # What is not a credential is still there to read.
+    assert upstreams["remote"]["url"] == "http://127.0.0.1:9/mcp"
+    assert upstreams["local"]["command"] == "palaia-test-no-such-program"
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=production.app), base_url=BASE_URL
+    ) as http:
+        activity = (await http.get("/api/admin/journal")).text
+    published = []
+    while not events.empty():
+        envelope = events.get_nowait()
+        published.append(json.dumps(envelope.to_json(), default=str))
+    assert any('"admin.action"' in p and "palaia_server_connect" in p for p in published)
+    for seen in [activity, *published]:
+        assert "hdr-test-credential-4711" not in seen
+        assert ENV_TOKEN not in seen

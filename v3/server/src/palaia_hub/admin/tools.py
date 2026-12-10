@@ -210,6 +210,7 @@ def route_tool(
     *,
     body: type[BaseModel] | None = None,
     params: Mapping[str, str] | None = None,
+    path_args: Mapping[str, str] | None = None,
     query: Mapping[str, dict[str, Any]] | None = None,
     confirm: ConfirmRule = "never",
     needs_confirm: Callable[[dict[str, Any]], bool] | None = None,
@@ -220,21 +221,38 @@ def route_tool(
 ) -> AdminToolSpec:
     """An admin tool that stands for exactly one hub route.
 
-    Its arguments are the route's path parameters (described by ``params``),
-    the fields of its request body model ``body`` (flattened; a field named
-    like a path parameter fills both), and the ``query`` parameters named.
-    The handler sends them to the route unchanged.
+    Its arguments are the route's path parameters (described by ``params``,
+    keyed by the path's own names; ``path_args`` gives one an argument name
+    of its own), the fields of its request body model ``body`` (flattened),
+    and the ``query`` parameters named. The handler sends them to the route
+    unchanged.
+
+    A path parameter and a body field never share an argument: the path
+    names the thing the route changes, the body what it becomes, and one
+    argument for both could never move a thing to a new identity (issue
+    #806: a Telegram rule's bot and chat). Such a tool is refused when it is
+    built; name the path parameter apart with ``path_args``.
     """
     path_names = template_params(path)
+    renamed = dict(path_args or {})
+    if set(renamed) - set(path_names):
+        raise ValueError(f"{name}: path_args names no path parameter of {path}")
+    arg_of = {param: renamed.get(param, param) for param in path_names}
     properties: dict[str, Any] = {}
     required: list[str] = []
     defs: dict[str, Any] = {}
     for param in path_names:
-        properties[param] = string_param((params or {}).get(param, param))
-        required.append(param)
+        properties[arg_of[param]] = string_param((params or {}).get(param, param))
+        required.append(arg_of[param])
     body_fields: frozenset[str] = frozenset()
     if body is not None:
         fields, needed, body_defs = body_schema(body)
+        shared = sorted(set(arg_of.values()) & set(fields))
+        if shared:
+            raise ValueError(
+                f"{name}: {', '.join(shared)} would be both a path parameter of {path} and a "
+                f"field of {body.__name__}; give the path parameter its own name in path_args"
+            )
         properties.update(fields)
         required.extend(needed)
         defs.update(body_defs)
@@ -254,7 +272,7 @@ def route_tool(
         return await context.route(
             method,
             path,
-            path_params={p: arguments[p] for p in path_names},
+            path_params={p: arguments[arg_of[p]] for p in path_names},
             query={q: arguments.get(q) for q in query_names},
             json_body=json_body,
         )
