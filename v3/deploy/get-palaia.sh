@@ -3716,6 +3716,30 @@ port_taken() {
 # PALAIA_CHECK=1: what runs here, and what palaia would share or change —
 # for the person to hear before anything is installed. Its last line lists
 # the options for the installer line ("options: none" when it needs none).
+# The check's firewall line, from the rules ufw holds, not only from what
+# palaia set up: a setup page's port, also one a stopped run left (#828),
+# and on palaia's own firewall whatever it holds beyond palaia's rules
+# (#858).
+check_firewall() {
+    page_ports="$(setup_rules | sort -u | tr '\n' ' ' | sed 's/ $//')"
+    page_note=""
+    if [ -n "$page_ports" ]; then
+        if setup_page_open; then
+            page_note=" While the setup page is open it also lets in ${page_ports} for that page; the run that opened the page takes that out."
+        else
+            page_note=" It also still lets in ${page_ports}, left open by a setup page whose run stopped before its end (a restart); the installer's next run takes that out."
+        fi
+    fi
+    case "$(ufw_state):$(harden_get firewall)" in
+        active:palaia)
+            mode="$(harden_ufw_mode)"
+            echo "palaia check: firewall (ufw): on, palaia's own: it lets in the Tailscale network, Tailscale's port ${TAILSCALE_UDP_PORT}/udp$( [ "$mode" = tailnet ] || echo ' and SSH').$(harden_ufw_others_note "$mode")${page_note}" ;;
+        active:*) echo "palaia check: firewall (ufw): on; palaia changes none of its rules (only while its setup page is open it lets that page's port in, and takes that out again).${page_note}" ;;
+        inactive:*) echo "palaia check: firewall (ufw): off; the installer leaves it off (securing a new server switches it on, see the server line)." ;;
+        none:*) echo "palaia check: firewall: no ufw; the installer adds none (securing a new server does, see the server line)." ;;
+    esac
+}
+
 check_report() {
     TS_LOOK="$(ts_look)"
     echo "palaia check: what runs on this server (this check changes nothing)."
@@ -3820,23 +3844,7 @@ check_report() {
             echo "palaia check: cloud access: not possible here — all three ports Funnel offers (443, 8443 and 10000) are used by other Serve or Funnel entries, which palaia leaves as they are. palaia works on the private network."
         fi
     fi
-    # A setup page's port is let in only while that page is open; one a
-    # stopped run left is named too (#828), never left out of the line.
-    page_ports="$(setup_rules | sort -u | tr '\n' ' ' | sed 's/ $//')"
-    page_note=""
-    if [ -n "$page_ports" ]; then
-        if setup_page_open; then
-            page_note=" While the setup page is open it also lets in ${page_ports} for that page; the run that opened the page takes that out."
-        else
-            page_note=" It also still lets in ${page_ports}, left open by a setup page whose run stopped before its end (a restart); the installer's next run takes that out."
-        fi
-    fi
-    case "$(ufw_state):$(harden_get firewall)" in
-        active:palaia) echo "palaia check: firewall (ufw): on, palaia's own: it lets in the Tailscale network, Tailscale's port ${TAILSCALE_UDP_PORT}/udp$( [ "$(harden_ufw_mode)" = tailnet ] || echo ' and SSH').${page_note}" ;;
-        active:*) echo "palaia check: firewall (ufw): on; palaia changes none of its rules (only while its setup page is open it lets that page's port in, and takes that out again).${page_note}" ;;
-        inactive:*) echo "palaia check: firewall (ufw): off; the installer leaves it off (securing a new server switches it on, see the server line)." ;;
-        none:*) echo "palaia check: firewall: no ufw; the installer adds none (securing a new server does, see the server line)." ;;
-    esac
+    check_firewall
     programs="$(listeners | while read -r local names; do
         case ",${names}," in *,docker-proxy,*|*,tailscaled,*) continue ;; esac
         echo "${names} on ${local}"
@@ -4485,6 +4493,44 @@ harden_firewall() {
         || die "ufw did not switch on; run this again, it goes on where it stopped."
 }
 
+# What palaia's own ufw holds beyond palaia's rules for the mode $1, one item
+# a line, for the check and prepare to name (issue #858): a rule someone
+# added, a default that lets in what no rule turns away, rule files changed
+# from how ufw ships them; the same harden_ufw_exact refuses. A setup page's
+# rule is not among them: the check names it on its own (#828). palaia
+# leaves all of it as it is.
+harden_ufw_others() {
+    own="$(harden_ufw_rules "$1")"
+    if added="$($SUDO ufw show added </dev/null 2>/dev/null)"; then
+        printf '%s\n' "$added" | sed '1d' | while IFS= read -r rule; do
+            case "$rule" in "" | "(None)") continue ;; esac
+            printf '%s\n' "$rule" | grep -qx "ufw allow [0-9][0-9]*/tcp comment '${SETUP_RULE_NOTE}'" && continue
+            printf '%s\n' "$own" | grep -qxF -- "$rule" && continue
+            echo "the rule \"${rule#ufw }\""
+        done
+    else
+        echo "rules ufw did not list"
+    fi
+    incoming="$($SUDO ufw status verbose </dev/null 2>/dev/null | sed -n 's/^Default: \([a-z]*\) (incoming).*/\1/p')" || incoming=""
+    [ "$incoming" != allow ] || echo "a default that lets in what no rule turns away"
+    changed=""
+    for file in before.rules before6.rules after.rules after6.rules; do
+        same_file "$UFW_DIR/$file" "$UFW_SHIPPED/iptables/$file" || changed="${changed:+$changed, }$file"
+    done
+    for file in before.init after.init; do
+        same_file "$UFW_DIR/$file" "$UFW_SHIPPED/$file" || changed="${changed:+$changed, }$file"
+    done
+    [ -z "$changed" ] || echo "rule files changed from how ufw ships them (${changed})"
+    return 0
+}
+
+# The sentence the check and prepare add for harden_ufw_others $1; empty
+# when palaia's own ufw holds nothing beyond palaia's rules.
+harden_ufw_others_note() {
+    others="$(harden_ufw_others "$1" | awk 'NR > 1 { printf "; " } { printf "%s", $0 }')"
+    [ -z "$others" ] || echo " Beyond that it holds what palaia did not set up and leaves as it is: ${others}."
+}
+
 # Is ufw on, turning away what comes in unless a rule lets it, with exactly
 # palaia's rules for the mode $1 and its other rule files as shipped? A rule
 # palaia did not make, or a question ufw does not answer, is never a yes.
@@ -4553,10 +4599,13 @@ harden_prepare() {
     log "fail2ban: an address that keeps guessing SSH passwords is blocked."
     harden_firewall
     if [ "$(harden_get firewall)" = palaia ]; then
-        if [ "$(harden_ufw_mode)" = tailnet ]; then
-            log "firewall: on; it lets in your Tailscale network and Tailscale's port ${TAILSCALE_UDP_PORT}/udp."
+        # Rules someone added stay; the line names them (#858).
+        mode="$(harden_ufw_mode)"
+        others="$(harden_ufw_others_note "$mode")"
+        if [ "$mode" = tailnet ]; then
+            log "firewall: on; it lets in your Tailscale network and Tailscale's port ${TAILSCALE_UDP_PORT}/udp.${others}"
         else
-            log "firewall: on; it lets in your Tailscale network, Tailscale's port ${TAILSCALE_UDP_PORT}/udp and SSH."
+            log "firewall: on; it lets in your Tailscale network, Tailscale's port ${TAILSCALE_UDP_PORT}/udp and SSH.${others}"
         fi
     fi
     # Set only once every part above is done: a prepare that stopped halfway
