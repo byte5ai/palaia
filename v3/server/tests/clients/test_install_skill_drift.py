@@ -1107,9 +1107,18 @@ def test_the_check_decides_and_a_new_server_is_secured_only_after_one_question()
     assert (
         '"This server is new, and right now anyone on the internet can try to guess its '
         "password. I recommend securing it: your own login with a key from this computer "
-        "and a password you choose, automatic security updates, and then the server closes "
-        "to the internet and is reachable only through your private Tailscale network. Your "
-        "provider's login stays for emergencies. Shall I secure the server?\""
+        "and a password you choose, password logins switched off, automatic security "
+        "updates, and a firewall that lets in only SSH and your private Tailscale network. "
+        "Your provider's login stays, with your key. Shall I secure the server?\""
+    ) in flat
+    # Without a key (no shell on their computer) it promises only what that
+    # path does: password login stays (#823, product owner 2026-12-10).
+    assert (
+        'No shell on their computer (no key): "This server is new, and right now anyone on '
+        "the internet can try to guess its password. I recommend securing it as far as I can "
+        "from here: automatic security updates, blocking addresses that keep guessing, and a "
+        "firewall that lets in only SSH and your private Tailscale network. Password login "
+        'stays until we finish this from a computer with a terminal. Shall I secure the server?"'
     ) in flat
     assert "ask once" in flat
     assert "Only a yes makes it new." in flat
@@ -1122,8 +1131,9 @@ def test_the_check_decides_and_a_new_server_is_secured_only_after_one_question()
 
 def test_securing_runs_the_installers_steps_in_order() -> None:
     """Own login and key first, then prepare, the password, the key login,
-    the install; SSH closes only after a login over Tailscale was checked,
-    and confirm follows a second check. Each step is one the installer runs."""
+    the install, key only and a second key login; only then the question
+    whether SSH stays reachable, and only to close it a login over Tailscale,
+    close, a second check and confirm. Each step is one the installer runs."""
     securing = _securing()
     literals = _quoted_literals(securing)
     prepare = (
@@ -1133,6 +1143,7 @@ def test_securing_runs_the_installers_steps_in_order() -> None:
     password = (
         "curl -fsSL https://get.palaia.ai/key | bash -s <user>@<address> --password <account>"
     )
+    keyonly = "curl -fsSL https://get.palaia.ai | PALAIA_HARDEN=keyonly sh"
     close = "curl -fsSL https://get.palaia.ai | PALAIA_HARDEN=close sh"
     confirm = "curl -fsSL https://get.palaia.ai | PALAIA_HARDEN=confirm sh"
     order = [
@@ -1140,6 +1151,9 @@ def test_securing_runs_the_installers_steps_in_order() -> None:
         prepare,
         password,
         "<account>@<address>",
+        keyonly,
+        "Should your server stay reachable",
+        "Only to close it",
         "tailscale ip -4",
         "<account>@<tailnet-ip>",
         close,
@@ -1149,10 +1163,11 @@ def test_securing_runs_the_installers_steps_in_order() -> None:
     assert positions == sorted(positions), list(zip(order, positions, strict=True))
     assert prepare in literals and password in literals
     flat = " ".join(securing.split())
+    assert f"run `{keyonly}` and check 3a's line as `<account>@<address>` again" in flat
     assert flat.index(f"`{close}`, check again") < flat.index(f"`{confirm}`")
     assert "never the setup key" in flat
     installer = GET_PALAIA_PATH.read_text(encoding="utf-8")
-    for step in ("prepare", "close", "confirm"):
+    for step in ("prepare", "keyonly", "close", "confirm"):
         assert f"        {step}) harden_{step} ;;" in installer, step
     script = (DEPLOY_ROOT / "setup-key.sh").read_text(encoding="utf-8")
     assert f"#   {password}" in script
@@ -1173,49 +1188,62 @@ def test_securing_runs_the_installers_steps_in_order() -> None:
     assert f"`{confirm}` through `<user>`'s login at `<tailnet-ip>`" in flat
 
 
-def test_without_a_shell_the_console_route_secures_all_but_the_key() -> None:
-    """Review of #823, finding 9: no shell on the person's computer means no
-    key; the account comes without one, its password is set at the
-    provider's web console, and close then shuts password and public SSH,
-    the console staying the way in. Each line is one the installer takes."""
+def test_whether_ssh_stays_reachable_is_asked_once_with_keeping_it_recommended() -> None:
+    """#823 item 5, product owner 2026-12-10: the person decides; no opinion
+    or no idea keeps SSH reachable by key, their way in when Tailscale
+    fails. keyonly leaves SSH in the firewall; only close takes it out."""
+    flat = " ".join(_securing().split())
+    assert (
+        'ask once: "Should your server stay reachable over the internet with your key, or '
+        "only through your private Tailscale network? I recommend keeping it reachable with "
+        'your key: if Tailscale ever fails, your key still gets you in." No opinion or not '
+        "sure: keep."
+    ) in flat
+    installer = GET_PALAIA_PATH.read_text(encoding="utf-8")
+    assert "harden_set ssh internet" in installer
+    assert "so ${user}'s key is the way in even when Tailscale fails" in installer
+
+
+def test_without_a_key_only_prepare_runs_and_password_login_stays() -> None:
+    """#823, product owner 2026-12-10: without a key (no shell on the
+    person's computer) the server gets updates, fail2ban and the firewall;
+    password login stays, no step closes anything, and no provider console
+    is assumed anywhere in the guide's securing."""
     securing = _securing()
     flat = " ".join(securing.split())
-    route = flat[flat.index("**Console route**") : flat.index("**Closing summary**")]
-    prepare = (
-        "curl -fsSL https://get.palaia.ai | PALAIA_HARDEN=prepare PALAIA_HARDEN_USER=<account> sh"
-    )
-    close = "curl -fsSL https://get.palaia.ai | PALAIA_HARDEN=close sh"
-    order = [prepare, "`sudo passwd <account>`", close]
-    positions = [route.index(item) for item in order]
-    assert positions == sorted(positions), list(zip(order, positions, strict=True))
-    assert "3c, or the setup file without `<key>`" in route
-    assert "lines for the provider's web console" in route
+    without = flat[flat.index("**Without a key**") : flat.index("**Closing summary**")]
+    assert "(no shell on their computer: 3c, or the setup file without `<key>`)" in without
+    assert "`curl -fsSL https://get.palaia.ai | PALAIA_HARDEN=prepare sh`" in without
+    assert "No other step." in without
+    assert "web console" not in flat
     installer = GET_PALAIA_PATH.read_text(encoding="utf-8")
-    # prepare without a key takes the console route; close asks for the
-    # password set there, in the same words.
-    assert "harden_set route console" in installer
-    assert "Set it at the provider's web console first ('sudo passwd ${user}')" in installer
+    assert "SSH keeps password login for now" in installer
+    assert "PALAIA_HARDEN_USER and PALAIA_HARDEN_KEY go together" in installer
 
 
 def test_the_closing_summary_says_how_to_get_in_and_what_a_no_means() -> None:
-    """#823 item 7: what was secured, how to log in (account, key, over
-    Tailscale), the way back in through the provider's console; and after a
-    no, plainly that the server stays open and what that means."""
+    """#823 item 7: what was secured, how to log in (account and key, over
+    the internet or only over Tailscale, as they chose), the way back in if
+    Tailscale fails (their key if SSH stayed open; if closed, Tailscale and
+    only a console the provider really offers); without a key, plainly that
+    password guessing goes on and the offer to finish later; after a no,
+    that the server stays open and what that means."""
     flat = " ".join(_securing().split())
     summary = flat[flat.index("**Closing summary**") :]
     for part in (
         "what was secured",
         # True for a provider's root too, which keeps its key login (#13).
-        "password login off, root's included",
-        "as `<account>` with this computer's key, over Tailscale only",
-        "`ssh <account>@<tailnet-ip>`",
-        "the provider's web console, as `<user>` with its usual password or as `<account>` "
-        "with the new one",
+        "password logins off, root's included",
+        "`ssh <account>@<address>` with this computer's key, or, if they closed SSH, only "
+        "over Tailscale (`ssh <account>@<tailnet-ip>`)",
+        "If Tailscale fails: SSH kept: their key over the internet is the way in; SSH closed: "
+        "Tailscale is the only way in that setup checked, plus a console or rescue system "
+        "only where their provider offers one.",
+        "Without a key: updates, the firewall and the blocking of password guessers are on, "
+        "but anyone on the internet can still try to guess the password; offer to finish the "
+        "securing later from a computer with a terminal.",
         "the server stays open to the internet, where anyone can keep trying passwords on "
         "its login",
-        # Finding 9: the console route says exactly what is left.
-        "Console route: they log in only at the provider's web console, as `<account>` with "
-        "its password; SSH takes no password and nothing from the internet.",
     ):
         assert part in summary, part
     body = " ".join(_skill_body().split())
@@ -1233,12 +1261,19 @@ def test_the_setup_file_carries_the_same_choice() -> None:
     assert 'An explicit no: `PALAIA_SECURE="no"` where it is set.' in a
     assert 'PALAIA_SECURE="no"' in cloud_init
     # Finding 4/8: the provider's account the setup file named, not root.
-    assert '"Securing a new server" from step 3 (no install), with `<key>` as `<user>`' in a
+    assert (
+        'with `<key>` in the file, "Securing a new server" from step 3 (no install), with '
+        "`<key>` as `<user>`"
+    ) in a
     assert "`provider=` in 3a's line as `<account>@<address>` with `cat /etc/palaia/hardening`" in a
     installer = GET_PALAIA_PATH.read_text(encoding="utf-8")
     assert 'harden_set provider "$provider"' in installer
     assert 'HARDEN_STATE="/etc/palaia/hardening"' in installer
-    assert "(none: stays empty)" in a
+    assert "(no key: both stay empty)" in a
+    # Finding C: the file made no account when it could not tell the
+    # provider's login; the guide then asks for that login first.
+    assert "That login fails (the file could not tell the provider's login" in a
+    assert "which account is your provider's login is not clear here" in cloud_init
 
 
 # --- the person's language, one action, ask before anything goes (#699, #702)

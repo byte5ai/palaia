@@ -20,19 +20,20 @@
 # Securing the server (issue #823): a server made for palaia relies on palaia
 # for its security, so by default it gets automatic security updates,
 # protection against password guessing and a firewall that lets in only your
-# private network (and, for now, SSH):
+# private network and SSH:
 #
 #     PALAIA_SECURE="yes"
 #
-# PALAIA_SECURE="no" leaves the server exactly as your provider made it. With
-# your own account's name filled in below, the server also gets that account,
-# with sudo. With one line of a public key from your computer as well (the
-# .pub file), the same key works for that account and for your provider's
-# account, whose password stays; your AI assistant closes SSH to the internet
-# afterwards, once it has checked that you get in over your private network.
-# Without a key, the account gets its password at your provider's web console
-# (`sudo passwd <account>`), which stays your way in; then SSH closes to the
-# internet and takes no password (`PALAIA_HARDEN=close`, see palaia's guide).
+# PALAIA_SECURE="no" leaves the server exactly as your provider made it.
+# Your AI assistant fills in the PALAIA_HARDEN_USER and PALAIA_HARDEN_KEY
+# lines further down only when it can read a public key from your computer
+# (the .pub file): then the server also gets your own account, with sudo and
+# that key, and the same key works for your provider's account too, whose
+# password stays. Without a key both stay empty and SSH keeps password login
+# for now; your assistant can finish the securing later from a computer with
+# a terminal. Switching SSH to key only (and, if you want, closing it to all
+# but your private network) comes after setup, once your assistant has
+# checked that your key gets you in.
 #
 # A few minutes after the server starts, open http://<server-address>:8420/,
 # enter that code and click "Connect with Tailscale" — the server joins your
@@ -95,21 +96,22 @@ write_files:
 
       # The provider's account, which keeps its key and password and gets
       # the person's key as well: the image's initial account, which
-      # cloud-init made as its default user (ubuntu, debian, ...), else the
-      # only person's account on the server, else root.
+      # cloud-init reports as its default user (ubuntu, debian, root, ...),
+      # else root when there is no person's account at all. Anything else is
+      # not clear: no answer, and fails, so the file guesses no account.
       provider_account() {
-          name="$(cloud-init query combined_cloud_config.system_info.default_user.name 2>/dev/null || true)"
-          case "$name" in ""|root|*[!a-z0-9_-]*) name="" ;; esac
+          name="$(cloud-init query combined_cloud_config.system_info.default_user.name 2>/dev/null)" || name=""
+          case "$name" in *[!a-z0-9_-]*) name="" ;; esac
           if [ -n "$name" ] && [ "$name" != "$PALAIA_HARDEN_USER" ] && getent passwd "$name" >/dev/null 2>&1; then
               echo "$name"
-              return
+              return 0
           fi
           people="$(getent passwd | awk -F: -v own="$PALAIA_HARDEN_USER" '$3 >= 1000 && $3 < 60000 && $1 != own { print $1 }')"
-          if [ -n "$people" ] && [ "$(printf '%s\n' "$people" | wc -l)" -eq 1 ]; then
-              echo "$people"
-          else
+          if [ -z "$people" ]; then
               echo root
+              return 0
           fi
+          return 1
       }
 
       # Which way to join the tailnet: a filled-in key wins; otherwise the
@@ -135,11 +137,27 @@ write_files:
       # also once palaia is installed.
       if [ ! -e "$SECURED" ]; then
           if [ "$PALAIA_SECURE" = "yes" ]; then
-              provider="$(provider_account)"
-              log "securing the server (the provider's account: ${provider}) ..."
-              if PALAIA_HARDEN=prepare PALAIA_HARDEN_USER="$PALAIA_HARDEN_USER" \
-                  PALAIA_HARDEN_KEY="$PALAIA_HARDEN_KEY" PALAIA_HARDEN_PROVIDER="$provider" \
-                  sh /opt/palaia/get-palaia.sh </dev/null; then
+              user="$PALAIA_HARDEN_USER"
+              key="$PALAIA_HARDEN_KEY"
+              if [ -z "$user" ] || [ -z "$key" ]; then
+                  [ -z "$user$key" ] || log "the account and the key go together; with one of them missing, the server gets neither for now."
+                  user=""
+                  key=""
+              fi
+              if provider="$(provider_account)"; then
+                  log "securing the server (the provider's account: ${provider}) ..."
+              else
+                  provider=""
+                  if [ -n "$user" ]; then
+                      log "which account is your provider's login is not clear here, so no own account and key are made now (your AI assistant adds them through that login); securing the rest ..."
+                  else
+                      log "securing the server ..."
+                  fi
+                  user=""
+                  key=""
+              fi
+              if PALAIA_HARDEN=prepare PALAIA_HARDEN_USER="$user" PALAIA_HARDEN_KEY="$key" \
+                  PALAIA_HARDEN_PROVIDER="$provider" sh /opt/palaia/get-palaia.sh </dev/null; then
                   touch "$SECURED"
               else
                   log "WARNING: securing the server did not finish (its reason is above); the next start of the server tries it again."

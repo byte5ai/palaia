@@ -435,17 +435,18 @@ def test_without_an_account_the_setup_file_still_secures_the_rest(tmp_path: Path
     assert _calls(tmp_path) == ["prepare||||ubuntu", "install|||"]
 
 
-def test_an_account_without_a_key_is_made_for_the_console_route(tmp_path: Path) -> None:
-    """Review of #823, finding 9: no shell on the person's computer, so no
-    key; the account still comes, its password set later at the provider's
-    web console."""
+def test_an_account_without_a_key_gets_neither_and_keeps_password_login(tmp_path: Path) -> None:
+    """#823, without a key: no account is made, SSH keeps password login for
+    now, and the rest is secured; the log says why the account is missing."""
     result = _boot(
         tmp_path, installer_exit=0, edits={'PALAIA_HARDEN_USER=""': 'PALAIA_HARDEN_USER="anna"'}
     )
     assert result.returncode == 0, result.stdout + result.stderr
-    assert _calls(tmp_path) == ["prepare|anna|||ubuntu", "install|||"]
+    assert _calls(tmp_path) == ["prepare||||ubuntu", "install|||"]
+    assert "the account and the key go together" in result.stdout
     header = CLOUD_INIT_PATH.read_text(encoding="utf-8")
-    assert "Without a key, the account gets its password at your provider's web console" in header
+    assert "Without a key both stay empty and SSH keeps password login" in header
+    assert "web console" not in header
 
 
 @pytest.mark.parametrize(
@@ -453,29 +454,63 @@ def test_an_account_without_a_key_is_made_for_the_console_route(tmp_path: Path) 
     [
         # Ubuntu's cloud image: cloud-init's default user.
         ("ubuntu", _UBUNTU_PASSWD, "ubuntu"),
-        # An older cloud-init cannot be asked: the only person's account.
-        (None, _UBUNTU_PASSWD.replace("ubuntu", "debian"), "debian"),
+        # Review of #823, finding C: cloud-init says root, so root it is,
+        # even with an account of uid 1000 on the image.
+        ("root", _UBUNTU_PASSWD, "root"),
         # A provider that logs in as root (no person's account at all).
         (None, "root:x:0:0:root:/root:/bin/bash\n", "root"),
-        # The default user cloud-init names was never made: not it.
+        # The default user cloud-init names was never made, and there is no
+        # person's account: root.
         ("ubuntu", "root:x:0:0:root:/root:/bin/bash\n", "root"),
-        # Two person's accounts: no way to tell, so root (it ran the file).
-        (
-            None,
-            _UBUNTU_PASSWD + "ops:x:1001:1001::/home/ops:/bin/bash\n",
-            "root",
-        ),
     ],
 )
 def test_the_provider_is_the_images_initial_account(
     tmp_path: Path, default_user: str | None, passwd: str, provider: str
 ) -> None:
-    """Finding 8: the file runs as root, so the installer cannot see who the
-    provider's account is; the file names the image's initial account."""
-    result = _boot(tmp_path, installer_exit=0, default_user=default_user, passwd=passwd)
+    """The file runs as root, so the installer cannot see who the provider's
+    account is; the file names the image's initial account, and the
+    person's key goes on it."""
+    result = _boot(
+        tmp_path,
+        installer_exit=0,
+        default_user=default_user,
+        passwd=passwd,
+        edits={
+            'PALAIA_HARDEN_USER=""': 'PALAIA_HARDEN_USER="anna"',
+            'PALAIA_HARDEN_KEY=""': f'PALAIA_HARDEN_KEY="{_KEY}"',
+        },
+    )
     assert result.returncode == 0, result.stdout + result.stderr
-    assert _calls(tmp_path)[0] == f"prepare||||{provider}"
+    assert _calls(tmp_path)[0] == f"prepare|anna|{_KEY}||{provider}"
     assert f"the provider's account: {provider}" in result.stdout
+
+
+@pytest.mark.parametrize(
+    "passwd",
+    [
+        # An older cloud-init cannot be asked, and one person's account is
+        # there: it may be the provider's, or root may be.
+        _UBUNTU_PASSWD.replace("ubuntu", "debian"),
+        _UBUNTU_PASSWD + "ops:x:1001:1001::/home/ops:/bin/bash\n",
+    ],
+)
+def test_a_provider_account_that_is_not_clear_is_never_guessed(tmp_path: Path, passwd: str) -> None:
+    """Review of #823, finding C: when cloud-init does not say and a
+    person's account is there, the file makes no account and puts the key
+    nowhere; it secures the rest and says why."""
+    result = _boot(
+        tmp_path,
+        installer_exit=0,
+        default_user=None,
+        passwd=passwd,
+        edits={
+            'PALAIA_HARDEN_USER=""': 'PALAIA_HARDEN_USER="anna"',
+            'PALAIA_HARDEN_KEY=""': f'PALAIA_HARDEN_KEY="{_KEY}"',
+        },
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert _calls(tmp_path) == ["prepare||||", "install|||"]
+    assert "which account is your provider's login is not clear here" in result.stdout
 
 
 def test_the_own_account_made_at_an_earlier_start_is_never_the_providers(
@@ -487,10 +522,13 @@ def test_the_own_account_made_at_an_earlier_start_is_never_the_providers(
         installer_exit=0,
         default_user=None,
         passwd=passwd,
-        edits={'PALAIA_HARDEN_USER=""': 'PALAIA_HARDEN_USER="anna"'},
+        edits={
+            'PALAIA_HARDEN_USER=""': 'PALAIA_HARDEN_USER="anna"',
+            'PALAIA_HARDEN_KEY=""': f'PALAIA_HARDEN_KEY="{_KEY}"',
+        },
     )
     assert result.returncode == 0, result.stdout + result.stderr
-    assert _calls(tmp_path)[0] == "prepare|anna|||root"
+    assert _calls(tmp_path)[0] == f"prepare|anna|{_KEY}||root"
 
 
 def test_a_no_leaves_the_server_as_the_provider_made_it(tmp_path: Path) -> None:

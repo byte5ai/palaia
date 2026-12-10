@@ -102,13 +102,15 @@ there, check it yourself: `tailscale status` (Mac:
    It secures the new server (`PALAIA_SECURE="yes"`): first ask "Securing a new server"'s
    question (Step 3). An explicit no: `PALAIA_SECURE="no"` where it is set. A yes: its
    step 1 (`<key>` only with a shell on their computer); `PALAIA_HARDEN_USER=""` and
-   `PALAIA_HARDEN_KEY=""` get `<account>` and `<key>` (none: stays empty).
+   `PALAIA_HARDEN_KEY=""` get `<account>` and `<key>` (no key: both stay empty).
 2. Check: the first line is still `#cloud-config`, nothing else changed.
 3. Give them the whole file as one block to paste into the field their provider shows
    when creating a server (Hetzner: "Cloud config", others: "User data"), then create it.
-4. Ask for the server's address once it shows. Go to Step 4; then, with `<account>` in
-   the file, "Securing a new server" from step 3 (no install), with `<key>` as `<user>`:
+4. Ask for the server's address once it shows. Go to Step 4; then, with `<key>` in the
+   file, "Securing a new server" from step 3 (no install), with `<key>` as `<user>`:
    `provider=` in 3a's line as `<account>@<address>` with `cat /etc/palaia/hardening`.
+   That login fails (the file could not tell the provider's login, so it made no
+   account): Step 3's login questions, then from step 2.
 
 ## Step 3 — An existing server: set it up remotely
 
@@ -165,7 +167,7 @@ ssh -t <user>@<address> 'curl -fsSL https://get.palaia.ai | PALAIA_SETUP_CODE=<c
 ```
 
 After Step 5, or if they stop halfway, remove the key from the server (at `<tailnet-ip>`
-once secured) and here:
+if SSH was closed) and here:
 
 ```
 ssh -i ~/.palaia-setup/key -o IdentitiesOnly=yes -o BatchMode=yes <user>@<address> 'sed -i "/ palaia-setup$/d" .ssh/authorized_keys'
@@ -229,9 +231,14 @@ before stays as it is. The check's `server:` line decides; tell them what it fou
 
 - **new:** ask once, in their words: "This server is new, and right now anyone on the
   internet can try to guess its password. I recommend securing it: your own login with a
-  key from this computer and a password you choose, automatic security updates, and then
-  the server closes to the internet and is reachable only through your private Tailscale
-  network. Your provider's login stays for emergencies. Shall I secure the server?"
+  key from this computer and a password you choose, password logins switched off,
+  automatic security updates, and a firewall that lets in only SSH and your private
+  Tailscale network. Your provider's login stays, with your key. Shall I secure the
+  server?" No shell on their computer (no key): "This server is new, and right now
+  anyone on the internet can try to guess its password. I recommend securing it as far
+  as I can from here: automatic security updates, blocking addresses that keep guessing,
+  and a firewall that lets in only SSH and your private Tailscale network. Password login
+  stays until we finish this from a computer with a terminal. Shall I secure the server?"
 - **not sure:** say what it found; ask whether it is new and only for palaia. Only a yes
   makes it new.
 - **already set up:** change nothing of its SSH, firewall, accounts or updates; an obvious
@@ -261,28 +268,34 @@ curl -fsSL https://get.palaia.ai/key | bash -s <user>@<address> --password <acco
 ```
 
 4. Check 3a's line as `<account>@<address>`, then install through `<user>` (3d, Step 4).
-5. After the installer's end, `tailscale ip -4` through the login is `<tailnet-ip>`. Check
-   3a's line as `<account>@<tailnet-ip>` (their Tailscale app on), run
+5. After the installer's end, run `curl -fsSL https://get.palaia.ai | PALAIA_HARDEN=keyonly sh`
+   and check 3a's line as `<account>@<address>` again: SSH takes only keys now. Then ask
+   once: "Should your server stay reachable over the internet with your key, or only
+   through your private Tailscale network? I recommend keeping it reachable with your
+   key: if Tailscale ever fails, your key still gets you in." No opinion or not sure: keep.
+6. Only to close it: `tailscale ip -4` through the login is `<tailnet-ip>`. Check 3a's line
+   as `<account>@<tailnet-ip>` (their Tailscale app on), run
    `curl -fsSL https://get.palaia.ai | PALAIA_HARDEN=close sh`, check again, and run
    `curl -fsSL https://get.palaia.ai | PALAIA_HARDEN=confirm sh` through `<user>`'s login at
    `<tailnet-ip>`, which every login uses from now on. A check fails after close: touch
    nothing, SSH reopens by itself within 10 minutes; find out why, then redo this step.
 
-**Console route**, no shell on their computer (3c, or the setup file without `<key>`):
-lines for the provider's web console, in its login. 3c only, before the installer line:
-`curl -fsSL https://get.palaia.ai | PALAIA_HARDEN=prepare PALAIA_HARDEN_USER=<account> sh`.
-Then `sudo passwd <account>` (a password they choose, typed twice); after Step 5
-`curl -fsSL https://get.palaia.ai | PALAIA_HARDEN=close sh`.
+**Without a key** (no shell on their computer: 3c, or the setup file without `<key>`):
+3c only, in the provider's login before the installer line:
+`curl -fsSL https://get.palaia.ai | PALAIA_HARDEN=prepare sh`. No other step.
 
-**Closing summary** (end of Step 5), in their words: what was secured (own login; password
-login off, root's included; reachable only through Tailscale; automatic security updates;
-palaia's helper under its own user); how to log in: as `<account>` with this computer's
-key, over Tailscale only (`ssh <account>@<tailnet-ip>`); if Tailscale fails: the
-provider's web console, as `<user>` with its usual password or as `<account>` with the new
-one. Console route: they log in only at the provider's web console, as `<account>` with
-its password; SSH takes no password and nothing from the internet. Without close (a no,
-or stopped before): the server stays open to the internet, where anyone can keep trying
-passwords on its login (after a no, with no firewall either); palaia itself stays
+**Closing summary** (end of Step 5), in their words: what was secured (own login with
+this computer's key; password logins off, root's included; automatic security updates; a
+firewall letting in only Tailscale and SSH, or only Tailscale if they closed SSH;
+palaia's helper under its own user); how to log in: `ssh <account>@<address>` with this
+computer's key, or, if they closed SSH, only over Tailscale (`ssh <account>@<tailnet-ip>`).
+If Tailscale fails: SSH kept: their key over the internet is the way in; SSH closed:
+Tailscale is the only way in that setup checked, plus a console or rescue system only
+where their provider offers one. Without a key: updates, the firewall and the blocking of
+password guessers are on, but anyone on the internet can still try to guess the
+password; offer to finish the securing later from a computer with a terminal. After a no
+(or stopped before keyonly): the server stays open to the internet, where anyone can keep
+trying passwords on its login (after a no, with no firewall either); palaia itself stays
 private; they can ask to secure it any time.
 
 ## Step 4 — The setup page: private network and cloud access
@@ -401,7 +414,7 @@ app's test result, never as their words. A warning box on the page comes first: 
 it, do what it says. No answer at all: Step 6. Then offer only apps not connected yet,
 one at a time, until they want no more (one Claude connector covers claude.ai, desktop
 and phone). Then delete `~/.palaia-setup` (after 3b, its key on the server too, at
-`<tailnet-ip>` once secured), and give the closing summary of "Securing a new server".
+`<tailnet-ip>` if SSH was closed), and give the closing summary of "Securing a new server".
 
 Last, unless they said there is nothing to bring, ask once: do they keep notes or an AI
 memory elsewhere they want in palaia (Claude, ChatGPT, Obsidian, another memory tool)?

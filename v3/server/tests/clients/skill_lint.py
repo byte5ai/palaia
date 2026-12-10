@@ -100,9 +100,14 @@ MAX_BODY_LINES = 300
 #: review runs every step and the install through the provider's login (the
 #: person's own login has no sudo without its password) and gives a person
 #: without a shell the console route: the account without a key, its
-#: password at the provider's web console, then close (8 lines).
+#: password at the provider's web console, then close (8 lines). The
+#: product owner's decision on #823 then dropped that console route (no
+#: provider console is assumed) and made SSH from the internet the person's
+#: choice: the key-only step, a second question with its recommendation,
+#: the consent wording for a server secured without a key, and a closing
+#: summary with each way back in (13 lines).
 #: This leaves room for those and no more.
-MAX_BODY_LINES_FOR: dict[str, int] = {"palaia-install": 469}
+MAX_BODY_LINES_FOR: dict[str, int] = {"palaia-install": 482}
 
 _FRONTMATTER_RE = re.compile(r"\A---\n(?P<yaml>.*?)\n---\n(?P<body>.*)\Z", re.DOTALL)
 

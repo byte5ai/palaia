@@ -320,11 +320,11 @@ def test_overlong_body_is_reported_and_only_palaia_install_gets_more_room(
     _write(install_root, "palaia-install", install)
     assert not any("over the" in issue.message for issue in lint_skills(install_root))
 
-    too_long = "\n".join(f"Line {n} of the body." for n in range(478))
+    too_long = "\n".join(f"Line {n} of the body." for n in range(491))
     (install_root / "palaia-install" / "SKILL.md").write_text(
         GOOD_FRONTMATTER.replace("name: sample-skill", "name: palaia-install").replace(
             "Body text that teaches something.", too_long
         ),
         encoding="utf-8",
     )
-    assert any("over the 469 max" in issue.message for issue in lint_skills(install_root))
+    assert any("over the 482 max" in issue.message for issue in lint_skills(install_root))

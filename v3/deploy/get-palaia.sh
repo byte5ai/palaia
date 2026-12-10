@@ -51,25 +51,29 @@
 #                                     what palaia would share or change, and
 #                                     whether the server is new (its `server:`
 #                                     line); changes nothing
-#   PALAIA_HARDEN=prepare|close|confirm|undo
+#   PALAIA_HARDEN=prepare|keyonly|close|confirm|undo
 #                                     secure a new server, one step per run,
 #                                     only after the person agreed (issue #823;
 #                                     the install guide runs them in order):
-#                                     prepare  their own account
+#                                     prepare  automatic security updates,
+#                                              fail2ban, and the firewall on:
+#                                              Tailscale, its port 41641/udp
+#                                              and SSH; with their own account
 #                                              (PALAIA_HARDEN_USER, in the sudo
-#                                              group) with their public key
+#                                              group) and their public key
 #                                              (PALAIA_HARDEN_KEY, also put on
 #                                              the provider's account, whose
-#                                              password stays), automatic
-#                                              security updates, fail2ban, and
-#                                              the firewall on: Tailscale, its
-#                                              port 41641/udp and, for now, SSH
-#                                     close    once that account has a password
-#                                              (`sudo passwd <account>`) and logged
-#                                              in over Tailscale: SSH by key
-#                                              only and no longer open to the
-#                                              internet; undone after 10 minutes
-#                                              unless confirmed
+#                                              password stays), both or neither
+#                                     keyonly  once that account has a password
+#                                              (`sudo passwd <account>`) and
+#                                              logged in with its key: SSH by
+#                                              key only, still open to the
+#                                              internet
+#                                     close    only if the person wants it, once
+#                                              that account logged in over
+#                                              Tailscale: SSH no longer open to
+#                                              the internet; undone after 10
+#                                              minutes unless confirmed
 #                                     confirm  after a login of that account
 #                                              over Tailscale: keeps it so
 #                                     undo     what the 10-minute timer runs
@@ -3476,7 +3480,7 @@ check_report() {
         fi
     fi
     case "$(ufw_state):$(harden_get firewall)" in
-        active:palaia) echo "palaia check: firewall (ufw): on, palaia's own: it lets in the Tailscale network and Tailscale's port ${TAILSCALE_UDP_PORT}/udp$( [ "$(harden_get stage)" = secured ] || echo ', and SSH until securing is finished')." ;;
+        active:palaia) echo "palaia check: firewall (ufw): on, palaia's own: it lets in the Tailscale network, Tailscale's port ${TAILSCALE_UDP_PORT}/udp$( [ "$(harden_ufw_mode)" = tailnet ] || echo ' and SSH')." ;;
         active:*) echo "palaia check: firewall (ufw): on; palaia changes none of its rules (only while its setup page is open it lets that page's port in, and takes that out again)." ;;
         inactive:*) echo "palaia check: firewall (ufw): off; the installer leaves it off (securing a new server switches it on, see the server line)." ;;
         none:*) echo "palaia check: firewall: no ufw; the installer adds none (securing a new server does, see the server line)." ;;
@@ -3585,31 +3589,38 @@ note_kept_name() {
 # the firewall, the accounts and the updates exactly as they are. A server set
 # up for palaia alone relies on palaia for its security, so there, after the
 # person agreed (the install guide asks once; the setup file has a line for
-# it), PALAIA_HARDEN secures it, one step per run, each safe to run again:
-#   prepare  the person's own account (PALAIA_HARDEN_USER, sudo group, its
-#            password set by the person afterwards, through the install
-#            guide's password window or `sudo passwd <account>`) with a key from
-#            their computer (PALAIA_HARDEN_KEY); the same key on the
-#            provider's account, which is never deleted, locked or changed
-#            otherwise; automatic security updates; fail2ban for SSH while it
-#            is open; ufw on, letting in tailscale0, 41641/udp and SSH.
-#            Without a key (no shell on the person's computer) the account
-#            comes without one: the console route, whose way in is the
-#            provider's web console.
-#   close    once that account has a password and logged in by key over
-#            tailscale0 (sshd's log shows it): SSH by key only through a
-#            drop-in that sorts before the cloud image's 50-cloud-init.conf,
-#            no root login with a password, and SSH no longer let in from the
-#            internet, each checked as SSH and ufw really apply it. An undo is
-#            armed first and runs after HARDEN_UNDO_SECONDS, also after a
-#            reboot; only a login after all that counts for it. On the
-#            console route it needs only the password and is kept at once.
+# it), PALAIA_HARDEN secures it, one step per run, each safe to run again. No
+# provider web console is assumed: the way in afterwards is only what these
+# steps checked.
+#   prepare  automatic security updates; fail2ban against password guessing;
+#            ufw on, letting in tailscale0, 41641/udp and SSH. With the
+#            person's own account (PALAIA_HARDEN_USER, sudo group, its
+#            password set by the person afterwards through the install
+#            guide's password window or `sudo passwd <account>`) and a key
+#            from their computer (PALAIA_HARDEN_KEY), the two together: that
+#            account with that key, and the same key on the provider's
+#            account, which is never deleted, locked or changed otherwise.
+#            Without them (no terminal on the person's computer) SSH keeps
+#            password login for now.
+#   keyonly  once that account has a password and logged in with its key:
+#            SSH by key only for every account, through a drop-in that sorts
+#            before the cloud image's 50-cloud-init.conf, and no root login
+#            with a password, checked as SSH really applies it. SSH stays
+#            open to the internet: the person's key is the way in even when
+#            Tailscale fails.
+#   close    only when the person chooses it, after keyonly, once that
+#            account logged in by key over tailscale0 (sshd's log shows it):
+#            SSH no longer let in from the internet, checked against the
+#            exact rules ufw then holds. An undo is armed first and runs after
+#            HARDEN_UNDO_SECONDS, also after a reboot; only a login after all
+#            that counts for it.
 #   confirm  ends the undo, but only after a key login of that account over
 #            tailscale0 since `close`, with SSH and ufw still as it left them.
-#   undo     what the timer runs: without such a login it puts SSH's settings
-#            and the firewall back as `close` found them, and ends only once
-#            that is checked (a failed run is retried every minute).
-# HARDEN_STATE records what palaia did here (no secret: readable by all).
+#   undo     what the timer runs: without such a login it puts the firewall
+#            back as `close` found it (SSH open, key only), and ends only
+#            once that is checked (a failed run is retried every minute).
+# HARDEN_STATE records what palaia did here (no secret: readable by all):
+# stage prepared, secured or closing; once secured, ssh internet or tailnet.
 HARDEN_STATE="/etc/palaia/hardening"
 HARDEN_SAVED="/var/lib/palaia/hardening"
 HARDEN_DROPIN="/etc/ssh/sshd_config.d/00-palaia-hardening.conf"
@@ -3623,6 +3634,10 @@ SSHD_DROPINS="/etc/ssh/sshd_config.d"
 SSHD_SHIPPED="/usr/share/openssh/sshd_config"
 LOGIN_DEFS="/etc/login.defs"
 UFW_DIR="/etc/ufw"
+# Where the ufw package keeps the files it installs into UFW_DIR, and its
+# settings file dpkg tracks by checksum.
+UFW_SHIPPED="/usr/share/ufw"
+UFW_DEFAULTS="/etc/default/ufw"
 # Tailscale's port for direct connections between devices.
 TAILSCALE_UDP_PORT=41641
 
@@ -3838,9 +3853,11 @@ server_reasons() {
         case "$(ufw_state)" in
             active) echo "in use: a firewall is on (ufw)" ;;
             inactive)
-                if ufw_saved_rules; then
-                    echo "in use: ufw is off but holds saved rules (switched on, it would apply them)"
-                fi ;;
+                ufw_as_shipped \
+                    || echo "in use: ufw is off but set up (its rules or settings differ from what it ships, and switching it on would apply them)" ;;
+            none)
+                ufw_as_shipped \
+                    || echo "unsure: ufw is not installed, but files of it are left in ${UFW_DIR}" ;;
         esac
     fi
     if systemctl is-active --quiet firewalld 2>/dev/null; then
@@ -3866,11 +3883,8 @@ server_reasons() {
         case "${dropin##*/}" in
             "${HARDEN_DROPIN##*/}") continue ;;
             50-cloud-init.conf|60-cloudimg-settings.conf)
-                # As cloud-init and the cloud image write them: only
-                # PasswordAuthentication. Anything else is someone's setting.
-                if ! cloud_dropin "$dropin"; then
-                    echo "unsure: SSH has its own settings in ${dropin}"
-                fi
+                shipped_dropin "$dropin" \
+                    || echo "unsure: SSH has its own settings in ${dropin} (not what the cloud image or cloud-init write there)"
                 continue ;;
         esac
         echo "unsure: SSH has extra settings in ${dropin}"
@@ -3878,45 +3892,89 @@ server_reasons() {
     return 0
 }
 
-# Does the cloud image's SSH drop-in $1 hold only what cloud-init or the image
-# write there: PasswordAuthentication yes or no (comments and blank lines
-# aside)? A file it cannot read is not known to be.
-cloud_dropin() {
-    content="$($SUDO cat "$1" </dev/null 2>/dev/null)" || return 1
-    printf '%s\n' "$content" | awk '
-        NF == 0 || $1 ~ /^#/ { next }
-        tolower($1) == "passwordauthentication" && NF == 2 && ($2 == "yes" || $2 == "no") { next }
-        { other = 1 }
-        END { exit other }'
+# Is the cloud image's SSH drop-in $1 exactly what the image or cloud-init
+# wrote there? Ubuntu's cloud images ship 60-cloudimg-settings.conf as
+# "PasswordAuthentication no" (livecd-rootfs). cloud-init writes
+# 50-cloud-init.conf as "PasswordAuthentication yes" or "no" from its
+# ssh_pwauth setting, and without that setting writes none. Anything else,
+# or a setting that cannot be read, is not known to be the image's.
+shipped_dropin() {
+    case "${1##*/}" in
+        60-cloudimg-settings.conf) value=no ;;
+        50-cloud-init.conf)
+            pwauth="$($SUDO cloud-init query combined_cloud_config.ssh_pwauth </dev/null 2>/dev/null)" || return 1
+            case "$pwauth" in
+                true) value=yes ;;
+                false) value=no ;;
+                *) return 1 ;;
+            esac ;;
+        *) return 1 ;;
+    esac
+    printf 'PasswordAuthentication %s\n' "$value" | $SUDO cmp -s - "$1"
 }
 
-# Does ufw hold saved rules (each has a "### tuple ###" line in its rule
-# files), also while it is off?
-ufw_saved_rules() {
-    $SUDO cat "$UFW_DIR/user.rules" "$UFW_DIR/user6.rules" </dev/null 2>/dev/null | grep -q '^### tuple ###'
+# Are the file $1 and the file $2 the same (both missing included)?
+same_file() {
+    if [ ! -e "$1" ] && [ ! -e "$2" ]; then
+        return 0
+    fi
+    $SUDO cmp -s "$1" "$2" </dev/null
+}
+
+# Is ufw as its package leaves it, also while it is off: its rule files and
+# init files as the templates in UFW_SHIPPED, ufw.conf too (but for its
+# ENABLED= line, which ufw switches itself), and the package's settings files
+# (UFW_DEFAULTS, sysctl.conf) as dpkg's checksums say? Not installed: no
+# file of it left in UFW_DIR but the SSH profile openssh-server puts there.
+# A file it cannot read is not known to be as shipped.
+ufw_as_shipped() {
+    if ! command -v ufw >/dev/null 2>&1; then
+        for file in "$UFW_DIR"/* "$UFW_DEFAULTS"; do
+            [ -e "$file" ] || continue
+            [ "$file" = "$UFW_DIR/applications.d" ] || return 1
+        done
+        return 0
+    fi
+    for file in before.rules before6.rules after.rules after6.rules user.rules user6.rules; do
+        same_file "$UFW_DIR/$file" "$UFW_SHIPPED/iptables/$file" || return 1
+    done
+    for file in before.init after.init; do
+        same_file "$UFW_DIR/$file" "$UFW_SHIPPED/$file" || return 1
+    done
+    live="$($SUDO sed '/^ENABLED=/d' "$UFW_DIR/ufw.conf" </dev/null 2>/dev/null)" || return 1
+    shipped="$(sed '/^ENABLED=/d' "$UFW_SHIPPED/ufw.conf" 2>/dev/null)" || return 1
+    [ "$live" = "$shipped" ] || return 1
+    sums="$(dpkg-query -W -f='${Conffiles}\n' ufw </dev/null 2>/dev/null)" || return 1
+    for file in "$UFW_DEFAULTS" "$UFW_DIR/sysctl.conf"; do
+        want="$(printf '%s\n' "$sums" | awk -v file="$file" '$1 == file { print $2 }')"
+        have="$($SUDO md5sum "$file" </dev/null 2>/dev/null | cut -d' ' -f1)" || have=""
+        [ -n "$want" ] && [ "$have" = "$want" ] || return 1
+    done
+    return 0
 }
 
 # What the check says about this server, in one line after "server: ".
 server_line() {
     stage="$(harden_get stage)"
     user="$(harden_get user)"
-    [ -n "$user" ] || user="(no own account)"
     case "$stage" in
         secured)
-            if [ "$(harden_get route)" = console ]; then
-                echo "secured by palaia: ${user} logs in at the provider's web console; SSH takes no password and no connection from the internet; nothing more to do."
-            else
+            if [ "$(harden_get ssh)" = tailnet ]; then
                 echo "secured by palaia: ${user} logs in by key over Tailscale only; nothing more to do."
+            else
+                echo "secured by palaia: SSH takes keys only, and ${user} logs in by key, also from the internet; nothing more to do (PALAIA_HARDEN=close would close SSH to all but Tailscale, only when the person asks)."
             fi
             return 0 ;;
         closing)
-            echo "securing started and not finished: SSH is closed to the internet, undone at $(harden_undo_time) unless ${user} logs in over Tailscale and PALAIA_HARDEN=confirm runs."
+            echo "securing started and not finished: SSH is closed to the internet, opened again (key only) at $(harden_undo_time) unless ${user} logs in over Tailscale and PALAIA_HARDEN=confirm runs."
             return 0 ;;
         prepared)
-            if [ "$(harden_get route)" = console ]; then
-                echo "securing started and not finished (account ${user}, without a key); next PALAIA_HARDEN=close, once that account has a password, set at the provider's web console."
+            if [ -z "$(harden_get prepared_at)" ]; then
+                echo "securing started and not finished: PALAIA_HARDEN=prepare stopped before its end, so automatic updates, fail2ban or the firewall may be missing; next PALAIA_HARDEN=prepare again (it goes on where it stopped)."
+            elif [ -n "$user" ]; then
+                echo "securing started and not finished (account ${user}); next PALAIA_HARDEN=keyonly, once that account has a password and logged in with its key."
             else
-                echo "securing started and not finished (account ${user}); next PALAIA_HARDEN=close, once that account has a password and logged in over Tailscale."
+                echo "securing started and not finished: firewall, automatic updates and fail2ban are on, but SSH still takes passwords (no key yet), so anyone can keep guessing; next, from a computer with a terminal, PALAIA_HARDEN=prepare with PALAIA_HARDEN_USER and PALAIA_HARDEN_KEY, then keyonly."
             fi
             return 0 ;;
     esac
@@ -3942,12 +4000,17 @@ tailnet_address() {
     return 0
 }
 
-# Did $1 log in by key over Tailscale since the time $2 (seconds since 1970)?
-# sshd's log names the address each login came from. LOGIN_ADDRESS is then
-# that address.
+# The addresses $1 logged in from by key since the time $2 (seconds since
+# 1970), as sshd's log names them, one a line.
+key_logins_since() {
+    { $SUDO journalctl -q --no-pager -o cat --since "@$2" _COMM=sshd _COMM=sshd-session </dev/null 2>/dev/null || true; } \
+        | sed -n "s/^Accepted publickey for $1 from \([0-9A-Fa-f.:]*\) port .*/\1/p" | sort -u
+}
+
+# Did $1 log in by key over Tailscale since the time $2? LOGIN_ADDRESS is
+# then that address.
 tailnet_login_since() {
-    LOGIN_ADDRESS="$({ $SUDO journalctl -q --no-pager -o cat --since "@$2" _COMM=sshd _COMM=sshd-session </dev/null 2>/dev/null || true; } \
-        | sed -n "s/^Accepted publickey for $1 from \([0-9A-Fa-f.:]*\) port .*/\1/p" | sort -u | tailnet_address)" || LOGIN_ADDRESS=""
+    LOGIN_ADDRESS="$(key_logins_since "$1" "$2" | tailnet_address)" || LOGIN_ADDRESS=""
     [ -n "$LOGIN_ADDRESS" ]
 }
 
@@ -4004,9 +4067,33 @@ harden_basics() {
         || log "WARNING: fail2ban did not start ('journalctl -u fail2ban' shows why)."
 }
 
-# ufw on, as palaia's own: incoming only on tailscale0 and Tailscale's port,
-# plus SSH until `close` (never again once SSH was closed). An ufw that is on
-# and not palaia's stays as it is.
+# Which of palaia's firewalls this server keeps: tailnet once the person
+# chose to close SSH to the internet (and while `close` runs), else internet.
+harden_ufw_mode() {
+    if [ "$(harden_get stage)" = closing ] || [ "$(harden_get ssh)" = tailnet ]; then
+        echo tailnet
+    else
+        echo internet
+    fi
+}
+
+# palaia's ufw rules for the mode $1, one command a line, written exactly as
+# `ufw show added` lists them: Tailscale's network, its port and, unless $1
+# is tailnet, SSH on each port it listens on.
+harden_ufw_rules() {
+    echo "ufw allow in on tailscale0 comment 'palaia: your Tailscale network'"
+    echo "ufw allow ${TAILSCALE_UDP_PORT}/udp comment 'palaia: Tailscale direct connections'"
+    if [ "$1" != tailnet ]; then
+        for port in $(ssh_ports); do
+            echo "ufw allow ${port}/tcp comment 'palaia: SSH'"
+        done
+    fi
+    return 0
+}
+
+# ufw on, as palaia's own: nothing comes in but what harden_ufw_rules lets
+# in. An ufw that is on and not palaia's stays as it is; palaia never resets
+# one.
 harden_firewall() {
     case "$(ufw_state)" in
         active)
@@ -4015,43 +4102,55 @@ harden_firewall() {
                 return 0
             fi ;;
         none) harden_packages ufw ;;
-        inactive)
-            # Rules left in an ufw that is off would come back on with it.
-            [ "$(harden_get firewall)" = palaia ] || $SUDO ufw --force reset >/dev/null ;;
     esac
-    $SUDO ufw default deny incoming >/dev/null
-    $SUDO ufw default allow outgoing >/dev/null
-    $SUDO ufw allow in on tailscale0 comment 'palaia: your Tailscale network' >/dev/null
-    $SUDO ufw allow "${TAILSCALE_UDP_PORT}/udp" comment 'palaia: Tailscale direct connections' >/dev/null
-    case "$(harden_get stage)" in
-        closing|secured) ;;
-        *)
-            for port in $(ssh_ports); do
-                $SUDO ufw allow "${port}/tcp" comment 'palaia: SSH until it works over Tailscale' >/dev/null
-            done ;;
-    esac
+    # Recorded before the first change, so a run that stops halfway goes on
+    # where it stopped next time instead of taking its own rules for someone
+    # else's.
     harden_set firewall palaia
-    $SUDO ufw --force enable >/dev/null
+    $SUDO ufw default deny incoming </dev/null >/dev/null \
+        && $SUDO ufw default allow outgoing </dev/null >/dev/null \
+        || die "ufw did not take its defaults (deny what comes in, allow what goes out); run this again, it goes on where it stopped."
+    harden_ufw_rules "$(harden_ufw_mode)" | while read -r rule; do
+        eval "\$SUDO $rule" </dev/null >/dev/null || exit 1
+    done || die "ufw did not take palaia's rules; run this again, it goes on where it stopped."
+    $SUDO ufw --force enable </dev/null >/dev/null \
+        || die "ufw did not switch on; run this again, it goes on where it stopped."
+}
+
+# Is ufw on, turning away what comes in unless a rule lets it, with exactly
+# palaia's rules for the mode $1 and its other rule files as shipped? A rule
+# palaia did not make, or a question ufw does not answer, is never a yes.
+harden_ufw_exact() {
+    verbose="$($SUDO ufw status verbose </dev/null 2>/dev/null)" || return 1
+    printf '%s\n' "$verbose" | grep -qx 'Status: active' || return 1
+    printf '%s\n' "$verbose" | grep -q '^Default: deny (incoming)' || return 1
+    added="$($SUDO ufw show added </dev/null 2>/dev/null)" || return 1
+    [ "$(printf '%s\n' "$added" | sed '1d' | sort)" = "$(harden_ufw_rules "$1" | sort)" ] || return 1
+    for file in before.rules before6.rules after.rules after6.rules; do
+        same_file "$UFW_DIR/$file" "$UFW_SHIPPED/iptables/$file" || return 1
+    done
+    for file in before.init after.init; do
+        same_file "$UFW_DIR/$file" "$UFW_SHIPPED/$file" || return 1
+    done
+    return 0
 }
 
 harden_prepare() {
     user="${PALAIA_HARDEN_USER:-}"
     key=""
     provider="$(harden_provider)"
-    if [ "$(harden_get firewall)" != palaia ] && [ "$(ufw_state)" = inactive ] && ufw_saved_rules; then
-        die "ufw is off but holds rules someone saved; palaia leaves this firewall as it is, so this server counts as set up before. Nothing was changed."
+    if [ "$(harden_get firewall)" != palaia ] && [ "$(ufw_state)" != active ] && ! ufw_as_shipped; then
+        die "ufw is off but not as it ships (rules or settings someone made); palaia leaves this firewall as it is, so this server counts as set up before. Nothing was changed."
     fi
     if [ -n "$user" ] || [ -n "${PALAIA_HARDEN_KEY:-}" ]; then
-        [ -n "$user" ] \
-            || die "PALAIA_HARDEN_KEY needs PALAIA_HARDEN_USER, the person's account it is for. Nothing was changed."
+        [ -n "$user" ] && [ -n "${PALAIA_HARDEN_KEY:-}" ] \
+            || die "PALAIA_HARDEN_USER and PALAIA_HARDEN_KEY go together: the person's own account and a public key from their computer for it (without a key, leave out both). Nothing was changed."
         harden_user_name "$user" \
             || die "'${user}' cannot be an account name: lowercase letters, digits, - and _, starting with a letter. Nothing was changed."
-        if [ -n "${PALAIA_HARDEN_KEY:-}" ]; then
-            status=0
-            key="$(harden_key "$PALAIA_HARDEN_KEY")" || status=$?
-            [ "$status" != 2 ] || die "that is a private key, which never leaves the person's computer. Use the .pub file next to it. Nothing was changed."
-            [ "$status" = 0 ] || die "PALAIA_HARDEN_KEY is not a public key (it starts like 'ssh-ed25519 AAAA'). Nothing was changed."
-        fi
+        status=0
+        key="$(harden_key "$PALAIA_HARDEN_KEY")" || status=$?
+        [ "$status" != 2 ] || die "that is a private key, which never leaves the person's computer. Use the .pub file next to it. Nothing was changed."
+        [ "$status" = 0 ] || die "PALAIA_HARDEN_KEY is not a public key (it starts like 'ssh-ed25519 AAAA'). Nothing was changed."
         kept="$(harden_get user)"
         [ -z "$kept" ] || [ "$kept" = "$user" ] \
             || die "this server's own account is '${kept}' already; run this again with PALAIA_HARDEN_USER=${kept}. Nothing was changed."
@@ -4061,10 +4160,10 @@ harden_prepare() {
             die "an account '${user}' exists already and palaia did not make it; choose another name. Nothing was changed."
         fi
     fi
-    harden_set provider "$provider"
     [ -n "$(harden_get stage)" ] || harden_set stage prepared
-    [ -n "$(harden_get prepared_at)" ] || harden_set prepared_at "$(date +%s)"
     if [ -n "$user" ]; then
+        # The provider's account counts from here on: the key goes on it.
+        harden_set provider "$provider"
         harden_set user "$user"
         if ! getent passwd "$user" >/dev/null 2>&1; then
             group="sudo"
@@ -4075,80 +4174,26 @@ harden_prepare() {
         else
             log "account ${user}: there already (made by palaia)."
         fi
-        if [ -n "$key" ]; then
-            harden_set route ssh
-            harden_add_key "$user" "$key"
-            harden_add_key "$provider" "$key"
-            log "key: on ${user} and on ${provider}; ${provider} keeps its password and every login it had."
-        else
-            [ -n "$(harden_get route)" ] || harden_set route console
-            log "no key (no shell on the person's computer): ${user} gets its password at the provider's web console, which stays the way in; ${provider} keeps its password and every login it had."
-        fi
+        harden_add_key "$user" "$key"
+        harden_add_key "$provider" "$key"
+        log "key: on ${user} and on ${provider}; ${provider} keeps its password and its keys."
+    elif [ -z "$(harden_get user)" ]; then
+        log "no own account and key (no terminal on the person's computer): SSH keeps password login for now. From a computer with a terminal, PALAIA_HARDEN=prepare with PALAIA_HARDEN_USER and PALAIA_HARDEN_KEY, then keyonly, switch it to keys only."
     fi
     harden_basics
     log "updates: security updates install themselves (unattended-upgrades)."
     log "fail2ban: an address that keeps guessing SSH passwords is blocked."
     harden_firewall
-    case "$(harden_get stage)" in
-        closing|secured) log "firewall: on; it lets in your Tailscale network and Tailscale's port ${TAILSCALE_UDP_PORT}/udp." ;;
-        *)
-            if [ "$(harden_get route)" = console ]; then
-                log "firewall: on; it lets in your Tailscale network, Tailscale's port ${TAILSCALE_UDP_PORT}/udp and, until PALAIA_HARDEN=close, SSH."
-            else
-                log "firewall: on; it lets in your Tailscale network, Tailscale's port ${TAILSCALE_UDP_PORT}/udp and, until SSH works over Tailscale, SSH."
-            fi ;;
-    esac
-}
-
-# Saves what `close` changes (SSH's palaia drop-in and the firewall) to
-# HARDEN_SAVED, so the undo can put it back.
-harden_save() {
-    $SUDO rm -rf "$HARDEN_SAVED"
-    $SUDO install -d -m 0700 "$HARDEN_SAVED"
-    if [ -f "$HARDEN_DROPIN" ]; then
-        $SUDO cp -p "$HARDEN_DROPIN" "$HARDEN_SAVED/dropin"
+    if [ "$(harden_get firewall)" = palaia ]; then
+        if [ "$(harden_ufw_mode)" = tailnet ]; then
+            log "firewall: on; it lets in your Tailscale network and Tailscale's port ${TAILSCALE_UDP_PORT}/udp."
+        else
+            log "firewall: on; it lets in your Tailscale network, Tailscale's port ${TAILSCALE_UDP_PORT}/udp and SSH."
+        fi
     fi
-    for file in user.rules user6.rules ufw.conf; do
-        [ ! -f "$UFW_DIR/$file" ] || $SUDO cp -p "$UFW_DIR/$file" "$HARDEN_SAVED/$file"
-    done
-    ufw_state | $SUDO tee "$HARDEN_SAVED/ufw-state" >/dev/null
-}
-
-# Puts back what harden_save saved and reloads SSH and the firewall; fails
-# unless every step worked and SSH's drop-in, ufw's files and ufw's state
-# are then as saved.
-harden_restore() {
-    failed=0
-    if [ ! -f "$HARDEN_SAVED/ufw-state" ]; then
-        err "what close saved (${HARDEN_SAVED}) is missing; nothing to put back."
-        return 1
-    fi
-    if [ -f "$HARDEN_SAVED/dropin" ]; then
-        $SUDO cp -p "$HARDEN_SAVED/dropin" "$HARDEN_DROPIN" || failed=1
-    else
-        $SUDO rm -f "$HARDEN_DROPIN" || failed=1
-    fi
-    harden_reload_ssh || failed=1
-    for file in user.rules user6.rules ufw.conf; do
-        [ ! -f "$HARDEN_SAVED/$file" ] || $SUDO cp -p "$HARDEN_SAVED/$file" "$UFW_DIR/$file" || failed=1
-    done
-    saved_state="$($SUDO cat "$HARDEN_SAVED/ufw-state" </dev/null 2>/dev/null)"
-    if [ "$saved_state" = active ]; then
-        $SUDO ufw --force enable </dev/null >/dev/null 2>&1 || failed=1
-        $SUDO ufw reload </dev/null >/dev/null 2>&1 || failed=1
-    else
-        $SUDO ufw --force disable </dev/null >/dev/null 2>&1 || failed=1
-    fi
-    if [ -f "$HARDEN_SAVED/dropin" ]; then
-        $SUDO cmp -s "$HARDEN_SAVED/dropin" "$HARDEN_DROPIN" || failed=1
-    else
-        [ ! -e "$HARDEN_DROPIN" ] || failed=1
-    fi
-    for file in user.rules user6.rules ufw.conf; do
-        [ ! -f "$HARDEN_SAVED/$file" ] || $SUDO cmp -s "$HARDEN_SAVED/$file" "$UFW_DIR/$file" || failed=1
-    done
-    [ "$(ufw_state)" = "$saved_state" ] || failed=1
-    return "$failed"
+    # Set only once every part above is done: a prepare that stopped halfway
+    # is not finished, and keyonly waits for it.
+    [ -n "$(harden_get prepared_at)" ] || harden_set prepared_at "$(date +%s)"
 }
 
 # Reloads a running SSH server; fails when the reload does. Not running:
@@ -4166,18 +4211,94 @@ harden_reload_ssh() {
 # palaia's SSH drop-in, with the root rule $1.
 harden_dropin_text() {
     printf '%s\n' '# palaia (issue #823): SSH by key only. Written by get-palaia.sh'"'"'s' \
-        '# PALAIA_HARDEN=close; it sorts before the cloud image'"'"'s 50-cloud-init.conf,' \
+        '# PALAIA_HARDEN=keyonly; it sorts before the cloud image'"'"'s 50-cloud-init.conf,' \
         '# so these values win (sshd keeps the first one it reads).' \
         'PasswordAuthentication no' \
         'KbdInteractiveAuthentication no' \
         "PermitRootLogin $1"
 }
 
-# Do the settings SSH really uses, its Match blocks included (sshd -T -C),
-# say key only and the root rule $1 for the person's account, the provider's
-# account and root, from the person's tailnet address $2 and from a public
-# address, on every port SSH listens on?
-harden_ssh_closed() {
+# Every setting SSH reads, one a line: "match <keyword> <value>" for one in
+# a Match block or in a file included from one, "global <keyword> <value>"
+# otherwise (the keyword in lowercase), and "unreadable <file>" for a file
+# it names but that cannot be read. Include lines are followed as sshd
+# follows them (globs; a relative path from SSHD_CONFIG's folder), at most
+# 16 deep; a Match block runs to the end of its file.
+sshd_settings() {
+    todo="global ${SSHD_CONFIG}"
+    depth=0
+    while [ -n "$todo" ]; do
+        depth=$((depth + 1))
+        if [ "$depth" -gt 16 ]; then
+            echo "unreadable (Include lines nested more than 16 deep)"
+            return 0
+        fi
+        found="$(printf '%s\n' "$todo" | while read -r where file; do
+            [ -n "$file" ] || continue
+            if ! text="$($SUDO cat "$file" </dev/null 2>/dev/null)"; then
+                echo "unreadable ${file}"
+                continue
+            fi
+            printf '%s\n' "$text" | awk -v where="$where" '
+                {
+                    sub(/^[ \t]+/, "")
+                    if ($0 ~ /^#/ || NF == 0) next
+                    if (match($0, /^[A-Za-z]+[ \t]*=[ \t]*/)) {
+                        key = $0
+                        sub(/[ \t]*=.*/, "", key)
+                        $0 = key " " substr($0, RLENGTH + 1)
+                    }
+                    key = tolower($1)
+                    if (key == "match") { where = "match"; next }
+                    if (key == "include") {
+                        for (i = 2; i <= NF; i++) print "include", where, $i
+                        next
+                    }
+                    print where, key, $2
+                }'
+        done)"
+        printf '%s\n' "$found" | grep -v -e '^include ' -e '^$' || true
+        todo="$(printf '%s\n' "$found" | sed -n 's/^include //p' | while read -r where pattern; do
+            case "$pattern" in
+                /*) ;;
+                *) pattern="${SSHD_CONFIG%/*}/${pattern}" ;;
+            esac
+            # shellcheck disable=SC2086 # a glob, as sshd expands it
+            for file in $pattern; do
+                [ ! -e "$file" ] || echo "${where} ${file}"
+            done
+        done)"
+    done
+    return 0
+}
+
+# Can a Match block in SSH's settings turn a password back on: password,
+# keyboard-interactive or empty-password login set to anything but no, or
+# a root login that takes a password? A settings file that cannot be read
+# counts as one. Says which.
+ssh_match_reopens() {
+    sshd_settings | awk '
+        $1 == "unreadable" { $1 = ""; print "a settings file that cannot be read:" $0; found = 1; exit }
+        $1 != "match" { next }
+        { value = tolower($3) }
+        $2 ~ /^(passwordauthentication|kbdinteractiveauthentication|challengeresponseauthentication|permitemptypasswords)$/ && value != "no" {
+            print "a Match block setting " $2 " " $3; found = 1; exit
+        }
+        $2 == "permitrootlogin" && value !~ /^(no|prohibit-password|without-password|forced-commands-only)$/ {
+            print "a Match block setting " $2 " " $3; found = 1; exit
+        }
+        END { exit !found }'
+}
+
+# Do the settings SSH really uses (sshd -T -C) say key only and the root
+# rule $1 for the person's account, the provider's account and root, from a
+# tailnet address ($2, else one of Tailscale's) and from a public address,
+# on every port SSH listens on, with no Match block that could turn a
+# password back on?
+harden_ssh_keyonly() {
+    if ssh_match_reopens >/dev/null; then
+        return 1
+    fi
     root_rule="$1"
     peer="${2:-100.100.100.100}"
     shown="$root_rule"
@@ -4201,26 +4322,98 @@ harden_ssh_closed() {
     return 0
 }
 
-# Does ufw, on, no longer let SSH in other than on tailscale0?
-harden_ufw_closed() {
-    [ "$(ufw_state)" = active ] || return 1
-    rules="$({ $SUDO ufw status </dev/null 2>/dev/null || true; } | sed -n '/^--/,$p' | sed '1d' \
-        | grep -v -e ' on tailscale0' -e 'DENY' -e 'REJECT' || true)"
-    for port in $(ssh_ports); do
-        if printf '%s\n' "$rules" | grep -Eq "^(${port}(/tcp)?|OpenSSH)([[:space:]]|$)"; then
-            return 1
-        fi
-    done
-    return 0
-}
-
-# Is SSH as `close` left it: palaia's drop-in in place and in force, ufw
-# letting SSH in only on tailscale0? $1: the person's tailnet address.
-harden_still_closed() {
+# Is SSH as `keyonly` left it: palaia's drop-in in place and in force? $1:
+# the person's tailnet address, if known.
+harden_still_keyonly() {
     root_rule=no
     [ "$(harden_provider)" != root ] || root_rule=prohibit-password
     [ "$($SUDO cat "$HARDEN_DROPIN" </dev/null 2>/dev/null)" = "$(harden_dropin_text "$root_rule")" ] \
-        && harden_ssh_closed "$root_rule" "${1:-}" && harden_ufw_closed
+        && harden_ssh_keyonly "$root_rule" "${1:-}"
+}
+
+# Is everything as `close` left it: SSH by key only, and ufw with exactly
+# palaia's rules without SSH? $1: the person's tailnet address.
+harden_still_closed() {
+    harden_still_keyonly "${1:-}" && harden_ufw_exact tailnet
+}
+
+harden_keyonly() {
+    stage="$(harden_get stage)"
+    user="$(harden_get user)"
+    provider="$(harden_provider)"
+    case "$stage" in
+        secured|closing)
+            log "SSH takes keys only here already; nothing changed."
+            return 0 ;;
+    esac
+    [ -n "$user" ] && getent passwd "$user" >/dev/null 2>&1 \
+        || die "there is no own account yet: PALAIA_HARDEN=prepare with PALAIA_HARDEN_USER and PALAIA_HARDEN_KEY comes first (it needs a key from the person's computer). Nothing was changed."
+    [ -n "$(harden_get prepared_at)" ] \
+        || die "PALAIA_HARDEN=prepare stopped before its end, so automatic updates, fail2ban or the firewall may be missing; run it again first (it goes on where it stopped). Nothing was changed."
+    if [ "$($SUDO passwd -S "$user" 2>/dev/null | awk '{ print $2 }')" != P ]; then
+        die "${user} has no password yet, and its sudo needs one. Set it first (the install guide's password window, or 'sudo passwd ${user}'). Nothing was changed."
+    fi
+    if reason="$(ssh_match_reopens)"; then
+        die "SSH's settings have ${reason}, which can let passwords back in; palaia leaves SSH as it is. Nothing was changed."
+    fi
+    key_logins="$(key_logins_since "$user" "$(harden_get prepared_at)")"
+    [ -n "$key_logins" ] \
+        || die "first log in as ${user} with the person's key (ssh ${user}@<this server> true), then run this again: that shows the key works before passwords go. Nothing was changed."
+    root_login=no
+    [ "$provider" != root ] || root_login=prohibit-password
+    { harden_dropin_text "$root_login" | $SUDO tee "$HARDEN_DROPIN" >/dev/null && $SUDO chmod 644 "$HARDEN_DROPIN"; } \
+        || harden_keyonly_back "could not write SSH's settings"
+    harden_ssh_keyonly "$root_login" \
+        || harden_keyonly_back "SSH did not take palaia's settings for every login (does ${SSHD_CONFIG} include ${SSHD_DROPINS}?)"
+    harden_reload_ssh || harden_keyonly_back "SSH did not reload its settings"
+    harden_set ssh internet
+    harden_set secured_at "$(date +%s)"
+    harden_set stage secured
+    log "SSH: keys only now (no password login for any account), root login ${root_login}. It stays open to the internet, so ${user}'s key is the way in even when Tailscale fails."
+}
+
+# Takes palaia's SSH drop-in out again after `keyonly` failed with the
+# reason $1.
+harden_keyonly_back() {
+    if $SUDO rm -f "$HARDEN_DROPIN" && harden_reload_ssh; then
+        die "$1; SSH is as it was."
+    fi
+    die "$1, and SSH did not reload once palaia's settings were out again; they are gone from ${SSHD_DROPINS}, so SSH starts without them, and the key login checked before works either way."
+}
+
+# Saves what `close` changes (the firewall) to HARDEN_SAVED, so the undo can
+# put it back.
+harden_save() {
+    $SUDO rm -rf "$HARDEN_SAVED" && $SUDO install -d -m 0700 "$HARDEN_SAVED" || return 1
+    for file in user.rules user6.rules ufw.conf; do
+        [ ! -f "$UFW_DIR/$file" ] || $SUDO cp -p "$UFW_DIR/$file" "$HARDEN_SAVED/$file" || return 1
+    done
+    ufw_state | $SUDO tee "$HARDEN_SAVED/ufw-state" >/dev/null
+}
+
+# Puts back what harden_save saved and reloads the firewall; fails unless
+# every step worked and ufw's files and state are then as saved.
+harden_restore() {
+    failed=0
+    if [ ! -f "$HARDEN_SAVED/ufw-state" ]; then
+        err "what close saved (${HARDEN_SAVED}) is missing; nothing to put back."
+        return 1
+    fi
+    for file in user.rules user6.rules ufw.conf; do
+        [ ! -f "$HARDEN_SAVED/$file" ] || $SUDO cp -p "$HARDEN_SAVED/$file" "$UFW_DIR/$file" || failed=1
+    done
+    saved_state="$($SUDO cat "$HARDEN_SAVED/ufw-state" </dev/null 2>/dev/null)"
+    if [ "$saved_state" = active ]; then
+        $SUDO ufw --force enable </dev/null >/dev/null 2>&1 || failed=1
+        $SUDO ufw reload </dev/null >/dev/null 2>&1 || failed=1
+    else
+        $SUDO ufw --force disable </dev/null >/dev/null 2>&1 || failed=1
+    fi
+    for file in user.rules user6.rules ufw.conf; do
+        [ ! -f "$HARDEN_SAVED/$file" ] || $SUDO cmp -s "$HARDEN_SAVED/$file" "$UFW_DIR/$file" || failed=1
+    done
+    [ "$(ufw_state)" = "$saved_state" ] || failed=1
+    return "$failed"
 }
 
 # The undo `close` arms: a timer that runs `PALAIA_HARDEN=undo` on the
@@ -4230,7 +4423,7 @@ harden_arm() {
     # A run that fails (its restore not proven) or hangs (stopped after two
     # minutes) is run again a minute later, as often as it takes.
     printf '%s\n' '[Unit]' \
-        'Description=palaia: put SSH and the firewall back unless securing was confirmed' \
+        'Description=palaia: open SSH to the internet again unless closing it was confirmed' \
         'Documentation=https://github.com/byte5ai/palaia/issues/823' \
         'StartLimitIntervalSec=0' \
         '' '[Service]' \
@@ -4242,7 +4435,7 @@ harden_arm() {
         'RestartSec=60' \
         | $SUDO tee "${HARDEN_UNITS}/palaia-harden-undo.service" >/dev/null
     printf '%s\n' '[Unit]' \
-        'Description=palaia: undo of the securing, unless confirmed in time' \
+        'Description=palaia: undo of closing SSH, unless confirmed in time' \
         '' '[Timer]' \
         "OnActiveSec=${HARDEN_UNDO_SECONDS}" \
         'AccuracySec=1s' \
@@ -4270,100 +4463,81 @@ harden_undo_time() {
 harden_close() {
     stage="$(harden_get stage)"
     user="$(harden_get user)"
-    provider="$(harden_provider)"
-    route="$(harden_get route)"
-    if [ "$stage" = secured ]; then
-        log "this server is secured already; nothing changed."
-        return 0
-    fi
-    [ -n "$user" ] && getent passwd "$user" >/dev/null 2>&1 \
-        || die "the person's own account is not there yet: run PALAIA_HARDEN=prepare with PALAIA_HARDEN_USER first. Nothing was changed."
+    case "${stage}:$(harden_get ssh)" in
+        secured:tailnet)
+            log "SSH is closed to the internet already; nothing changed."
+            return 0 ;;
+        secured:*|closing:*) ;;
+        *) die "SSH still takes passwords here: PALAIA_HARDEN=keyonly comes first. Nothing was changed." ;;
+    esac
     [ "$(harden_get firewall)" = palaia ] \
         || die "the firewall here was not set up by palaia, so palaia does not close it. Nothing was changed."
-    if [ "$($SUDO passwd -S "$user" 2>/dev/null | awk '{ print $2 }')" != P ]; then
-        if [ "$route" = console ]; then
-            die "${user} has no password yet. Set it at the provider's web console first ('sudo passwd ${user}'): that console is the way in afterwards. Nothing was changed."
-        fi
-        die "${user} has no password yet. Without it there is no way back in through the provider's console; set it first (the install guide's password window, or 'sudo passwd ${user}'). Nothing was changed."
-    fi
     publics="$(other_listeners | sed -n 's/^public //p')"
     [ -z "$publics" ] \
         || die "closing the firewall would cut off $(one_line "$publics"), which palaia leaves running. Nothing was changed."
-    root_login=no
-    [ "$provider" != root ] || root_login=prohibit-password
-    LOGIN_ADDRESS=""
-    if [ "$route" != console ]; then
-        $SUDO ip link show tailscale0 >/dev/null 2>&1 && $SUDO tailscale ip -4 >/dev/null 2>&1 </dev/null \
-            || die "this server is not on Tailscale yet, so closing SSH to the internet would shut everyone out. Nothing was changed."
-        tailnet_login_since "$user" "$(harden_get prepared_at)" \
-            || die "first log in as ${user} over Tailscale with the person's key (ssh ${user}@$($SUDO tailscale ip -4 2>/dev/null </dev/null | head -n1) true), then run this again: that shows SSH works there before it closes here. Nothing was changed."
-    fi
+    harden_still_keyonly \
+        || die "SSH's settings are no longer as PALAIA_HARDEN=keyonly left them (or a Match block can let passwords back in); palaia does not close SSH then. Nothing was changed."
+    $SUDO ip link show tailscale0 >/dev/null 2>&1 && $SUDO tailscale ip -4 >/dev/null 2>&1 </dev/null \
+        || die "this server is not on Tailscale yet, so closing SSH to the internet would shut everyone out. Nothing was changed."
+    tailnet_login_since "$user" "$(harden_get prepared_at)" \
+        || die "first log in as ${user} over Tailscale with the person's key (ssh ${user}@$($SUDO tailscale ip -4 2>/dev/null </dev/null | head -n1) true), then run this again: that shows SSH works there before it closes here. Nothing was changed."
     if [ "$stage" != closing ]; then
-        harden_save
+        harden_ufw_exact internet \
+            || die "the firewall holds rules palaia did not make, lets in more by default, or did not answer ('sudo ufw show added' and 'sudo ufw status verbose' show it); palaia closes only its own firewall. Nothing was changed."
+        harden_save || die "could not save the firewall's state in ${HARDEN_SAVED}; nothing was closed."
         harden_set closed_at "$(date +%s)"
         harden_arm
         harden_set stage closing
     fi
-    harden_dropin_text "$root_login" | $SUDO tee "$HARDEN_DROPIN" >/dev/null && $SUDO chmod 644 "$HARDEN_DROPIN" \
-        || harden_back "could not write SSH's settings"
-    harden_ssh_closed "$root_login" "$LOGIN_ADDRESS" \
-        || harden_back "SSH did not take palaia's settings for every login (does ${SSHD_CONFIG} include ${SSHD_DROPINS}, or does a Match block there keep passwords on?)"
-    harden_reload_ssh || harden_back "SSH did not reload its settings"
     for port in $(ssh_ports); do
         $SUDO ufw delete allow "${port}/tcp" </dev/null >/dev/null 2>&1 || true
     done
     $SUDO ufw reload </dev/null >/dev/null 2>&1 || harden_back "the firewall did not reload"
-    harden_ufw_closed || harden_back "the firewall still lets SSH in from the internet"
-    if [ "$route" = console ]; then
-        harden_keep
-        log "SSH: by key only now, root login ${root_login}; the firewall lets in only your Tailscale network and Tailscale's port ${TAILSCALE_UDP_PORT}/udp."
-        log "secured: ${user} logs in at the provider's web console with its password; SSH takes no password and no connection from the internet."
-        return 0
-    fi
+    harden_ufw_exact tailnet || harden_back "the firewall still lets SSH in from the internet, or holds rules palaia did not make"
     # Only a login after this point, in a connection made after it, shows the
     # changes above work.
     mark="$(journal_mark)"
     [ -n "$mark" ] || harden_back "sshd's log cannot be read, so no login could confirm this"
     harden_set closed_pids "$(sshd_pids)"
     harden_set closed_mark "$mark"
-    log "SSH: by key only now, root login ${root_login}; the firewall lets in only your Tailscale network and Tailscale's port ${TAILSCALE_UDP_PORT}/udp."
-    log "check now: log in as ${user} over Tailscale, then run PALAIA_HARDEN=confirm. Without that, everything about SSH and the firewall goes back at $(harden_undo_time)."
+    log "firewall: it lets in only your Tailscale network and Tailscale's port ${TAILSCALE_UDP_PORT}/udp; SSH from the internet is closed."
+    log "check now: log in as ${user} over Tailscale, then run PALAIA_HARDEN=confirm. Without that, SSH opens to the internet again (key only) at $(harden_undo_time)."
 }
 
-# Puts SSH and the firewall back after `close` failed with the reason $1, and
-# ends the undo once that is proven; if it is not, the undo stays armed and
-# tries again.
+# Puts the firewall back after `close` failed with the reason $1, and ends
+# the undo once that is proven; if it is not, the undo stays armed and tries
+# again.
 harden_back() {
     if harden_restore; then
         harden_disarm
-        harden_set stage prepared
-        die "$1; everything is as it was."
+        harden_set stage secured
+        die "$1; the firewall is as it was, SSH open to the internet (key only)."
     fi
-    die "$1, and putting SSH and the firewall back did not work either; the undo stays armed and tries again every minute."
+    die "$1, and putting the firewall back did not work either; the undo stays armed and tries again every minute."
 }
 
-# Keeps the securing: the undo goes, the server counts as secured.
+# Keeps SSH closed to the internet: the undo goes.
 harden_keep() {
     harden_disarm
     $SUDO rm -rf "$HARDEN_SAVED"
+    harden_set ssh tailnet
     harden_set stage secured
-    harden_set secured_at "$(date +%s)"
 }
 
 harden_confirm() {
     stage="$(harden_get stage)"
     user="$(harden_get user)"
-    case "$stage" in
-        secured) log "this server is secured already; nothing changed."; return 0 ;;
-        closing) ;;
-        *) die "SSH was not closed yet (PALAIA_HARDEN=close comes first); nothing changed." ;;
+    case "${stage}:$(harden_get ssh)" in
+        secured:tailnet) log "SSH is closed to the internet already; nothing changed."; return 0 ;;
+        closing:*) ;;
+        *) die "SSH was not closed to the internet (PALAIA_HARDEN=close comes first); nothing changed." ;;
     esac
     tailnet_login_after "$user" "$(harden_get closed_mark)" "$(harden_get closed_pids)" \
         || die "no login of ${user} over Tailscale since SSH was closed, so the undo at $(harden_undo_time) stays armed. Log in as ${user} over Tailscale, then run this again."
     harden_still_closed "$LOGIN_ADDRESS" \
         || die "SSH or the firewall is no longer as close left it, so the undo at $(harden_undo_time) stays armed. Run PALAIA_HARDEN=close again, then log in and confirm."
     harden_keep
-    log "secured: ${user} logs in by key over Tailscale; password login and SSH from the internet stay off."
+    log "secured: ${user} logs in by key over Tailscale only; SSH from the internet and password login stay off."
 }
 
 harden_undo() {
@@ -4377,26 +4551,27 @@ harden_undo() {
     if [ -n "$user" ] && tailnet_login_after "$user" "$(harden_get closed_mark)" "$(harden_get closed_pids)" \
         && harden_still_closed "$LOGIN_ADDRESS"; then
         harden_keep
-        log "kept: ${user} logged in over Tailscale after SSH was closed; the server stays secured."
+        log "kept: ${user} logged in over Tailscale after SSH was closed; SSH stays closed to the internet."
         return 0
     fi
     if ! harden_restore; then
-        err "putting SSH and the firewall back did not work; the undo stays armed and tries again in a minute."
+        err "putting the firewall back did not work; the undo stays armed and tries again in a minute."
         exit 1
     fi
     harden_disarm
-    harden_set stage prepared
+    harden_set stage secured
     harden_set undone_at "$(date +%s)"
-    log "undone: SSH and the firewall are back as they were before SSH was closed, because ${user} did not log in over Tailscale in time."
+    log "undone: the firewall is back as it was before SSH was closed (SSH open to the internet, key only), because ${user} did not log in over Tailscale in time."
 }
 
 harden_step() {
     case "$1" in
         prepare) harden_prepare ;;
+        keyonly) harden_keyonly ;;
         close) harden_close ;;
         confirm) harden_confirm ;;
         undo) harden_undo ;;
-        *) die "PALAIA_HARDEN=$1 is not a step; the steps are prepare, close, confirm and undo." ;;
+        *) die "PALAIA_HARDEN=$1 is not a step; the steps are prepare, keyonly, close, confirm and undo." ;;
     esac
 }
 
