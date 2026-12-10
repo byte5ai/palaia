@@ -74,9 +74,10 @@ module.exports = async ({ github, context, core }) => {
     await label(github, core, owner, repo, item);
     return;
   }
-  // workflow_dispatch: sweep everything still missing a track,
-  // which includes PRs into v2-maintenance (pull_request_target runs the
-  // workflow from the base branch, and this file only lives on main).
+  // workflow_dispatch: sweep everything still missing a track, which
+  // includes PRs from forks (their token cannot label, so the workflow skips
+  // them) and PRs into v2-maintenance (that branch has no copy of the
+  // workflow, so their pull_request events never run it).
   const items = await github.paginate(github.rest.issues.listForRepo, {
     owner,
     repo,
