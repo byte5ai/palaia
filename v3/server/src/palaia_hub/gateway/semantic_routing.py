@@ -29,6 +29,7 @@ from typing import Annotated, Any
 
 from fastmcp import FastMCP
 from fastmcp.exceptions import NotFoundError, ToolError, ValidationError
+from fastmcp.server.dependencies import get_server
 from fastmcp.tools.base import Tool, ToolResult
 from pydantic import Field
 
@@ -55,6 +56,28 @@ def _score(query: str, tool: Tool) -> int:
     return score
 
 
+class SemanticRouter(FastMCP):
+    """The router a semantic-routing profile serves; holds the profile's full server.
+
+    Issue #850: ``find_tool`` and ``invoke_tool`` are module-level functions
+    that find the full server through the router they run on. Closures over
+    the full server, built anew on every profile rebuild, landed in FastMCP's
+    per-function caches and kept every earlier generation of the profile
+    alive with them.
+    """
+
+    def __init__(self, full_server: FastMCP, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self.full_server = full_server
+
+
+def _full_server() -> FastMCP:
+    router = get_server()
+    if not isinstance(router, SemanticRouter):
+        raise RuntimeError("find_tool and invoke_tool run only on a semantic-routing router")
+    return router.full_server
+
+
 def build_semantic_routing_server(profile: ProfileConfig, full_server: FastMCP) -> FastMCP:
     """The ``find_tool``/``invoke_tool`` router served in place of ``full_server``.
 
@@ -63,7 +86,7 @@ def build_semantic_routing_server(profile: ProfileConfig, full_server: FastMCP) 
             is used, for naming/instructions).
         full_server: the profile's fully-built ``FastMCP`` instance — every
             vault/stash tool it would otherwise expose directly. Kept
-            alive by closure; never mounted or served on its own.
+            alive by the router; never mounted or served on its own.
 
     The router carries ``full_server``'s own ``auth`` (issue #315): it is
     the surface actually served, so the profile's token verifier has to sit
@@ -73,7 +96,8 @@ def build_semantic_routing_server(profile: ProfileConfig, full_server: FastMCP) 
     already runs the profile's middleware chain, so copying it onto the
     router would apply every policy twice per call.
     """
-    router: FastMCP = FastMCP(
+    router = SemanticRouter(
+        full_server,
         name=f"palaia-gateway-{profile.path}-router",
         auth=full_server.auth,
         instructions=(
@@ -85,67 +109,66 @@ def build_semantic_routing_server(profile: ProfileConfig, full_server: FastMCP) 
             "The full tool surface is intentionally not listed here."
         ),
     )
-
-    @router.tool(
+    router.tool(
         name="find_tool",
         description=(
             "Search this profile's real tools by plain-language description of what "
             "you want to do. Returns the closest matches — each with its exact name "
             "and input schema, ready to pass to invoke_tool."
         ),
-    )
-    async def find_tool(
-        query: Annotated[str, Field(description="What you want to do, in plain language.")],
-        limit: Annotated[int, Field(description="Maximum matches to return.")] = DEFAULT_FIND_LIMIT,
-    ) -> ToolResult:
-        tools = await full_server.list_tools()
-        ranked = sorted(tools, key=lambda t: _score(query, t), reverse=True)
-        matches = [t for t in ranked if _score(query, t) > 0][: max(1, limit)]
-        payload = [
-            {
-                "name": t.name,
-                "description": t.description,
-                "input_schema": t.parameters,
-            }
-            for t in matches
-        ]
-        if not payload:
-            text = f"No tool matched {query!r}. This profile exposes {len(tools)} tool(s) in total."
-        else:
-            text = "\n".join(f"- {m['name']}: {m['description']}" for m in payload)
-        return ToolResult(content=text, structured_content={"matches": payload})
-
-    @router.tool(
+    )(find_tool)
+    router.tool(
         name="invoke_tool",
         description=(
             "Call one of this profile's real tools, by the exact name find_tool "
             "returned, with that tool's arguments. An unknown name or invalid "
             "arguments come back as an error result."
         ),
-    )
-    async def invoke_tool(
-        name: Annotated[str, Field(description="Exact tool name as returned by find_tool.")],
-        arguments: Annotated[
-            dict[str, Any] | None,
-            Field(
-                description=(
-                    "Arguments matching the input_schema find_tool returned; omit for none."
-                )
-            ),
-        ] = None,
-    ) -> ToolResult:
-        # Every way the wrapped call can be refused comes back as an error
-        # result from this tool itself: an unknown or hidden name
-        # (NotFoundError), arguments that do not match the real tool's schema
-        # (ValidationError — re-raised by `call_tool`, and otherwise logged
-        # by the router as an invalid call to `invoke_tool`), or the real
-        # tool's own ToolError.
-        try:
-            return await full_server.call_tool(name, arguments or {})
-        except (ToolError, NotFoundError, ValidationError) as exc:
-            return ToolResult(content=str(exc), is_error=True)
-
+    )(invoke_tool)
     return router
 
 
-__all__ = ["build_semantic_routing_server"]
+async def find_tool(
+    query: Annotated[str, Field(description="What you want to do, in plain language.")],
+    limit: Annotated[int, Field(description="Maximum matches to return.")] = DEFAULT_FIND_LIMIT,
+) -> ToolResult:
+    tools = await _full_server().list_tools()
+    ranked = sorted(tools, key=lambda t: _score(query, t), reverse=True)
+    matches = [t for t in ranked if _score(query, t) > 0][: max(1, limit)]
+    payload = [
+        {
+            "name": t.name,
+            "description": t.description,
+            "input_schema": t.parameters,
+        }
+        for t in matches
+    ]
+    if not payload:
+        text = f"No tool matched {query!r}. This profile exposes {len(tools)} tool(s) in total."
+    else:
+        text = "\n".join(f"- {m['name']}: {m['description']}" for m in payload)
+    return ToolResult(content=text, structured_content={"matches": payload})
+
+
+async def invoke_tool(
+    name: Annotated[str, Field(description="Exact tool name as returned by find_tool.")],
+    arguments: Annotated[
+        dict[str, Any] | None,
+        Field(
+            description=("Arguments matching the input_schema find_tool returned; omit for none.")
+        ),
+    ] = None,
+) -> ToolResult:
+    # Every way the wrapped call can be refused comes back as an error
+    # result from this tool itself: an unknown or hidden name
+    # (NotFoundError), arguments that do not match the real tool's schema
+    # (ValidationError — re-raised by `call_tool`, and otherwise logged
+    # by the router as an invalid call to `invoke_tool`), or the real
+    # tool's own ToolError.
+    try:
+        return await _full_server().call_tool(name, arguments or {})
+    except (ToolError, NotFoundError, ValidationError) as exc:
+        return ToolResult(content=str(exc), is_error=True)
+
+
+__all__ = ["SemanticRouter", "build_semantic_routing_server"]

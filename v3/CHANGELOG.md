@@ -286,6 +286,13 @@ capability a user would notice.
   name is one palaia did not start, the check says so, and the install
   stops before changing anything and gives the one command that installs
   palaia under another name. (#838)
+- **palaia no longer uses more memory after every change to a tool set.**
+  Each time a tool set was set up again (when you change it in the
+  dashboard, install an add-on, or an outside server you connected goes
+  offline or comes back), palaia kept the old copy of its tools in memory,
+  and with **Search for tools instead of listing them** switched on, the
+  whole old tool set. A palaia that runs for weeks no longer grows from
+  this. (#850)
 
 ## 3.0.0-rc15 — 2026-12-09 (release candidate)
 
