@@ -500,12 +500,16 @@ main() {
     # The helper prints the variable it is given; it holds no secret itself.
     printf '#!/bin/sh\nprintf "%%s\\n" "$SETUP_PW"\n' > "${askpass}" && chmod 700 "${askpass}" || exit 1
 
+    # On the server: a last line without its line break (valid for sshd)
+    # gets one first, so the setup key starts a line of its own and the key
+    # before it stays whole (issue #827).
+    local append="umask 077; mkdir -p .ssh && if tail -c 1 .ssh/authorized_keys 2>/dev/null | grep -q .; then echo >> .ssh/authorized_keys; fi && cat >> .ssh/authorized_keys"
     local added=1
     if SETUP_PW="${PW}" SSH_ASKPASS="${askpass}" SSH_ASKPASS_REQUIRE=force \
         ssh -o StrictHostKeyChecking=accept-new \
             -o PreferredAuthentications=password,keyboard-interactive \
             -o NumberOfPasswordPrompts=1 -o ConnectTimeout=15 "${target}" \
-            "umask 077; mkdir -p .ssh && cat >> .ssh/authorized_keys" < "${key}.pub"; then
+            "${append}" < "${key}.pub"; then
         added=0
     fi
     PW=""

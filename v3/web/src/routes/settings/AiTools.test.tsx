@@ -284,6 +284,55 @@ describe("Settings › AI tools", () => {
     expect(screen.getByTestId("ai-tool-codex")).not.toHaveClass("aitools-row--off");
   });
 
+  describe("after securing the server moved the tools (issue 826)", () => {
+    const moved = () =>
+      view(
+        [
+          row("claude", "Claude Code", { ...INSTALLED, state: "signed_out", signed_in: false }),
+          row("grok", "Grok Build"),
+        ],
+        {
+          helper: { version: "1", user: "palaia-tools", arch: "x86_64", glibc: "2.39", mem_mb: 8192 },
+          moved: { from_user: "ubuntu", tools: ["claude", "grok"] },
+        },
+      );
+
+    it("says why the tools need installing or signing in again, naming them", async () => {
+      fakeHub(moved());
+      renderPage();
+      const note = await screen.findByTestId("ai-tools-moved");
+      expect(note).toHaveTextContent("Sign in to your AI tools again");
+      expect(note).toHaveTextContent(
+        "Since this server was secured, palaia runs the AI tools as its own user palaia-tools, no longer as ubuntu. " +
+          "Their sign-ins stayed with ubuntu, and palaia doesn't use them. " +
+          "Install or sign in again below: Claude Code and Grok Build.",
+      );
+      expect(rowOf("claude").getByRole("button", { name: "Sign in" })).toBeInTheDocument();
+      expect(rowOf("grok").getByRole("button", { name: "Install" })).toBeInTheDocument();
+    });
+
+    it("says it in German for a German browser", async () => {
+      Object.defineProperty(navigator, "languages", { value: ["de-DE", "en"], configurable: true });
+      try {
+        fakeHub(moved());
+        renderPage();
+        expect(await screen.findByTestId("ai-tools-moved")).toHaveTextContent(
+          "Installiere sie oder melde dich unten erneut an: Claude Code und Grok Build.",
+        );
+      } finally {
+        Object.defineProperty(navigator, "languages", { value: ["en-US", "en"], configurable: true });
+      }
+    });
+
+    it("says nothing once nothing is left to do", async () => {
+      const hub = fakeHub({ ...moved(), moved: null });
+      renderPage();
+      await findRow("claude");
+      expect(hub.count("GET", "/api/ai-tools")).toBeGreaterThan(0);
+      expect(screen.queryByTestId("ai-tools-moved")).toBeNull();
+    });
+  });
+
   it("shows an unknown sign-in as unchecked, not as signed out, with no sign-in button", async () => {
     fakeHub(
       view([row("codex", "Codex", { ...INSTALLED, signed_in: null, state: "sign_in_unknown" })]),

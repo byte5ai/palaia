@@ -3,7 +3,11 @@
 Settings > AI tools and Settings > Model, and the model step of the setup:
 
 * ``GET /api/ai-tools`` / ``POST /api/ai-tools/refresh`` — what the host
-  helper finds on the palaia server, one row per tool with a plain state.
+  helper finds on the palaia server, one row per tool with a plain state,
+  and ``moved`` when securing the server moved the tools to the helper's own
+  user and some still need installing or signing in there (issue #826).
+* ``GET /api/ai-tools/moved`` — that move as the installer noted it, read
+  from the note alone without asking the helper, for the Overview.
 * ``POST /api/ai-tools/{tool}/install`` — the tool's official installer,
   its output streamed as NDJSON.
 * ``WS /api/ai-tools/{tool}/terminal`` — connects the browser's terminal
@@ -48,6 +52,7 @@ import contextlib
 import functools
 import json
 import logging
+import re
 from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
 from typing import Any, Literal, cast
@@ -112,6 +117,18 @@ ToolState = Literal[
     "not_installed", "signed_out", "sign_in_unknown", "signed_in", "cannot_confine", "checking"
 ]
 
+#: The note the installer leaves next to the helper's socket when securing
+#: the server moved the helper to its own user (``get-palaia.sh``,
+#: ``tools_helper_move``; issue #826): ``from=<account>`` and
+#: ``tools=<names>``, the tools that account had.
+MOVED_NOTE_NAME = "moved"
+_MOVED_NOTE_MAX_BYTES = 4096
+_ACCOUNT_NAME = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
+#: The states in which a tool a move left behind still needs the person.
+_NOT_YET_SIGNED_IN: frozenset[ToolState] = frozenset(
+    {"not_installed", "signed_out", "sign_in_unknown"}
+)
+
 
 # ---------------------------------------------------------------- shapes
 
@@ -144,6 +161,20 @@ class ToolOut(BaseModel):
     ram_warning: bool
 
 
+class MovedOut(BaseModel):
+    """Securing this server moved the AI tools from ``from_user`` to the
+    helper's own user (issue #826). Their sign-ins stayed with ``from_user``,
+    which palaia never reads or copies (SPEC-701)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    from_user: str
+    #: In ``AiToolsView``: the tools ``from_user`` had that are not installed
+    #: or not signed in here yet. From ``GET /api/ai-tools/moved``: every
+    #: tool ``from_user`` had.
+    tools: list[ToolName]
+
+
 class AiToolsView(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -151,6 +182,7 @@ class AiToolsView(BaseModel):
     reason: str | None = None
     helper: HelperOut | None = None
     tools: list[ToolOut] = Field(default_factory=list)
+    moved: MovedOut | None = None
 
 
 class SignOutOut(BaseModel):
@@ -271,20 +303,64 @@ def tool_state(row: ToolStatus) -> ToolState:
     return "checking"
 
 
-def _view(result: DetectResult) -> AiToolsView:
+def read_moved_note(path: Path | None) -> MovedOut | None:
+    """The installer's note on a move of the helper (:data:`MOVED_NOTE_NAME`),
+    or ``None`` when there is none or it names no account or tool."""
+    if path is None:
+        return None
+    try:
+        with path.open("rb") as handle:
+            raw = handle.read(_MOVED_NOTE_MAX_BYTES)
+    except OSError:
+        return None
+    fields: dict[str, str] = {}
+    for line in raw.decode("utf-8", "replace").splitlines():
+        key, sep, value = line.partition("=")
+        if sep:
+            fields[key.strip()] = value.strip()
+    from_user = fields.get("from", "")
+    names = [name for name in fields.get("tools", "").split() if name in TOOL_NAMES]
+    tools = cast("list[ToolName]", list(dict.fromkeys(names)))
+    if not _ACCOUNT_NAME.match(from_user) or not tools:
+        return None
+    return MovedOut(from_user=from_user, tools=tools)
+
+
+def moved_note_path(client: HelperClient) -> Path | None:
+    """The note sits next to the helper's socket (the folder the container
+    gets read-only)."""
+    if client.socket_path is None:
+        return None
+    return client.socket_path.parent / MOVED_NOTE_NAME
+
+
+def _view(result: DetectResult, note: MovedOut | None = None) -> AiToolsView:
     mem = result.helper.mem_mb
+    tools = [
+        ToolOut(
+            **row.model_dump(),
+            label=TOOL_LABELS.get(row.tool, row.tool),
+            state=tool_state(row),
+            ram_warning=mem < _RAM_NEEDS_MB.get(row.tool, 0),
+        )
+        for row in result.tools
+    ]
+    moved = None
+    # A note about a user the helper still runs as is not a move. A tool the
+    # move left behind stays named until palaia sees it signed in: one whose
+    # sign-in could not be checked just now is not known to be signed in.
+    if note is not None and note.from_user != result.helper.user:
+        states = {row.tool: row.state for row in tools}
+        waiting = [
+            tool for tool in note.tools if states.get(tool, "not_installed") in _NOT_YET_SIGNED_IN
+        ]
+        if waiting:
+            moved = MovedOut(from_user=note.from_user, tools=waiting)
     return AiToolsView(
         available=True,
         helper=HelperOut(**result.helper.model_dump()),
-        tools=[
-            ToolOut(
-                **row.model_dump(),
-                label=TOOL_LABELS.get(row.tool, row.tool),
-                state=tool_state(row),
-                ram_warning=mem < _RAM_NEEDS_MB.get(row.tool, 0),
-            )
-            for row in result.tools
-        ],
+        tools=tools,
+        moved=moved,
     )
 
 
@@ -387,7 +463,8 @@ def build_ai_tools_router(
         if reason is not None:
             return AiToolsView(available=False, reason=reason)
         try:
-            return _view(await client.detect(refresh=refresh))
+            result = await client.detect(refresh=refresh)
+            return _view(result, read_moved_note(moved_note_path(client)))
         except HelperUnavailable as exc:
             return AiToolsView(available=False, reason=str(exc))
         except (HelperError, HelperProtocolError) as exc:
@@ -402,6 +479,10 @@ def build_ai_tools_router(
     @_plain_errors
     async def refresh_ai_tools() -> AiToolsView:
         return await _detect(refresh=True)
+
+    @router.get("/api/ai-tools/moved", response_model=MovedOut | None)
+    async def get_ai_tools_moved() -> MovedOut | None:
+        return read_moved_note(moved_note_path(client))
 
     @router.post("/api/ai-tools/{tool}/install")
     @_plain_errors

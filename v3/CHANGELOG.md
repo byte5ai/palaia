@@ -69,6 +69,28 @@ capability a user would notice.
 
 ### Fixed
 
+- **Securing a server no longer leaves your AI tools unusable without a
+  word.** On a secured server the AI tools run under palaia's own user. A
+  server set up before that ran them under your account, so after securing
+  they were missing or signed out and nothing said why. Now the installer
+  installs the tools from your account's home again for palaia's user, and
+  the end of the install, the Overview and Settings › AI tools name the
+  tools to sign in to again (and any it could not install). Your account's
+  own sign-ins can't come along: palaia never reads or copies them. (#826)
+- **Adding your key no longer breaks your provider's key.** When the
+  server's list of SSH keys had no line break at its end, your key was
+  joined onto the last key in it, often your provider's, and that key
+  stopped working. The installer and the key helpers for Mac, Linux and
+  Windows now start your key on a line of its own. (#827)
+- **A restart during the setup page no longer leaves port 8420 open.**
+  The firewall opening for the setup page stayed for good when the server
+  restarted while the page was open. The installer's next run now takes it
+  out (unless a setup page is open right then), and the server check names
+  it while it is there. A rule of your own for that port stays. (#828)
+- **A Tailscale login can no longer join the server after the setup page
+  closed.** A login started on the page and finished after the page had
+  closed still added the server to that Tailscale network. Closing the page
+  now ends a login that is still waiting at Tailscale. (#751)
 - **Registry add-ons start with the settings their listing declares.** A
   listed add-on that names a setting with a fixed value or a default (for
   example a mode) now gets it; before, the add-on started without it and
@@ -180,6 +202,58 @@ capability a user would notice.
   empty while the older ones were already deleted. `palaia update
   --channel` also writes your compose file to the disk in one step, so a
   power cut can no longer leave it cut off. (#840)
+- **A Notion export imports to the same notes however it was unzipped.**
+  Notion puts every page into a folder `Export-<id>`; unzipped into a folder
+  of the zip's name, or zipped again, the notes landed under that folder
+  and got new addresses with each export. That folder is now left out, and
+  its table of contents too. (#759)
+- **An import that would leave your notes out asks first.** An Obsidian
+  vault (or another note app's) that also holds Claude Code's `MEMORY.md`
+  with its memory files, or a `GEMINI.md` with saved memories, was imported
+  as that AI tool, which took only its own files and silently dropped the
+  vault's notes. Now `auto` asks which one you mean. (#766)
+- **The import report lists every file it did not read.** Files a source
+  does not take (another tool's files, settings, session logs) are listed as
+  not imported instead of being left out silently; a hidden folder such as
+  `.obsidian/` is one line. (#766)
+- **A Markdown link with a file extension reaches that file.**
+  `[Goal](a.markdown)` next to `a.md` linked to `a.md`; it now links to
+  `a.markdown`. (#766)
+- **A Dendron link to another vault reaches that vault.**
+  `[[dendron://vaultB/root]]` in vault A linked to vault A's `root`; it now
+  resolves in vault B, and a vault the import does not have leaves the link
+  as written. (#766)
+- **A Gemini CLI memory over several lines comes in whole.** A saved memory
+  whose text went on in an indented line lost that line without a word;
+  now the line belongs to the memory. (#766)
+- **A Logseq block reference in code stays as written.** `((id))` inside
+  inline code or a code block was rewritten into a link. (#766)
+- **Two chat memories that start alike are both imported.** In a pasted
+  ChatGPT, Claude or Gemini memory, "Lives in / Leipzig" and "Lives in /
+  Dresden" over two lines each counted as one memory, and "Dresden." came
+  in on its own. Memories are now compared whole. (#767)
+- **A Notion database page is not written without its rows.** When the
+  database's CSV could not be read, its page came in as "0 rows" and a
+  later import with a readable CSV skipped it; now both are reported and
+  nothing is written. (#767)
+- **A MemPalace note waits for every one of its facts.** With `--as note`, a
+  listing with an unreadable entry still wrote the notes it might belong to,
+  incomplete for good; those notes are now held back with the reason. (#767)
+- **Roam `#tags` link to their page.** A plain `#Page` stayed as written
+  although the import promised a link like `#[[Page]]`. (#767)
+- **A reference to a Roam heading below the top level works.** The anchor
+  sat inside the bold heading text (`**Section ^id**`), so the reference
+  did not find the block. (#767)
+- **A block reference to the same page shows the block.** A Roam block
+  referring to a block of its own page, the usual case, showed "cycle"
+  instead of the block when read through recall; any note that embeds one
+  of its own blocks or sections now shows it. (#767)
+- **Evernote text that looks like markup stays text.** A note showing
+  `<em>` as text came in as an HTML tag; `*`, `[`, `_` and the like are now
+  escaped where Markdown would read them, as the Obsidian importer does. (#767)
+- **Evernote keeps the space before a styled word.** `Hello` followed by a
+  styled ` world`, or `see` before a link starting with a space, lost that
+  space. (#767)
 
 ## 3.0.0-rc15 — 2026-12-09 (release candidate)
 

@@ -1496,6 +1496,9 @@ WHAT_RUNS = (
     "person_accounts",
     "server_reasons",
     "server_line",
+    # The setup page's port in the firewall line (#828).
+    "setup_rules",
+    "setup_page_open",
 )
 
 #: A stand-in for `docker`, driven by files in $FAKE: ps.txt (the `ps -a`
@@ -1662,6 +1665,7 @@ def _sh(tmp_path: Path, body: str, look: str = "", **env: str) -> subprocess.Com
         "ADDONS_CONTAINER": "palaia-addons",
         "CONTROL_VOLUME": "palaia_addons_control",
         "PALAIA_INSTALLED_BY": "ubuntu",
+        "SETUP_RULE_NOTE": SETUP_RULE_NOTE,
         **_server_paths(tmp_path),
     }
     return _run(
@@ -2320,7 +2324,7 @@ def test_the_check_runs_here_and_starts_no_install(tmp_path: Path) -> None:
 #: Commands the install may run in check mode: each only reads.
 READ_ONLY_CALLS = re.compile(
     r"^(docker (ps|inspect|volume inspect) .*|ss .*|ps .*|tailscale (ip|status).*"
-    r"|ufw status.*|python3 - look .*"
+    r"|ufw status.*|ufw show added|python3 - look .*"
     # The `server:` line (#823): whether a firewall service runs or starts.
     r"|systemctl (is-active|is-enabled) --quiet (firewalld|nftables|netfilter-persistent)"
     # The image choice (resolve_image): GETs on the registry's read API.
@@ -2843,7 +2847,19 @@ SECURE_FUNCTIONS = (
     "harden_confirm",
     "harden_undo",
     "harden_step",
+    # The setup page's temporary firewall rule (#828).
+    "ufw_allows_everyone",
+    "setup_rules",
+    "setup_page_open",
+    "open_setup_rule",
+    "drop_setup_rules",
+    "cleanup",
 )
+
+#: The comment that marks the setup page's firewall rule as palaia's.
+_NOTE = re.search(r'^SETUP_RULE_NOTE="(.*)"$', SCRIPT.read_text(encoding="utf-8"), re.M)
+assert _NOTE, "get-palaia.sh no longer sets SETUP_RULE_NOTE"
+SETUP_RULE_NOTE = _NOTE.group(1)
 
 #: Stand-ins, each logging "<name> <args>" to $FAKE/calls.log first. State
 #: lives in $FAKE: ufw (status, its incoming default; its rules in
@@ -2886,7 +2902,16 @@ case "$1" in
       fi
       printf '\n%-27s%-12s%s\n' To Action From
       printf '%-27s%-12s%s\n' -- ------ ----
-      sed -n 's/^### tuple ### //p' "$rules"
+      # A port rule as ufw prints it ("8420/tcp  ALLOW  Anywhere  # note");
+      # the others as they are kept.
+      sed -n 's/^### tuple ### //p' "$rules" | while IFS= read -r rule; do
+        case "$rule" in
+          [0-9]*)
+            note="$(printf '%s\n' "$rule" | sed -n "s/.* comment '\\(.*\\)'\$/  # \\1/p")"
+            printf '%-27s%-12s%s%s\n' "${rule%% *}" ALLOW Anywhere "$note" ;;
+          *) echo "$rule" ;;
+        esac
+      done
     fi
     exit 0 ;;
   show)
@@ -3165,6 +3190,10 @@ class Server:
             "UFW_SHIPPED": str(self.path("usr/share/ufw")),
             "UFW_DEFAULTS": str(self.path("etc/default/ufw")),
             "TAILSCALE_UDP_PORT": "41641",
+            "SETUP_RULE_NOTE": SETUP_RULE_NOTE,
+            "PORT": "8420",
+            "UFW_OPENED": "0",
+            "KEYFILE": "",
         }
         script = self.root / "run.sh"
         script.write_text("set -eu\n" + HELPERS + functions + body, encoding="utf-8")
@@ -3402,6 +3431,49 @@ def test_prepare_makes_the_persons_account_and_switches_the_basics_on(
     assert _exact(server, "internet")
     assert not server.path("etc/ssh/sshd_config.d/00-palaia-hardening.conf").exists()
     assert "anna" not in result.stderr
+
+
+@pytest.mark.parametrize("ending", ["", "\n"], ids=["no-final-line-break", "final-line-break"])
+def test_prepare_adds_the_key_on_a_line_of_its_own_and_keeps_every_key_whole(
+    tmp_path: Path, person_key: str, ending: str
+) -> None:
+    """#827: an authorized_keys whose last line lacks its line break is valid
+    for sshd. The person's key then starts a line of its own, both keys stay
+    whole and sshd's parser (ssh-keygen reads authorized_keys the same way)
+    finds both; nothing else in the file changes."""
+    server = _new_server(tmp_path)
+    folder = tmp_path / "provider-key"
+    folder.mkdir()
+    subprocess.run(
+        [
+            "ssh-keygen",
+            *("-q", "-t", "ed25519", "-N", "", "-C", "provider@console"),
+            *("-f", str(folder / "k")),
+        ],
+        check=True,
+        timeout=30,
+        stdin=subprocess.DEVNULL,
+    )
+    provider_key = (folder / "k.pub").read_text(encoding="utf-8").strip()
+    keys = server.path("home/ubuntu/.ssh/authorized_keys")
+    keys.write_text(provider_key + ending, encoding="utf-8")
+
+    result = _prepare(server, person_key)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    body = " ".join(person_key.split()[:2])
+    assert keys.read_text(encoding="utf-8") == f"{provider_key}\n{body}\n"
+    found = subprocess.run(
+        ["ssh-keygen", "-l", "-f", str(keys)],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=True,
+        stdin=subprocess.DEVNULL,
+    ).stdout.splitlines()
+    assert len(found) == 2, found
+    assert found[0].endswith(" provider@console (ED25519)"), found
+    assert found[1].endswith(" (ED25519)"), found
 
 
 def test_prepare_again_changes_nothing_it_did_before(tmp_path: Path, person_key: str) -> None:
@@ -4563,3 +4635,168 @@ def test_a_server_palaia_secures_says_how_far_it_got(
         f"provider=ubuntu\n{state}\nclosed_at=1765360000\n", encoding="utf-8"
     )
     assert _verdict(server).startswith(start), _verdict(server)
+
+
+# --- the setup page's temporary firewall rule (#828) ----------------------------
+
+#: The setup page as `ps -eo args=` lists it while it is open.
+_PAGE_PROCESS = (
+    "4242 python3 /opt/palaia/setup-page.py --port 8420 --hub-port 8420 --port-80 1"
+    " --hostname palaia\n"
+)
+
+
+def _page(server: Server, open_: bool) -> None:
+    """A setup page is open (its process runs) or not (a restart ended it)."""
+    listed = server.fake / "ps"
+    if open_:
+        listed.write_text(_PAGE_PROCESS, encoding="utf-8")
+    elif listed.exists():
+        listed.unlink()
+
+
+def _setup_rules(server: Server) -> list[str]:
+    return [rule for rule in server.ufw_rules() if SETUP_RULE_NOTE in rule]
+
+
+def _interrupted_page_run(server: Server) -> None:
+    """A run without a key opens the page's port, then the server restarts
+    while the page is open: no EXIT trap, so the rule stays."""
+    _page(server, True)
+    opened = server.run('open_setup_rule\necho "opened=$UFW_OPENED"\n')
+    assert opened.returncode == 0, opened.stdout + opened.stderr
+    assert "opened=1" in opened.stdout
+    assert _setup_rules(server) == [f"8420/tcp comment '{SETUP_RULE_NOTE}'"]
+    _page(server, False)
+
+
+@pytest.mark.parametrize("firewall", ["palaia", "own"])
+@pytest.mark.parametrize("next_run", ["with-a-key", "the-page-again", "securing-step"])
+def test_a_setup_page_rule_a_restart_left_is_gone_after_the_next_run(
+    tmp_path: Path, person_key: str, firewall: str, next_run: str
+) -> None:
+    """#828: the rule carries palaia's comment, so the next run takes it out
+    whatever path it takes (a key, the page again, a securing step); every
+    other rule stays."""
+    if firewall == "palaia":
+        server = _prepared(tmp_path, person_key)
+    else:
+        if next_run == "securing-step":
+            pytest.skip("palaia secures only a server whose firewall it set up")
+        server = _new_server(tmp_path, ufw="active")
+        assert server.run("ufw allow 2222/tcp\n").returncode == 0
+    before = server.ufw_rules()
+    _interrupted_page_run(server)
+
+    if next_run == "with-a-key":
+        # The run's start, before any path: nothing here opens a page.
+        result = server.run("drop_setup_rules\n")
+    elif next_run == "the-page-again":
+        result = server.run(
+            'open_setup_rule\necho "during: $(ufw show added | grep -c "palaia setup page")"\n'
+            'echo "opened=$UFW_OPENED"\ncleanup\n'
+        )
+        assert "during: 1" in result.stdout and "opened=1" in result.stdout, result.stdout
+    else:
+        result = _prepare(server, person_key)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert _setup_rules(server) == []
+    assert server.ufw_rules() == before
+    if firewall == "palaia":
+        assert _exact(server, "internet")
+    if next_run != "the-page-again":
+        assert "took out port 8420/tcp, which a setup page left open" in result.stdout
+
+
+def test_a_setup_page_rule_stays_while_a_page_is_open(tmp_path: Path, person_key: str) -> None:
+    """Another run's page is open: its rule is that run's to take out, at
+    its end; a securing step meanwhile leaves it."""
+    server = _prepared(tmp_path, person_key)
+    _page(server, True)
+    assert server.run("open_setup_rule\n").returncode == 0
+
+    result = server.run("drop_setup_rules\n")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert _setup_rules(server) == [f"8420/tcp comment '{SETUP_RULE_NOTE}'"]
+    assert not [c for c in server.calls() if c.startswith("ufw delete")]
+
+
+def test_a_rule_of_the_persons_own_for_the_setup_pages_port_stays(tmp_path: Path) -> None:
+    """Their own 8420 rule (without palaia's comment) lets the page in
+    already: no run adds, adopts or takes out anything there."""
+    server = _new_server(tmp_path, ufw="active")
+    assert server.run("ufw allow 8420/tcp\n").returncode == 0
+    _page(server, True)
+
+    result = server.run('open_setup_rule\necho "opened=$UFW_OPENED"\ncleanup\n')
+    _page(server, False)
+    after = server.run("drop_setup_rules\n")
+
+    assert result.returncode == 0 and after.returncode == 0, result.stderr + after.stderr
+    assert "opened=0" in result.stdout
+    assert server.ufw_rules() == ["8420/tcp"]
+    assert not [c for c in server.calls() if c.startswith("ufw delete")]
+
+
+def test_close_takes_out_a_setup_page_rule_a_restart_left_and_closes(
+    tmp_path: Path, person_key: str
+) -> None:
+    """Without it, close refused palaia's own firewall as holding rules
+    palaia did not make; with it, close ends with exactly palaia's rules."""
+    server = _secured(tmp_path, person_key)
+    _interrupted_page_run(server)
+
+    result = _close(server)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert server.ufw_rules() == [
+        "in on tailscale0 comment 'palaia: your Tailscale network'",
+        "41641/udp comment 'palaia: Tailscale direct connections'",
+    ]
+    assert "it lets in only your Tailscale network" in result.stdout
+
+
+@pytest.mark.parametrize("page_open", [False, True])
+def test_the_check_names_a_setup_page_rule(tmp_path: Path, page_open: bool) -> None:
+    """The check changes nothing, so it says what the firewall lets in: the
+    setup page's port too, while a page is open or after a restart left it."""
+    fake = _server(tmp_path, ufw="Status: active\n")
+    (fake / "added.txt").write_text(
+        "Added user rules (see 'ufw status' for running firewall):\n"
+        "ufw allow 22/tcp\n"
+        f"ufw allow 8420/tcp comment '{SETUP_RULE_NOTE}'\n",
+        encoding="utf-8",
+    )
+    _stub(
+        tmp_path,
+        "ufw",
+        f'case "$1" in status) cat "{fake / "ufw.txt"}" ;; '
+        f'show) cat "{fake / "added.txt"}" ;; esac\n'
+        "exit 0\n",
+    )
+    if page_open:
+        _stub(tmp_path, "ps", f"echo '{_PAGE_PROCESS.strip()}'\n")
+
+    result = _sh(tmp_path, "check_report\n")
+
+    assert result.returncode == 0, result.stderr
+    line = next(x for x in result.stdout.splitlines() if "firewall (ufw)" in x)
+    if page_open:
+        assert "While the setup page is open it also lets in 8420/tcp" in line, line
+    else:
+        assert "It also still lets in 8420/tcp, left open by a setup page" in line, line
+        assert "the installer's next run takes that out" in line, line
+
+
+def test_every_run_and_every_securing_step_looks_for_a_setup_page_rule() -> None:
+    """The run's start takes a leftover out before any path (a key, a server
+    on its tailnet, an update), outside any condition; the page's path opens
+    the port through open_setup_rule; every securing step starts with it."""
+    text = SCRIPT.read_text(encoding="utf-8")
+    main = text.split("\nadopt_installed_ports\n", 1)[1].split("\nkeep_cloud_choice\n", 1)[0]
+    assert "\ndrop_setup_rules </dev/null" in main, main
+    assert "\n        free_setup_port\n        open_setup_rule\n" in text
+    step = _function("harden_step")
+    assert step.index("drop_setup_rules") < step.index("case")

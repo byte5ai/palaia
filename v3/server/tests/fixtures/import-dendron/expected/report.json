@@ -6,8 +6,8 @@
   "dry_run": false,
   "created": 3,
   "already_imported": 0,
-  "unmappable": 1,
-  "total": 4,
+  "unmappable": 2,
+  "total": 5,
   "items": [
     {
       "source_path": "vault/project.orion.md",
@@ -35,6 +35,10 @@
     }
   ],
   "skipped": [
+    {
+      "source_path": "dendron.yml",
+      "reason": "Dendron workspace settings; read for the vault names, not imported"
+    },
     {
       "source_path": "vault/root.schema.yml",
       "reason": "Dendron schema (a hierarchy template), not a note"

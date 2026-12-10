@@ -719,6 +719,35 @@
         }
       }
     },
+    "/api/ai-tools/moved": {
+      "get": {
+        "tags": [
+          "ai-tools"
+        ],
+        "summary": "Get Ai Tools Moved",
+        "operationId": "get_ai_tools_moved_api_ai_tools_moved_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/MovedOut"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Get Ai Tools Moved Api Ai Tools Moved Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/ai-tools/{tool}/install": {
       "post": {
         "tags": [
@@ -1135,6 +1164,16 @@
             },
             "type": "array",
             "title": "Tools"
+          },
+          "moved": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MovedOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -1853,6 +1892,35 @@
           "curator_active"
         ],
         "title": "ModelView"
+      },
+      "MovedOut": {
+        "properties": {
+          "from_user": {
+            "type": "string",
+            "title": "From User"
+          },
+          "tools": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "claude",
+                "codex",
+                "agy",
+                "grok"
+              ]
+            },
+            "type": "array",
+            "title": "Tools"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "from_user",
+          "tools"
+        ],
+        "title": "MovedOut",
+        "description": "Securing this server moved the AI tools from ``from_user`` to the\nhelper's own user (issue #826). Their sign-ins stayed with ``from_user``,\nwhich palaia never reads or copies (SPEC-701)."
       },
       "OwnerAccountState": {
         "properties": {
@@ -2579,6 +2647,7 @@
             "enum": [
               "not_installed",
               "signed_out",
+              "sign_in_unknown",
               "signed_in",
               "cannot_confine",
               "checking"

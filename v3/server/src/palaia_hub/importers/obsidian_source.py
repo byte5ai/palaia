@@ -53,6 +53,8 @@ SCORE = 45
 class ObsidianSource(MarkdownSource):
     name = "obsidian"
     label = "Obsidian vault"
+    #: A note app: the whole folder is its notes (registry: ``note_vault``).
+    note_vault = True
 
     def wants(self, path: str) -> bool:
         return not in_hidden_folder(path)

@@ -448,6 +448,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/ai-tools/moved": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Ai Tools Moved */
+        get: operations["get_ai_tools_moved_api_ai_tools_moved_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/ai-tools/{tool}/install": {
         parameters: {
             query?: never;
@@ -598,6 +615,7 @@ export interface components {
             helper?: components["schemas"]["HelperOut"] | null;
             /** Tools */
             tools?: components["schemas"]["ToolOut"][];
+            moved?: components["schemas"]["MovedOut"] | null;
         };
         /**
          * ApiModelSettings
@@ -805,6 +823,18 @@ export interface components {
             runner_override: boolean;
             /** Curator Active */
             curator_active: boolean;
+        };
+        /**
+         * MovedOut
+         * @description Securing this server moved the AI tools from ``from_user`` to the
+         *     helper's own user (issue #826). Their sign-ins stayed with ``from_user``,
+         *     which palaia never reads or copies (SPEC-701).
+         */
+        MovedOut: {
+            /** From User */
+            from_user: string;
+            /** Tools */
+            tools: ("claude" | "codex" | "agy" | "grok")[];
         };
         /**
          * OwnerAccountState
@@ -1017,7 +1047,7 @@ export interface components {
              * State
              * @enum {string}
              */
-            state: "not_installed" | "signed_out" | "signed_in" | "cannot_confine" | "checking";
+            state: "not_installed" | "signed_out" | "sign_in_unknown" | "signed_in" | "cannot_confine" | "checking";
             /** Ram Warning */
             ram_warning: boolean;
         };
@@ -1850,6 +1880,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AiToolsView"];
+                };
+            };
+        };
+    };
+    get_ai_tools_moved_api_ai_tools_moved_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MovedOut"] | null;
                 };
             };
         };

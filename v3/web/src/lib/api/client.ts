@@ -1048,6 +1048,16 @@ export interface AiToolsHelper {
   mem_mb: number;
 }
 
+/** Securing the server moved the AI tools to palaia's own user (issue
+ * 826): their sign-ins stayed with the account they ran as before. */
+export interface AiToolsMoved {
+  /** The account the tools ran as before. */
+  from_user: string;
+  /** In `AiToolsView`: the tools still to install or sign in to. From
+   * `GET /api/ai-tools/moved`: every tool that account had. */
+  tools: AiToolName[];
+}
+
 export interface AiToolsView {
   /** False where this install has no helper (compose and store installs,
    * or the installer's option was declined). */
@@ -1055,6 +1065,8 @@ export interface AiToolsView {
   reason: string | null;
   helper: AiToolsHelper | null;
   tools: AiToolRow[];
+  /** Set while tools a move left behind still need installing or signing in. */
+  moved?: AiToolsMoved | null;
 }
 
 /** One line of an install's streamed answer. */
@@ -1949,6 +1961,9 @@ export const api = {
   aiTools: () => getJson<AiToolsView>("/api/ai-tools"),
   /** Detect again, skipping the helper's cache ("Check again"). */
   refreshAiTools: () => postJson<AiToolsView>("/api/ai-tools/refresh", {}),
+  /** The installer's note on a move of the tools (issue 826), read without
+   * asking the helper; `null` when nothing moved. */
+  aiToolsMoved: () => getJson<AiToolsMoved | null>("/api/ai-tools/moved"),
   /** Run the tool's official installer; its output arrives line by line. */
   installAiTool: (tool: AiToolName, onLine: (line: AiToolInstallLine) => void) =>
     postForLines(`/api/ai-tools/${seg(tool)}/install`, (line) =>

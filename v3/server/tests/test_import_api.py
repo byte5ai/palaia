@@ -190,6 +190,31 @@ def test_files_two_sources_claim_alike_ask_which(
         ]
 
 
+def test_an_upload_for_a_named_source_lists_the_files_it_does_not_read(
+    client: TestClient,
+) -> None:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr(".obsidian/app.json", b"{}\n")
+        archive.writestr("MEMORY.md", b"- [Orion](Orion.md)\n")
+        archive.writestr("Orion.md", b"---\ntype: project\n---\nOrion\n")
+        archive.writestr("notes/a.md", b"# A\n")
+
+    preview = _preview(client, buffer.getvalue(), source="claude-code")
+
+    assert preview.status_code == 200, preview.text
+    report = preview.json()
+    assert [item["source_path"] for item in report["items"]] == ["MEMORY.md", "Orion.md"]
+    label = registry.get_source("claude-code").label
+    assert report["skipped"] == [
+        {
+            "source_path": ".obsidian/",
+            "reason": registry.HIDDEN_FOLDER_REASON.format(count=1, plural=""),
+        },
+        {"source_path": "notes/a.md", "reason": registry.LEFT_OUT_REASON.format(label=label)},
+    ]
+
+
 @pytest.mark.parametrize(
     ("body", "params", "complaint"),
     [

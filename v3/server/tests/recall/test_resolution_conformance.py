@@ -91,6 +91,10 @@ _ENTRY_AND_CODES: dict[str, tuple[str, tuple[str, ...]]] = {
     "scenario-missing-target": ("entry.md", (EMBED_MISSING,)),
     "scenario-simple-cycle": ("note-a.md", (EMBED_CYCLE,)),
     "scenario-self-cycle": ("note-self.md", (EMBED_CYCLE,)),
+    # A node is what an embed addresses: a note's own block or section is
+    # no cycle, a block whose line embeds that block is.
+    "scenario-same-note-anchors": ("release-plan.md", ()),
+    "scenario-block-self-cycle": ("loop-note.md", (EMBED_CYCLE,)),
     # The depth cap has no warning code in §9.1's closed list, and the
     # scenario's footer says so explicitly.
     "scenario-depth-cap-chain": ("chain-01.md", ()),

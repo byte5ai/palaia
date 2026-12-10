@@ -25,6 +25,7 @@ import {
   StatusPill,
 } from "../components";
 import type {
+  AiToolsMoved,
   BackupTargetsResponse,
   FunnelStatus,
   RecentChange,
@@ -84,6 +85,35 @@ function indexPercent(progress: IndexProgress): number {
 type BackupState = BackupTargetsResponse | "needs-sign-in" | null | undefined;
 
 const CELEBRATION_KEY = "palaia.overview.first-note-seen";
+/** Issue 826: which move of the AI tools this viewer dismissed. */
+const TOOLS_MOVED_KEY = "palaia.overview.ai-tools-moved-seen";
+
+function movedSignature(moved: AiToolsMoved): string {
+  return `${moved.from_user}:${moved.tools.join(",")}`;
+}
+
+function readValue(key: string): string | null {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeValue(key: string, value: string): void {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // a per-viewer convenience: it just shows again next time
+  }
+}
+
+const TOOL_LABELS: Record<string, string> = {
+  claude: "Claude Code",
+  codex: "Codex",
+  agy: "Antigravity",
+  grok: "Grok Build",
+};
 
 function readFlag(key: string): boolean {
   try {
@@ -145,6 +175,8 @@ export function Home() {
   const [funnel, setFunnel] = useState<FunnelStatus | null>(null);
   const [loadedChanges, setLoadedChanges] = useState<RecentChange[]>([]);
   const [celebrationSeen, setCelebrationSeen] = useState(() => readFlag(CELEBRATION_KEY));
+  const [toolsMoved, setToolsMoved] = useState<AiToolsMoved | null>(null);
+  const [toolsMovedSeen, setToolsMovedSeen] = useState(() => readValue(TOOLS_MOVED_KEY));
   const feed = buildFeed(stream.recentChanges, loadedChanges);
   const health = hubHealth(stream);
 
@@ -175,6 +207,14 @@ export function Home() {
       })
       .catch(() => {
         if (!cancelled) setTokens([]);
+      });
+    api
+      .aiToolsMoved()
+      .then((value) => {
+        if (!cancelled) setToolsMoved(value);
+      })
+      .catch(() => {
+        // older hubs: nothing to say about the AI tools here
       });
     api
       .setupStatus()
@@ -409,6 +449,40 @@ export function Home() {
       {vaults === null && !vaultsError && !unreachable ? <LoadingState label="Loading your overview…" /> : null}
 
       {setup?.restart_required ? <RestartCallout supported={setup.restart_supported} /> : null}
+
+      {toolsMoved && toolsMovedSeen !== movedSignature(toolsMoved) ? (
+        <div data-testid="ai-tools-moved">
+          <Callout
+            tone="warn"
+            title="Sign in to your AI tools again"
+            actions={
+              <>
+                <LinkButton size="sm" variant="primary" to="/settings/ai-tools">
+                  Open AI tools
+                </LinkButton>
+                <Button
+                  size="sm"
+                  variant="plain"
+                  onClick={() => {
+                    const signature = movedSignature(toolsMoved);
+                    writeValue(TOOLS_MOVED_KEY, signature);
+                    setToolsMovedSeen(signature);
+                  }}
+                >
+                  Dismiss
+                </Button>
+              </>
+            }
+          >
+            Since this server was secured, palaia runs the AI tools as its own user, no longer as{" "}
+            {toolsMoved.from_user}. Their sign-ins stayed with {toolsMoved.from_user}. Check{" "}
+            {new Intl.ListFormat("en", { type: "conjunction" }).format(
+              toolsMoved.tools.map((tool) => TOOL_LABELS[tool] ?? tool),
+            )}{" "}
+            under Settings › AI tools, and install or sign in again where it asks.
+          </Callout>
+        </div>
+      ) : null}
 
       {showCelebration ? (
         <div data-testid="first-memory-celebration">

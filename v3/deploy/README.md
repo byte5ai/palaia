@@ -430,7 +430,11 @@ palaia never reads, copies or stores them.
   update button's, a root shell) keeps the user the run before chose; a run
   with `sudo` from another account moves the helper to that account. On a
   server palaia secures (issue #823) it always runs as `palaia-tools`,
-  whoever ran the installer.
+  whoever ran the installer. When that moves a helper that ran as your
+  account, the installer installs the tools from your home again for
+  `palaia-tools`; your sign-ins stay with your account (palaia never reads
+  or copies them), so the end of the install and the dashboard (Overview,
+  Settings › AI tools) name the tools to sign in to again (issue #826).
 - **How the hub reaches it.** A Unix socket, `/var/lib/palaia-tools/helper.sock`
   (systemd `palaia-tools.socket`, which starts `palaia-tools.service` on the
   first request): no TCP port, nothing on the network. The socket belongs to

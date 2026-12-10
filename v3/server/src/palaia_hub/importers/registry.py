@@ -13,7 +13,15 @@ a marker only that tool writes (``logseq/config.edn``, a v2 tier folder),
 tool), ``10`` for a generic fallback (any Markdown folder). The highest
 score wins; two sources sharing the highest non-zero score is an
 :class:`AmbiguousSourceError` naming both — the caller asks the user, the
-registry never picks silently.
+registry never picks silently. Nor does it let a source that reads only
+some files of a folder (an AI tool's memory files, an ``.enex``) win over a
+note app that recognised the folder as its vault (``note_vault = True`` on
+the source: Obsidian, Logseq, …) while leaving that vault's notes out: that
+is an :class:`AmbiguousSourceError` too.
+
+**Files a source does not read** (``wants`` is ``False``) are not imported
+and are listed in the report (:func:`left_out`): each file on its own line,
+the files of a hidden folder (``.obsidian/``, ``.trash/``) as one line.
 """
 
 from __future__ import annotations
@@ -24,7 +32,8 @@ from collections.abc import Iterable, Sequence
 from functools import cache
 from typing import Protocol, runtime_checkable
 
-from .items import SourceItem
+from .items import LoadResult, SourceItem, is_ignored, path_sort_key
+from .markdown import is_markdown
 from .models import ImportOptions, MappedNote, SkippedItem
 
 #: The source modules, relative to this package, in listing order. One
@@ -62,6 +71,13 @@ SOURCE_MODULES: tuple[str, ...] = (
 #: The name callers pass to let the hub detect the source.
 AUTO = "auto"
 
+#: Report line for a file the chosen source does not read.
+LEFT_OUT_REASON = "the {label} import does not read this file; not imported"
+#: Report line for the files of a hidden folder the chosen source does not read.
+HIDDEN_FOLDER_REASON = (
+    "{count} file{plural} in a hidden folder (app settings, trash or version control); not imported"
+)
+
 _NAME_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 
 
@@ -83,9 +99,15 @@ class ImportSource(Protocol):
     def wants(self, path: str) -> bool:
         """Whether ``path`` belongs to this source at all.
 
-        ``False`` drops the file silently (a v2 store's ``palaia.db``, an
-        Obsidian vault's ``.obsidian/``); everything this returns ``True``
-        for is either mapped or reported as skipped with a reason.
+        ``False`` leaves the file out unread (a v2 store's ``palaia.db``, an
+        Obsidian vault's ``.obsidian/``); the report lists it as not
+        imported (:func:`left_out`). Everything this returns ``True`` for is
+        either mapped or reported as skipped with a reason.
+
+        A source may set ``note_vault = True``: a note app whose export is a
+        whole folder of notes (a vault, a graph, a workspace). Auto-detection
+        then asks rather than let a source that reads only some of the files
+        win over it (see the module doc).
         """
         ...
 
@@ -109,15 +131,29 @@ class NoSourceDetectedError(ValueError):
 
 
 class AmbiguousSourceError(ValueError):
-    """Auto-detection found several equally likely sources: ask the user."""
+    """Auto-detection found several likely sources: ask the user.
 
-    def __init__(self, candidates: Sequence[ImportSource]) -> None:
+    ``candidates[0]`` leads; with ``vault_notes_left_out`` the others are note
+    apps whose vault the files are, and importing them as the leader would
+    leave that vault's notes out.
+    """
+
+    def __init__(
+        self, candidates: Sequence[ImportSource], *, vault_notes_left_out: bool = False
+    ) -> None:
         self.candidates = tuple(candidates)
         names = ", ".join(f"{source.name} ({source.label})" for source in self.candidates)
+        if vault_notes_left_out:
+            what = (
+                f"these files are a note app's vault that also holds files another tool "
+                f"writes: {names}. Imported as {self.candidates[0].name}, only that "
+                f"tool's files would come in and the vault's notes would be left out"
+            )
+        else:
+            what = f"these files match several import sources equally well: {names}"
         super().__init__(
-            f"these files match several import sources equally well: {names}. "
-            f"Fix: ask the user which tool they come from and pass that source name "
-            f"instead of {AUTO!r}."
+            f"{what}. Fix: ask the user which tool they come from and pass that source "
+            f"name instead of {AUTO!r}."
         )
 
 
@@ -153,11 +189,19 @@ def get_source(name: str) -> ImportSource:
     return known[name]
 
 
+def is_note_vault(source: ImportSource) -> bool:
+    """Whether ``source`` is a note app that imports a whole folder of notes."""
+    return getattr(source, "note_vault", False) is True
+
+
 def detect_source(items: Sequence[SourceItem]) -> ImportSource:
     """The single source that recognises ``items`` best.
 
     Raises :class:`NoSourceDetectedError` when none does and
-    :class:`AmbiguousSourceError` when the best score is shared.
+    :class:`AmbiguousSourceError` when the best score is shared, or when
+    the best source would leave out notes of a note app's vault that the
+    files also are (a ``MEMORY.md`` with typed memory files in an Obsidian
+    vault, a ``GEMINI.md`` with saved memories in one).
     """
     scored = [(source.detect(items), source) for source in sources().values()]
     best = max((score for score, _ in scored), default=0)
@@ -169,7 +213,80 @@ def detect_source(items: Sequence[SourceItem]) -> ImportSource:
     leaders = [source for score, source in scored if score == best]
     if len(leaders) > 1:
         raise AmbiguousSourceError(leaders)
-    return leaders[0]
+    leader = leaders[0]
+    if not is_note_vault(leader):
+        vaults = [
+            source
+            for score, source in scored
+            if score > 0 and is_note_vault(source) and _leaves_out_notes(leader, source, items)
+        ]
+        if vaults:
+            raise AmbiguousSourceError([leader, *vaults], vault_notes_left_out=True)
+    return leader
+
+
+def _leaves_out_notes(
+    source: ImportSource, vault: ImportSource, items: Sequence[SourceItem]
+) -> bool:
+    return any(
+        is_markdown(item.path) and vault.wants(item.path) and not source.wants(item.path)
+        for item in items
+    )
+
+
+def left_out(paths: Iterable[str], source: ImportSource) -> list[SkippedItem]:
+    """The report lines for files ``source`` does not read, in path order:
+    one per file, one per hidden folder (``.obsidian/``) for the files in it."""
+    hidden: dict[str, int] = {}
+    order: list[str] = []
+    for path in sorted(paths, key=path_sort_key):
+        parts = path.split("/")
+        depth = next((i for i, part in enumerate(parts[:-1]) if part.startswith(".")), None)
+        if depth is None:
+            order.append(path)
+            continue
+        folder = "/".join(parts[: depth + 1]) + "/"
+        if folder not in hidden:
+            hidden[folder] = 0
+            order.append(folder)
+        hidden[folder] += 1
+    reason = LEFT_OUT_REASON.format(label=source.label)
+    return [
+        SkippedItem(
+            key,
+            HIDDEN_FOLDER_REASON.format(count=hidden[key], plural="" if hidden[key] == 1 else "s")
+            if key in hidden
+            else reason,
+        )
+        for key in order
+    ]
+
+
+class LoaderFilter:
+    """``source.wants`` as a loader's path filter, noting what it leaves out.
+
+    A loader given this filter reads only the files ``source`` reads (a
+    large ``~/.claude`` is not read whole for its memory files); the paths
+    it rejected (version-control folders and OS clutter aside) are added to
+    the load by :meth:`add_left_out`, so the report lists them like those of
+    an ``auto`` import.
+    """
+
+    def __init__(self, source: ImportSource) -> None:
+        self.source = source
+        self.rejected: list[str] = []
+
+    def __call__(self, path: str) -> bool:
+        if self.source.wants(path):
+            return True
+        if not is_ignored(path):
+            self.rejected.append(path)
+        return False
+
+    def add_left_out(self, load: LoadResult) -> LoadResult:
+        reason = LEFT_OUT_REASON.format(label=self.source.label)
+        load.skipped.extend(SkippedItem(path, reason) for path in self.rejected)
+        return load
 
 
 def resolve_source(name: str, items: Sequence[SourceItem]) -> tuple[ImportSource, bool]:
@@ -181,13 +298,18 @@ def resolve_source(name: str, items: Sequence[SourceItem]) -> tuple[ImportSource
 
 __all__ = [
     "AUTO",
+    "HIDDEN_FOLDER_REASON",
+    "LEFT_OUT_REASON",
     "SOURCE_MODULES",
     "AmbiguousSourceError",
     "ImportSource",
+    "LoaderFilter",
     "NoSourceDetectedError",
     "UnknownSourceError",
     "detect_source",
     "get_source",
+    "is_note_vault",
+    "left_out",
     "resolve_source",
     "source_names",
     "sources",

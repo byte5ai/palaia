@@ -251,6 +251,8 @@ class BasicMemorySource:
 
     name = "basic-memory"
     label = "basic-memory"
+    #: A note app: the whole folder is its notes (registry: ``note_vault``).
+    note_vault = True
 
     def wants(self, path: str) -> bool:
         return wants_path(path)

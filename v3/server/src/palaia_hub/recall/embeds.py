@@ -9,7 +9,12 @@ The three failure modes are content, not exceptions (§5.3, warn-first):
 
 * missing target → ``⟦missing: <target>⟧`` plus an ``embed-missing`` warning
 * cycle → ``⟦cycle: A → B → A⟧`` plus an ``embed-cycle`` warning, resolution
-  stopping at the repeated node
+  stopping at the repeated node. A node is what an embed addresses: a whole
+  note, or one block or section of it. So a note embedding one of its own
+  blocks shows that block (Roam shows a reference to a block of the same
+  page in place, and imported Roam pages carry such embeds); a note
+  embedding itself whole, or a block whose line embeds that same block, is
+  a cycle.
 * too deep → ``⟦depth: <target>⟧``; the entry note's own embed is hop 1, hops
   1-8 resolve, hop 9 is capped. No warning code is defined for the cap
   (§9.1's closed list), so none is emitted.
@@ -79,7 +84,7 @@ class SourceNote:
 
     @property
     def key(self) -> str:
-        """Cycle-detection identity: the permalink, or the title if it has none."""
+        """The note's identity: the permalink, or the title if it has none."""
         return self.permalink or self.title.casefold()
 
 
@@ -195,7 +200,7 @@ def resolve_references(
         body: the entry note's body, already in the form the caller wants it
             (variant filtering, if any, has happened).
         entry: the entry note — its title and key seed the cycle chain, so a
-            note embedding itself is caught on the first hop.
+            note embedding itself whole is caught on the first hop.
         source: how to look targets up.
         max_depth: hops that resolve; hop ``max_depth + 1`` renders
             :func:`depth_marker`.
@@ -210,7 +215,7 @@ def resolve_references(
     text = _expand(
         body,
         chain_titles=(entry.title,),
-        chain_keys=(entry.key,),
+        chain_keys=((entry.key, None),),
         hop=1,
         source=source,
         max_depth=max_depth,
@@ -219,6 +224,16 @@ def resolve_references(
         counter=counter,
     )
     return ResolvedText(text=text, warnings=tuple(warnings), inlined=counter.value)
+
+
+#: Cycle-detection identity of what an embed addresses: the note's key, and
+#: the anchor (``^block`` or a heading, case-folded) or ``None`` for the
+#: whole note.
+_Node = tuple[str, str | None]
+
+
+def _node(target: SourceNote, anchor: str | None) -> _Node:
+    return (target.key, None if anchor is None else anchor.strip().casefold())
 
 
 class _Counter:
@@ -232,7 +247,7 @@ def _expand(
     text: str,
     *,
     chain_titles: tuple[str, ...],
-    chain_keys: tuple[str, ...],
+    chain_keys: tuple[_Node, ...],
     hop: int,
     source: NoteSource,
     max_depth: int,
@@ -257,7 +272,8 @@ def _expand(
             )
             replacements.append((link.start, link.end, missing_marker(link.target)))
             continue
-        if target.key in chain_keys:
+        node = _node(target, link.anchor)
+        if node in chain_keys:
             chain = (*chain_titles, target.title)
             warnings.append(ResolutionWarning(EMBED_CYCLE, _CHAIN_JOIN.join(chain)))
             replacements.append((link.start, link.end, cycle_marker(chain)))
@@ -276,7 +292,7 @@ def _expand(
         expanded = _expand(
             content,
             chain_titles=(*chain_titles, target.title),
-            chain_keys=(*chain_keys, target.key),
+            chain_keys=(*chain_keys, node),
             hop=hop + 1,
             source=source,
             max_depth=max_depth,
