@@ -754,6 +754,36 @@ def test_the_dockerfile_installs_dependencies_before_the_project_sources() -> No
     assert no_project < sources < full_sync
 
 
+def _from_line(dockerfile: str, stage: str) -> str:
+    return next(
+        line
+        for line in dockerfile.splitlines()
+        if line.startswith("FROM ") and line.endswith(f" AS {stage}")
+    )
+
+
+@pytest.mark.parametrize("stage", ["web-build", "mcpb-build"])
+def test_platform_independent_build_stages_run_once_on_the_build_machine(stage: str) -> None:
+    """Issue #821: the dashboard was built a second time under arm64
+    emulation, and one run hung there for an hour."""
+    dockerfile = (_V3_ROOT / "deploy" / "Dockerfile").read_text(encoding="utf-8")
+    assert "--platform=$BUILDPLATFORM" in _from_line(dockerfile, stage)
+
+
+def test_the_node_binary_still_comes_from_the_target_platform() -> None:
+    """The extension build's `node` runs in the image, so it must match the
+    image's architecture; it comes from a stage that runs nothing."""
+    dockerfile = (_V3_ROOT / "deploy" / "Dockerfile").read_text(encoding="utf-8")
+    assert "$BUILDPLATFORM" not in _from_line(dockerfile, "mcpb-node")
+    stage = dockerfile.split(" AS mcpb-node", 1)[1].split("\nFROM ", 1)[0]
+    assert "RUN " not in stage
+
+
+def test_the_image_build_job_has_a_hang_timeout() -> None:
+    job = yaml.safe_load(_WORKFLOW_PATH.read_text(encoding="utf-8"))["jobs"]["build-and-push"]
+    assert 20 <= job["timeout-minutes"] <= 45
+
+
 def _install_flags(command: str) -> tuple[str, frozenset[str]]:
     """``--package`` and the set of ``--extra`` values of a uv command."""
     words = shlex.split(command.replace("\\\n", " "))

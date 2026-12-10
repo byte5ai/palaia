@@ -458,7 +458,8 @@ Multi-stage build (`Dockerfile`):
 1. **web-build** — builds `v3/web` (Vite) into a static `dist/`. Kept
    generic on purpose: the dashboard is still a skeleton (SPEC-109 lands the
    real app); this stage just builds whatever `npm run build` currently
-   produces.
+   produces. Built once, on the build machine, and copied into both the
+   amd64 and the arm64 image (it is platform-independent).
 2. **hub-build** — installs the `palaia` package from the `v3` uv
    workspace into a venv, `--no-dev`.
 3. **runtime** — `python:3.12-slim` + `nginx-light` as the single public

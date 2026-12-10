@@ -59,6 +59,9 @@ env:
 jobs:
   build-and-push:
     runs-on: ubuntu-24.04
+    # Hang protection: the build takes about 10 minutes. Issue #821: one run
+    # sat for 58 minutes in an emulated step.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
