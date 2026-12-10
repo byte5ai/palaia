@@ -31,6 +31,7 @@ const SignInTerminal = lazy(() =>
 const TONE: Record<AiToolState, StatusTone> = {
   not_installed: "neutral",
   signed_out: "warn",
+  sign_in_unknown: "warn",
   signed_in: "ok",
   checking: "info",
   cannot_confine: "error",
@@ -219,6 +220,8 @@ function stateLabel(state: AiToolState, t: Texts): string {
       return t.stateNotInstalled;
     case "signed_out":
       return t.stateSignedOut;
+    case "sign_in_unknown":
+      return t.stateSignInUnknown;
     case "signed_in":
       return t.stateSignedIn;
     case "checking":
@@ -239,6 +242,9 @@ function RowText({ row, view }: { row: AiToolRow; view: AiToolsView }) {
     case "signed_out":
       lines.push(t.textSignedOut);
       if (row.sign_in_hint) lines.push(row.sign_in_hint);
+      break;
+    case "sign_in_unknown":
+      lines.push(t.textSignInUnknown);
       break;
     case "signed_in":
       lines.push(row.plan ? t.plan(row.plan) : t.textSignedIn);
@@ -297,6 +303,7 @@ function RowAction({
         </Button>
       );
     case "signed_in":
+    case "sign_in_unknown":
     case "checking":
     case "cannot_confine":
       return row.can_sign_out && row.signed_in ? (
