@@ -260,6 +260,10 @@ capability a user would notice.
 - **Evernote keeps the space before a styled word.** `Hello` followed by a
   styled ` world`, or `see` before a link starting with a space, lost that
   space. (#767)
+- **Nobody else can read a backup while it is written.** A backup into a
+  folder, by schedule or by `palaia backup`, holds every key of your palaia
+  and is now readable only by you from its first byte. Before, other users
+  on the machine could open it until it was complete. (#862)
 
 ## 3.0.0-rc15 — 2026-12-09 (release candidate)
 

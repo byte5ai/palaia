@@ -213,21 +213,14 @@ class LocalDirectoryTarget(BackupTarget):
     def _write(self, home: Path) -> tuple[str, int, tuple[str, ...]]:
         self._refuse_inside_home(home)
         target = self.directory / archive_filename()
-        partial = target.with_name(target.name + PARTIAL_SUFFIX)
         try:
             self.directory.mkdir(parents=True, exist_ok=True)
             # Returns only once the archive is on disk under its final name,
             # so the retention below never deletes older archives while the
             # new one could still come back empty after a power cut (#840).
+            # A failed run leaves no partial file behind.
             written = write_archive_file(home, target, mode=FILE_MODE)
         except (OSError, BackupError) as exc:
-            # A partial file left behind would be dead weight in a directory
-            # retention deliberately does not touch, so clean it up — but
-            # never at the cost of replacing the real error with this one.
-            try:
-                partial.unlink(missing_ok=True)
-            except OSError:  # pragma: no cover - the unlink of a file we just made
-                logger.warning("could not remove the partial archive %s", partial)
             raise BackupTargetError(
                 f"backup target {self.name!r} could not write into {self.directory}: {exc}"
             ) from exc
