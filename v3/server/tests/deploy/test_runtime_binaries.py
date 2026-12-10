@@ -41,7 +41,7 @@ def test_the_runtime_stage_can_build_the_claude_desktop_extension() -> None:
     Node program, from the template. The image once shipped neither, so the
     download answered 501 while the checkout's tests passed."""
     stage = _runtime_stage()
-    assert "COPY --from=mcpb-build /usr/local/bin/node /usr/local/bin/node" in stage
+    assert "COPY --from=mcpb-node /usr/local/bin/node /usr/local/bin/node" in stage
     assert "libatomic1" in _apt_packages(stage), "the copied node binary links against it"
     copied = re.search(r"COPY --from=mcpb-build /mcpb (\S+)", stage)
     assert copied, "the runtime stage does not copy the extension template"

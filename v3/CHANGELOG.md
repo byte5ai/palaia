@@ -12,6 +12,13 @@ capability a user would notice.
 
 ## Unreleased
 
+### Releases
+
+- **The release build no longer hangs on the dashboard.** The dashboard is
+  now built once, on the build machine, instead of a second time under
+  arm64 emulation, where one release build stopped for an hour. The image
+  build also fails after 30 minutes instead of running on. (#821)
+
 ### Install and update
 
 - **Every update notice comes with what to do.** Where palaia has its
