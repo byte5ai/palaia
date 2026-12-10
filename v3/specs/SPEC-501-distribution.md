@@ -67,7 +67,12 @@ deliverable 4 as written.
    no `:stable`; a `stable` hub then reports "no release yet" (state
    `up_to_date`, with that reason). The release workflow also moves `:beta`
    on a final release when that release is newer than the current `:beta`,
-   so a plain `docker pull :beta` gets the newest too.
+   so a plain `docker pull :beta` gets the newest too. Channel tags move
+   only forward: `:stable` and `:beta` move to a release only when it is
+   newer than what they carry right then, one release at a time and after
+   the build's checks passed, so release builds running side by side never
+   move a channel back (issue #805). A channel given by hand on a release
+   tag is the one deliberate way to point it elsewhere.
 3. **Installer default.** `get-palaia.sh` installs the newest version of the
    chosen channel (default `stable`). While no final release exists, it
    installs the newest test version and says so; the hub's setting stays
@@ -78,21 +83,31 @@ deliverable 4 as written.
    root service that acts on it. The hub writes the request; nothing
    listens on a port.
    - The updater accepts exactly one request shape:
-     `{"action": "update", "version": "<semver>"}`. The version must
-     match a published `ghcr.io/byte5ai/palaia:<version>` tag and be newer
-     than the running one (no downgrades through this path); anything else
-     is rejected and reported.
+     `{"action": "update", "version": "<semver>", "request_id": "<UUID4>",
+     "requested_at": "<ISO-8601 UTC>"}`, these four text fields and no
+     others. The version must match a published
+     `ghcr.io/byte5ai/palaia:<version>` tag and be newer than the running
+     one (no downgrades through this path); anything else is rejected and
+     reported. Every request ends with a final status under its
+     `request_id`, also one cut off by a power loss before its first status.
    - Installer install: it runs the installer of that release
      (`https://get.palaia.ai/v3.<version>/install`, which serves the tag's
      `get-palaia.sh` byte for byte) with `PALAIA_IMAGE` pinned to
      `ghcr.io/byte5ai/palaia:<version>`; the installer's existing update
      path keeps data, ports, the tailnet name and cloud access.
    - Pi image: it pulls the pinned image, writes it into the unit's
-     environment file and restarts `palaia.service`.
+     environment file and restarts `palaia.service` and
+     `palaia-addons.service` (the add-on supervisor, ADR-008).
+   - An update counts as done only when the hub answers on the new version
+     and its add-on supervisor runs the same image and reports healthy
+     (its own health check: its control socket is there). Otherwise the
+     updater goes back to the version before, supervisor included.
    - Progress and result go to `host/update-status.json`
      (`running|done|failed`, version, message, last log lines); the
      dashboard (and the restarted hub) shows them. A failed pull or start
      leaves the old version running.
+   - The button turns on (`host/updater.json`) only while the path unit
+     runs, so no request waits for an updater that does not watch.
    - Settings › Updates shows the running version, the channel choice,
      "Check now", and *Update now* when an update is available and an
      updater is present; without one (compose, older installs) it shows

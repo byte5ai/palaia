@@ -3,16 +3,20 @@
 Operational scripts that are not part of the running hub — they are run
 by hand or in CI, not by `palaia` itself.
 
-## `beta_follows_release.py` — does a release also move `beta`? (SPEC-501)
+## `beta_follows_release.py` — channel tags move only forward (SPEC-501)
 
-`v3-release.yml` runs it on a final release tag: `read` prints the version
-annotation the `beta` tag carries now (nothing when there is no `beta`),
-`newer` decides by SemVer precedence whether the release is newer, and if
-so the release is pushed as `beta` too — `beta` means "the newest of
-release and test version", for a plain `docker pull` as for a hub on the
-beta channel. Standard library only; its version ordering is the hub's own
-(`palaia_hub.update`), which `server/tests/test_release_workflow.py`
-checks.
+`v3-release.yml`'s `promote` job runs `promote` once per channel a release
+tag moves (`stable` and `beta` for a final release, `beta` for a test
+version — `beta` means "the newest of release and test version", for a
+plain `docker pull` as for a hub on the beta channel). It reads the
+version annotation the channel carries now and, only when the release is
+newer, points the channel at the release's own image index (`docker
+buildx imagetools create`, a copy with the same digest) and reads it back.
+The job runs one promotion at a time, so two releases built side by side
+never move a channel back (issue #805). `read` prints a tag's version
+annotation, for a look by hand. Standard library only; its version
+ordering is the hub's own (`palaia_hub.update`), which
+`server/tests/test_release_workflow.py` checks.
 
 ## `sign_market_index.py` — curated index signing (SPEC-303)
 
@@ -36,20 +40,21 @@ goes back into storage.
 **palaia publishes no curated index for 3.0.0, and no hub looks for one by
 default.** `DEFAULT_INDEX_URL` is `None`: a hub with no `market.index_url`
 serves `server/src/palaia_hub/market/data/starter-index.json` — the
-add-ons bundled with the release, currently none — and the marketplace
-page says so; it still lists the official MCP registry and entries added
-by hand. The starter index carries no signature: it ships inside the package,
+add-ons bundled with the release, currently the managed Browser
+(`ghcr.io/byte5ai/palaia-browser`, issues #803 and #818) — next to the
+official MCP registry and entries added by hand. The starter index carries no signature: it ships inside the package,
 so it is trusted the way the code is, and the key its old signature used
 had no private half anywhere (it was discarded after signing), which made
 that signature a formality rather than a check. Only a *fetched* index is
 signature-verified.
 
-The starter index ships **empty**. Its two container entries ("Fetch" and
-"Filesystem") pointed at `ghcr.io/palaia/addon-fetch:1.0.0` and
+The starter index holds only add-ons whose image is published. Its first
+two container entries ("Fetch" and "Filesystem") pointed at
+`ghcr.io/palaia/addon-fetch:1.0.0` and
 `ghcr.io/palaia/addon-filesystem:1.0.0`, which were never published, so
 installing them from the marketplace could only fail; they were removed
-(issue #409); building real add-ons is issue #512. Add an entry back only
-once its image is published —
+(issue #409); building real add-ons is issue #512. Add an entry only once
+its image is published —
 `server/tests/market/test_starter_index.py` checks every container image in
 the starter index against its registry.
 
