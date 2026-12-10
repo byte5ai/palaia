@@ -128,8 +128,9 @@ never reads them.
 | Antigravity | probe run | `agy` remote sign-in flow (prints a link, asks for the code) | `curl -fsSL https://antigravity.google/cli/install.sh \| bash` |
 
 The helper keeps this table (installer URLs and commands are checked
-against the vendors' docs in a scheduled CI probe, so a changed URL shows
-up as a failing check, not as a broken button).
+against the vendors' docs by a CI probe, in every CI batch before a release
+and on every pull request that changes the table, so a changed URL shows up
+as a failing check, not as a broken button).
 
 Settings › AI tools (and the model step of the setup) shows one row per
 tool:

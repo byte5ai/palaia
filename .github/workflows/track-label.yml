@@ -25,14 +25,20 @@ permissions:
   issues: write
   pull-requests: write
 
+# A newer run for the same pull request replaces the older one (CI standard,
+# cost rule 5); runs for an issue and a manual sweep are never cancelled, a
+# second one waits.
 concurrency:
   group: track-label-${{ github.event.pull_request.number || github.event.issue.number || 'sweep' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   label:
     # A fork PR's token cannot label; skip it instead of failing its checks.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
+    # Hang protection only: a run takes about 15 s.
+    timeout-minutes: 5
     steps:
       # The scripts come from the same commit as this workflow: the PR's merge
       # commit on pull_request, the default branch on issues and dispatch.
