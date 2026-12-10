@@ -205,6 +205,39 @@ site: `minimatch` 11.0.8, `typescript-eslint` 8.74.0), with no override.
 Lint, tests and build pass in both projects, and `npm audit` reports nothing
 for either.
 
+### Resolved: cross-spawn (critical, Windows only) and minimatch GHSA-3924-r96c-gp9w (low) — dashboard and docs site
+
+The batch audits on `3.0.0-rc14` (run 48288868614) and `3.0.0-rc15` reported
+`cross-spawn` 7.0.6 in both projects with three advisories, all about Windows:
+command injection when spawning batch files (GHSA-ghv9-86vm-4v8m, critical,
+fixed in 7.1.0), argument injection through backslashes before a double quote
+(GHSA-m6qr-m48x-3xhh, high, fixed in 7.1.0) and command injection when the
+command is not a plain program name (GHSA-w3gc-668g-rf8f, high, fixed in
+7.1.1). And `minimatch` 11.0.6 to 11.0.9 (GHSA-3924-r96c-gp9w, low: a
+`__proto__` key bypasses the shared matcher cache's weighting), fixed in
+11.0.10. Both reach the projects only through development tooling: `eslint`
+in both, plus Ladle in the dashboard; `minimatch` through `eslint` and
+`typescript-eslint`. None of it is in the dashboard bundle, the image or the
+docs site's output, and none of it runs on Windows here.
+
+On 2026-12-10 (issue #781) both lockfiles moved within the declared ranges,
+limited to releases from before 2026-12-01 so that no days-old version came
+in: `npm update cross-spawn minimatch --package-lock-only --before=2026-12-01`
+gave `cross-spawn` 7.1.2 (published 2026-11-29) and `minimatch` 11.0.10
+(2026-11-30); nothing else in either lockfile changed. (`npm audit fix` would
+also have moved the docs site's whole Astro chain, see the css-what entry
+below.) Lint, tests and build pass in both projects, plus typecheck and the
+generated-page check in the docs site. `npm audit` reports nothing for the
+dashboard; the docs site's only remaining entries are the css-what ones below.
+
+### Open: css-what, GHSA-4x64-245j-54h4 and two more (moderate) — docs site
+
+Three advisories published 2026-12-10, fixed only in `css-what` 8.1.0. The
+docs site gets `css-what` 7.0.0 through `astro` 7.4.12 → `svgo` 4.1.0, svgo's
+newest release, which declares `css-what` ^7, so there is nothing to update
+to within the ranges. Build tooling only: svgo optimizes this repository's own
+SVGs at build time. Tracked in issue #833.
+
 ### Open: zod, GHSA-mrhx-c7xc-m3w5 (high) — extension tooling
 
 Memory exhaustion when an unbounded array schema validates a large
