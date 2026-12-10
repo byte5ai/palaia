@@ -69,9 +69,12 @@ holds the full decision; this is how it is built.
 - **New or already set up: the check decides.** `PALAIA_CHECK=1` ends its
   report with a `server:` line. `new` only when nothing listens besides SSH,
   the system's own services and palaia's own; no firewall is on (ufw,
-  firewalld, nftables, netfilter-persistent); no person's account exists
-  besides the provider's; SSH is configured as the system ships it; no
-  other container and no web server is there. Anything else is `already set
+  firewalld, nftables, netfilter-persistent) and ufw holds no saved rules
+  while it is off; no person's account exists besides the provider's; SSH is
+  configured as the system ships it (the cloud image's `50-cloud-init.conf`
+  and `60-cloudimg-settings.conf` count as shipped only while they hold
+  nothing but `PasswordAuthentication yes|no`); no other container and no
+  web server is there. Anything else is `already set
   up` (another service, container, web server, firewall or SSH port) or `not
   sure` (an extra account, SSH settings changed, an unknown program on
   loopback, Docker without palaia). `not sure` counts as already set up
@@ -86,6 +89,9 @@ holds the full decision; this is how it is built.
   file (SPEC-601) carries the same choice as a line of its own.
 - **Server side: `PALAIA_HARDEN=<step>`** in `get-palaia.sh`, run in the
   session as root like the check, each step safe to run again:
+  The provider's account is the one that ran the step, or the one
+  `PALAIA_HARDEN_PROVIDER` names (the setup file names the image's initial
+  account); recorded at `prepare`, it never changes afterwards.
   1. `prepare` — the person's own account (`PALAIA_HARDEN_USER`, in the sudo
      group) with their key (`PALAIA_HARDEN_KEY`, a public key from their
      computer, never the setup key); the same key also on the provider's
@@ -93,7 +99,10 @@ holds the full decision; this is how it is built.
      updates (`unattended-upgrades`); fail2ban's SSH jail against password
      guessing while SSH is still open; ufw on, letting in everything on
      `tailscale0`, Tailscale's direct-connection port `41641/udp` and, until
-     `close`, SSH. An ufw that is already on and not palaia's is left alone.
+     `close`, SSH. An ufw that is already on and not palaia's is left alone;
+     one that is off but holds saved rules makes `prepare` stop before any
+     change. Without a shell on the person's computer there is no key: the
+     account comes without one (the console route below).
   2. `close` — refuses until the account has a password and sshd's log shows
      a key login of it that came in over `tailscale0`; refuses while another
      program listens on a public address (closing would cut it off). Then it
@@ -103,14 +112,31 @@ holds the full decision; this is how it is built.
      cloud image's `50-cloud-init.conf`, so its values win —
      with `PasswordAuthentication no`, `KbdInteractiveAuthentication no` and
      `PermitRootLogin no` (`prohibit-password` when the provider's account is
-     root, so it keeps its key login), checks it with `sshd -t`, and removes
-     public SSH from ufw.
-  3. `confirm` — ends the undo only once sshd's log shows a key login of the
-     account over `tailscale0` after `close`; otherwise it refuses and the
-     undo stays armed.
-  4. `undo` — what the timer runs: with such a login it keeps the securing,
-     otherwise it puts SSH's settings and the firewall back as `close` found
-     them.
+     root, so it keeps its key login). It checks the settings SSH would
+     really use with `sshd -T -C` (its `Match` blocks included) for the
+     person's account, the provider's account and root, from the person's
+     tailnet address and from a public address, reloads SSH, removes public
+     SSH from ufw and checks that ufw no longer lets it in. Any of these
+     failing puts everything back. Only then it marks sshd's log (its
+     journal cursor and the SSH processes running then): only a key login
+     after that mark, from a connection made after it, counts for `confirm`
+     and the undo.
+  3. `confirm` — ends the undo only once such a login of the account over
+     `tailscale0` shows and SSH and the firewall are still as `close` left
+     them; otherwise it refuses and the undo stays armed.
+  4. `undo` — what the timer runs, before anything else of the installer
+     (Docker is never asked, so a hung Docker cannot stop it): with such a
+     login and SSH as closed it keeps the securing; otherwise it puts SSH's
+     settings and the firewall back as `close` found them and ends the undo
+     only once that is checked. A failed or hung run (stopped after two
+     minutes) is retried every minute.
+  **Console route** (no shell on the person's computer, so no key): the
+  person's way in is the provider's web console. `prepare` makes the account
+  without a key; the person sets its password at that console (`sudo passwd
+  <account>`); `close` then needs that password but no login over Tailscale,
+  makes the same changes and checks, and the server counts as secured at
+  once (no undo: SSH is not the way in). SSH then takes no password and no
+  connection from the internet; the console stays.
   The install afterwards runs palaia's helper for the AI tools under its own
   system user (SPEC-701 amendment). On a server that was already set up the
   installer changes nothing about SSH, firewall, accounts or updates: on an
@@ -120,10 +146,15 @@ holds the full decision; this is how it is built.
   password window (`setup-key.sh --password <account>`, which hands it to
   `chpasswd` over the login and only for the account palaia made), checks
   the key login, installs, then checks the login over Tailscale, runs
-  `close`, checks again and runs `confirm`. Its closing summary says what was
-  secured, how to log in (account, key, over Tailscale) and the way back in
-  when Tailscale fails (the provider's web console, with the provider's
-  account or the new account's password).
+  `close`, checks again and runs `confirm`. Every step and the install run
+  through the provider's login (the setup key); the person's own account is
+  used only after setup, since its `sudo` asks for its password. Without a
+  shell the guide gives the console route's lines for the provider's web
+  console. Its closing summary says what was secured, how to log in
+  (account, key, over Tailscale; on the console route: only through the
+  provider's web console) and the way back in when Tailscale fails (the
+  provider's web console, with the provider's account or the new account's
+  password).
 
 ## Deliverables
 1. `v3/deploy/setup-page.py` (or inlined into both scripts from one source
@@ -186,3 +217,12 @@ holds the full decision; this is how it is built.
       SSH and the firewall back within its 10 minutes; a server already set
       up (a web server, its own ufw rules) keeps SSH, firewall, accounts and
       updates exactly as they were; a second run changes nothing.
+- [ ] amendment 2026-12-10: a login before `close` finished (the same second
+      included) never counts; a failed SSH reload, ufw change or restore
+      leaves the undo armed and retried; a `Match` block that keeps password
+      login on stops `close`; a hung Docker does not stop the undo; edited
+      cloud-image drop-ins and saved ufw rules make a server `not sure` or
+      `already set up` (tests).
+- [ ] amendment 2026-12-10: the console route on a VM: the account's password
+      set at the console, `close` without a key: password and public SSH off,
+      the console login works, the setup page and the hub stay reachable.

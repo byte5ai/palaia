@@ -45,21 +45,32 @@ terminal. The file switches the firewall on no longer by itself
   provider made it (no firewall, no other change).
 - With yes, the file runs the installer's `PALAIA_HARDEN=prepare` before the
   install: automatic security updates, fail2ban for SSH, and ufw on with
-  `tailscale0`, `41641/udp` and SSH let in. When the guide can read the
-  person's key (a shell on their computer), it fills in
-  `PALAIA_HARDEN_USER` and `PALAIA_HARDEN_KEY` and `prepare` also makes
-  their account; empty, there is no own account and SSH stays as the
-  provider set it up.
-- Closing SSH to the internet needs a login over Tailscale from the person's
-  computer first, which the file cannot do: the install guide runs `close`
-  and `confirm` after setup when it can, and sets the account's password the
-  same way. Where it cannot, SSH stays open, by key or password as the
-  provider set it up, and the closing summary says so.
+  `tailscale0`, `41641/udp` and SSH let in. The guide fills in
+  `PALAIA_HARDEN_USER` with the person's account and, when it can read
+  their key (a shell on their computer), `PALAIA_HARDEN_KEY`; `prepare`
+  then makes that account, with the key or (no shell) without one, for
+  SPEC-605's console route. The provider's account is the image's initial
+  account, which the file names (`PALAIA_HARDEN_PROVIDER`): the one
+  cloud-init made as its default user, else the only person's account
+  there, else root; the person's key goes on it and root login follows it.
+- The file keeps the two parts apart: securing that did not finish (a
+  package mirror down, say) is tried again at the next start, even after
+  palaia installed; palaia's install is never run twice for it.
+- Closing SSH to the internet needs the account's password first, which the
+  file cannot set, and, with a key, a login over Tailscale from the person's
+  computer: the install guide runs `close` and `confirm` after setup through
+  the provider's login, or gives the console route's lines (the password,
+  then `close`) for the provider's web console. Until then SSH stays open,
+  by key or password as the provider set it up, and the closing summary
+  says so.
 
 ## Acceptance criteria
 - [ ] amendment 2026-12-10: the file carries `PALAIA_SECURE`, the account
       lines and runs `PALAIA_HARDEN=prepare` before the installer only on
       `yes`; it never sets `PALAIA_FIREWALL=on` (test)
+- [ ] amendment 2026-12-10: `prepare` gets the image's initial account as
+      the provider's; a failed `prepare` runs again at the next start, the
+      install does not (test)
 - [ ] cloud-init file passes `cloud-init schema --config-file` validation
       in CI (add to the python or e2e job the cheapest clean way)
 - [ ] drift test: the docker-run flags inside cloud-init.yaml are checked
