@@ -1018,6 +1018,7 @@ export type AiToolName = "claude" | "codex" | "agy" | "grok";
 export type AiToolState =
   | "not_installed"
   | "signed_out"
+  | "sign_in_unknown"
   | "signed_in"
   | "cannot_confine"
   | "checking";
