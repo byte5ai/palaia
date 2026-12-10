@@ -52,6 +52,22 @@ def _required(item: Any) -> bool:
     return item.get("value") in (None, "") and item.get("default") in (None, "")
 
 
+def declared_env(package: Mapping[str, Any]) -> dict[str, str]:
+    """The environment the listing itself declares for a package: every
+    variable with a fixed ``value`` or else a ``default``. Without these a
+    server that needs them (``REQUIRED_MODE=stdio``) starts without them."""
+    env: dict[str, str] = {}
+    for item in field(package, "environmentVariables", "environment_variables") or []:
+        if not isinstance(item, Mapping) or not item.get("name"):
+            continue
+        value = item.get("value")
+        if value in (None, ""):
+            value = item.get("default")
+        if value not in (None, ""):
+            env[str(item["name"])] = str(value)
+    return env
+
+
 def choose_remote(body: Mapping[str, Any]) -> Mapping[str, Any] | None:
     """The first remote palaia's client can speak to (streamable HTTP)."""
     for remote in body.get("remotes") or []:
@@ -191,6 +207,7 @@ __all__ = [
     "Runnability",
     "check_listing",
     "choose_remote",
+    "declared_env",
     "field",
     "package_blocker",
     "package_runner",

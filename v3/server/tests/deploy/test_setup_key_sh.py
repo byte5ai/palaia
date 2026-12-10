@@ -101,7 +101,7 @@ APPLE_GERMAN = '(\n    "de-DE",\n    "en-DE"\n)\n'
 
 #: The real programs the script and the stand-ins use; nothing else of the
 #: machine running the tests is on the sandbox's PATH.
-_TOOLS = ("ssh-keygen", "mkdir", "chmod", "base64", "cat", "env")
+_TOOLS = ("ssh-keygen", "mkdir", "chmod", "base64", "cat", "env", "sleep")
 
 _FAKE_SSH = """#!/bin/sh
 # Stands in for ssh: records how the password and the key would reach it.
@@ -402,6 +402,46 @@ def test_kdialog_left_open_too_long_stops_cleanly(tmp_path: Path) -> None:
     assert result.returncode == 1
     assert "No password was given, so no key was added. Nothing was saved." in result.stdout
     _assert_nothing_happened(box)
+
+
+def test_kdialog_without_timeout_is_still_closed_after_the_limit(tmp_path: Path) -> None:
+    """#768: with neither zenity nor timeout, a kdialog nobody answers must not
+    stay open forever: the script closes it itself after the same 300 seconds."""
+    box = _sandbox(tmp_path, DISPLAY=":0")
+    real_sleep = shutil.which("sleep")
+    fake_bin = Path(box.env["PATH"].split(":")[0])
+    # A kdialog nobody answers: it records its process id and waits.
+    (fake_bin / "kdialog").write_text(
+        f'#!/bin/sh\necho $$ > "$CAPTURE/kdialog.pid"\nexec {real_sleep} 60\n', encoding="utf-8"
+    )
+    (fake_bin / "kdialog").chmod(0o755)
+    # The clock: the watchdog's sleep returns at once, as if the limit had run out.
+    (fake_bin / "sleep").write_text(
+        '#!/bin/sh\nprintf \'%s\\n\' "$@" > "$CAPTURE/sleep.args"\n', encoding="utf-8"
+    )
+    (fake_bin / "sleep").chmod(0o755)
+
+    result = _run_without_a_terminal(box)
+
+    assert result.returncode == 1
+    assert "No password was given, so no key was added. Nothing was saved." in result.stdout
+    assert (box.capture / "sleep.args").read_text(encoding="utf-8").split() == ["300"]
+    pid = int((box.capture / "kdialog.pid").read_text(encoding="utf-8"))
+    with pytest.raises(ProcessLookupError):
+        os.kill(pid, 0)
+    _assert_nothing_happened(box)
+
+
+def test_kdialog_with_no_way_to_limit_it_asks_on_the_terminal_instead(tmp_path: Path) -> None:
+    box = _sandbox(tmp_path, DISPLAY=":0")
+    box.window("kdialog", "x\n", 0)
+    (tmp_path / "tools" / "sleep").unlink()
+
+    result = _run_without_a_terminal(box)
+
+    assert box.started("kdialog") is None
+    assert result.returncode == 3
+    assert "No password window can be shown here" in result.stdout
 
 
 @pytest.mark.parametrize(("rc", "why"), [(1, "Cancel"), (5, "the timeout ran out")])
