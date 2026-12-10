@@ -174,6 +174,49 @@ async def test_notes_wait_until_the_export_holds_every_fact_of_their_subject(
     assert "as captures" in maya.reason
 
 
+@pytest.mark.parametrize(
+    ("missing", "held_back"),
+    [
+        pytest.param("object", ["Kai"], id="an-entry-without-object"),
+        pytest.param("subject", ["Kai", "Vega"], id="an-entry-without-subject"),
+    ],
+)
+async def test_an_unreadable_entry_holds_back_the_notes_it_may_belong_to(
+    tmp_path: Path, missing: str, held_back: list[str]
+) -> None:
+    # The page is complete by its counts (count 3 of total 3), but one entry
+    # cannot be read: a note it may belong to would lack that fact for good.
+    service, _ = await _service(tmp_path)
+    broken = {**_fact("Kai", "works_on", "Vega", "2026-03-02"), missing: None}
+    load = _items(
+        (
+            "kg.json",
+            _page(
+                0,
+                3,
+                _fact("Kai", "reports_to", "Maya", "2026-01-10"),
+                broken,
+                _fact("Vega", "depends_on", "Orion"),
+            ),
+        )
+    )
+
+    report = await service.preview(
+        load, source="mempalace", vault="work", options=ImportOptions(destination="note")
+    )
+
+    entry, *held = report.skipped
+    assert (entry.source_path, entry.reason) == (
+        "kg.json#1",
+        "a timeline entry without subject, predicate or object; not imported",
+    )
+    assert [skip.reason.split(":")[0] for skip in held] == [
+        f"no note about {name}" for name in held_back
+    ]
+    written = [item.permalink.rsplit("/", 1)[1].rsplit("-", 1)[0] for item in report.items]
+    assert written == ([] if "Vega" in held_back else ["vega"])
+
+
 async def test_overlapping_pages_import_each_fact_once(tmp_path: Path) -> None:
     service, _ = await _service(tmp_path)
     facts = [_fact("Kai", "works_on", "Vega", "2026-03-02"), _fact("Vega", "depends_on", "Orion")]

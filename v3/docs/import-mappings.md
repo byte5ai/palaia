@@ -567,9 +567,11 @@ entity note is one item: a re-run does not add facts learned since to a
 note already imported (import is not a sync; the re-run reports the note as
 changed since instead). So a note is written only
 when the export holds every fact of its subject — a complete listing of
-the whole graph, or of that entity (`entity` set to its name); otherwise
-the report names the subject and the fix instead of writing a note that
-would stay incomplete for good.
+the whole graph, or of that entity (`entity` set to its name), in which
+every entry about that subject can be read (an entry without a subject
+counts against every subject of its listing); otherwise the report names
+the subject and the fix instead of writing a note that would stay
+incomplete for good.
 
 **Lost on the way** (the timeline does not carry them): the triple id,
 `confidence`, `source_closet`, `source_file`, `source_drawer_id`,
