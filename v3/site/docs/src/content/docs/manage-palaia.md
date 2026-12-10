@@ -46,7 +46,8 @@ server, as [Back up & restore](/backup-restore/) describes.
 Some changes are hard to undo or interrupt palaia for a moment: installing
 an update, restarting, changing who can reach palaia, installing or signing
 out an AI tool, switching to a paid API key, removing an add-on,
-revoking a connection, deleting a tool set. For these the app first gets a
+revoking a connection, deleting a tool set, creating an access key that may
+manage palaia, or letting another app manage it. For these the app first gets a
 plain description of what would happen — "Nothing was changed yet. This
 would: …" — and is asked to check with you. Only when it calls again with
 your agreement does palaia do it.
@@ -76,8 +77,10 @@ within 15 minutes.
 
 **Settings › Activity** lists every call: which app, which action, with
 which values, and how it ended — done, asked first, or not done. Secrets
-such as API keys are shown as `[hidden]`; no action ever hands a stored
-secret back to an app.
+such as API keys are shown as `[hidden]`, and so are the extra headers and
+environment settings of an outside server the app connects, in case a key
+was put there; no action ever hands a stored secret back to an app. An app
+is told to keep such keys in palaia's secret store instead.
 
 ## Take it back
 

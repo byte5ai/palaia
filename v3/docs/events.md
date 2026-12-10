@@ -282,7 +282,7 @@ Settings › Activity), so the event and the journal always agree.
 
 | Event | `origin` | `data` keys | Fires when |
 |---|---|---|---|
-| `admin.action` | `admin` | `id`, `at`, `tool`, `connection` (`kind`, `id`, `name`, `profile`, `via_cloud_entry`), `arguments` (secrets replaced by `[hidden]`), `outcome` (`done`, `preview` or `failed`), `message` | An admin tool call finished: it changed something (`done`), only described what it would do because `confirm: true` was missing (`preview`), or was refused or failed (`failed`). A call from a connection without `hub:admin` never reaches a tool, so it fires nothing |
+| `admin.action` | `admin` | `id`, `at`, `tool`, `connection` (`kind`, `id`, `name`, `profile`, `via_cloud_entry`), `arguments` (secrets, and an outside server's plain headers and environment values, replaced by `[hidden]`), `outcome` (`done`, `preview` or `failed`), `message` | An admin tool call finished: it changed something (`done`), only described what it would do because `confirm: true` was missing (`preview`), or was refused or failed (`failed`). A call from a connection without `hub:admin` never reaches a tool, so it fires nothing |
 
 ## 4. Outbound webhooks
 

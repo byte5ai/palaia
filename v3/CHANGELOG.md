@@ -25,6 +25,21 @@ capability a user would notice.
   installed, it links the update guide. No more "pull the new image and
   recreate the container". (#822)
 
+### Let your AI manage palaia
+
+- **An access key that may manage palaia always asks first.** An AI app
+  creating such a key now gets the plain description to check with you
+  first, also when it asks for the permission by its technical name
+  instead of the "manage palaia" choice. (#806)
+- **Outside servers' headers and settings stay out of Activity.** When an
+  AI app connects an outside server, the values of its extra headers and
+  environment settings are shown as `[hidden]` in Settings › Activity and
+  in the `admin.action` event your webhooks receive, in case a key was put
+  there. The app is told to keep keys in palaia's secret store. (#806)
+- **A Telegram rule can move to another bot or chat.** An AI app can now
+  change a rule's bot and chat too, as the dashboard can, instead of
+  failing to find the rule. (#806)
+
 ## 3.0.0-rc15 — 2026-12-09 (release candidate)
 
 Choose between releases and test versions and update palaia with one click
