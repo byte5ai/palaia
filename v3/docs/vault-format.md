@@ -342,7 +342,11 @@ embed         = "!" wikilink ;            (* ![[Note]], ![[Note#^rate]], ![[Note
   `<chain>` is the note **titles** along the resolution path, arrow-separated,
   with the repeated node written out at the end: `⟦cycle: Note A → Note B →
   Note A⟧`; a self-embed renders `⟦cycle: Note A → Note A⟧`. `<target>` in
-  markers is the target as written in the embed.
+  markers is the target as written in the embed. A node is what an embed
+  addresses: a whole note, or one block or section of it (anchor matched
+  case-insensitively). So a note that embeds one of its own blocks or
+  sections shows it; a note embedding itself whole, or a block whose line
+  embeds that same block, is a cycle.
 - Depth limit: **the entry note's own embed is hop 1**; hops 1–8 resolve,
   hop 9 renders `⟦depth: <target>⟧` (so a 10-note linear chain is the minimal
   structure that exercises the cap).
@@ -553,3 +557,7 @@ derived, never stored in files.
   ephemeral` and `expires` (§1.2) for task-bound vaults (issue #168). No
   version bump: an engine that does not know them preserves them as unknown
   keys and serves the vault as a long-lived one.
+- **1.0 clarification (2026-12-10)** — §5.3: a cycle repeats the block or
+  section an embed addresses, not merely its note, so an embed of a block or
+  section of the same note resolves (issue #767). Files are unchanged; only
+  read-time resolution of such embeds, which rendered a cycle marker before.

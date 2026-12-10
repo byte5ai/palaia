@@ -43,6 +43,7 @@ from palaia_hub.importers import (
 )
 from palaia_hub.importers.compose import build_item
 from palaia_hub.importers.markdown import MALFORMED_REASON
+from palaia_hub.importers.registry import LEFT_OUT_REASON
 from palaia_hub.importers.timestamps import source_times
 from palaia_hub.vault import parse as vparse
 from palaia_hub.vault.engine import VaultEngine
@@ -448,4 +449,8 @@ async def test_loader_skips_reach_the_report(tmp_path: Path, fake: FakeSource) -
     load.skipped.append(SkippedItem("img.md", "cannot decode file as UTF-8 text"))
     load.skipped.append(SkippedItem("ignored.bin", "not wanted by the source"))
     report = await _service(engine).preview(load, source="fake", vault="work")
-    assert [skip.source_path for skip in report.skipped] == ["img.md"]
+    # A file the source does not read is listed as not imported (#766).
+    assert [(skip.source_path, skip.reason) for skip in report.skipped] == [
+        ("img.md", "cannot decode file as UTF-8 text"),
+        ("ignored.bin", LEFT_OUT_REASON.format(label=fake.label)),
+    ]

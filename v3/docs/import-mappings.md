@@ -265,9 +265,11 @@ it is copied or vendored.
 - **Skipped, with the reason in the report**: files that are not notes
   (attachments and other binaries — v3 import does not take attachments
   yet —, tool files such as canvases or schemas), empty files, broken YAML
-  frontmatter. Hidden folders (`.git`, `.trash`, a tool's settings) and
-  files a profile does not read at all (a tool's settings, caches, session
-  logs) are left out silently.
+  frontmatter. Files a profile does not read at all (a tool's settings,
+  caches, session logs) are listed as not imported, the files of a hidden
+  folder (`.obsidian`, `.trash`) as one line per folder; only version
+  control folders (`.git`) and OS clutter (`.DS_Store`) are left out
+  silently.
 - **Destination**: notes, except MemPalace drawers, which land in the inbox
   as captures. `--as capture` (or `destination: capture`) sends any
   profile's items through the curator instead; `--as note` files MemPalace
@@ -287,7 +289,11 @@ goes through the CLI or the dashboard, where the whole export is one import.
 ### Auto-detection
 
 `auto` scores every source and takes the single best; a tie is a question
-to the user (`AmbiguousSourceError`), never a guess. The levels:
+to the user (`AmbiguousSourceError`), never a guess. So is a best source
+that reads only some of the files while a note app (Obsidian, Logseq,
+Foam, Dendron, Joplin, Notion, basic-memory) recognises the folder as its
+vault and would import the Markdown notes the best source leaves out.
+The levels:
 
 | Source | Recognised by | Score |
 |---|---|---|
@@ -325,7 +331,13 @@ often holds such a file: an Obsidian or basic-memory vault with a
 `CLAUDE.md`, a `GEMINI.md` or a note named `progress.md` is the vault, and
 so is one whose notes carry `type: project` or `reference` (Claude Code's
 memory types), which count for Claude Code only next to its `MEMORY.md`
-index. `server/tests/importers/test_markdown_profiles.py` pins these cases.
+index. The markers above the note apps' do not win over a vault by score
+alone: a vault that also holds Claude Code's `MEMORY.md` with a typed
+memory file, or a `GEMINI.md` with saved memories, next to other notes is
+a question, since either tool reads only its own files and would leave the
+vault's notes out; a memory folder opened in Obsidian, where every note is
+a memory file, is the AI tool's.
+`server/tests/importers/test_markdown_profiles.py` pins these cases.
 
 ### AI tools
 
@@ -378,7 +390,8 @@ memory agent's procedures); other files are not memory.
 a `rule` note "Gemini CLI instructions" (`… for <folder>`); its
 `## Gemini Added Memories` section (the old `save_memory` tool's facts)
 becomes a note of its own, "Gemini added memories", each fact a
-`- [memory] …` observation. The private project memory
+`- [memory] …` observation (a fact over several lines on one line; other
+text in the section stays in the instructions note). The private project memory
 (`tmp/<project>/memory/`) becomes notes, `MEMORY.md` titled "Gemini CLI
 project memory". *Lossy*: `@file` imports stay as written; a context file
 renamed through `context.fileName` (for example `AGENTS.md`) is not read
@@ -455,7 +468,8 @@ first block's `key:: value` properties become frontmatter (`alias`,
 `tags` as above). A block with an `id::` gets a palaia block anchor
 (`^` and the uuid's 32 hex digits) instead of the `id::` line, and a
 `((uuid))` reference becomes a link to that anchor, shown as the block's
-text. `[[Page]]` and `#[[tag]]` references to imported pages become
+text; one inside code (inline, a fenced block, a block opened by `- ````)
+stays as written. `[[Page]]` and `#[[tag]]` references to imported pages become
 permalink links. *Lossy*: the outline stays a Markdown list; a reference
 to a page the graph has no file for stays as written. *Skipped*: Org-mode
 pages, whiteboards, attachments, `config.edn` (read, not imported). A
@@ -473,7 +487,10 @@ folders: `project.orion.release.md` lands at
 `imported/dendron/<vault>/project/orion/release-…`. `title`, the
 millisecond `created`/`updated`, `#tags` with dots; `id`, `desc` and other
 keys kept. Alias-left wikilinks `[[shown|note.name]]` and cross-vault
-`[[dendron://vault/note]]` are rewritten. *Skipped*: `*.schema.yml`.
+`[[dendron://vault/note]]` are rewritten; a cross-vault link resolves in the
+vault it names only (the vault names `dendron.yml` gives, else the vault
+folders' names), and one to a vault the import does not hold stays as
+written. *Skipped*: `*.schema.yml`; `dendron.yml` (read for the vault names).
 
 **Joplin** (`joplin`; a "Markdown + Front Matter" or "Markdown" export).
 Notebook folders stay folders; `title`, `tags`, `created`, `updated` (UTC)
@@ -550,9 +567,11 @@ entity note is one item: a re-run does not add facts learned since to a
 note already imported (import is not a sync; the re-run reports the note as
 changed since instead). So a note is written only
 when the export holds every fact of its subject — a complete listing of
-the whole graph, or of that entity (`entity` set to its name); otherwise
-the report names the subject and the fix instead of writing a note that
-would stay incomplete for good.
+the whole graph, or of that entity (`entity` set to its name), in which
+every entry about that subject can be read (an entry without a subject
+counts against every subject of its listing); otherwise the report names
+the subject and the fix instead of writing a note that would stay
+incomplete for good.
 
 **Lost on the way** (the timeline does not carry them): the triple id,
 `confidence`, `source_closet`, `source_file`, `source_drawer_id`,
@@ -811,7 +830,8 @@ and `### ` headings, and memory lines `[YYYY-MM-DD] - memory` or
 written): a remark; a line outside the code block; a placeholder for an
 empty category (`(none)`, `- Keine`); a question; an introduction ending in
 a colon; a heading with no memory under it; a memory repeated in the same
-export (the reason names the line it repeats); a date without text; an
+export, compared whole with its continuation lines (the reason names the
+line it repeats, on each of its lines); a date without text; an
 export whose header names another app (the reason names the source to use);
 a text without a single memory line.
 
@@ -851,8 +871,14 @@ checklists (`--en-todo` lists and `en-todo` boxes), tables (GitHub tables,
 `|` escaped, line breaks as `<br>`), code blocks (`-en-codeblock`, fenced
 with a fence longer than any backtick run inside), inline code, highlights
 (`==text==`), and horizontal rules are kept. Colours, fonts and sizes are
-dropped. An encrypted block (`en-crypt`) is kept as its hint plus the
-ciphertext in a code block: palaia cannot decrypt it. An inline image
+dropped. The note's text stays text: characters Markdown would read as
+syntax are escaped as turndown (the Obsidian importer's converter) does it
+(`\*`, `\[`, `\_` outside a word, `\-` or `1\.` at a line start), and so
+are `<` before a tag and `&` before an entity, so `&lt;em&gt;` stays the
+text `<em>`; code is kept verbatim. A space at the start or end of an
+inline element stays (`see<a> link</a>` is `see [link](…)`). An
+encrypted block (`en-crypt`) is kept as its hint plus the ciphertext in a
+code block: palaia cannot decrypt it. An inline image
 (`data:` URL) becomes a line naming it. A note link (`evernote:///view/…`)
 becomes `[[permalink|text]]` when exactly one imported note carries that
 title (an ENEX file holds no note ids, so the title is the only key);
@@ -889,8 +915,8 @@ graph (sources in the module docstring and the fixture README).
 | a page with text | one note in `imported/roam/<graph>/`; a namespace `A/B` becomes folders | Identity: graph file and page `uid`. |
 | `create-time`, newest `edit-time` of the page and its blocks | `created` / `modified` | — |
 | the block tree | a nested Markdown list, two spaces per level | A block of several lines continues under its bullet; an empty block's children move up a level; a top-level `heading` block is a Markdown heading with its children below it. |
-| `[[Page]]`, `#Page`, `#[[Page]]`, `[alias]([[Page]])` | `[[permalink\|Page]]` / `[[permalink\|alias]]` | A page without text is not imported, so links to it stay `[[Page]]`. |
-| `((uid))` block reference | `![[permalink#^uid]]`, an embed of that block, which gets the anchor `^uid` | A uid that is no valid anchor id gets a stable `r<hash>` anchor; a reference to a block of several lines links to its page instead; an unknown uid stays as written. |
+| `[[Page]]`, `#Page`, `#[[Page]]`, `[alias]([[Page]])` | `[[permalink\|Page]]` / `[[permalink\|alias]]` | A page without text is not imported, so links to it stay `[[Page]]`. A bare `#Page` starts the text or follows a space and runs to the next space or punctuation (`/` and `-` belong to it); `#2024` and a CSS class `#.rm-hide` stay as written. |
+| `((uid))` block reference | `![[permalink#^uid]]`, an embed of that block, which gets the anchor `^uid` at the end of its line | A uid that is no valid anchor id gets a stable `r<hash>` anchor; a reference to a block of several lines links to its page instead; an unknown uid stays as written. A reference to a block of the same page shows that block too (format spec §5.3). |
 | `[alias](((uid)))` | `[[permalink#^uid\|alias]]` | — |
 | `{{embed: ((uid))}}`, `{{[[embed]]: [[Page]]}}` | `![[permalink#^uid]]` / `![[permalink]]` | — |
 | `{{[[TODO]]}}` / `{{[[DONE]]}}` | `[ ]` / `[x]` | — |
@@ -912,7 +938,11 @@ module `importers/notion_source.py`. Shapes follow real exports of 2024 and
 2026 (sources in the module docstring and the fixture READMEs). A large
 export that Notion splits into `Export-…-Part-<n>.zip` files inside one zip
 is imported part by part: the outer zip reports each part as an archive to
-import on its own.
+import on its own. Notion puts every file of an export into one folder
+`Export-<uuid>/`; it is dropped from the permalinks wherever it sits (the
+zip's top folder, or one level further in after "Extract all" into a folder
+of the zip's name), so an export imports to the same notes however it was
+unpacked.
 
 | Notion | v3 destination | Notes |
 |---|---|---|
@@ -925,13 +955,14 @@ import on its own.
 | a `Tags` / `Tag` property | `tags` | Split at commas. |
 | `Created` / `Created time` / `Date Created` / …, `Last edited time` / `Updated` / … | `created` / `modified` | Notion writes `September 17, 2024 1:52 PM` without a time zone: read as UTC, the original kept as `import.created_original`. Name another property with `--option created_property=<name>` / `--option updated_property=<name>`. Without one, the note carries the import time: every file in a Notion export carries the export time, which is no page's time. |
 | callouts (`<aside>`), images, other files | kept as written in the body | An image or file link still points at the export's file; the file itself is reported as not imported. |
-| the root `index.html` | left out | The export's table of contents. |
+| `index.html` at the top or in `Export-<uuid>/` | left out, listed as not imported | The export's table of contents. |
 
 **Unmappable** (reported with a reason): every attachment (images, PDFs,
 text files); a filtered-view CSV; an `.html` file (Notion's HTML export:
 export again as Markdown & CSV); a zip inside the zip; a CSV that cannot be
-read. Notion's own database views, formulas and rollups are exported as
-their values only.
+read, and the database's own page with it (2026 layout), which is not
+written without its rows. Notion's own database views, formulas and
+rollups are exported as their values only.
 
 ## Other note apps
 
