@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -59,6 +59,7 @@ function pick(file: File) {
 }
 
 const ZIP = new File(["PK"], "export.zip", { type: "application/zip" });
+const OTHER_ZIP = new File(["PK2"], "other.zip", { type: "application/zip" });
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -133,6 +134,88 @@ describe("Memories › Import (issue 739)", () => {
     fireEvent.change(screen.getByLabelText("Comes from"), { target: { value: "basic-memory" } });
 
     expect(screen.queryByRole("button", { name: /^Import \d/ })).not.toBeInTheDocument();
+  });
+
+  it("drops a check that answers after the zip changed, and imports only what was checked (issue 765)", async () => {
+    setLanguages(["en"]);
+    vi.spyOn(api, "listVaults").mockResolvedValue([WORK, NOTES]);
+    vi.spyOn(api, "importSources").mockResolvedValue(SOURCES);
+    let answerFirst: (value: ImportReport) => void = () => {};
+    const check = vi
+      .spyOn(api, "importPreview")
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            answerFirst = resolve;
+          }),
+      )
+      .mockResolvedValueOnce(report({ created: 1, items: [report().items[0]!] }));
+    const apply = vi
+      .spyOn(api, "importApply")
+      .mockResolvedValue(report({ dry_run: false, created: 1 }));
+
+    mount();
+    await screen.findByLabelText("Memory");
+    pick(ZIP);
+    fireEvent.click(screen.getByRole("button", { name: "Check" }));
+    // While export.zip is being checked, the person picks another zip.
+    pick(OTHER_ZIP);
+    await act(async () => answerFirst(report()));
+
+    // export.zip's late answer is not offered for other.zip, which nobody checked.
+    expect(await screen.findByRole("button", { name: "Check" })).toBeEnabled();
+    expect(screen.queryByText("What an import would do")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Import \d/ })).not.toBeInTheDocument();
+
+    // Checked now, other.zip is what Import sends.
+    fireEvent.click(screen.getByRole("button", { name: "Check" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Import 1 item" }));
+    expect(await screen.findByText("1 item imported into “notes”")).toBeInTheDocument();
+    expect(check).toHaveBeenLastCalledWith("work", OTHER_ZIP, {
+      source: "auto",
+      filename: "other.zip",
+    });
+    expect(apply).toHaveBeenCalledTimes(1);
+    expect(apply).toHaveBeenLastCalledWith(
+      "work",
+      OTHER_ZIP,
+      { source: "auto", filename: "other.zip" },
+      expect.any(Function),
+    );
+  });
+
+  it("drops a refusal that answers after the memory changed (issue 765)", async () => {
+    setLanguages(["en"]);
+    vi.spyOn(api, "listVaults").mockResolvedValue([WORK, NOTES]);
+    vi.spyOn(api, "importSources").mockResolvedValue(SOURCES);
+    let refuseFirst: (reason: unknown) => void = () => {};
+    vi.spyOn(api, "importPreview").mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          refuseFirst = reject;
+        }),
+    );
+
+    mount();
+    await screen.findByLabelText("Memory");
+    pick(ZIP);
+    fireEvent.click(screen.getByRole("button", { name: "Check" }));
+    // While the zip is being checked for "work", the person picks "notes".
+    fireEvent.change(screen.getByLabelText("Memory"), { target: { value: "notes" } });
+    await act(async () =>
+      refuseFirst(
+        new ApiError("/api/vaults/work/import/preview", 409, {
+          detail: "these files match several import sources equally well",
+          candidates: [
+            { name: "v2", label: "palaia v2" },
+            { name: "basic-memory", label: "basic-memory" },
+          ],
+        }),
+      ),
+    );
+
+    expect(await screen.findByRole("button", { name: "Check" })).toBeEnabled();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("asks which tool when the files fit several", async () => {

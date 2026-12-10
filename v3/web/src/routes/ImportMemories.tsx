@@ -7,14 +7,16 @@
  * what would be created, what was imported before, and every file it cannot
  * take with the reason. Import sends the same zip again for real
  * (`…/import/apply`), and the button counts along as the hub writes. Changing
- * the memory, the tool or the file drops the preview, so what is imported is
- * always what was checked. The import is the hub's import core, the same as
+ * the memory, the tool or the file drops the preview, and the answer of a
+ * check still on its way for the old choice (issue 765); Import sends the
+ * memory, zip and choices its preview checked, so what is imported is always
+ * what was checked. The import is the hub's import core, the same as
  * `palaia import` and the agents' import tools.
  *
  * The page speaks the browser's language (issue 704) and is its own page
  * rather than a tab, so the English Memories tabs never sit above German.
  */
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   Button,
@@ -33,6 +35,7 @@ import {
 } from "../components";
 import type {
   ImportAmbiguity,
+  ImportChoice,
   ImportReport,
   ImportSources,
   VaultSummary,
@@ -73,6 +76,19 @@ interface Choices {
   sources: ImportSources;
 }
 
+/** What one check looked at: the memory, the zip and the choices sent with it. */
+interface Selection {
+  vault: string;
+  file: File;
+  choice: ImportChoice;
+}
+
+/** A check's answer, with the selection it checked: Import sends exactly that. */
+interface Checked {
+  report: ImportReport;
+  selection: Selection;
+}
+
 function ImportScreen() {
   const t = useMessages(importMessages);
   const locale = useLocale();
@@ -86,9 +102,12 @@ function ImportScreen() {
   const [busy, setBusy] = useState<"check" | "import" | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [ambiguous, setAmbiguous] = useState<ImportAmbiguity["candidates"] | null>(null);
-  const [preview, setPreview] = useState<ImportReport | null>(null);
+  const [preview, setPreview] = useState<Checked | null>(null);
   const [done, setDone] = useState<ImportReport | null>(null);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  /** Counts the changes of what would be imported: a check answers only if
+   * nothing changed while it ran (issue 765). */
+  const selectionVersion = useRef(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -113,37 +132,56 @@ function ImportScreen() {
     [choices],
   );
 
-  /** Any change of what would be imported drops the last answer. */
+  /** Any change of what would be imported drops the last answer, and the
+   * answer of a check still on its way. */
   function changed() {
+    selectionVersion.current += 1;
     setPreview(null);
     setDone(null);
     setProblem(null);
   }
 
+  /** What is chosen right now, ready to check. */
+  function chosen(): Selection | null {
+    return file && vault ? { vault, file, choice: { source, filename: file.name } } : null;
+  }
+
   async function run(dryRun: boolean) {
-    if (!file || !vault || !choices) return;
+    // A check looks at what is chosen now; Import sends what its preview checked.
+    const selection = dryRun ? chosen() : (preview?.selection ?? null);
+    if (!selection || !choices) return;
+    const version = selectionVersion.current;
     setProblem(null);
     setAmbiguous(null);
-    if (file.size > choices.sources.max_upload_bytes) {
+    if (selection.file.size > choices.sources.max_upload_bytes) {
       setProblem(
-        t.tooBig(megabytes(file.size, locale), megabytes(choices.sources.max_upload_bytes, locale)),
+        t.tooBig(
+          megabytes(selection.file.size, locale),
+          megabytes(choices.sources.max_upload_bytes, locale),
+        ),
       );
       return;
     }
     setBusy(dryRun ? "check" : "import");
-    const choice = { source, filename: file.name };
     try {
       if (dryRun) {
-        setPreview(await api.importPreview(vault, file, choice));
+        const report = await api.importPreview(selection.vault, selection.file, selection.choice);
+        // The choice changed while this check ran: its answer is for something
+        // no longer chosen, and offering Import on it would import unchecked.
+        if (version === selectionVersion.current) setPreview({ report, selection });
       } else {
         setProgress(null);
-        const report = await api.importApply(vault, file, choice, (done, total) =>
-          setProgress({ done, total }),
+        const report = await api.importApply(
+          selection.vault,
+          selection.file,
+          selection.choice,
+          (done, total) => setProgress({ done, total }),
         );
         setPreview(null);
         setDone(report);
       }
     } catch (err) {
+      if (dryRun && version !== selectionVersion.current) return;
       const candidates = ambiguityOf(err);
       if (candidates) setAmbiguous(candidates);
       else if (err instanceof ImportInterruptedError)
@@ -277,16 +315,16 @@ function ImportScreen() {
 
       {preview ? (
         <ReportCard
-          report={preview}
-          sourceLabel={labels.get(preview.source) ?? preview.source}
+          report={preview.report}
+          sourceLabel={labels.get(preview.report.source) ?? preview.report.source}
           actions={
-            preview.created > 0 ? (
+            preview.report.created > 0 ? (
               <Button variant="primary" disabled={busy !== null} onClick={() => void run(false)}>
                 {busy === "import"
                   ? progress
                     ? t.importingProgress(progress.done, progress.total)
                     : t.importing
-                  : t.importButton(preview.created)}
+                  : t.importButton(preview.report.created)}
               </Button>
             ) : (
               <p className="t-muted">{t.nothingNew}</p>

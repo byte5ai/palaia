@@ -808,3 +808,16 @@ def test_every_v3_workflow_job_pins_its_runner_image(path: Path) -> None:
         if "-latest" in str(job.get("runs-on", ""))
     }
     assert not floating, f"{path.name}: jobs on a floating runner image: {floating}"
+
+
+@pytest.mark.parametrize("path", sorted(_WORKFLOWS_DIR.glob("*.yml")), ids=lambda p: p.name)
+def test_no_workflow_listens_to_pull_request_target(path: Path) -> None:
+    """GitHub's default Actions policy for public repositories blocks
+    ``pull_request_target``: such a run ends in ``startup_failure`` before any
+    job starts, and since that run belongs to the base branch no PR shows it.
+    track-label.yml failed that way 14 times unnoticed (issue #763)."""
+    triggers = yaml.safe_load(path.read_text(encoding="utf-8"))[True]
+    names = [triggers] if isinstance(triggers, str) else list(triggers)
+    assert "pull_request_target" not in names, (
+        f"{path.name}: use pull_request; pull_request_target is blocked on this public repo"
+    )

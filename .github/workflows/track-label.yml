@@ -6,16 +6,18 @@ name: Track label
 on:
   issues:
     types: [opened, reopened]
-  # pull_request_target so PRs from forks and Dependabot get a token that may
-  # label. Safe here: the job checks out only the base branch's
-  # .github/scripts and never runs code from the PR.
-  pull_request_target:
+  # pull_request, not pull_request_target: GitHub's default Actions policy
+  # for public repositories blocks pull_request_target, and every such run
+  # ends in a startup_failure that no PR shows (issue #763). PRs from this
+  # repository's own branches, Dependabot's included, get the write token the
+  # `permissions` below ask for; a PR from a fork only ever gets a read-only
+  # token, so the job skips it (see `if:`) and the manual sweep labels it.
+  pull_request:
     types: [opened, reopened, ready_for_review]
-  # Manual sweep over everything still missing a track: PRs into
-  # v2-maintenance never trigger pull_request_target from this file (it runs
-  # the workflow of the base branch), and anything opened while the workflow
-  # was down is picked up too. No scheduled runs in this repo — dispatch it by
-  # hand when needed.
+  # Manual sweep over everything still missing a track: PRs from forks, PRs
+  # into v2-maintenance (that branch has no copy of this workflow), and
+  # anything opened while the workflow was down. No scheduled runs in this
+  # repo — dispatch it by hand when needed.
   workflow_dispatch:
 
 permissions:
@@ -28,11 +30,14 @@ concurrency:
 
 jobs:
   label:
+    # A fork PR's token cannot label; skip it instead of failing its checks.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     steps:
+      # The scripts come from the same commit as this workflow: the PR's merge
+      # commit on pull_request, the default branch on issues and dispatch.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.repository.default_branch }}
           sparse-checkout: .github/scripts
           persist-credentials: false
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0

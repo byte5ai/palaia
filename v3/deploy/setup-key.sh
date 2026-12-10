@@ -26,9 +26,22 @@
 # when the computer is set to German, English otherwise (issue #700), so the
 # text matches the window's own buttons. Only the usage line stays English.
 #
-# Exit status: 0 key added; 1 no key added (the login failed, or the window
-# was cancelled or left open too long); 2 usage; 3 there is nowhere to ask
-# for the password here (no window and no terminal).
+# The same windows set the password of the person's own account on a server
+# palaia secures (issue #823; SKILL.md, "Securing a new server"):
+#
+#   curl -fsSL https://get.palaia.ai/key | bash -s <user>@<address> --password <account>
+#
+# It asks for the new password twice and hands "<account>:<password>" to
+# chpasswd on the server through ssh's stdin, logged in as <user> with the
+# setup key when this computer has one, else with its own keys; never through
+# a command line, a file or an environment variable. The server sets it only
+# for the account palaia made there (user=<account> in /etc/palaia/hardening),
+# never for the provider's account.
+#
+# Exit status: 0 key added (password set); 1 no key added (password not set:
+# the login failed, the window was cancelled or left open too long, the two
+# entries differ or are shorter than 8 characters); 2 usage; 3 there is
+# nowhere to ask for the password here (no window and no terminal).
 #
 # Everything runs from main at the very end, so a download cut short runs
 # nothing.
@@ -45,8 +58,20 @@ PW=""
 # shown, and on Windows the window's own answer may correct it.
 UI_LANG=en
 
+# What a window shows (msg names): the server password for the setup key, or
+# the new password of the person's own account NEW_USER and its repeat.
+WINDOW_MSG=window
+TITLE_MSG=title
+NEW_USER=""
+# Set once the person answered on the terminal, so the repeat asks there too.
+ON_TERMINAL=0
+
+# The shortest password the person's own account takes.
+MIN_PASSWORD=8
+
 usage() {
     echo "Usage: curl -fsSL https://get.palaia.ai/key | bash -s <user>@<address>" >&2
+    echo "       curl -fsSL https://get.palaia.ai/key | bash -s <user>@<address> --password <account>" >&2
     exit 2
 }
 
@@ -94,6 +119,28 @@ msg() {
         de:added) printf 'Der Schlüssel wurde hinzugefügt. Dein Passwort wurde nicht gespeichert.' ;;
         en:not_added) printf 'No key added. Nothing was saved.' ;;
         de:not_added) printf 'Kein Schlüssel hinzugefügt. Es wurde nichts gespeichert.' ;;
+        en:pw_window) printf 'New password for %s on %s, at least %s characters. palaia does not save it.' "${NEW_USER}" "${3#*@}" "${MIN_PASSWORD}" ;;
+        de:pw_window) printf 'Neues Passwort für %s auf %s, mindestens %s Zeichen. palaia speichert es nicht.' "${NEW_USER}" "${3#*@}" "${MIN_PASSWORD}" ;;
+        en:pw_title) printf 'palaia: new password for %s' "${NEW_USER}" ;;
+        de:pw_title) printf 'palaia: neues Passwort für %s' "${NEW_USER}" ;;
+        en:pw_prompt) printf 'New password for %s: ' "${NEW_USER}" ;;
+        de:pw_prompt) printf 'Neues Passwort für %s: ' "${NEW_USER}" ;;
+        en:again_window) printf 'Type the new password for %s again.' "${NEW_USER}" ;;
+        de:again_window) printf 'Gib das neue Passwort für %s noch einmal ein.' "${NEW_USER}" ;;
+        en:again_title) printf 'palaia: the password for %s again' "${NEW_USER}" ;;
+        de:again_title) printf 'palaia: das Passwort für %s noch einmal' "${NEW_USER}" ;;
+        en:again_prompt) printf 'Again: ' ;;
+        de:again_prompt) printf 'Noch einmal: ' ;;
+        en:pw_none) printf 'No password was given, so nothing was changed.' ;;
+        de:pw_none) printf 'Kein Passwort eingegeben, also wurde nichts geändert.' ;;
+        en:pw_differ) printf 'The two passwords differ, so nothing was changed. Run this line again.' ;;
+        de:pw_differ) printf 'Die beiden Passwörter sind verschieden, also wurde nichts geändert. Führ diese Zeile noch einmal aus.' ;;
+        en:pw_short) printf 'The password has fewer than %s characters, so nothing was changed. Run this line again.' "${MIN_PASSWORD}" ;;
+        de:pw_short) printf 'Das Passwort hat weniger als %s Zeichen, also wurde nichts geändert. Führ diese Zeile noch einmal aus.' "${MIN_PASSWORD}" ;;
+        en:pw_set) printf 'Password set for %s. palaia did not save it.' "${NEW_USER}" ;;
+        de:pw_set) printf 'Passwort für %s gesetzt. palaia hat es nicht gespeichert.' "${NEW_USER}" ;;
+        en:pw_not_set) printf 'The password was not set: the login or the server refused it. Nothing was changed.' ;;
+        de:pw_not_set) printf 'Das Passwort wurde nicht gesetzt: die Anmeldung oder der Server hat es abgelehnt. Es wurde nichts geändert.' ;;
     esac
 }
 
@@ -173,7 +220,7 @@ window_macos() {
         -e 'if gave up of r then return "cancel:"' \
         -e 'return "ok:" & (text returned of r)' \
         -e 'end run' \
-        "$(msg "${UI_LANG}" window "$1")" "${WINDOW_SECONDS}" </dev/null 2>/dev/null)" || return 3
+        "$(msg "${UI_LANG}" "${WINDOW_MSG}" "$1")" "${WINDOW_SECONDS}" </dev/null 2>/dev/null)" || return 3
     case "${out}" in
         ok:*) PW="${out#ok:}" ;;
         cancel:) return 1 ;;
@@ -250,7 +297,7 @@ try {
   [Console]::Out.Write($lang + ':none:')
 }
 POWERSHELL
-    en="$(msg en window "$1" | base64)" && de="$(msg de window "$1" | base64)" || return 3
+    en="$(msg en "${WINDOW_MSG}" "$1" | base64)" && de="$(msg de "${WINDOW_MSG}" "$1" | base64)" || return 3
     out="$(PALAIA_KEY_TEXT_EN="${en//$'\n'/}" PALAIA_KEY_TEXT_DE="${de//$'\n'/}" \
         PALAIA_KEY_SECONDS="${WINDOW_SECONDS}" \
         powershell.exe -NoProfile -NoLogo -Command "${ps}" </dev/null 2>/dev/null)" || return 3
@@ -279,15 +326,15 @@ window_linux() {
     local out rc
     if command -v zenity >/dev/null 2>&1; then
         # zenity's password window has no text of its own, only a title.
-        out="$(zenity --password --title="$(msg "${UI_LANG}" title "$1")" \
+        out="$(zenity --password --title="$(msg "${UI_LANG}" "${TITLE_MSG}" "$1")" \
             --timeout="${WINDOW_SECONDS}" </dev/null 2>/dev/null)"
         rc=$?
     elif command -v kdialog >/dev/null 2>&1; then
         if command -v timeout >/dev/null 2>&1; then
             out="$(timeout "${WINDOW_SECONDS}" kdialog --title palaia \
-                --password "$(msg "${UI_LANG}" window "$1")" </dev/null 2>/dev/null)"
+                --password "$(msg "${UI_LANG}" "${WINDOW_MSG}" "$1")" </dev/null 2>/dev/null)"
         else
-            out="$(kdialog --title palaia --password "$(msg "${UI_LANG}" window "$1")" \
+            out="$(kdialog --title palaia --password "$(msg "${UI_LANG}" "${WINDOW_MSG}" "$1")" \
                 </dev/null 2>/dev/null)"
         fi
         rc=$?
@@ -313,6 +360,91 @@ ask_in_a_window() {
     return 3
 }
 
+# Asks for one password for the target $1: a window shows the lines $2 (its
+# text) and $3 (zenity's title), the terminal asks with $4, and $5 is the
+# line for no password. Returns with PW set, or ends the script.
+ask() {
+    local asked=3
+    WINDOW_MSG="$2"
+    TITLE_MSG="$3"
+    if [ "${PALAIA_KEY_TERMINAL:-}" != 1 ] && [ "${ON_TERMINAL}" != 1 ]; then
+        ask_in_a_window "$1"
+        asked=$?
+    fi
+    case "${asked}" in
+        0) ;;
+        1)
+            say "$5"
+            exit 1
+            ;;
+        *)
+            if [ "${PALAIA_KEY_TERMINAL:-}" != 1 ] && [ "${ON_TERMINAL}" != 1 ]; then
+                say no_window
+            fi
+            if ! { exec 3<>/dev/tty; } 2>/dev/null; then
+                say no_terminal >&2
+                exit 3
+            fi
+            ON_TERMINAL=1
+            PW="$(read_hidden "$(msg "${UI_LANG}" "$4" "$1")")"
+            exec 3>&-
+            ;;
+    esac
+    if [ -z "${PW}" ]; then
+        say "$5"
+        exit 1
+    fi
+}
+
+# --password <account>: the new password of the person's own account on
+# the server $1, asked twice and handed to chpasswd there through ssh's
+# stdin. The name follows the installer's rule (harden_user_name).
+set_password() {
+    local target="$1" first
+    case "$2" in
+        '' | root | [!a-z_]* | *[!a-z0-9_-]*) usage ;;
+    esac
+    [ "${#2}" -le 32 ] || usage
+    NEW_USER="$2"
+    ui_language
+    ask "${target}" pw_window pw_title pw_prompt pw_none
+    first="${PW}"
+    PW=""
+    ask "${target}" again_window again_title again_prompt pw_none
+    if [ "${first}" != "${PW}" ]; then
+        first=""
+        PW=""
+        say pw_differ
+        exit 1
+    fi
+    first=""
+    if [ "${#PW}" -lt "${MIN_PASSWORD}" ]; then
+        PW=""
+        say pw_short
+        exit 1
+    fi
+    local key="${HOME}/.palaia-setup/key"
+    local login=(ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15)
+    if [ -f "${key}" ]; then
+        login+=(-i "${key}")
+    fi
+    # Only for the account palaia made there; grep reads a file, so the
+    # password on stdin reaches chpasswd alone.
+    local step="sh -c 'grep -qx user=${NEW_USER} /etc/palaia/hardening && chpasswd'"
+    local remote="if [ \"\$(id -u)\" = 0 ]; then ${step}; else sudo -n ${step}; fi"
+    local set=1
+    if printf '%s:%s\n' "${NEW_USER}" "${PW}" | "${login[@]}" "${target}" "${remote}"; then
+        set=0
+    fi
+    PW=""
+    if [ "${set}" -eq 0 ]; then
+        say pw_set
+    else
+        say pw_not_set
+        exit 1
+    fi
+}
+
 main() {
     local target="${1:-}"
     case "${target}" in
@@ -320,35 +452,15 @@ main() {
         ?*@?*) ;;
         *) usage ;;
     esac
+    if [ "$#" -gt 1 ]; then
+        if [ "$#" -ne 3 ] || [ "$2" != --password ]; then
+            usage
+        fi
+        set_password "${target}" "$3"
+        return
+    fi
     ui_language
-
-    local asked=3
-    if [ "${PALAIA_KEY_TERMINAL:-}" != 1 ]; then
-        ask_in_a_window "${target}"
-        asked=$?
-    fi
-    case "${asked}" in
-        0) ;;
-        1)
-            say no_password
-            exit 1
-            ;;
-        *)
-            if [ "${PALAIA_KEY_TERMINAL:-}" != 1 ]; then
-                say no_window
-            fi
-            if ! { exec 3<>/dev/tty; } 2>/dev/null; then
-                say no_terminal >&2
-                exit 3
-            fi
-            PW="$(read_hidden "$(msg "${UI_LANG}" prompt "${target}")")"
-            exec 3>&-
-            ;;
-    esac
-    if [ -z "${PW}" ]; then
-        say no_password
-        exit 1
-    fi
+    ask "${target}" window title prompt no_password
 
     local dir="${HOME}/.palaia-setup"
     local key="${dir}/key" askpass="${dir}/askpass"
