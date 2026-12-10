@@ -1212,10 +1212,22 @@ async function failWith(path: string, response: Response): Promise<never> {
   throw new ApiError(path, response.status, body);
 }
 
+/** The hub answered, but its stream of lines broke off before it ended: the
+ * connection dropped, or the last line arrived cut in half. The lines read
+ * before were handed over. */
+class StreamBrokenError extends Error {
+  constructor(path: string, cause: unknown) {
+    super(`${path}: the answer broke off`, { cause });
+    this.name = "StreamBrokenError";
+  }
+}
+
 /**
  * Send a file as the body and read the answer as JSON lines, handing each to
  * `onLine` as it arrives (the import's apply streams its progress, issue
- * 739). Refusals throw `ApiError` like every other call.
+ * 739). Refusals throw `ApiError` like every other call; an answer that
+ * breaks off half-way throws `StreamBrokenError` (issue 765), so the caller
+ * can tell it from a hub that never answered.
  */
 async function postFileForLines(
   path: string,
@@ -1234,7 +1246,11 @@ async function postFileForLines(
     body: upload.data,
   });
   if (!response.ok) await failWith(path, response);
-  await readLines(response, onLine);
+  try {
+    await readLines(response, onLine);
+  } catch (cause) {
+    throw new StreamBrokenError(path, cause);
+  }
 }
 
 /** `POST` with no body and read the answer as JSON lines (an AI tool's
@@ -1567,7 +1583,7 @@ export const api = {
     ),
   /** Issue 739: import it. `onProgress` hears each item as the hub writes it;
    * the promise ends with the report. Refused like the preview; a stream
-   * that ends without a report throws `ImportInterruptedError`. */
+   * that ends or breaks off without a report throws `ImportInterruptedError`. */
   importApply: async (
     vaultKey: string,
     file: Blob,
@@ -1577,16 +1593,23 @@ export const api = {
     const path = `/api/vaults/${seg(vaultKey)}/import/apply${queryString({ ...options })}`;
     let report: ImportReport | null = null;
     let failure: string | null = null;
-    await postFileForLines(
-      path,
-      { data: file, contentType: "application/zip" },
-      (line) => {
-        const value = line as ImportStreamLine;
-        if ("report" in value) report = value.report;
-        else if ("error" in value) failure = value.error;
-        else onProgress?.(value.done, value.total);
-      },
-    );
+    try {
+      await postFileForLines(
+        path,
+        { data: file, contentType: "application/zip" },
+        (line) => {
+          const value = line as ImportStreamLine;
+          if ("report" in value) report = value.report;
+          else if ("error" in value) failure = value.error;
+          else onProgress?.(value.done, value.total);
+        },
+      );
+    } catch (err) {
+      // Issue 765: the hub answers only once the import runs, and a browser
+      // that goes away does not stop it. A connection lost after that is an
+      // interrupted import (it may still be running), not an unreachable hub.
+      if (!(err instanceof StreamBrokenError)) throw err;
+    }
     if (report) return report;
     throw new ImportInterruptedError(failure);
   },

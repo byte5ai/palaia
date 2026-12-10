@@ -45,6 +45,15 @@ capability a user would notice.
   they are. The cloud setup file does the same by default and tries the
   securing again at the next start if it did not finish. (#823)
 
+### Fixed
+
+- **The dashboard import imports only the zip you checked.** Picking
+  another zip or memory while a check was still running could show the old
+  check and then import the new zip unchecked; now only a check of what is
+  chosen counts. And when the connection drops during an import, the page
+  says palaia may still be importing and to check again, instead of "can't
+  reach palaia". (#765)
+
 ## 3.0.0-rc15 — 2026-12-09 (release candidate)
 
 Choose between releases and test versions and update palaia with one click
