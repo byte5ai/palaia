@@ -172,10 +172,10 @@ triggers a v2 PyPI/npm publish.
 Every issue and PR carries exactly one track label, `v2` or `v3`; `v2` marks work
 on the retired v2 code. `track-label.yml` guesses it (PRs by base branch and
 changed files, issues by title — start a v2 issue's title with `v2:`), and a label
-set by hand is never overridden. PRs into `v2-maintenance` are not labelled
-automatically (`pull_request_target` runs the base branch's workflow, and this one
-lives only on `main`): add `v2` by hand, or run `track-label.yml` manually to sweep
-everything still unlabelled.
+set by hand is never overridden. Two kinds of PR are not labelled automatically:
+PRs into `v2-maintenance` (that branch has no copy of the workflow) and PRs from
+forks (their workflow token may not add labels). Label those by hand, or run
+`track-label.yml` manually to sweep everything still unlabelled.
 
 Every issue also carries exactly one type label: `bug`, `enhancement`,
 `documentation` or `chore`. The issue templates set it; set it by hand on an issue
