@@ -1467,6 +1467,9 @@ WHAT_RUNS = (
     "has_line",
     "listeners",
     "other_containers",
+    "hub_owner",
+    "hub_name_clash",
+    "free_container_name",
     "addons_owner",
     "addons_name_clash",
     "port_users",
@@ -1510,7 +1513,9 @@ WHAT_RUNS = (
 
 #: A stand-in for `docker`, driven by files in $FAKE: ps.txt (the `ps -a`
 #: lines), bindings.txt, mounts.txt and state.txt (what `inspect` says about
-#: palaia's container; no state.txt: there is none), addons-<name>.txt (a
+#: the container named palaia; no state.txt: there is none), hub.txt (what
+#: `inspect` says about its entrypoint and /data mount; without it, those of
+#: palaia's own hub), addons-<name>.txt (a
 #: container <name>-addons exists; its content is what `inspect` says about
 #: its entrypoint, command and control volume), container-<name> (another
 #: container palaia2..palaia9 exists), volume-<name> (a volume that exists;
@@ -1536,6 +1541,8 @@ case "$1" in
     esac
     [ -f "$FAKE/state.txt" ] || exit 1
     case "$3" in
+      *Config.Entrypoint*)
+        cat "$FAKE/hub.txt" 2>/dev/null || echo '["/opt/palaia/entrypoint.sh"]|/data' ;;
       *PortBindings*) cat "$FAKE/bindings.txt" 2>/dev/null ;;
       *Mounts*) cat "$FAKE/mounts.txt" 2>/dev/null ;;
       *State.Status*) cat "$FAKE/state.txt" ;;
@@ -1713,6 +1720,7 @@ def test_palaias_own_container_never_holds_its_port(tmp_path: Path) -> None:
         tmp_path,
         listeners=("100.64.0.7:8420 docker-proxy", "127.0.0.1:8420 docker-proxy"),
         containers=("palaia|running|ghcr.io/byte5ai/palaia:beta|100.64.0.7:8420->8420/tcp",),
+        palaia={"state": "running ghcr.io/byte5ai/palaia:beta\n"},
     )
     result = _sh(tmp_path, "port_users 8420\n")
     assert result.returncode == 0, result.stderr
@@ -2248,7 +2256,138 @@ def test_a_server_on_a_tailnet_keeps_its_name(tmp_path: Path) -> None:
     assert same.stdout == ""
 
 
-def _fresh(tmp_path: Path, *, tar_ok: bool = True) -> tuple[subprocess.CompletedProcess[str], Path]:
+# --- palaia's hub container: its own, never another's (#838) -----------------
+
+#: What `inspect` says about palaia's own hub: palaia's entrypoint, and its
+#: data at /data (this installer, install.sh, the compose files).
+OURS_HUB = '["/opt/palaia/entrypoint.sh"]|/data\n'
+#: What `inspect` says about a container named palaia that someone else
+#: started: their image's entrypoint, and no palaia data at /data.
+FOREIGN_HUB = '["/docker-entrypoint.sh"]|\n'
+
+
+def _foreign_hub(tmp_path: Path) -> Path:
+    """Someone's own web server, named palaia and on palaia's port."""
+    return _server(
+        tmp_path,
+        containers=("palaia|running|nginx:1|0.0.0.0:8420->80/tcp",),
+        listeners=("0.0.0.0:8420 docker-proxy",),
+        palaia={
+            "state": "running nginx:1\n",
+            "mounts": "their_data\n",
+            "bindings": "80/tcp * 8420\n",
+            "hub": FOREIGN_HUB,
+        },
+    )
+
+
+@pytest.mark.parametrize(
+    ("inspect", "owner"),
+    [
+        (OURS_HUB, "ours"),
+        # palaia's image, but not started as its hub.
+        ('["/opt/palaia/entrypoint.sh"]|\n', "foreign"),
+        ('["palaia"]|/data\n', "foreign"),
+        (FOREIGN_HUB, "foreign"),
+    ],
+)
+def test_only_a_hub_palaia_started_counts_as_palaias(
+    tmp_path: Path, inspect: str, owner: str
+) -> None:
+    _server(tmp_path, palaia={"state": "running x\n", "hub": inspect})
+    assert _sh(tmp_path, "hub_owner\n").stdout == f"{owner}\n"
+    (tmp_path / "fake" / "state.txt").unlink()
+    assert _sh(tmp_path, "hub_owner\n").stdout == "none\n"
+
+
+def test_a_container_of_palaias_name_palaia_did_not_start_is_another_service(
+    tmp_path: Path,
+) -> None:
+    """Its ports, its data and its name are not palaia's."""
+    _foreign_hub(tmp_path)
+    out = _sh(tmp_path, "others_snapshot\n").stdout
+    assert "container palaia|running|nginx:1|0.0.0.0:8420->80/tcp" in out
+    assert _sh(tmp_path, "port_users 8420\n").stdout == "container 'palaia'\n"
+    adopted = _sh(tmp_path, 'adopt_installed_ports\necho "$PORT $CLOUD_PORT"\npalaia_data\n')
+    assert adopted.stdout == "8420 8422\n\n", adopted.stderr
+    assert "in use: container 'palaia'" in _sh(tmp_path, "server_reasons\n").stdout
+
+
+def test_the_check_says_the_install_would_stop_on_palaias_name(tmp_path: Path) -> None:
+    fake = _foreign_hub(tmp_path)
+    out = _sh(tmp_path, "check_report\n").stdout
+    assert "palaia check: palaia: not installed." in out
+    assert "palaia check:   container 'palaia': running, image nginx:1" in out
+    assert (
+        "palaia check: the install would stop before changing anything: a container named "
+        "'palaia' is here that palaia did not start, and palaia needs that name for its own "
+        "container. palaia leaves that container as it is.\n"
+        "palaia check:   To install palaia beside it under another name, run: "
+        "curl -fsSL https://get.palaia.ai | PALAIA_CONTAINER_NAME=palaia2 sh\n"
+    ) in out
+    # palaia's own hub is no reason to stop.
+    (fake / "hub.txt").unlink()
+    ours = _sh(tmp_path, "check_report\n").stdout
+    assert "palaia check: palaia: installed, running (container 'palaia'" in ours
+    assert "would stop" not in ours
+
+
+def _hub_stop() -> str:
+    """The install's stop on palaia's name, as the install text has it."""
+    text = SCRIPT.read_text(encoding="utf-8")
+    match = re.search(r'^clash="\$\(hub_name_clash </dev/null\)"\n.*?\n', text, re.M)
+    assert match, "the install no longer stops on a foreign container of palaia's name"
+    # Before anything changes, and before the port check, whose way out is to
+    # run the same command again.
+    port_check = text.index('taken="$(port_users "$PORT" </dev/null)"')
+    assert text.index("OTHERS_BEFORE=") < match.start() < port_check
+    assert port_check < text.index("# --- Docker ---")
+    return match.group(0)
+
+
+def test_the_install_stops_before_any_change_on_palaias_name(tmp_path: Path) -> None:
+    fake = _foreign_hub(tmp_path)
+    result = _sh(tmp_path, _hub_stop() + "echo went-on\n", DOCKER="docker")
+    assert result.returncode == 1
+    assert "went-on" not in result.stdout
+    assert result.stderr == (
+        "palaia: ERROR: a container named 'palaia' is here that palaia did not start, and "
+        "palaia needs that name for its own container. palaia leaves that container as it is. "
+        "Nothing was changed. To install palaia beside it under another name, run: "
+        "curl -fsSL https://get.palaia.ai | PALAIA_CONTAINER_NAME=palaia2 sh\n"
+    )
+    assert _docker_calls(tmp_path) == []
+    (fake / "hub.txt").unlink()
+    ours = _sh(tmp_path, _hub_stop() + "echo went-on\n", DOCKER="docker")
+    assert ours.returncode == 0, ours.stderr
+    assert ours.stdout == "went-on\n"
+
+
+def _container_step() -> str:
+    """The install's step that replaces palaia's container."""
+    text = SCRIPT.read_text(encoding="utf-8")
+    match = re.search(r"^# --- Container -+\n.*?^fi\n", text, re.S | re.M)
+    assert match, "get-palaia.sh no longer has its # --- Container step"
+    return match.group(0)
+
+
+def test_only_palaias_own_hub_is_ever_replaced(tmp_path: Path) -> None:
+    fake = _foreign_hub(tmp_path)
+    result = _sh(tmp_path, _container_step() + "echo went-on\n", DOCKER="docker")
+    assert result.returncode == 1
+    assert "a container named 'palaia' is here that palaia did not start" in result.stderr
+    assert "went-on" not in result.stdout
+    assert _docker_calls(tmp_path) == []
+    assert (fake / "state.txt").exists()
+    (fake / "hub.txt").unlink()
+    ours = _sh(tmp_path, _container_step() + "echo went-on\n", DOCKER="docker")
+    assert ours.returncode == 0, ours.stderr
+    assert _docker_calls(tmp_path) == ["docker rm -f palaia"]
+
+
+def _fresh(
+    tmp_path: Path, *, tar_ok: bool = True, sync_ok: bool = True
+) -> tuple[subprocess.CompletedProcess[str], Path]:
     data = tmp_path / "volume-data"
     data.mkdir(exist_ok=True)
     (data / "config.yaml").write_text("owner: me\n", encoding="utf-8")
@@ -2259,6 +2398,9 @@ def _fresh(tmp_path: Path, *, tar_ok: bool = True) -> tuple[subprocess.Completed
     (fake / "volume-palaia_home").write_text(f"{data}\n", encoding="utf-8")
     if not tar_ok:
         _stub(tmp_path, "tar", "exit 2\n")
+    # `sync` goes into the same log as Docker's changes, to see the order.
+    log_sync = f'echo "sync $*" >> "{fake / "calls.log"}"\n'
+    _stub(tmp_path, "sync", log_sync + ("" if sync_ok else "exit 1\n"))
     backups = tmp_path / "backups"
     body = _function("start_fresh") + 'start_fresh\necho "volume=$VOLUME"\n'
     return _sh(tmp_path, body, DOCKER="docker", FRESH_BACKUP_DIR=str(backups)), backups
@@ -2280,8 +2422,11 @@ def test_a_fresh_start_backs_up_first_then_deletes_only_palaias_data(tmp_path: P
         ["tar", "-tzf", str(files[0])], capture_output=True, text=True, check=True
     ).stdout
     assert "./config.yaml" in listing
+    # The backup, its folder and the folder above are on the disk before
+    # palaia's container and data are deleted (#861).
     assert _docker_calls(tmp_path) == [
         "docker stop palaia",
+        f"sync {files[0]} {backups} {tmp_path}",
         "docker rm -f palaia",
         "docker volume rm palaia_home",
     ]
@@ -2294,6 +2439,22 @@ def test_a_failed_backup_deletes_nothing_and_palaia_runs_on(tmp_path: Path) -> N
     assert result.returncode == 1
     assert "the backup did not work, so nothing was deleted" in result.stderr
     assert _docker_calls(tmp_path) == ["docker stop palaia", "docker start palaia"]
+
+
+def test_a_backup_that_cannot_be_put_on_the_disk_deletes_nothing(tmp_path: Path) -> None:
+    """#861: a sync that fails (a full or failing disk) stops like a failed
+    backup: palaia's data stays, palaia runs on, and no backup is left that
+    may not be complete."""
+    result, backups = _fresh(tmp_path, sync_ok=False)
+    assert result.returncode == 1
+    assert result.stderr == (
+        "palaia: ERROR: the backup did not work, so nothing was deleted; palaia runs on with "
+        "its data. The disk may be full: make room on it, then run this again.\n"
+    )
+    stop, synced, start = _docker_calls(tmp_path)
+    assert (stop, start) == ("docker stop palaia", "docker start palaia")
+    assert synced.startswith("sync ")
+    assert list(backups.iterdir()) == []
 
 
 def test_a_fresh_start_without_palaia_data_just_installs(tmp_path: Path) -> None:
@@ -2815,6 +2976,7 @@ SECURE_FUNCTIONS = (
     "local_address",
     "other_listeners",
     "person_accounts",
+    "hub_owner",
     "addons_owner",
     "server_reasons",
     "shipped_dropin",
@@ -4558,11 +4720,13 @@ def test_anything_else_is_already_set_up_or_not_sure(
 
 
 def _docker_with_supervisor(inspect: str) -> str:
-    """`docker` on a server with palaia, a container named palaia-addons
-    (`docker inspect` of it prints ``inspect``) and one add-on."""
+    """`docker` on a server with palaia's own hub, a container named
+    palaia-addons (`docker inspect` of it prints ``inspect``) and one add-on."""
     return (
         'case "$1" in ps) printf "palaia\\npalaia-addons\\npalaia-addon-mail\\n" ;;'
-        f" inspect) printf '%s' '{inspect.strip()}' ;;"
+        ' inspect) for name; do :; done; case "$name" in'
+        f" *-addons) printf '%s' '{inspect.strip()}' ;;"
+        f" *) printf '%s' '{OURS_HUB.strip()}' ;; esac ;;"
         " volume) exit 0 ;; esac\nexit 0\n"
     )
 

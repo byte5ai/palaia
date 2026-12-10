@@ -182,17 +182,20 @@ tailnet's port 80 keeps the port number in palaia's address. A run on a server
 that has palaia keeps the ports it was installed with. Cloud access uses
 Funnel's port 443, or 8443 or 10000 when another entry has 443 (the address
 then ends in that port and the installer says why), and is skipped when all
-three are taken.
+three are taken. A container with palaia's name (`palaia`, or `palaia-addons`
+for its add-ons; `PALAIA_CONTAINER_NAME` sets the first) that palaia did not
+start is never removed: the check says so, and the install stops before any
+change, with the one command that solves it.
 
 **Update or start fresh.** Running the line again updates palaia and keeps
 its data. The installer also sets up the host updater behind the dashboard's
 **Update now** button — see [The update button](#the-update-button-installer-and-pi-image). `PALAIA_FRESH=1` starts from scratch instead: it stops palaia, backs
 up its data volume to `/var/backups/palaia/` (a `tar.gz` only root can read,
-checked before anything is deleted), then deletes palaia's container and its
-data volume, and nothing else; if the backup fails, nothing is deleted and
-palaia runs on. A data folder instead of a volume is refused before anything
-changes. The backup restores like any other (see the docs' "Back up and
-restore").
+checked and synced to the disk before anything is deleted), then deletes
+palaia's container and its data volume, and nothing else; if the backup
+fails, nothing is deleted and palaia runs on. A data folder instead of a
+volume is refused before anything changes. The backup restores like any
+other (see the docs' "Back up and restore").
 
 A key instead of the page: put the auth key in a file only root can read and
 pass `PALAIA_TSKEY_FILE=/path`. Tailscale reads it from there

@@ -289,8 +289,8 @@ def test_a_failed_run_is_listed_with_its_reason(tmp_path: Path) -> None:
 def test_a_target_already_being_written_answers_409_and_writes_nothing(
     tmp_path: Path,
 ) -> None:
-    """Two writers of one target in the same second would share one
-    `.part` file — the second is refused instead."""
+    """Two writers of one target in the same second would race for one
+    archive name — the second is refused instead."""
     home = _hub_home(tmp_path)
     destination = tmp_path / "backups"
     settings = BackupSettings(

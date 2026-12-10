@@ -269,6 +269,19 @@ capability a user would notice.
 - **Evernote keeps the space before a styled word.** `Hello` followed by a
   styled ` world`, or `see` before a link starting with a space, lost that
   space. (#767)
+- **Nobody else can read a backup while it is written.** A backup into a
+  folder, by schedule or by `palaia backup`, holds every key of your palaia
+  and is now readable only by you from its first byte. Before, other users
+  on the machine could open it until it was complete. (#862)
+- **Starting fresh keeps its backup through a power cut.** With
+  `PALAIA_FRESH=1` the installer now puts the backup on the disk before it
+  deletes palaia's data, and deletes nothing if that fails. Before, a power
+  cut right after could leave neither palaia's data nor its backup. (#861)
+- **A container of yours named `palaia` is safe from the installer.** The
+  installer replaces only palaia's own container. When a container of that
+  name is one palaia did not start, the check says so, and the install
+  stops before changing anything and gives the one command that installs
+  palaia under another name. (#838)
 
 ## 3.0.0-rc15 — 2026-12-09 (release candidate)
 
