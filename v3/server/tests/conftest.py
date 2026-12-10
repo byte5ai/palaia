@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 from claude_sandbox import ClaudeSandbox, sandbox_or_skip
+from framework_caches import release_framework_caches
 from webhook_receiver import LocalReceiver
 
 #: The embedding-model folders the suite points the hub at, and the
@@ -53,6 +54,17 @@ def pytest_unconfigure(config: pytest.Config) -> None:
     temp = config.stash.get(_MODEL_TEMP_KEY, None)
     if temp is not None:
         shutil.rmtree(temp, ignore_errors=True)
+
+
+@pytest.fixture(autouse=True)
+def _release_framework_caches() -> Iterator[None]:
+    """Let the app a test built be freed once the test is over (issue #850).
+
+    See :mod:`framework_caches`: FastAPI and FastMCP cache per function and
+    hold the function, and with it the whole app its closure belongs to.
+    """
+    yield
+    release_framework_caches()
 
 
 @pytest.fixture
