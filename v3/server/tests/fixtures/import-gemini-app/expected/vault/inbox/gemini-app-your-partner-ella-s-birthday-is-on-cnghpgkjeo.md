@@ -8,7 +8,7 @@ modified: '2026-01-01T00:00:00Z'
 origin: {client: palaia-import}
 status: uncurated
 capture_id: cap-9942b98d42
-import: {source: gemini-app, source_path: gemini-memory.txt, source_key: 'memory:6b45c2affe9229f36167', created_from: mtime, updated_from: mtime, line: 5, category: Facts you asked me to remember}
+import: {source: gemini-app, source_path: gemini-memory.txt, source_key: 'memory:6b45c2affe9229f36167', created_from: mtime, updated_from: mtime, line: 5, category: Facts you asked me to remember, content_digest: e59cd37453f5ff39}
 ---
 
 Your partner Ella's birthday is on November 3rd.

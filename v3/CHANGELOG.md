@@ -12,6 +12,13 @@ capability a user would notice.
 
 ## Unreleased
 
+### Releases
+
+- **The release build no longer hangs on the dashboard.** The dashboard is
+  now built once, on the build machine, instead of a second time under
+  arm64 emulation, where one release build stopped for an hour. The image
+  build also fails after 30 minutes instead of running on. (#821)
+
 ### Install and update
 
 - **Every update notice comes with what to do.** Where palaia has its
@@ -84,6 +91,63 @@ capability a user would notice.
   a check that took too long no longer reads as an expired Grok sign-in, so
   tidying up no longer stops for the wrong reason, and a run that really
   failed counts as failed. (#808)
+- **palaia starts again after a power cut right after it was set up.** The
+  keys and settings palaia writes once (the key that encrypts your saved
+  passwords, the sign-in key, the default settings, the list of installed
+  add-ons) are now on the disk before palaia uses them, and the installer
+  writes everything it changed to the disk before it says it is done. A key
+  file an earlier version left empty after such a power cut no longer keeps
+  palaia from starting: palaia makes a new one, as long as nothing was saved
+  with the old one. (#829)
+- **An update counts only when palaia's add-ons run too.** When the new
+  version starts but the container that runs palaia's add-ons does not,
+  the update through the dashboard now goes back to the version before
+  instead of reporting success, on a server set up with `get.palaia.ai` and
+  on the Raspberry Pi. That container also has its own health check now:
+  Docker shows it healthy only while it really takes requests, instead of
+  unhealthy all the time, or healthy because of a file an earlier version
+  left behind. (#805)
+- **No update button that nobody answers.** When the helper behind the
+  dashboard's **Update now** button does not start, the installer leaves
+  the button off and says so, instead of offering updates that would wait
+  forever. (#805)
+- **An update cut off at its very start still says so.** A power loss or a
+  stopped helper right after you asked for an update now leaves the result
+  "didn't work" in Settings › Updates, instead of the result of the update
+  before. (#805)
+- **Following an update survives an early restart.** When palaia restarts
+  right after you click **Update now**, Settings › Updates and the
+  dashboard notice keep following the update instead of saying it couldn't
+  be started. After an update that didn't work, they name the version that
+  actually runs now. (#805)
+- **Your own containers are safe from the installer.** A container named
+  like palaia's add-on container that palaia did not start is never
+  removed: the installer stops before changing anything and gives the one
+  command that solves it, and the setup counts it as another service when
+  it checks whether the server is new. A rerun or update also no longer
+  warns that palaia's own add-on container changed. (#805, #816)
+- **Who installed palaia stays who installed it.** `PALAIA_INSTALLED_BY`
+  given to the installer is kept, and when that person's account is gone
+  or renamed, the helper for the AI tools runs as the system user for now
+  without forgetting them; the installer gives the command that moves it to
+  the renamed account. (#805)
+- **`PALAIA_CLOUD=0` says what it does.** It sets up no cloud access and
+  turns none off that was set up before; the installer now says so and
+  points to **Private** in the dashboard, which keeps AI apps on the
+  internet out. (#805)
+- **A renamed, moved or edited item is not imported twice.** Importing a
+  newer export recognises what came in before by the item's own id in the
+  tool (a Notion page, a Mem0 memory) or its path, not by its name: a page
+  you renamed or moved is reported as already imported, and links to it
+  lead to the note it already has. An item whose text changed since, or a
+  different file sent under a path imported before, is listed with the note
+  to update instead of becoming a second note or inbox entry, also when the
+  inbox entry was filed away already. A project's `CLAUDE.md` from outside
+  your home folder now goes in under its own path (`@root/…`), so it no
+  longer collides with one inside it. (#769)
+- **An imported note keeps its real last-change date.** When a file states
+  only when it was last changed, the time it was copied or zipped no longer
+  replaces that date. (#764)
 
 ## 3.0.0-rc15 — 2026-12-09 (release candidate)
 

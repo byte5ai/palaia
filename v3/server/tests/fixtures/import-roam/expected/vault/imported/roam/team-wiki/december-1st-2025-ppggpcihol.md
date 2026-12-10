@@ -5,7 +5,7 @@ type: note
 created: '2025-12-01T09:12:00Z'
 modified: '2025-12-01T09:13:00Z'
 origin: {client: palaia-import}
-import: {source: roam, source_path: team-wiki.json, source_key: team-wiki#12-01-2025}
+import: {source: roam, source_path: team-wiki.json, source_key: team-wiki#12-01-2025, content_digest: 73b0ebaa6f305614}
 ---
 
 - [ ] Draft the [[imported/roam/team-wiki/onboarding-guide-bplcldhncn|Onboarding Guide]]

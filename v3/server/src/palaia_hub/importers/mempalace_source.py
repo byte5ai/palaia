@@ -425,6 +425,7 @@ class MemPalaceSource:
             label=LABEL,
             path=fact.path,
             key=fact.key,
+            content=fact.key,  # the normalised fact is the identity
             title=subject,
             body=f"{subject} {_plain(fact.predicate)} {_plain(fact.object)}\n{_validity(fact)}",
             options=options,

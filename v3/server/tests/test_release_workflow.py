@@ -9,6 +9,7 @@ checked structurally instead: the workflow YAML actually wires what
 
 from __future__ import annotations
 
+import functools
 import importlib.util
 import json
 import os
@@ -118,19 +119,13 @@ def _run_compute_tags(
     ref: str,
     version_file: str,
     channel_input: str = "none",
-    current_beta: str = "",
 ) -> tuple[subprocess.CompletedProcess[str], dict[str, str]]:
     """Run the real `Compute tags` step under bash, the way Actions would:
     `${{ github.event.inputs.channel }}` substituted, `v3/VERSION` read from
-    the working directory, `CURRENT_BETA_VERSION` set to what the preceding
-    step read from `beta` (empty: no `beta` published), `v3/tools` the
-    repository's own, outputs collected from `$GITHUB_OUTPUT`."""
+    the working directory, outputs collected from `$GITHUB_OUTPUT`."""
     script = _compute_tags_script().replace("${{ github.event.inputs.channel }}", channel_input)
     (tmp_path / "v3").mkdir(exist_ok=True)
     (tmp_path / "v3" / "VERSION").write_text(version_file + "\n", encoding="utf-8")
-    tools = tmp_path / "v3" / "tools"
-    if not tools.exists():
-        tools.symlink_to(_V3_ROOT / "tools", target_is_directory=True)
     output_file = tmp_path / "github_output"
     output_file.write_text("", encoding="utf-8")
     env = {
@@ -139,7 +134,6 @@ def _run_compute_tags(
         "GITHUB_SHA": "0123456789abcdef0123456789abcdef01234567",
         "GITHUB_OUTPUT": str(output_file),
         "IMAGE": "ghcr.io/byte5ai/palaia",
-        "CURRENT_BETA_VERSION": current_beta,
     }
     result = subprocess.run(
         ["bash", "-e", "-c", script],
@@ -167,8 +161,10 @@ def test_any_semver_suffix_publishes_to_the_beta_channel_never_stable(
     )
     assert result.returncode == 0, result.stderr
     assert outputs["channel"] == "beta"
+    # The promote job moves `beta` forward; never `stable`.
+    assert outputs["promote"] == "beta"
     tags = outputs["tags"].split(",")
-    assert "ghcr.io/byte5ai/palaia:beta" in tags
+    assert "ghcr.io/byte5ai/palaia:beta" not in tags
     assert "ghcr.io/byte5ai/palaia:stable" not in tags
     assert f"ghcr.io/byte5ai/palaia:v3.{version}" in tags
     # The bare version tag, next to `v3.<version>` (docker's usual form).
@@ -178,76 +174,193 @@ def test_any_semver_suffix_publishes_to_the_beta_channel_never_stable(
 
 @_NEEDS_BASH
 def test_a_final_version_publishes_to_stable(tmp_path: Path) -> None:
-    result, outputs = _run_compute_tags(
-        tmp_path, ref="refs/tags/v3.3.0.0", version_file="3.0.0", current_beta="3.1.0-rc1"
-    )
+    result, outputs = _run_compute_tags(tmp_path, ref="refs/tags/v3.3.0.0", version_file="3.0.0")
     assert result.returncode == 0, result.stderr
     assert outputs["channel"] == "stable"
+    # SPEC-501 amendment 2026-12-09: `beta` is "the newest of both", so a
+    # final release moves it too, when it is newer (the promote job).
+    assert outputs["promote"] == "stable beta"
     tags = outputs["tags"].split(",")
-    assert "ghcr.io/byte5ai/palaia:stable" in tags
-    # `beta` already carries a newer test version: it stays where it is.
+    assert "ghcr.io/byte5ai/palaia:stable" not in tags
     assert "ghcr.io/byte5ai/palaia:beta" not in tags
     assert "ghcr.io/byte5ai/palaia:3.0.0" in tags
     assert outputs["annotation_version"] == "3.0.0"
 
 
 # ---------------------------------------------------------------------------
-# SPEC-501 amendment 2026-12-09: a final release also moves `beta` when it is
-# newer than the version `beta` carries now — `beta` means "the newest of
-# both", for a hub (which reads both tags) and for a plain `docker pull`.
+# Issue #805: the channel tags move only forward, one release at a time, after
+# every check of the build passed — two releases built side by side never move
+# `beta` (or `stable`) back to the older one.
 # ---------------------------------------------------------------------------
 
 
+def test_channels_move_in_their_own_queue_after_every_check() -> None:
+    workflow = _load_workflow()
+    build = workflow["jobs"]["build-and-push"]
+    steps = build["steps"]
+    build_step = next(s for s in steps if "build-push-action" in s.get("uses", ""))
+    assert build_step["id"] == "build"
+    assert build["outputs"] == {
+        "version": "${{ steps.tags.outputs.annotation_version }}",
+        "promote": "${{ steps.tags.outputs.promote }}",
+        "digest": "${{ steps.build.outputs.digest }}",
+    }
+    promote = workflow["jobs"]["promote"]
+    # The whole build job, smoke test and scans included, comes first.
+    assert promote["needs"] == "build-and-push"
+    assert promote["if"] == "needs.build-and-push.outputs.promote != ''"
+    # One at a time, every one of them in turn: none cancelled, none skipped.
+    assert promote["concurrency"] == {"group": "v3-channel-promotion", "queue": "max"}
+    assert promote["timeout-minutes"] > 0
+    [move] = [s for s in promote["steps"] if "run" in s]
+    assert move["env"] == {
+        "VERSION": "${{ needs.build-and-push.outputs.version }}",
+        "DIGEST": "${{ needs.build-and-push.outputs.digest }}",
+        "PROMOTE": "${{ needs.build-and-push.outputs.promote }}",
+    }
+    assert "for channel in ${PROMOTE}; do" in move["run"]
+    assert "beta_follows_release.py promote" in move["run"]
+    assert '--source "${IMAGE}@${DIGEST}"' in move["run"]
+    # No other group name anywhere could cancel or hold it.
+    assert "concurrency" not in workflow
+
+
 @_NEEDS_BASH
+def test_a_pre_release_never_moves_stable(tmp_path: Path) -> None:
+    result, outputs = _run_compute_tags(
+        tmp_path, ref="refs/tags/v3.3.2.0-rc1", version_file="3.2.0-rc1"
+    )
+    assert result.returncode == 0, result.stderr
+    assert outputs["promote"] == "beta"
+    assert "ghcr.io/byte5ai/palaia:stable" not in outputs["tags"].split(",")
+
+
+_DIGEST = "sha256:" + "a" * 64
+_IMAGE = "ghcr.io/byte5ai/palaia"
+
+
+class _Registry:
+    """A registry that holds channel tags, each carrying a version; `push`
+    points a tag at a release's index the way `imagetools create` does."""
+
+    def __init__(self, tags: dict[str, str], releases: dict[str, str]) -> None:
+        self.tags = dict(tags)
+        #: digest -> the version its index carries
+        self.releases = releases
+        self.pushes: list[tuple[str, str]] = []
+        self.fail_with: int | None = None
+
+    def fetch(self, url: str, headers: dict[str, str]) -> tuple[int, bytes]:
+        if "/token?" in url:
+            return 200, b'{"token": "t"}'
+        if self.fail_with is not None:
+            return self.fail_with, b""
+        tag = url.rsplit("/", 1)[-1]
+        if tag not in self.tags:
+            return 404, b""
+        document = {"manifests": [], "annotations": {_ANNOTATION: self.tags[tag]}}
+        return 200, json.dumps(document).encode()
+
+    def push(self, target: str, source: str) -> None:
+        self.pushes.append((target, source))
+        self.tags[target.rsplit(":", 1)[-1]] = self.releases[source.split("@", 1)[1]]
+
+
+_ANNOTATION = "org.opencontainers.image.version"
+
+
+def _promote(registry: _Registry, channel: str, version: str, digest: str = _DIGEST) -> str:
+    registry.releases.setdefault(digest, version)
+    return _beta_tool().promote(
+        _IMAGE, channel, version, f"{_IMAGE}@{digest}", fetch=registry.fetch, push=registry.push
+    )
+
+
 @pytest.mark.parametrize(
-    ("release", "current_beta", "moves_beta"),
+    ("release", "current", "moves"),
     [
         ("3.0.0", "3.0.0-rc14", True),  # the release of the last rc
-        ("3.0.1", "3.0.0", True),  # beta was moved by the previous release
-        ("3.0.0", "", True),  # no beta published yet
+        ("3.0.1", "3.0.0", True),  # moved by the previous release
+        ("3.0.0", None, True),  # nothing published on it yet
         ("3.0.1", "3.1.0-rc1", False),  # a newer test version is on beta
         ("3.0.0", "3.0.0", False),  # the same release built again
         ("3.0.10", "3.0.9", True),  # numeric, not lexical
+        ("3.2.0-rc1", "3.1.0", True),  # a test version of the next release
+        ("3.3.0-rc16", "3.3.0", False),  # an rc cut after its release
     ],
 )
-def test_a_final_release_moves_beta_only_when_it_is_newer(
-    tmp_path: Path, release: str, current_beta: str, moves_beta: bool
+def test_a_channel_moves_only_to_a_newer_release(
+    release: str, current: str | None, moves: bool
 ) -> None:
-    result, outputs = _run_compute_tags(
-        tmp_path, ref=f"refs/tags/v3.{release}", version_file=release, current_beta=current_beta
-    )
-    assert result.returncode == 0, result.stderr
-    tags = outputs["tags"].split(",")
-    assert "ghcr.io/byte5ai/palaia:stable" in tags
-    assert ("ghcr.io/byte5ai/palaia:beta" in tags) is moves_beta
-    # The image of a release still says it is a release.
-    assert outputs["channel"] == "stable"
+    registry = _Registry({"beta": current} if current else {}, {})
+    said = _promote(registry, "beta", release)
+    assert bool(registry.pushes) is moves
+    assert registry.tags["beta"] == (release if moves else current)
+    expected = "moved from" if moves else "stays on"
+    assert said.startswith(f"{_IMAGE}:beta {expected}")
 
 
-@_NEEDS_BASH
-def test_a_pre_release_still_never_moves_stable_whatever_beta_carries(tmp_path: Path) -> None:
-    result, outputs = _run_compute_tags(
-        tmp_path, ref="refs/tags/v3.3.2.0-rc1", version_file="3.2.0-rc1", current_beta="3.1.0"
-    )
-    assert result.returncode == 0, result.stderr
-    tags = outputs["tags"].split(",")
-    assert "ghcr.io/byte5ai/palaia:beta" in tags
-    assert "ghcr.io/byte5ai/palaia:stable" not in tags
+def test_releases_promoted_in_either_order_leave_the_newer_on_the_channel() -> None:
+    """The race of #805: the older release's promotion runs last."""
+    for order in (("3.1.0", "3.0.1"), ("3.0.1", "3.1.0")):
+        registry = _Registry({"stable": "3.0.0", "beta": "3.0.0"}, {})
+        for number, version in enumerate(order):
+            digest = f"sha256:{str(number) * 64}"
+            for channel in ("stable", "beta"):
+                _promote(registry, channel, version, digest)
+        assert registry.tags == {"stable": "3.1.0", "beta": "3.1.0"}, order
 
 
-def test_the_beta_version_is_read_before_the_build_and_only_for_a_final_release() -> None:
-    steps = _load_workflow()["jobs"]["build-and-push"]["steps"]
-    ids = [step.get("id") for step in steps]
-    read = steps[ids.index("beta")]
-    assert ids.index("beta") < ids.index("tags")
-    build = next(i for i, step in enumerate(steps) if "build-push-action" in step.get("uses", ""))
-    assert ids.index("beta") < build
-    assert read["if"] == "startsWith(github.ref, 'refs/tags/v3.') && !contains(github.ref, '-')"
-    assert "beta_follows_release.py read" in read["run"]
-    tags_step = steps[ids.index("tags")]
-    assert tags_step["env"]["CURRENT_BETA_VERSION"] == "${{ steps.beta.outputs.version }}"
+@pytest.mark.parametrize("status", [401, 503])
+def test_a_channel_that_cannot_be_read_is_not_moved(status: int) -> None:
+    tool = _beta_tool()
+    registry = _Registry({"beta": "3.0.0"}, {})
+    registry.fail_with = status
+    with pytest.raises(tool.ReadError):
+        _promote(registry, "beta", "3.1.0")
+    assert registry.pushes == []
 
 
+def test_a_move_that_does_not_show_up_fails_the_promotion() -> None:
+    tool = _beta_tool()
+    registry = _Registry({"beta": "3.0.0"}, {})
+    registry.push = lambda target, source: None  # type: ignore[method-assign]
+    with pytest.raises(tool.PromoteError, match="reads '3.0.0' after the move"):
+        _promote(registry, "beta", "3.1.0")
+
+
+@pytest.mark.parametrize(
+    ("channel", "version", "source"),
+    [
+        ("edge", "3.1.0", f"{_IMAGE}@{_DIGEST}"),  # not a channel it moves
+        ("beta", "3.1.0", f"{_IMAGE}:3.1.0"),  # a tag can move; a digest cannot
+        ("beta", "3.1.0", f"ghcr.io/someone/else@{_DIGEST}"),
+        ("beta", "not-a-version", f"{_IMAGE}@{_DIGEST}"),
+    ],
+)
+def test_a_promotion_takes_only_a_release_and_its_own_index(
+    channel: str, version: str, source: str
+) -> None:
+    tool = _beta_tool()
+    registry = _Registry({"beta": "3.0.0"}, {_DIGEST: version})
+    with pytest.raises(tool.PromoteError):
+        tool.promote(_IMAGE, channel, version, source, fetch=registry.fetch, push=registry.push)
+    assert registry.pushes == []
+
+
+def test_the_promote_command_says_what_failed_and_exits_2(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    tool = _beta_tool()
+    registry = _Registry({"beta": "3.0.0"}, {})
+    registry.fail_with = 503
+    monkeypatch.setattr(tool, "promote", functools.partial(tool.promote, fetch=registry.fetch))
+    argv = ["promote", "--image", _IMAGE, "--channel", "beta", "--version", "3.1.0"]
+    assert tool.main([*argv, "--source", f"{_IMAGE}@{_DIGEST}"]) == 2
+    assert "error: the registry answered HTTP 503" in capsys.readouterr().err
+
+
+@functools.cache
 def _beta_tool():  # noqa: ANN202 - a module loaded from a path
     spec = importlib.util.spec_from_file_location(
         "beta_follows_release", _V3_ROOT / "tools" / "beta_follows_release.py"
@@ -625,8 +738,10 @@ def test_a_manual_channel_is_honoured_on_a_release_tag(tmp_path: Path) -> None:
     )
     assert result.returncode == 0, result.stderr
     assert outputs["channel"] == "stable"
+    # By hand, the channel is pushed as given: the one way to point it back.
     assert "ghcr.io/byte5ai/palaia:stable" in outputs["tags"].split(",")
     assert outputs["annotation_version"] == "3.0.0-rc1"
+    assert outputs["promote"] == "beta"
 
 
 @_NEEDS_BASH
@@ -637,6 +752,7 @@ def test_a_plain_manual_rebuild_on_main_still_works(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stderr
     assert outputs["channel"] == "edge"
     assert "ghcr.io/byte5ai/palaia:edge" in outputs["tags"].split(",")
+    assert outputs["promote"] == ""
 
 
 # ---------------------------------------------------------------------------
@@ -752,6 +868,36 @@ def test_the_dockerfile_installs_dependencies_before_the_project_sources() -> No
         if line.startswith("RUN uv sync") and "--no-install-project" not in line
     )
     assert no_project < sources < full_sync
+
+
+def _from_line(dockerfile: str, stage: str) -> str:
+    return next(
+        line
+        for line in dockerfile.splitlines()
+        if line.startswith("FROM ") and line.endswith(f" AS {stage}")
+    )
+
+
+@pytest.mark.parametrize("stage", ["web-build", "mcpb-build"])
+def test_platform_independent_build_stages_run_once_on_the_build_machine(stage: str) -> None:
+    """Issue #821: the dashboard was built a second time under arm64
+    emulation, and one run hung there for an hour."""
+    dockerfile = (_V3_ROOT / "deploy" / "Dockerfile").read_text(encoding="utf-8")
+    assert "--platform=$BUILDPLATFORM" in _from_line(dockerfile, stage)
+
+
+def test_the_node_binary_still_comes_from_the_target_platform() -> None:
+    """The extension build's `node` runs in the image, so it must match the
+    image's architecture; it comes from a stage that runs nothing."""
+    dockerfile = (_V3_ROOT / "deploy" / "Dockerfile").read_text(encoding="utf-8")
+    assert "$BUILDPLATFORM" not in _from_line(dockerfile, "mcpb-node")
+    stage = dockerfile.split(" AS mcpb-node", 1)[1].split("\nFROM ", 1)[0]
+    assert "RUN " not in stage
+
+
+def test_the_image_build_job_has_a_hang_timeout() -> None:
+    job = yaml.safe_load(_WORKFLOW_PATH.read_text(encoding="utf-8"))["jobs"]["build-and-push"]
+    assert 20 <= job["timeout-minutes"] <= 45
 
 
 def _install_flags(command: str) -> tuple[str, frozenset[str]]:

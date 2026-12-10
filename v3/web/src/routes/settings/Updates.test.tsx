@@ -279,6 +279,69 @@ describe("Settings › Updates", () => {
     expect(status.mock.calls.length).toBe(calls);
   });
 
+  it("a hub that restarts right after the request is followed, not reported as a failure", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const withUpdater: UpdateStatus = {
+      ...STATUS,
+      updater: { kind: "installer", updater_version: 1 },
+    };
+    const status = vi.spyOn(api, "updateStatus").mockResolvedValue(withUpdater);
+    vi.spyOn(api, "updateCheck").mockResolvedValue({ ...AVAILABLE, updater_present: true });
+    vi.spyOn(api, "requestUpdateInstall").mockResolvedValue({
+      request_id: "r1",
+      version: "9.0.0",
+    });
+
+    mount();
+    // The request is in; the updater restarts the hub before the next call.
+    status.mockRejectedValue(new TypeError("Failed to fetch"));
+    fireEvent.click(await screen.findByRole("button", { name: "Update now" }));
+    expect(await screen.findByText(/palaia is restarting with the new version/)).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    status.mockResolvedValue({
+      ...withUpdater,
+      current_version: "9.0.0",
+      last_run: {
+        request_id: "r1",
+        state: "done",
+        version: "9.0.0",
+        from_version: __version__,
+        message: "palaia 9.0.0 is running.",
+        log_tail: [],
+        started_at: "x",
+        finished_at: "y",
+      },
+    });
+    await act(() => vi.advanceTimersByTimeAsync(3_000));
+    expect(await screen.findByText("Updated to 9.0.0.")).toBeInTheDocument();
+    expect(screen.queryByText("The update couldn't be started.")).not.toBeInTheDocument();
+  });
+
+  it("an update whose way back failed too names the version that answers", async () => {
+    vi.spyOn(api, "updateStatus").mockResolvedValue({
+      ...STATUS,
+      updater: { kind: "installer", updater_version: 1 },
+      last_run: {
+        request_id: "r1",
+        state: "failed",
+        version: "9.0.0",
+        from_version: "8.0.0",
+        message: "The new version did not start, and going back to 8.0.0 did not work either.",
+        log_tail: [],
+        started_at: "x",
+        finished_at: "y",
+      },
+    });
+    vi.spyOn(api, "updateCheck").mockResolvedValue({ ...AVAILABLE, updater_present: true });
+
+    mount();
+
+    expect(await screen.findByText("The update to 9.0.0 didn't work.")).toBeInTheDocument();
+    expect(screen.getByText(`palaia ${__version__} is running now.`)).toBeInTheDocument();
+    expect(screen.queryByText("palaia 8.0.0 is still running.")).not.toBeInTheDocument();
+  });
+
   it("a failed update says so, names the version still running and keeps the log", async () => {
     vi.spyOn(api, "updateStatus").mockResolvedValue({
       ...STATUS,

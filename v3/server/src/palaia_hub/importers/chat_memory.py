@@ -626,11 +626,13 @@ class ChatMemorySource:
         if options.exported_at:
             source_line += f", exported {options.exported_at}"
         title = _title(memory.text)
+        key = memory_key(memory.text)
         return build_item(
             self.name,
             label=self.label,
             path=item.path,
-            key=memory_key(memory.text),
+            key=key,
+            content=key,  # the wording is the identity: no other change to tell
             display_path=_display_path(memory.category, title),
             title=title,
             body=memory.raw,

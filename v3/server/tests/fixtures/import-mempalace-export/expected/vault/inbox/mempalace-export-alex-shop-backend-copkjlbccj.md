@@ -8,7 +8,7 @@ modified: '2026-11-20T09:31:12Z'
 origin: {client: palaia-import}
 status: uncurated
 capture_id: cap-c9003045b5
-import: {source: mempalace-export, source_path: alex/shop-backend.md, source_key: alex/shop-backend.md#drawer_alex_shop-backend_0a1b2c3d4e5f60718293a4b5, drawer: drawer_alex_shop-backend_0a1b2c3d4e5f60718293a4b5, wing: alex, room: shop-backend, source_file: chats/2026-11-20-webhooks.md, added_by: claude}
+import: {source: mempalace-export, source_path: alex/shop-backend.md, source_key: alex/shop-backend.md#drawer_alex_shop-backend_0a1b2c3d4e5f60718293a4b5, drawer: drawer_alex_shop-backend_0a1b2c3d4e5f60718293a4b5, wing: alex, room: shop-backend, source_file: chats/2026-11-20-webhooks.md, added_by: claude, content_digest: 5155dfce0bd27ec5}
 ---
 
 alex / shop-backend.

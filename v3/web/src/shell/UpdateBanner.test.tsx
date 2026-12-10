@@ -294,6 +294,36 @@ describe("UpdateBanner", () => {
       expect(screen.getByText(`palaia ${__version__} is still running.`)).toBeInTheDocument();
     });
 
+    it("after a failed way back too it names the version that answers", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const status = vi.spyOn(api, "updateStatus").mockResolvedValue({
+        ...WITH_UPDATER,
+        pending: { request_id: "r1", version: "9.0.0", requested_at: "x", taken: true },
+      });
+      vi.spyOn(api, "updateCheck").mockResolvedValue({ ...OFFER, updater_present: true });
+
+      mount();
+      expect(await screen.findByText("Updating to 9.0.0…")).toBeInTheDocument();
+
+      status.mockResolvedValue({
+        ...WITH_UPDATER,
+        last_run: {
+          request_id: "r1",
+          state: "failed",
+          version: "9.0.0",
+          from_version: "8.0.0",
+          message: "The new version did not start, and going back to 8.0.0 did not work either.",
+          log_tail: [],
+          started_at: "x",
+          finished_at: "y",
+        },
+      });
+      await act(() => vi.advanceTimersByTimeAsync(3_000));
+      expect(await screen.findByText("The update to 9.0.0 didn't work.")).toBeInTheDocument();
+      expect(screen.getByText(`palaia ${__version__} is running now.`)).toBeInTheDocument();
+      expect(screen.queryByText("palaia 8.0.0 is still running.")).not.toBeInTheDocument();
+    });
+
     it("a refused request explains why in plain words", async () => {
       vi.spyOn(api, "updateStatus").mockResolvedValue(WITH_UPDATER);
       vi.spyOn(api, "updateCheck").mockResolvedValue({ ...OFFER, updater_present: true });

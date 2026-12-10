@@ -5,14 +5,18 @@ name: v3 hub image
 #                               push: a merge must not start a multi-arch
 #                               build — runner minutes are spent per approved
 #                               run, not per merge)
-#   - `v3.<version>` + `<version>` + `stable` on a `v3.*` tag (release);
-#     the bare `<version>` tag is docker's usual form for pinning a release
-#   - `beta`                    on any pre-release tag (`v3.*-*`: rc, beta,
-#                               alpha, dev — any SemVer suffix, issue #386),
-#                               and on a release tag whose version is newer
-#                               than the one `beta` carries now (SPEC-501
-#                               amendment 2026-12-09), so a plain
-#                               `docker pull :beta` gets the newest too
+#   - `v3.<version>` + `<version>` on a `v3.*` tag; the bare `<version>`
+#     tag is docker's usual form for pinning a release
+#   - `stable`                  on a final release tag, and `beta` on any
+#                               `v3.*` tag (a pre-release `v3.*-*`: rc,
+#                               beta, alpha, dev — any SemVer suffix, issue
+#                               #386 — or a final release: SPEC-501
+#                               amendment 2026-12-09, `beta` is the newest
+#                               of both, also for a plain `docker pull`).
+#                               Both move only forward, to a version newer
+#                               than the one they carry, in the `promote`
+#                               job: after every check passed, one release
+#                               at a time (issue #805)
 # Independent of the v2 root `publish.yml` (PyPI/npm) — this workflow never
 # touches v2 code or v2 release tags.
 #
@@ -59,6 +63,13 @@ env:
 jobs:
   build-and-push:
     runs-on: ubuntu-24.04
+    # Hang protection: the build takes about 10 minutes. Issue #821: one run
+    # sat for 58 minutes in an emulated step.
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.tags.outputs.annotation_version }}
+      promote: ${{ steps.tags.outputs.promote }}
+      digest: ${{ steps.build.outputs.digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -77,22 +88,8 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Read the beta channel's current version
-        id: beta
-        # SPEC-501 amendment 2026-12-09: a final release also moves `beta`
-        # when it is newer than the version `beta` carries now. Read before
-        # the build pushes anything; empty when no `beta` is published.
-        # Only on a final release tag — a pre-release moves `beta` anyway.
-        if: startsWith(github.ref, 'refs/tags/v3.') && !contains(github.ref, '-')
-        run: |
-          version="$(python3 v3/tools/beta_follows_release.py read --image "${IMAGE}" --tag beta)"
-          echo "Version on beta now: ${version:-none}"
-          echo "version=${version}" >> "$GITHUB_OUTPUT"
-
       - name: Compute tags
         id: tags
-        env:
-          CURRENT_BETA_VERSION: ${{ steps.beta.outputs.version }}
         # `channel` (SPEC-501) is baked into the image as PALAIA_CHANNEL —
         # the running hub's own answer to "which release stream am I on",
         # read back by `GET /api/update/check`. `annotation_version` is
@@ -100,13 +97,17 @@ jobs:
         # on the manifest gets (set below, in the build step): what that
         # same check compares a channel's *latest* against. edge builds
         # get an informational version only — the edge channel is never
-        # version-compared (palaia_hub.update.check_for_update).
+        # version-compared (palaia_hub.update.check_for_update). `promote`
+        # names the channel tags the `promote` job moves forward to this
+        # release; this job never pushes them itself, except a channel
+        # given by hand (the deliberate way to point one back).
         run: |
           short_sha="${GITHUB_SHA:0:12}"
           echo "short_sha=${short_sha}" >> "$GITHUB_OUTPUT"
           tags="${IMAGE}:edge-${short_sha}"
           channel="edge"
           annotation_version="0.0.0+edge.${short_sha}"
+          promote=""
           if [[ "${GITHUB_REF}" == refs/heads/main ]]; then
             tags="${tags},${IMAGE}:edge"
           elif [[ "${GITHUB_REF}" == refs/tags/v3.* ]]; then
@@ -127,17 +128,14 @@ jobs:
             tags="${tags},${IMAGE}:${version}"
             annotation_version="${version}"
             # Any SemVer suffix is a pre-release (#386) — never `stable`.
+            # SPEC-501 amendment 2026-12-09: `beta` means "the newest of
+            # both", so a final release moves it too when it is newer.
             if [[ "${version}" == *-* ]]; then
-              tags="${tags},${IMAGE}:beta"
               channel="beta"
+              promote="beta"
             else
-              tags="${tags},${IMAGE}:stable"
               channel="stable"
-              # SPEC-501 amendment 2026-12-09: `beta` means "the newest of
-              # both", so a release newer than the current `beta` moves it.
-              if python3 v3/tools/beta_follows_release.py newer "${version}" "${CURRENT_BETA_VERSION:-}"; then
-                tags="${tags},${IMAGE}:beta"
-              fi
+              promote="stable beta"
             fi
           fi
           manual_channel="${{ github.event.inputs.channel }}"
@@ -157,8 +155,10 @@ jobs:
           echo "tags=${tags}" >> "$GITHUB_OUTPUT"
           echo "channel=${channel}" >> "$GITHUB_OUTPUT"
           echo "annotation_version=${annotation_version}" >> "$GITHUB_OUTPUT"
+          echo "promote=${promote}" >> "$GITHUB_OUTPUT"
 
       - name: Build and push (amd64 + arm64)
+        id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
@@ -241,3 +241,42 @@ jobs:
       - name: Clean up smoke-test container
         if: always()
         run: docker rm -f palaia-arm64 || true
+
+  promote:
+    # Moves `stable` and `beta` to this release (SPEC-501, issue #805): only
+    # after every check above passed, and only forward. One promotion at a
+    # time across all runs of this workflow, the others waiting in turn
+    # (`queue: max`; the default keeps one waiting and cancels an older
+    # one), and each reads the channel again right before it moves it, so
+    # two releases built side by side never move a channel back to the
+    # older one. Running a promotion again is always safe.
+    needs: build-and-push
+    if: needs.build-and-push.outputs.promote != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    concurrency:
+      group: v3-channel-promotion
+      queue: max
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to GHCR
+        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Move the channel tags forward
+        env:
+          VERSION: ${{ needs.build-and-push.outputs.version }}
+          DIGEST: ${{ needs.build-and-push.outputs.digest }}
+          PROMOTE: ${{ needs.build-and-push.outputs.promote }}
+        run: |
+          for channel in ${PROMOTE}; do
+            python3 v3/tools/beta_follows_release.py promote --image "${IMAGE}" \
+              --channel "${channel}" --version "${VERSION}" --source "${IMAGE}@${DIGEST}"
+          done

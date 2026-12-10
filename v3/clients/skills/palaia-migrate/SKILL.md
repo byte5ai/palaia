@@ -91,9 +91,10 @@ Send only what the table names, one top folder per import and call. The
 AI tools keep files of one name (`CLAUDE.md`, `MEMORY.md`) in several
 folders, so their paths start at one fixed folder in every call: the home
 folder for Claude Code, Gemini CLI, Cline and Cursor (`~/.claude/CLAUDE.md`
-is `.claude/CLAUDE.md`, `~/code/app/CLAUDE.md` is `code/app/CLAUDE.md`, a
-project outside it keeps its full path without the leading `/`), the tool's
-own folder for Codex, OpenClaw, Hermes and Letta
+is `.claude/CLAUDE.md`, `~/code/app/CLAUDE.md` is `code/app/CLAUDE.md`; a
+project outside it starts with `@root` and then its full path:
+`/code/app/CLAUDE.md` is `@root/code/app/CLAUDE.md`), the tool's own folder
+for Codex, OpenClaw, Hermes and Letta
 (`~/.openclaw/workspace-ops/MEMORY.md` is `workspace-ops/MEMORY.md`). Sent
 from each project's own folder, two `CLAUDE.md` would share a path and
 palaia would leave out the second as imported before. A tool's folders may

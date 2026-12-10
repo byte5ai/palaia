@@ -8,7 +8,7 @@ modified: '2026-01-01T00:00:00Z'
 origin: {client: palaia-import}
 status: uncurated
 capture_id: cap-eecc4cf6f1
-import: {source: gemini-app, source_path: gemini-memory.txt, source_key: 'memory:46b571505cb8b381b8ec', created_from: mtime, updated_from: mtime, line: 4, category: Facts you asked me to remember}
+import: {source: gemini-app, source_path: gemini-memory.txt, source_key: 'memory:46b571505cb8b381b8ec', created_from: mtime, updated_from: mtime, line: 4, category: Facts you asked me to remember, content_digest: e2a958972f1050d2}
 ---
 
 You are vegetarian.
