@@ -240,7 +240,10 @@ each safe to run again), each and the install through the provider's login
    guessing; `ufw` on, letting in only `tailscale0`, Tailscale's port
    `41641/udp` and SSH. palaia records that the firewall is its own before it
    changes anything, so a run that stopped halfway goes on where it stopped; it
-   never resets `ufw`. It counts as done only once all of this is in place. An
+   never resets `ufw`. A rule someone adds to it later stays, and `prepare` run
+   again and `PALAIA_CHECK=1` name it, as they name a default that lets in what
+   no rule turns away and rule files changed from how `ufw` ships them. It
+   counts as done only once all of this is in place. An
    `ufw` that is off but not as its package ships it (rules, before/after rules
    or settings someone made) stops it before any change. You set the account's
    password in a password window (`setup-key.sh --password <account>`, handed
