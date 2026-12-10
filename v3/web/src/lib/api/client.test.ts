@@ -261,6 +261,67 @@ describe("the import upload (issue 739)", () => {
     });
   });
 
+  /** An answer whose connection drops after `chunks`: the next read fails,
+   * the way a browser's fetch does when the network goes away. */
+  function streamThenDrop(chunks: string[]): Response {
+    const encoder = new TextEncoder();
+    let next = 0;
+    const body = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          if (next < chunks.length) controller.enqueue(encoder.encode(chunks[next++]!));
+          else controller.error(new TypeError("network error"));
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    return { ok: true, status: 200, body } as unknown as Response;
+  }
+
+  it("calls a connection that drops mid-import an interruption, not an unreachable hub (issue 765)", async () => {
+    // After progress, and in the middle of a line.
+    fetchMock.mockImplementationOnce(async () => streamThenDrop(['{"done": 1, "total": 2}\n']));
+    fetchMock.mockImplementationOnce(async () =>
+      streamThenDrop(['{"done": 1, "total": 2}\n{"done": 2, "to']),
+    );
+    const heard: [number, number][] = [];
+    const listen = (done: number, total: number) => heard.push([done, total]);
+
+    await expect(api.importApply("work", zip, { source: "v2" }, listen)).rejects.toMatchObject({
+      name: "ImportInterruptedError",
+      reason: null,
+    });
+    await expect(api.importApply("work", zip, { source: "v2" }, listen)).rejects.toMatchObject({
+      name: "ImportInterruptedError",
+      reason: null,
+    });
+    expect(heard).toEqual([
+      [1, 2],
+      [1, 2],
+    ]);
+
+    // A failure or the report that arrived before the drop still counts.
+    fetchMock.mockImplementationOnce(async () =>
+      streamThenDrop(['{"error": "the import stopped half-way: disk full"}\n']),
+    );
+    fetchMock.mockImplementationOnce(async () =>
+      streamThenDrop([`{"report": ${JSON.stringify(REPORT)}}\n`]),
+    );
+    await expect(api.importApply("work", zip, { source: "v2" })).rejects.toMatchObject({
+      name: "ImportInterruptedError",
+      reason: "the import stopped half-way: disk full",
+    });
+    await expect(api.importApply("work", zip, { source: "v2" })).resolves.toEqual(REPORT);
+  });
+
+  it("leaves a hub that never answered to the caller", async () => {
+    fetchMock.mockImplementation(async () => {
+      throw new TypeError("Failed to fetch");
+    });
+
+    await expect(api.importApply("work", zip, { source: "v2" })).rejects.toBeInstanceOf(TypeError);
+  });
+
   it("refuses like every other call", async () => {
     fetchMock.mockImplementation(async () => jsonResponse({ detail: "too big" }, 413));
 
