@@ -177,6 +177,17 @@ tool (all four providers). The setup text says so; the default schedule is
 at night; a run that hits a limit stops cleanly and tries again at the next
 scheduled time.
 
+## Amendment 2026-12-10: the helper's user on a secured server (issue #823)
+
+Owner, issue #823 item 3: palaia's own services do not run as the
+provider's account; they get a system user of their own. On a server whose
+securing palaia started (SPEC-605 amendment 2026-12-10, `/etc/palaia/hardening`
+has a stage), the installer runs the helper as the system user
+`palaia-tools` on that run and every later one, whoever ran it, and moves a
+helper an earlier run gave another user. Tools are installed and signed in
+from the dashboard into that user's home. Elsewhere "The host helper" point 1
+stands: the user who installed palaia, or `palaia-tools` when only root did.
+
 ## Deliverables
 1. Host helper (small, no network, systemd unit), installer and Pi image
    integration with the user's consent, socket mount in `run_hub`.

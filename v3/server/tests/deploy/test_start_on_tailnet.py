@@ -48,8 +48,10 @@ def _script() -> str:
 
 def _unit() -> str:
     """The unit text exactly as the installer's printf produces it."""
+    # The last `[Unit]` printf before that tee: the installer writes other
+    # units earlier in the file (the undo timer of #823).
     match = re.search(
-        r"(printf '%s\\n' '\[Unit\]'.*?)\s*\|\s*"
+        r"(printf '%s\\n' '\[Unit\]'(?:(?!printf '%s\\n' '\[Unit\]').)*?)\s*\|\s*"
         r"\$SUDO tee /etc/systemd/system/palaia-start-on-tailnet@\.service",
         _installer(),
         re.S,
