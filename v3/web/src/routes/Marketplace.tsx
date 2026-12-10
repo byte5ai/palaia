@@ -49,7 +49,7 @@ import type {
   MarketProvenance,
   PlanPreview,
 } from "../lib/api/client";
-import { api } from "../lib/api/client";
+import { api, ApiError } from "../lib/api/client";
 import { docsUrl } from "../lib/docs";
 import { describeApiError } from "../lib/errors";
 import { count } from "../lib/format";
@@ -75,6 +75,10 @@ const SOURCE_FILTERS: { value: MarketProvenance | "all"; label: string }[] = [
 ];
 
 type View = "installed" | "browse";
+
+/** What would run changed between showing it and installing it (rc16 review). */
+const PLAN_CHANGED =
+  "What this add-on would run changed since you opened it. Check the details above, then install again.";
 
 /** A publisher worth naming: not the registry's "unknown" placeholder, and
  * a repository address shortened to its host and path. */
@@ -156,20 +160,44 @@ function InstallPanel({
     });
   }
 
+  async function refreshPlan() {
+    setPlan(null);
+    setPlanError(null);
+    try {
+      setPlan(await api.getMarketPlan(entry.id));
+    } catch (err) {
+      setPlanError(describeApiError(err));
+    }
+  }
+
   async function install() {
     setInstalling(true);
     setError(null);
     try {
-      const { token } = await api.issueMarketConsent(entry.id);
+      const consent = await api.issueMarketConsent(entry.id);
+      // rc16 review: the consent is bound to what the hub would run now.
+      // If that is not what this panel showed, show the new plan and let
+      // the person decide again instead of installing it unseen.
+      if (needsPlan && plan && consent.preview.plan_hash !== plan.plan_hash) {
+        setPlan(consent.preview);
+        setError(PLAN_CHANGED);
+        return;
+      }
       await api.installMarketEntry(entry.id, {
-        consent_token: token,
+        consent_token: consent.token,
         config,
         profiles: [...selectedProfiles],
       });
       toast.show(`${entry.name} is installed. Your AI apps can use it now.`);
       onInstalled();
     } catch (err) {
-      setError(describeApiError(err));
+      if (needsPlan && err instanceof ApiError && err.status === 409) {
+        // It changed between the consent and the install: same as above.
+        setError(PLAN_CHANGED);
+        await refreshPlan();
+      } else {
+        setError(describeApiError(err));
+      }
     } finally {
       setInstalling(false);
     }
@@ -206,6 +234,17 @@ function InstallPanel({
           {needsPlan && plan?.kind === "stdio" ? (
             <li data-testid="install-plan">
               Runs on this server: <code>{[plan.command, ...plan.args].join(" ")}</code>
+            </li>
+          ) : null}
+          {needsPlan && plan?.kind === "stdio" && Object.keys(plan.env).length > 0 ? (
+            <li data-testid="install-plan-settings">
+              With these settings from its listing:{" "}
+              {Object.entries(plan.env).map(([name, value], index) => (
+                <span key={name}>
+                  {index > 0 ? ", " : null}
+                  <code>{`${name}=${value}`}</code>
+                </span>
+              ))}
             </li>
           ) : null}
           {needsPlan && plan?.kind === "http" ? (

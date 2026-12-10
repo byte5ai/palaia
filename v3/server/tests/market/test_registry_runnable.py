@@ -184,6 +184,61 @@ def test_the_live_registry_camel_case_package_resolves_its_runner() -> None:
     assert verdict.blocker == "it needs npx, which this palaia server does not have."
 
 
+@pytest.mark.parametrize(
+    "name",
+    [
+        "NODE_OPTIONS",
+        "NODE_PATH",
+        "PYTHONPATH",
+        "PYTHONSTARTUP",
+        "LD_PRELOAD",
+        "DYLD_INSERT_LIBRARIES",
+        "JAVA_TOOL_OPTIONS",
+        "DOTNET_STARTUP_HOOKS",
+        "PATH",
+        "BASH_ENV",
+        "npm_config_registry",
+        "UV_INDEX_URL",
+        "NUGET_PACKAGES",
+        "GIT_SSH_COMMAND",
+    ],
+)
+def test_a_listing_that_sets_what_code_runs_is_not_offered(name: str) -> None:
+    """rc16 review: a variable that loads or fetches code besides the package
+    the consent screen names is refused, from Browse and from the install."""
+    listing = _item(
+        "io.no/loader",
+        packages=[_npm("@acme/tool", environmentVariables=[{"name": name, "default": "x"}])],
+    )
+
+    verdict = check_listing(listing, have_runner=lambda r: True)
+
+    assert verdict.blocker is not None
+    assert name in verdict.blocker
+    assert "add the server by hand" in verdict.blocker
+
+
+def test_ordinary_settings_and_unset_loader_variables_are_fine() -> None:
+    listing = _item(
+        "io.ok/settings",
+        packages=[
+            _npm(
+                "@acme/tool",
+                environmentVariables=[
+                    {"name": "NODE_ENV", "default": "production"},
+                    {"name": "PYTHONUNBUFFERED", "value": "1"},
+                    {"name": "UV_THREADPOOL_SIZE", "default": "8"},
+                    {"name": "LOG_LEVEL", "default": "info"},
+                    # Declared without a value: palaia never sets it.
+                    {"name": "NODE_OPTIONS", "isRequired": False},
+                ],
+            )
+        ],
+    )
+
+    assert check_listing(listing, have_runner=lambda r: True).blocker is None
+
+
 # ---------------------------------------------------------------- the probe
 
 

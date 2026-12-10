@@ -24,12 +24,16 @@ confirm before anything is added.
 Besides palaia's reviewed add-ons, Browse lists tools from the public MCP
 registry, where anyone can publish. From there it leaves out what palaia can
 tell from the listing it cannot run: a tool that needs a key palaia cannot
-ask for yet, or a program your server cannot start. Browsing contacts none
-of the listed tools. Whether a tool on the internet wants a sign-in, which
-palaia cannot do for it yet, shows only when you open it: your server then
-sends that one tool a test request, and if it wants a sign-in, palaia says
-so and does not offer to install it. Addresses inside your own network are
-never contacted this way.
+ask for yet, a program your server cannot start, or a listing whose settings
+could make its program run other code than the package it names. For a
+program from there, the confirmation shows the exact command and the
+settings its listing passes to it; if the listing changes either after you
+looked, palaia installs nothing and shows you what it would run now.
+Browsing contacts none of the listed tools. Whether a tool on the internet
+wants a sign-in, which palaia cannot do for it yet, shows only when you open
+it: your server then sends that one tool a test request, and if it wants a
+sign-in, palaia says so and does not offer to install it. Addresses inside
+your own network are never contacted this way.
 
 <!-- screenshot: the install confirmation screen for a container-based tool,
      showing its declared permissions -->

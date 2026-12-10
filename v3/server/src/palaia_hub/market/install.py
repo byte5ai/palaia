@@ -58,7 +58,7 @@ import json
 import logging
 import secrets as secrets_module
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Literal
@@ -291,6 +291,10 @@ class InstallPlan:
     #: persisted so an update starts the new image with the same settings.
     plain_env: dict[str, str] = field(default_factory=dict)
     secret_env: dict[str, str] = field(default_factory=dict)
+    #: For a registry package: the environment its listing sets, part of
+    #: what the owner consented to (rc16 review). What the owner types is
+    #: not part of it; it is theirs and wins over the listing's value.
+    declared_env: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -333,11 +337,10 @@ async def _resolve_registry_target(
     package = (body.get("packages") or [])[0]
     try:
         command, args = stdio_command(package)
+        env = declared_env(package)
     except RegistryTargetError as exc:
         raise MarketInstallError(str(exc)) from exc
-    return _RegistryTarget(
-        command=command, args=tuple(args), env=tuple(declared_env(package).items())
-    )
+    return _RegistryTarget(command=command, args=tuple(args), env=tuple(env.items()))
 
 
 async def _resolve_registry_ref_plan(
@@ -379,7 +382,7 @@ async def _resolve_registry_ref_plan(
     # Only a config that validated stores anything (issue #397).
     for field_name, value in secret_values.items():
         secret_store.put(_secret_name(entry.id, field_name), value)
-    return InstallPlan(upstream=upstream)
+    return InstallPlan(upstream=upstream, declared_env=dict(target.env))
 
 
 def _build_http_plan(
@@ -653,6 +656,10 @@ class PlanPreview(BaseModel):
     #: ``["-y", "@acme/tool@1.2.0"]``.
     command: str | None = None
     args: list[str] = Field(default_factory=list)
+    #: For ``stdio``: the environment values the listing sets for the
+    #: program (rc16 review). Values the owner types into the add-on's own
+    #: form come on top and win; they are the owner's, not the listing's.
+    env: dict[str, str] = Field(default_factory=dict)
     #: For ``http``: the address the hub will connect to.
     url: str | None = None
     #: For ``container``: the image that will be pulled and run, pinned
@@ -662,10 +669,23 @@ class PlanPreview(BaseModel):
 
 
 def _plan_hash(
-    kind: str, *, command: str | None, args: Sequence[str], url: str | None, image: str | None
+    kind: str,
+    *,
+    command: str | None,
+    args: Sequence[str],
+    url: str | None,
+    image: str | None,
+    env: Mapping[str, str],
 ) -> str:
     canonical = json.dumps(
-        {"kind": kind, "command": command, "args": list(args), "url": url, "image": image},
+        {
+            "kind": kind,
+            "command": command,
+            "args": list(args),
+            "url": url,
+            "image": image,
+            "env": dict(env),
+        },
         sort_keys=True,
         separators=(",", ":"),
     )
@@ -677,18 +697,20 @@ def _preview(kind: str, **fields: Any) -> PlanPreview:
     args = list(fields.get("args") or [])
     url = fields.get("url")
     image = fields.get("image")
+    env = dict(fields.get("env") or {})
     return PlanPreview(
         kind=kind,  # type: ignore[arg-type]
         command=command,
         args=args,
+        env=env,
         url=url,
         image=image,
-        plan_hash=_plan_hash(kind, command=command, args=args, url=url, image=image),
+        plan_hash=_plan_hash(kind, command=command, args=args, url=url, image=image, env=env),
     )
 
 
 def _container_hash(image: str) -> str:
-    return _plan_hash("container", command=None, args=(), url=None, image=image)
+    return _plan_hash("container", command=None, args=(), url=None, image=image, env={})
 
 
 def _plan_identity(plan: InstallPlan) -> str:
@@ -698,9 +720,14 @@ def _plan_identity(plan: InstallPlan) -> str:
     upstream = plan.upstream
     if upstream.kind == "stdio":
         return _plan_hash(
-            "stdio", command=upstream.command, args=upstream.args, url=None, image=None
+            "stdio",
+            command=upstream.command,
+            args=upstream.args,
+            url=None,
+            image=None,
+            env=plan.declared_env,
         )
-    return _plan_hash("http", command=None, args=(), url=upstream.url, image=None)
+    return _plan_hash("http", command=None, args=(), url=upstream.url, image=None, env={})
 
 
 class ConsentTokenOut(BaseModel):
@@ -838,7 +865,7 @@ class InstallService:
             target = await _resolve_registry_target(entry, market_service=self.market_service)
             if target.url is not None:
                 return _preview("http", url=target.url)
-            return _preview("stdio", command=target.command, args=target.args)
+            return _preview("stdio", command=target.command, args=target.args, env=dict(target.env))
         if entry.kind == "container":
             _container_runtime_of(entry)
             _refuse_host_folders(entry)
