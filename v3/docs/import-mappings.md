@@ -828,7 +828,8 @@ and `### ` headings, and memory lines `[YYYY-MM-DD] - memory` or
 written): a remark; a line outside the code block; a placeholder for an
 empty category (`(none)`, `- Keine`); a question; an introduction ending in
 a colon; a heading with no memory under it; a memory repeated in the same
-export (the reason names the line it repeats); a date without text; an
+export, compared whole with its continuation lines (the reason names the
+line it repeats, on each of its lines); a date without text; an
 export whose header names another app (the reason names the source to use);
 a text without a single memory line.
 
