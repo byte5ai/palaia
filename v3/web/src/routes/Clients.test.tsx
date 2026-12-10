@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import axe from "axe-core";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -195,28 +195,38 @@ describe("AI apps › Apps (report §3.5)", () => {
   });
 
   it("moves a signed-out Claude Code back to the available apps", async () => {
-    stub({
-      mode: "cloud",
-      issuer: "https://palaia.example.com",
-      signIns: [
-        {
-          client_id: CLAUDE_CODE_CLIENT_ID,
-          client_name: "Claude Code",
-          profile: "default",
-          signed_in_at: new Date(Date.now() - 180_000).toISOString(),
-        },
-      ],
+    stub({ mode: "cloud", issuer: "https://palaia.example.com" });
+    // As the hub does it: a revoked sign-in is gone from the list. Right after
+    // signing out, the panel asks for the list again to wait for a new sign-in;
+    // a list that still held the old one put it back (issue 747).
+    let listed: SignedInApp[] = [
+      {
+        client_id: CLAUDE_CODE_CLIENT_ID,
+        client_name: "Claude Code",
+        profile: "default",
+        signed_in_at: new Date(Date.now() - 180_000).toISOString(),
+      },
+    ];
+    const look = vi.spyOn(api, "listSignIns").mockImplementation(async () => listed);
+    vi.spyOn(api, "revokeSignIn").mockImplementation(async () => {
+      listed = [];
+      return { revoked: 1 };
     });
-    vi.spyOn(api, "revokeSignIn").mockResolvedValue({ revoked: 1 });
     mount();
     await waitFor(() => expect(row("Claude Code CLI")).toHaveTextContent("Connected"));
 
     const panel = await openApp("Claude Code CLI");
     fireEvent.click(await within(panel).findByRole("button", { name: "Sign out" }));
     const confirm = screen.getByRole("dialog", { name: "Sign Claude Code CLI out?" });
+    const asked = look.mock.calls.length;
     fireEvent.click(within(confirm).getByRole("button", { name: "Sign out" }));
 
-    await waitFor(() => expect(row("Claude Code CLI")).not.toHaveTextContent("Connected"));
+    // The panel's next look for a sign-in has been answered and shown.
+    await waitFor(() => expect(look.mock.calls.length).toBeGreaterThan(asked));
+    await act(async () => {
+      await look.mock.results[asked]?.value;
+    });
+    expect(row("Claude Code CLI")).not.toHaveTextContent("Connected");
     expect(screen.getByText(`0 of ${CLIENTS.length} connected`)).toBeInTheDocument();
   });
 
