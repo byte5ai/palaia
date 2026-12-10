@@ -45,6 +45,10 @@ WORKER = Path(__file__).parent / "support" / "write_burst.py"
 #: (the spike ran 25).
 TRIALS = int(os.environ.get("PALAIA_KILL_TRIALS", "3"))
 
+#: Upper bound for the worker to acknowledge its first write (interpreter
+#: start-up, vault init, first commit); only a hang-guard, never the pacing.
+STARTUP_TIMEOUT = 60.0
+
 
 def kill_process_group(process: subprocess.Popen[bytes]) -> None:
     """SIGKILL the worker's whole process group and confirm it is gone."""
@@ -73,6 +77,18 @@ def run_until_killed(vault_dir: Path, progress: Path, delay: float) -> None:
         stderr=subprocess.PIPE,
         start_new_session=True,
     )
+    # The burst is only "mid-burst" once the worker has acknowledged a write.
+    # A fixed sleep from spawn races interpreter start-up and engine open,
+    # which stretch under load until nothing was acknowledged yet. Wait
+    # (bounded) for the first acknowledged write, then let the randomized
+    # delay run inside the burst.
+    deadline = time.monotonic() + STARTUP_TIMEOUT
+    while progress.stat().st_size == 0:
+        if process.poll() is not None or time.monotonic() > deadline:
+            kill_process_group(process)
+            stderr = process.stderr.read().decode("utf-8", "replace") if process.stderr else ""
+            raise AssertionError(f"worker acknowledged no write at startup: {stderr}")
+        time.sleep(0.01)
     time.sleep(delay)
     kill_process_group(process)
 
@@ -82,14 +98,14 @@ async def test_kill_mid_write_burst_never_corrupts_the_vault(tmp_path: Path, tri
     vault_dir = tmp_path / f"vault-{trial}"
     progress_path = tmp_path / f"progress-{trial}.jsonl"
     progress_path.touch()
-    delay = round(random.Random(trial).uniform(0.6, 1.6), 3)
+    delay = round(random.Random(trial).uniform(0.05, 1.0), 3)
 
     run_until_killed(vault_dir, progress_path, delay)
 
     acknowledged = [
         json.loads(line) for line in progress_path.read_text(encoding="utf-8").splitlines() if line
     ]
-    assert acknowledged, f"worker produced no acknowledged writes in {delay}s"
+    assert acknowledged, "worker produced no acknowledged writes"
 
     # 1. No corrupt files: every note parses and is non-empty.
     note_files = sorted(path for path in vault_dir.rglob("*.md") if ".git" not in path.parts)
