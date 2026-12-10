@@ -99,6 +99,10 @@ capability a user would notice.
   fit "equally well".** It now says the files could come from more than one
   tool, which is true also when a notes folder holds files another tool
   writes. (#848)
+- **Links to a page that is twice in an export lead to the imported note.**
+  When an export holds the same page twice (a Notion page under two
+  paths), palaia imports it once. A link to the other copy pointed at a
+  note that does not exist; now it leads to the note that was imported.
 
 - **Registry add-ons start with the settings their listing declares.** A
   listed add-on that names a setting with a fixed value or a default (for

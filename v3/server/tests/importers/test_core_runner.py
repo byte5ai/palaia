@@ -280,6 +280,36 @@ async def test_same_permalink_twice_in_one_run_keeps_the_first(tmp_path: Path) -
         assert "same permalink as 'a.md'" in report.items[1].detail
 
 
+async def test_links_to_a_second_copy_of_one_item_reach_the_copy_written(tmp_path: Path) -> None:
+    """Any source: one item under two paths (the same key) is written once,
+    and a link to the copy left out points at the one written."""
+    engine = await _engine(tmp_path)
+
+    def item(path: str, body: str, key: str | None = None) -> MappedNote:
+        title = path.rsplit("/", 1)[-1].removesuffix(".md").title()
+        return build_item(
+            "fake",
+            label="Fake",
+            path=path,
+            key=key,
+            title=title,
+            body=body,
+            options=ImportOptions(),
+        )
+
+    first = item("a/page.md", "Text.\n", key="page-1")
+    copy = item("b/page.md", "Text.\n", key="page-1")
+    index = item("index.md", f"See [[{copy.permalink}|the page]].\n")
+    assert first.permalink != copy.permalink
+
+    report = await ImportRunner(engine).run("fake", "x", [first, copy, index], dry_run=False)
+
+    assert [entry.outcome for entry in report.items] == ["created", "skipped", "created"]
+    path = engine.path_for_permalink(index.permalink)
+    assert path is not None
+    assert engine.read_note_at(path).body.startswith(f"See [[{first.permalink}|the page]].")
+
+
 def _fields(note: MappedNote) -> dict[str, object]:
     return {name: getattr(note, name) for name in MappedNote.__dataclass_fields__}
 

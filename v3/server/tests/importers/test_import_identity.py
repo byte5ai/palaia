@@ -33,6 +33,7 @@ from palaia_hub.importers import (
 )
 from palaia_hub.importers.compose import content_digest, permalink_identity
 from palaia_hub.vault.engine import VaultEngine
+from palaia_hub.vault.links import iter_links
 
 pytestmark = pytest.mark.anyio
 
@@ -135,6 +136,68 @@ async def test_the_same_notion_page_twice_in_one_export_is_kept_once(tmp_path: P
     [kept, dropped] = report.items
     assert dropped.outcome == "skipped"
     assert f"same source item as {kept.source_path!r}" in dropped.detail
+
+
+async def test_a_link_to_a_copy_left_out_points_at_the_copy_kept(tmp_path: Path) -> None:
+    """The rc16 review: links to the copy that is not written dangled."""
+    engine = await _engine(tmp_path)
+    report = await _apply(
+        engine,
+        {
+            f"Copies/Team Wiki {A}.md": "# Team Wiki\n\nHow we work.\n",
+            f"Team Wiki {A}.md": "# Team Wiki\n\nHow we work.\n",
+            f"Onboarding {D}.md": (
+                f"# Onboarding\n\nRead the [wiki](Team%20Wiki%20{A}.md) "
+                f"or its [copy](Copies/Team%20Wiki%20{A}.md).\n"
+            ),
+        },
+        "notion",
+    )
+
+    [kept] = [
+        item
+        for item in report.items
+        if "Team Wiki" in item.source_path and item.outcome == "created"
+    ]
+    assert report.created_count == 2
+    assert _link_targets(engine, report) == {kept.permalink}
+
+
+async def test_a_link_to_a_copy_of_a_page_imported_before_points_at_the_earlier_note(
+    tmp_path: Path,
+) -> None:
+    engine = await _engine(tmp_path)
+    first = await _apply(engine, {f"Team Wiki {A}.md": "# Team Wiki\n\nHow we work.\n"}, "notion")
+    [wiki] = first.items
+
+    again = await _apply(
+        engine,
+        {
+            f"Copies/Handbook {A}.md": "# Handbook\n\nHow we work.\n",
+            f"Handbook {A}.md": "# Handbook\n\nHow we work.\n",
+            f"Onboarding {D}.md": (
+                f"# Onboarding\n\nRead the [wiki](Handbook%20{A}.md) "
+                f"or its [copy](Copies/Handbook%20{A}.md).\n"
+            ),
+        },
+        "notion",
+    )
+
+    assert again.created_count == 1  # Onboarding only
+    assert _link_targets(engine, again) == {wiki.permalink}
+
+
+def _link_targets(engine: VaultEngine, report: ImportReport) -> set[str]:
+    """Every link target in the notes ``report`` wrote; each must be a note."""
+    targets: set[str] = set()
+    for item in report.items:
+        if item.outcome != "created":
+            continue
+        path = engine.path_for_permalink(item.permalink)
+        assert path is not None
+        targets.update(link.target for link in iter_links(engine.read_note_at(path).body))
+    assert all(engine.path_for_permalink(target) for target in targets), targets
+    return targets
 
 
 # -------------------------------------------------------------------- Mem0
