@@ -1156,10 +1156,10 @@ class VaultEngine:
         if not note.malformed_frontmatter:
             return
         raise MalformedFrontmatterError(
-            f"note {note.path!r} in vault {self.name!r} has frontmatter that does not "
-            f"parse as YAML, so the engine refuses to rewrite it (it would lose the "
-            f"original block). Fix: repair the frontmatter between the '---' fences in "
-            f"that file with your editor, then retry."
+            f"note {note.path!r} in vault {self.name!r} has frontmatter that cannot be "
+            f"read ({fm.UNREADABLE_CAUSES}), so the engine refuses to rewrite it (it "
+            f"would lose the original block). Fix: repair or shorten the frontmatter "
+            f"between the '---' fences in that file with your editor, then retry."
         )
 
     def _commit_changes(
