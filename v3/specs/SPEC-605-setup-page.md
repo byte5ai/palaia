@@ -118,9 +118,12 @@ way in after setup is only what the setup itself checked.
      first firewall change it records the firewall as palaia's, so a run
      that stopped halfway continues where it stopped. An ufw that is on and
      not palaia's is left alone; one that is off but not as shipped makes
-     `prepare` stop before any change; palaia never resets an ufw.
-  2. `keyonly` — refuses until the account has a password (its `sudo` needs
-     it) and sshd's log shows a key login of it since `prepare`; refuses
+     `prepare` stop before any change; palaia never resets an ufw. `prepare`
+     counts as done (`prepared_at`) only once all of this is in place; until
+     then the check says to run it again.
+  2. `keyonly` — refuses until `prepare` is done, the account has a password
+     (its `sudo` needs it) and sshd's log shows a key login of it since
+     `prepare`; refuses
      while a `Match` block anywhere in SSH's settings (included files
      followed, also files included from a `Match` block) sets password,
      keyboard-interactive or empty-password login to anything but `no`, or
@@ -258,7 +261,8 @@ way in after setup is only what the setup itself checked.
       password login back on stops `keyonly` and `close`; a rule palaia did
       not make, a default other than deny or an ufw that does not answer
       stops `close` and `confirm`; a `prepare` stopped halfway in the
-      firewall continues on its next run; a hung Docker does not stop the
+      firewall continues on its next run, and until then `keyonly` refuses
+      and the check asks for `prepare` again; a hung Docker does not stop the
       undo; edited cloud-image drop-ins and an ufw set up while off make a
       server `not sure` or `already set up` (tests).
 - [ ] amendment 2026-12-10: without a key (the setup file on a VM): ufw on

@@ -28,18 +28,22 @@ capability a user would notice.
   left a new server with its firewall off and SSH open to the internet with
   password login. Now the setup checks first whether the server is new. If
   it is, the guide asks once and then gives you your own login with a key
-  from your computer and a password you choose, turns on automatic security
-  updates and protection against password guessing, and closes SSH to the
-  internet, so the server is reachable only through your private Tailscale
-  network. Your provider's login stays for emergencies. Before SSH closes,
-  the setup checks that your login works over Tailscale; if that check does
-  not come within 10 minutes, the server opens SSH again by itself. Without a
-  terminal on your computer, you get your own login with a password you set
-  at your provider's web console, and SSH closes to the internet the same
-  way. A server you set up yourself before keeps its SSH, firewall, accounts
-  and updates exactly as they are. The cloud setup file does the same by
-  default and tries the securing again at the next start if it did not
-  finish. (#823)
+  from your computer and a password you choose, switches password logins
+  off, turns on automatic security updates and protection against password
+  guessing, and switches on a firewall that lets in only SSH and your
+  private Tailscale network. Your provider's login stays, with your key.
+  SSH stays reachable from the internet with your key unless you choose to
+  close it; the guide asks once and recommends keeping it, so your key
+  still gets you in if Tailscale fails. If you close it, the setup first
+  checks that your login works over Tailscale; if that check does not come
+  within 10 minutes, the server opens SSH again by itself (key only).
+  Without a terminal on your computer there is no key: you get the
+  updates, the protection and the firewall, password login stays, and the
+  guide offers to finish the securing later from a computer with a
+  terminal. No provider web console is assumed. A server you set up
+  yourself before keeps its SSH, firewall, accounts and updates exactly as
+  they are. The cloud setup file does the same by default and tries the
+  securing again at the next start if it did not finish. (#823)
 
 ## 3.0.0-rc15 — 2026-12-09 (release candidate)
 

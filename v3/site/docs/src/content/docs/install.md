@@ -145,17 +145,21 @@ services are as before, and names any that are not.
 A server that ran nothing before relies on palaia for its safety, so the
 AI-guided setup offers to secure it and does so only after you agree: your
 own login with a key from your computer and a password you choose,
-automatic security updates, protection against password guessing, and then
-SSH only by key and only through your private Tailscale network. Your
-provider's login stays for emergencies. Before it closes SSH to the
-internet, the setup checks that your login works over Tailscale; if that
-check does not pass within 10 minutes, the server opens SSH again by
-itself. If Tailscale ever fails, you get in through your provider's web
-console. Without a terminal on your computer there is no key: you get your
-own login with a password you set at your provider's web console, which
-stays your way in, and SSH closes to the internet and to passwords all the
-same. The check below says whether a server counts as new; when it is not
-sure, it counts as one that was set up before, and nothing changes.
+password logins switched off (for every account, the provider's included),
+automatic security updates, protection against password guessing, and a
+firewall that lets in only SSH and your private Tailscale network. Your
+provider's login stays, with your key. SSH stays reachable from the
+internet with your key unless you choose to close it: the setup asks once
+and recommends keeping it, because if Tailscale ever fails, your key still
+gets you in. If you close it, the setup first checks that your login works
+over Tailscale; if that check does not pass within 10 minutes, the server
+opens SSH again by itself (key only). Without a terminal on your computer
+there is no key: you get automatic updates, the blocking of password
+guessers and the firewall, but password login stays, so anyone on the
+internet can still try to guess the password. The setup offers to finish
+the securing later from a computer with a terminal. The check below says
+whether a server counts as new; when it is not sure, it counts as one that
+was set up before, and nothing changes.
 
 When the server is not on your tailnet yet, the installer opens the same
 one-time setup page as a new cloud server, at
