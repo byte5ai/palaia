@@ -1364,10 +1364,21 @@ def test_the_installer_line_carries_the_name_and_the_installer_reads_it() -> Non
     )
 
 
-def test_the_setup_file_name_edit_reaches_the_installer(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("cloud_init_says", "provider"),
+    [("ubuntu", "ubuntu"), (None, "")],
+    ids=["cloud-init names the default user", "cloud-init has no answer"],
+)
+def test_the_setup_file_name_edit_reaches_the_installer(
+    tmp_path: Path, cloud_init_says: str | None, provider: str
+) -> None:
     """Step 2a's name edit, applied to the real file in both places, changes
     those two lines only, and the setup script hands the name to the
-    installer (run here with the download stubbed)."""
+    installer (run here with the download stubbed).
+
+    The script also asks the machine for its provider's account (``cloud-init``
+    and ``getent``); both are stubbed too, so the test runs the same on every
+    machine and never starts the real cloud-init."""
     literals = _quoted_literals(_skill_body())
     assert _NAME_LINE in literals and _NAME_LINE_FILLED in literals
     template = CLOUD_INIT_PATH.read_text(encoding="utf-8")
@@ -1388,10 +1399,28 @@ def test_the_setup_file_name_edit_reaches_the_installer(tmp_path: Path) -> None:
     # The stub "downloads" an installer that only reports what it was given.
     curl.write_text(
         '#!/bin/sh\nwhile [ "$#" -gt 0 ]; do [ "$1" = "-o" ] && out="$2"; shift; done\n'
-        "printf '%s\\n' 'echo \"name=${PALAIA_TS_HOSTNAME:-}\"' > \"$out\"\n",
+        "printf '%s\\n' 'echo \"name=${PALAIA_TS_HOSTNAME:-}\"' "
+        '\'echo "provider=${PALAIA_HARDEN_PROVIDER:-}"\' > "$out"\n',
         encoding="utf-8",
     )
     curl.chmod(0o755)
+    cloud_init = bin_dir / "cloud-init"
+    cloud_init.write_text(
+        f"#!/bin/sh\necho {cloud_init_says}\n" if cloud_init_says else "#!/bin/sh\nexit 1\n",
+        encoding="utf-8",
+    )
+    cloud_init.chmod(0o755)
+    # Accounts: the default user exists; besides it one person's account, so a
+    # missing answer from cloud-init is "not clear", not "no person at all".
+    getent = bin_dir / "getent"
+    getent.write_text(
+        '#!/bin/sh\n[ "$1" = passwd ] || exit 2\n'
+        'if [ -n "$2" ]; then [ "$2" = ubuntu ] && echo "ubuntu:x:1000:1000::/home/ubuntu:/bin/sh"'
+        " || exit 2; exit; fi\n"
+        'echo "root:x:0:0::/root:/bin/sh"\necho "ubuntu:x:1000:1000::/home/ubuntu:/bin/sh"\n',
+        encoding="utf-8",
+    )
+    getent.chmod(0o755)
     script = _setup_script(filled).replace("/opt/palaia/", f"{tmp_path}/")
     path = tmp_path / "setup.sh"
     path.write_text(script, encoding="utf-8")
@@ -1405,6 +1434,7 @@ def test_the_setup_file_name_edit_reaches_the_installer(tmp_path: Path) -> None:
     )
     assert result.returncode == 0, result.stderr
     assert "name=work-hub" in result.stdout
+    assert f"provider={provider}" in result.stdout
 
 
 # --- look first: update or start fresh, other services (#706) ---------------
