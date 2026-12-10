@@ -103,6 +103,12 @@ capability a user would notice.
   now asks the proxy for the server's name, as it does for sign-ins, instead
   of reporting every https server as unreachable. A server with several
   unreachable addresses no longer hides its reachable one. (#772)
+- **The check and securing name what someone added to palaia's firewall.**
+  On a server palaia secured, `PALAIA_CHECK=1` and `PALAIA_HARDEN=prepare` run
+  again said the firewall lets in only Tailscale and SSH, even when someone
+  had added a rule of their own. Both now name such a rule, a default that
+  lets in what no rule turns away, and rule files changed from how ufw ships
+  them; palaia leaves all of it as it is. (#858)
 - **An AI tool whose sign-in couldn't be checked no longer shows as "not
   signed in".** When the check of a tool's sign-in times out or fails, Settings
   › AI tools and the model choice now say palaia couldn't check it just now and
