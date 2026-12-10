@@ -18,6 +18,10 @@ export const aiToolsMessages = defineMessages("aiTools", {
       "That needs a small extra service on the server, which the palaia installer sets up when you agree to it. " +
       "Installs with Docker Compose or from an app store don't have it. You can use an API key instead.",
     toModel: "Choose a model",
+    movedTitle: "Sign in to your AI tools again",
+    movedText: (fromUser: string, user: string, tools: string) =>
+      `Since this server was secured, palaia runs the AI tools as its own user ${user}, no longer as ${fromUser}. ` +
+      `Their sign-ins stayed with ${fromUser}, and palaia doesn't use them. Install or sign in again below: ${tools}.`,
     stateNotInstalled: "Not installed",
     stateSignedOut: "Not signed in",
     stateSignedIn: "Signed in",
@@ -75,6 +79,10 @@ export const aiToolsMessages = defineMessages("aiTools", {
       "Dafür braucht es einen kleinen Zusatzdienst auf dem Server, den der palaia-Installer einrichtet, wenn du zustimmst. " +
       "Installationen mit Docker Compose oder aus einem App-Store haben ihn nicht. Du kannst stattdessen einen API-Schlüssel nutzen.",
     toModel: "Modell wählen",
+    movedTitle: "Melde dich erneut bei deinen KI-Werkzeugen an",
+    movedText: (fromUser: string, user: string, tools: string) =>
+      `Seit dieser Server abgesichert ist, startet palaia die KI-Werkzeuge als eigenen Benutzer ${user}, nicht mehr als ${fromUser}. ` +
+      `Ihre Anmeldungen sind bei ${fromUser} geblieben, und palaia nutzt sie nicht. Installiere sie oder melde dich unten erneut an: ${tools}.`,
     stateNotInstalled: "Nicht installiert",
     stateSignedOut: "Nicht angemeldet",
     stateSignedIn: "Angemeldet",

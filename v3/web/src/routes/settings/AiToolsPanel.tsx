@@ -149,12 +149,26 @@ export function AiToolsPanel({
     await reload();
   }
 
+  const moved = view.moved;
+  const movedTools = moved
+    ? new Intl.ListFormat(locale, { type: "conjunction" }).format(
+        moved.tools.map((tool) => view.tools.find((row) => row.tool === tool)?.label ?? tool),
+      )
+    : "";
+
   return (
     <>
       {error ? (
         <Callout tone="error" title={t.loadFailed} role="alert">
           <p>{aiToolError(error, locale)}</p>
         </Callout>
+      ) : null}
+      {moved ? (
+        <div data-testid="ai-tools-moved">
+          <Callout tone="warn" title={t.movedTitle}>
+            <p>{t.movedText(moved.from_user, view.helper?.user ?? "palaia-tools", movedTools)}</p>
+          </Callout>
+        </div>
       ) : null}
       <Card>
         {view.tools.map((row) => (

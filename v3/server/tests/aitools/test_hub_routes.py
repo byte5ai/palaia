@@ -131,6 +131,63 @@ def test_no_helper_is_a_plain_view_not_an_error(tmp_path: Path) -> None:
     secrets.close()
 
 
+# ------------------------------------------- a move of the helper (#826)
+# Securing the server moved the helper to its own user; the installer left a
+# note next to the socket naming the account it ran as and that account's
+# tools, whose sign-ins stayed in that account's home.
+
+
+def _note(hub: Hub, text: str) -> None:
+    (hub.fake.dir / "moved").write_text(text)
+
+
+def test_a_move_names_the_tools_still_to_install_or_sign_in_to(hub: Hub) -> None:
+    _note(hub, "from=ubuntu\ntools=claude codex grok\n")
+    hub.fake.ready_tool("codex")  # signed in again since
+    hub.fake.set_tool("claude", found=True, signed_in=False)  # installed again
+    # grok: could not be installed again
+    view = hub.client.get("/api/ai-tools").json()
+    assert view["moved"] == {"from_user": "ubuntu", "tools": ["claude", "grok"]}
+    hub.fake.ready_tool("claude")
+    hub.fake.ready_tool("grok")
+    assert hub.client.post("/api/ai-tools/refresh", json={}).json()["moved"] is None
+
+
+def test_without_a_note_nothing_moved(hub: Hub) -> None:
+    assert hub.client.get("/api/ai-tools").json()["moved"] is None
+    assert hub.client.get("/api/ai-tools/moved").json() is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "from=ubuntu\ntools=\n",
+        "from=\ntools=claude\n",
+        "tools=claude\n",
+        "from=../root\ntools=claude\n",
+        "from=ubuntu\ntools=vim emacs\n",
+    ],
+)
+def test_a_note_without_an_account_or_a_known_tool_is_no_move(hub: Hub, text: str) -> None:
+    _note(hub, text)
+    assert hub.client.get("/api/ai-tools").json()["moved"] is None
+    assert hub.client.get("/api/ai-tools/moved").json() is None
+
+
+def test_a_note_about_the_user_the_helper_runs_as_is_no_move(hub: Hub) -> None:
+    _note(hub, "from=palaia-tools\ntools=claude\n")
+    assert hub.client.get("/api/ai-tools").json()["moved"] is None
+
+
+def test_the_overview_reads_the_note_without_asking_the_helper(hub: Hub) -> None:
+    _note(hub, "from=ubuntu\ntools=claude codex claude\n")
+    assert hub.client.get("/api/ai-tools/moved").json() == {
+        "from_user": "ubuntu",
+        "tools": ["claude", "codex"],
+    }
+    assert hub.fake.requests == []
+
+
 # ----------------------------------------------------------------- install
 
 

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ToastProvider } from "../components/Toast";
 import type {
+  AiToolsMoved,
   BackupTargetsResponse,
   FunnelStatus,
   IndexStatus,
@@ -82,8 +83,10 @@ function mockApi(
     backups?: BackupTargetsResponse | Error;
     recent?: RecentChange[];
     setup?: Partial<SetupStatus>;
+    moved?: AiToolsMoved | null;
   } = {},
 ) {
+  vi.spyOn(api, "aiToolsMoved").mockResolvedValue(overrides.moved ?? null);
   if (overrides.vaults instanceof Error) {
     vi.spyOn(api, "listVaults").mockRejectedValue(overrides.vaults);
   } else {
@@ -253,6 +256,49 @@ describe("Overview — first saved note (SPEC-504)", () => {
     mount();
     await screen.findByRole("heading", { name: "palaia is running" });
     expect(screen.queryByTestId("first-memory-celebration")).toBeNull();
+  });
+});
+
+describe("Overview — AI tools a move left to sign in to (issue 826)", () => {
+  const MOVED: AiToolsMoved = { from_user: "ubuntu", tools: ["claude", "grok"] };
+
+  it("says nothing when nothing moved", async () => {
+    mockApi();
+    mount();
+    await screen.findByRole("heading", { name: "palaia is running" });
+    expect(screen.queryByTestId("ai-tools-moved")).toBeNull();
+  });
+
+  it("names the tools, leads to Settings › AI tools, and can be dismissed for good", async () => {
+    mockApi({ moved: MOVED });
+    const { unmount } = mount();
+
+    const note = await screen.findByTestId("ai-tools-moved");
+    expect(note).toHaveTextContent("Sign in to your AI tools again");
+    expect(note).toHaveTextContent(
+      "Since this server was secured, palaia runs the AI tools as its own user, no longer as ubuntu. " +
+        "Their sign-ins stayed with ubuntu. Check Claude Code and Grok Build under Settings › AI tools, " +
+        "and install or sign in again where it asks.",
+    );
+    expect(note).not.toHaveTextContent(/\b(hub|vault|token|client|helper)\b/i);
+    expect(within(note).getByRole("link", { name: "Open AI tools" })).toHaveAttribute(
+      "href",
+      "/settings/ai-tools",
+    );
+    fireEvent.click(within(note).getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByTestId("ai-tools-moved")).toBeNull();
+    unmount();
+
+    mount();
+    await screen.findByRole("heading", { name: "palaia is running" });
+    expect(screen.queryByTestId("ai-tools-moved")).toBeNull();
+  });
+
+  it("shows a later move again after an earlier one was dismissed", async () => {
+    window.localStorage.setItem("palaia.overview.ai-tools-moved-seen", "ubuntu:claude");
+    mockApi({ moved: MOVED });
+    mount();
+    expect(await screen.findByTestId("ai-tools-moved")).toBeInTheDocument();
   });
 });
 

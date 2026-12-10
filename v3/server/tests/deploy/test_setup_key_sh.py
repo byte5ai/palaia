@@ -246,7 +246,7 @@ def _assert_the_password_went_to_ssh_only(box: Sandbox, password: str, output: s
     assert (box.capture / "require").read_text(encoding="utf-8") == "force"
     args = box.started("ssh")
     assert args is not None
-    assert args[-2:] == [TARGET, "umask 077; mkdir -p .ssh && cat >> .ssh/authorized_keys"]
+    assert args[-2:] == [TARGET, APPEND_COMMAND]
     key_pub = (box.home / ".palaia-setup" / "key.pub").read_text(encoding="utf-8")
     assert key_pub.rstrip().endswith(" palaia-setup")
     assert (box.capture / "stdin").read_text(encoding="utf-8") == key_pub
@@ -351,6 +351,70 @@ def test_windows_cancel_stops_cleanly(tmp_path: Path) -> None:
     assert result.returncode == 1
     assert "No password was given, so no key was added. Nothing was saved." in result.stdout
     _assert_nothing_happened(box)
+
+
+#: What ssh runs on the server: the setup key on stdin goes to the end of
+#: authorized_keys, after a line break when the last line lacks one (#827).
+APPEND_COMMAND = (
+    "umask 077; mkdir -p .ssh && if tail -c 1 .ssh/authorized_keys 2>/dev/null | grep -q .; "
+    "then echo >> .ssh/authorized_keys; fi && cat >> .ssh/authorized_keys"
+)
+
+#: A key the provider put on the server, before the setup key comes.
+PROVIDER_KEY = (
+    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIProviderOwnKeyProviderOwnKeyProvide provider@console"
+)
+
+
+def _on_the_server(tmp_path: Path, command: str, stdin: bytes, before: bytes | None) -> bytes:
+    """Run ``command`` as the server's login shell would, in a home folder
+    whose authorized_keys holds ``before`` (None: no .ssh folder yet), and
+    return the file afterwards."""
+    home = tmp_path / "server-home"
+    home.mkdir()
+    keys = home / ".ssh" / "authorized_keys"
+    if before is not None:
+        keys.parent.mkdir()
+        keys.write_bytes(before)
+    subprocess.run(
+        [shutil.which("sh") or "sh", "-c", command],
+        cwd=home,
+        input=stdin,
+        env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(home)},
+        capture_output=True,
+        timeout=30,
+        check=True,
+    )
+    return keys.read_bytes()
+
+
+@pytest.mark.parametrize(
+    "before",
+    [PROVIDER_KEY.encode(), (PROVIDER_KEY + "\n").encode(), b"", None],
+    ids=["no-final-line-break", "final-line-break", "empty", "no-file"],
+)
+def test_the_setup_key_gets_a_line_of_its_own_and_every_key_before_stays_whole(
+    tmp_path: Path, before: bytes | None
+) -> None:
+    """A last line without its line break is valid for sshd; appending to it
+    would glue the setup key onto the provider's key, and sshd would read
+    neither (#827). Anything else in the file stays byte for byte."""
+    box = _sandbox(tmp_path, DISPLAY=":0")
+    box.window("zenity", "pw\n", 0)
+    result = _run_without_a_terminal(box)
+    assert result.returncode == 0, result.stdout + result.stderr
+    args = box.started("ssh")
+    assert args is not None
+    key_pub = (box.capture / "stdin").read_bytes()
+
+    after = _on_the_server(tmp_path, args[-1], key_pub, before)
+
+    if before:
+        kept = before if before.endswith(b"\n") else before + b"\n"
+        assert after == kept + key_pub
+        assert after.decode().splitlines() == [PROVIDER_KEY, key_pub.decode().strip()]
+    else:
+        assert after == key_pub
 
 
 def test_linux_desktop_asks_in_zenity(tmp_path: Path) -> None:
