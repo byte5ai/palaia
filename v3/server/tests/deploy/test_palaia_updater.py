@@ -73,6 +73,9 @@ class Registry:
         self.down = False
         self.healthy = True
         self.requests: list[str] = []
+        #: Set: the token endpoint answers only once it is cleared (a run
+        #: that hangs while it checks the request).
+        self.hold = threading.Event()
 
 
 @pytest.fixture
@@ -101,6 +104,11 @@ def registry() -> Iterator[tuple[Registry, str]]:
                 return
             if self.path.startswith("/token?"):
                 assert "scope=repository:byte5ai/palaia:pull" in self.path
+                if state.hold.is_set():
+                    for _ in range(300):
+                        if not state.hold.is_set():
+                            break
+                        time.sleep(0.1)
                 self._send(200, {"token": "anon"})
                 return
             prefix = "/v2/byte5ai/palaia/manifests/"
@@ -130,6 +138,7 @@ def registry() -> Iterator[tuple[Registry, str]]:
     try:
         yield state, f"http://127.0.0.1:{server.server_address[1]}"
     finally:
+        state.hold.clear()
         server.shutdown()
         server.server_close()
 
@@ -138,7 +147,9 @@ def registry() -> Iterator[tuple[Registry, str]]:
 
 #: docker: `inspect`, `image inspect`, `pull` and `rm` against state.json;
 #: `fake-run <name> <ref>` (used by the fake installer and systemctl) starts
-#: the container on that image, or leaves it stopped for a `crash` image.
+#: the container on that image, or leaves it stopped for a `crash` image. An
+#: add-on supervisor (`*-addons`) has its own health check: healthy unless
+#: the image is `crash_addons` (stopped) or `unhealthy_addons`.
 FAKE_DOCKER = r"""
 import json, sys
 path = sys.argv[1]
@@ -170,6 +181,8 @@ if args[0] == "inspect":
         print(c["image"])
     elif args[2] == "{{.State.Running}}":
         print("true" if c["running"] else "false")
+    elif args[2] == "{{if .State.Health}}{{.State.Health.Status}}{{end}}":
+        print(c.get("health", ""))
 elif args[:2] == ["image", "inspect"]:
     image_id = resolve(args[2])
     if image_id is None:
@@ -191,8 +204,12 @@ elif args[0] == "fake-run":
     image_id = resolve(args[2])
     info = s["images"].get(image_id, {})
     crash = image_id is None or info.get("crash", False)
-    crash = crash or (args[1].endswith("-addons") and info.get("crash_addons", False))
+    supervisor = args[1].endswith("-addons")
+    crash = crash or (supervisor and info.get("crash_addons", False))
     s["containers"][args[1]] = {"image": image_id or "missing", "running": not crash}
+    if supervisor:
+        unhealthy = crash or info.get("unhealthy_addons", False)
+        s["containers"][args[1]]["health"] = "unhealthy" if unhealthy else "healthy"
 save()
 sys.exit(code)
 """
@@ -206,6 +223,8 @@ with open(state) as f:
 s["calls"].append("systemctl " + " ".join(args))
 with open(state, "w") as f:
     json.dump(s, f)
+if args[:1] == ["is-active"]:
+    sys.exit(3 if s.get("watcher_down") else 0)
 # Both units read PALAIA_IMAGE from the same environment file.
 CONTAINERS = {"palaia.service": "palaia", "palaia-addons.service": "palaia-addons"}
 if args[:1] == ["restart"]:
@@ -241,7 +260,10 @@ class Host:
         self.lock = tmp_path / "updater.lock"
         self.write_state(
             {
-                "containers": {"palaia": {"image": OLD_ID, "running": True}},
+                "containers": {
+                    "palaia": {"image": OLD_ID, "running": True},
+                    "palaia-addons": {"image": OLD_ID, "running": True, "health": "healthy"},
+                },
                 "images": {
                     OLD_ID: {
                         "Id": OLD_ID,
@@ -379,11 +401,13 @@ class Host:
 
 
 #: The installer's own update path: pull the pinned image, replace the
-#: container, start it.
+#: hub's container and then its add-on supervisor's, start both.
 GOOD_INSTALL = (
     '"$DOCKER" pull "$PALAIA_IMAGE" || exit 1\n'
     '"$DOCKER" rm -f "$PALAIA_CONTAINER_NAME"\n'
     '"$DOCKER" fake-run "$PALAIA_CONTAINER_NAME" "$PALAIA_IMAGE"\n'
+    '"$DOCKER" rm -f "$PALAIA_CONTAINER_NAME-addons"\n'
+    '"$DOCKER" fake-run "$PALAIA_CONTAINER_NAME-addons" "$PALAIA_IMAGE"\n'
 )
 
 
@@ -394,11 +418,7 @@ def host(tmp_path: Path, registry: tuple[Registry, str]) -> Host:
 
 @pytest.fixture
 def pi(tmp_path: Path, registry: tuple[Registry, str]) -> Host:
-    pi = Host(tmp_path, registry[1], kind="pi")
-    state = pi.state()
-    state["containers"]["palaia-addons"] = {"image": OLD_ID, "running": True}
-    pi.write_state(state)
-    return pi
+    return Host(tmp_path, registry[1], kind="pi")
 
 
 # --- the shipped files ----------------------------------------------------------
@@ -776,6 +796,7 @@ def test_an_update_runs_that_releases_installer_with_the_image_pinned(host: Host
     assert env["PALAIA_CLOUD"] == "0"
     assert not [key for key in env if key.startswith("PALAIA_UPDATER")]
     assert host.state()["containers"]["palaia"] == {"image": NEW_ID, "running": True}
+    assert host.state()["containers"]["palaia-addons"]["image"] == NEW_ID
     assert host.leftovers() == []
     assert os.listdir(host.work) == []
 
@@ -872,6 +893,67 @@ def test_an_installer_that_succeeds_without_the_new_version_is_a_failure(host: H
     assert "palaia still runs 3.0.0-rc13" in host.status()["message"]
 
 
+@pytest.mark.parametrize("fault", ["crash_addons", "unhealthy_addons"])
+def test_an_update_whose_add_on_supervisor_does_not_start_is_rolled_back(
+    host: Host, fault: str
+) -> None:
+    """The new hub answers but its add-on supervisor exits, or never turns
+    healthy: no add-on can run, so the update failed, even when the
+    installer said it went well, and both go back to the version before."""
+    state = host.state()
+    state["images"][NEW_ID][fault] = True
+    host.write_state(state)
+    host.serve_installer("3.0.0-rc14", GOOD_INSTALL)
+    host.request()
+    host.run()
+    status = host.status()
+    assert status["state"] == "failed", status
+    assert (
+        status["message"]
+        == "The update to 3.0.0-rc14 did not work; palaia went back to 3.0.0-rc13."
+    )
+    assert any("palaia-addons, which runs palaia's add-ons" in line for line in status["log_tail"])
+    first, second = host.installer_envs()
+    assert first["PALAIA_IMAGE"] == f"{REPO}:3.0.0-rc14"
+    assert second["PALAIA_IMAGE"] == f"{REPO}@{OLD_DIGEST}"
+    containers = host.state()["containers"]
+    assert containers["palaia"] == {"image": OLD_ID, "running": True}
+    assert containers["palaia-addons"] == {"image": OLD_ID, "running": True, "health": "healthy"}
+
+
+def test_going_back_needs_the_supervisor_too(host: Host) -> None:
+    """The old version's supervisor does not start again either: going
+    back did not work, and the status says so."""
+    state = host.state()
+    state["images"][NEW_ID]["crash_addons"] = True
+    state["images"][OLD_ID]["crash_addons"] = True
+    host.write_state(state)
+    host.serve_installer("3.0.0-rc14", GOOD_INSTALL)
+    host.request()
+    host.run()
+    assert host.status()["state"] == "failed"
+    assert "going back to 3.0.0-rc13 did not work either" in host.status()["message"]
+
+
+def test_going_back_brings_no_supervisor_where_none_ran_before(host: Host) -> None:
+    """An install from before the supervisor (ADR-008) went back fine when
+    its hub runs again."""
+    state = host.state()
+    del state["containers"]["palaia-addons"]
+    state["images"][NEW_ID]["crash"] = True
+    state["images"][OLD_ID]["crash_addons"] = True
+    host.write_state(state)
+    host.serve_installer(
+        "3.0.0-rc14", GOOD_INSTALL + '[ "$PALAIA_IMAGE" != "' + REPO + ':3.0.0-rc14" ] || exit 1\n'
+    )
+    host.request()
+    host.run()
+    assert (
+        host.status()["message"]
+        == "The update to 3.0.0-rc14 did not work; palaia went back to 3.0.0-rc13."
+    )
+
+
 def test_versions_order_like_the_hub(host: Host, registry: tuple[Registry, str]) -> None:
     """rc9 → rc10 is an update (house style, palaia_hub.update), though
     plain ASCII order would call it a downgrade."""
@@ -907,7 +989,11 @@ def test_a_pi_update_pins_the_image_and_restarts_the_service(pi: Host) -> None:
     assert calls.index(f"pull {REPO}:3.0.0-rc14") < calls.index(RESTART_BOTH)
     # The add-on supervisor runs the same image as the hub (ADR-008).
     assert pi.state()["containers"]["palaia"] == {"image": NEW_ID, "running": True}
-    assert pi.state()["containers"]["palaia-addons"] == {"image": NEW_ID, "running": True}
+    assert pi.state()["containers"]["palaia-addons"] == {
+        "image": NEW_ID,
+        "running": True,
+        "health": "healthy",
+    }
     assert pi.leftovers() == []
 
 
@@ -924,7 +1010,11 @@ def test_a_failed_pi_pull_changes_nothing(pi: Host) -> None:
     assert pi.env_file.read_text(encoding="utf-8") == f"PALAIA_IMAGE={REPO}:3.0.0-rc13\n"
     assert not [call for call in pi.calls() if call.startswith("systemctl")]
     assert pi.state()["containers"]["palaia"] == {"image": OLD_ID, "running": True}
-    assert pi.state()["containers"]["palaia-addons"] == {"image": OLD_ID, "running": True}
+    assert pi.state()["containers"]["palaia-addons"] == {
+        "image": OLD_ID,
+        "running": True,
+        "health": "healthy",
+    }
 
 
 @pytest.mark.parametrize("had_env_file", [True, False])
@@ -951,7 +1041,11 @@ def test_a_pi_version_that_does_not_start_is_rolled_back(pi: Host, had_env_file:
         assert not pi.env_file.exists()
     assert [c for c in pi.calls() if c.startswith("systemctl")] == [RESTART_BOTH] * 2
     assert pi.state()["containers"]["palaia"] == {"image": OLD_ID, "running": True}
-    assert pi.state()["containers"]["palaia-addons"] == {"image": OLD_ID, "running": True}
+    assert pi.state()["containers"]["palaia-addons"] == {
+        "image": OLD_ID,
+        "running": True,
+        "health": "healthy",
+    }
 
 
 def test_a_pi_version_whose_add_on_supervisor_does_not_start_is_rolled_back(pi: Host) -> None:
@@ -968,7 +1062,28 @@ def test_a_pi_version_whose_add_on_supervisor_does_not_start_is_rolled_back(pi: 
     assert status["message"] == "Version 3.0.0-rc14 did not start; palaia went back to 3.0.0-rc13."
     assert pi.env_file.read_text(encoding="utf-8") == before
     assert pi.state()["containers"]["palaia"] == {"image": OLD_ID, "running": True}
-    assert pi.state()["containers"]["palaia-addons"] == {"image": OLD_ID, "running": True}
+    assert pi.state()["containers"]["palaia-addons"] == {
+        "image": OLD_ID,
+        "running": True,
+        "health": "healthy",
+    }
+
+
+def test_a_pi_supervisor_that_never_turns_healthy_is_rolled_back(pi: Host) -> None:
+    """Running is not enough: Docker's own health check of the supervisor
+    (its control socket) must pass."""
+    before = f"PALAIA_IMAGE={REPO}:3.0.0-rc13\n"
+    pi.env_file.write_text(before, encoding="utf-8")
+    state = pi.state()
+    state["images"][NEW_ID]["unhealthy_addons"] = True
+    pi.write_state(state)
+    pi.request()
+    pi.run()
+    status = pi.status()
+    assert status["state"] == "failed"
+    assert status["message"] == "Version 3.0.0-rc14 did not start; palaia went back to 3.0.0-rc13."
+    assert pi.env_file.read_text(encoding="utf-8") == before
+    assert pi.state()["containers"]["palaia-addons"]["image"] == OLD_ID
 
 
 def test_a_pi_hub_that_never_answers_counts_as_not_started(
@@ -1019,6 +1134,27 @@ def test_setup_writes_the_config_the_host_folder_and_the_marker(host: Host) -> N
         "updater_version": 1,
     }
     assert stat.S_IMODE(marker.stat().st_mode) == 0o644
+
+
+def test_setup_keeps_the_button_off_while_the_watcher_is_not_running(host: Host) -> None:
+    """The marker turns the hub's update button on; without the path unit
+    that acts on requests the button would only write requests nobody
+    reads. An earlier marker goes too."""
+    (host.host / "updater.json").write_text('{"kind": "installer"}', encoding="utf-8")
+    state = host.state()
+    state["watcher_down"] = True
+    host.write_state(state)
+    result = host.run("setup")
+    assert result.returncode == 1
+    assert "palaia-updater.path is not running, so the update button stays off" in result.stdout
+    assert not (host.host / "updater.json").exists()
+    assert "systemctl is-active --quiet palaia-updater.path" in host.calls()
+    # Once the watcher runs, setup turns the button on.
+    state = host.state()
+    state["watcher_down"] = False
+    host.write_state(state)
+    assert host.run("setup").returncode == 0
+    assert (host.host / "updater.json").is_file()
 
 
 def test_setup_refuses_an_option_that_is_not_an_install_option(host: Host) -> None:
@@ -1154,6 +1290,71 @@ def test_a_killed_run_is_closed_by_finish_and_the_next_request_goes_through(host
     host.request(rid=OTHER_RID)
     host.run()
     assert (host.status()["request_id"], host.status()["state"]) == (OTHER_RID, "done")
+
+
+@pytest.mark.parametrize("closed_by", ["finish", "boot"])
+def test_a_run_stopped_while_it_checks_the_request_still_leaves_its_result(
+    host: Host, registry: tuple[Registry, str], closed_by: str
+) -> None:
+    """A SIGKILL or a power loss after the request was taken but before the
+    first status write: the status still describes the update before, so
+    the hub would show that one's result for this request. `finish` (and,
+    after a power loss, the run at boot) writes this request's own."""
+    earlier = {
+        "request_id": OTHER_RID,
+        "state": "done",
+        "version": "3.0.0-rc13",
+        "from_version": "3.0.0-rc12",
+        "message": "palaia was updated from 3.0.0-rc12 to 3.0.0-rc13.",
+        "log_tail": [],
+        "started_at": "2026-12-01T10:00:00Z",
+        "finished_at": "2026-12-01T10:05:00Z",
+    }
+    (host.host / "update-status.json").write_text(json.dumps(earlier), encoding="utf-8")
+    host.serve_installer("3.0.0-rc14", GOOD_INSTALL)
+    registry[0].hold.set()
+    host.request()
+    proc = subprocess.Popen(
+        [sys.executable, "-I", str(UPDATER), "run"],
+        env=host.env(),
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
+    try:
+        for _ in range(400):
+            if any(path.startswith("/token?") for path in registry[0].requests):
+                break
+            time.sleep(0.05)
+        assert any(path.startswith("/token?") for path in registry[0].requests)
+        assert host.leftovers() == ["update-request.json.taken"]
+    finally:
+        proc.kill()
+        proc.communicate(timeout=30)
+        registry[0].hold.clear()
+    assert host.status() == earlier  # what the run left behind
+
+    if closed_by == "finish":
+        result = host.run("finish", SERVICE_RESULT="signal")
+        why = "the update helper ended early: it was killed"
+    else:
+        result = host.run()
+        why = "the server restarted or the update helper was stopped"
+    assert result.returncode == 0, result.stdout + result.stderr
+    status = host.status()
+    assert (status["request_id"], status["state"], status["version"]) == (
+        RID,
+        "failed",
+        "3.0.0-rc14",
+    )
+    assert status["message"] == (
+        f"The update to 3.0.0-rc14 stopped before it finished because {why}; "
+        "check which version of palaia runs now."
+    )
+    assert set(status) == STATUS_KEYS
+    assert host.leftovers() == []
+    assert host.installer_envs() == []
 
 
 def test_finish_leaves_a_finished_status_as_it_is(host: Host) -> None:

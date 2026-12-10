@@ -5,7 +5,7 @@ type: note
 created: '2026-01-01T00:00:00Z'
 modified: '2026-11-22T15:45:00Z'
 origin: {client: palaia-import}
-import: {source: claude-code, source_path: projects/-home-alex-code-shop/memory/project_release.md, created_from: mtime}
+import: {source: claude-code, source_path: projects/-home-alex-code-shop/memory/project_release.md, created_from: mtime, content_digest: 40abaeded85b9072}
 memory_type: project
 ---
 

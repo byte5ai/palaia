@@ -42,6 +42,7 @@ TOOLS_FUNCTIONS = (
     "recall_choice",
     "remember_choice",
     "tools_helper_user",
+    "tools_user_gone",
     "tools_helper_python",
     "tools_helper_extract",
     "tools_helper_system_user",
@@ -247,10 +248,44 @@ def test_the_command_names_who_ran_it_for_the_install(tmp_path: Path) -> None:
     assert _launcher_user(tmp_path, "0", SUDO_USER="root") == ""
     assert _launcher_user(tmp_path, "0") == ""  # root, cloud-init
     text = SCRIPT.read_text(encoding="utf-8")
-    assignment = text.index('PALAIA_INSTALLED_BY="$(launch_installed_by)"\n')
+    assignment = text.index(LAUNCH_ASSIGNMENT)
     assert assignment < text.index("launch <<'PALAIA_INSTALLER'\n")
     variables = re.search(r'^INSTALL_VARS="(.*?)"$', text, re.S | re.M)
     assert variables and "PALAIA_INSTALLED_BY" in variables.group(1).split()
+
+
+LAUNCH_ASSIGNMENT = 'PALAIA_INSTALLED_BY="${PALAIA_INSTALLED_BY:-$(launch_installed_by)}"\n'
+
+
+def _launched_for(tmp_path: Path, uid: str, **env: str) -> str:
+    """PALAIA_INSTALLED_BY as the launcher hands it to the install."""
+    bindir = tmp_path / "bin"
+    _stub(bindir, "id", f'case "$1" in -u) echo {uid} ;; -un) echo alice ;; esac\n')
+    assert LAUNCH_ASSIGNMENT in SCRIPT.read_text(encoding="utf-8")
+    result = subprocess.run(
+        [
+            "sh",
+            "-c",
+            _function("launch_installed_by") + LAUNCH_ASSIGNMENT + 'echo "$PALAIA_INSTALLED_BY"\n',
+        ],
+        env={"PATH": f"{bindir}{os.pathsep}{os.environ['PATH']}", **env},
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    return result.stdout.strip()
+
+
+def test_a_user_named_for_the_command_wins_over_who_ran_it(tmp_path: Path) -> None:
+    """root installing palaia for alice (`PALAIA_INSTALLED_BY=alice sh`, no
+    SUDO_USER) keeps alice; without it the launcher still finds who ran it
+    (#805)."""
+    assert _launched_for(tmp_path, "0", PALAIA_INSTALLED_BY="carol") == "carol"
+    assert _launched_for(tmp_path, "0", PALAIA_INSTALLED_BY="carol", SUDO_USER="bob") == "carol"
+    assert _launched_for(tmp_path, "0", SUDO_USER="bob") == "bob"
+    assert _launched_for(tmp_path, "1000", PALAIA_INSTALLED_BY="") == "alice"
 
 
 # --- installing it ----------------------------------------------------------
@@ -367,6 +402,48 @@ def test_a_rerun_by_someone_else_moves_the_helper_to_them_for_good(tmp_path: Pat
     assert "User=palaia-tools\n" in host.unit("palaia-tools.service")
     _args(host.install(PALAIA_INSTALLED_BY=""))
     assert "User=palaia-tools\n" in host.unit("palaia-tools.service")
+
+
+def _rename(host: Host, old: str, new: str) -> None:
+    host.passwd.write_text(
+        host.passwd.read_text(encoding="utf-8").replace(f"\n{old}:", f"\n{new}:"),
+        encoding="utf-8",
+    )
+
+
+def test_an_update_after_the_account_was_renamed_keeps_the_choice(tmp_path: Path) -> None:
+    """alice's account renamed (same uid and home): the update runs the
+    helper as the system user for now, keeps alice as this server's choice
+    and names the one command that corrects it (#805)."""
+    host = Host(tmp_path)
+    _args(host.install(PALAIA_INSTALLED_BY="alice"))
+    _rename(host, "alice", "alicia")
+    result = host.install(PALAIA_INSTALLED_BY="")
+    _args(result)
+    assert "User=palaia-tools\n" in host.unit("palaia-tools.service")
+    assert host.choices.read_text(encoding="utf-8") == "PALAIA_INSTALLED_BY=alice\n"
+    assert (
+        "palaia:   alice, who installed palaia, no longer has an account with a home "
+        "folder on this server, so the helper runs as the system user palaia-tools "
+        "for now.\n"
+        "palaia:   If that account has a new name, run the install command again as "
+        "that user: curl -fsSL https://get.palaia.ai | sh\n"
+    ) in result.stdout
+    # The run that names the account again moves the helper there for good.
+    _args(host.install(PALAIA_INSTALLED_BY="alicia"))
+    assert "User=alicia\n" in host.unit("palaia-tools.service")
+    _args(host.install(PALAIA_INSTALLED_BY=""))
+    assert "User=alicia\n" in host.unit("palaia-tools.service")
+
+
+def test_an_account_back_under_its_name_gets_the_helper_back(tmp_path: Path) -> None:
+    host = Host(tmp_path)
+    _args(host.install(PALAIA_INSTALLED_BY="alice"))
+    _rename(host, "alice", "alicia")
+    _args(host.install(PALAIA_INSTALLED_BY=""))
+    _rename(host, "alicia", "alice")
+    _args(host.install(PALAIA_INSTALLED_BY=""))
+    assert "User=alice\n" in host.unit("palaia-tools.service")
 
 
 @pytest.mark.parametrize("kept", ["root", "toor", "1000", "al ice", "-alice", "carol", "bob"])

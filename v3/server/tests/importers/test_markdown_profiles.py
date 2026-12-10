@@ -442,6 +442,27 @@ def test_claude_code_instruction_files_become_rules() -> None:
     assert first.body == "# House rules\n\nSee @docs/style.md.\n"  # imports stay as written
 
 
+def test_claude_code_memory_keeps_its_modified_date_after_a_copy() -> None:
+    """Issue #764: a memory file states ``metadata.modified`` and no creation
+    date, and copying it gave it a later mtime. The copy date must not
+    become the note's last change."""
+    memory = (
+        "---\nname: Deploy window\ndescription: When deploys may run\n"
+        "metadata:\n  type: project\n  modified: 2026-11-20T10:15:00Z\n---\n\n"
+        "Deploys run Tuesdays only.\n"
+    )
+    item = SourceItem(
+        path=".claude/projects/-code-app/memory/deploy-window.md",
+        content=memory.encode(),
+        mtime=datetime(2026, 12, 8, 9, 0, tzinfo=UTC),
+    )
+    source = get_source("claude-code")
+    [note] = list(source.map([item], ImportOptions()))
+    assert isinstance(note, MappedNote)
+    assert note.updated is not None and note.updated.value == "2026-11-20T10:15:00Z"
+    assert note.created is not None and note.created.value == "2026-11-20T10:15:00Z"
+
+
 def test_openclaw_instructions_are_reported_not_imported() -> None:
     mapped = _map(
         "openclaw",

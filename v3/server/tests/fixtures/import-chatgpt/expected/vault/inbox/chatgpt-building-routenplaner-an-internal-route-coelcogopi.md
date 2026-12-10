@@ -8,7 +8,7 @@ modified: '2025-06-20T00:00:00Z'
 origin: {client: palaia-import}
 status: uncurated
 capture_id: cap-6ae4a41a24
-import: {source: chatgpt, source_path: chatgpt-memory.md, source_key: 'memory:277ba5d478837b22006a', created_original: '2025-06-20', updated_original: '2025-06-20', line: 14, category: Projects and goals}
+import: {source: chatgpt, source_path: chatgpt-memory.md, source_key: 'memory:277ba5d478837b22006a', created_original: '2025-06-20', updated_original: '2025-06-20', line: 14, category: Projects and goals, content_digest: 23a7610f37eca41f}
 ---
 
 Building "Routenplaner", an internal route-optimisation service in Go.

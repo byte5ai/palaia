@@ -21,6 +21,8 @@ docker run -d --name palaia-addons --entrypoint palaia --workdir / --user 0:0 --
   -v /var/run/docker.sock:/var/run/docker.sock \
   -v palaia_addons_control:/run/palaia-addons \
   -e PALAIA_HUB_CONTAINER=palaia \
+  --health-cmd "grep -qF /run/palaia-addons/supervisor.sock /proc/net/unix" \
+  --health-interval 30s --health-timeout 5s --health-start-period 10s --health-retries 3 \
   --restart unless-stopped \
   --security-opt no-new-privileges:true --cap-drop ALL --cap-add CHOWN \
   --read-only --tmpfs /tmp \
@@ -42,7 +44,7 @@ same into Terminal on a Mac and into PowerShell or Command Prompt on Windows:
 
 ```bash
 docker run -d --name palaia -p 8420:8420 -e PALAIA_INSTALL=docker -v palaia_home:/data -v palaia_addons_control:/run/palaia-addons --restart unless-stopped --security-opt no-new-privileges:true --cap-drop ALL --read-only --tmpfs /tmp --tmpfs /run ghcr.io/byte5ai/palaia:beta
-docker run -d --name palaia-addons --entrypoint palaia --workdir / --user 0:0 --network none -v /var/run/docker.sock:/var/run/docker.sock -v palaia_addons_control:/run/palaia-addons -e PALAIA_HUB_CONTAINER=palaia --restart unless-stopped --security-opt no-new-privileges:true --cap-drop ALL --cap-add CHOWN --read-only --tmpfs /tmp ghcr.io/byte5ai/palaia:beta supervisor
+docker run -d --name palaia-addons --entrypoint palaia --workdir / --user 0:0 --network none -v /var/run/docker.sock:/var/run/docker.sock -v palaia_addons_control:/run/palaia-addons -e PALAIA_HUB_CONTAINER=palaia --health-cmd "grep -qF /run/palaia-addons/supervisor.sock /proc/net/unix" --health-interval 30s --health-timeout 5s --health-start-period 10s --health-retries 3 --restart unless-stopped --security-opt no-new-privileges:true --cap-drop ALL --cap-add CHOWN --read-only --tmpfs /tmp ghcr.io/byte5ai/palaia:beta supervisor
 ```
 
 Then open `http://localhost:8420/`. A name like `palaia.local` cannot reach
@@ -136,7 +138,10 @@ only, never the dashboard or its API — so ChatGPT and Claude reach the hub ove
 HTTPS; if your tailnet has not allowed Funnel yet, the page shows Tailscale's
 own "allow" link, and "Keep it private" skips the step (`PALAIA_CLOUD=0` skips
 it up front). Either choice holds for later runs and the update button until a
-run with `PALAIA_CLOUD=1`; the installer keeps it in `/etc/palaia/install-choices`. It installs the newest release (`:stable`); while there is
+run with `PALAIA_CLOUD=1`; the installer keeps it in `/etc/palaia/install-choices`.
+Keeping it private sets up no cloud access and turns none off that was set up
+before (the installer says so): palaia's dashboard decides who gets in, and
+**Private** under Settings › Access & sign-in keeps AI apps on the internet out. It installs the newest release (`:stable`); while there is
 none yet, the newest test version (`:beta`), and it says so in one line.
 `PALAIA_CHANNEL=beta` installs whichever of the two is newer; the check
 (`PALAIA_CHECK=1`) names the image it would install. The command above
@@ -735,8 +740,16 @@ Published by `.github/workflows/v3-release.yml`:
 | Tag | Trigger |
 |---|---|
 | `edge` | a manual run of the workflow on `main` (`workflow_dispatch`) — not built on every merge |
-| `v3.<version>`, `<version>` and `stable` | a `v3.*` git tag (the bare `<version>` tag is docker's usual form for pinning a release) |
-| `beta` | any pre-release git tag — `v3.*-*` with a SemVer suffix (`-rc1`, `-beta2`, `-alpha1`, `-dev1`) — and a final release whose version is newer than the one `beta` carries (amendment 2026-12-09: `beta` means the newest of both, also for a plain `docker pull`; `v3/tools/beta_follows_release.py`) |
+| `v3.<version>` and `<version>` | a `v3.*` git tag (the bare `<version>` tag is docker's usual form for pinning a release) |
+| `stable` | a final release tag (`v3.*` without a SemVer suffix) whose version is newer than the one `stable` carries |
+| `beta` | any `v3.*` git tag whose version is newer than the one `beta` carries: a test version (`-rc1`, `-beta2`, `-alpha1`, `-dev1`: any SemVer suffix) or a final release (amendment 2026-12-09: `beta` means the newest of both, also for a plain `docker pull`) |
+
+`stable` and `beta` move only forward, in the workflow's `promote` job:
+after the build's checks passed, one release at a time, each reading the
+channel again right before it moves it, so two release builds running side
+by side never move a channel back (issue #805;
+`v3/tools/beta_follows_release.py`). A channel given by hand when the
+workflow is run on a release tag is pushed as given.
 
 Images are `linux/amd64` and `linux/arm64` (Raspberry-class hosts —
 verified in CI via QEMU emulation, per the SPEC's acceptance criteria).
@@ -761,7 +774,7 @@ Recommended check, on a fresh Linux VM with only Docker installed:
 docker build -f v3/deploy/Dockerfile -t palaia:local .
 docker images palaia:local            # check compressed size < 400MB
 docker run -d --name palaia -p 8420:8420 -v palaia_home:/data -v palaia_addons_control:/run/palaia-addons palaia:local
-docker run -d --name palaia-addons --entrypoint palaia --workdir / --user 0:0 --network none -v /var/run/docker.sock:/var/run/docker.sock -v palaia_addons_control:/run/palaia-addons -e PALAIA_HUB_CONTAINER=palaia --cap-drop ALL --cap-add CHOWN --read-only --tmpfs /tmp palaia:local supervisor
+docker run -d --name palaia-addons --entrypoint palaia --workdir / --user 0:0 --network none -v /var/run/docker.sock:/var/run/docker.sock -v palaia_addons_control:/run/palaia-addons -e PALAIA_HUB_CONTAINER=palaia --health-cmd "grep -qF /run/palaia-addons/supervisor.sock /proc/net/unix" --health-interval 30s --health-timeout 5s --health-start-period 10s --health-retries 3 --cap-drop ALL --cap-add CHOWN --read-only --tmpfs /tmp palaia:local supervisor
 docker inspect --format '{{.State.Running}}' palaia-addons   # "true": the add-on supervisor is up
 curl -f http://localhost:8420/api/health  # {"status": "ok", ...}
 docker inspect --format '{{.State.Health.Status}}' palaia   # "healthy" once past start_period

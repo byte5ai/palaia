@@ -8,7 +8,7 @@ modified: '2026-01-01T00:00:00Z'
 origin: {client: palaia-import}
 status: uncurated
 capture_id: cap-feb38c4102
-import: {source: gemini-app, source_path: gemini-memory.txt, source_key: 'memory:7da13b3f9f714cf8e5a8', created_from: mtime, updated_from: mtime, line: 16, category: Things I learned from our chats / Projects}
+import: {source: gemini-app, source_path: gemini-memory.txt, source_key: 'memory:7da13b3f9f714cf8e5a8', created_from: mtime, updated_from: mtime, line: 16, category: Things I learned from our chats / Projects, content_digest: b39e63091d4fcb74}
 ---
 
 Routenplaner (route optimisation in Go).

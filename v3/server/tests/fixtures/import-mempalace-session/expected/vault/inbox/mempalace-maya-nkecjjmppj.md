@@ -8,7 +8,7 @@ modified: '2026-01-01T00:00:00Z'
 origin: {client: palaia-import}
 status: uncurated
 capture_id: cap-619730c90a
-import: {source: mempalace, source_path: kg-timeline.jsonl, source_key: '["maya", "reports-to", "kai", "2026-04-01T08:30:00Z", null]', created_from: mtime, updated_from: mtime, subject: Maya, predicate: reports-to, object: Kai, current: true, valid_from: '2026-04-01T08:30:00Z'}
+import: {source: mempalace, source_path: kg-timeline.jsonl, source_key: '["maya", "reports-to", "kai", "2026-04-01T08:30:00Z", null]', created_from: mtime, updated_from: mtime, subject: Maya, predicate: reports-to, object: Kai, current: true, valid_from: '2026-04-01T08:30:00Z', content_digest: 306e6a5482d71ee5}
 ---
 
 Maya.

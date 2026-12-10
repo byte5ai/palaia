@@ -1356,6 +1356,49 @@ def test_palaia_cloud_1_turns_on_what_was_kept_off(tmp_path: Path) -> None:
     assert _cloud_for_a_rerun(tmp_path) == "1"
 
 
+def _cloud_note(tmp_path: Path, cloud: str, *, funnel_on: bool) -> subprocess.CompletedProcess[str]:
+    url = "https://palaia.tail1234.ts.net" if funnel_on else ""
+    _stub(
+        tmp_path,
+        "python3",
+        f'echo "$*" >> "{tmp_path}/check.log"\necho "cloud_url={url}"\n'
+        f"exit {0 if funnel_on else 3}\n",
+    )
+    return _choices(
+        tmp_path,
+        _function("note_cloud_left_on") + f"CLOUD={cloud}\nnote_cloud_left_on\n",
+        CLOUD_TARGET="http://127.0.0.1:8422",
+    )
+
+
+def test_cloud_access_kept_private_says_what_still_runs_and_what_keeps_it_out(
+    tmp_path: Path,
+) -> None:
+    """PALAIA_CLOUD=0 sets up no cloud access and turns none off: the
+    dashboard's Private setting is what keeps AI apps out (#805)."""
+    result = _cloud_note(tmp_path, "0", funnel_on=True)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == (
+        "palaia: cloud access: kept private as chosen for this server, so palaia sets none "
+        "up; the one set up before stays as it is: https://palaia.tail1234.ts.net\n"
+        "palaia:   To keep AI apps on the internet out, choose Private in palaia's dashboard "
+        "under Settings › Access & sign-in.\n"
+    )
+    assert _checked(tmp_path) == [
+        "/opt/palaia/setup-page.py cloud --target http://127.0.0.1:8422 --check-only"
+    ]
+    text = SCRIPT.read_text(encoding="utf-8")
+    call = text.index("    adopt_cloud_state\n    note_cloud_left_on\n")
+    assert call < text.index('    if [ "$CLOUD" != "0" ]; then\n', call)
+
+
+def test_no_word_on_cloud_access_when_none_is_on_or_it_is_wanted(tmp_path: Path) -> None:
+    assert _cloud_note(tmp_path, "0", funnel_on=False).stdout == ""
+    (tmp_path / "check.log").unlink()
+    assert _cloud_note(tmp_path, "1", funnel_on=True).stdout == ""
+    assert _checked(tmp_path) == []
+
+
 def test_keeping_one_choice_keeps_the_others(tmp_path: Path) -> None:
     result = _choices(
         tmp_path,
@@ -1424,6 +1467,8 @@ WHAT_RUNS = (
     "has_line",
     "listeners",
     "other_containers",
+    "addons_owner",
+    "addons_name_clash",
     "port_users",
     "one_line",
     "free_port_from",
@@ -1455,14 +1500,30 @@ WHAT_RUNS = (
 
 #: A stand-in for `docker`, driven by files in $FAKE: ps.txt (the `ps -a`
 #: lines), bindings.txt, mounts.txt and state.txt (what `inspect` says about
-#: palaia's container; no state.txt: there is none), volume-<name> (a volume
-#: that exists; its content is the mountpoint). Every call that changes
-#: something is logged to calls.log, and `rm`/`volume rm` make it so.
+#: palaia's container; no state.txt: there is none), addons-<name>.txt (a
+#: container <name>-addons exists; its content is what `inspect` says about
+#: its entrypoint, command and control volume), container-<name> (another
+#: container palaia2..palaia9 exists), volume-<name> (a volume that exists;
+#: its content is the mountpoint). Every call that changes something is
+#: logged to calls.log, and `rm`/`volume rm` make it so.
 FAKE_DOCKER = """\
 log() { echo "docker $*" >> "$FAKE/calls.log"; }
+last="$(eval echo "\\${$#}")"
 case "$1" in
-  ps) cat "$FAKE/ps.txt" 2>/dev/null; exit 0 ;;
+  ps)
+    case "$*" in
+      *"{{.Names}}") cut -d'|' -f1 "$FAKE/ps.txt" 2>/dev/null ;;
+      *) cat "$FAKE/ps.txt" 2>/dev/null ;;
+    esac
+    exit 0 ;;
   inspect)
+    case "$last" in
+      *-addons)
+        [ -f "$FAKE/addons-$last.txt" ] || exit 1
+        case "$*" in *Config.Entrypoint*) cat "$FAKE/addons-$last.txt" ;; esac
+        exit 0 ;;
+      palaia[2-9]) [ -f "$FAKE/container-$last" ]; exit ;;
+    esac
     [ -f "$FAKE/state.txt" ] || exit 1
     case "$3" in
       *PortBindings*) cat "$FAKE/bindings.txt" 2>/dev/null ;;
@@ -1476,8 +1537,14 @@ case "$1" in
     [ -f "$FAKE/volume-$name" ] || exit 1
     case "$*" in *Mountpoint*) cat "$FAKE/volume-$name" ;; esac
     exit 0 ;;
-  rm) log "$@"; rm -f "$FAKE/state.txt"; exit 0 ;;
-  stop|start) log "$@"; exit 0 ;;
+  rm)
+    log "$@"
+    case "$last" in
+      *-addons) rm -f "$FAKE/addons-$last.txt" ;;
+      *) rm -f "$FAKE/state.txt" ;;
+    esac
+    exit 0 ;;
+  stop|start|run) log "$@"; exit 0 ;;
 esac
 exit 0
 """
@@ -1593,6 +1660,7 @@ def _sh(tmp_path: Path, body: str, look: str = "", **env: str) -> subprocess.Com
         "UPDATER_UNITS": str(tmp_path / "no-systemd"),
         "FAKE": str(tmp_path / "fake"),
         "ADDONS_CONTAINER": "palaia-addons",
+        "CONTROL_VOLUME": "palaia_addons_control",
         "PALAIA_INSTALLED_BY": "ubuntu",
         **_server_paths(tmp_path),
     }
@@ -1880,6 +1948,242 @@ def test_a_changed_service_is_named_after_the_install(tmp_path: Path) -> None:
     ):
         assert f"palaia:     {gone}" in out, gone
     assert "listening sshd" not in out
+
+
+# --- palaia's add-on supervisor (ADR-008): its own, never another's ------------
+# (#816: a rerun reports no change for it; #805: a container of that name
+# palaia did not start is never removed.)
+
+#: What `inspect` says about palaia's own supervisor: `palaia supervisor`
+#: with its control volume (run_addons, install.sh).
+OURS = '["palaia"]|["supervisor"]|palaia_addons_control\n'
+#: Someone's own container that happens to have the name.
+FOREIGN = '["/docker-entrypoint.sh"]|["nginx","-g","daemon off;"]|\n'
+
+
+def _supervisor(fake: Path, inspect: str, name: str = "palaia-addons") -> None:
+    (fake / f"addons-{name}.txt").write_text(inspect, encoding="utf-8")
+
+
+def test_a_rerun_reports_no_change_for_palaias_own_supervisor(tmp_path: Path) -> None:
+    """The update replaces palaia-addons with the new image; that is palaia's
+    own change, not another service's (#816)."""
+
+    def server(version: str) -> None:
+        fake = _server(
+            tmp_path,
+            containers=(
+                f"palaia|running|ghcr.io/byte5ai/palaia:{version}|100.64.0.7:8420->8420/tcp",
+                f"palaia-addons|running|ghcr.io/byte5ai/palaia:{version}|",
+                "agents|running|example/agents:2|",
+            ),
+            palaia={"state": f"running ghcr.io/byte5ai/palaia:{version}\n"},
+        )
+        _supervisor(fake, OURS)
+
+    server("3.3.0-rc15")
+    before = _sh(tmp_path, "others_snapshot\n")
+    assert before.returncode == 0, before.stderr
+    assert "container agents|running|example/agents:2|" in before.stdout
+    assert "palaia-addons" not in before.stdout
+    server("3.3.0-rc16")
+    after = _sh(tmp_path, "report_others\n", OTHERS_BEFORE=before.stdout)
+    assert after.returncode == 0, after.stderr
+    assert "other services: as before ✓" in after.stdout
+    assert "WARNING" not in after.stdout
+    check = _sh(tmp_path, "check_report\n").stdout
+    assert "container 'agents'" in check
+    assert "palaia-addons" not in check
+
+
+def test_a_container_of_that_name_palaia_did_not_start_is_another_service(
+    tmp_path: Path,
+) -> None:
+    fake = _server(tmp_path, containers=("palaia-addons|running|nginx:1|0.0.0.0:80->80/tcp",))
+    _supervisor(fake, FOREIGN)
+    out = _sh(tmp_path, "others_snapshot\n").stdout
+    assert "container palaia-addons|running|nginx:1|0.0.0.0:80->80/tcp" in out
+    # Mounted the control volume, but not started as `palaia supervisor`.
+    _supervisor(fake, '["palaia"]|["serve"]|palaia_addons_control\n')
+    assert "container palaia-addons|" in _sh(tmp_path, "others_snapshot\n").stdout
+
+
+def test_the_check_says_the_install_would_stop_on_that_name(tmp_path: Path) -> None:
+    """With palaia installed: rename the other container. Without: install
+    palaia under a name that is free, which leaves that container alone."""
+    fake = _server(
+        tmp_path,
+        containers=("palaia-addons|running|nginx:1|",),
+        palaia={"state": "running ghcr.io/byte5ai/palaia:beta\n"},
+    )
+    _supervisor(fake, FOREIGN)
+    out = _sh(tmp_path, "check_report\n").stdout
+    assert (
+        "palaia check: the install would stop before changing anything: a container named "
+        "'palaia-addons' is here that palaia did not start, and palaia needs that name for "
+        "the container that runs its add-ons. palaia leaves that container as it is.\n"
+        "palaia check:   Give that container another name, then run this again: "
+        "docker rename palaia-addons palaia-addons-other\n"
+    ) in out
+    (fake / "state.txt").unlink()
+    (fake / "container-palaia2").touch()
+    _supervisor(fake, FOREIGN, "palaia3-addons")
+    out = _sh(tmp_path, "check_report\n").stdout
+    assert (
+        "palaia check:   To install palaia beside it under another name, run: "
+        "curl -fsSL https://get.palaia.ai | PALAIA_CONTAINER_NAME=palaia4 sh\n"
+    ) in out
+    # palaia's own supervisor, or none, is no reason to stop.
+    _supervisor(fake, OURS)
+    assert "would stop" not in _sh(tmp_path, "check_report\n").stdout
+    (fake / "addons-palaia-addons.txt").unlink()
+    assert "would stop" not in _sh(tmp_path, "check_report\n").stdout
+
+
+def _early_stop() -> str:
+    """The install's stop on that name, as the install text has it."""
+    text = SCRIPT.read_text(encoding="utf-8")
+    match = re.search(r'^clash="\$\(addons_name_clash </dev/null\)"\n.*?\n', text, re.M)
+    assert match, "the install no longer stops on a foreign add-on container"
+    # Before anything changes: before Docker is installed or a container is
+    # started, but after the other services were noted.
+    assert text.index("OTHERS_BEFORE=") < match.start() < text.index("# --- Docker ---")
+    return match.group(0)
+
+
+def test_the_install_stops_before_any_change_on_that_name(tmp_path: Path) -> None:
+    fake = _server(tmp_path, containers=("palaia-addons|running|nginx:1|",))
+    _supervisor(fake, FOREIGN)
+    result = _sh(tmp_path, _early_stop() + "echo went-on\n", DOCKER="docker")
+    assert result.returncode == 1
+    assert "went-on" not in result.stdout
+    assert result.stderr == (
+        "palaia: ERROR: a container named 'palaia-addons' is here that palaia did not "
+        "start, and palaia needs that name for the container that runs its add-ons. palaia "
+        "leaves that container as it is. Nothing was changed. To install palaia beside it "
+        "under another name, run: curl -fsSL https://get.palaia.ai | PALAIA_CONTAINER_NAME="
+        "palaia2 sh\n"
+    )
+    assert _docker_calls(tmp_path) == []
+    _supervisor(fake, OURS)
+    ours = _sh(tmp_path, _early_stop() + "echo went-on\n", DOCKER="docker")
+    assert ours.returncode == 0, ours.stderr
+    assert ours.stdout == "went-on\n"
+
+
+def _run_addons(tmp_path: Path) -> subprocess.CompletedProcess[str]:
+    return _sh(
+        tmp_path,
+        _function("run_addons") + "run_addons\n",
+        DOCKER="docker",
+        IMAGE="ghcr.io/byte5ai/palaia:beta",
+    )
+
+
+SUPERVISOR_HEALTH = (
+    "--health-cmd grep -qF /run/palaia-addons/supervisor.sock /proc/net/unix --health-interval 30s "
+    "--health-timeout 5s --health-start-period 10s --health-retries 3"
+)
+
+
+def test_starting_the_supervisor_replaces_only_palaias_own(tmp_path: Path) -> None:
+    fake = _server(tmp_path)
+    _supervisor(fake, OURS)
+    result = _run_addons(tmp_path)
+    assert result.returncode == 0, result.stderr
+    rm, run = _docker_calls(tmp_path)
+    assert rm == "docker rm -f palaia-addons"
+    assert run.startswith("docker run -d --name palaia-addons --entrypoint palaia ")
+    assert run.endswith(" ghcr.io/byte5ai/palaia:beta supervisor")
+    # Its own health check: the image's checks the hub over HTTP.
+    assert SUPERVISOR_HEALTH in run
+    (fake / "calls.log").unlink()
+    assert _run_addons(tmp_path).returncode == 0  # none there: just started
+    assert [call.split()[1] for call in _docker_calls(tmp_path)] == ["run"]
+
+
+def test_a_container_of_that_name_palaia_did_not_start_is_never_removed(
+    tmp_path: Path,
+) -> None:
+    fake = _server(tmp_path, palaia={"state": "running x\n"})
+    _supervisor(fake, FOREIGN)
+    result = _run_addons(tmp_path)
+    assert result.returncode == 1
+    assert "a container named 'palaia-addons' is here that palaia did not start" in result.stderr
+    assert _docker_calls(tmp_path) == []
+    assert (fake / "addons-palaia-addons.txt").exists()
+
+
+def _addons_ready(tmp_path: Path, states: list[str], **env: str) -> int:
+    """addons_ready against a supervisor that reports ``states`` (status,
+    restart count, health) one per check; an empty line: no such container."""
+    answers = tmp_path / "states.txt"
+    answers.write_text("".join(f"{state}\n" for state in states), encoding="utf-8")
+    _stub(
+        tmp_path,
+        "docker",
+        f'line="$(head -n1 "{answers}")"\n'
+        f'tail -n +2 "{answers}" > "{answers}.next"; mv "{answers}.next" "{answers}"\n'
+        '[ -n "$line" ] || exit 1\n'
+        'echo "$line"\n',
+    )
+    _stub(tmp_path, "sleep", "exit 0\n")
+    result = _run(
+        _function("addons_ready") + "addons_ready\n",
+        {"DOCKER": "docker", "ADDONS_CONTAINER": "palaia-addons", **env},
+        tmp_path,
+    )
+    return result.returncode
+
+
+@pytest.mark.parametrize(
+    ("states", "ready"),
+    [
+        (["running 0 starting", "running 0 starting", "running 0 healthy"], True),
+        (["running 0 healthy"], True),
+        (["running 0 starting", "exited 0 none"], False),  # it stopped
+        (["running 0 starting", "restarting 1 starting"], False),  # it crashed
+        (["running 1 healthy"], False),  # it crashed and came back
+        (["running 0 unhealthy"], False),  # no control socket
+        ([""], False),  # never started
+        (["running 0 none"] * 4, False),  # no health check: never counts as ready
+    ],
+)
+def test_the_install_waits_until_the_supervisor_is_healthy(
+    tmp_path: Path, states: list[str], ready: bool
+) -> None:
+    assert (_addons_ready(tmp_path, states, ADDONS_WAIT="3") == 0) is ready
+
+
+def test_a_supervisor_that_does_not_get_ready_fails_the_install(tmp_path: Path) -> None:
+    """…after the hub answers and before the closing report, so an update
+    through the dashboard goes back to the version before (#805)."""
+    text = SCRIPT.read_text(encoding="utf-8")
+    block = re.search(r'^log "waiting for \$\{ADDONS_CONTAINER\}.*?^fi\n', text, re.S | re.M)
+    assert block
+    assert text.index("# --- Readiness") < block.start() < text.index("\nreport_others\n")
+    _stub(
+        tmp_path,
+        "docker",
+        'case "$1" in\n'
+        '  inspect) echo "exited 0 none" ;;\n'
+        '  logs) echo "Error: permission denied on /var/run/docker.sock" ;;\n'
+        "esac\n",
+    )
+    _stub(tmp_path, "sleep", "exit 0\n")
+    result = _run(
+        HELPERS + _function("addons_ready") + block.group(0) + "echo went-on\n",
+        {"DOCKER": "docker", "ADDONS_CONTAINER": "palaia-addons"},
+        tmp_path,
+    )
+    assert result.returncode == 1
+    assert "went-on" not in result.stdout
+    assert result.stderr == (
+        "palaia: ERROR: palaia-addons, which runs palaia's add-ons, did not start. "
+        "Its last log lines:\n"
+        "    Error: permission denied on /var/run/docker.sock\n"
+        "palaia: ERROR: Fix what they name and run this again; your data is kept.\n"
+    )
 
 
 def _firewall(tmp_path: Path, status: str, **env: str) -> list[str]:
@@ -2261,12 +2565,13 @@ PI_SYSTEMD = SCRIPT.parent / "pi-image" / "systemd"
 
 
 def _install_updater(
-    tmp_path: Path, volume: str, *, systemd: bool = True, **env: str
+    tmp_path: Path, volume: str, *, systemd: bool = True, systemctl: str = "", **env: str
 ) -> subprocess.CompletedProcess[str]:
+    """``systemctl``: what the stand-in does after logging the call."""
     fake = tmp_path / "fake"
     fake.mkdir(exist_ok=True)
     _stub(tmp_path, "docker", FAKE_DOCKER)
-    _stub(tmp_path, "systemctl", f'echo "systemctl $*" >> "{fake}/systemctl.log"\n')
+    _stub(tmp_path, "systemctl", f'echo "systemctl $*" >> "{fake}/systemctl.log"\n' + systemctl)
     units = tmp_path / "units"
     if systemd:
         units.mkdir(exist_ok=True)
@@ -2330,11 +2635,41 @@ def test_the_updater_watches_the_named_volumes_host_folder(tmp_path: Path) -> No
         "install_options": {"PALAIA_CONTAINER_NAME": "palaia"},
     }
     assert (mount / "host" / "updater.json").read_text(encoding="utf-8").count('"installer"') == 1
+    # The watcher runs before the button turns on (the helper's setup checks).
     assert (tmp_path / "fake" / "systemctl.log").read_text(encoding="utf-8").splitlines() == [
         "systemctl daemon-reload",
         "systemctl enable palaia-updater.path palaia-updater.service",
         "systemctl restart palaia-updater.path",
+        "systemctl is-active --quiet palaia-updater.path",
+        "systemctl is-active --quiet palaia-updater.path",
     ]
+
+
+@pytest.mark.parametrize(
+    "systemctl",
+    [
+        'case "$1" in restart|is-active) exit 3 ;; esac\n',  # it fails to start
+        'case "$1" in is-active) exit 3 ;; esac\n',  # "started", a condition unmet
+    ],
+)
+def test_a_watcher_that_does_not_start_leaves_no_button(tmp_path: Path, systemctl: str) -> None:
+    """Requests from a button nobody acts on would wait forever: the button
+    an earlier install turned on goes off too (#805)."""
+    folder = tmp_path / "data"
+    (folder / "host").mkdir(parents=True)
+    marker = folder / "host" / "updater.json"
+    marker.write_text('{"kind": "installer", "updater_version": 1}\n', encoding="utf-8")
+    result = _install_updater(tmp_path, str(folder), systemctl=systemctl)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (
+        "palaia: WARNING: the update helper did not start ('systemctl status "
+        "palaia-updater.path' says why), so the dashboard's update button stays off; palaia "
+        "runs, and running this command again updates it.\n"
+    ) in result.stdout
+    assert "update button: on" not in result.stdout
+    assert not marker.exists()
+    # Everything else is in place for the run that starts it.
+    assert _config(tmp_path)["host_dir"] == f"{folder}/host"
 
 
 def test_a_data_folder_of_its_own_is_watched_where_it_is(tmp_path: Path) -> None:
@@ -2469,6 +2804,7 @@ SECURE_FUNCTIONS = (
     "local_address",
     "other_listeners",
     "person_accounts",
+    "addons_owner",
     "server_reasons",
     "shipped_dropin",
     "same_file",
@@ -2810,6 +3146,7 @@ class Server:
             "REAL_INSTALL": shutil.which("install") or "install",
             "CONTAINER_NAME": "palaia",
             "ADDONS_CONTAINER": "palaia-addons",
+            "CONTROL_VOLUME": "palaia_addons_control",
             "VOLUME": "palaia_home",
             "PALAIA_INSTALLED_BY": "ubuntu",
             "HARDEN_STATE": str(self.path("etc/palaia/hardening")),
@@ -4137,17 +4474,36 @@ def test_anything_else_is_already_set_up_or_not_sure(
     assert not verdict.startswith("new")
 
 
+def _docker_with_supervisor(inspect: str) -> str:
+    """`docker` on a server with palaia, a container named palaia-addons
+    (`docker inspect` of it prints ``inspect``) and one add-on."""
+    return (
+        'case "$1" in ps) printf "palaia\\npalaia-addons\\npalaia-addon-mail\\n" ;;'
+        f" inspect) printf '%s' '{inspect.strip()}' ;;"
+        " volume) exit 0 ;; esac\nexit 0\n"
+    )
+
+
+def test_a_container_named_like_the_supervisor_that_palaia_did_not_start_counts(
+    tmp_path: Path,
+) -> None:
+    """Only palaia's own supervisor is a trace of palaia; another service of
+    that name means the server runs something else (#805)."""
+    server = _new_server(tmp_path)
+    _stub(tmp_path, "docker", _docker_with_supervisor(FOREIGN))
+
+    verdict = _verdict(server)
+
+    assert verdict.startswith("already set up — "), verdict
+    assert "container 'palaia-addons'" in verdict
+
+
 def test_palaias_own_traces_never_count(tmp_path: Path, person_key: str) -> None:
     """A rerun of the check after palaia was installed and securing started
     elsewhere still sees a new server: palaia's containers, Docker's port
     helper, Tailscale, its setup page and its own account and firewall."""
     server = _new_server(tmp_path)
-    _stub(
-        tmp_path,
-        "docker",
-        'case "$1" in ps) printf "palaia\\npalaia-addons\\npalaia-addon-mail\\n" ;;'
-        " volume) exit 0 ;; esac\nexit 0\n",
-    )
+    _stub(tmp_path, "docker", _docker_with_supervisor(OURS))
     (server.fake / "ss-t").write_text(
         'LISTEN 0 4096 100.64.0.7:8420 0.0.0.0:* users:(("docker-proxy",pid=5,fd=4))\n'
         'LISTEN 0 4096 0.0.0.0:41641 0.0.0.0:* users:(("tailscaled",pid=6,fd=9))\n',
