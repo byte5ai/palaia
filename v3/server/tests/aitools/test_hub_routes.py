@@ -106,6 +106,15 @@ def test_detect_maps_every_row_to_its_state(hub: Hub) -> None:
     assert hub.fake.requests[-1] == {"op": "detect", "refresh": True}
 
 
+def test_an_unknown_sign_in_is_not_reported_as_signed_out(hub: Hub) -> None:
+    hub.fake.set_tool("codex", found=True, signed_in=None)
+    hub.fake.set_tool("agy", found=True, signed_in=False)
+    rows = {row["tool"]: row for row in hub.client.get("/api/ai-tools").json()["tools"]}
+    assert rows["codex"]["state"] == "sign_in_unknown"
+    assert rows["codex"]["signed_in"] is None
+    assert rows["agy"]["state"] == "signed_out"
+
+
 def test_claude_gets_a_ram_warning_on_a_small_machine(hub: Hub) -> None:
     hub.fake.helper["mem_mb"] = 2048
     rows = {row["tool"]: row for row in hub.client.get("/api/ai-tools").json()["tools"]}
@@ -356,6 +365,7 @@ def test_get_model_lists_providers_and_usage(hub: Hub) -> None:
     [
         ({"found": False}, "not installed"),
         ({"found": True, "signed_in": False}, "not signed in"),
+        ({"found": True, "signed_in": None}, "couldn't check whether"),
         (
             {
                 "found": True,

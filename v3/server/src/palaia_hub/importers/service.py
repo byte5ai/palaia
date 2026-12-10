@@ -10,6 +10,7 @@ so every transport gives the same result for the same files.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Awaitable, Callable
 
 from palaia_hub.vault.engine import VaultEngine
@@ -116,7 +117,9 @@ class ImportService:
         before anything is written.
         """
         check_limits(load, self.limits)
-        chosen, detected = resolve_source(source, load.items)
+        # Detection reads the files (frontmatter, headings): CPU work that
+        # stays off the event loop, like the mapping in the runner (#777).
+        chosen, detected = await asyncio.to_thread(resolve_source, source, load.items)
         items = [item for item in load.items if chosen.wants(item.path)]
         # An unsafe path is always reported: it names no file of any source.
         loader_skips = [
@@ -130,10 +133,15 @@ class ImportService:
                 f"memory {vault!r} is read-only: its folder declares a newer vault format "
                 f"than this hub writes. Fix: update palaia, or import into another memory."
             )
+        # A source may parse everything as soon as map() is called (Notion
+        # does), so the call itself runs in the worker thread too (#777).
+        mapped = await asyncio.to_thread(
+            lambda: list(chosen.map(items, options or ImportOptions()))
+        )
         report = await ImportRunner(engine).run(
             chosen.name,
             origin or chosen.label,
-            chosen.map(items, options or ImportOptions()),
+            mapped,
             dry_run=dry_run,
             vault=vault,
             progress=progress,

@@ -113,7 +113,9 @@ _DEFAULT_ROWS = 30
 #: Seconds a sign-out may take.
 _SIGN_OUT_TIMEOUT = 120.0
 
-ToolState = Literal["not_installed", "signed_out", "signed_in", "cannot_confine", "checking"]
+ToolState = Literal[
+    "not_installed", "signed_out", "sign_in_unknown", "signed_in", "cannot_confine", "checking"
+]
 
 #: The note the installer leaves next to the helper's socket when securing
 #: the server moved the helper to its own user (``get-palaia.sh``,
@@ -283,6 +285,11 @@ def tool_state(row: ToolStatus) -> ToolState:
     """The row's state as the contract defines it."""
     if not row.found:
         return "not_installed"
+    if row.signed_in is None:
+        # The helper could not tell (its status command timed out, or the check
+        # failed for a reason that is not about the sign-in). Not the same as
+        # signed out: the person may well be signed in.
+        return "sign_in_unknown"
     if not row.signed_in:
         return "signed_out"
     if row.confinement == "failed":
@@ -687,6 +694,13 @@ def build_ai_tools_router(
                 "tool_not_installed",
                 f"{label} is not installed on this palaia server. Install it in "
                 "Settings > AI tools first.",
+            )
+        if row.signed_in is None:
+            raise RouteFailure(
+                409,
+                "tool_sign_in_unknown",
+                f"palaia couldn't check whether {label} is signed in just now. Choose "
+                "Check again in Settings > AI tools, then pick it once it shows as signed in.",
             )
         if not row.signed_in:
             raise RouteFailure(

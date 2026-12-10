@@ -97,6 +97,8 @@ class ModelAccessCheck:
         if row is None or not row.found or not row.signed_in or row.confinement == "failed":
             if row is None or not row.found:
                 state = "is no longer installed"
+            elif row.signed_in is None:
+                state = "is installed, but palaia could not check its sign-in just now"
             elif not row.signed_in:
                 state = "is no longer signed in"
             else:

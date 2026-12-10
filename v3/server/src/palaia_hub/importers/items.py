@@ -79,6 +79,24 @@ TEXT_SUFFIXES = frozenset(
     }
 )
 
+#: Suffixes of binary formats (pictures, documents, media, archives,
+#: databases, fonts). Inside a zip such an entry is reported as an
+#: attachment without being unpacked: no import source reads one, and
+#: unpacking it would cost time and count against the caps for nothing.
+BINARY_SUFFIXES = frozenset(
+    {
+        *(".png", ".jpg", ".jpeg", ".gif", ".webp", ".heic", ".heif", ".avif"),
+        *(".bmp", ".tif", ".tiff", ".ico", ".psd"),
+        *(".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".odt", ".ods"),
+        *(".odp", ".epub", ".key", ".pages", ".numbers"),
+        *(".mp3", ".m4a", ".wav", ".ogg", ".flac", ".aac", ".mp4", ".m4v", ".mov"),
+        *(".avi", ".mkv", ".webm"),
+        *(".zip", ".gz", ".tgz", ".bz2", ".xz", ".7z", ".rar", ".tar"),
+        *(".db", ".sqlite", ".sqlite3", ".woff", ".woff2", ".ttf", ".otf"),
+        *(".exe", ".dll", ".so", ".dylib", ".bin"),
+    }
+)
+
 UNDECODABLE_REASON = "cannot decode file as UTF-8 text"
 ATTACHMENT_REASON = "non-markdown attachment; v3 import does not ingest attachments yet"
 SYMLINK_REASON = "symbolic link; import never follows links"
@@ -102,6 +120,8 @@ COMPRESSION_REASON = (
 )
 
 _MIB = 1024 * 1024
+#: How much of a zip entry is unpacked per read.
+_READ_CHUNK = _MIB
 
 #: The compression methods whose reads stay within the requested size:
 #: zipfile inflates deflate in bounded steps, but bzip2 and LZMA in one go.
@@ -443,7 +463,11 @@ def items_from_zip(
     reported, never extracted (nothing is written to disk at all). Only
     stored and deflated entries are unpacked, and each entry's size is
     checked against the declared size *and* while reading, so a zip bomb
-    cannot exhaust memory. When the archive's top level is one folder and
+    cannot exhaust memory. Every entry looked at counts against the file
+    cap and every unpacked byte against the size cap, skipped or kept, and
+    an entry whose suffix names a binary format is not unpacked at all, so
+    neither a pile of tiny entries nor one of binary ones runs for long.
+    When the archive's top level is one folder and
     nothing else (the usual "zip of a folder"), that folder is dropped from
     the paths, so a zip and the same folder on disk give the same item
     paths; an empty folder next to it, a directory entry only, counts too.
@@ -470,12 +494,19 @@ def items_from_zip(
                 entries.append((relative, info))
         files = [relative for relative, _ in entries]
         prefix = _common_root(files, folders) if strip_common_root else ""
+        # Both caps count what the loader does, not only what it keeps
+        # (issue #777): every entry it looks at counts as a file, every byte
+        # it inflates counts as content, before the content is checked. A
+        # zip of binary or broken entries is otherwise unpacked whole only to
+        # be skipped, however much it inflates to.
         total = 0
         count = 0
         for relative, info in entries:
             path = relative[len(prefix) :] if prefix else relative
             if wants is not None and not wants(path):
                 continue
+            count += 1
+            _check_count(count, limits)
             if _zip_is_symlink(info):
                 result.skipped.append(SkippedItem(path, SYMLINK_REASON))
                 continue
@@ -488,26 +519,26 @@ def items_from_zip(
             if info.file_size > limits.max_item_bytes:
                 result.skipped.append(SkippedItem(path, _too_large(info.file_size, limits)))
                 continue
-            try:
-                content = _read_capped(archive, info, limits.max_item_bytes)
-            except (zipfile.BadZipFile, zlib.error, NotImplementedError, RuntimeError) as exc:
+            binary = _binary_reason(path)
+            if binary is not None:
+                # Its name says it is no text: reported without unpacking it.
+                result.skipped.append(SkippedItem(path, binary))
+                continue
+            content, inflated, error = _inflate(archive, info, limits.max_item_bytes)
+            total += inflated
+            _check_total(total, limits)
+            if error is not None:
                 # A damaged entry (bad CRC, sizes that do not match), an
                 # unsupported compression method: report it, read the rest.
-                result.skipped.append(SkippedItem(path, f"cannot read this zip entry ({exc})"))
+                result.skipped.append(SkippedItem(path, f"cannot read this zip entry ({error})"))
                 continue
-            if content is None:
-                result.skipped.append(
-                    SkippedItem(path, _too_large(limits.max_item_bytes + 1, limits))
-                )
+            if len(content) > limits.max_item_bytes:
+                result.skipped.append(SkippedItem(path, _too_large(len(content), limits)))
                 continue
             outcome = make_item(path, content, _zip_mtime(info), limits=limits)
             if isinstance(outcome, SkippedItem):
                 result.skipped.append(outcome)
                 continue
-            total += len(content)
-            _check_total(total, limits)
-            count += 1
-            _check_count(count, limits)
             result.items.append(outcome)
     result.items.sort(key=lambda item: path_sort_key(item.path))
     result.skipped.sort(key=lambda item: path_sort_key(item.source_path))
@@ -538,11 +569,36 @@ def _zip_is_symlink(info: zipfile.ZipInfo) -> bool:
     return stat.S_ISLNK(mode)
 
 
-def _read_capped(archive: zipfile.ZipFile, info: zipfile.ZipInfo, cap: int) -> bytes | None:
-    """Read one entry, ``None`` when it turns out bigger than ``cap``."""
-    with archive.open(info) as handle:
-        data = handle.read(cap + 1)
-    return None if len(data) > cap else data
+def _binary_reason(path: str) -> str | None:
+    """The skip reason of a file whose suffix names a binary format, else ``None``."""
+    suffix = PurePosixPath(path).suffix.lower()
+    if suffix not in BINARY_SUFFIXES:
+        return None
+    return NESTED_ARCHIVE_REASON if suffix == ".zip" else ATTACHMENT_REASON
+
+
+def _inflate(
+    archive: zipfile.ZipFile, info: zipfile.ZipInfo, cap: int
+) -> tuple[bytes, int, Exception | None]:
+    """Unpack one entry, at most ``cap + 1`` bytes of it.
+
+    Returns the content, the number of bytes inflated (also when the read
+    failed half way, so they still count against the total) and the error
+    that stopped the read, if any.
+    """
+    chunks: list[bytes] = []
+    inflated = 0
+    try:
+        with archive.open(info) as handle:
+            while inflated <= cap:
+                chunk = handle.read(min(_READ_CHUNK, cap + 1 - inflated))
+                if not chunk:
+                    break
+                chunks.append(chunk)
+                inflated += len(chunk)
+    except (zipfile.BadZipFile, zlib.error, NotImplementedError, RuntimeError, EOFError) as exc:
+        return b"", inflated, exc
+    return b"".join(chunks), inflated, None
 
 
 def _zip_mtime(info: zipfile.ZipInfo) -> datetime | None:
@@ -605,6 +661,7 @@ def _size(count: int) -> str:
 __all__ = [
     "ATTACHMENT_REASON",
     "BATCH_LIMITS",
+    "BINARY_SUFFIXES",
     "CLI_LIMITS",
     "COMPRESSION_REASON",
     "IGNORED_FILES",

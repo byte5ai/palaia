@@ -37,7 +37,7 @@
   "skipped": [
     {
       "source_path": "broken.md",
-      "reason": "frontmatter fence present but unparseable; fix the source YAML and re-run"
+      "reason": "frontmatter fence present but unparseable (broken YAML, nesting deeper than 64 levels, or a block over 256 KB); fix the source YAML and re-run"
     },
     {
       "source_path": "empty.md",

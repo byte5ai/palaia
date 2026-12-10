@@ -16,6 +16,7 @@ Acceptance criteria covered here:
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Iterator, Sequence
 from pathlib import Path
 
@@ -41,6 +42,7 @@ from palaia_hub.importers import (
     registry,
 )
 from palaia_hub.importers.compose import build_item
+from palaia_hub.importers.markdown import MALFORMED_REASON
 from palaia_hub.importers.timestamps import source_times
 from palaia_hub.vault import parse as vparse
 from palaia_hub.vault.engine import VaultEngine
@@ -377,6 +379,67 @@ async def test_a_read_only_memory_is_refused_by_the_preview_too(
             await run(_items(*SAMPLE), source="fake", vault="work")
     assert future.git.head() == head
     assert ReadOnlyVaultError in IMPORT_INPUT_ERRORS
+
+
+def _on_event_loop() -> bool:
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return False
+    return True
+
+
+class _ThreadProbe(FakeSource):
+    """Records whether detection and mapping ran on the event loop."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.on_loop: dict[str, bool] = {}
+
+    def detect(self, items: Sequence[SourceItem]) -> int:
+        self.on_loop["detect"] = _on_event_loop()
+        return super().detect(items)
+
+    def map(
+        self, items: Sequence[SourceItem], options: ImportOptions
+    ) -> Iterator[MappedNote | SkippedItem]:
+        # Like Notion's: work done as soon as map() is called, then per item.
+        self.on_loop["map call"] = _on_event_loop()
+
+        def mapped() -> Iterator[MappedNote | SkippedItem]:
+            self.on_loop["mapping"] = _on_event_loop()
+            yield from FakeSource.map(self, items, options)
+
+        return mapped()
+
+
+async def test_detection_and_mapping_run_off_the_event_loop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Issue #777: parsing a large import (frontmatter, XML) on the event loop
+    stalled every other request of the hub while it ran."""
+    probe = _ThreadProbe()
+    monkeypatch.setattr(registry, "sources", lambda: {probe.name: probe})
+    engine = await _engine(tmp_path)
+
+    report = await _service(engine).apply(_items(*SAMPLE), source="auto", vault="work")
+
+    assert report.created_count == 3
+    assert probe.on_loop == {"detect": False, "map call": False, "mapping": False}
+
+
+async def test_deeply_nested_frontmatter_is_reported_not_raised(tmp_path: Path) -> None:
+    """Issue #777: the importer reports such a file as broken frontmatter."""
+    engine = await _engine(tmp_path)
+    deep = "---\nkey: " + "[" * 2000 + "]" * 2000 + "\n---\n\nText.\n"
+    load = _items(("deep.md", deep), ("fine.md", "# Fine\n\nText.\n"))
+
+    report = await _service(engine).apply(load, source="markdown", vault="work")
+
+    assert [item.source_path for item in report.items] == ["fine.md"]
+    assert [(skip.source_path, skip.reason) for skip in report.skipped] == [
+        ("deep.md", MALFORMED_REASON)
+    ]
 
 
 async def test_loader_skips_reach_the_report(tmp_path: Path, fake: FakeSource) -> None:

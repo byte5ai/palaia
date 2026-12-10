@@ -333,6 +333,20 @@ describe("Settings › AI tools", () => {
     });
   });
 
+  it("shows an unknown sign-in as unchecked, not as signed out, with no sign-in button", async () => {
+    fakeHub(
+      view([row("codex", "Codex", { ...INSTALLED, signed_in: null, state: "sign_in_unknown" })]),
+    );
+    renderPage();
+
+    await screen.findByTestId("ai-tool-codex");
+    expect(rowOf("codex").getByText("Sign-in not checked", { selector: ".pill" })).toBeInTheDocument();
+    expect(rowOf("codex").getByText(/couldn't check the sign-in just now/)).toBeInTheDocument();
+    expect(rowOf("codex").queryByText("Not signed in")).not.toBeInTheDocument();
+    expect(rowOf("codex").queryByRole("button", { name: "Sign in" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Check again" })).toBeInTheDocument();
+  });
+
   it("reads the list again every few seconds while a check runs, then stops", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const checking = row("codex", "Codex", {
