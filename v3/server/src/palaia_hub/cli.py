@@ -32,7 +32,7 @@ from .aitools.runner import ModelSelection, build_curator_model_runner
 from .aitools.spending import SpendingLedger
 from .auth import TokenError, TokenStore
 from .auth.scopes import vault_scope
-from .backup import archive_filename, iter_archive_bytes
+from .backup import archive_filename, write_archive_file
 from .backup_schedule import BackupLedger
 from .backup_targets import BackupTarget, BackupTargetError, run_target
 from .backup_targets import build_targets as build_backup_targets
@@ -88,6 +88,7 @@ from .startup import report_problem
 from .update import update_guidance
 from .upstream.secrets import SecretStore
 from .vault import EventBus, VaultConfigError, VaultNotFoundError, VaultRegistry
+from .vault.atomic import replace_file_bytes
 from .vault.engine import VaultEngine
 
 #: Issue #396: the help used to list only the vault family, although the
@@ -962,7 +963,9 @@ def _update_compose(channel: str | None, file_path: str) -> None:
         text = path.read_text(encoding="utf-8")
         new_text, outcome = rewrite_compose_channel(text, channel)
         if outcome == "changed":
-            path.write_text(new_text, encoding="utf-8")
+            # Synced, and never cut off by a power cut midway (issue #840):
+            # `docker compose up` reads this file the next time.
+            replace_file_bytes(path, new_text.encode("utf-8"))
             print(f"Set the image channel to {channel!r} in {path}.")
         elif outcome == "already":
             print(f"{path} is already on the {channel!r} channel.")
@@ -991,7 +994,8 @@ def _backup(out: str | None) -> Path:
     ``GET /api/backup`` would serve — into ``out`` (default: a timestamped
     ``palaia-backup-*.tar.gz`` in the current directory), via a ``.part``
     sibling that is renamed into place only once the archive is complete, so
-    a killed run never leaves a truncated file under the real name. Mode
+    a killed run never leaves a truncated file under the real name, and is
+    synced to disk before this says it was written (issue #840). Mode
     ``0600``: this file can act as the hub.
     """
     home = palaia_home()
@@ -999,14 +1003,7 @@ def _backup(out: str | None) -> Path:
     if target.is_dir():
         target = target / archive_filename()
     target.parent.mkdir(parents=True, exist_ok=True)
-    partial = target.with_name(target.name + ".part")
-    written = 0
-    with partial.open("wb") as handle:
-        for chunk in iter_archive_bytes(home):
-            handle.write(chunk)
-            written += len(chunk)
-    partial.chmod(0o600)
-    partial.replace(target)
+    written = write_archive_file(home, target, mode=0o600)
     print(
         f"Wrote {target} ({written} bytes). This file can act as your hub — anyone who "
         "has it can read everything in it, so store it like a password."
