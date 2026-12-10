@@ -355,6 +355,27 @@ def test_a_name_two_notes_share_links_to_the_one_next_to_the_link() -> None:
     ) == ("See [[imported/x/work/b|Plan]] and [[imported/x/home/a|the home plan]].\n")
 
 
+@pytest.mark.parametrize("first", ["a.markdown", "a.md"])
+def test_a_link_with_an_extension_reaches_that_file_next_to_a_namesake(first: str) -> None:
+    # `a.md` and `a.markdown` in one folder: the extension decides; without
+    # one the file indexed first answers, as before.
+    permalinks = {"a.markdown": "imported/x/a-markdown", "a.md": "imported/x/a-md"}
+    index = LinkIndex()
+    for path in sorted(permalinks, key=lambda path: path != first):
+        index.add(path, permalinks[path])
+    index.add("index.md", "imported/x/index")
+    body = "[Ziel](a.markdown) [[a.markdown]] [Other](a.md) [[a.md]] [[a]]\n"
+    assert rewrite_links(
+        body,
+        wiki=lambda target: index.wiki(target, "index.md"),
+        markdown=lambda href: index.markdown(href, "index.md"),
+    ) == (
+        "[[imported/x/a-markdown|Ziel]] [[imported/x/a-markdown|a.markdown]] "
+        "[[imported/x/a-md|Other]] [[imported/x/a-md|a.md]] "
+        f"[[{permalinks[first]}|a]]\n"
+    )
+
+
 def test_links_in_code_and_unknown_targets_stay_as_written() -> None:
     index = LinkIndex()
     index.add("Orion.md", "imported/x/orion-a", ["Orion"])
