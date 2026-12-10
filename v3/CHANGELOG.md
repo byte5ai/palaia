@@ -148,6 +148,13 @@ capability a user would notice.
 - **An imported note keeps its real last-change date.** When a file states
   only when it was last changed, the time it was copied or zipped no longer
   replaces that date. (#764)
+- **A power cut right after a backup no longer costs you your backups.** A
+  backup into a folder, by schedule or by `palaia backup`, is now fully on
+  the disk before palaia deletes older backups to keep the number you set.
+  Before, a power cut shortly after a backup could bring the new backup back
+  empty while the older ones were already deleted. `palaia update
+  --channel` also writes your compose file to the disk in one step, so a
+  power cut can no longer leave it cut off. (#840)
 
 ## 3.0.0-rc15 — 2026-12-09 (release candidate)
 
