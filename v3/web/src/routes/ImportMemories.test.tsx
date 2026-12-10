@@ -238,7 +238,7 @@ describe("Memories › Import (issue 739)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Check" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "These files fit palaia v2 / basic-memory equally well.",
+      "These files could come from more than one tool: palaia v2 / basic-memory. Choose the right one under “Comes from” and check again.",
     );
   });
 
