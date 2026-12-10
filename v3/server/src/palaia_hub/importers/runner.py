@@ -103,7 +103,10 @@ class ImportRunner:
         report = ImportReport(
             source=source_name, source_path=source_path, dry_run=dry_run, vault=vault
         )
-        entries = list(mapped)
+        # Mapping parses every file (YAML, XML, JSON): run it in a worker
+        # thread, so a large or slow import never stalls the hub's event
+        # loop (#777). Sources keep no state between calls.
+        entries = await asyncio.to_thread(list, mapped)
         notes = [entry for entry in entries if isinstance(entry, MappedNote)]
         total = len(notes)
         earlier = await asyncio.to_thread(self._earlier_imports, source_name, notes)
