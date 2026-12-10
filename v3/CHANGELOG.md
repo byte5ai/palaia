@@ -10,6 +10,21 @@ ADRs, phase-gate records, SPEC index docs, CI and release plumbing) are left
 out on purpose; they moved the project forward but nothing in them is a
 capability a user would notice.
 
+## Unreleased
+
+### Install and update
+
+- **Every update notice comes with what to do.** Where palaia has its
+  updater, the notice at the top of the dashboard has its own **Update now**
+  button, the same as Settings › Updates. Everywhere else the notice and
+  Settings › Updates show the one command that installs the update on your
+  kind of install, with a copy button: the `get.palaia.ai` line for a
+  server set up with it, the right line for the Raspberry Pi, the
+  `docker run` commands for a palaia started with them, the compose line,
+  or the app store that updates it. Where palaia can't tell how it was
+  installed, it links the update guide. No more "pull the new image and
+  recreate the container". (#822)
+
 ## 3.0.0-rc15 — 2026-12-09 (release candidate)
 
 Choose between releases and test versions and update palaia with one click

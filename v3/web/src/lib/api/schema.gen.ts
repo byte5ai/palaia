@@ -1091,17 +1091,24 @@ export interface components {
             /** Updater Present */
             updater_present: boolean;
         };
-        /** UpdateGuidanceOut */
+        /**
+         * UpdateGuidanceOut
+         * @description How to install the update where palaia has no update button (issue
+         *     #822): ``command`` — run ``commands`` (one block, copied as one);
+         *     ``store`` — the app store updates it; ``link`` — read ``docs_url``.
+         */
         UpdateGuidanceOut: {
             /**
              * Kind
              * @enum {string}
              */
-            kind: "store" | "command" | "manual";
+            kind: "store" | "command" | "link";
             /** Message */
             message: string;
             /** Commands */
             commands: string[];
+            /** Docs Url */
+            docs_url: string;
         };
         /** UpdateInstallIn */
         UpdateInstallIn: {

@@ -73,11 +73,11 @@ services:
       # `restart: unless-stopped` below starts the hub again after the
       # dashboard's "Restart" button ends it.
       PALAIA_SELF_RESTART: "1"
-      # SPEC-501: tells the dashboard's "Update available" banner which
-      # instructions to show — this file, so "run `palaia update`,
-      # then `docker compose pull && docker compose up -d`" rather than a
-      # store's own update button. Leave this as-is; it describes this
-      # file, not a preference to change.
+      # SPEC-501: tells the dashboard's "Update available" banner how
+      # palaia was installed — with this file, so it shows
+      # `docker compose pull && docker compose up -d` to run next to it
+      # rather than a store's own update button. Leave this as-is; it
+      # describes this file, not a preference to change.
       PALAIA_DEPLOYMENT: compose
       # The cloud entry — palaia's AI connection only, for a tunnel on this
       # machine (Tailscale Funnel, cloudflared) — listens on loopback only:
@@ -197,7 +197,7 @@ From there, a short setup wizard takes over — see [Get palaia running](/onboar
 
 ## Later: updating
 
-Open the project in Container Manager and use the action that rebuilds it from the compose file — usually an **Action** menu or **Build** button on the project's own page. If your version doesn't pull a fresh image on its own, delete the project and recreate it the same way as above: your memory is untouched either way, since it lives in the separate `palaia_home` volume, not the project's folder.
+Open the project in Container Manager and use the action that builds it again from the compose file — usually an **Action** menu or **Build** button on the project's own page. It downloads the new version and starts palaia with it. If palaia still shows the old version afterwards, stop and delete the project, then create it again exactly as above: your memory is untouched either way, since it lives in the separate `palaia_home` volume, not the project's folder.
 
 Something not covered here? [Troubleshooting & FAQ](/troubleshooting/) covers the issues people actually hit, or the project's [issue tracker](https://github.com/byte5ai/palaia) for anything new.
 

@@ -45,6 +45,7 @@ every commit. It reports ``cannot_check`` with an honest reason instead.
 from __future__ import annotations
 
 import re
+import shlex
 import time
 from dataclasses import dataclass
 from typing import Literal
@@ -57,7 +58,13 @@ Channel = Literal["edge", "beta", "stable"]
 #: The two published channel tags a check reads.
 ChannelTag = Literal["stable", "beta"]
 UpdateState = Literal["up_to_date", "update_available", "cannot_check"]
-Deployment = Literal["compose", "umbrel", "casaos", "runtipi", "truenas", "unknown"]
+#: How this hub was installed (SPEC-501 deliverable #4, issue #822):
+#: ``installer`` (``get-palaia.sh``), ``pi`` (the Raspberry Pi image),
+#: ``docker`` (the documented ``docker run`` commands), ``compose``, an app
+#: store, or ``unknown``. See :attr:`palaia_hub.config.HubConfig.deployment`.
+Deployment = Literal[
+    "installer", "pi", "docker", "compose", "umbrel", "casaos", "runtipi", "truenas", "unknown"
+]
 
 #: The published image this hub's channel tags live on. Not configurable
 #: (like the curated index's pinned public key, MASTERPLAN-consistent):
@@ -101,47 +108,216 @@ _STORE_NAMES: dict[str, str] = {
     "truenas": "TrueNAS SCALE",
 }
 
+#: The docs section that explains updating every kind of install.
+UPDATE_DOCS_URL = "https://palaia.byte5.ai/docs/install/#later-updating"
+#: The image every channel tag and version tag lives on.
+IMAGE_REPO = f"ghcr.io/{DEFAULT_OWNER}/{DEFAULT_IMAGE}"
+_INSTALLER_URL = "https://get.palaia.ai"
+#: What the Pi image's updater works with (``pi-image/updater.conf``,
+#: ``pi-image/systemd/``); ``test_update_guidance.py`` checks them there.
+_PI_ENV_FILE = "/etc/palaia/palaia.env"
+_PI_SERVICES = ("palaia", "palaia-addons")
+_PI_BUTTON_SETUP = "palaia-updater-setup"
+
+#: The installer options a re-run needs to find an install again, as the
+#: installer hands them to the hub (``PALAIA_INSTALL_OPTIONS``, written by
+#: ``rerun_options`` in ``deploy/get-palaia.sh``, the list the update helper
+#: keeps too). Anything else in that variable is ignored: never a key or a
+#: code, and the data folder a re-run finds by itself.
+_RERUN_OPTIONS = (
+    "PALAIA_CONTAINER_NAME",
+    "PALAIA_NO_TAILSCALE",
+    "PALAIA_TS_LOGIN_SERVER",
+    "PALAIA_TS_HOSTNAME",
+)
+#: Option values a re-run would also choose without being told.
+_RERUN_DEFAULTS = {"PALAIA_CONTAINER_NAME": "palaia"}
+
+#: The hub's ``docker run`` command of ``v3/deploy/README.md``'s Quick start,
+#: Linux form (host network, cloud entry on loopback), with ``{image}`` in
+#: place of the image. ``test_update_guidance.py`` keeps it equal to the
+#: README character for character.
+_DOCKER_RUN_HUB_LINUX = (
+    "docker run -d --name palaia \\\n"
+    "  --network host -e PALAIA_CLOUD_BIND=127.0.0.1 \\\n"
+    "  -e PALAIA_INSTALL=docker \\\n"
+    "  -v palaia_home:/data -v palaia_addons_control:/run/palaia-addons \\\n"
+    "  --restart unless-stopped \\\n"
+    "  --security-opt no-new-privileges:true --cap-drop ALL \\\n"
+    "  --read-only --tmpfs /tmp --tmpfs /run \\\n"
+    "  {image}"
+)
+_DOCKER_RUN_ADDONS_LINUX = (
+    "docker run -d --name palaia-addons --entrypoint palaia --workdir / --user 0:0 "
+    "--network none \\\n"
+    "  -v /var/run/docker.sock:/var/run/docker.sock \\\n"
+    "  -v palaia_addons_control:/run/palaia-addons \\\n"
+    "  -e PALAIA_HUB_CONTAINER=palaia \\\n"
+    "  --restart unless-stopped \\\n"
+    "  --security-opt no-new-privileges:true --cap-drop ALL --cap-add CHOWN \\\n"
+    "  --read-only --tmpfs /tmp \\\n"
+    "  {image} supervisor"
+)
+#: The Docker Desktop pair: one line each (PowerShell does not continue a
+#: line ending in a backslash), the port published instead of the host
+#: network.
+_DOCKER_RUN_HUB_DESKTOP = (
+    "docker run -d --name palaia -p 8420:8420 -e PALAIA_INSTALL=docker -v palaia_home:/data "
+    "-v palaia_addons_control:/run/palaia-addons --restart unless-stopped "
+    "--security-opt no-new-privileges:true --cap-drop ALL --read-only --tmpfs /tmp "
+    "--tmpfs /run {image}"
+)
+_DOCKER_RUN_ADDONS_DESKTOP = (
+    "docker run -d --name palaia-addons --entrypoint palaia --workdir / --user 0:0 "
+    "--network none -v /var/run/docker.sock:/var/run/docker.sock "
+    "-v palaia_addons_control:/run/palaia-addons -e PALAIA_HUB_CONTAINER=palaia "
+    "--restart unless-stopped --security-opt no-new-privileges:true --cap-drop ALL "
+    "--cap-add CHOWN --read-only --tmpfs /tmp {image} supervisor"
+)
+
+
+def docker_run_commands(*, tag: str, desktop: bool) -> tuple[str, str]:
+    """The documented ``docker run`` pair (hub, add-on helper) for ``tag``:
+    the Linux form, or the Docker Desktop form with the port published."""
+    image = f"{IMAGE_REPO}:{tag}"
+    if desktop:
+        return (
+            _DOCKER_RUN_HUB_DESKTOP.format(image=image),
+            _DOCKER_RUN_ADDONS_DESKTOP.format(image=image),
+        )
+    return (
+        _DOCKER_RUN_HUB_LINUX.format(image=image),
+        _DOCKER_RUN_ADDONS_LINUX.format(image=image),
+    )
+
+
+def _rerun_assignments(install_options: str) -> list[str]:
+    """``KEY=value`` words for the installer line, from the whitespace-
+    separated ``PALAIA_INSTALL_OPTIONS``: only the re-run options, without
+    the ones a re-run picks anyway, each value quoted for the shell."""
+    assignments: list[str] = []
+    for word in install_options.split():
+        key, sep, value = word.partition("=")
+        if not sep or not value or key not in _RERUN_OPTIONS:
+            continue
+        if _RERUN_DEFAULTS.get(key) == value:
+            continue
+        assignments.append(f"{key}={shlex.quote(value)}")
+    return assignments
+
+
+def _installer_line(tag: str, install_options: str) -> str:
+    """The install line that updates this install: its re-run options, and
+    ``PALAIA_CHANNEL=beta`` when the offer is a test version (without it the
+    line installs the newest release, which would be no update, or a step
+    back)."""
+    assignments = _rerun_assignments(install_options)
+    if tag == "beta":
+        assignments.append("PALAIA_CHANNEL=beta")
+    return " ".join([f"curl -fsSL {_INSTALLER_URL} |", *assignments, "sh"])
+
 
 @dataclass(frozen=True, slots=True)
 class UpdateGuidance:
-    """What the dashboard's banner tells the operator to do next.
+    """What a user without the update button is told (SPEC-501 deliverable
+    #4, issue #822): plain words, and the commands that install the offered
+    version on this kind of install.
 
-    ``kind`` picks the shape: ``store`` names the app store that owns
-    updates on this deployment (SPEC-501 deliverable #4 — "the dashboard
-    points at it by name instead of pretending"); ``command`` is the
-    compose helper's two commands; ``manual`` is the honest fallback for an
-    unrecognized deployment (a plain docker/podman recreate, spelled out
-    with no assumed tool).
+    ``kind`` picks the shape: ``command`` — ``commands`` hold what to run,
+    shown as one block with one copy button; ``store`` — the app store this
+    install came from updates it (no command); ``link`` — palaia does not
+    know how it was installed, ``docs_url`` explains every way. ``docs_url``
+    is set for every kind.
     """
 
-    kind: Literal["store", "command", "manual"]
+    kind: Literal["store", "command", "link"]
     message: str
     commands: tuple[str, ...] = ()
+    docs_url: str = UPDATE_DOCS_URL
 
 
-def update_guidance(deployment: Deployment) -> UpdateGuidance:
-    """SPEC-501 deliverable #4: per-environment update instructions.
+def update_guidance(
+    deployment: Deployment,
+    *,
+    version: str | None = None,
+    tag: str = "stable",
+    install_options: str = "",
+    docker_desktop: bool = False,
+) -> UpdateGuidance:
+    """SPEC-501 deliverable #4: how to install ``version`` (published on the
+    channel tag ``tag``) on this kind of install, in plain words.
 
-    Never a silent in-place binary swap — every path here ends with the
-    operator (or their app store) doing the recreate.
+    ``install_options`` is the installer's ``PALAIA_INSTALL_OPTIONS``;
+    ``docker_desktop`` picks the Docker Desktop form of the documented
+    ``docker run`` commands (no host network). Never a silent in-place swap:
+    every path ends with the user, or their app store, starting the update.
     """
+    target = f"version {version}" if version else "the new version"
     store_name = _STORE_NAMES.get(deployment)
     if store_name is not None:
         return UpdateGuidance(
             kind="store",
-            message=f"{store_name} manages updates for this install — open it there to update.",
+            message=f"{store_name} updates palaia for you: open {store_name}, where you "
+            f"installed palaia, and install the update there. Your data stays.",
         )
-    if deployment == "compose":
+    if deployment == "installer":
         return UpdateGuidance(
             kind="command",
-            message="Run the update helper on the machine running your compose file, "
-            "then restart the container:",
-            commands=("palaia update", "docker compose pull", "docker compose up -d"),
+            message=f"Run this command once on your palaia server. It installs {target} "
+            "and the update button. Your data, name, ports and cloud access stay. After "
+            "that, palaia updates with one click in Settings › Updates.",
+            commands=(_installer_line(tag, install_options),),
+        )
+    if deployment == "pi":
+        # The updater's own steps on the Pi image (palaia-updater.py,
+        # update_pi): download the version, pin it in the units' environment
+        # file, restart the hub and the add-on helper. Then the setup that
+        # turns the button on, which did not finish when the button is
+        # missing on this image; it waits for palaia to run by itself.
+        image = f"{IMAGE_REPO}:{version or tag}"
+        return UpdateGuidance(
+            kind="command",
+            message=f"Log in on your Raspberry Pi, with a keyboard and screen or over SSH, "
+            f"and run this command once. It downloads {target}, restarts palaia with it "
+            "and turns the update button back on. Your data stays.",
+            commands=(
+                f"sudo docker pull {image}"
+                f" && echo PALAIA_IMAGE={image} | sudo tee {_PI_ENV_FILE} >/dev/null"
+                f" && sudo systemctl restart {' '.join(_PI_SERVICES)}"
+                f" && sudo systemctl start --no-block {_PI_BUTTON_SETUP}",
+            ),
+        )
+    if deployment == "docker":
+        return UpdateGuidance(
+            kind="command",
+            message=f"Run these commands on the computer palaia runs on. They download "
+            f"{target}, remove the old palaia and start the new one with the install guide's "
+            "commands. Your data stays in the palaia_home volume. If you changed a name or "
+            "port in those commands when you installed palaia, change it here the same way.",
+            commands=(
+                f"docker pull {IMAGE_REPO}:{tag}",
+                "docker rm -f palaia palaia-addons",
+                *docker_run_commands(tag=tag, desktop=docker_desktop),
+            ),
+        )
+    if deployment == "compose":
+        # The command gets what the compose file names; a test version is
+        # published only under the beta tag.
+        test_version = (
+            f" For test versions, your compose file has to say {IMAGE_REPO}:beta."
+            if tag == "beta"
+            else ""
+        )
+        return UpdateGuidance(
+            kind="command",
+            message=f"Run this command in the folder with your compose file. It downloads "
+            f"{target} and restarts palaia with it. Your data stays.{test_version}",
+            commands=("docker compose pull && docker compose up -d",),
         )
     return UpdateGuidance(
-        kind="manual",
-        message="Pull the new image for your channel and recreate the container — "
-        "how you started it is how you restart it.",
+        kind="link",
+        message="palaia doesn't know how it was installed here, so it can't show you the "
+        "one command for it. The update guide shows the steps for each way to install palaia.",
     )
 
 
@@ -420,6 +596,8 @@ async def check_for_update(
     channel: Channel,
     current_version: str,
     deployment: Deployment = "unknown",
+    install_options: str = "",
+    docker_desktop: bool = False,
     owner: str = DEFAULT_OWNER,
     image: str = DEFAULT_IMAGE,
     registry: str = DEFAULT_REGISTRY,
@@ -435,8 +613,11 @@ async def check_for_update(
     annotation all become ``state="cannot_check"`` with ``reason`` naming
     why, per this SPEC's "could not check is a state, never an error page"
     rule. A tag that is not published is not a failure: it is left out.
+
+    ``guidance`` says how to install the offered version on this kind of
+    install (see :func:`update_guidance`, which ``install_options`` and
+    ``docker_desktop`` are passed to).
     """
-    guidance = update_guidance(deployment)
     checked_at = time.time()
 
     def result(
@@ -453,7 +634,13 @@ async def check_for_update(
             latest_version=latest_version,
             checked_at=checked_at,
             deployment=deployment,
-            guidance=guidance,
+            guidance=update_guidance(
+                deployment,
+                version=latest_version,
+                tag=latest_tag or ("beta" if channel == "beta" else "stable"),
+                install_options=install_options,
+                docker_desktop=docker_desktop,
+            ),
             reason=reason,
             latest_tag=latest_tag,
         )
@@ -516,6 +703,8 @@ __all__ = [
     "DEFAULT_IMAGE",
     "DEFAULT_OWNER",
     "DEFAULT_REGISTRY",
+    "IMAGE_REPO",
+    "UPDATE_DOCS_URL",
     "Channel",
     "ChannelTag",
     "Deployment",
@@ -523,5 +712,6 @@ __all__ = [
     "UpdateGuidance",
     "UpdateState",
     "check_for_update",
+    "docker_run_commands",
     "update_guidance",
 ]

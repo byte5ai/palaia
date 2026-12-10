@@ -277,8 +277,10 @@ carried over yet. That table is kept honest, so check it before you move.
 
 ## Day-2 operations
 
-**Update.** The dashboard shows an "update available" banner and updates in one click.
-On the command line it is pull-and-recreate:
+**Update.** The dashboard shows an "update available" banner. Installs made with the
+installer or the Raspberry Pi image update with its **Update now** button; every other
+install gets the one command for its kind, ready to copy. For the `docker run` install
+that is:
 
 <!-- rc-channel-note -->
 > **Release candidate:** until `3.0.0` is final there is no `stable` image yet. Where a
@@ -287,8 +289,8 @@ On the command line it is pull-and-recreate:
 
 ```bash
 docker pull ghcr.io/byte5ai/palaia:stable
-docker stop palaia palaia-addons && docker rm palaia palaia-addons
-# re-run both `docker run` commands from the README's Quickstart
+docker rm -f palaia palaia-addons
+# then both `docker run` commands from the README's Quickstart, unchanged
 ```
 
 With Compose, `palaia update --channel stable --file docker-compose.yml` rewrites

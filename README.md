@@ -86,6 +86,7 @@ prerequisite list.
 ```bash
 docker run -d --name palaia \
   --network host -e PALAIA_CLOUD_BIND=127.0.0.1 \
+  -e PALAIA_INSTALL=docker \
   -v palaia_home:/data -v palaia_addons_control:/run/palaia-addons \
   --restart unless-stopped \
   --security-opt no-new-privileges:true --cap-drop ALL \
@@ -112,8 +113,8 @@ palaia's setup opens by itself and takes it from there: your first memory, your
 account, cloud access if you want it, your first AI app. No config files, and no
 more commands after these two.
 
-Once `3.0.0` is final, use `:stable` instead of `:beta`. Updating later is one click
-in the dashboard.
+Once `3.0.0` is final, use `:stable` instead of `:beta`. When an update is out, the
+dashboard shows the commands that install it, ready to copy.
 
 **Other ways to install**
 

@@ -438,16 +438,19 @@ market:
 #       path: /mnt/nas/palaia-backups
 #       keep_last: 7
 
-# SPEC-501: which release stream this image came from, and where it is
-# running. Neither is meant to be hand-edited on a normal install — the
+# SPEC-501: which release stream this image came from, and how it was
+# installed. Neither is meant to be hand-edited on a normal install — the
 # container image bakes `channel` in at build time (baked from the image tag:
 # `stable` for a release, `beta` for a pre-release, `edge` for every `main`
-# build), and each app-store package sets `deployment` to its own platform.
-# `deployment` decides what the dashboard tells you to do to update; an
-# `edge` image is never checked for updates. Neither changes how the hub
-# itself runs.
+# build); the installer, the Raspberry Pi image and the documented
+# `docker run` commands set `deployment` through PALAIA_INSTALL, the compose
+# file and each app-store package through PALAIA_DEPLOYMENT. `deployment`
+# decides which update command the dashboard shows where it has no update
+# button; an `edge` image is never checked for updates. Neither changes how
+# the hub itself runs.
 #   channel: edge | beta | stable
-#   deployment: compose | umbrel | casaos | runtipi | truenas | unknown
+#   deployment: installer | pi | docker | compose | umbrel | casaos |
+#               runtipi | truenas | unknown
 channel: edge
 deployment: unknown
 
@@ -1153,14 +1156,17 @@ class HubConfig(BaseModel):
     #: override: the dashboard writes it to this file, and an environment
     #: variable would silently undo that choice on the next start.
     update_channel: Literal["stable", "beta"] = "stable"
-    #: Where this hub is running (SPEC-501) — purely descriptive, like
-    #: ``exposure`` above. Set by each app-store package's own manifest
-    #: (``PALAIA_DEPLOYMENT``); ``compose`` in the shipped
-    #: ``docker-compose.yml``. Only changes which update instructions the
-    #: dashboard's "Update available" banner shows — a store deployment
-    #: points at that store's own update mechanism by name instead of
-    #: pretending the container can update itself.
-    deployment: Literal["compose", "umbrel", "casaos", "runtipi", "truenas", "unknown"] = "unknown"
+    #: How this hub was installed (SPEC-501, issue #822) — purely
+    #: descriptive, like ``exposure`` above. ``installer``, ``pi`` and
+    #: ``docker`` come from ``PALAIA_INSTALL`` (``get-palaia.sh``, the
+    #: Raspberry Pi image, the documented ``docker run`` commands);
+    #: ``compose`` and the app stores from ``PALAIA_DEPLOYMENT`` (the shipped
+    #: ``docker-compose.yml``, each store package's manifest). Only changes
+    #: what the dashboard shows where it has no update button: the one
+    #: command that installs the update here, or the store that does.
+    deployment: Literal[
+        "installer", "pi", "docker", "compose", "umbrel", "casaos", "runtipi", "truenas", "unknown"
+    ] = "unknown"
     recall: RecallSettings = Field(default_factory=RecallSettings)
     #: Smart Nudge tuning — the similar-note check (issue #187).
     nudges: NudgeSettings = Field(default_factory=NudgeSettings)
@@ -1334,12 +1340,34 @@ def _read_file_values(path: Path) -> dict[str, Any]:
     return raw
 
 
+#: How palaia was installed, for ``deployment`` (issue #822): set by
+#: ``get-palaia.sh`` (``installer``), the Raspberry Pi image (``pi``) and the
+#: documented ``docker run`` commands (``docker``). Not ``PALAIA_DEPLOYMENT``:
+#: palaia 3.0.0-rc15 and older refuse to start on a ``deployment`` they
+#: don't know, and the installer served at get.palaia.ai and the documented
+#: commands also start those versions. This variable they ignore, and a value
+#: this palaia doesn't know is ignored too, never a reason not to start.
+_INSTALL_ENV = f"{_ENV_PREFIX}INSTALL"
+_INSTALL_KINDS = frozenset(("installer", "pi", "docker"))
+
+
 def _read_env_values() -> dict[str, Any]:
     values: dict[str, Any] = {}
     for key in _ENV_KEYS:
         env_name = f"{_ENV_PREFIX}{key.upper()}"
         if env_name in os.environ:
             values[key] = os.environ[env_name]
+    installed_with = os.environ.get(_INSTALL_ENV, "").strip()
+    if installed_with and "deployment" not in values:
+        if installed_with in _INSTALL_KINDS:
+            values["deployment"] = installed_with
+        else:
+            logger.warning(
+                "%s=%r is no install method this palaia knows; showing the general "
+                "update guide instead",
+                _INSTALL_ENV,
+                installed_with,
+            )
     return values
 
 

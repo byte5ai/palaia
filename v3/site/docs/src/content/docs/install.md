@@ -16,6 +16,7 @@ On a Linux machine — a home server, a NAS, a Raspberry Pi:
 ```bash
 docker run -d --name palaia \
   --network host -e PALAIA_CLOUD_BIND=127.0.0.1 \
+  -e PALAIA_INSTALL=docker \
   -v palaia_home:/data -v palaia_addons_control:/run/palaia-addons \
   --restart unless-stopped \
   --security-opt no-new-privileges:true --cap-drop ALL \
@@ -37,7 +38,7 @@ With Docker Desktop on macOS or Windows — each command is one line, so they pa
 Terminal, PowerShell or Command Prompt:
 
 ```bash
-docker run -d --name palaia -p 8420:8420 -v palaia_home:/data -v palaia_addons_control:/run/palaia-addons --restart unless-stopped --security-opt no-new-privileges:true --cap-drop ALL --read-only --tmpfs /tmp --tmpfs /run ghcr.io/byte5ai/palaia:beta
+docker run -d --name palaia -p 8420:8420 -e PALAIA_INSTALL=docker -v palaia_home:/data -v palaia_addons_control:/run/palaia-addons --restart unless-stopped --security-opt no-new-privileges:true --cap-drop ALL --read-only --tmpfs /tmp --tmpfs /run ghcr.io/byte5ai/palaia:beta
 docker run -d --name palaia-addons --entrypoint palaia --workdir / --user 0:0 --network none -v /var/run/docker.sock:/var/run/docker.sock -v palaia_addons_control:/run/palaia-addons -e PALAIA_HUB_CONTAINER=palaia --restart unless-stopped --security-opt no-new-privileges:true --cap-drop ALL --cap-add CHOWN --read-only --tmpfs /tmp ghcr.io/byte5ai/palaia:beta supervisor
 ```
 
@@ -253,7 +254,8 @@ regardless.
 
 The dashboard's **Settings › Updates** shows the version you're running and
 whether a newer one exists. **Check now** asks right away; when a newer
-version is published, a notice also appears at the top of the dashboard.
+version is published, a notice also appears at the top of the dashboard,
+with the same **Update now** button or command as Settings › Updates.
 
 **Which updates you get** is your choice there:
 
@@ -283,28 +285,64 @@ What the updater can and cannot do:
 - It opens no port and does not listen on the network. It only acts on a
   request palaia writes into its own data folder.
 
-**Without the updater** (Docker Compose, a plain `docker run`), Settings ›
-Updates shows the steps for your kind of install instead. With the compose
-file:
+**Without the updater**, the notice at the top of the dashboard and
+Settings › Updates say what to do on your kind of install: the one command
+that installs the update, with a copy button, or the app store that does
+it. Your data stays in every case: it lives in the `palaia_home` volume,
+apart from the program.
 
-```bash
-docker pull ghcr.io/byte5ai/palaia:stable
-docker compose up -d   # or the equivalent docker run commands, after docker rm
-```
+- **Set up with the `get.palaia.ai` line**, before the updater existed or
+  where it could not be set up: run the line once more on the palaia
+  server. It installs the new version and the updater, and keeps your data,
+  name, ports and cloud access; after that, updates are one click.
 
-If you started palaia with the `docker run` commands, remove both containers
-first (`docker rm -f palaia palaia-addons`), then run both commands again. The
-volumes keep your data.
+  ```bash
+  curl -fsSL https://get.palaia.ai | sh
+  ```
 
-On a server set up with the `get.palaia.ai` line, the dashboard's
-**Update now** button does this for you, and running that line again
-updates palaia too (see [Update or start fresh](#update-or-start-fresh)).
-The Raspberry Pi image has the same button.
+  With **Test versions too** chosen, the dashboard's line also says
+  `PALAIA_CHANNEL=beta`, and an install made with other options (another
+  container name, no Tailscale) gets those options in the line too.
+- **Raspberry Pi image**: the updater comes with the image. Should the
+  button be missing, log in on the Pi (keyboard and screen, or SSH) and run
+  the line the dashboard shows. It downloads the new version, restarts
+  palaia with it and turns the button back on; for version `3.0.0` it reads:
 
-Your data lives in the named volume, not the container, so this is safe —
-pulling a newer image and recreating the container keeps everything.
+  ```bash
+  sudo docker pull ghcr.io/byte5ai/palaia:3.0.0 && echo PALAIA_IMAGE=ghcr.io/byte5ai/palaia:3.0.0 | sudo tee /etc/palaia/palaia.env >/dev/null && sudo systemctl restart palaia palaia-addons && sudo systemctl start --no-block palaia-updater-setup
+  ```
 
-If you install through a self-hosting app store (Umbrel, CasaOS, Runtipi,
-TrueNAS SCALE, and similar), check there first — those platforms often
-handle updates and networking for you, and a listing may not be live for
-every platform yet.
+  A Pi flashed with an image of `3.0.0-rc12` to `3.0.0-rc14` has no
+  updater. It updates with
+  `sudo docker pull ghcr.io/byte5ai/palaia:beta && sudo systemctl restart palaia`;
+  the button and the add-on helper come only with a newer Pi image.
+- **Started with the two `docker run` commands** from
+  [The one command](#the-one-command): download the new version, remove
+  both containers and run both commands again. The dashboard shows all of
+  it, ready to copy, with the tag of the version on offer; for a test
+  version:
+
+  ```bash
+  docker pull ghcr.io/byte5ai/palaia:beta
+  docker rm -f palaia palaia-addons
+  # then both `docker run` commands from "The one command", unchanged
+  ```
+
+  If you changed a name or port in those commands, change it the same way
+  again.
+- **Docker Compose**: in the folder with your compose file, run
+
+  ```bash
+  docker compose pull && docker compose up -d
+  ```
+
+  It gets the version your compose file names: `ghcr.io/byte5ai/palaia:stable`
+  for releases, `ghcr.io/byte5ai/palaia:beta` for test versions too. On a
+  Synology NAS without a terminal, update in Container Manager instead:
+  [Synology: later updating](/install-synology/#later-updating).
+- **A self-hosting app store** (Umbrel, CasaOS, Runtipi, TrueNAS SCALE):
+  the store updates palaia. Open it where you installed palaia and install
+  the update there; the dashboard names the store. A listing may not be
+  live for every store yet.
+- **Anything else** — an install palaia doesn't recognize — links to this
+  section. Find your kind of install above and use its command.

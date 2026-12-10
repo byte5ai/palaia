@@ -71,14 +71,27 @@ else
     [ "${PORT}" = "8420" ] || NETWORK_ARGS+=(-e "PUBLIC_PORT=${PORT}")
 fi
 
+# PALAIA_INSTALL=docker tells the hub it was started with README.md's two
+# commands, which the dashboard then shows when an update is due (#822). Only
+# when this run is those commands as written: with another name, port, volume
+# or image they would start a different palaia, so the hub is not told and
+# links the update guide instead.
+INSTALL_KIND_ARGS=()
+if [ "${CONTAINER_NAME}" = "palaia" ] && [ "${PORT}" = "8420" ] \
+    && [ "${VOLUME}" = "palaia_home" ] && [ "${IMAGE#ghcr.io/byte5ai/palaia:}" != "${IMAGE}" ]; then
+    INSTALL_KIND_ARGS=(-e PALAIA_INSTALL=docker)
+fi
+
 echo "palaia install: starting ${CONTAINER_NAME} on port ${PORT} ..."
 # The hardening flags mirror docker-compose.yml's `security_opt`/`cap_drop`/
 # `read_only`/`tmpfs` block (SPEC-502) — the one-liner and the compose file
 # must not give different containers different postures. See that file for
-# why each one is safe here.
+# why each one is safe here. The `+` form expands an empty array under
+# `set -u` in bash 3.2 too (macOS).
 docker run -d \
     --name "${CONTAINER_NAME}" \
     "${NETWORK_ARGS[@]}" \
+    ${INSTALL_KIND_ARGS[@]+"${INSTALL_KIND_ARGS[@]}"} \
     -v "${VOLUME}:/data" \
     -v "${CONTROL_VOLUME}:/run/palaia-addons" \
     --restart unless-stopped \

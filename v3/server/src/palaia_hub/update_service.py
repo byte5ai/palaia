@@ -17,8 +17,9 @@ with it, shared with the updater and changed only on both sides at once:
 
 * ``host/updater.json`` — written by the updater when it is installed,
   ``{"kind": "installer" | "pi", "updater_version": 1}``. Present: the
-  dashboard offers *Update now*. Absent (compose, store and older installs):
-  it shows the instructions of SPEC-501 deliverable 4.
+  dashboard offers *Update now*. Absent (compose, store, ``docker run`` and
+  older installs): it shows the one command that installs the update there
+  (SPEC-501 deliverable 4, :func:`palaia_hub.update.update_guidance`).
 * ``host/update-request.json`` — written by the hub, atomically (temporary
   file + rename):
   ``{"action": "update", "version": "<semver>", "request_id": "<uuid4>",
@@ -43,6 +44,7 @@ import os
 import re
 import threading
 import uuid
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal, cast
@@ -193,8 +195,17 @@ class UpdateService:
         owner: str = DEFAULT_OWNER,
         image: str = DEFAULT_IMAGE,
         registry: str = DEFAULT_REGISTRY,
+        environ: Mapping[str, str] | None = None,
     ) -> None:
+        env = os.environ if environ is None else environ
         self._config = config
+        # What the update command of an install without the update button
+        # needs from the container's environment (issue #822): the options
+        # the installer was run with, and whether the documented `docker
+        # run` commands were the Linux ones (host network, cloud entry on
+        # loopback) or the Docker Desktop ones.
+        self._install_options = env.get("PALAIA_INSTALL_OPTIONS", "")
+        self._docker_desktop = env.get("PALAIA_CLOUD_BIND", "") != "127.0.0.1"
         self._home = home
         self._config_path = config_path or config_file_path(home)
         self._current_version = current_version
@@ -274,6 +285,8 @@ class UpdateService:
             channel=channel,
             current_version=self._current_version,
             deployment=self._config.deployment,
+            install_options=self._install_options,
+            docker_desktop=self._docker_desktop,
             owner=self._owner,
             image=self._image,
             registry=self._registry,
@@ -349,8 +362,8 @@ class UpdateService:
         """
         if not self.updater_present():
             raise NoUpdaterError(
-                "This install has no updater, so palaia cannot update itself here. "
-                "Follow the update instructions instead."
+                "This install has no update button yet, so palaia cannot update itself "
+                "here. Run the command Settings › Updates shows instead."
             )
         with self._lock:
             last = self._last_check

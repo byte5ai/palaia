@@ -50,8 +50,12 @@ def test_update_against_the_shipped_compose_file_prints_correct_commands(
 
     out = capsys.readouterr().out
     lines = [line.strip() for line in out.splitlines() if line.strip()]
-    assert "docker compose pull" in lines
-    assert "docker compose up -d" in lines
+    # The same one line the dashboard shows a compose install (#822), and
+    # plain words around it.
+    assert "docker compose pull && docker compose up -d" in lines
+    assert "recreate" not in out.lower()
+    assert "pull the" not in out.lower()
+    assert "container" not in out.lower()
     # Read-only run (no --channel) must not have touched the real file.
     assert "image: ghcr.io/byte5ai/palaia:stable" in shipped.read_text(encoding="utf-8")
 

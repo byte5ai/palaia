@@ -85,6 +85,7 @@ from .oauth import (
 )
 from .serve import build_production_app
 from .startup import report_problem
+from .update import update_guidance
 from .upstream.secrets import SecretStore
 from .vault import EventBus, VaultConfigError, VaultNotFoundError, VaultRegistry
 from .vault.engine import VaultEngine
@@ -145,7 +146,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
     update_parser = subparsers.add_parser(
         "update",
-        help="Switch a compose deployment's release channel and print the recreate commands",
+        help="Set the palaia tag in a compose file and print the one command that updates it",
     )
     update_parser.add_argument(
         "--channel",
@@ -943,11 +944,11 @@ _IMPORT_INPUT_ERRORS: tuple[type[Exception], ...] = (
 
 
 def _update_compose(channel: str | None, file_path: str) -> None:
-    """``palaia update`` (SPEC-501 deliverable #4). Never runs the
-    recreate itself — a container cannot portably do that to itself, and
-    this command may well be run from inside one. It only edits the
-    compose file's pinned tag (when ``--channel`` is given) and prints the
-    two commands the operator runs next.
+    """``palaia update`` (SPEC-501 deliverable #4). Never restarts palaia
+    itself — a container cannot portably do that to itself, and this
+    command may well be run from inside one. It only edits the compose
+    file's pinned tag (when ``--channel`` is given) and prints the one line
+    the operator runs next.
     """
     path = Path(file_path)
     if not path.exists():
@@ -971,13 +972,15 @@ def _update_compose(channel: str | None, file_path: str) -> None:
                 f"palaia: {path} has no `image: {DEFAULT_IMAGE}:<tag>` line, so nothing "
                 f"was changed. Fix: if your compose file pins the hub image under another "
                 f"name (a mirror registry, a custom build), set its tag to {channel!r} by "
-                f"hand, then run the two commands below.",
+                f"hand, then run `docker compose pull && docker compose up -d` next to it.",
                 file=sys.stderr,
             )
             raise SystemExit(1)
-    print("Now pull the new image and recreate the container:")
-    print("  docker compose pull")
-    print("  docker compose up -d")
+    # The same one line the dashboard shows a compose install (#822).
+    (command,) = update_guidance("compose").commands
+    print("Next, run this in the folder with your compose file. It downloads the new")
+    print("version and restarts palaia with it; your data stays:")
+    print(f"  {command}")
 
 
 def _backup(out: str | None) -> Path:

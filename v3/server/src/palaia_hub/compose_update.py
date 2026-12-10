@@ -1,12 +1,11 @@
 """``palaia update``'s file-editing half (SPEC-501 deliverable #4).
 
-Inside a container, "self-update" is pull-and-recreate — something a
-container cannot portably do to itself. For a compose deployment, this
+A container cannot portably replace itself. For a compose deployment, this
 module does the one part that *can* be automated (switching the pinned
 image tag to a different channel in the operator's own
-``docker-compose.yml``) and stops there; the recreate itself is always two
-commands the operator runs, printed by :mod:`palaia_hub.cli`, never run on
-their behalf.
+``docker-compose.yml``) and stops there; the update itself is the one line
+``docker compose pull && docker compose up -d`` the operator runs, printed
+by :mod:`palaia_hub.cli`, never run on their behalf.
 """
 
 from __future__ import annotations

@@ -287,9 +287,49 @@ HUB_ENV = {
 }
 
 
+def test_the_hub_learns_how_it_was_installed_and_how_to_run_that_again(tmp_path: Path) -> None:
+    """#822: without an update button the dashboard shows the one line that
+    updates this install, so the hub is told it came from this installer and
+    with which options a re-run finds it again (never a key or code; the
+    data it finds by itself). PALAIA_INSTALL, never PALAIA_DEPLOYMENT: this
+    installer also starts palaia 3.0.0-rc15 and older, which refuse a
+    deployment value they don't know."""
+    _stub(tmp_path, "docker", f'for a in "$@"; do echo "$a"; done >> "{tmp_path / "docker.log"}"\n')
+    result = _run(
+        HELPERS + _function("rerun_options") + _function("run_hub") + "run_hub\n",
+        {
+            **HUB_ENV,
+            "HTTP_PUBLISH": "",
+            "CONTAINER_NAME": "hub",
+            "PALAIA_NO_TAILSCALE": "1",
+            "PALAIA_TS_HOSTNAME": "mcp",
+            "PALAIA_VOLUME": "/srv/my data",
+            "PALAIA_TSKEY": "tskey-auth-secret",
+            "PALAIA_SETUP_CODE": "ABCD-EFGH-IJKL",
+        },
+        tmp_path,
+    )
+    assert result.returncode == 0, result.stderr
+    args = (tmp_path / "docker.log").read_text(encoding="utf-8").splitlines()
+    assert args[args.index("PALAIA_INSTALL=installer") - 1] == "-e"
+    options = "PALAIA_INSTALL_OPTIONS=PALAIA_CONTAINER_NAME=hub PALAIA_NO_TAILSCALE=1 "
+    options += "PALAIA_TS_HOSTNAME=mcp "
+    assert args[args.index(options) - 1] == "-e"
+    assert not any("PALAIA_DEPLOYMENT" in arg for arg in args)
+    assert not any("tskey" in arg or "ABCD" in arg or "my data" in arg for arg in args)
+
+
+def test_the_update_helper_and_the_hub_share_one_list_of_rerun_options() -> None:
+    text = SCRIPT.read_text(encoding="utf-8")
+    assert text.count('echo "PALAIA_NO_TAILSCALE=1"') == 1
+    assert text.count("$(rerun_options)\n") == 1
+    assert "rerun_options | grep -v '^PALAIA_VOLUME='" in _function("run_hub")
+
+
 def _start_hub(tmp_path: Path, http_publish: str) -> subprocess.CompletedProcess[str]:
     return _run(
         HELPERS
+        + _function("rerun_options")
         + _function("run_hub")
         + _function("start_hub")
         + 'start_hub\nstatus=$?\necho "port80=$PORT80 publish=$HTTP_PUBLISH"\nexit $status\n',
@@ -2112,6 +2152,7 @@ def _install_updater(
         + "".join(
             _function(name)
             for name in (
+                "rerun_options",
                 "install_updater",
                 "updater_path_unit",
                 "updater_service_unit",
