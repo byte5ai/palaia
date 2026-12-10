@@ -81,6 +81,10 @@ capability a user would notice.
   now asks the proxy for the server's name, as it does for sign-ins, instead
   of reporting every https server as unreachable. A server with several
   unreachable addresses no longer hides its reachable one. (#772)
+- **An AI tool whose sign-in couldn't be checked no longer shows as "not
+  signed in".** When the check of a tool's sign-in times out or fails, Settings
+  › AI tools and the model choice now say palaia couldn't check it just now and
+  point to **Check again**, instead of suggesting you sign in again. (#835)
 - **The dashboard import imports only the zip you checked.** Picking
   another zip or memory while a check was still running could show the old
   check and then import the new zip unchecked; now only a check of what is
@@ -160,6 +164,15 @@ capability a user would notice.
 - **An imported note keeps its real last-change date.** When a file states
   only when it was last changed, the time it was copied or zipped no longer
   replaces that date. (#764)
+- **A large or broken import no longer holds palaia up.** Every file in an
+  uploaded zip counts against the import's limits as it is read, also the
+  ones that are skipped, and pictures, documents and other attachments are
+  skipped by name without unpacking them, so a zip of thousands of tiny or
+  broken files is refused in seconds. Reading and sorting the files runs
+  beside palaia's other work instead of stopping it until the import is
+  done. A note whose frontmatter nests very deep or is larger than 256 KB is
+  reported as broken frontmatter instead of ending the import with an
+  error. (#777)
 
 ## 3.0.0-rc15 — 2026-12-09 (release candidate)
 
