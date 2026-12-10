@@ -1311,20 +1311,37 @@ def harden_config_file(path: Path) -> None:
 
 
 def ensure_default_config(path: Path) -> None:
-    """Write a commented default config file at ``path`` if none exists."""
+    """Write a commented default config file at ``path`` if none exists.
+
+    The file is complete and on disk before it is read, and a file that
+    holds nothing (issue #829: a power cut right after the first start left
+    it empty, or full of zero bytes) gets the default file again: holding
+    nothing, it means the defaults anyway.
+    """
+    # Imported here: `palaia_hub.vault` imports this module back.
+    from .vault.atomic import atomic_create_bytes, atomic_write_text, is_blank
+
     if path.exists():
+        if is_blank(path.read_bytes()):
+            try:
+                atomic_write_text(path, DEFAULT_CONFIG_TEMPLATE)
+            except OSError as exc:  # a read-only mount: the defaults apply anyway
+                logger.warning("could not write the default %s: %s", path, exc)
         harden_config_file(path)
         return
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(DEFAULT_CONFIG_TEMPLATE, encoding="utf-8")
+    atomic_create_bytes(path, DEFAULT_CONFIG_TEMPLATE.encode("utf-8"))
     harden_config_file(path)
 
 
 def _read_file_values(path: Path) -> dict[str, Any]:
     if not path.exists():
         return {}
+    text = path.read_text(encoding="utf-8")
+    if not text.strip(" \t\r\n\x00"):
+        # Empty, or the zero bytes a crash can leave: the defaults (#829).
+        return {}
     try:
-        raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+        raw = yaml.safe_load(text)
     except yaml.YAMLError as exc:
         raise ConfigError(
             f"{path}: could not parse YAML ({exc}). Fix: correct the syntax "
