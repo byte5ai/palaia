@@ -350,13 +350,13 @@ class _Parser:
         self.labels: list[tuple[int, str, int]] = []
         #: Every heading or label line, and whether a memory sits under it.
         self.heading_lines: dict[int, bool] = {}
-        self.seen: dict[str, int] = {}
         #: The memory an indented next line continues, if any.
         self.open_memory: int | None = None
 
     def run(self) -> ParsedExport:
         for index, line in enumerate(self.lines):
             self.line(index, line)
+        self.drop_duplicates()
         for number, used in self.heading_lines.items():
             if not used:
                 self.result.structure.remove(number)
@@ -482,11 +482,6 @@ class _Parser:
             if not text:
                 self.skip(number, "a date but no memory text")
                 return
-        key = _normal_form(text)
-        if key in self.seen:
-            self.skip(number, f"the same memory as line {self.seen[key]}; imported once")
-            return
-        self.seen[key] = number
         names = [name for name, _ in (self.headings[level] for level in sorted(self.headings))]
         names += [name for _, name, _ in self.labels]
         if inline:
@@ -504,6 +499,28 @@ class _Parser:
             )
         )
         self.open_memory = len(self.result.memories) - 1
+
+    def drop_duplicates(self) -> None:
+        """Keep the first of memories with the same wording.
+
+        Compared whole, continuation lines included: two memories that
+        start alike and go on differently are two memories.
+        """
+        seen: dict[str, int] = {}
+        kept: list[MemoryLine] = []
+        for memory in self.result.memories:
+            first = seen.setdefault(_normal_form(memory.text), memory.line)
+            if first == memory.line:
+                kept.append(memory)
+                continue
+            self.skip(memory.line, f"the same memory as line {first}; imported once")
+            for number in range(memory.line + 1, memory.line + memory.raw.count("\n") + 1):
+                self.skip(
+                    number,
+                    f"part of the memory on line {memory.line}, the same memory as line "
+                    f"{first}; imported once",
+                )
+        self.result.memories = kept
 
     def placeholder(self, number: int) -> None:
         """ "(none)" under a heading: the heading is empty on purpose."""

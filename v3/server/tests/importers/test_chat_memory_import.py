@@ -252,6 +252,23 @@ def test_duplicates_are_imported_once_and_reported() -> None:
     assert memory_key("Prefers Neovim over VS Code.") == memory_key("prefers neovim over VS code")
 
 
+def test_memories_that_start_alike_are_compared_whole() -> None:
+    # Two memories over two lines each, the same first line: both are kept;
+    # only the third, which repeats the first whole, is a duplicate.
+    text = "- Lives in\n  Leipzig.\n- Lives in\n  Dresden.\n- Lives in\n  Leipzig.\n"
+    export = parse_export(text)
+
+    assert [(memory.line, memory.text) for memory in export.memories] == [
+        (1, "Lives in Leipzig."),
+        (3, "Lives in Dresden."),
+    ]
+    assert [(skip.line, skip.reason) for skip in export.skipped] == [
+        (5, "the same memory as line 1; imported once"),
+        (6, "part of the memory on line 5, the same memory as line 1; imported once"),
+    ]
+    assert _accounted(export) == _non_blank(text)
+
+
 def test_placeholders_questions_and_introductions_are_skipped() -> None:
     text = """\
 ## Other

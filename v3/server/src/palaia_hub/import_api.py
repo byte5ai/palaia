@@ -68,6 +68,7 @@ from .importers import (
     ImportOptions,
     ImportReport,
     ImportService,
+    LoaderFilter,
     get_source,
     items_from_zip,
     sources,
@@ -169,8 +170,10 @@ def build_import_router(registry: VaultRegistry) -> APIRouter:
         await engine_for(vault_key)
         body = await _read_upload(request)
         try:
-            wants = None if source == AUTO else get_source(source).wants
+            wants = None if source == AUTO else LoaderFilter(get_source(source))
             load = await asyncio.to_thread(items_from_zip, body, limits=UPLOAD_LIMITS, wants=wants)
+            if wants is not None:
+                wants.add_left_out(load)
         except IMPORT_INPUT_ERRORS as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return partial(
