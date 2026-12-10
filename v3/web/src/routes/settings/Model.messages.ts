@@ -27,6 +27,8 @@ export const modelMessages = defineMessages("model", {
     toolSignedIn: "Signed in",
     toolNotInstalled: "Not installed",
     toolSignedOut: "Installed, not signed in",
+    toolSignInUnknown:
+      "Installed. Couldn't check the sign-in just now: choose Check again",
     toolChecking: "Being checked: making sure it can be kept to palaia's own tools",
     toolCannotConfine: (reason: string) => `Can't be used: ${reason}`,
     toolCannotConfineNoReason: "Can't be used: palaia can't keep it from running other programs",
@@ -92,6 +94,8 @@ export const modelMessages = defineMessages("model", {
     toolSignedIn: "Angemeldet",
     toolNotInstalled: "Nicht installiert",
     toolSignedOut: "Installiert, nicht angemeldet",
+    toolSignInUnknown:
+      "Installiert. Die Anmeldung ließ sich gerade nicht prüfen: wähle „Erneut prüfen“",
     toolChecking: "Wird geprüft: ob es sich auf palaias eigene Werkzeuge beschränken lässt",
     toolCannotConfine: (reason: string) => `Nicht nutzbar: ${reason}`,
     toolCannotConfineNoReason: "Nicht nutzbar: palaia kann es nicht davon abhalten, andere Programme zu starten",

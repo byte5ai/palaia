@@ -180,6 +180,8 @@ export function ModelChooser({
         return t.toolNotInstalled;
       case "signed_out":
         return t.toolSignedOut;
+      case "sign_in_unknown":
+        return t.toolSignInUnknown;
       case "checking":
         return t.toolChecking;
       case "cannot_confine":
