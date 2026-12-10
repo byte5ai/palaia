@@ -316,6 +316,32 @@ POWERSHELL
     esac
 }
 
+# Runs the command for at most $1 seconds, for a computer without timeout(1):
+# a watchdog ends it, and the exit status is 124 then, as timeout(1)'s. The
+# command and the watchdog end with this function, also when the script is
+# interrupted.
+run_for() {
+    local seconds="$1" pid watchdog rc
+    shift
+    "$@" &
+    pid=$!
+    (
+        sleep "${seconds}" &
+        nap=$!
+        trap 'kill "${nap}" 2>/dev/null; exit 0' TERM
+        wait "${nap}" && kill "${pid}" 2>/dev/null
+    ) >/dev/null 2>&1 &
+    watchdog=$!
+    trap 'kill "${pid}" "${watchdog}" 2>/dev/null; exit 130' INT TERM HUP
+    wait "${pid}"
+    rc=$?
+    kill "${watchdog}" 2>/dev/null
+    wait "${watchdog}" 2>/dev/null
+    # 143: killed by the watchdog's TERM.
+    [ "${rc}" -eq 143 ] && rc=124
+    return "${rc}"
+}
+
 # A Linux desktop: zenity (GNOME and most others), else kdialog (KDE). Both
 # exit 0 on OK and 1 on Cancel; zenity 5 when its timeout ran out. kdialog
 # has no timeout of its own, so timeout(1) closes it (exit 124). zenity also
@@ -333,9 +359,12 @@ window_linux() {
         if command -v timeout >/dev/null 2>&1; then
             out="$(timeout "${WINDOW_SECONDS}" kdialog --title palaia \
                 --password "$(msg "${UI_LANG}" "${WINDOW_MSG}" "$1")" </dev/null 2>/dev/null)"
+        elif command -v sleep >/dev/null 2>&1; then
+            out="$(run_for "${WINDOW_SECONDS}" kdialog --title palaia \
+                --password "$(msg "${UI_LANG}" "${WINDOW_MSG}" "$1")" </dev/null 2>/dev/null)"
         else
-            out="$(kdialog --title palaia --password "$(msg "${UI_LANG}" "${WINDOW_MSG}" "$1")" \
-                </dev/null 2>/dev/null)"
+            # No way to end the window by itself: ask on the terminal instead.
+            return 3
         fi
         rc=$?
     else
