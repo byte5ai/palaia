@@ -1,6 +1,6 @@
 """SPEC-701: the helper for the AI tools on the host — its systemd units
 (``v3/deploy/tools-helper/``), how ``get-palaia.sh`` installs it and hands it
-to the container, and the weekly probe of the tools' installer URLs
+to the container, and the probe of the tools' installer URLs
 (``v3/tools/check_ai_tool_installers.py``).
 
 The installer's functions are taken out of the shipped file and run in ``sh``
@@ -854,7 +854,7 @@ def test_the_probe_accepts_only_a_shell_script(server: str) -> None:
 
 
 def test_the_probe_reads_the_real_helpers_table() -> None:
-    """The table the weekly probe checks is the one the Install button runs:
+    """The table the probe checks is the one the Install button runs:
     loaded from the helper's own file, as the workflow does (issue #808)."""
     from palaia_hub.aitools.helper import INSTALLER_URLS
 
@@ -880,11 +880,14 @@ def test_the_probe_reads_the_helpers_table_and_fails_on_a_broken_one(tmp_path: P
             probe.load_installers(good)
 
 
-def test_the_probe_workflow_runs_the_script_weekly_with_read_access_only() -> None:
+def test_the_probe_workflow_runs_the_script_by_hand_with_read_access_only() -> None:
+    """No schedule: the CI standard starts no runner without a change (cost
+    rule 7, issue #841); the regular check runs in the batch
+    (test_release_workflow.py)."""
     workflow = (V3.parent / ".github" / "workflows" / "v3-ai-tools-probe.yml").read_text(
         encoding="utf-8"
     )
-    assert "schedule:" in workflow and "workflow_dispatch:" in workflow
+    assert "schedule:" not in workflow and "workflow_dispatch:" in workflow
     assert "pull_request_target" not in workflow
     assert "contents: read" in workflow and "write" not in workflow
     assert "timeout-minutes: 10" in workflow
