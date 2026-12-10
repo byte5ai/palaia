@@ -1047,7 +1047,7 @@ export interface components {
              * State
              * @enum {string}
              */
-            state: "not_installed" | "signed_out" | "signed_in" | "cannot_confine" | "checking";
+            state: "not_installed" | "signed_out" | "sign_in_unknown" | "signed_in" | "cannot_confine" | "checking";
             /** Ram Warning */
             ram_warning: boolean;
         };

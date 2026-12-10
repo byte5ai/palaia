@@ -124,6 +124,10 @@ ToolState = Literal[
 MOVED_NOTE_NAME = "moved"
 _MOVED_NOTE_MAX_BYTES = 4096
 _ACCOUNT_NAME = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
+#: The states in which a tool a move left behind still needs the person.
+_NOT_YET_SIGNED_IN: frozenset[ToolState] = frozenset(
+    {"not_installed", "signed_out", "sign_in_unknown"}
+)
 
 
 # ---------------------------------------------------------------- shapes
@@ -342,13 +346,13 @@ def _view(result: DetectResult, note: MovedOut | None = None) -> AiToolsView:
         for row in result.tools
     ]
     moved = None
-    # A note about a user the helper still runs as is not a move.
+    # A note about a user the helper still runs as is not a move. A tool the
+    # move left behind stays named until palaia sees it signed in: one whose
+    # sign-in could not be checked just now is not known to be signed in.
     if note is not None and note.from_user != result.helper.user:
         states = {row.tool: row.state for row in tools}
         waiting = [
-            tool
-            for tool in note.tools
-            if states.get(tool, "not_installed") in ("not_installed", "signed_out")
+            tool for tool in note.tools if states.get(tool, "not_installed") in _NOT_YET_SIGNED_IN
         ]
         if waiting:
             moved = MovedOut(from_user=note.from_user, tools=waiting)

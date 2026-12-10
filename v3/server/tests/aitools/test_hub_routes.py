@@ -162,6 +162,16 @@ def test_a_move_names_the_tools_still_to_install_or_sign_in_to(hub: Hub) -> None
     assert hub.client.post("/api/ai-tools/refresh", json={}).json()["moved"] is None
 
 
+def test_a_tool_whose_sign_in_could_not_be_checked_stays_named(hub: Hub) -> None:
+    # The move left no sign-in for palaia's user; a check that could not tell
+    # does not show one, so the tool stays named until palaia sees it signed in.
+    _note(hub, "from=ubuntu\ntools=codex\n")
+    hub.fake.set_tool("codex", found=True, signed_in=None)
+    view = hub.client.get("/api/ai-tools").json()
+    assert {row["tool"]: row["state"] for row in view["tools"]}["codex"] == "sign_in_unknown"
+    assert view["moved"] == {"from_user": "ubuntu", "tools": ["codex"]}
+
+
 def test_without_a_note_nothing_moved(hub: Hub) -> None:
     assert hub.client.get("/api/ai-tools").json()["moved"] is None
     assert hub.client.get("/api/ai-tools/moved").json() is None
