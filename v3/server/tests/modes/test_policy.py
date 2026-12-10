@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import pytest
+from pydantic import BaseModel
 
 from palaia_hub.config import HubConfig
 from palaia_hub.modes.policy import ModeChangeError, build_candidate_config
@@ -105,3 +106,44 @@ def test_untouched_settings_carry_over_from_current() -> None:
 
     assert candidate.port == 9999
     assert candidate.log_level == "debug"
+
+
+def _set_fields(model: BaseModel, path: str = "<root>") -> dict[str, frozenset[str]]:
+    """Which fields each model in ``model``'s tree was given, by path."""
+    tree = {path: frozenset(model.model_fields_set)}
+    for name in type(model).model_fields:
+        value = getattr(model, name)
+        if isinstance(value, BaseModel):
+            tree.update(_set_fields(value, f"{path}.{name}"))
+            continue
+        if isinstance(value, dict):
+            children = list(value.items())
+        elif isinstance(value, (list, tuple)):
+            children = list(enumerate(value))
+        else:
+            continue
+        for index, child in children:
+            if isinstance(child, BaseModel):
+                tree.update(_set_fields(child, f"{path}.{name}[{index}]"))
+    return tree
+
+
+def test_a_candidate_leaves_every_unset_setting_unset() -> None:
+    """The candidate is the configuration the hub would load: what neither
+    the file nor the change set stays unset, at every level (rc16 review —
+    a default ``model.choice: none`` must not become a saved "No model")."""
+    current = HubConfig.model_validate(
+        {"mode": "locked", "curator": {"enabled": True}, "oauth": {"access_token_ttl": 600}}
+    )
+
+    candidate = build_candidate_config(
+        current,
+        {"mode": "cloud", "oauth": {"enabled": True, "issuer": "https://hub.example.com"}},
+    )
+
+    expected = _set_fields(current)
+    expected["<root>"] = expected["<root>"] | {"mode"}
+    expected["<root>.oauth"] = expected["<root>.oauth"] | {"enabled", "issuer"}
+    assert _set_fields(candidate) == expected
+    assert candidate.model.declined is False
+    assert candidate.oauth.access_token_ttl == 600

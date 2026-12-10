@@ -1388,6 +1388,21 @@ def _read_env_values() -> dict[str, Any]:
     return values
 
 
+def config_input(config: HubConfig) -> dict[str, Any]:
+    """The input that validates back into ``config``: only what was set.
+
+    For rebuilding a config with changes on top. A full ``model_dump``
+    spells every default out, and the rebuilt model then reports each of
+    them as set — but the hub tells a setting someone chose from one nobody
+    set: a saved "No model" from no model ever chosen
+    (:attr:`ModelSettings.declined`), a ``curator.runner_command`` from the
+    default (:func:`palaia_hub.aitools.runner.runner_override`). With
+    ``exclude_unset`` the dump holds, at every level, only what the file,
+    the environment or a caller gave, so a rebuild keeps the rest a default.
+    """
+    return config.model_dump(mode="json", exclude_unset=True)
+
+
 def apply_config_overrides(config: HubConfig, overrides: Mapping[str, object]) -> HubConfig:
     """Return ``config`` with ``overrides`` applied *and re-validated* (issue #327).
 
@@ -1395,16 +1410,17 @@ def apply_config_overrides(config: HubConfig, overrides: Mapping[str, object]) -
     --host 0.0.0.0`` on a ``mode: cloud`` config used to start a hub the
     policy in :meth:`HubConfig._check_operating_mode_policy` exists to
     refuse — and ``deploy/entrypoint.sh`` takes exactly that path. Rebuilding
-    the model from its own dump plus the overrides runs the same checks
-    ``load_config`` runs; a refusal is a :class:`ConfigError` with the same
-    "Fix:" wording, attributed to the command line rather than a file.
+    the model from its own set values (:func:`config_input`) plus the
+    overrides runs the same checks ``load_config`` runs; a refusal is a
+    :class:`ConfigError` with the same "Fix:" wording, attributed to the
+    command line rather than a file.
 
     Raises:
         ConfigError: the merged configuration is invalid.
     """
     if not overrides:
         return config
-    merged = {**config.model_dump(mode="json"), **overrides}
+    merged = {**config_input(config), **overrides}
     try:
         return HubConfig.model_validate(merged)
     except ValidationError as exc:
