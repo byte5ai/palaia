@@ -40,6 +40,15 @@ capability a user would notice.
   change a rule's bot and chat too, as the dashboard can, instead of
   failing to find the rule. (#806)
 
+### Fixed
+
+- **The dashboard import imports only the zip you checked.** Picking
+  another zip or memory while a check was still running could show the old
+  check and then import the new zip unchecked; now only a check of what is
+  chosen counts. And when the connection drops during an import, the page
+  says palaia may still be importing and to check again, instead of "can't
+  reach palaia". (#765)
+
 ## 3.0.0-rc15 — 2026-12-09 (release candidate)
 
 Choose between releases and test versions and update palaia with one click
