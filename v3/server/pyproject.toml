@@ -12,6 +12,12 @@ dependencies = [
     "pyyaml>=6.0",
     "platformdirs>=4.2",
     "fastmcp==3.4.11",
+    # Issue #850: fastmcp resolves every tool function's dependencies through
+    # uncalled-for, whose caches held each function — and everything its
+    # closure holds — forever before 0.6.2. Every profile rebuild (profile
+    # editor, marketplace install, an external server going up or down)
+    # builds new tool closures, so a long-running hub grew without bound.
+    "uncalled-for>=0.6.2",
     "watchfiles>=0.22",
     "argon2-cffi>=23.1",
     "sqlite-vec>=0.1.6",

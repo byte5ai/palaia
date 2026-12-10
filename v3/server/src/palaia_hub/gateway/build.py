@@ -24,6 +24,13 @@ Binding findings this module follows exactly (SPEC-002,
   ``FastMCP.as_proxy()`` (Q1). Building them is the async caller's job so
   that this function stays synchronous and, more importantly, so that no
   network round-trip can ever happen inside a profile build.
+- **A profile build creates no tool function** (issue #850). FastMCP keeps
+  two wrappers and a pydantic ``TypeAdapter`` per tool *function*, in
+  module-level caches of 5000 entries, and ``DynamicGateway`` rebuilds
+  profiles at runtime. So every tool a profile mounts comes from a server
+  built once (the vault servers, :class:`ToolServers`, the admin server) or
+  is a module-level function that reads its profile from the server it runs
+  on (``memory_status``, ``find_tool``/``invoke_tool``, the MCP App pages).
 """
 
 from __future__ import annotations
@@ -55,7 +62,7 @@ from .messenger_tools import build_messenger_server
 from .naming import resolve_tool_names
 from .semantic_routing import build_semantic_routing_server
 from .stash_tools import build_stash_server
-from .status_tool import register_memory_status
+from .status_tool import ProfileServer, register_memory_status
 from .telegram_tools import build_telegram_server
 from .vault_protocol import VaultService
 
@@ -130,6 +137,72 @@ class GatewayASGI:
     vault_servers: dict[str, FastMCP]
 
 
+class ToolServers:
+    """The hub-wide tool families a gateway mounts, each server built once.
+
+    Stash (SPEC-301), session directory (SPEC-402), messenger (SPEC-403) and
+    Telegram (issue #411) tools are closures over their service. FastMCP
+    caches a wrapper and a pydantic ``TypeAdapter`` per tool function (5000
+    entries per cache), so building these servers anew in every profile
+    build handed it a fresh set of closures on every runtime rebuild — every
+    profile edit, marketplace install, and every time an external server went
+    up or down — and a long-running hub grew with each one (issue #850).
+    Built here once, they are mounted into every profile that asks for them,
+    exactly as the vault servers already are.
+
+    A family whose service is ``None`` has no server: a profile with the flag
+    set mounts nothing ("flag ahead of the service", see
+    :func:`build_gateway`). The Telegram tools are one server per profile
+    path, because the path is the identity the connector's outbound grant is
+    keyed by.
+    """
+
+    def __init__(
+        self,
+        *,
+        stash_service: StashService | None = None,
+        directory_service: DirectoryService | None = None,
+        messenger_service: MessengerService | None = None,
+        telegram_service: TelegramService | None = None,
+    ) -> None:
+        self._stash_service = stash_service
+        self._directory_service = directory_service
+        self._messenger_service = messenger_service
+        self._telegram_service = telegram_service
+        self._stash: FastMCP | None = None
+        self._directory: FastMCP | None = None
+        self._messenger: FastMCP | None = None
+        self._telegram: dict[str, FastMCP] = {}
+
+    def stash(self) -> FastMCP | None:
+        if self._stash is None and self._stash_service is not None:
+            self._stash = build_stash_server(self._stash_service)
+        return self._stash
+
+    def directory(self) -> FastMCP | None:
+        if self._directory is None and self._directory_service is not None:
+            self._directory = build_directory_server(self._directory_service)
+        return self._directory
+
+    def messenger(self) -> FastMCP | None:
+        if self._messenger is None and self._messenger_service is not None:
+            self._messenger = build_messenger_server(self._messenger_service)
+        return self._messenger
+
+    def telegram(self, profile_path: str) -> FastMCP | None:
+        if self._telegram_service is None:
+            return None
+        server = self._telegram.get(profile_path)
+        if server is None:
+            server = build_telegram_server(self._telegram_service, profile=profile_path)
+            self._telegram[profile_path] = server
+        return server
+
+    def forget_profile(self, profile_path: str) -> None:
+        """Drop what was built for a profile path that no longer exists."""
+        self._telegram.pop(profile_path, None)
+
+
 def _build_vault_servers(
     config: GatewayConfig, vault_services: Mapping[str, VaultService]
 ) -> dict[str, FastMCP]:
@@ -152,15 +225,14 @@ def _build_profile_server(
     vault_servers: Mapping[str, FastMCP],
     auth: TokenVerifier | None,
     middleware: Sequence[Middleware] = (),
-    stash_service: StashService | None = None,
+    *,
+    tool_servers: ToolServers | None = None,
     upstream_mounts: Mapping[str, UpstreamMount] | None = None,
-    directory_service: DirectoryService | None = None,
-    messenger_service: MessengerService | None = None,
-    telegram_service: TelegramService | None = None,
     vault_services: Mapping[str, VaultService] | None = None,
     client_usage: ClientUsageStore | None = None,
     admin_server: FastMCP | None = None,
 ) -> FastMCP:
+    tools = tool_servers if tool_servers is not None else ToolServers()
     # SPEC-302 deliverable #6, second half of the fence: `ProfileConfig`
     # already refuses to *hold* upstreams on the curator path, so reaching
     # this line means a caller built the profile some other way. Fail
@@ -218,7 +290,14 @@ def _build_profile_server(
     # 6750-compliant 401 + WWW-Authenticate. `None` (the default) preserves
     # this SPEC's exact prior behavior: no auth at all, same as before this
     # parameter existed.
-    server = FastMCP(name=f"palaia-gateway-{profile.path}", instructions=instructions, auth=auth)
+    server = ProfileServer(
+        profile=profile.path,
+        vaults=vault_configs,
+        vault_services=vault_services,
+        name=f"palaia-gateway-{profile.path}",
+        instructions=instructions,
+        auth=auth,
+    )
     # `middleware` (SPEC-206): per-profile request middleware, applied here
     # rather than after the fact, so a profile *rebuilt* at runtime
     # (DynamicGateway) never comes back without the policy it was mounted
@@ -245,39 +324,33 @@ def _build_profile_server(
     # can check which memories it may use instead of guessing. Not on the
     # curator profile, whose middleware would refuse it anyway.
     if vault_configs and profile.path != CURATOR_PROFILE_PATH:
-        register_memory_status(
-            server,
-            profile=profile.path,
-            vaults=vault_configs,
-            services=vault_services or {},
-        )
+        register_memory_status(server)
     # `profile.stash` (SPEC-301): mount the stash tool family's five tools
     # (unnamespaced — see gateway/stash_tools.py's module docstring) into
     # *this* profile too, alongside its vaults, so one MCP connection
-    # carries both. `stash_service is None` (no hub-wide stash configured
-    # at all) silently mounts nothing, same as a profile with `stash: false`
-    # — a profile never fails to build just because the flag is set ahead
-    # of the service existing.
-    if profile.stash and stash_service is not None:
-        server.mount(build_stash_server(stash_service))
-    # `profile.directory` (SPEC-402): same opt-in shape as stash above —
-    # `directory_service is None` (no hub-wide directory configured at
-    # all) silently mounts nothing, so a profile with `directory: true`
-    # ahead of the service existing never fails to build.
-    if profile.directory and directory_service is not None:
-        server.mount(build_directory_server(directory_service))
+    # carries both. No hub-wide stash configured at all silently mounts
+    # nothing, same as a profile with `stash: false` — a profile never fails
+    # to build just because the flag is set ahead of the service existing.
+    if profile.stash and (stash_server := tools.stash()) is not None:
+        server.mount(stash_server)
+    # `profile.directory` (SPEC-402): same opt-in shape as stash above — no
+    # hub-wide directory configured at all silently mounts nothing, so a
+    # profile with `directory: true` ahead of the service existing never
+    # fails to build.
+    if profile.directory and (directory_server := tools.directory()) is not None:
+        server.mount(directory_server)
     # `profile.messenger` (SPEC-403): same opt-in shape again. The curator
     # path is already fenced off above, so reaching here means this is an
     # ordinary profile a client connects to.
-    if profile.messenger and messenger_service is not None:
-        server.mount(build_messenger_server(messenger_service))
+    if profile.messenger and (messenger_server := tools.messenger()) is not None:
+        server.mount(messenger_server)
     # `profile.telegram` (issue #411): same opt-in shape again, with one
     # difference that matters — the tools are built *for this profile path*,
     # because the path is the identity the connector's outbound grant is
     # keyed by. There is no ambient caller here; a profile can only ever
     # send as itself.
-    if profile.telegram and telegram_service is not None:
-        server.mount(build_telegram_server(telegram_service, profile=profile.path))
+    if profile.telegram and (telegram_server := tools.telegram(profile.path)) is not None:
+        server.mount(telegram_server)
     # SPEC-302: external servers, namespaced and renamable exactly like a
     # vault's tool family. `tool_names` values are pre-namespace (FINDINGS
     # Q4) — the one composition rule `gateway.naming` owns, applied here
@@ -333,15 +406,20 @@ def _attach_app_resources(server: FastMCP) -> None:
     the identical resource URI twice when a profile includes more than one
     vault — ``server.mount()`` would otherwise aggregate two providers each
     claiming the same URI.
+
+    The two functions are module-level, so a rebuilt profile registers the
+    same two again (see the module docstring's last bullet).
     """
+    server.resource(RECALL_EXPLORER_URI, name="recall_explorer_app")(_recall_explorer_resource)
+    server.resource(REVIEW_QUEUE_URI, name="review_queue_app")(_review_queue_resource)
 
-    @server.resource(RECALL_EXPLORER_URI, name="recall_explorer_app")
-    def _recall_explorer_resource() -> str:
-        return render_recall_explorer_html()
 
-    @server.resource(REVIEW_QUEUE_URI, name="review_queue_app")
-    def _review_queue_resource() -> str:
-        return render_review_queue_html()
+def _recall_explorer_resource() -> str:
+    return render_recall_explorer_html()
+
+
+def _review_queue_resource() -> str:
+    return render_review_queue_html()
 
 
 def build_gateway(
@@ -409,6 +487,12 @@ def build_gateway(
     :class:`GatewayConfig`'s own validators before this function is reached.
     """
     vault_servers = _build_vault_servers(config, vault_services)
+    tool_servers = ToolServers(
+        stash_service=stash_service,
+        directory_service=directory_service,
+        messenger_service=messenger_service,
+        telegram_service=telegram_service,
+    )
 
     mounts: dict[str, ASGIApp] = {}
     profile_servers: dict[str, FastMCP] = {}
@@ -422,11 +506,8 @@ def build_gateway(
             vault_servers,
             auth,
             middleware,
-            stash_service,
-            upstream_mounts,
-            directory_service,
-            messenger_service,
-            telegram_service,
+            tool_servers=tool_servers,
+            upstream_mounts=upstream_mounts,
             vault_services=vault_services,
             client_usage=client_usage,
             admin_server=admin_server,
@@ -451,6 +532,7 @@ def build_gateway(
 __all__ = [
     "GatewayASGI",
     "GatewayConfigError",
+    "ToolServers",
     "UpstreamMount",
     "build_gateway",
     "upstream_identity_block",

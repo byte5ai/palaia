@@ -99,6 +99,7 @@ from ..upstream.models import UpstreamConfig
 from ..upstream.service import UpstreamCredentialError, UpstreamService
 from .build import (
     GatewayConfigError,
+    ToolServers,
     UpstreamMount,
     _build_profile_server,
     _build_vault_servers,
@@ -279,10 +280,15 @@ class DynamicGateway:
         self._token_verifiers: dict[str, TokenVerifier] = dict(token_verifiers or {})
         self._auth_provider_factory = auth_provider_factory
         self._profile_middleware: dict[str, Sequence[Middleware]] = dict(profile_middleware or {})
-        self._stash_service = stash_service
-        self._directory_service = directory_service
-        self._messenger_service = messenger_service
-        self._telegram_service = telegram_service
+        #: The stash, directory, messenger and Telegram tool servers, built
+        #: once and mounted into every rebuild (issue #850: a rebuild must
+        #: not hand FastMCP new tool functions — see ``ToolServers``).
+        self._tool_servers = ToolServers(
+            stash_service=stash_service,
+            directory_service=directory_service,
+            messenger_service=messenger_service,
+            telegram_service=telegram_service,
+        )
         #: Issue #524: memory lookups/saves per client, counted on every
         #: profile this gateway builds (and rebuilds).
         self._client_usage = client_usage
@@ -665,6 +671,7 @@ class DynamicGateway:
                 update={"profiles": [p for p in self._config.profiles if p.path != path]}
             )
             await self._request_unmount(path)
+            self._tool_servers.forget_profile(path)
 
     async def register_upstream(self, upstream: UpstreamConfig) -> None:
         """Add or replace an external server in this gateway's own config.
@@ -798,11 +805,8 @@ class DynamicGateway:
             self._vault_servers,
             auth,
             middleware,
-            stash_service=self._stash_service,
+            tool_servers=self._tool_servers,
             upstream_mounts=upstream_mounts,
-            directory_service=self._directory_service,
-            messenger_service=self._messenger_service,
-            telegram_service=self._telegram_service,
             vault_services=self._vault_services,
             client_usage=self._client_usage,
             admin_server=self._admin_server,

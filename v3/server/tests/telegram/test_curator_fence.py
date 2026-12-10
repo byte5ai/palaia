@@ -23,7 +23,7 @@ from palaia_hub.curator.profile import (
     curator_profile_middleware,
     curator_tool_actions,
 )
-from palaia_hub.gateway.build import GatewayConfigError, _build_profile_server
+from palaia_hub.gateway.build import GatewayConfigError, ToolServers, _build_profile_server
 from palaia_hub.gateway.config import GatewayConfig, ProfileConfig, VaultMountConfig
 from palaia_hub.gateway.dynamic import DynamicGateway
 from palaia_hub.gateway.fake_vault import FakeVaultService
@@ -134,7 +134,9 @@ def test_the_builder_refuses_even_a_profile_built_around_the_schema(
         upstreams=[],
     )
     with pytest.raises(GatewayConfigError, match="Telegram"):
-        _build_profile_server(sneaky, config, {}, None, telegram_service=service)
+        _build_profile_server(
+            sneaky, config, {}, None, tool_servers=ToolServers(telegram_service=service)
+        )
 
 
 def test_the_curator_action_map_never_learns_a_telegram_tool() -> None:

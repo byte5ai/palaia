@@ -27,9 +27,10 @@ curator's own actions and refuses anything else.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from typing import Any
 
 from fastmcp import FastMCP
-from fastmcp.server.dependencies import get_access_token
+from fastmcp.server.dependencies import get_access_token, get_server
 from fastmcp.tools.base import ToolResult
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, ConfigDict
@@ -112,16 +113,32 @@ def _summary(result: MemoryStatusResult) -> str:
     return "\n".join(lines)
 
 
-def register_memory_status(
-    server: FastMCP,
-    *,
-    profile: str,
-    vaults: Sequence[VaultMountConfig],
-    services: Mapping[str, VaultService],
-) -> None:
-    """Add ``memory_status`` to one profile's server."""
+class ProfileServer(FastMCP):
+    """One profile's FastMCP server, carrying what its ``memory_status`` reports on.
 
-    @server.tool(
+    Issue #850: ``memory_status`` is one module-level function, registered
+    again on every rebuilt profile, that finds its profile through the server
+    it runs on. A closure per build stayed in FastMCP's per-function caches,
+    and the hub grew with every runtime rebuild.
+    """
+
+    def __init__(
+        self,
+        *,
+        profile: str,
+        vaults: Sequence[VaultMountConfig] = (),
+        vault_services: Mapping[str, VaultService] | None = None,
+        **kwargs: Any,
+    ) -> None:
+        super().__init__(**kwargs)
+        self.palaia_profile = profile
+        self.palaia_vaults = tuple(vaults)
+        self.palaia_vault_services: Mapping[str, VaultService] = vault_services or {}
+
+
+def register_memory_status(server: ProfileServer) -> None:
+    """Add ``memory_status`` to one profile's server."""
+    server.tool(
         name=TOOL_NAME,
         description=(
             "Check which palaia memories this connection can use, before "
@@ -131,37 +148,50 @@ def register_memory_status(
             "Cheap: reads no note and runs no search."
         ),
         annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True),
-    )
-    async def memory_status() -> ToolResult:
-        token = get_access_token()
-        memories: list[MemoryAccess] = []
-        for vault in vaults:
-            read, write = _access(vault.key)
-            entry = MemoryAccess(
-                memory=vault.key,
-                purpose=vault.purpose or "",
-                tool_prefix=f"{vault.namespace}_",
-                read=read,
-                write=write,
-            )
-            service = services.get(vault.key)
-            if service is not None:
-                try:
-                    status = await service.status()
-                except VaultServiceError as exc:
-                    entry.search_note = f"the vault could not report its status: {exc}"
-                else:
-                    entry.notes = status.notes
-                    entry.search = status.search
-                    entry.search_note = status.search_note
-            memories.append(entry)
-        result = MemoryStatusResult(
-            hub_version=__version__,
-            profile=profile,
-            client=None if token is None else token.subject,
-            memories=memories,
+    )(memory_status)
+
+
+async def memory_status() -> ToolResult:
+    # FastMCP runs a tool with the server it is registered on as the current
+    # server, also when a parent or a semantic-routing router calls it.
+    server = get_server()
+    if not isinstance(server, ProfileServer):
+        raise RuntimeError("memory_status runs only on a profile's own server")
+    token = get_access_token()
+    memories: list[MemoryAccess] = []
+    for vault in server.palaia_vaults:
+        read, write = _access(vault.key)
+        entry = MemoryAccess(
+            memory=vault.key,
+            purpose=vault.purpose or "",
+            tool_prefix=f"{vault.namespace}_",
+            read=read,
+            write=write,
         )
-        return ToolResult(content=_summary(result), structured_content=result.model_dump())
+        service = server.palaia_vault_services.get(vault.key)
+        if service is not None:
+            try:
+                status = await service.status()
+            except VaultServiceError as exc:
+                entry.search_note = f"the vault could not report its status: {exc}"
+            else:
+                entry.notes = status.notes
+                entry.search = status.search
+                entry.search_note = status.search_note
+        memories.append(entry)
+    result = MemoryStatusResult(
+        hub_version=__version__,
+        profile=server.palaia_profile,
+        client=None if token is None else token.subject,
+        memories=memories,
+    )
+    return ToolResult(content=_summary(result), structured_content=result.model_dump())
 
 
-__all__ = ["TOOL_NAME", "MemoryAccess", "MemoryStatusResult", "register_memory_status"]
+__all__ = [
+    "TOOL_NAME",
+    "MemoryAccess",
+    "MemoryStatusResult",
+    "ProfileServer",
+    "register_memory_status",
+]
