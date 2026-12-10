@@ -138,6 +138,12 @@ PALAIA_INSTALLED_BY PALAIA_CONTAINER_NAME"
 HARDEN_FILE="/opt/palaia/harden.sh"
 # What runs in the service: $1 log, $2 pid file, $3 options, $4 install,
 # $5 status file. Its name (palaia-install) marks it in the process list.
+# When the install ends, `sync` puts everything it wrote (the services, the
+# updater and its settings) on disk before the status says it ended: a power
+# cut right after an install leaves no empty file behind (issue #829). The
+# status comes before the pid file goes, never after (issue #750): once the
+# pid file is gone the status is complete, and a new install cannot start
+# while this one has not written its status yet.
 # shellcheck disable=SC2016
 INSTALL_RUNNER='exec </dev/null >>"$1" 2>&1
 echo "$$" > "$2.new"
@@ -147,6 +153,7 @@ export HOME
 if [ -f "$3" ]; then set -a; . "$3"; set +a; rm -f "$3"; fi
 status=0
 sh "$4" || status=$?
+sync
 echo "$status" > "$5"
 rm -f "$2"
 exit "$status"'

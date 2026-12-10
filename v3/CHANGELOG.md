@@ -91,6 +91,14 @@ capability a user would notice.
   a check that took too long no longer reads as an expired Grok sign-in, so
   tidying up no longer stops for the wrong reason, and a run that really
   failed counts as failed. (#808)
+- **palaia starts again after a power cut right after it was set up.** The
+  keys and settings palaia writes once (the key that encrypts your saved
+  passwords, the sign-in key, the default settings, the list of installed
+  add-ons) are now on the disk before palaia uses them, and the installer
+  writes everything it changed to the disk before it says it is done. A key
+  file an earlier version left empty after such a power cut no longer keeps
+  palaia from starting: palaia makes a new one, as long as nothing was saved
+  with the old one. (#829)
 
 ## 3.0.0-rc15 — 2026-12-09 (release candidate)
 

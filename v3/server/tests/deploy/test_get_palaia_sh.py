@@ -710,8 +710,24 @@ def _launch_env(tmp_path: Path, payload: Path, *, systemd_run: bool) -> dict[str
             encoding="utf-8",
         )
         _stub(tmp_path, "systemd-run", f'exec "{sys.executable}" "{runner}" "$@"\n')
-    (tmp_path / "bin").mkdir(exist_ok=True)
+    # Stands in for sync (#829): notes what the status file held when the
+    # runner flushed the disks, instead of flushing this machine's.
+    _stub(
+        tmp_path,
+        "sync",
+        f'printf "sync, status=%s\\n" "$(cat "{_status_file(tmp_path)}" 2>/dev/null || echo none)"'
+        f' >> "{_order_log(tmp_path)}"\n',
+    )
     return {"PATH": f"{tmp_path / 'bin'}{os.pathsep}{tools}", "PAYLOAD": str(payload)}
+
+
+def _status_file(tmp_path: Path) -> Path:
+    return tmp_path / "run" / "palaia-install.status"
+
+
+def _order_log(tmp_path: Path) -> Path:
+    """What the runner's stubbed sync and rm saw, in the order they ran."""
+    return tmp_path / "order.log"
 
 
 def _payload(tmp_path: Path, body: str, name: str = "payload.sh", *, complete: bool = True) -> Path:
@@ -738,17 +754,41 @@ def _wait_for(path: Path, seconds: float = 20) -> None:
         time.sleep(0.05)
 
 
+def _wait_until_gone(path: Path, seconds: float = 20) -> None:
+    deadline = time.monotonic() + seconds
+    while path.exists():
+        assert time.monotonic() < deadline, f"{path} never went away"
+        time.sleep(0.05)
+
+
 @pytest.mark.parametrize("systemd_run", [False, True])
 def test_the_install_finishes_after_the_session_that_started_it_is_gone(
     tmp_path: Path, systemd_run: bool
 ) -> None:
     """#646: `ssh server 'curl … | sh'` ends (timeout, dropped connection):
     its output pipe closes. The install goes on to its end, its log has every
-    line, and its status is kept for whoever looks next."""
+    line, and its status is kept for whoever looks next.
+
+    #750: the runner writes the status, then removes its pid file; whoever
+    waits for the end waits for the pid file to go. A slow `rm` (1 s here)
+    turned that gap into a flaky check. #829: before the status, `sync`."""
     if systemd_run and not Path("/run/systemd/system").is_dir():
         pytest.skip("the systemd-run path is taken only where systemd runs")
     payload = _payload(tmp_path, TICKING)
     env = {**_launch_env(tmp_path, payload, systemd_run=systemd_run)}
+    status = _status_file(tmp_path)
+    pidfile = tmp_path / "run" / "palaia-install.pid"
+    real_rm = shutil.which("rm")
+    _stub(
+        tmp_path,
+        "rm",
+        'for a in "$@"; do case "$a" in */palaia-install.pid)\n'
+        f'  printf "pid file goes, status=%s\\n" "$(cat "{status}" 2>/dev/null || echo none)"'
+        f' >> "{_order_log(tmp_path)}"\n'
+        "  sleep 1 ;;\n"
+        "esac; done\n"
+        f'exec "{real_rm}" "$@"\n',
+    )
     env["PALAIA_SETUP_CODE"] = "ABCD-EFGH-JKLM"
     proc = subprocess.Popen(
         ["sh", "-c", _launcher(tmp_path)],
@@ -767,16 +807,20 @@ def test_the_install_finishes_after_the_session_that_started_it_is_gone(
     proc.stdout.close()  # the session is gone
     proc.wait(timeout=30)
 
-    status = tmp_path / "run" / "palaia-install.status"
     _wait_for(status)
+    _wait_until_gone(pidfile)  # the runner is done once its pid file is gone
     assert status.read_text(encoding="utf-8").strip() == "0"
+    # Flushed while no status existed; the pid file went once it was complete.
+    assert _order_log(tmp_path).read_text(encoding="utf-8").splitlines() == [
+        "sync, status=none",
+        "pid file goes, status=0",
+    ]
     log = (tmp_path / "install.log").read_text(encoding="utf-8")
     assert "install started, code=ABCD-EFGH-JKLM" in log
     assert "step 39" in log
     assert "palaia: done ✓  Open http://palaia/" in log
     assert stat.S_IMODE((tmp_path / "install.log").stat().st_mode) == 0o600
-    # Nothing is left running, and the options file is gone.
-    assert not (tmp_path / "run" / "palaia-install.pid").exists()
+    # The options file is gone.
     assert not (tmp_path / "run" / "palaia-install.env").exists()
     if systemd_run:
         call = (tmp_path / "systemd-run.log").read_text(encoding="utf-8")

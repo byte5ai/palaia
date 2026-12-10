@@ -17,8 +17,11 @@ hidden here.
 **On-disk shape.** ``<home>/oauth/signing-key.pem`` holds the PKCS#8 private
 key, created ``0600`` in a ``0700`` directory, both enforced on every load
 (a key that was widened by hand is narrowed again rather than trusted). The
-file is created with ``O_CREAT | O_EXCL`` and an explicit mode so the key
-material is never briefly world-readable between ``open`` and ``chmod``.
+file is created ``0600`` from the start, never replaces an existing key, and
+is on disk before the hub signs with it
+(:func:`palaia_hub.vault.atomic.atomic_create_bytes`; issue #829). A key
+file that holds nothing, what a power cut right after the first start left
+before that fix, is replaced by a new key.
 
 **Rotation** is deliberately not automated in this SPEC: ``kid`` is the
 key's RFC 7638 thumbprint, so a new key gets a new ``kid`` and the JWKS can
@@ -29,7 +32,6 @@ action (a Phase-2 follow-up), not something to do behind their back.
 from __future__ import annotations
 
 import logging
-import os
 import time
 from pathlib import Path
 from typing import Any
@@ -43,6 +45,7 @@ from joserfc.jwk import ECKey
 # not re-implemented — and still importable from here, because every
 # existing caller reaches for these names at this address.
 from ..security.files import DIR_MODE, FILE_MODE, enforce_private_mode
+from ..vault.atomic import atomic_create_bytes, atomic_write_bytes, is_blank
 
 logger = logging.getLogger("palaia_hub.oauth.keys")
 
@@ -89,7 +92,23 @@ class SigningKey:
         path = directory / SIGNING_KEY_FILE
         if path.exists():
             enforce_private_mode(path, FILE_MODE)
-            key = ECKey.import_key(path.read_bytes())
+            pem = path.read_bytes()
+            if is_blank(pem):
+                # Issue #829: the key never reached the disk. Tokens it signed
+                # before the cut stop verifying, and apps fetch new ones.
+                key = ECKey.generate_key(CURVE)
+                atomic_write_bytes(path, key.as_pem(private=True))
+                enforce_private_mode(path, FILE_MODE)
+                logger.warning(
+                    "%s was empty: a start was cut off (a power cut or a crash) before "
+                    "the key reached the disk, so palaia made a new %s signing key. "
+                    "Access tokens issued before stop working; connected apps renew "
+                    "them or sign in again.",
+                    path,
+                    ALGORITHM,
+                )
+                return cls(key)
+            key = ECKey.import_key(pem)
             if key.curve_name != CURVE:
                 raise ValueError(
                     f"{path}: signing key uses curve {key.curve_name!r}, but palaia "
@@ -99,14 +118,10 @@ class SigningKey:
                 )
             return cls(key)
         key = ECKey.generate_key(CURVE)
-        pem = key.as_pem(private=True)
-        # O_EXCL: never overwrite an existing key, and never let the file
-        # exist with default (umask-derived) permissions even momentarily.
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, FILE_MODE)
-        try:
-            os.write(fd, pem)
-        finally:
-            os.close(fd)
+        # Never overwrites an existing key, never exists with umask-derived
+        # permissions, and is on disk before the first token is signed.
+        if not atomic_create_bytes(path, key.as_pem(private=True)):
+            return cls.load_or_create(home)
         enforce_private_mode(path, FILE_MODE)
         logger.info("generated a new %s signing key at %s", ALGORITHM, path)
         return cls(key)
