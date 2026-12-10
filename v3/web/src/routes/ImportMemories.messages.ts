@@ -29,7 +29,7 @@ export const importMessages = defineMessages("importMemories", {
     checking: "Checking…",
     ambiguousTitle: "Which tool does this come from?",
     ambiguousText: (names: string) =>
-      `These files fit ${names} equally well. Choose the tool under “Comes from” and check again.`,
+      `These files could come from more than one tool: ${names}. Choose the right one under “Comes from” and check again.`,
     errorTitle: "That didn't work",
     previewTitle: "What an import would do",
     summary: (memory: string, source: string) => `Into “${memory}”, read as ${source}.`,
@@ -83,7 +83,7 @@ export const importMessages = defineMessages("importMemories", {
     checking: "Wird geprüft …",
     ambiguousTitle: "Aus welchem Tool stammt das?",
     ambiguousText: (names: string) =>
-      `Diese Dateien passen gleich gut zu ${names}. Wähl das Tool unter „Stammt aus“ und prüf noch einmal.`,
+      `Diese Dateien können aus mehr als einem Tool stammen: ${names}. Wähl unter „Stammt aus“ das richtige und prüf noch einmal.`,
     errorTitle: "Das hat nicht geklappt",
     previewTitle: "Was ein Import bewirken würde",
     summary: (memory: string, source: string) => `In „${memory}“, gelesen als ${source}.`,

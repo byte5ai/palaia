@@ -91,6 +91,15 @@ capability a user would notice.
   closed.** A login started on the page and finished after the page had
   closed still added the server to that Tailscale network. Closing the page
   now ends a login that is still waiting at Tailscale. (#751)
+- **Links inside code blocks of a list stay as written when you import
+  notes.** A code block that opens a list item (Logseq writes every code
+  block that way) was not recognised as code, so a link in it was rewritten
+  and the links after it were left unchanged. (#847)
+- **The question "Which tool does this come from?" no longer says the files
+  fit "equally well".** It now says the files could come from more than one
+  tool, which is true also when a notes folder holds files another tool
+  writes. (#848)
+
 - **Registry add-ons start with the settings their listing declares.** A
   listed add-on that names a setting with a fixed value or a default (for
   example a mode) now gets it; before, the add-on started without it and
