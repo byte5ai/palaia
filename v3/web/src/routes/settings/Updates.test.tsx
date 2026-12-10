@@ -8,6 +8,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { ToastProvider } from "../../components/Toast";
 import type { UpdateCheckResponse, UpdateStatus } from "../../lib/api/client";
 import { api, ApiError } from "../../lib/api/client";
 import { __version__ } from "../../version";
@@ -35,9 +36,11 @@ const UP_TO_DATE: UpdateCheckResponse = {
   deployment: "unknown",
   reason: null,
   guidance: {
-    kind: "manual",
-    message: "Pull the new image for your channel and recreate the container.",
+    kind: "link",
+    message:
+      "palaia doesn't know how it was installed here, so it can't show you the one command for it. The update guide shows the steps for each way to install palaia.",
     commands: [],
+    docs_url: "https://palaia.byte5.ai/docs/install/#later-updating",
   },
   updater_present: false,
 };
@@ -55,7 +58,9 @@ function setLanguages(languages: string[]) {
 function mount() {
   return render(
     <MemoryRouter>
-      <Updates />
+      <ToastProvider>
+        <Updates />
+      </ToastProvider>
     </MemoryRouter>,
   );
 }
@@ -121,23 +126,50 @@ describe("Settings › Updates", () => {
     expect(check).toHaveBeenCalledTimes(2);
   });
 
-  it("without an updater shows the instructions, never 'Update now'", async () => {
-    vi.spyOn(api, "updateStatus").mockResolvedValue({ ...STATUS, deployment: "compose" });
+  it("without an updater shows the one command with a copy button, never 'Update now'", async () => {
+    vi.spyOn(api, "updateStatus").mockResolvedValue({ ...STATUS, deployment: "installer" });
     vi.spyOn(api, "updateCheck").mockResolvedValue({
       ...AVAILABLE,
-      deployment: "compose",
+      deployment: "installer",
       guidance: {
         kind: "command",
-        message: "Run the update helper, then restart the container:",
-        commands: ["palaia update", "docker compose pull", "docker compose up -d"],
+        message:
+          "Run this command once on your palaia server. It installs version 9.0.0 and the update button.",
+        commands: ["curl -fsSL https://get.palaia.ai | sh"],
+        docs_url: "https://palaia.byte5.ai/docs/install/#later-updating",
       },
     });
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.defineProperty(window, "isSecureContext", { value: true, configurable: true });
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
 
     mount();
 
     expect(await screen.findByText("How to update")).toBeInTheDocument();
-    expect(screen.getByText(/docker compose pull/)).toBeInTheDocument();
+    expect(screen.getByText(/Run this command once on your palaia server/)).toBeInTheDocument();
+    expect(screen.getByText("curl -fsSL https://get.palaia.ai | sh").tagName).toBe("CODE");
     expect(screen.queryByRole("button", { name: "Update now" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Copy the command" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("curl -fsSL https://get.palaia.ai | sh"));
+    expect(screen.getByRole("link", { name: "More in the update guide" })).toHaveAttribute(
+      "href",
+      "https://palaia.byte5.ai/docs/install/#later-updating",
+    );
+    Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
+  });
+
+  it("without an updater on an install palaia doesn't know, links the update guide", async () => {
+    vi.spyOn(api, "updateStatus").mockResolvedValue(STATUS);
+    vi.spyOn(api, "updateCheck").mockResolvedValue(AVAILABLE);
+
+    mount();
+
+    expect(await screen.findByText(/palaia doesn't know how it was installed/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open the update guide" })).toHaveAttribute(
+      "href",
+      "https://palaia.byte5.ai/docs/install/#later-updating",
+    );
+    expect(screen.queryByRole("button", { name: "Copy the command" })).not.toBeInTheDocument();
   });
 
   it("before the first release a 'Releases only' hub says so", async () => {

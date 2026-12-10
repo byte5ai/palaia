@@ -1980,6 +1980,20 @@ resolve_image() {
 UPDATER_BIN="/usr/local/lib/palaia/palaia-updater"
 UPDATER_UNITS="/etc/systemd/system"
 
+# What a re-run needs to find this install again, one KEY=value per line;
+# ports, data and the tailnet name it reads from the install itself, and
+# cloud access and the AI tools' helper from CHOICES_FILE, as every run does.
+# Never a key or code. The update helper keeps them for its re-runs, and the
+# hub gets them (PALAIA_INSTALL_OPTIONS) to show the exact line that updates
+# this install where the update button is missing (#822).
+rerun_options() {
+    echo "PALAIA_CONTAINER_NAME=${CONTAINER_NAME}"
+    [ "${PALAIA_NO_TAILSCALE:-0}" != "1" ] || echo "PALAIA_NO_TAILSCALE=1"
+    [ -z "${PALAIA_TS_LOGIN_SERVER:-}" ] || echo "PALAIA_TS_LOGIN_SERVER=${PALAIA_TS_LOGIN_SERVER}"
+    [ -z "${PALAIA_TS_HOSTNAME:-}" ] || echo "PALAIA_TS_HOSTNAME=${PALAIA_TS_HOSTNAME}"
+    [ -z "${PALAIA_VOLUME:-}" ] || echo "PALAIA_VOLUME=${VOLUME}"
+}
+
 install_updater() {
     if [ ! -d "$UPDATER_UNITS" ] || ! command -v systemctl >/dev/null 2>&1; then
         log "this server has no systemd, so the dashboard's update button stays off; run this command again to update palaia."
@@ -2013,14 +2027,12 @@ install_updater() {
     updater_source | $SUDO sh -c 'umask 022; cat > "$1.new" && chmod 755 "$1.new" && mv -f "$1.new" "$1"' palaia "$UPDATER_BIN"
     updater_path_unit | sed "s|@HOST_DIR@|${host_dir}|g" | $SUDO tee "${UPDATER_UNITS}/palaia-updater.path" >/dev/null
     updater_service_unit | $SUDO tee "${UPDATER_UNITS}/palaia-updater.service" >/dev/null
-    # What a re-run needs to find this install again; ports, data and the
-    # tailnet name it reads from the install itself, and cloud access and the
-    # AI tools' helper from CHOICES_FILE, as every run does. Never a key or code.
-    set -- --option "PALAIA_CONTAINER_NAME=${CONTAINER_NAME}"
-    [ "${PALAIA_NO_TAILSCALE:-0}" != "1" ] || set -- "$@" --option "PALAIA_NO_TAILSCALE=1"
-    [ -z "${PALAIA_TS_LOGIN_SERVER:-}" ] || set -- "$@" --option "PALAIA_TS_LOGIN_SERVER=${PALAIA_TS_LOGIN_SERVER}"
-    [ -z "${PALAIA_TS_HOSTNAME:-}" ] || set -- "$@" --option "PALAIA_TS_HOSTNAME=${PALAIA_TS_HOSTNAME}"
-    [ -z "${PALAIA_VOLUME:-}" ] || set -- "$@" --option "PALAIA_VOLUME=${VOLUME}"
+    set --
+    while IFS= read -r option; do
+        set -- "$@" --option "$option"
+    done <<PALAIA_RERUN_OPTIONS
+$(rerun_options)
+PALAIA_RERUN_OPTIONS
     if ! $SUDO python3 -I "$UPDATER_BIN" setup --kind installer --host-dir "$host_dir" \
         --container "$CONTAINER_NAME" "$@" </dev/null >/dev/null; then
         log "WARNING: the dashboard's update button could not be set up (journalctl has no more on it; ${host_dir} must be a plain folder). palaia runs; run this command again to update it."
@@ -4012,6 +4024,13 @@ fi
 # now: a previous palaia container held it, and that one is gone above.
 choose_port80
 
+# PALAIA_INSTALL tells the hub it came from this installer, and
+# PALAIA_INSTALL_OPTIONS which options running it again needs: where the
+# update button is missing, the dashboard shows that exact line (#822).
+# PALAIA_INSTALL, not PALAIA_DEPLOYMENT: this script also starts palaia
+# 3.0.0-rc15 and older, which refuse to start on a deployment value they
+# don't know and ignore PALAIA_INSTALL. The data folder is left out of the
+# options: a re-run finds it by itself, and a path may hold a space.
 run_hub() {
     # shellcheck disable=SC2086
     $DOCKER run -d \
@@ -4024,6 +4043,8 @@ run_hub() {
         -e PALAIA_CLOUD_HOST_PORT="${CLOUD_PORT}" \
         -e PALAIA_HUB_HOST_PORT="${PORT}" \
         -e PALAIA_SELF_RESTART=1 \
+        -e PALAIA_INSTALL=installer \
+        -e PALAIA_INSTALL_OPTIONS="$(rerun_options | grep -v '^PALAIA_VOLUME=' | tr '\n' ' ')" \
         $TOOLS_HELPER_ARGS \
         -v "${VOLUME}:/data" \
         -v "${CONTROL_VOLUME}:/run/palaia-addons" \

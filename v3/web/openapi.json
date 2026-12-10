@@ -2824,7 +2824,7 @@
             "enum": [
               "store",
               "command",
-              "manual"
+              "link"
             ],
             "title": "Kind"
           },
@@ -2838,15 +2838,21 @@
             },
             "type": "array",
             "title": "Commands"
+          },
+          "docs_url": {
+            "type": "string",
+            "title": "Docs Url"
           }
         },
         "type": "object",
         "required": [
           "kind",
           "message",
-          "commands"
+          "commands",
+          "docs_url"
         ],
-        "title": "UpdateGuidanceOut"
+        "title": "UpdateGuidanceOut",
+        "description": "How to install the update where palaia has no update button (issue\n#822): ``command`` \u2014 run ``commands`` (one block, copied as one);\n``store`` \u2014 the app store updates it; ``link`` \u2014 read ``docs_url``."
       },
       "UpdateInstallIn": {
         "properties": {

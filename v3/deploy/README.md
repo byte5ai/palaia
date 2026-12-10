@@ -11,6 +11,7 @@ On a Linux machine (a home server, a NAS, a Raspberry Pi):
 ```bash
 docker run -d --name palaia \
   --network host -e PALAIA_CLOUD_BIND=127.0.0.1 \
+  -e PALAIA_INSTALL=docker \
   -v palaia_home:/data -v palaia_addons_control:/run/palaia-addons \
   --restart unless-stopped \
   --security-opt no-new-privileges:true --cap-drop ALL \
@@ -40,7 +41,7 @@ virtual machine, publish the port instead. Each command is one line, so they pas
 same into Terminal on a Mac and into PowerShell or Command Prompt on Windows:
 
 ```bash
-docker run -d --name palaia -p 8420:8420 -v palaia_home:/data -v palaia_addons_control:/run/palaia-addons --restart unless-stopped --security-opt no-new-privileges:true --cap-drop ALL --read-only --tmpfs /tmp --tmpfs /run ghcr.io/byte5ai/palaia:beta
+docker run -d --name palaia -p 8420:8420 -e PALAIA_INSTALL=docker -v palaia_home:/data -v palaia_addons_control:/run/palaia-addons --restart unless-stopped --security-opt no-new-privileges:true --cap-drop ALL --read-only --tmpfs /tmp --tmpfs /run ghcr.io/byte5ai/palaia:beta
 docker run -d --name palaia-addons --entrypoint palaia --workdir / --user 0:0 --network none -v /var/run/docker.sock:/var/run/docker.sock -v palaia_addons_control:/run/palaia-addons -e PALAIA_HUB_CONTAINER=palaia --restart unless-stopped --security-opt no-new-privileges:true --cap-drop ALL --cap-add CHOWN --read-only --tmpfs /tmp ghcr.io/byte5ai/palaia:beta supervisor
 ```
 
@@ -264,11 +265,12 @@ volume backup tooling all work exactly as they do for the compose or
 one-liner install.
 
 **Updating.** The file runs its install step only until it has finished
-once. To update the hub afterward, connect over the
-tailnet (SSH, or Tailscale SSH if you enabled it) and use the same two
-commands any other install uses — `docker pull` the new image tag, then
-recreate the container — or run `palaia update` from the dashboard's
-own update banner (see "Updates" above); nothing here needs re-pasting.
+once. It installs with `get-palaia.sh`, so the server updates like every
+installer install: **Update now** in the dashboard's update notice or
+Settings › Updates. Where that button is missing, the dashboard shows the
+one line to run on the server (over the tailnet with SSH, or the
+provider's console), `curl -fsSL https://get.palaia.ai | sh` with this
+install's options; nothing here needs re-pasting.
 
 **Reboots.** The container is bound to the server's tailnet address, so
 after a reboot it can only start once `tailscaled` has that address. The
@@ -483,8 +485,7 @@ CI smoke test, or a host where mDNS is administratively blocked).
 
 ## Updates (SPEC-501)
 
-"Self-update" inside a container is honestly pull-and-recreate — a
-container cannot portably do that to itself, and this SPEC does not
+A container cannot portably replace itself, and this SPEC does not
 pretend otherwise. What it does ship:
 
 - **The update channel** (amendment 2026-12-09) — the user's own setting,
@@ -516,19 +517,44 @@ pretend otherwise. What it does ship:
   every request again on its own. The same service backs the dashboard
   routes (`GET /api/update/status`, `PUT /api/update/channel`,
   `POST /api/update/install`) and the admin tools over MCP:
-  `v3/server/src/palaia_hub/update_service.py`. Without the updater
-  (compose, stores, older installs) the page shows the instructions
-  below.
+  `v3/server/src/palaia_hub/update_service.py`. The dashboard's update
+  banner has the same *Update now* (one shared flow,
+  `v3/web/src/routes/settings/updateFlow.ts`).
+- **Without the updater** (issue #822) the banner and Settings › Updates
+  show plain words and the one command that installs the update on this
+  kind of install, with a copy button
+  (`palaia_hub.update.update_guidance`). The kind comes from
+  `PALAIA_INSTALL`, which `get-palaia.sh` (`installer`), the Pi image's
+  `palaia.service` (`pi`) and the documented `docker run` commands and
+  `install.sh` (`docker`) set, or from `PALAIA_DEPLOYMENT` (`compose`, the
+  app stores). Not `PALAIA_DEPLOYMENT` for the first three: the installer
+  and the documented commands also start palaia 3.0.0-rc15 and older,
+  which refuse a `deployment` value they don't know; `PALAIA_INSTALL` they
+  ignore, and so does this palaia when its value is new to it. What each
+  kind gets:
+  - `installer`: `curl -fsSL https://get.palaia.ai | sh`, with the
+    install's own options (`PALAIA_INSTALL_OPTIONS`, from the installer;
+    never a key or code) and `PALAIA_CHANNEL=beta` for a test version. It
+    also installs the updater.
+  - `pi`: the updater's own steps as one line (pull the version, pin it in
+    `/etc/palaia/palaia.env`, restart `palaia` and `palaia-addons`), then
+    `palaia-updater-setup`, which turns the button back on.
+  - `docker`: `docker pull` of the offered tag, `docker rm -f palaia
+    palaia-addons`, and the Quick start pair with that tag — the Linux
+    form, or the Docker Desktop one when `PALAIA_CLOUD_BIND` is not
+    `127.0.0.1`. `install.sh` sets `docker` only when it runs that pair as
+    written (name, port, volume and image).
+  - `compose`: `docker compose pull && docker compose up -d`.
+  - App stores: the store's name; it updates palaia.
+  - `unknown`: the update section of the install guide.
 - **`palaia update`** — the compose helper (deliverable #4): edits
   the pinned image tag in a compose file to a different channel
-  (`--channel stable|beta`) and prints the two commands to actually
-  recreate the container:
+  (`--channel stable|beta`) and prints the one line that installs it:
   ```bash
   palaia update --channel stable --file docker-compose.yml
-  docker compose pull
-  docker compose up -d
+  docker compose pull && docker compose up -d
   ```
-  It never runs those two commands itself.
+  It never runs that line itself.
 - **Watchtower.** The image carries
   `com.centurylinklabs.watchtower.enable=true`
   ([label docs](https://containrrr.dev/watchtower/container-selection/))

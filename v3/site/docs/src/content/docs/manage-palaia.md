@@ -15,7 +15,11 @@ This is off for every app until you turn it on for that app.
 Everything the dashboard can change or start:
 
 - **Status and updates** — how palaia is doing, check for an update,
-  install it, choose between releases only and test versions too.
+  install it, choose between releases only and test versions too. Installing
+  works where the dashboard has the **Update now** button. Where it has none,
+  the app hands you the one command that installs the update instead, the
+  same one Settings › Updates shows (see
+  [Later: updating](/install/#later-updating)).
 - **Settings** — read and change every setting under **Settings › Access &
   sign-in** and **Settings › Updates**, and restart palaia.
 - **Backups** — list backup destinations, run one now, set up and run the

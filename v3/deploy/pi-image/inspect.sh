@@ -146,6 +146,8 @@ pass "port 80 leads to the hub (palaia-http-redirect.service → :8420, nftables
 # the Pi's LAN addresses; a tunnel reaches it on loopback.
 grep -q -- '-e PALAIA_CLOUD_BIND=127.0.0.1' "${PALAIA_UNIT}" \
     || fail "palaia.service does not keep the cloud entry on loopback (PALAIA_CLOUD_BIND=127.0.0.1)"
+grep -q -- '-e PALAIA_INSTALL=pi' "${PALAIA_UNIT}" \
+    || fail "palaia.service does not tell the hub it runs on the Pi image (PALAIA_INSTALL=pi)"
 pass "the cloud entry listens on loopback only"
 
 # --- Helper for the AI tools (SPEC-701) ----------------------------------------

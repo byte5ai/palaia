@@ -1,14 +1,18 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useLocation } from "react-router-dom";
 
 import { Button, LinkButton } from "../components/Button";
 import { Callout } from "../components/Callout";
-import { useToast } from "../components/Toast";
-import type { UpdateCheckResponse } from "../lib/api/client";
-import { api } from "../lib/api/client";
-import { copyAndTell } from "../lib/useCopy";
-import { CopyIcon } from "./icons";
+import type { UpdateRun } from "../lib/api/client";
+import { browserLocale, useMessages } from "../lib/i18n";
+import { LocaleProvider } from "../lib/LocaleProvider";
+import { progressText, type UpdatesText, useUpdateFlow } from "../routes/settings/updateFlow";
+import { UpdateInstructions } from "../routes/settings/UpdateInstructions";
+import { updatesMessages } from "../routes/settings/Updates.messages";
+import { __version__ } from "../version";
 
 const DISMISSED_KEY = "palaia.update.dismissed_version";
+const UPDATES_PATH = "/settings/updates";
 
 function readDismissedVersion(): string | null {
   try {
@@ -30,97 +34,200 @@ function writeDismissedVersion(version: string): void {
 }
 
 /**
- * SPEC-501 deliverable #4: the "Update available" banner. Renders nothing
- * until `GET /api/update/check` actually reports `update_available` — "up
- * to date" and "could not check" are both quiet states (this SPEC's own
- * non-goal: no nagging, no error page for an offline hub). Never performs
- * an update itself: it links to Settings › Updates, which has the "Update
- * now" button where this install has a host updater (SPEC-501 amendment
- * 2026-12-09), and otherwise shows how to update by hand — see
- * `palaia_hub.update.update_guidance`.
+ * SPEC-501 deliverable #4 and issue 822: the "Update available" banner.
+ * Renders nothing until the hub reports an update — "up to date" and
+ * "could not check" are quiet states (no nagging, no error page for an
+ * offline hub). Every offer comes with its action: where this install has
+ * the update button, "Update now" right here, the same request, progress
+ * and result as Settings › Updates (`updateFlow.tsx`); otherwise the one
+ * command that installs the update, with a copy button, or the update guide
+ * where palaia doesn't know how it was installed. On Settings › Updates
+ * itself the page is the banner, so it stays away there.
  */
 export function UpdateBanner() {
-  const toast = useToast();
-  const [check, setCheck] = useState<UpdateCheckResponse | null>(null);
+  const [locale] = useState(() => browserLocale());
+  const { pathname } = useLocation();
+  if (pathname.replace(/\/+$/, "") === UPDATES_PATH) return null;
+  return (
+    <LocaleProvider locale={locale}>
+      <UpdateBannerBody />
+    </LocaleProvider>
+  );
+}
+
+function UpdateBannerBody() {
+  const t = useMessages(updatesMessages);
+  const flow = useUpdateFlow();
   const [dismissedVersion, setDismissedVersion] = useState<string | null>(() =>
     readDismissedVersion(),
   );
+  const [resultClosed, setResultClosed] = useState(false);
+  const { status, check } = flow;
 
-  useEffect(() => {
-    let cancelled = false;
-    api
-      .updateCheck()
-      .then((result) => {
-        if (!cancelled) setCheck(result);
-      })
-      .catch(() => {
-        // Same rule as the hub's own /api/update/check: a failure here is
-        // silence, never an error banner.
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  if (flow.polling && status) {
+    return (
+      <div className="update-banner">
+        <Callout
+          tone="info"
+          role="status"
+          title={t.progressTitle}
+          actions={<DetailsLink t={t} />}
+        >
+          <p>{progressText(status, flow.unreachable, t)}</p>
+        </Callout>
+      </div>
+    );
+  }
 
-  if (!check || check.state !== "update_available") return null;
-  if (check.latest_version && check.latest_version === dismissedVersion) return null;
+  const run = status?.last_run;
+  if (flow.followed && !resultClosed && status && run && run.state !== "running") {
+    return (
+      <RunResult
+        run={run}
+        newVersionRuns={status.current_version !== __version__}
+        onClose={() => setResultClosed(true)}
+        t={t}
+      />
+    );
+  }
 
-  const { guidance } = check;
-  // With a host updater the update is one click on the Updates page; the
-  // hand-made commands would only be a detour.
-  const commands = check.updater_present ? [] : guidance.commands;
-  const message = check.updater_present
-    ? "You can install it in Settings › Updates."
-    : guidance.message;
+  if (!check || check.state !== "update_available" || !check.latest_version) return null;
+  const latest = check.latest_version;
+  if (latest === dismissedVersion) return null;
+  const dismiss = (
+    <Button
+      variant="plain"
+      size="sm"
+      onClick={() => {
+        writeDismissedVersion(latest);
+        setDismissedVersion(latest);
+      }}
+    >
+      {t.dismiss}
+    </Button>
+  );
+  const offer = t.bannerOffer(check.current_version, latest, check.latest_tag === "beta");
+
+  if (flow.hasUpdater) {
+    return (
+      <div className="update-banner">
+        <Callout
+          tone="info"
+          role="status"
+          title={t.updateAvailable}
+          actions={
+            <>
+              <Button
+                size="sm"
+                variant="primary"
+                loading={flow.requesting}
+                onClick={() => flow.updateNow(latest)}
+              >
+                {flow.requesting ? t.requesting : t.updateNow}
+              </Button>
+              {dismiss}
+            </>
+          }
+        >
+          <p>
+            {offer} {t.updateNowHint}
+          </p>
+          {flow.error ? <p role="alert">{flow.error}</p> : null}
+        </Callout>
+      </div>
+    );
+  }
 
   return (
     <div className="update-banner">
       <Callout
         tone="info"
         role="status"
-        title="Update available"
+        title={t.updateAvailable}
         actions={
           <>
-            <LinkButton size="sm" variant="primary" to="/settings/updates">
-              {check.updater_present ? "Update now" : "Open Updates"}
-            </LinkButton>
-            {commands.map((command) => (
-              <Button
-                key={command}
-                size="sm"
-                onClick={(event) => {
-                  void copyAndTell(toast, command, {
-                    copied: "Command copied.",
-                    failed: "Couldn't copy. Select the command and copy it.",
-                    select: event.currentTarget.querySelector(".t-mono"),
-                  });
-                }}
-                title="Copy this command"
-              >
-                <CopyIcon className="icon--sm" />
-                <span className="t-mono">{command}</span>
-              </Button>
-            ))}
-            <Button
-              variant="plain"
-              size="sm"
-              onClick={() => {
-                if (check.latest_version) {
-                  writeDismissedVersion(check.latest_version);
-                  setDismissedVersion(check.latest_version);
-                }
-              }}
-            >
-              Dismiss
-            </Button>
+            <DetailsLink t={t} />
+            {dismiss}
           </>
         }
       >
-        <p>
-          palaia {check.current_version}
-          {check.latest_version ? ` → ${check.latest_version}` : ""}
-          {check.latest_tag === "beta" ? " (a test version)" : ""}. {message}
-        </p>
+        <div className="stack stack--2">
+          <p>{offer}</p>
+          {flow.error ? <p role="alert">{flow.error}</p> : null}
+          <UpdateInstructions guidance={check.guidance} />
+        </div>
+      </Callout>
+    </div>
+  );
+}
+
+function DetailsLink({ t }: { t: UpdatesText }) {
+  return (
+    <LinkButton size="sm" to={UPDATES_PATH}>
+      {t.openUpdates}
+    </LinkButton>
+  );
+}
+
+/** How the update this banner followed went; the log stays in Settings ›
+ * Updates. After a good update this tab still has the old dashboard, so the
+ * banner offers to reload it. */
+function RunResult({
+  run,
+  newVersionRuns,
+  onClose,
+  t,
+}: {
+  run: UpdateRun;
+  newVersionRuns: boolean;
+  onClose: () => void;
+  t: UpdatesText;
+}) {
+  const version = run.version ?? "";
+  const close = (
+    <Button variant="plain" size="sm" onClick={onClose}>
+      {t.dismiss}
+    </Button>
+  );
+  if (run.state === "done") {
+    return (
+      <div className="update-banner">
+        <Callout
+          tone="ok"
+          role="status"
+          title={t.done(version)}
+          actions={
+            newVersionRuns ? (
+              <Button size="sm" variant="primary" onClick={() => window.location.reload()}>
+                {t.reload}
+              </Button>
+            ) : (
+              close
+            )
+          }
+        >
+          {newVersionRuns ? <p>{t.reloadText}</p> : null}
+        </Callout>
+      </div>
+    );
+  }
+  return (
+    <div className="update-banner">
+      <Callout
+        tone={run.state === "rejected" ? "warn" : "error"}
+        role="alert"
+        title={run.state === "rejected" ? t.rejected(version) : t.failed(version)}
+        actions={
+          <>
+            <DetailsLink t={t} />
+            {close}
+          </>
+        }
+      >
+        {run.message ? <p>{run.message}</p> : null}
+        {run.state === "failed" && run.from_version ? (
+          <p>{t.stillRunning(run.from_version)}</p>
+        ) : null}
       </Callout>
     </div>
   );

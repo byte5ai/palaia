@@ -6,10 +6,12 @@
  * updater's progress; the hub restarts in the middle of it, so a status call
  * that fails then is "restarting", not an error, and the page keeps asking
  * until the new version answers and shows how the update went. Without an
- * updater (compose, app stores, older installs) it shows the instructions
- * of SPEC-501 deliverable 4 instead.
+ * updater (compose, app stores, `docker run`, older installs) it shows the
+ * one command that installs the update there, with a copy button (issue
+ * 822). The flow itself lives in `updateFlow.tsx`, shared with the
+ * dashboard's update banner.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 
 import {
   Button,
@@ -25,18 +27,17 @@ import {
 import type {
   UpdateChannel,
   UpdateCheckResponse,
-  UpdateRefusal,
   UpdateRun,
   UpdateStatus,
 } from "../../lib/api/client";
-import { api, ApiError } from "../../lib/api/client";
 import { browserLocale, useMessages } from "../../lib/i18n";
 import { LocaleProvider } from "../../lib/LocaleProvider";
-import { POLL_INITIAL_MS } from "../../lib/polling";
 import { __version__ } from "../../version";
+import { progressText, type UpdatesText, useUpdateFlow } from "./updateFlow";
+import { UpdateInstructions } from "./UpdateInstructions";
 import { updatesMessages } from "./Updates.messages";
 
-type Messages = (typeof updatesMessages)["byLocale"]["en"];
+type Messages = UpdatesText;
 
 export function Updates() {
   const [locale] = useState(() => browserLocale());
@@ -47,82 +48,22 @@ export function Updates() {
   );
 }
 
-/** An update the updater has not finished: requested, taken or running. */
-function isInProgress(status: UpdateStatus): boolean {
-  return status.pending !== null || status.last_run?.state === "running";
-}
-
-function refusalText(err: unknown, t: Messages): string {
-  if (err instanceof ApiError && err.status === 409) {
-    const detail = (err.body as { detail?: Partial<UpdateRefusal> } | null)?.detail;
-    if (detail?.code === "no_updater") return t.refusedNoUpdater;
-    if (detail?.code === "version_not_available") return t.refusedVersion;
-    if (detail?.code === "already_running") return t.refusedRunning;
-  }
-  return t.refusedOther;
-}
-
 function UpdatesScreen() {
   const t = useMessages(updatesMessages);
-  const [status, setStatus] = useState<UpdateStatus | null | undefined>(undefined);
-  const [check, setCheck] = useState<UpdateCheckResponse | null | undefined>(undefined);
-  const [checking, setChecking] = useState(false);
-  const [requesting, setRequesting] = useState(false);
-  const [unreachable, setUnreachable] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [attempt, setAttempt] = useState(0);
-  const [pollTick, setPollTick] = useState(0);
-
-  /** Ask the registry again; "couldn't check" is a state, not an error. */
-  const fetchCheck = useCallback(
-    () =>
-      api
-        .updateCheck()
-        .then(setCheck)
-        .catch(() => setCheck(null)),
-    [],
-  );
-  const runCheck = useCallback(() => {
-    setChecking(true);
-    void fetchCheck().finally(() => setChecking(false));
-  }, [fetchCheck]);
-
-  useEffect(() => {
-    let cancelled = false;
-    api
-      .updateStatus()
-      .then((value) => {
-        if (!cancelled) setStatus(value);
-      })
-      .catch(() => {
-        if (!cancelled) setStatus(null);
-      });
-    void fetchCheck();
-    return () => {
-      cancelled = true;
-    };
-  }, [attempt, fetchCheck]);
-
-  const inProgress = status ? isInProgress(status) : false;
-  const polling = inProgress || unreachable;
-
-  // Follow an update while it runs — and through the restart in its middle.
-  // Once it has finished, the offer has changed: check again.
-  useEffect(() => {
-    if (!polling) return;
-    const timer = window.setTimeout(() => {
-      api
-        .updateStatus()
-        .then((next) => {
-          setUnreachable(false);
-          setStatus(next);
-          if (!isInProgress(next)) void fetchCheck();
-        })
-        .catch(() => setUnreachable(true))
-        .finally(() => setPollTick((n) => n + 1));
-    }, POLL_INITIAL_MS);
-    return () => window.clearTimeout(timer);
-  }, [polling, pollTick, fetchCheck]);
+  const {
+    status,
+    check,
+    checking,
+    requesting,
+    unreachable,
+    polling,
+    hasUpdater,
+    error,
+    runCheck,
+    retry,
+    changeChannel,
+    updateNow,
+  } = useUpdateFlow();
 
   const header = <PageHeader title={t.title} back={{ to: "/settings", label: t.back }} />;
 
@@ -143,7 +84,7 @@ function UpdatesScreen() {
           role="alert"
           title={t.loadErrorTitle}
           actions={
-            <Button size="sm" onClick={() => setAttempt((n) => n + 1)}>
+            <Button size="sm" onClick={retry}>
               {t.retry}
             </Button>
           }
@@ -153,27 +94,6 @@ function UpdatesScreen() {
       </div>
     );
   }
-
-  const changeChannel = (channel: UpdateChannel) => {
-    setError(null);
-    api
-      .setUpdateChannel(channel)
-      .then((next) => {
-        setStatus(next);
-        runCheck();
-      })
-      .catch(() => setError(t.channelSaveFailed));
-  };
-
-  const updateNow = (version: string) => {
-    setError(null);
-    setRequesting(true);
-    api
-      .requestUpdateInstall(version)
-      .then(() => api.updateStatus().then(setStatus))
-      .catch((err: unknown) => setError(refusalText(err, t)))
-      .finally(() => setRequesting(false));
-  };
 
   const imageText =
     status.image_channel === "edge"
@@ -240,7 +160,7 @@ function UpdatesScreen() {
           check={check}
           checking={checking}
           requesting={requesting}
-          hasUpdater={status.updater !== null}
+          hasUpdater={hasUpdater}
           onCheck={runCheck}
           onUpdate={updateNow}
           t={t}
@@ -329,12 +249,7 @@ function CheckCard({
                 <p>
                   <strong>{t.instructionsTitle}</strong>
                 </p>
-                <p>{check.guidance.message}</p>
-                {check.guidance.commands.length > 0 ? (
-                  <pre className="snippet snippet--block">
-                    <code>{check.guidance.commands.join("\n")}</code>
-                  </pre>
-                ) : null}
+                <UpdateInstructions guidance={check.guidance} />
               </div>
             )}
           </>
@@ -354,12 +269,7 @@ function ProgressCard({
   t: Messages;
 }) {
   const run = status.last_run;
-  const pending = status.pending;
-  const version = pending?.version ?? run?.version ?? "";
-  let text: string;
-  if (unreachable) text = t.restarting;
-  else if (pending && !pending.taken) text = t.waitingForUpdater(version);
-  else text = t.updating(version);
+  const text = progressText(status, unreachable, t);
   const logTail = run?.state === "running" ? run.log_tail : [];
 
   return (

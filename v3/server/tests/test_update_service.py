@@ -398,3 +398,52 @@ def test_fields_of_the_wrong_type_are_dropped_not_trusted(home: Path) -> None:
         "started_at": None,
         "finished_at": None,
     }
+
+
+# -- what a user without the update button is told (#822) --------------------
+
+
+@pytest.mark.anyio
+async def test_the_check_tells_an_installer_install_its_own_line(home: Path) -> None:
+    client, _ = _registry({"stable": "3.0.0", "beta": "3.1.0-rc1"})
+    config = load_config(home).model_copy(
+        update={"channel": "stable", "deployment": "installer", "update_channel": "beta"}
+    )
+    service = UpdateService(
+        config,
+        home=home,
+        current_version="3.0.0",
+        client=client,
+        environ={"PALAIA_INSTALL_OPTIONS": "PALAIA_CONTAINER_NAME=palaia PALAIA_NO_TAILSCALE=1 "},
+    )
+
+    result = await service.check()
+
+    assert result.state == "update_available"
+    assert result.guidance.commands == (
+        "curl -fsSL https://get.palaia.ai | PALAIA_NO_TAILSCALE=1 PALAIA_CHANNEL=beta sh",
+    )
+    assert "3.1.0-rc1" in result.guidance.message
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("environ", "desktop"),
+    [({"PALAIA_CLOUD_BIND": "127.0.0.1"}, False), ({}, True)],
+)
+async def test_the_check_tells_a_docker_install_the_commands_it_was_started_with(
+    home: Path, environ: dict[str, str], desktop: bool
+) -> None:
+    """The Linux commands run on the host network with the cloud entry on
+    loopback (PALAIA_CLOUD_BIND); the Docker Desktop ones publish the port."""
+    from palaia_hub.update import docker_run_commands
+
+    client, _ = _registry({"stable": "3.0.1"})
+    config = load_config(home).model_copy(update={"channel": "stable", "deployment": "docker"})
+    service = UpdateService(
+        config, home=home, current_version="3.0.0", client=client, environ=environ
+    )
+
+    result = await service.check()
+
+    assert result.guidance.commands[2:] == docker_run_commands(tag="stable", desktop=desktop)

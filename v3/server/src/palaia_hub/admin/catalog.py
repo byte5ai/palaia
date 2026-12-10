@@ -47,6 +47,7 @@ from ..oauth.sign_ins_api import SignInAdminRequest, SignOutRequest
 from ..stash_api import SetBody
 from ..telegram.dashboard_api import BotCreate, BotUpdate, GrantUpdate
 from ..telegram.models import TelegramRoute
+from ..update import UPDATE_DOCS_URL
 from ..update_api import UpdateInstallIn
 from ..upstream.api import ConnectUpstreamRequest, SecretPutRequest, UpdateUpstreamRequest
 from ..vault_remote_api import VaultRemoteIn
@@ -313,6 +314,22 @@ def settings_family(toolkit: AdminToolkit, settings: Sequence[Setting]) -> list[
 UPDATE_INSTALL = RouteRef("POST", "/api/update/install")
 
 
+def no_updater_message(check: dict[str, Any]) -> str:
+    """What an app hears when this palaia cannot update itself (issue #822):
+    the same plain words and command Settings › Updates shows, never the
+    words alone."""
+    raw = check.get("guidance")
+    guidance = raw if isinstance(raw, dict) else {}
+    commands = [c for c in guidance.get("commands") or [] if isinstance(c, str)]
+    parts = [
+        "palaia can't install this update by itself here.",
+        str(guidance.get("message") or ""),
+        "\n".join(commands),
+        f"Update guide: {guidance.get('docs_url') or UPDATE_DOCS_URL}",
+    ]
+    return "\n\n".join(part for part in parts if part)
+
+
 def updates_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
     """SPEC-501 amendment: check, install and follow updates, through the
     dashboard's own ``/api/update/*`` routes (one ``UpdateService``)."""
@@ -330,10 +347,7 @@ def updates_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
                 + "."
             )
         if not check.get("updater_present"):
-            raise AdminToolError(
-                "This palaia cannot update itself: its server has no updater. "
-                + str((check.get("guidance") or {}).get("message") or "")
-            )
+            raise AdminToolError(no_updater_message(check))
         return str(wanted), check
 
     async def preview_install(context: CallContext, arguments: dict[str, Any]) -> str:

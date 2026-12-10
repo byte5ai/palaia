@@ -16,7 +16,6 @@ from palaia_hub.update import (
     _compare_versions,
     _parse_version,
     check_for_update,
-    update_guidance,
 )
 
 
@@ -349,35 +348,8 @@ async def test_the_edge_channel_is_never_version_checked() -> None:
     assert result.reason is not None
 
 
-class TestUpdateGuidance:
-    def test_a_known_app_store_deployment_points_at_the_store_by_name(self) -> None:
-        guidance = update_guidance("umbrel")
-        assert guidance.kind == "store"
-        assert "Umbrel" in guidance.message
-        assert guidance.commands == ()
-
-    def test_compose_deployment_gets_the_helper_and_the_two_commands(self) -> None:
-        guidance = update_guidance("compose")
-        assert guidance.kind == "command"
-        assert guidance.commands == (
-            "palaia update",
-            "docker compose pull",
-            "docker compose up -d",
-        )
-
-    def test_an_unrecognized_deployment_gets_the_honest_manual_fallback(self) -> None:
-        guidance = update_guidance("unknown")
-        assert guidance.kind == "manual"
-        assert guidance.commands == ()
-
-    def test_every_known_store_deployment_names_a_different_store(self) -> None:
-        stores = {"umbrel", "casaos", "runtipi", "truenas"}
-        seen_messages = {update_guidance(store).message for store in stores}  # type: ignore[arg-type]
-        assert len(seen_messages) == len(stores)
-
-
 def test_update_guidance_result_is_a_frozen_value_object() -> None:
-    # Sanity: UpdateGuidance is imported and constructible directly too,
-    # for callers that want to build one without going through the table.
-    guidance = UpdateGuidance(kind="manual", message="do it yourself")
+    # Sanity: UpdateGuidance is constructible directly too; what each kind
+    # of install is told is in test_update_guidance.py.
+    guidance = UpdateGuidance(kind="link", message="Read the guide.")
     assert guidance.commands == ()
