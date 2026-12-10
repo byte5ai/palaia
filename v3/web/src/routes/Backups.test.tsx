@@ -272,7 +272,14 @@ describe("Backups (issue 438)", () => {
     vi.spyOn(api, "listBackupTargets").mockRejectedValue(
       new ApiError("/api/backup/targets", 403, { detail: "only for a signed-in owner" }),
     );
-    vi.spyOn(api, "mode").mockResolvedValue(LOCKED_MODE);
+    // The mode answers after the backup targets did: the button is shown first
+    // and stays disabled until the mode is known.
+    let resolveMode: (mode: typeof LOCKED_MODE) => void = () => {};
+    vi.spyOn(api, "mode").mockReturnValue(
+      new Promise((resolve) => {
+        resolveMode = resolve;
+      }),
+    );
     vi.spyOn(api, "setupStatus").mockRejectedValue(new Error("not needed"));
     vi.spyOn(api, "ownerAccount").mockResolvedValue({ configured: true });
     vi.spyOn(api, "updateCheck").mockRejectedValue(new Error("offline"));
@@ -297,7 +304,11 @@ describe("Backups (issue 438)", () => {
     expect(blocked).toHaveTextContent("docker exec palaia sh -c");
     expect(blocked).toHaveTextContent("palaia backup");
 
-    fireEvent.click(await within(blocked).findByRole("button", { name: "Turn on dashboard sign-in" }));
+    const turnOn = await within(blocked).findByRole("button", { name: "Turn on dashboard sign-in" });
+    expect(turnOn).toBeDisabled();
+    resolveMode(LOCKED_MODE);
+    await waitFor(() => expect(turnOn).toBeEnabled());
+    fireEvent.click(turnOn);
     await waitFor(() =>
       expect(change).toHaveBeenCalledWith({
         dashboard_require_sign_in: true,
