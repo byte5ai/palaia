@@ -14,6 +14,11 @@ import { api } from "../lib/api/client";
 import { ThemeProvider } from "../lib/theme";
 import { routes } from "./index";
 
+// A lazy screen's chunk is compiled by vitest on its first import. On a busy
+// machine that alone can take longer than waitFor's 1 s default, and load time
+// is not what these tests check, so the wait for it is sized for that.
+const CHUNK_LOAD_MS = 15_000;
+
 function status(overrides: Partial<SetupStatus> = {}): SetupStatus {
   return {
     completed: false,
@@ -70,14 +75,16 @@ describe("first-run setup and the app shell", () => {
     const router = mountAt("/clients");
     // The AI apps page is on screen — the shell has rendered the new
     // address — before palaia answers.
-    expect(await screen.findByRole("heading", { name: "AI apps" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: "AI apps" }, { timeout: CHUNK_LOAD_MS }),
+    ).toBeInTheDocument();
     expect(router.state.location.pathname).toBe("/apps");
     await act(async () => {
       answer(status());
     });
 
     await waitFor(() => expect(router.state.location.pathname).toBe("/onboarding"));
-  });
+  }, CHUNK_LOAD_MS * 2);
 
   it("Connect another AI app on the last step opens AI apps and stays there", async () => {
     vi.spyOn(api, "info").mockRejectedValue(new Error("no hub in this test"));
@@ -95,7 +102,11 @@ describe("first-run setup and the app shell", () => {
     });
 
     const router = mountAt("/onboarding");
-    const leave = await screen.findByRole("button", { name: /connect another ai app/i });
+    const leave = await screen.findByRole(
+      "button",
+      { name: /connect another ai app/i },
+      { timeout: CHUNK_LOAD_MS },
+    );
     const before = asked.mock.calls.length;
     fireEvent.click(leave);
 
@@ -107,5 +118,5 @@ describe("first-run setup and the app shell", () => {
       await Promise.resolve();
     });
     expect(router.state.location.pathname).toBe("/apps");
-  });
+  }, CHUNK_LOAD_MS * 2);
 });

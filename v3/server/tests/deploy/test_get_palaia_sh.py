@@ -1496,9 +1496,16 @@ WHAT_RUNS = (
     "person_accounts",
     "server_reasons",
     "server_line",
-    # The setup page's port in the firewall line (#828).
+    # The setup page's port in the firewall line (#828), and what palaia's
+    # own firewall holds beyond palaia's rules (#858).
     "setup_rules",
     "setup_page_open",
+    "check_firewall",
+    "same_file",
+    "harden_ufw_mode",
+    "harden_ufw_rules",
+    "harden_ufw_others",
+    "harden_ufw_others_note",
 )
 
 #: A stand-in for `docker`, driven by files in $FAKE: ps.txt (the `ps -a`
@@ -2825,6 +2832,8 @@ SECURE_FUNCTIONS = (
     "harden_ufw_mode",
     "harden_ufw_rules",
     "harden_firewall",
+    "harden_ufw_others",
+    "harden_ufw_others_note",
     "harden_ufw_exact",
     "harden_prepare",
     "harden_reload_ssh",
@@ -2854,6 +2863,8 @@ SECURE_FUNCTIONS = (
     "open_setup_rule",
     "drop_setup_rules",
     "cleanup",
+    # The check's firewall line (#858).
+    "check_firewall",
 )
 
 #: The comment that marks the setup page's firewall rule as palaia's.
@@ -4800,3 +4811,102 @@ def test_every_run_and_every_securing_step_looks_for_a_setup_page_rule() -> None
     assert "\n        free_setup_port\n        open_setup_rule\n" in text
     step = _function("harden_step")
     assert step.index("drop_setup_rules") < step.index("case")
+
+
+# --- what palaia's own firewall holds beyond palaia's rules (#858) ------------
+
+#: A rule someone added on a secured server, as the stand-in keeps it.
+_OWN_RULE = "8420/tcp comment 'my own dashboard rule'"
+#: How the check and prepare name it.
+_OWN_RULE_NAMED = "the rule \"allow 8420/tcp comment 'my own dashboard rule'\""
+_BEYOND = "Beyond that it holds what palaia did not set up and leaves as it is: "
+
+
+def _check_firewall(server: Server) -> str:
+    result = server.run("check_firewall\n")
+    assert result.returncode == 0, result.stdout + result.stderr
+    return result.stdout.strip()
+
+
+def _prepare_firewall(result: subprocess.CompletedProcess[str]) -> str:
+    assert result.returncode == 0, result.stdout + result.stderr
+    return next(x for x in result.stdout.splitlines() if x.startswith("palaia: firewall: on"))
+
+
+def test_a_rule_someone_added_to_palaias_firewall_is_named_and_stays(
+    tmp_path: Path, person_key: str
+) -> None:
+    """#858: the check and prepare run again said the firewall lets in only
+    palaia's rules; both name the rule someone added, and it stays."""
+    server = _secured(tmp_path, person_key)
+    assert server.run("ufw allow 8420/tcp comment 'my own dashboard rule'\n").returncode == 0
+    assert _OWN_RULE in server.ufw_rules()
+
+    line = _check_firewall(server)
+    prepared = _prepare_firewall(_prepare(server, person_key))
+
+    assert line == (
+        "palaia check: firewall (ufw): on, palaia's own: it lets in the Tailscale network,"
+        f" Tailscale's port 41641/udp and SSH. {_BEYOND}{_OWN_RULE_NAMED}."
+    ), line
+    assert prepared == (
+        "palaia: firewall: on; it lets in your Tailscale network, Tailscale's port 41641/udp"
+        f" and SSH. {_BEYOND}{_OWN_RULE_NAMED}."
+    ), prepared
+    assert _OWN_RULE in server.ufw_rules()
+    assert not [c for c in server.calls() if c.startswith("ufw delete")]
+
+
+def test_the_check_names_a_rule_added_after_close(tmp_path: Path, person_key: str) -> None:
+    """Closed to the internet (no SSH rule of palaia's any more), a rule
+    added since is named all the same."""
+    server = _secured(tmp_path, person_key)
+    closed = _close(server)
+    assert closed.returncode == 0, closed.stdout + closed.stderr
+    assert server.run("ufw allow 8420/tcp comment 'my own dashboard rule'\n").returncode == 0
+
+    line = _check_firewall(server)
+
+    assert line == (
+        "palaia check: firewall (ufw): on, palaia's own: it lets in the Tailscale network,"
+        f" Tailscale's port 41641/udp. {_BEYOND}{_OWN_RULE_NAMED}."
+    ), line
+
+
+def test_a_default_that_lets_in_and_changed_rule_files_are_named(
+    tmp_path: Path, person_key: str
+) -> None:
+    """Besides a rule: ufw's default for what comes in set to allow, and a
+    rule file changed from how ufw ships it, which close refuses too."""
+    server = _secured(tmp_path, person_key)
+    (server.fake / "ufw-incoming").write_text("allow\n", encoding="utf-8")
+    before = server.path("etc/ufw/before.rules")
+    before.write_text(
+        before.read_text("utf-8") + "-A ufw-before-input -p tcp --dport 8420 -j ACCEPT\n",
+        encoding="utf-8",
+    )
+
+    line = _check_firewall(server)
+
+    assert line.endswith(
+        f"and SSH. {_BEYOND}a default that lets in what no rule turns away;"
+        " rule files changed from how ufw ships them (before.rules)."
+    ), line
+
+
+def test_palaias_own_rules_and_a_setup_page_rule_are_not_named_as_someone_elses(
+    tmp_path: Path, person_key: str
+) -> None:
+    """Only palaia's rules: the lines say nothing more. A setup page rule a
+    restart left is named once, as the page's (#828), and prepare takes it
+    out."""
+    server = _secured(tmp_path, person_key)
+    plain = _check_firewall(server)
+    _interrupted_page_run(server)
+    with_page = _check_firewall(server)
+    prepared = _prepare_firewall(_prepare(server, person_key))
+
+    assert plain.endswith("Tailscale's port 41641/udp and SSH."), plain
+    assert "left open by a setup page" in with_page and _BEYOND not in with_page, with_page
+    assert prepared.endswith("Tailscale's port 41641/udp and SSH."), prepared
+    assert not _setup_rules(server)

@@ -128,7 +128,11 @@ class Lab:
             self.bin,
             "ip",
             f'D="{tmp_path}"\n'
-            'n=$(( $(cat "$D/ip_calls") + 1 )); echo "$n" > "$D/ip_calls"\n'
+            'n=$(( $(cat "$D/ip_calls") + 1 ))\n'
+            # Atomic update: the test reads the counter while this stand-in may still be
+            # running (the timeout kills only the script's shell), and a plain `>` would
+            # show it empty between truncating and writing.
+            'echo "$n" > "$D/ip_calls.tmp" && mv "$D/ip_calls.tmp" "$D/ip_calls"\n'
             f"printf '%s' '{OTHER_LINES}'\n"
             f'[ -n "{appear}" ] && [ "$n" -ge "{appear or 0}" ] && echo \'{ADDR_LINE}\'\n'
             "exit 0\n",
