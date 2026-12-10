@@ -368,6 +368,67 @@ async def test_registry_ref_resolves_a_stdio_command_from_an_npm_package(
     assert upstream.args == ["-y", "@acme/npm-tool@1.2.0", "--quiet"]
 
 
+async def test_registry_package_gets_the_environment_its_listing_declares(
+    tmp_path: Path,
+) -> None:
+    """#768: a required variable with a default is not asked for, so the
+    default has to reach the process; a fixed value too, and a typed value wins."""
+    production = await _hub(tmp_path)
+    async with _running(production) as http:
+        entry_id = "acme.env-tool"
+        await http.post(
+            "/api/market/manual",
+            json={
+                "id": entry_id,
+                "name": "Env Tool",
+                "one_liner": "Needs its mode set.",
+                "kind": "remote",
+                "source": {"type": "registry_ref", "value": "io.example/env-tool"},
+                "maintainer": "tests",
+            },
+        )
+        assert production.install_service is not None
+        production.install_service.market_service.registry_client = _FakeRegistryDetail(  # type: ignore[assignment]
+            RegistryServer(
+                id="io.example/env-tool",
+                name="env-tool",
+                description="Needs its mode set.",
+                version="1.0.0",
+                raw={
+                    "server": {
+                        "packages": [
+                            {
+                                "registryType": "npm",
+                                "identifier": "@acme/env-tool",
+                                "version": "1.0.0",
+                                "environmentVariables": [
+                                    {
+                                        "name": "REQUIRED_MODE",
+                                        "isRequired": True,
+                                        "default": "stdio",
+                                    },
+                                    {"name": "FIXED", "value": "on"},
+                                    {"name": "LEVEL", "default": "info"},
+                                    {"name": "NO_DEFAULT"},
+                                ],
+                            }
+                        ]
+                    }
+                },
+            )
+        )
+
+        token = await _consent(http, entry_id)
+        install = await http.post(
+            f"/api/market/entry/{entry_id}/install",
+            json={"consent_token": token, "profiles": [], "config": {"level": "debug"}},
+        )
+        assert install.status_code == 200, install.text
+
+    upstream = production.dynamic_gateway.config.upstreams[0]
+    assert upstream.env == {"REQUIRED_MODE": "stdio", "FIXED": "on", "LEVEL": "debug"}
+
+
 async def test_an_unsupported_package_kind_is_refused_plainly(tmp_path: Path) -> None:
     production = await _hub(tmp_path)
     async with _running(production) as http:

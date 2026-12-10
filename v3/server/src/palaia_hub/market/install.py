@@ -86,6 +86,7 @@ from .registry_compat import (
     RegistryTargetError,
     check_listing,
     choose_remote,
+    declared_env,
     server_body,
     stdio_command,
 )
@@ -299,6 +300,8 @@ class _RegistryTarget:
     url: str | None = None
     command: str | None = None
     args: tuple[str, ...] = ()
+    #: Variables the listing declares with a value or default.
+    env: tuple[tuple[str, str], ...] = ()
 
 
 async def _resolve_registry_target(
@@ -327,11 +330,14 @@ async def _resolve_registry_target(
     remote = choose_remote(body)
     if remote is not None:
         return _RegistryTarget(url=str(remote["url"]))
+    package = (body.get("packages") or [])[0]
     try:
-        command, args = stdio_command((body.get("packages") or [])[0])
+        command, args = stdio_command(package)
     except RegistryTargetError as exc:
         raise MarketInstallError(str(exc)) from exc
-    return _RegistryTarget(command=command, args=tuple(args))
+    return _RegistryTarget(
+        command=command, args=tuple(args), env=tuple(declared_env(package).items())
+    )
 
 
 async def _resolve_registry_ref_plan(
@@ -355,7 +361,8 @@ async def _resolve_registry_ref_plan(
         )
     command, args = target.command or "", list(target.args)
     plain, secret_values, _mounts = _split_config(entry.config_schema, config)
-    env = {k.upper(): v for k, v in plain.items()}
+    # What the person typed wins over what the listing declares.
+    env = {**dict(target.env), **{k.upper(): v for k, v in plain.items()}}
     env_secrets = {
         field_name.upper(): _secret_name(entry.id, field_name) for field_name in secret_values
     }
