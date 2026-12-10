@@ -201,10 +201,10 @@ def test_hub_port_is_bound_to_the_tailnet_address_only() -> None:
     assert len(published) == 4, published
     for spec in published:
         assert spec.startswith(("${BIND_ADDR}:", "127.0.0.1:")), spec
-    # The firewall rule is scoped to the tailscale interface, and the file
-    # created for palaia asks for ufw to be switched on.
+    # The firewall the securing switches on lets in the tailscale interface
+    # (#823); the file asks for that securing, not for PALAIA_FIREWALL.
     assert "ufw allow in on tailscale0" in installer
-    assert "export PALAIA_FIREWALL=on" in _setup_script()
+    assert "PALAIA_HARDEN=prepare" in _setup_script()
 
 
 # Installs cloud-init from git through uvx (network, a native build):
@@ -289,22 +289,44 @@ def _sandboxed(text: str, root: Path) -> str:
     )
 
 
-def _boot(tmp_path: Path, installer_exit: int) -> subprocess.CompletedProcess[str]:
+def _boot(
+    tmp_path: Path,
+    installer_exit: int,
+    *,
+    prepare_exit: int = 0,
+    edits: dict[str, str] | None = None,
+) -> subprocess.CompletedProcess[str]:
     """One start of the server: the per-boot script, with the real setup
-    script behind it, a filled-in code, and stand-ins for the download and
-    the installer (which records each run)."""
+    script behind it, a filled-in code (and ``edits`` to its lines), and
+    stand-ins for the download and the installer, which records each run
+    in ``runs`` (``install``, or the securing step it was asked for, with
+    the account and key it got) and exits with ``installer_exit``, or
+    ``prepare_exit`` for the securing."""
     (tmp_path / "opt").mkdir(exist_ok=True)
     setup = _sandboxed(_setup_script(), tmp_path).replace(
         'PALAIA_SETUP_CODE="setup-code-REPLACE_ME"', 'PALAIA_SETUP_CODE="K7QM-R2XD-9FTP"'
     )
+    for old, new in (edits or {}).items():
+        assert old in setup, old
+        setup = setup.replace(old, new)
     (tmp_path / "opt" / "cloud-init-setup.sh").write_text(setup, encoding="utf-8")
     bindir = tmp_path / "bin"
     bindir.mkdir(exist_ok=True)
+    installer = (
+        'if [ -n "${PALAIA_HARDEN:-}" ]; then\n'
+        f'  echo "$PALAIA_HARDEN|$PALAIA_HARDEN_USER|$PALAIA_HARDEN_KEY|'
+        f'${{PALAIA_FIREWALL:-}}" >> "{tmp_path}/runs"\n'
+        f"  exit {prepare_exit}\n"
+        "fi\n"
+        f'echo "install||${{PALAIA_HARDEN_KEY:-}}|${{PALAIA_FIREWALL:-}}" >> "{tmp_path}/runs"\n'
+        f"exit {installer_exit}\n"
+    )
+    (tmp_path / "installer.sh").write_text(installer, encoding="utf-8")
     curl = bindir / "curl"
     curl.write_text(
         "#!/bin/sh\n"
         'while [ "$#" -gt 0 ]; do [ "$1" = "-o" ] && out="$2"; shift; done\n'
-        f'printf \'echo run >> "{tmp_path}/runs"\\nexit {installer_exit}\\n\' > "$out"\n',
+        f'cat "{tmp_path}/installer.sh" > "$out"\n',
         encoding="utf-8",
     )
     curl.chmod(0o755)
@@ -320,9 +342,14 @@ def _boot(tmp_path: Path, installer_exit: int) -> subprocess.CompletedProcess[st
     )
 
 
-def _runs(tmp_path: Path) -> int:
+def _calls(tmp_path: Path) -> list[str]:
     runs = tmp_path / "runs"
-    return len(runs.read_text(encoding="utf-8").splitlines()) if runs.exists() else 0
+    return runs.read_text(encoding="utf-8").splitlines() if runs.exists() else []
+
+
+def _runs(tmp_path: Path) -> int:
+    """How often the install ran (the securing step not counted)."""
+    return sum(1 for call in _calls(tmp_path) if call.startswith("install|"))
 
 
 def test_a_restart_runs_the_setup_again_until_it_has_finished(tmp_path: Path) -> None:
@@ -341,3 +368,52 @@ def test_a_restart_runs_the_setup_again_until_it_has_finished(tmp_path: Path) ->
     later = _boot(tmp_path, installer_exit=0)
     assert later.returncode == 0
     assert _runs(tmp_path) == 3
+
+
+# --- securing the new server (issue #823) -----------------------------------
+
+_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleExampleExampleExampleExample anna@laptop"
+
+
+def test_the_setup_file_secures_the_server_before_the_install(tmp_path: Path) -> None:
+    """PALAIA_SECURE="yes" (the default): the installer's prepare step runs
+    first, with the account the install guide filled in; the install comes
+    after it, and nothing asks the installer to switch ufw on by itself."""
+    result = _boot(
+        tmp_path,
+        installer_exit=0,
+        edits={
+            'PALAIA_HARDEN_USER=""': 'PALAIA_HARDEN_USER="anna"',
+            'PALAIA_HARDEN_KEY=""': f'PALAIA_HARDEN_KEY="{_KEY}"',
+        },
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert _calls(tmp_path) == [f"prepare|anna|{_KEY}|", "install|||"]
+    assert "securing the server ..." in result.stdout
+    assert 'PALAIA_SECURE="yes"' in _setup_script()
+    assert "PALAIA_FIREWALL" not in _setup_script()
+
+
+def test_without_an_account_the_setup_file_still_secures_the_rest(tmp_path: Path) -> None:
+    result = _boot(tmp_path, installer_exit=0)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert _calls(tmp_path) == ["prepare|||", "install|||"]
+
+
+def test_a_no_leaves_the_server_as_the_provider_made_it(tmp_path: Path) -> None:
+    result = _boot(
+        tmp_path, installer_exit=0, edits={'PALAIA_SECURE="yes"': 'PALAIA_SECURE="no"'}
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert _calls(tmp_path) == ["install|||"]
+    assert "securing" not in result.stdout
+
+
+def test_securing_that_did_not_finish_still_installs_palaia(tmp_path: Path) -> None:
+    """A failed prepare (its reason is in the log) never keeps palaia from
+    installing; the next start tries the securing again until setup ends."""
+    result = _boot(tmp_path, installer_exit=0, prepare_exit=1)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert _calls(tmp_path) == ["prepare|||", "install|||"]
+    assert "WARNING: securing the server did not finish" in result.stdout
+    assert (tmp_path / "opt" / "cloud-init-done").exists()

@@ -17,6 +17,20 @@
 #
 #     PALAIA_TS_HOSTNAME="palaia"
 #
+# Securing the server (issue #823): a server made for palaia relies on palaia
+# for its security, so by default it gets automatic security updates,
+# protection against password guessing and a firewall that lets in only your
+# private network (and, for now, SSH):
+#
+#     PALAIA_SECURE="yes"
+#
+# PALAIA_SECURE="no" leaves the server exactly as your provider made it. With
+# your own account filled in below (its name, and one line of a public key
+# from your computer: the .pub file), the server also gets that account, with
+# sudo; the same key then works for your provider's account too, whose
+# password stays. Your AI assistant closes SSH to the internet afterwards,
+# once it has checked that you get in over your private network.
+#
 # A few minutes after the server starts, open http://<server-address>:8420/,
 # enter that code and click "Connect with Tailscale" — the server joins your
 # private network (tailnet). The same page then offers cloud access for
@@ -32,11 +46,10 @@
 # copy of this file. Nothing else in this file needs to change.
 #
 # What it does: runs palaia's installer (https://get.palaia.ai/install, the
-# same script as `curl -fsSL https://get.palaia.ai | sh`), which installs
-# Docker and Tailscale, joins your tailnet, switches the firewall on (SSH
-# stays open) and starts the hub bound to the tailnet address only — so the
-# hub is never reachable from the public internet, only from your own
-# devices. See v3/deploy/README.md's "Cloud-init" section for what the data
+# same script as `curl -fsSL https://get.palaia.ai | sh`), first to secure the
+# server as above, then to install Docker and Tailscale, join your tailnet and
+# start the hub bound to the tailnet address only — so the hub is never
+# reachable from the public internet, only from your own devices. See v3/deploy/README.md's "Cloud-init" section for what the data
 # volume holds and how to back it up or move it.
 #
 # It runs at every start of the server until the setup has finished once
@@ -67,6 +80,9 @@ write_files:
       PALAIA_SETUP_CODE="setup-code-REPLACE_ME"
       PALAIA_TS_HOSTNAME="palaia"
       TAILSCALE_AUTH_KEY="tskey-REPLACE_ME"
+      PALAIA_SECURE="yes"
+      PALAIA_HARDEN_USER=""
+      PALAIA_HARDEN_KEY=""
       INSTALLER_URL="https://get.palaia.ai/install"
 
       # Which way to join the tailnet: a filled-in key wins; otherwise the
@@ -94,9 +110,16 @@ write_files:
           ( umask 077 && printf '%s' "${TAILSCALE_AUTH_KEY}" > /root/.palaia-tskey )
           export PALAIA_TSKEY_FILE=/root/.palaia-tskey
       fi
+      # A server created for palaia is new: secure it first, unless the
+      # person said no (the installer's PALAIA_HARDEN=prepare, safe to run
+      # again at every start).
+      if [ "$PALAIA_SECURE" = "yes" ]; then
+          log "securing the server ..."
+          PALAIA_HARDEN=prepare PALAIA_HARDEN_USER="$PALAIA_HARDEN_USER" \
+              PALAIA_HARDEN_KEY="$PALAIA_HARDEN_KEY" sh /opt/palaia/get-palaia.sh </dev/null \
+              || log "WARNING: securing the server did not finish (its reason is above); palaia installs anyway, and running this file again retries it."
+      fi
       export PALAIA_SETUP_CODE PALAIA_TS_HOSTNAME
-      # A server created for palaia: switch ufw on (SSH stays open).
-      export PALAIA_FIREWALL=on
       log "running the installer ..."
       sh /opt/palaia/get-palaia.sh </dev/null
       # Done: the next start of the server leaves it alone.

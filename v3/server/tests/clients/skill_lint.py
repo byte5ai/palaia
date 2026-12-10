@@ -92,8 +92,13 @@ MAX_BODY_LINES = 300
 #: Issue #745 ends Step 5 with one question: an existing memory to bring
 #: along, and the sentence that starts it later (9 lines with its blank line;
 #: 6 won back by shorter wording elsewhere, net 3).
+#: Issue #823 (release blocker) makes the guide secure a new server after one
+#: question: what the check's verdict means, the question itself, the steps in
+#: their order (own login and key, the installer's prepare step, the password
+#: window, the logins checked before and after SSH closes), the route without
+#: a shell, and the closing summary the issue prescribes (64 lines).
 #: This leaves room for those and no more.
-MAX_BODY_LINES_FOR: dict[str, int] = {"palaia-install": 397}
+MAX_BODY_LINES_FOR: dict[str, int] = {"palaia-install": 461}
 
 _FRONTMATTER_RE = re.compile(r"\A---\n(?P<yaml>.*?)\n---\n(?P<body>.*)\Z", re.DOTALL)
 
