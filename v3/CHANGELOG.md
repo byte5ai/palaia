@@ -69,6 +69,18 @@ capability a user would notice.
 
 ### Fixed
 
+- **Registry add-ons start with the settings their listing declares.** A
+  listed add-on that names a setting with a fixed value or a default (for
+  example a mode) now gets it; before, the add-on started without it and
+  failed. What you type still wins. (#768)
+- **The setup-key password window on KDE closes by itself after five minutes**
+  on computers that have neither `zenity` nor `timeout`, and where it cannot be
+  limited the password is asked in the terminal instead. (#768)
+- **Add-ons from the public registry can be checked behind an outgoing
+  proxy.** With `FASTMCP_SSRF_TRUST_PROXY=1` and `HTTPS_PROXY` set, palaia
+  now asks the proxy for the server's name, as it does for sign-ins, instead
+  of reporting every https server as unreachable. A server with several
+  unreachable addresses no longer hides its reachable one. (#772)
 - **The dashboard import imports only the zip you checked.** Picking
   another zip or memory while a check was still running could show the old
   check and then import the new zip unchecked; now only a check of what is
