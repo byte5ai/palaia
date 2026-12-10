@@ -952,8 +952,9 @@ unpacked.
 **Unmappable** (reported with a reason): every attachment (images, PDFs,
 text files); a filtered-view CSV; an `.html` file (Notion's HTML export:
 export again as Markdown & CSV); a zip inside the zip; a CSV that cannot be
-read. Notion's own database views, formulas and rollups are exported as
-their values only.
+read, and the database's own page with it (2026 layout), which is not
+written without its rows. Notion's own database views, formulas and
+rollups are exported as their values only.
 
 ## Other note apps
 

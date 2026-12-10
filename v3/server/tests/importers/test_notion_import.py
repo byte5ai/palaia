@@ -8,6 +8,7 @@ relations, times, databases, and what is reported.
 
 from __future__ import annotations
 
+import csv
 import io
 import shutil
 import zipfile
@@ -293,6 +294,30 @@ def test_a_database_page_takes_the_table_in_place_of_its_csv_link() -> None:
     assert "_all.csv" not in people
     assert f"- [[{notes['Ada'].permalink}|Ada]]" in people
     assert notes["Ada"].frontmatter["properties"] == {"Role": "Lead"}
+
+
+@pytest.mark.parametrize("with_page", [True, False], ids=["2026-with-page", "2024-csv-only"])
+def test_a_database_whose_csv_cannot_be_read_is_reported_not_written(with_page: bool) -> None:
+    # A cell longer than the CSV reader takes (a long text property).
+    long_cell = "x" * (csv.field_size_limit() + 1)
+    items = [
+        _item(f"People {A}_all.csv", f"Name,Bio\r\nAda,{long_cell}\r\n", csv=True),
+        _item(f"People/Ada {B}.md", "# Ada\n\nBio: short"),
+    ]
+    if with_page:
+        items.insert(0, _item(f"People {A}.md", f"# People\n\n[People](People%20{A}_all.csv)\n"))
+    out = _map(*items)
+
+    reasons = {entry.source_path: entry.reason for entry in out if isinstance(entry, SkippedItem)}
+    assert reasons.pop(f"People {A}_all.csv").startswith("the CSV cannot be read (")
+    if with_page:
+        assert reasons.pop(f"People {A}.md") == (
+            f"the page of the Notion database 'People', whose rows are in "
+            f"'People {A}_all.csv', which cannot be read; not imported without its rows"
+        )
+    assert reasons == {}
+    # No note claims the database, with or without rows.
+    assert [entry.title for entry in out if isinstance(entry, MappedNote)] == ["Ada"]
 
 
 def test_html_and_attachments_are_reported() -> None:

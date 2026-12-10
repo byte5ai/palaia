@@ -357,15 +357,27 @@ class _ExportMapper:
             if item.path in self.skipped:
                 yield self.skipped[item.path]
             elif item.path in pages:
-                yield self._page_note(pages[item.path], own_databases.get(item.path))
+                own = own_databases.get(item.path)
+                if own is not None and own.unreadable:
+                    # Without its rows the page would look complete, and a
+                    # later import with a readable CSV would skip it.
+                    yield SkippedItem(
+                        item.path,
+                        f"the page of the Notion database {own.name!r}, whose rows are in "
+                        f"{(own.chosen or own.csvs[0]).name!r}, which cannot be read; "
+                        f"not imported without its rows",
+                    )
+                else:
+                    yield self._page_note(pages[item.path], own)
             elif item.path in databases:
                 database = databases[item.path]
-                if database.page is not None or item is not (database.chosen or database.csvs[0]):
-                    continue  # merged into its page, or reported as a filtered view
+                if item is not (database.chosen or database.csvs[0]):
+                    continue  # reported as a filtered view
                 if database.unreadable:
                     yield SkippedItem(item.path, database.unreadable)
-                else:
+                elif database.page is None:
                     yield self._database_note(database)
+                # else: merged into its page
 
     def _page_note(self, page: _Page, own_database: _Database | None) -> MappedNote:
         body = page.body
