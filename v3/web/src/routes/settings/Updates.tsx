@@ -33,7 +33,7 @@ import type {
 import { browserLocale, useMessages } from "../../lib/i18n";
 import { LocaleProvider } from "../../lib/LocaleProvider";
 import { __version__ } from "../../version";
-import { progressText, type UpdatesText, useUpdateFlow } from "./updateFlow";
+import { failedRunNote, progressText, type UpdatesText, useUpdateFlow } from "./updateFlow";
 import { UpdateInstructions } from "./UpdateInstructions";
 import { updatesMessages } from "./Updates.messages";
 
@@ -167,7 +167,9 @@ function UpdatesScreen() {
         />
       )}
 
-      {!polling && status.last_run ? <LastRunCard run={status.last_run} t={t} /> : null}
+      {!polling && status.last_run ? (
+        <LastRunCard run={status.last_run} currentVersion={status.current_version} t={t} />
+      ) : null}
     </div>
   );
 }
@@ -289,8 +291,17 @@ function ProgressCard({
   );
 }
 
-function LastRunCard({ run, t }: { run: UpdateRun; t: Messages }) {
+function LastRunCard({
+  run,
+  currentVersion,
+  t,
+}: {
+  run: UpdateRun;
+  currentVersion: string;
+  t: Messages;
+}) {
   const version = run.version ?? "";
+  const note = failedRunNote(run, currentVersion, t);
   const { tone, title } =
     run.state === "done"
       ? { tone: "ok" as const, title: t.done(version) }
@@ -303,9 +314,7 @@ function LastRunCard({ run, t }: { run: UpdateRun; t: Messages }) {
       <div className="card__body">
         <Callout tone={tone} title={title}>
           {run.message ? <p>{run.message}</p> : null}
-          {run.state === "failed" && run.from_version ? (
-            <p>{t.stillRunning(run.from_version)}</p>
-          ) : null}
+          {note ? <p>{note}</p> : null}
           {run.log_tail.length > 0 && run.state !== "done" ? (
             <LogTail lines={run.log_tail} t={t} />
           ) : null}

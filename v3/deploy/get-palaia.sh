@@ -40,8 +40,11 @@
 #   PALAIA_SETUP_CODE=XXXX-XXXX-XXXX  code for the setup page (else made up)
 #   PALAIA_TSKEY_FILE=/path           join with an auth key read from this file;
 #                                     the file is deleted afterwards
-#   PALAIA_CLOUD=0                    do not offer cloud access (Funnel); later
-#                                     runs keep it off until PALAIA_CLOUD=1
+#   PALAIA_CLOUD=0                    set up no cloud access (Funnel); later
+#                                     runs and updates set none up either,
+#                                     until PALAIA_CLOUD=1. Cloud access set
+#                                     up before stays: choosing Private in
+#                                     the dashboard keeps AI apps out
 #   PALAIA_TS_HOSTNAME=name           palaia's name in your tailnet (default:
 #                                     palaia); a server already on a tailnet
 #                                     keeps the name it has there
@@ -349,6 +352,8 @@ launch() {
 # SPEC-701: who ran this command, when that is not root. The helper for the
 # AI tools runs as them, so the tools they installed and signed in to are
 # found; the install runs as root in a service of its own and cannot tell.
+# A PALAIA_INSTALLED_BY set for the command wins (root installing palaia
+# for alice).
 launch_installed_by() {
     if [ "$(id -u)" != "0" ]; then
         id -un 2>/dev/null || true
@@ -357,7 +362,7 @@ launch_installed_by() {
     fi
 }
 # shellcheck disable=SC2034 # launch_options reads it by name
-PALAIA_INSTALLED_BY="$(launch_installed_by)"
+PALAIA_INSTALLED_BY="${PALAIA_INSTALLED_BY:-$(launch_installed_by)}"
 
 # The shell reads all of the text below before `launch` runs, so the install
 # is complete in memory however it arrived (`| sh` reads it from stdin). Its
@@ -458,6 +463,19 @@ adopt_cloud_state() {
         remember_choice PALAIA_CLOUD 0
         log "cloud access stays off, as before; PALAIA_CLOUD=1 turns it on."
     fi
+}
+
+# PALAIA_CLOUD=0 (or that choice kept from before) sets up no cloud access,
+# and never turns off one set up before: the dashboard decides whether it
+# answers, since palaia's cloud entry refuses every request while palaia is
+# Private. Says so when palaia's Funnel is on here (#805).
+note_cloud_left_on() {
+    [ "$CLOUD" = "0" ] || return 0
+    state="$($SUDO python3 /opt/palaia/setup-page.py cloud --target "$CLOUD_TARGET" --check-only </dev/null 2>/dev/null)" || state=""
+    url="$(printf '%s\n' "$state" | sed -n 's/^cloud_url=//p' | tail -n1)"
+    [ -n "$url" ] || return 0
+    log "cloud access: kept private as chosen for this server, so palaia sets none up; the one set up before stays as it is: ${url}"
+    log "  To keep AI apps on the internet out, choose Private in palaia's dashboard under Settings › Access & sign-in."
 }
 
 # Keeps $2 as this server's choice for $1.
@@ -2051,7 +2069,8 @@ resolve_image() {
 # watches for that file and starts palaia-updater.service, which checks the
 # request and runs this installer of the requested release with the image
 # pinned to it and the options this install was made with. Nothing listens
-# on a port. The helper writes host/updater.json, which turns the button on.
+# on a port. The helper writes host/updater.json, which turns the button on,
+# once palaia-updater.path runs.
 UPDATER_BIN="/usr/local/lib/palaia/palaia-updater"
 UPDATER_UNITS="/etc/systemd/system"
 
@@ -2108,17 +2127,25 @@ install_updater() {
     done <<PALAIA_RERUN_OPTIONS
 $(rerun_options)
 PALAIA_RERUN_OPTIONS
-    if ! $SUDO python3 -I "$UPDATER_BIN" setup --kind installer --host-dir "$host_dir" \
-        --container "$CONTAINER_NAME" "$@" </dev/null >/dev/null; then
-        log "WARNING: the dashboard's update button could not be set up (journalctl has no more on it; ${host_dir} must be a plain folder). palaia runs; run this command again to update it."
-        return 0
-    fi
     $SUDO systemctl daemon-reload >/dev/null 2>&1 || true
     # The service runs once at boot too: an update cut off by a power loss
     # then ends in a final status instead of `running` forever.
     $SUDO systemctl enable palaia-updater.path palaia-updater.service >/dev/null 2>&1 || true
-    if ! $SUDO systemctl restart palaia-updater.path >/dev/null 2>&1; then
-        log "WARNING: the update helper did not start ('systemctl status palaia-updater.path' says why); palaia runs, and running this command again updates it."
+    # A unit can also "start" without running (a condition not met): what
+    # counts is that it runs now.
+    $SUDO systemctl restart palaia-updater.path >/dev/null 2>&1 || true
+    watcher=1
+    $SUDO systemctl is-active --quiet palaia-updater.path >/dev/null 2>&1 || watcher=0
+    # setup writes the configuration and host/, and turns the button on
+    # (host/updater.json) only while the watcher runs: a watcher that did not
+    # start leaves no button whose requests nobody acts on (#805).
+    if ! $SUDO python3 -I "$UPDATER_BIN" setup --kind installer --host-dir "$host_dir" \
+        --container "$CONTAINER_NAME" "$@" </dev/null >/dev/null; then
+        if [ "$watcher" = "0" ]; then
+            log "WARNING: the update helper did not start ('systemctl status palaia-updater.path' says why), so the dashboard's update button stays off; palaia runs, and running this command again updates it."
+        else
+            log "WARNING: the dashboard's update button could not be set up (journalctl has no more on it; ${host_dir} must be a plain folder). palaia runs; run this command again to update it."
+        fi
         return 0
     fi
     log "update button: on — the dashboard can update palaia (helper palaia-updater.path; no open port)."
@@ -2192,7 +2219,8 @@ updater_source() {
 #   finish              after every end of a run (ExecStopPost): a status a
 #                       killed or crashed run left `running` becomes `failed`
 #   setup ...           write the configuration, create `host/` (owned by the
-#                       hub's user) and `host/updater.json`, which tells the
+#                       hub's user) and, while palaia-updater.path watches
+#                       for requests, `host/updater.json`, which tells the
 #                       hub that the update button works here
 #
 # It accepts exactly one request shape:
@@ -2207,13 +2235,21 @@ updater_source() {
 #                       image pinned to that version and the options this
 #                       server was installed with; it keeps data, ports, the
 #                       tailnet name and cloud access. If the new version
-#                       does not start, it goes back to the one before.
+#                       or its add-on supervisor (`<container>-addons`,
+#                       ADR-008) does not start, it goes back to the one
+#                       before.
 #   Pi image            pulls the pinned image, writes it into the
 #                       environment file of palaia.service and
 #                       palaia-addons.service (the add-on supervisor, the
 #                       same image) and restarts both; if the new version
-#                       does not answer, it restores the file and restarts
-#                       the old version.
+#                       does not answer or its supervisor is not healthy,
+#                       it restores the file and restarts the old version.
+#
+# The add-on supervisor counts as started once Docker reports it healthy:
+# every install path gives it its own health check (it listens on its
+# control socket; a socket file an earlier container left does not count),
+# never the hub's HTTP check, which a container without a network can never
+# pass.
 #
 # `host/` belongs to the hub's user, so everything in it is opened relative
 # to the directory, never following a link, and written to a new file that is
@@ -2253,6 +2289,8 @@ REQUEST = "update-request.json"
 TAKEN = REQUEST + ".taken"
 STATUS = "update-status.json"
 MARKER = "updater.json"
+#: The systemd path unit that starts this program when a request appears.
+WATCHER = "palaia-updater.path"
 
 INSTALLER_BASE = os.environ.get("PALAIA_UPDATER_INSTALLER_BASE", "https://get.palaia.ai")
 REGISTRY = os.environ.get("PALAIA_UPDATER_REGISTRY", "https://ghcr.io")
@@ -2624,6 +2662,25 @@ def container_running(name: str) -> bool:
     return _docker("inspect", "--format", "{{.State.Running}}", name) == "true"
 
 
+def container_healthy(name: str) -> bool:
+    """Docker's own health check of the container says healthy (a container
+    without one never counts)."""
+    status = _docker(
+        "inspect", "--format", "{{if .State.Health}}{{.State.Health.Status}}{{end}}", name
+    )
+    return status == "healthy"
+
+
+def supervisor_on(name: str, image_id: str | None) -> bool:
+    """The add-on supervisor ``name`` runs ``image_id`` and is healthy."""
+    return (
+        image_id is not None
+        and container_running(name)
+        and container_image(name) == image_id
+        and container_healthy(name)
+    )
+
+
 def image_info(reference: str) -> dict[str, Any] | None:
     out = _docker("image", "inspect", reference)
     if not out:
@@ -2751,6 +2808,11 @@ class Run:
         self.host = host
         self.cfg = cfg
         self.container: str = cfg["container"]
+        #: The add-on supervisor next to the hub (ADR-008): the installer
+        #: names it after the hub, the Pi's configuration names it.
+        self.addons: str | None = cfg.get("addons_container")
+        if cfg["kind"] == "installer":
+            self.addons = f"{self.container}-addons"
         self.status: dict[str, Any] = {
             "request_id": None,
             "state": "running",
@@ -2840,6 +2902,14 @@ class Run:
             and container_image(self.container) == image_id
         )
 
+    def all_on(self, image_id: str | None, *, supervisor: bool = True) -> bool:
+        """The hub runs ``image_id``, and so does its add-on supervisor
+        (the same image), healthy; ``supervisor=False`` when there was none
+        before the update to go back to."""
+        return self.on(image_id) and (
+            not supervisor or self.addons is None or supervisor_on(self.addons, image_id)
+        )
+
 
 def _check(run: Run, request: dict[str, str]) -> None:
     version = request["version"]
@@ -2892,6 +2962,8 @@ def update_installer(run: Run, version: str, work: str) -> None:
     old_id = container_image(run.container)
     old_info = image_info(old_id) if old_id else None
     old_ref = image_reference(old_info) if old_info else None
+    # Going back brings the supervisor back only where one ran before.
+    had_supervisor = run.addons is not None and container_image(run.addons) is not None
     script = os.path.join(work, "install")
     url = f"{INSTALLER_BASE.rstrip('/')}/v3.{version}/install"
     run.note(f"downloading {url}")
@@ -2908,10 +2980,14 @@ def update_installer(run: Run, version: str, work: str) -> None:
     run.note(f"running the installer of {version} with {target}")
     status = run.step(["sh", script], _installer_env(run.cfg, target))
     new_info = image_info(target)
-    if status == 0 and new_info is not None and run.on(new_info.get("Id")):
+    if status == 0 and new_info is not None and run.all_on(new_info.get("Id")):
         run.write("done", f"palaia was updated from {current} to {version}.")
         return
     run.note(f"the installer ended with status {status}")
+    if status == 0 and new_info is not None and run.on(new_info.get("Id")):
+        run.note(f"{run.addons}, which runs palaia's add-ons, is not running {version} healthy")
+    # The installer replaces the hub before the supervisor: a hub still on
+    # the old version means it changed nothing.
     if run.on(old_id):
         run.write("failed", f"The update to {version} did not work; palaia still runs {current}.")
         return
@@ -2924,7 +3000,7 @@ def update_installer(run: Run, version: str, work: str) -> None:
         return
     run.note(f"going back to {current} ({old_ref})")
     run.step(["sh", script], _installer_env(run.cfg, old_ref))
-    if run.on(old_id):
+    if run.all_on(old_id, supervisor=had_supervisor):
         run.write("failed", f"The update to {version} did not work; palaia went back to {current}.")
     else:
         run.write(
@@ -2942,19 +3018,10 @@ def _healthy(url: str) -> bool:
     return status == 200 and b'"status":"ok"' in data.replace(b" ", b"")
 
 
-def _all_on(run: Run, image_id: str | None) -> bool:
-    """The hub, and on the Pi the add-on supervisor next to it (the same
-    image, ADR-008), both run `image_id`."""
-    addons = run.cfg.get("addons_container")
-    return run.on(image_id) and (
-        addons is None or (container_running(addons) and container_image(addons) == image_id)
-    )
-
-
 def _wait_until_on(run: Run, image_id: str | None) -> bool:
     deadline = time.monotonic() + HEALTH_TIMEOUT
     while time.monotonic() < deadline:
-        if _all_on(run, image_id) and _healthy(run.cfg["health_url"]):
+        if run.all_on(image_id) and _healthy(run.cfg["health_url"]):
             return True
         run.reject_newcomer()
         time.sleep(POLL_SECONDS)
@@ -3068,9 +3135,8 @@ def cmd_run() -> int:
         run.reject_newcomer()
         return 0
     if not host.rename(REQUEST, TAKEN):
-        # Nothing to do; a request an interrupted run took is cleared, and a
-        # status it left `running` says that it stopped.
-        host.remove(TAKEN)
+        # Nothing to do; a request an interrupted run took is cleared, and
+        # it gets a status that says it stopped.
         _close_interrupted(host, "the server restarted or the update helper was stopped")
         return 0
     try:
@@ -3095,13 +3161,18 @@ def cmd_run() -> int:
 
 
 def _close_interrupted(host: HostDir, why: str) -> None:
-    """A status left `running` by a run that is gone becomes `failed`, so the
-    hub never waits for it."""
+    """Clears the request a run that is gone took, and gives it a final
+    status, so the hub never waits for it and never shows an older result
+    in its place: a status left `running` becomes `failed`, and a run
+    stopped before its first status write (while it checked the request)
+    gets a `failed` one rebuilt from the request it took."""
+    taken = host.read(TAKEN) if host.exists(TAKEN) else None
+    host.remove(TAKEN)
     raw = host.read(STATUS, MAX_MANIFEST_BYTES)
     try:
         status = json.loads(raw or b"")
     except (ValueError, UnicodeDecodeError):
-        return
+        status = None
     if isinstance(status, dict) and status.get("state") == "running":
         version = status.get("version")
         status["state"] = "failed"
@@ -3109,6 +3180,32 @@ def _close_interrupted(host: HostDir, why: str) -> None:
         status["finished_at"] = now()
         host.write_json(STATUS, status)
         say(f"failed: {status['message']}")
+        return
+    if taken is None:
+        return
+    _, rid, _ = parse_request(taken)
+    if rid is not None and isinstance(status, dict) and status.get("request_id") == rid:
+        return  # that request has its final status already
+    version = ""
+    with contextlib.suppress(ValueError, UnicodeDecodeError, RecursionError):
+        claimed = json.loads(taken.decode("utf-8"))
+        if isinstance(claimed, dict) and valid_version(claimed.get("version")):
+            version = claimed["version"]
+    message = stopped_message(version, why)
+    host.write_json(
+        STATUS,
+        {
+            "request_id": rid,
+            "state": "failed",
+            "version": version,
+            "from_version": "",
+            "message": message,
+            "log_tail": [],
+            "started_at": now(),
+            "finished_at": now(),
+        },
+    )
+    say(f"failed: {message}")
 
 
 def cmd_finish() -> int:
@@ -3130,7 +3227,6 @@ def cmd_finish() -> int:
         why = "the update helper ended without a final word"
     else:
         why = f"the update helper ended early: {_SERVICE_RESULTS.get(result, 'it stopped')}"
-    host.remove(TAKEN)
     _close_interrupted(host, why)
     return 0
 
@@ -3138,8 +3234,8 @@ def cmd_finish() -> int:
 # --- setup --------------------------------------------------------------------
 
 
-def _prepare_host_dir(host_dir: str, kind: str) -> None:
-    """Creates `host/` owned by the hub's user and writes updater.json."""
+def _prepare_host_dir(host_dir: str) -> HostDir:
+    """Creates `host/` owned by the hub's user."""
     parent, name = os.path.split(host_dir.rstrip("/"))
     parent_fd = os.open(parent, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
     try:
@@ -3156,7 +3252,22 @@ def _prepare_host_dir(host_dir: str, kind: str) -> None:
             os.close(fd)
     finally:
         os.close(parent_fd)
-    HostDir(host_dir).write_json(MARKER, {"kind": kind, "updater_version": UPDATER_VERSION})
+    return HostDir(host_dir)
+
+
+def watcher_active() -> bool:
+    """palaia-updater.path runs, so a request starts an update."""
+    try:
+        result = subprocess.run(
+            ["systemctl", "is-active", "--quiet", WATCHER],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=30,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return result.returncode == 0
 
 
 def _wait_for_container(cfg: dict[str, Any], seconds: int) -> bool:
@@ -3196,10 +3307,17 @@ def cmd_setup(args: argparse.Namespace) -> int:
         say(f"{cfg['container']} did not start; the update button stays off until it runs")
         return 1
     try:
-        _prepare_host_dir(cfg["host_dir"], cfg["kind"])
+        host = _prepare_host_dir(cfg["host_dir"])
     except OSError as exc:
         say(f"could not prepare {cfg['host_dir']}: {exc}")
         return 1
+    # The marker turns the hub's update button on: only while the watcher
+    # runs, else the button would write requests nobody acts on.
+    if not watcher_active():
+        host.remove(MARKER)
+        say(f"{WATCHER} is not running, so the update button stays off")
+        return 1
+    host.write_json(MARKER, {"kind": cfg["kind"], "updater_version": UPDATER_VERSION})
     say(f"ready: {cfg['host_dir']}/{REQUEST} starts an update")
     return 0
 
@@ -3284,9 +3402,44 @@ listeners() {
 
 # One line per container other than palaia's: "<name>|<state>|<image>|<ports>".
 other_containers() {
+    skip=""
+    [ "$(addons_owner)" != "ours" ] || skip="$ADDONS_CONTAINER"
     { docker_q ps -a --format '{{.Names}}|{{.State}}|{{.Image}}|{{.Ports}}' || true; } \
-        | awk -F'|' -v me="$CONTAINER_NAME" '$1 != me' | sort
+        | awk -F'|' -v me="$CONTAINER_NAME" -v skip="$skip" '$1 != me && $1 != skip' | sort
     return 0
+}
+
+# Is the container named ADDONS_CONTAINER palaia's own add-on supervisor?
+# "ours", "none" (there is no such container) or "foreign". palaia starts it
+# as `palaia supervisor` with its control volume mounted (run_addons; an
+# install by install.sh looks the same); anything else of that name belongs
+# to something else, which palaia never removes (issue #805).
+addons_owner() {
+    found="$(docker_q inspect --format '{{json .Config.Entrypoint}}|{{json .Config.Cmd}}|{{range .Mounts}}{{if eq .Destination "/run/palaia-addons"}}{{.Name}}{{end}}{{end}}' "$ADDONS_CONTAINER")" \
+        || { echo none; return 0; }
+    if [ "$found" = "[\"palaia\"]|[\"supervisor\"]|${CONTROL_VOLUME}" ]; then
+        echo ours
+    else
+        echo foreign
+    fi
+}
+
+# Why a container named ADDONS_CONTAINER keeps palaia from installing, on
+# two lines (what, and the one step that solves it); nothing when it is
+# palaia's own or there is none.
+addons_name_clash() {
+    [ "$(addons_owner)" = "foreign" ] || return 0
+    echo "a container named '${ADDONS_CONTAINER}' is here that palaia did not start, and palaia needs that name for the container that runs its add-ons. palaia leaves that container as it is."
+    if docker_q inspect "$CONTAINER_NAME" >/dev/null; then
+        echo "Give that container another name, then run this again: docker rename ${ADDONS_CONTAINER} ${ADDONS_CONTAINER}-other"
+        return 0
+    fi
+    for free in palaia2 palaia3 palaia4 palaia5 palaia6 palaia7 palaia8 palaia9; do
+        if ! docker_q inspect "$free" >/dev/null && ! docker_q inspect "${free}-addons" >/dev/null; then
+            break
+        fi
+    done
+    echo "To install palaia beside it under another name, run: curl -fsSL https://get.palaia.ai | PALAIA_CONTAINER_NAME=${free} sh"
 }
 
 # What besides palaia uses TCP port $1 here, one line each: a program
@@ -3410,6 +3563,10 @@ check_report() {
             printf '%s\n' "$others" | while IFS='|' read -r name cstate image ports; do
                 echo "palaia check:   container '${name}': ${cstate}, image ${image}${ports:+, ports ${ports}}"
             done
+        fi
+        clash="$(addons_name_clash)"
+        if [ -n "$clash" ]; then
+            printf '%s\n' "$clash" | sed -n '1s/^/palaia check: the install would stop before changing anything: /p; 2s/^/palaia check:   /p'
         fi
     fi
     ts_name="$(printf '%s\n' "$TS_LOOK" | sed -n 's/^name=//p')"
@@ -3847,9 +4004,13 @@ server_reasons() {
             echo "in use: a web server (${server}) is installed"
         fi
     done
+    # A container named ADDONS_CONTAINER that palaia did not start is
+    # another service (issue #805).
+    own_addons=""
+    [ "$(addons_owner)" != "ours" ] || own_addons="$ADDONS_CONTAINER"
     { docker_q ps -a --format '{{.Names}}' || true; } | while read -r name; do
         case "$name" in
-            ""|"$CONTAINER_NAME"|"$ADDONS_CONTAINER"|palaia-addon-*) continue ;;
+            ""|"$CONTAINER_NAME"|"$own_addons"|palaia-addon-*) continue ;;
         esac
         echo "in use: container '${name}'"
     done
@@ -4621,6 +4782,8 @@ OTHERS_BEFORE="$(others_snapshot </dev/null)"
 TS_LOOK="$(ts_look </dev/null)"
 taken="$(port_users "$PORT" </dev/null)"
 [ -z "$taken" ] || port_taken "$PORT" "$taken"
+clash="$(addons_name_clash </dev/null)"
+[ -z "$clash" ] || die "$(printf '%s\n' "$clash" | head -n1) Nothing was changed. $(printf '%s\n' "$clash" | tail -n1)"
 if [ "$PORT" != "8420" ] || [ "$CLOUD_PORT" != "8422" ]; then
     log "palaia's ports: ${PORT}, and ${CLOUD_PORT} on 127.0.0.1 for its cloud entry."
 fi
@@ -4829,6 +4992,7 @@ PALAIA_START_ON_TAILNET
     # is; otherwise turn it on here (Tailscale may print a link to allow it
     # for your tailnet first).
     adopt_cloud_state
+    note_cloud_left_on
     if [ "$CLOUD" != "0" ]; then
         if [ "${CLOUD_ASKED:-0}" != "1" ]; then
             log "setting up cloud access (only palaia's AI connection, over HTTPS) ..."
@@ -4947,6 +5111,15 @@ tools_helper_user() {
     echo "$name"
 }
 
+# $1 names a person's account that tools_helper_user turned down, because the
+# account or its home folder is not here (any more). Not root under another
+# name, and not the system user, which never count as that person.
+tools_user_gone() {
+    plain_user_name "${1:-}" || return 1
+    [ "$1" != "$TOOLS_SYSTEM_USER" ] || return 1
+    [ "$(getent passwd "$1" 2>/dev/null | cut -d: -f3)" != "0" ]
+}
+
 # python3 3.9 or newer where the helper's unit runs it; installed with apt
 # when it is missing.
 tools_helper_python() {
@@ -5044,10 +5217,20 @@ install_tools_helper() {
     [ -n "$installed_by" ] || installed_by="$(recall_choice PALAIA_INSTALLED_BY)"
     if [ -n "$(harden_get stage)" ]; then
         tools_user="$TOOLS_SYSTEM_USER"
+        remember_choice PALAIA_INSTALLED_BY "$tools_user"
     else
         tools_user="$(tools_helper_user "$installed_by")"
+        if [ -z "${PALAIA_INSTALLED_BY:-}" ] && [ "$tools_user" = "$TOOLS_SYSTEM_USER" ] \
+            && tools_user_gone "$installed_by"; then
+            # The account an earlier run chose is gone, or its home folder is
+            # (renamed, say): the helper runs as the system user for now, and
+            # that choice stays until a run names the account again (#805).
+            log "  ${installed_by}, who installed palaia, no longer has an account with a home folder on this server, so the helper runs as the system user ${TOOLS_SYSTEM_USER} for now."
+            log "  If that account has a new name, run the install command again as that user: curl -fsSL https://get.palaia.ai | sh"
+        else
+            remember_choice PALAIA_INSTALLED_BY "$tools_user"
+        fi
     fi
-    remember_choice PALAIA_INSTALLED_BY "$tools_user"
     if [ "$tools_user" = "$TOOLS_SYSTEM_USER" ] && ! tools_helper_system_user; then
         rm -rf "$tools_src"
         log "  skipped: could not set up the system user ${TOOLS_SYSTEM_USER} for it."
@@ -5143,8 +5326,17 @@ run_hub() {
 # only through a socket in the shared volume. Root opens the socket without
 # knowing the host's docker group; every capability but CHOWN is dropped and
 # it has no network. Without it add-ons cannot run, so every install has it.
+# Its health check is its own, as in docker-compose.yml: the image's checks
+# the hub over HTTP, which a container without a network never passes. Only
+# palaia's own supervisor is replaced; a container of that name that palaia
+# did not start stays (issue #805).
 run_addons() {
-    $DOCKER rm -f "${ADDONS_CONTAINER}" >/dev/null 2>&1 || true
+    case "$(addons_owner)" in
+        foreign)
+            err "$(addons_name_clash | head -n1)"
+            return 1 ;;
+        ours) $DOCKER rm -f "${ADDONS_CONTAINER}" >/dev/null 2>&1 || true ;;
+    esac
     $DOCKER run -d \
         --name "${ADDONS_CONTAINER}" \
         --entrypoint palaia \
@@ -5154,6 +5346,11 @@ run_addons() {
         -v /var/run/docker.sock:/var/run/docker.sock \
         -v "${CONTROL_VOLUME}:/run/palaia-addons" \
         -e PALAIA_HUB_CONTAINER="${CONTAINER_NAME}" \
+        --health-cmd 'grep -qF /run/palaia-addons/supervisor.sock /proc/net/unix' \
+        --health-interval 30s \
+        --health-timeout 5s \
+        --health-start-period 10s \
+        --health-retries 3 \
         --restart unless-stopped \
         --security-opt no-new-privileges:true \
         --cap-drop ALL \
@@ -5318,6 +5515,34 @@ if [ "$ok" != "1" ]; then
     err "the hub did not become ready (its health check never answered)."
     err "Its last log lines:"
     $DOCKER logs --tail 20 "${CONTAINER_NAME}" 2>&1 | sed 's/^/    /' >&2 || true
+    err "Fix what they name and run this again; your data is kept."
+    exit 1
+fi
+
+# The add-on supervisor is ready once Docker's own health check of it passes
+# (it listens on its control socket). One that exits, restarts or reports
+# unhealthy fails the install, so an update through the dashboard goes back
+# to the version before instead of leaving palaia without add-ons (#805).
+addons_ready() {
+    i=0
+    while [ "$i" -lt "${ADDONS_WAIT:-120}" ]; do
+        i=$((i + 1))
+        # shellcheck disable=SC2046
+        set -- $($DOCKER inspect --format '{{.State.Status}} {{.RestartCount}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "${ADDONS_CONTAINER}" 2>/dev/null || echo missing 0 none)
+        case "$1" in exited|dead|missing) return 1 ;; esac
+        [ "${2:-0}" -ge 1 ] && return 1
+        case "${3:-}" in
+            healthy) return 0 ;;
+            unhealthy) return 1 ;;
+        esac
+        sleep 1
+    done
+    return 1
+}
+log "waiting for ${ADDONS_CONTAINER}, which runs palaia's add-ons, to be ready ..."
+if ! addons_ready; then
+    err "${ADDONS_CONTAINER}, which runs palaia's add-ons, did not start. Its last log lines:"
+    $DOCKER logs --tail 20 "${ADDONS_CONTAINER}" 2>&1 | sed 's/^/    /' >&2 || true
     err "Fix what they name and run this again; your data is kept."
     exit 1
 fi
