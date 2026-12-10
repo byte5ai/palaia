@@ -100,7 +100,9 @@ gives it 30 minutes again, and it shows how long it stays open. Missed it?
 Restart the server from the provider's control panel: until the setup has
 finished once, every start runs it again (a cloud-init per-boot script) and
 opens a fresh page with the same code; afterwards a start leaves it alone. Prefer a key? Fill in
-`TAILSCALE_AUTH_KEY` instead and no page is shown. The onboarding page's "A rented server" entry shows the same
+`TAILSCALE_AUTH_KEY` instead and no page is shown. A server made this way is
+new, so the file also secures it (`PALAIA_SECURE="yes"`, see "Securing a new
+server" below; `PALAIA_SECURE="no"` leaves it as the provider made it). The onboarding page's "A rented server" entry shows the same
 file with a copy button; this is the file it copies from — never a second,
 hand-typed one.
 
@@ -144,8 +146,9 @@ page that an earlier, stopped run left open is closed for a fresh one.
 **Next to other services** (issue #706). On a server that already runs other
 things, palaia moves aside, never they. It shares Docker and the server's
 Tailscale connection and name (never `tailscale up --reset`), adds only Serve
-and Funnel entries and firewall rules of its own, and never stops, resets or
-deletes anything else. To see first what it would do, run the check; it only
+and Funnel entries of its own, leaves SSH, the firewall, accounts and updates as
+they are (an active `ufw` gets only the setup page's port, while that page is
+open), and never stops, resets or deletes anything else. To see first what it would do, run the check; it only
 looks and changes nothing:
 
 ```bash
@@ -195,14 +198,48 @@ The dashboard port is published on the tailnet address only (8420, and port 80
 there too when it is free — see "Opening it by name" below), plus two
 loopback-only ports for a tunnel on the server itself: `127.0.0.1:8422`, the
 cloud entry, and `127.0.0.1:8420`, the whole hub (for the deliberate "open"
-mode). An active `ufw` gets palaia's own rule for the tailnet and no other
-change. An inactive one is switched on only with `PALAIA_FIREWALL=on` (the
-setup file sets it, on a server that runs nothing else yet), because on a
-server that already runs other services it would cut them off; SSH is let in
-first. The installer counts as done only when the hub's own health check answers
+mode). An active `ufw` stays exactly as it is: the hub needs no rule there,
+since Docker forwards its ports to the tailnet address before `ufw` sees them.
+An inactive one is switched on only when a new server is secured (below) or
+with `PALAIA_FIREWALL=on`, SSH let in first. The installer counts as done only when the hub's own health check answers
 through the container's front door; otherwise it prints the hub's last log lines.
 The hub is reachable from your own devices on the tailnet and nowhere else;
 with cloud access on, the internet sees the AI connection only.
+
+**Securing a new server** (issue #823). Whoever sets palaia up on a server that
+ran nothing before relies on palaia for its safety. The check's `server:` line
+says whether a server is new: only SSH and the system's own services, no
+firewall on, no account besides the provider's, SSH as the system ships it, no
+container and no web server. Anything else is "already set up" (left as it is)
+or "not sure" (counts as set up unless you say it is new); palaia's own traces
+never count. On a new server the install guide asks once and, after a yes,
+runs the installer's steps (`PALAIA_HARDEN=<step>`, each safe to run again):
+
+1. `prepare` — your own account (`PALAIA_HARDEN_USER`, with sudo) with the
+   public key from your computer (`PALAIA_HARDEN_KEY`), also put on the
+   provider's account, whose password and logins stay; automatic security
+   updates (`unattended-upgrades`); fail2ban against password guessing while
+   SSH is open; `ufw` on, letting in only `tailscale0`, Tailscale's port
+   `41641/udp` and, for now, SSH. You set the account's password in a password
+   window (`setup-key.sh --password <account>`, handed to `chpasswd` over the
+   login; nothing stores it).
+2. `close` — only once that account has a password and logged in by key over
+   Tailscale, and nothing else listens on a public address: arms an undo timer
+   (`palaia-harden-undo.timer`, 10 minutes, also after a reboot), writes
+   `/etc/ssh/sshd_config.d/00-palaia-hardening.conf` (it sorts before the cloud
+   image's `50-cloud-init.conf`, so its values win: `PasswordAuthentication no`,
+   `KbdInteractiveAuthentication no`, `PermitRootLogin no`, or
+   `prohibit-password` when the provider's account is root), checks it with
+   `sshd -T`, and takes SSH out of the firewall.
+3. `confirm` — after another login over Tailscale: the undo goes. Without it,
+   the timer (`undo`) puts SSH's settings and the firewall back as `close`
+   found them.
+
+palaia's AI-tools helper then runs as its own system user. Afterwards you log
+in as your account with your key, over Tailscale only. If Tailscale ever fails:
+the provider's web console, with the provider's account and its password, or
+yours. `/etc/palaia/hardening` records how far securing got. Without a yes,
+nothing of this happens and SSH stays open to the internet.
 
 **Opening it by name** (issues #619, #620). The installer's last line and the
 setup page's "Done" screen give palaia's address on the tailnet as a name, not
@@ -345,7 +382,9 @@ palaia never reads, copies or stores them.
   `palaia-tools`, home `/var/lib/palaia-tools/home` (only that user may enter
   it); tools installed from the dashboard land there. A run as root alone (the
   update button's, a root shell) keeps the user the run before chose; a run
-  with `sudo` from another account moves the helper to that account.
+  with `sudo` from another account moves the helper to that account. On a
+  server palaia secures (issue #823) it always runs as `palaia-tools`,
+  whoever ran the installer.
 - **How the hub reaches it.** A Unix socket, `/var/lib/palaia-tools/helper.sock`
   (systemd `palaia-tools.socket`, which starts `palaia-tools.service` on the
   first request): no TCP port, nothing on the network. The socket belongs to
