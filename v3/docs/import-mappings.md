@@ -929,7 +929,11 @@ module `importers/notion_source.py`. Shapes follow real exports of 2024 and
 2026 (sources in the module docstring and the fixture READMEs). A large
 export that Notion splits into `Export-…-Part-<n>.zip` files inside one zip
 is imported part by part: the outer zip reports each part as an archive to
-import on its own.
+import on its own. Notion puts every file of an export into one folder
+`Export-<uuid>/`; it is dropped from the permalinks wherever it sits (the
+zip's top folder, or one level further in after "Extract all" into a folder
+of the zip's name), so an export imports to the same notes however it was
+unpacked.
 
 | Notion | v3 destination | Notes |
 |---|---|---|
@@ -942,7 +946,7 @@ import on its own.
 | a `Tags` / `Tag` property | `tags` | Split at commas. |
 | `Created` / `Created time` / `Date Created` / …, `Last edited time` / `Updated` / … | `created` / `modified` | Notion writes `September 17, 2024 1:52 PM` without a time zone: read as UTC, the original kept as `import.created_original`. Name another property with `--option created_property=<name>` / `--option updated_property=<name>`. Without one, the note carries the import time: every file in a Notion export carries the export time, which is no page's time. |
 | callouts (`<aside>`), images, other files | kept as written in the body | An image or file link still points at the export's file; the file itself is reported as not imported. |
-| the root `index.html` | left out | The export's table of contents. |
+| `index.html` at the top or in `Export-<uuid>/` | left out, listed as not imported | The export's table of contents. |
 
 **Unmappable** (reported with a reason): every attachment (images, PDFs,
 text files); a filtered-view CSV; an `.html` file (Notion's HTML export:
