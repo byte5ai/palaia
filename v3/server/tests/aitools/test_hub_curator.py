@@ -11,6 +11,7 @@ import pytest
 from _hub_app import production_hub, registered_vault
 from _hub_fakes import FakeHelper
 
+from palaia_hub.aitools.api import render_model_section
 from palaia_hub.aitools.client import NO_HELPER_REASON, HelperClient
 from palaia_hub.aitools.model_settings import ModelSettings
 from palaia_hub.aitools.runner import (
@@ -278,6 +279,25 @@ async def test_the_hub_builds_an_idle_curator_and_a_choice_wakes_it(tmp_path: Pa
         assert curator.active() is True
 
 
+async def test_a_saved_no_model_keeps_an_enabled_curator_idle(tmp_path: Path) -> None:
+    """``curator.enabled: true`` runs the old default only while no model was
+    ever chosen; "No model", saved the way ``PUT /api/model`` writes it,
+    switches the curator off (issue #808)."""
+    enabled = "curator:\n  enabled: true\n"
+    never_chosen = tmp_path / "never-chosen"
+    never_chosen.mkdir()
+    async with production_hub(never_chosen, enabled) as production:
+        assert production.curator is not None and production.curator.active() is True
+
+    saved_none = tmp_path / "saved-none"
+    saved_none.mkdir()
+    section = render_model_section(ModelSettings.model_validate({"choice": "none"}))
+    async with production_hub(saved_none, f"{enabled}model:\n{section}") as production:
+        assert production.model_selection is not None
+        assert production.model_selection.current.declined is True
+        assert production.curator is not None and production.curator.active() is False
+
+
 async def test_the_hub_builds_the_curator_with_no_vault_yet(tmp_path: Path) -> None:
     async with production_hub(tmp_path) as production:
         assert production.curator is not None
@@ -326,9 +346,10 @@ _REQUEST = SessionRequest(vault="work", capture_id="c", prompt="p", endpoint="",
         (ModelSettings(choice="tool", tool="claude"), False, True, "tool"),
         (ModelSettings(choice="api", api={"provider": "xai"}), False, True, "api"),
         (ModelSettings(), False, True, "command"),
+        (ModelSettings(choice="none"), False, True, None),
         (ModelSettings(), False, False, None),
     ],
-    ids=["override-wins", "tool", "api", "old-default", "idle"],
+    ids=["override-wins", "tool", "api", "old-default", "no-model-beats-old-default", "idle"],
 )
 async def test_the_runner_resolves_in_the_contract_order(
     choice: ModelSettings, override: bool, default: bool, expected: str | None

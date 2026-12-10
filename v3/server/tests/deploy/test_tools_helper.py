@@ -624,12 +624,28 @@ def test_the_probe_accepts_only_a_shell_script(server: str) -> None:
     assert "not a shell script" in probe.check(f"{server}/page", 10)
 
 
+def test_the_probe_reads_the_real_helpers_table() -> None:
+    """The table the weekly probe checks is the one the Install button runs:
+    loaded from the helper's own file, as the workflow does (issue #808)."""
+    from palaia_hub.aitools.helper import INSTALLER_URLS
+
+    probe = _probe_module()
+    assert probe.load_installers(probe.HELPER) == INSTALLER_URLS
+    assert set(INSTALLER_URLS) == {"claude", "codex", "agy", "grok"}
+    assert probe.MODULE not in sys.modules
+
+
 def test_the_probe_reads_the_helpers_table_and_fails_on_a_broken_one(tmp_path: Path) -> None:
     probe = _probe_module()
     good = tmp_path / "helper.py"
-    good.write_text('INSTALLERS = {"claude": "https://claude.ai/install.sh"}\n')
+    good.write_text('INSTALLER_URLS = {"claude": "https://claude.ai/install.sh"}\n')
     assert probe.load_installers(good) == {"claude": "https://claude.ai/install.sh"}
-    for broken in ("OTHER = {}\n", "INSTALLERS = {}\n", 'INSTALLERS = {"x": "http://a/i.sh"}\n'):
+    for broken in (
+        "OTHER = {}\n",
+        "INSTALLER_URLS = {}\n",
+        'INSTALLER_URLS = {"x": "http://a/i.sh"}\n',
+        'INSTALLERS = {"claude": "https://claude.ai/install.sh"}\n',
+    ):
         good.write_text(broken)
         with pytest.raises(SystemExit):
             probe.load_installers(good)
@@ -640,7 +656,25 @@ def test_the_probe_workflow_runs_the_script_weekly_with_read_access_only() -> No
         encoding="utf-8"
     )
     assert "schedule:" in workflow and "workflow_dispatch:" in workflow
-    assert "pull_request" not in workflow
+    assert "pull_request_target" not in workflow
     assert "contents: read" in workflow and "write" not in workflow
     assert "timeout-minutes: 10" in workflow
-    assert "v3/tools/check_ai_tool_installers.py" in workflow
+    assert "run: python3 -I v3/tools/check_ai_tool_installers.py" in workflow
+
+
+def test_the_probe_runs_once_on_a_pull_request_that_touches_it() -> None:
+    """Not on every pull request (vendors' sites would gate merges), but on
+    each that changes the table, the probe or the workflow (issue #808)."""
+    workflow = (V3.parent / ".github" / "workflows" / "v3-ai-tools-probe.yml").read_text(
+        encoding="utf-8"
+    )
+    trigger = re.search(r"^  pull_request:\n    paths:\n((?:      - .+\n)+)", workflow, re.M)
+    assert trigger is not None, "the probe must run on pull requests, with a paths filter"
+    paths = {line.strip()[2:].strip("'\"") for line in trigger.group(1).splitlines()}
+    assert paths == {
+        "v3/server/src/palaia_hub/aitools/helper.py",
+        "v3/tools/check_ai_tool_installers.py",
+        ".github/workflows/v3-ai-tools-probe.yml",
+    }
+    for path in paths:
+        assert (V3.parent / path).is_file(), path

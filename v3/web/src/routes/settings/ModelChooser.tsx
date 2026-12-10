@@ -227,8 +227,11 @@ export function ModelChooser({
     );
   };
 
+  // `null`: the hub cannot read its spending record; API-key runs stop
+  // until it can, and every other choice stays open.
   const usage = model.usage;
-  const showUsage = model.choice === "api" || usage.runs > 0 || usage.limit_reached;
+  const showUsage =
+    usage !== null && (model.choice === "api" || usage.runs > 0 || usage.limit_reached);
 
   return (
     <div className="stack stack--5">
@@ -366,7 +369,12 @@ export function ModelChooser({
               />
             </Field>
           </div>
-          {showUsage ? (
+          {usage === null ? (
+            <Callout tone="warn" title={t.usageUnreadableTitle}>
+              <p>{t.usageUnreadableText}</p>
+            </Callout>
+          ) : null}
+          {usage !== null && showUsage ? (
             <p className="t-sm" data-testid="model-usage">
               {t.usage(
                 usage.month,
@@ -376,7 +384,7 @@ export function ModelChooser({
               )}
             </p>
           ) : null}
-          {usage.limit_reached ? (
+          {usage?.limit_reached ? (
             <Callout tone="warn" title={t.limitReachedTitle}>
               <p>{t.limitReachedText}</p>
             </Callout>

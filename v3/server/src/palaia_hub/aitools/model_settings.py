@@ -86,6 +86,16 @@ class ModelSettings(BaseModel):
     #: The API provider, when ``choice`` is ``api``.
     api: ApiModelSettings | None = None
 
+    @property
+    def declined(self) -> bool:
+        """The person chose "No model" (a saved ``choice: none``).
+
+        Not the same as never choosing: without a ``model:`` section, or
+        without ``choice`` in it, the hub's historical default may still run
+        (:meth:`palaia_hub.aitools.runner.ModelSessionRunner.resolve`).
+        """
+        return self.choice == "none" and "choice" in self.model_fields_set
+
     @model_validator(mode="after")
     def _choice_has_its_details(self) -> ModelSettings:
         if self.choice == "tool" and self.tool is None:

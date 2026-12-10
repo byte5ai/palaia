@@ -57,6 +57,9 @@ export const modelMessages = defineMessages("model", {
     limitReachedTitle: "Spending limit reached",
     limitReachedText:
       "No runs until next month, unless you raise the limit.",
+    usageUnreadableTitle: "Spending so far can't be read",
+    usageUnreadableText:
+      "palaia can't read what the API key has cost this month, so it makes no runs with the API key until it can. You can choose an AI tool or no model in the meantime.",
     noneTitle: "No model – don't tidy up",
     noneText: "palaia keeps your memories as they are. You can choose a model later in Settings.",
     save: "Save",
@@ -119,6 +122,9 @@ export const modelMessages = defineMessages("model", {
       `${month}: ${cost} von ${limit} verbraucht, ${runs} ${runs === 1 ? "Lauf" : "Läufe"}.`,
     limitReachedTitle: "Ausgabenlimit erreicht",
     limitReachedText: "Bis zum nächsten Monat keine Läufe mehr, außer du erhöhst das Limit.",
+    usageUnreadableTitle: "Bisherige Ausgaben nicht lesbar",
+    usageUnreadableText:
+      "palaia kann nicht lesen, was der API-Schlüssel diesen Monat gekostet hat. Bis das wieder geht, macht es keine Läufe mit dem Schlüssel. Du kannst solange ein KI-Werkzeug oder kein Modell wählen.",
     noneTitle: "Kein Modell – nicht aufräumen",
     noneText:
       "palaia lässt deine Erinnerungen, wie sie sind. Ein Modell kannst du später in den Einstellungen wählen.",
