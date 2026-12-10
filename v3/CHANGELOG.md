@@ -33,9 +33,13 @@ capability a user would notice.
   internet, so the server is reachable only through your private Tailscale
   network. Your provider's login stays for emergencies. Before SSH closes,
   the setup checks that your login works over Tailscale; if that check does
-  not come within 10 minutes, the server opens SSH again by itself. A server
-  you set up yourself before keeps its SSH, firewall, accounts and updates
-  exactly as they are. The cloud setup file does the same by default. (#823)
+  not come within 10 minutes, the server opens SSH again by itself. Without a
+  terminal on your computer, you get your own login with a password you set
+  at your provider's web console, and SSH closes to the internet the same
+  way. A server you set up yourself before keeps its SSH, firewall, accounts
+  and updates exactly as they are. The cloud setup file does the same by
+  default and tries the securing again at the next start if it did not
+  finish. (#823)
 
 ## 3.0.0-rc15 — 2026-12-09 (release candidate)
 

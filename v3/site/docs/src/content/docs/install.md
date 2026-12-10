@@ -151,8 +151,11 @@ provider's login stays for emergencies. Before it closes SSH to the
 internet, the setup checks that your login works over Tailscale; if that
 check does not pass within 10 minutes, the server opens SSH again by
 itself. If Tailscale ever fails, you get in through your provider's web
-console. The check below says whether a server counts as new; when it is
-not sure, it counts as one that was set up before, and nothing changes.
+console. Without a terminal on your computer there is no key: you get your
+own login with a password you set at your provider's web console, which
+stays your way in, and SSH closes to the internet and to passwords all the
+same. The check below says whether a server counts as new; when it is not
+sure, it counts as one that was set up before, and nothing changes.
 
 When the server is not on your tailnet yet, the installer opens the same
 one-time setup page as a new cloud server, at

@@ -102,7 +102,11 @@ finished once, every start runs it again (a cloud-init per-boot script) and
 opens a fresh page with the same code; afterwards a start leaves it alone. Prefer a key? Fill in
 `TAILSCALE_AUTH_KEY` instead and no page is shown. A server made this way is
 new, so the file also secures it (`PALAIA_SECURE="yes"`, see "Securing a new
-server" below; `PALAIA_SECURE="no"` leaves it as the provider made it). The onboarding page's "A rented server" entry shows the same
+server" below; `PALAIA_SECURE="no"` leaves it as the provider made it). It
+names the image's initial account (cloud-init's default user, else the only
+person's account, else root) as the provider's (`PALAIA_HARDEN_PROVIDER`), and
+keeps securing and install apart: securing that did not finish runs again at
+the next start, the install does not. The onboarding page's "A rented server" entry shows the same
 file with a copy button; this is the file it copies from — never a second,
 hand-typed one.
 
@@ -209,18 +213,23 @@ with cloud access on, the internet sees the AI connection only.
 **Securing a new server** (issue #823). Whoever sets palaia up on a server that
 ran nothing before relies on palaia for its safety. The check's `server:` line
 says whether a server is new: only SSH and the system's own services, no
-firewall on, no account besides the provider's, SSH as the system ships it, no
-container and no web server. Anything else is "already set up" (left as it is)
+firewall on and no saved `ufw` rules, no account besides the provider's, SSH as
+the system ships it (the cloud image's `50-cloud-init.conf` and
+`60-cloudimg-settings.conf` only while they hold nothing but
+`PasswordAuthentication`), no container and no web server. Anything else is "already set up" (left as it is)
 or "not sure" (counts as set up unless you say it is new); palaia's own traces
 never count. On a new server the install guide asks once and, after a yes,
-runs the installer's steps (`PALAIA_HARDEN=<step>`, each safe to run again):
+runs the installer's steps (`PALAIA_HARDEN=<step>`, each safe to run again),
+each and the install through the provider's login (your own account's `sudo`
+asks for its password):
 
 1. `prepare` — your own account (`PALAIA_HARDEN_USER`, with sudo) with the
    public key from your computer (`PALAIA_HARDEN_KEY`), also put on the
    provider's account, whose password and logins stay; automatic security
    updates (`unattended-upgrades`); fail2ban against password guessing while
    SSH is open; `ufw` on, letting in only `tailscale0`, Tailscale's port
-   `41641/udp` and, for now, SSH. You set the account's password in a password
+   `41641/udp` and, for now, SSH. An `ufw` that is off but holds saved rules
+   stops it before any change. You set the account's password in a password
    window (`setup-key.sh --password <account>`, handed to `chpasswd` over the
    login; nothing stores it).
 2. `close` — only once that account has a password and logged in by key over
@@ -229,11 +238,23 @@ runs the installer's steps (`PALAIA_HARDEN=<step>`, each safe to run again):
    `/etc/ssh/sshd_config.d/00-palaia-hardening.conf` (it sorts before the cloud
    image's `50-cloud-init.conf`, so its values win: `PasswordAuthentication no`,
    `KbdInteractiveAuthentication no`, `PermitRootLogin no`, or
-   `prohibit-password` when the provider's account is root), checks it with
-   `sshd -T`, and takes SSH out of the firewall.
-3. `confirm` — after another login over Tailscale: the undo goes. Without it,
-   the timer (`undo`) puts SSH's settings and the firewall back as `close`
-   found them.
+   `prohibit-password` when the provider's account is root), checks what SSH
+   would really use with `sshd -T -C` (its `Match` blocks included) for your
+   account, the provider's and root, from your tailnet address and a public
+   one, reloads SSH, takes SSH out of the firewall and checks that it is out.
+   Anything failing puts everything back. Only then it marks sshd's log: only
+   a login after that mark, on a connection made after it, counts.
+3. `confirm` — after such a login over Tailscale, with SSH and the firewall
+   still as `close` left them: the undo goes. Without it, the timer (`undo`,
+   which runs before anything that asks Docker) puts SSH's settings and the
+   firewall back as `close` found them, and ends only once that is checked; a
+   failed or hung run is retried every minute.
+
+**Without a shell on your computer** there is no key: `prepare` makes the
+account without one, you set its password at the provider's web console
+(`sudo passwd <account>`), and `close` then needs no login over Tailscale and
+counts as done at once. SSH takes no password and nothing from the internet;
+your way in is that console.
 
 palaia's AI-tools helper then runs as its own system user. Afterwards you log
 in as your account with your key, over Tailscale only. If Tailscale ever fails:
