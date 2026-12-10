@@ -97,6 +97,7 @@ import queue
 import socket
 import sqlite3
 import tarfile
+import tempfile
 import threading
 import time
 from collections.abc import Generator, Iterator
@@ -112,7 +113,7 @@ logger = logging.getLogger("palaia_hub.backup")
 #: the same hub never collide in a browser's downloads folder.
 ARCHIVE_MEDIA_TYPE = "application/gzip"
 
-#: Appended to an archive's name while it is still being written to a file
+#: Ends the name of an archive's file while it is still being written
 #: (:func:`write_archive_file`). A half-written file never ends in
 #: ``.tar.gz``, so it never looks like a restorable archive.
 PARTIAL_SUFFIX = ".part"
@@ -609,32 +610,51 @@ def iter_archive_bytes(home: Path) -> Iterator[bytes]:
 def write_archive_file(home: Path, target: Path, *, mode: int) -> int:
     """Write the archive of ``home`` to the file ``target``; return its size.
 
-    The archive streams into a :data:`PARTIAL_SUFFIX` sibling, so a run killed
-    midway never leaves a cut-off file under a name that looks finished. Once
-    the last byte is written the file gets ``mode`` and is synced to disk, then
-    it is renamed to ``target`` and the directory is synced too. When this
-    returns, the archive is on disk under its final name, and only then may a
-    caller delete older archives (issue #840): without the two syncs, a power
-    cut shortly after a backup could bring the new archive back empty or under
-    its ``.part`` name, while the deletion of the older ones had already
-    reached the disk.
+    The archive streams into a new file next to ``target`` whose name ends in
+    :data:`PARTIAL_SUFFIX`, so a run killed midway never leaves a cut-off file
+    under a name that looks finished. Once the last byte is written the file
+    gets ``mode`` and is synced to disk, then it is renamed to ``target`` and
+    the directory is synced too. When this returns, the archive is on disk
+    under its final name, and only then may a caller delete older archives
+    (issue #840): without the two syncs, a power cut shortly after a backup
+    could bring the new archive back empty or under its ``.part`` name, while
+    the deletion of the older ones had already reached the disk.
 
-    The caller creates ``target``'s directory, and removes the partial file if
-    this raises.
+    The archive holds every key this hub has, so no other user may ever open
+    it, not even while it is being written (issue #862): the partial file is
+    created ``0600`` in the same step that creates it (``mkstemp``), never at
+    the umask's mode and narrowed later, since a reader who opened it before a
+    ``chmod`` keeps reading. Its name is new on every run, so a ``.part`` file
+    left by a killed run, which someone may still hold open, is never written
+    into again, and a link put there in its place is never followed.
+
+    The caller creates ``target``'s directory. If this raises, the partial
+    file is removed.
     """
-    partial = target.with_name(target.name + PARTIAL_SUFFIX)
+    fd, name = tempfile.mkstemp(prefix=f"{target.name}.", suffix=PARTIAL_SUFFIX, dir=target.parent)
+    partial = Path(name)
     written = 0
-    with partial.open("wb") as handle:
-        for chunk in iter_archive_bytes(home):
-            handle.write(chunk)
-            written += len(chunk)
-        handle.flush()
-        # The mode before the rename, never after: between the two there
-        # would be a window where a finished-looking archive of every key
-        # this hub holds sits at whatever the umask allowed.
-        partial.chmod(mode)
-        os.fsync(handle.fileno())
-    partial.replace(target)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            for chunk in iter_archive_bytes(home):
+                handle.write(chunk)
+                written += len(chunk)
+            handle.flush()
+            # The final mode before the rename, never after: between the two
+            # there would be a window where a finished-looking archive sits at
+            # a mode the caller did not ask for.
+            partial.chmod(mode)
+            os.fsync(handle.fileno())
+        partial.replace(target)
+    except BaseException:
+        # A partial file left behind would be dead weight in a directory
+        # retention deliberately does not touch; but never replace the real
+        # error with one from this cleanup.
+        try:
+            partial.unlink(missing_ok=True)
+        except OSError:  # pragma: no cover - the unlink of a file this call made
+            logger.warning("could not remove the partial archive %s", partial)
+        raise
     fsync_dir(target.parent)
     return written
 
