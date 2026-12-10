@@ -2246,9 +2246,10 @@ updater_source() {
 #                       it restores the file and restarts the old version.
 #
 # The add-on supervisor counts as started once Docker reports it healthy:
-# every install path gives it its own health check (its control socket is
-# there), never the hub's HTTP check, which a container without a network
-# can never pass.
+# every install path gives it its own health check (it listens on its
+# control socket; a socket file an earlier container left does not count),
+# never the hub's HTTP check, which a container without a network can never
+# pass.
 #
 # `host/` belongs to the hub's user, so everything in it is opened relative
 # to the directory, never following a link, and written to a new file that is
@@ -5345,7 +5346,7 @@ run_addons() {
         -v /var/run/docker.sock:/var/run/docker.sock \
         -v "${CONTROL_VOLUME}:/run/palaia-addons" \
         -e PALAIA_HUB_CONTAINER="${CONTAINER_NAME}" \
-        --health-cmd 'test -S /run/palaia-addons/supervisor.sock' \
+        --health-cmd 'grep -qF /run/palaia-addons/supervisor.sock /proc/net/unix' \
         --health-interval 30s \
         --health-timeout 5s \
         --health-start-period 10s \
@@ -5519,7 +5520,7 @@ if [ "$ok" != "1" ]; then
 fi
 
 # The add-on supervisor is ready once Docker's own health check of it passes
-# (its control socket is there). One that exits, restarts or reports
+# (it listens on its control socket). One that exits, restarts or reports
 # unhealthy fails the install, so an update through the dashboard goes back
 # to the version before instead of leaving palaia without add-ons (#805).
 addons_ready() {

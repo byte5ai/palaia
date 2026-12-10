@@ -39,9 +39,10 @@
 #                       it restores the file and restarts the old version.
 #
 # The add-on supervisor counts as started once Docker reports it healthy:
-# every install path gives it its own health check (its control socket is
-# there), never the hub's HTTP check, which a container without a network
-# can never pass.
+# every install path gives it its own health check (it listens on its
+# control socket; a socket file an earlier container left does not count),
+# never the hub's HTTP check, which a container without a network can never
+# pass.
 #
 # `host/` belongs to the hub's user, so everything in it is opened relative
 # to the directory, never following a link, and written to a new file that is

@@ -100,7 +100,8 @@ deliverable 4 as written.
      `palaia-addons.service` (the add-on supervisor, ADR-008).
    - An update counts as done only when the hub answers on the new version
      and its add-on supervisor runs the same image and reports healthy
-     (its own health check: its control socket is there). Otherwise the
+     (its own health check: it listens on its control socket, so a socket
+     file an earlier container left does not count). Otherwise the
      updater goes back to the version before, supervisor included.
    - Progress and result go to `host/update-status.json`
      (`running|done|failed`, version, message, last log lines); the

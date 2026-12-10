@@ -12,6 +12,8 @@ or loosens the posture turns these red.
 from __future__ import annotations
 
 import re
+import socket
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -166,11 +168,34 @@ def test_the_one_liner_starts_the_supervisor_with_the_fixed_posture() -> None:
     assert "docker.sock" not in hub
 
 
-#: The supervisor's own health check (#805): its control socket is there.
-#: The image's own checks the hub over HTTP, which a container without a
-#: network never passes, and the host updater waits for "healthy".
-HEALTH_TEST = ["CMD", "test", "-S", f"{CONTROL_DIR}/supervisor.sock"]
+#: The supervisor's own health check (#805): it listens on its control
+#: socket. The kernel lists every socket a process holds in /proc/net/unix
+#: (readable without any capability); a socket file left in the shared
+#: volume by an earlier container, which `docker rm -f` leaves behind, is
+#: not listed there. The image's own check asks the hub over HTTP, which a
+#: container without a network never passes, and the host updater waits for
+#: "healthy".
+HEALTH_TEST = ["CMD", "grep", "-qF", f"{CONTROL_DIR}/supervisor.sock", "/proc/net/unix"]
 HEALTH_TIMING = {"interval": "30s", "timeout": "5s", "start_period": "10s", "retries": "3"}
+
+
+@pytest.mark.skipif(not Path("/proc/net/unix").exists(), reason="needs Linux's /proc/net/unix")
+def test_the_health_check_passes_only_while_the_supervisor_listens(tmp_path: Path) -> None:
+    """A socket file left by a supervisor that is gone (as `docker rm -f`
+    leaves it in the control volume) must not pass for a new one that never
+    opened its socket (#805)."""
+    path = tmp_path / "supervisor.sock"
+    socket_path = f"{CONTROL_DIR}/supervisor.sock"
+    command = [part.replace(socket_path, str(path)) for part in HEALTH_TEST[1:]]
+    listening = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    listening.bind(str(path))
+    listening.listen(1)
+    try:
+        assert subprocess.run(command, check=False).returncode == 0
+    finally:
+        listening.close()
+    assert path.is_socket()  # left behind
+    assert subprocess.run(command, check=False).returncode != 0
 
 
 @pytest.mark.parametrize("path", sorted(COMPOSE_PATHS))
@@ -234,7 +259,8 @@ def test_every_documented_supervisor_command_has_the_health_check(path: str) -> 
     commands = _SUPERVISOR_RUN.findall(text)
     assert len(commands) == DOCUMENTED[path], commands
     for command in commands:
-        assert '--health-cmd "test -S /run/palaia-addons/supervisor.sock"' in command
+        quoted = '"' + " ".join(HEALTH_TEST[1:]) + '"'
+        assert f"--health-cmd {quoted}" in command
         flags = _health_flags(command)
         assert flags.pop("cmd").split() == HEALTH_TEST[1:]
         assert flags == HEALTH_TIMING

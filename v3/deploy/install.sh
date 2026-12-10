@@ -117,7 +117,7 @@ docker run -d \
     -v /var/run/docker.sock:/var/run/docker.sock \
     -v "${CONTROL_VOLUME}:/run/palaia-addons" \
     -e PALAIA_HUB_CONTAINER="${CONTAINER_NAME}" \
-    --health-cmd 'test -S /run/palaia-addons/supervisor.sock' \
+    --health-cmd 'grep -qF /run/palaia-addons/supervisor.sock /proc/net/unix' \
     --health-interval 30s \
     --health-timeout 5s \
     --health-start-period 10s \

@@ -103,8 +103,10 @@ capability a user would notice.
   version starts but the container that runs palaia's add-ons does not,
   the update through the dashboard now goes back to the version before
   instead of reporting success, on a server set up with `get.palaia.ai` and
-  on the Raspberry Pi. That container also has its own health check now, so
-  Docker shows it as healthy instead of unhealthy. (#805)
+  on the Raspberry Pi. That container also has its own health check now:
+  Docker shows it healthy only while it really takes requests, instead of
+  unhealthy all the time, or healthy because of a file an earlier version
+  left behind. (#805)
 - **No update button that nobody answers.** When the helper behind the
   dashboard's **Update now** button does not start, the installer leaves
   the button off and says so, instead of offering updates that would wait

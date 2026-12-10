@@ -2081,7 +2081,7 @@ def _run_addons(tmp_path: Path) -> subprocess.CompletedProcess[str]:
 
 
 SUPERVISOR_HEALTH = (
-    "--health-cmd test -S /run/palaia-addons/supervisor.sock --health-interval 30s "
+    "--health-cmd grep -qF /run/palaia-addons/supervisor.sock /proc/net/unix --health-interval 30s "
     "--health-timeout 5s --health-start-period 10s --health-retries 3"
 )
 

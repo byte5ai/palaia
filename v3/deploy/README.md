@@ -21,7 +21,7 @@ docker run -d --name palaia-addons --entrypoint palaia --workdir / --user 0:0 --
   -v /var/run/docker.sock:/var/run/docker.sock \
   -v palaia_addons_control:/run/palaia-addons \
   -e PALAIA_HUB_CONTAINER=palaia \
-  --health-cmd "test -S /run/palaia-addons/supervisor.sock" \
+  --health-cmd "grep -qF /run/palaia-addons/supervisor.sock /proc/net/unix" \
   --health-interval 30s --health-timeout 5s --health-start-period 10s --health-retries 3 \
   --restart unless-stopped \
   --security-opt no-new-privileges:true --cap-drop ALL --cap-add CHOWN \
@@ -44,7 +44,7 @@ same into Terminal on a Mac and into PowerShell or Command Prompt on Windows:
 
 ```bash
 docker run -d --name palaia -p 8420:8420 -e PALAIA_INSTALL=docker -v palaia_home:/data -v palaia_addons_control:/run/palaia-addons --restart unless-stopped --security-opt no-new-privileges:true --cap-drop ALL --read-only --tmpfs /tmp --tmpfs /run ghcr.io/byte5ai/palaia:beta
-docker run -d --name palaia-addons --entrypoint palaia --workdir / --user 0:0 --network none -v /var/run/docker.sock:/var/run/docker.sock -v palaia_addons_control:/run/palaia-addons -e PALAIA_HUB_CONTAINER=palaia --health-cmd "test -S /run/palaia-addons/supervisor.sock" --health-interval 30s --health-timeout 5s --health-start-period 10s --health-retries 3 --restart unless-stopped --security-opt no-new-privileges:true --cap-drop ALL --cap-add CHOWN --read-only --tmpfs /tmp ghcr.io/byte5ai/palaia:beta supervisor
+docker run -d --name palaia-addons --entrypoint palaia --workdir / --user 0:0 --network none -v /var/run/docker.sock:/var/run/docker.sock -v palaia_addons_control:/run/palaia-addons -e PALAIA_HUB_CONTAINER=palaia --health-cmd "grep -qF /run/palaia-addons/supervisor.sock /proc/net/unix" --health-interval 30s --health-timeout 5s --health-start-period 10s --health-retries 3 --restart unless-stopped --security-opt no-new-privileges:true --cap-drop ALL --cap-add CHOWN --read-only --tmpfs /tmp ghcr.io/byte5ai/palaia:beta supervisor
 ```
 
 Then open `http://localhost:8420/`. A name like `palaia.local` cannot reach
@@ -774,7 +774,7 @@ Recommended check, on a fresh Linux VM with only Docker installed:
 docker build -f v3/deploy/Dockerfile -t palaia:local .
 docker images palaia:local            # check compressed size < 400MB
 docker run -d --name palaia -p 8420:8420 -v palaia_home:/data -v palaia_addons_control:/run/palaia-addons palaia:local
-docker run -d --name palaia-addons --entrypoint palaia --workdir / --user 0:0 --network none -v /var/run/docker.sock:/var/run/docker.sock -v palaia_addons_control:/run/palaia-addons -e PALAIA_HUB_CONTAINER=palaia --health-cmd "test -S /run/palaia-addons/supervisor.sock" --health-interval 30s --health-timeout 5s --health-start-period 10s --health-retries 3 --cap-drop ALL --cap-add CHOWN --read-only --tmpfs /tmp palaia:local supervisor
+docker run -d --name palaia-addons --entrypoint palaia --workdir / --user 0:0 --network none -v /var/run/docker.sock:/var/run/docker.sock -v palaia_addons_control:/run/palaia-addons -e PALAIA_HUB_CONTAINER=palaia --health-cmd "grep -qF /run/palaia-addons/supervisor.sock /proc/net/unix" --health-interval 30s --health-timeout 5s --health-start-period 10s --health-retries 3 --cap-drop ALL --cap-add CHOWN --read-only --tmpfs /tmp palaia:local supervisor
 docker inspect --format '{{.State.Running}}' palaia-addons   # "true": the add-on supervisor is up
 curl -f http://localhost:8420/api/health  # {"status": "ok", ...}
 docker inspect --format '{{.State.Health.Status}}' palaia   # "healthy" once past start_period
