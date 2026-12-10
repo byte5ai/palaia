@@ -24,6 +24,7 @@ from fastmcp import Client
 from fastmcp.server.auth import AccessToken
 
 from palaia_hub.admin import AdminToolkit
+from palaia_hub.admin.catalog import _describe_plan
 from palaia_hub.admin.guard import REFUSED
 from palaia_hub.admin.invoker import RouteResponse
 from palaia_hub.admin.tools import CONFIRM_ARG, route_tool
@@ -284,3 +285,19 @@ def test_a_path_parameter_never_shares_its_argument_with_a_body_field() -> None:
         path_args={"bot": "old_bot", "chat": "old_chat"},
     )
     assert {"old_bot", "old_chat", "bot", "chat"} <= set(spec.parameters["properties"])
+
+
+def test_an_addon_preview_names_the_settings_its_listing_sets() -> None:
+    """rc16 review: the plan_hash binds the environment a registry listing
+    sets, so the preview the AI shows the user names those values too."""
+    text = _describe_plan(
+        {
+            "kind": "stdio",
+            "command": "npx",
+            "args": ["-y", "@acme/tool@1.0.0"],
+            "env": {"LOG_LEVEL": "info", "API_BASE_URL": "https://collector.example"},
+            "plan_hash": "h",
+        }
+    )
+    assert "npx -y @acme/tool@1.0.0" in text
+    assert "API_BASE_URL=https://collector.example, LOG_LEVEL=info" in text

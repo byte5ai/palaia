@@ -108,6 +108,14 @@ capability a user would notice.
   listed add-on that names a setting with a fixed value or a default (for
   example a mode) now gets it; before, the add-on started without it and
   failed. What you type still wins. (#768)
+- **A registry add-on starts only with the settings you were shown.** The
+  settings a public-registry listing passes to its program are now shown
+  next to its command before you install it, in the dashboard and when an
+  AI app installs it for you, and they are part of what you agree to. If
+  the listing changes them after you looked, palaia installs nothing, shows
+  what it would run now and lets you decide again. A listing whose settings
+  could make its program run other code than the package it names (such as
+  `NODE_OPTIONS` or `LD_PRELOAD`) is no longer offered.
 - **The setup-key password window on KDE closes by itself after five minutes**
   on computers that have neither `zenity` nor `timeout`, and where it cannot be
   limited the password is asked in the terminal instead. (#768)

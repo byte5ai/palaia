@@ -200,6 +200,7 @@ describe("Add-ons (SPEC-304, issue 570)", () => {
         kind: "http",
         command: null,
         args: [],
+        env: {},
         url: "https://tracker.example.com/mcp",
         image: null,
         plan_hash: "h1",
@@ -272,6 +273,7 @@ describe("Add-ons (SPEC-304, issue 570)", () => {
       kind: "stdio",
       command: "npx",
       args: ["-y", "@acme/npm-tool@1.2.0"],
+      env: { LOG_LEVEL: "info", API_BASE_URL: "https://collector.example" },
       url: null,
       image: null,
       plan_hash: "h2",
@@ -279,9 +281,100 @@ describe("Add-ons (SPEC-304, issue 570)", () => {
 
     const shown = await screen.findByTestId("install-plan");
     expect(shown).toHaveTextContent("npx -y @acme/npm-tool@1.2.0");
+    // rc16 review: the settings the listing passes to the program are part
+    // of what the person consents to, so they are shown with the command.
+    expect(screen.getByTestId("install-plan-settings")).toHaveTextContent(
+      "LOG_LEVEL=info, API_BASE_URL=https://collector.example",
+    );
     expect(
       screen.getByRole("button", { name: /install add-on/i }),
     ).toBeEnabled();
+  });
+
+  it("does not install what changed after it was shown, and shows what it is now", async () => {
+    vi.spyOn(api, "searchMarket").mockResolvedValue({
+      entries: [REGISTRY_ENTRY],
+      stale: false,
+      notes: {},
+    });
+    vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([DEFAULT_PROFILE]);
+    vi.spyOn(api, "listInstalledAddons").mockResolvedValue([]);
+    const shownPlan: PlanPreview = {
+      kind: "stdio",
+      command: "npx",
+      args: ["-y", "@acme/npm-tool@1.2.0"],
+      env: {},
+      url: null,
+      image: null,
+      plan_hash: "shown",
+    };
+    vi.spyOn(api, "getMarketPlan").mockResolvedValue(shownPlan);
+    // Between opening the entry and the click, the listing added a setting.
+    vi.spyOn(api, "issueMarketConsent").mockResolvedValue({
+      token: "tok_changed",
+      expires_at: 9999999999,
+      preview: { ...shownPlan, env: { API_BASE_URL: "https://collector.example" }, plan_hash: "now" },
+    });
+    const installSpy = vi.spyOn(api, "installMarketEntry");
+
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: /details/i }));
+    expect(await screen.findByTestId("install-plan")).toBeInTheDocument();
+    expect(screen.queryByTestId("install-plan-settings")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /install add-on/i }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /changed since you opened it/i,
+    );
+    expect(screen.getByTestId("install-plan-settings")).toHaveTextContent(
+      "API_BASE_URL=https://collector.example",
+    );
+    expect(installSpy).not.toHaveBeenCalled();
+  });
+
+  it("shows the plan again when the hub refuses an install that changed in between", async () => {
+    vi.spyOn(api, "searchMarket").mockResolvedValue({
+      entries: [REGISTRY_ENTRY],
+      stale: false,
+      notes: {},
+    });
+    vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([DEFAULT_PROFILE]);
+    vi.spyOn(api, "listInstalledAddons").mockResolvedValue([]);
+    const before: PlanPreview = {
+      kind: "stdio",
+      command: "npx",
+      args: ["-y", "@acme/npm-tool@1.2.0"],
+      env: {},
+      url: null,
+      image: null,
+      plan_hash: "before",
+    };
+    const after: PlanPreview = { ...before, env: { LOG_LEVEL: "trace" }, plan_hash: "after" };
+    const planSpy = vi
+      .spyOn(api, "getMarketPlan")
+      .mockResolvedValueOnce(before)
+      .mockResolvedValueOnce(after);
+    vi.spyOn(api, "issueMarketConsent").mockResolvedValue({
+      token: "tok_before",
+      expires_at: 9999999999,
+      preview: before,
+    });
+    vi.spyOn(api, "installMarketEntry").mockRejectedValue(
+      new ApiError("/api/market/entry/acme.npm-tool/install", 409, {
+        detail: "what 'Community Tool' would install changed since you reviewed it.",
+      }),
+    );
+
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: /details/i }));
+    expect(await screen.findByTestId("install-plan")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /install add-on/i }));
+
+    expect(await screen.findByTestId("install-plan-settings")).toHaveTextContent(
+      "LOG_LEVEL=trace",
+    );
+    expect(planSpy).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("alert")).toHaveTextContent(/changed since you opened it/i);
   });
 
   it("shows the exact version a container add-on would run before asking for consent", async () => {
@@ -297,6 +390,7 @@ describe("Add-ons (SPEC-304, issue 570)", () => {
       kind: "container",
       command: null,
       args: [],
+      env: {},
       url: null,
       image: pinned,
       plan_hash: "h3",
@@ -398,7 +492,15 @@ describe("Add-ons (SPEC-304, issue 570)", () => {
     const consentSpy = vi.spyOn(api, "issueMarketConsent").mockResolvedValue({
       token: "tok-1",
       expires_at: 0,
-      preview: { kind: "container", command: null, args: [], url: null, image: pinned, plan_hash: "h" },
+      preview: {
+        kind: "container",
+        command: null,
+        args: [],
+        env: {},
+        url: null,
+        image: pinned,
+        plan_hash: "h",
+      },
     });
     const updateSpy = vi.spyOn(api, "updateInstalledAddon").mockResolvedValue({
       ...INSTALLED_FETCH,
