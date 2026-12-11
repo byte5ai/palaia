@@ -129,6 +129,13 @@ capability a user would notice.
   source `openclaw-lancedb`, from what `openclaw ltm list` prints on your
   computer, as entries for review. The migration guide walks an AI through
   it on the machine that runs OpenClaw. (#742)
+- **OpenClaw's standing intents come along too.** The reminders an
+  OpenClaw agent keeps for when something comes up ("when the launch is
+  mentioned, ask about rollback") come in through the new source
+  `openclaw-intents`, from a listing your AI makes with OpenClaw's own
+  running Gateway on your computer, as entries for review; done, cancelled
+  and expired ones are listed as left out. OpenClaw's Honcho memory is now
+  tested end to end with a self-hosted Honcho. (#742)
 
 ### Fixed
 

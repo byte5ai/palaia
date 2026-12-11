@@ -1,4 +1,4 @@
-"""OpenClaw import: workspaces, memory-wiki and Knowledge vaults, LanceDB memory (#742).
+"""OpenClaw import: workspaces, wiki and Knowledge vaults, LanceDB memory, standing intents (#742).
 
 ``fixtures/import-openclaw-home/`` is a ``~/.openclaw`` made with OpenClaw
 2026.12.8 itself and ``fixtures/import-openclaw-lancedb/`` the output of its
@@ -26,6 +26,13 @@ from palaia_hub.importers import (
     get_source,
     items_from_directory,
     sources,
+)
+from palaia_hub.importers.openclaw_intents_source import EMPTY_REASON as INTENTS_EMPTY_REASON
+from palaia_hub.importers.openclaw_intents_source import (
+    GATEWAY_ERROR_REASON,
+)
+from palaia_hub.importers.openclaw_intents_source import (
+    NOT_AN_EXPORT_REASON as INTENTS_NOT_AN_EXPORT_REASON,
 )
 from palaia_hub.importers.openclaw_lancedb_source import (
     CLI_ERROR_REASON,
@@ -305,5 +312,139 @@ async def test_a_memory_in_two_listings_is_imported_once(tmp_path: Path) -> None
     assert len(report.items) == 1
     again = await service.apply(
         _items({"renamed.json": row}), source="openclaw-lancedb", vault="work"
+    )
+    assert [item.outcome for item in again.items] == ["already-imported"]
+
+
+# ------------------------------------------------------------ standing intents
+
+INTENTS = FIXTURES / "import-openclaw-intents" / "source"
+
+
+def _answer(*intents: dict[str, object]) -> str:
+    listing = {"intents": list(intents)}
+    return json.dumps(
+        {
+            "ok": True,
+            "result": {
+                "content": [{"type": "text", "text": json.dumps(listing)}],
+                "details": listing,
+            },
+        }
+    )
+
+
+def _intent(intent_id: str, status: str = "armed", **fields: object) -> dict[str, object]:
+    return {
+        "id": intent_id,
+        "description": "Remind me to confirm the rollback owner.",
+        "triggerKeywords": ["launch checklist"],
+        "scope": "channel",
+        "channelScope": "telegram",
+        "status": status,
+        "expiresAt": 1804798165566,
+        "maxFires": 3,
+        "fireCount": 0,
+        "cooldownSeconds": 86400,
+        "createdAt": 1797022165566,
+        **fields,
+    }
+
+
+def test_intent_listings_are_detected_and_claimed_by_no_neighbour() -> None:
+    items = items_from_directory(INTENTS).items
+    assert detect_source(items).name == "openclaw-intents"
+    others = [s.detect(items) for key, s in sources().items() if key != "openclaw-intents"]
+    assert max(others) == 0
+    intents = get_source("openclaw-intents")
+    for fixture in sorted(FIXTURES.glob("import-*")):
+        if fixture.name == "import-openclaw-intents" or not (fixture / "source").is_dir():
+            continue
+        assert intents.detect(items_from_directory(fixture / "source").items) == 0, fixture.name
+
+
+def test_only_intents_that_can_still_fire_are_imported() -> None:
+    answer = _answer(
+        _intent("i1"),
+        _intent("i2", "fired"),
+        _intent("i3", "pending"),
+        _intent("i4", "done"),
+        _intent("i5", "cancelled"),
+        _intent("i6", "expired"),
+    )
+    mapped = list(
+        get_source("openclaw-intents").map(_items({"main.json": answer}).items, ImportOptions())
+    )
+    kept = [entry.identity for entry in mapped if isinstance(entry, MappedNote)]
+    skipped = [entry.reason for entry in mapped if isinstance(entry, SkippedItem)]
+    assert len(kept) == 3
+    assert len(skipped) == 3
+    assert all("no longer acts" in reason for reason in skipped)
+
+
+def test_an_intent_note_says_when_where_and_its_limits() -> None:
+    source = get_source("openclaw-intents")
+    anywhere = _intent(
+        "i1",
+        scope="anywhere",
+        channelScope=None,
+        triggerKeywords=["offsite", "lisbon budget"],
+        maxFires=1,
+        fireCount=1,
+        cooldownSeconds=3600,
+    )
+    options = ImportOptions(destination="note", extra={"agent": "research"})
+    [note] = list(source.map(_items({"x.json": _answer(anywhere)}).items, options))
+    assert isinstance(note, MappedNote)
+    assert note.permalink.startswith(
+        "imported/openclaw-intents/agents/research/remind-me-to-confirm-"
+    )
+    assert 'When: "offsite"; or "lisbon budget" comes up' in note.body
+    assert "Where: anywhere" in note.body
+    assert "Limits: fires at most 1 times, 1 so far, cooldown 1 h, expires 2027-03-11" in note.body
+    provenance = note.frontmatter["import"]
+    assert provenance["triggers"] == ["offsite", "lisbon budget"]
+    assert (provenance["agent"], provenance["status"], provenance["scope"]) == (
+        "research",
+        "armed",
+        "anywhere",
+    )
+    assert note.created is not None and note.created.value == "2026-12-11T20:49:25Z"
+
+
+def test_the_listing_is_read_from_the_tool_text_when_details_are_missing() -> None:
+    listing = json.dumps({"intents": [_intent("i1")]})
+    text_only = json.dumps({"ok": True, "result": {"content": [{"type": "text", "text": listing}]}})
+    [entry] = list(
+        get_source("openclaw-intents").map(_items({"a.json": text_only}).items, ImportOptions())
+    )
+    assert isinstance(entry, MappedNote)
+
+
+def test_gateway_errors_and_empty_listings_are_reported() -> None:
+    # The Gateway's own answers for an unknown agent and a missing token.
+    unknown = (
+        '{"ok":false,"error":{"type":"invalid_request","message":"Unknown agent id \\"nobody\\""}}'
+    )
+    refused = '{"error":{"message":"Unauthorized","type":"unauthorized"}}'
+    mapped = _map(
+        "openclaw-intents",
+        {"a.json": unknown, "b.json": refused, "c.json": _answer(), "d.json": "[]"},
+    )
+    assert mapped["a.json"].reason == f'{GATEWAY_ERROR_REASON}: Unknown agent id "nobody"'  # type: ignore[union-attr]
+    assert mapped["b.json"].reason == f"{GATEWAY_ERROR_REASON}: Unauthorized"  # type: ignore[union-attr]
+    assert mapped["c.json"].reason == INTENTS_EMPTY_REASON  # type: ignore[union-attr]
+    assert mapped["d.json"].reason == INTENTS_NOT_AN_EXPORT_REASON  # type: ignore[union-attr]
+
+
+async def test_an_intent_is_imported_once_across_files_and_runs(tmp_path: Path) -> None:
+    service, _ = await _service(tmp_path)
+    answer = _answer(_intent("i1"))
+    report = await service.apply(
+        _items({"main.json": answer, "copy.json": answer}), source="openclaw-intents", vault="work"
+    )
+    assert len(report.items) == 1
+    again = await service.apply(
+        _items({"renamed.json": answer}), source="openclaw-intents", vault="work"
     )
     assert [item.outcome for item in again.items] == ["already-imported"]

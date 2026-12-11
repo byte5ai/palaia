@@ -22,16 +22,16 @@ call.
 5. Memory plugins: `openclaw config get plugins.slots.memory` names the
    active one. `memory-lancedb`, or `openclaw ltm list --agent <id>`
    listing anything: follow `import_guide` with `source`
-   `openclaw-lancedb`. The Honcho plugin (`openclaw honcho status`): follow
-   `import_guide` with `source` `honcho`, with `workspace` the plugin's
-   `workspaceId` (default `openclaw`; else `HONCHO_WORKSPACE` or
-   `hosts.openclaw.workspace` in `~/.honcho/config.json`) and one card per
-   agent, `("agent-<agent id>", "<peerName>")` (`peerName` defaults to
-   `owner`; an older install's default agent is `openclaw`).
+   `openclaw-lancedb`. The Honcho plugin: `openclaw honcho status` names
+   its workspace and each agent's peer; follow `import_guide` with
+   `source` `honcho`, with `workspace` that workspace (default `openclaw`)
+   and one card per agent, `("<agent's peer>", "<peerName>")` (peers are
+   `agent-<agent id>`, an older install's default agent `openclaw`;
+   `peerName` defaults to `owner`).
 6. Before the preview, run `openclaw doctor` and tell the user which
    memory files OpenClaw quarantined (check `memory-provenance`): they
    import like the rest, so the user may want to review them.
 
 Never send `openclaw.json`, `credentials/`, `agents/` (sessions and keys),
 `state/` or any `.sqlite` file. Standing intents live only in that
-database: no route yet.
+database: follow `import_guide` with `source` `openclaw-intents`.

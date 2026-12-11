@@ -1,0 +1,6 @@
+{
+  "workspace": "openclaw",
+  "observer": "agent-main",
+  "target": "owner",
+  "peer_card": null
+}

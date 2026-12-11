@@ -96,7 +96,7 @@ at all.
 | Supermemory | supported | A listing your AI helps you make on your own computer, so your key stays there. |
 | OpenClaw LanceDB memory (`memory-lancedb` plugin) | supported | A listing your AI makes with OpenClaw's `openclaw ltm list` on your computer, one file per agent. |
 | OpenClaw Honcho memory (`openclaw-honcho` plugin) | supported | A listing your AI helps you make on your own computer, as for Honcho with Hermes. |
-| OpenClaw standing intents | on demand | — |
+| OpenClaw standing intents | supported | A listing your AI makes from OpenClaw's running Gateway on your computer, one file per agent; its key stays there. |
 | Letta agent file (`.af`) | supported | The `.af` file Letta exports; its memory blocks come in, not the chat history. |
 | Hermes memory provider Honcho | supported | A listing your AI helps you make on your own computer, so your key stays there. |
 | Hermes memory provider Hindsight | supported | A listing made with Hindsight's own command-line tool. |

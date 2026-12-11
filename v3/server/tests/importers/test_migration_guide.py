@@ -67,6 +67,7 @@ COMMAND_SOURCES = (
     "openclaw-lancedb",
     "openviking",
     "holographic",
+    "openclaw-intents",
 )
 #: The statuses the guide's table may give a source.
 STATUSES = frozenset({"supported", "on demand", "no way out"})
