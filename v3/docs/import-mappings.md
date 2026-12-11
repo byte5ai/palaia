@@ -22,7 +22,8 @@ Sections: [palaia v2](#palaia-v2--v3), [basic-memory](#basic-memory--v3),
 the [Markdown memories of other tools](#markdown-memories-from-other-tools-740)
 (AI tools and note apps), the
 [MemPalace knowledge graph](#mempalace-knowledge-graph--v3),
-[Mem0](#mem0--v3), [OpenClaw's LanceDB memory](#openclaw-lancedb-memory--v3), the
+[Mem0](#mem0--v3), [OpenClaw's LanceDB memory](#openclaw-lancedb-memory--v3),
+[OpenClaw's standing intents](#openclaw-standing-intents--v3), the
 [memory services and graph databases](#memory-services-and-graph-databases-shared-rules-742)
 ([Zep](#zep--v3), [Graphiti](#graphiti--v3), [Supermemory](#supermemory--v3),
 [Honcho](#honcho--v3), [Hindsight](#hindsight--v3), [OpenViking](#openviking--v3),
@@ -47,8 +48,8 @@ All importers:
 
 - write only into a dedicated folder (`imported/<source>/`, e.g.
   `imported/v2/`; v2 `task`s, the captures of MemPalace, Mem0, OpenClaw's
-  LanceDB memory and the memory services, and chat-app memories go to `inbox/` instead — see
-  below),
+  LanceDB memory and standing intents and the memory services, and chat-app
+  memories go to `inbox/` instead — see below),
   so a review/rollback is "delete that folder and revert the commits", never
   a scan of the whole vault;
 - mint every new permalink **deterministically from the source item's own
@@ -336,6 +337,7 @@ The levels:
 | `mempalace` (#742) | a `mempalace_kg_timeline` result (`.json`/`.jsonl`) | 100 |
 | `mem0` (#742) | Mem0's CLI listing or `get_all` result; a bare list of Mem0 records | 100; 50 |
 | `openclaw-lancedb` (#742) | a JSON array whose rows carry exactly `id`, `text`, `importance`, `category`, `createdAt` (`openclaw ltm list`) | 90 |
+| `openclaw-intents` (#742) | the Gateway's answer to the `intent` tool's list action: intents with `id`, `description`, `triggerKeywords`, `status`, `createdAt` | 90 |
 | `claude-ai`, `chatgpt`, `gemini-app` (#741) | a pasted export starting `palaia-export: <app>`; else one text in the strict memory-line shape (all three, so `auto` asks) | 100; 40 |
 | `evernote`, `roam` (#743) | an `.enex` file; a Roam JSON export | 100 |
 | `notion` (#743) | half the `.md`/`.csv` names or more ending in Notion's 32-hex-digit ID; some | 100; 30 |
@@ -965,9 +967,14 @@ Hermes Agent memory provider. What it knows about a peer are its
 page) and `GET /v3/workspaces/{workspace_id}/peers/{peer_id}/card?target=`.
 Format from Honcho's OpenAPI `docs/v3/openapi.json` (API 3.8.0) at commit
 `c67c1eb` (2026-12-11). `honcho conclusion list --json` (honcho-cli 0.7.0)
-reads one page only, so the export is a short script. The fixture is built
-from the schema (synthetic: a real Honcho needs Postgres and a model to
-derive conclusions).
+reads one page only, so the export is a short script. The fixture
+`import-honcho` is built from the schema (synthetic). `import-openclaw-honcho`
+is real: a self-hosted Honcho (`ghcr.io/plastic-labs/honcho:latest` pulled
+2026-12-11, its compose file and settings from the repository at `50cc834`;
+Postgres with pgvector, its deriver on a local model through Ollama, no paid
+key) filled by OpenClaw's Honcho plugin, exported with the script below. A
+peer card Honcho has not written yet exports as `"peer_card": null` and is
+reported.
 
 **Getting the export.** Where the key is (cloud), or with the URL of the
 self-hosted server; for Hermes, workspace and peers are in `honcho.json`
@@ -1258,10 +1265,63 @@ Checked against openclaw/openclaw at `87c4681` and the plugins' docs
 | `memory-wiki` (bundled) | A Markdown vault, `~/.openclaw/wiki/…` | `openclaw` |
 | `knowledge` (bundled) | A Markdown vault per store, `~/.openclaw/knowledge/stores/<vaultId>/vault/`; journal and history in `state.sqlite` | `openclaw` (active records; history stays) |
 | `memory-lancedb` (npm) | LanceDB table | `openclaw-lancedb` |
-| Honcho (npm `@honcho-ai/openclaw-honcho`, 1.8.0) | A Honcho server (hosted or self-hosted): workspace `workspaceId` (default `openclaw`), the owner peer `peerName` (default `owner`), one peer per agent, `agent-<agentId>` (an older install's default agent: `openclaw`), mapped in the workspace metadata `agentPeerMap` | `honcho` (see [Honcho](#honcho--v3)) with those values; read from the plugin's code, not run against a Honcho server (UNVERIFIED end to end). |
-| Standing intents (core) | The agent's `openclaw-agent.sqlite`; no export command, the `intent` tool lists them in chat | None yet: on demand. |
+| Honcho (npm `@honcho-ai/openclaw-honcho`, 1.8.0) | A Honcho server (hosted or self-hosted): workspace `workspaceId` (default `openclaw`), the owner peer `peerName` (default `owner`), one peer per agent, `agent-<agentId>` (an older install's default agent: `openclaw`), mapped in the workspace metadata `agentPeerMap` | `honcho` (see [Honcho](#honcho--v3)) with those values; `openclaw honcho status` names the workspace and each agent's peer. Run end to end on 2026-12-11: OpenClaw 2026.12.8 uploaded `USER.md` and `MEMORY.md` with `openclaw honcho setup` to a self-hosted Honcho (`ghcr.io/plastic-labs/honcho:latest` as pulled that day) whose deriver ran on a local model, and the Honcho export script with workspace `openclaw` and card `("agent-main", "owner")` gave the fixture `import-openclaw-honcho`. |
+| Standing intents (core) | The agent's `openclaw-agent.sqlite`, table `standing_intents`; no CLI command, the owner-only `intent` tool lists them | `openclaw-intents` (see [OpenClaw standing intents](#openclaw-standing-intents--v3)) |
 | `active-memory` | Nothing of its own (a recall sub-agent) | — |
 | `logbook` | Screen frames and a timeline in SQLite (a work journal, not memory) | Not imported. |
+
+## OpenClaw standing intents → v3
+
+Source name `openclaw-intents`. A standing intent is an event-conditioned
+instruction ("when someone mentions the launch checklist, remind me to
+confirm the rollback owner"). OpenClaw's bundled `memory-core` keeps them in
+each agent's `agents/<agentId>/agent/openclaw-agent.sqlite`, table
+`standing_intents`, and nowhere else: no Markdown, no sidecar file
+(docs.openclaw.ai/concepts/standing-intents; openclaw/openclaw
+`extensions/memory-core/src/standing-intents*.ts` at `6347a17`, 2026-12-11).
+There is no CLI command for them. The owner-only `intent` tool lists them,
+and the Gateway's documented Tools invoke API
+(docs.openclaw.ai/gateway/tools-invoke-http-api) runs it without a model.
+Shared-secret auth admits the caller as the owner; `openclaw gateway call
+tools.invoke` does not (it answered "Tool not available: intent" in the
+test), so the export uses HTTP on the user's machine, once per agent:
+
+```bash
+mkdir -p openclaw-intents
+token="${OPENCLAW_GATEWAY_TOKEN:-$(node -p 'require(require("os").homedir() + "/.openclaw/openclaw.json").gateway?.auth?.token ?? ""')}"
+for agent in main; do
+  curl -sS -X POST "http://127.0.0.1:${OPENCLAW_GATEWAY_PORT:-18789}/tools/invoke" \
+    -H "Authorization: Bearer $token" -H "Content-Type: application/json" \
+    -d "{\"tool\": \"intent\", \"args\": {\"action\": \"list\"}, \"agentId\": \"$agent\"}" \
+    > "openclaw-intents/$agent.json"
+done
+```
+
+The answer is `{"ok": true, "result": {"content": [{"type": "text", "text":
+"<the listing as JSON>"}], "details": {"intents": [...]}}}`. Errors come as
+`{"ok": false, "error": {"type": "invalid_request", "message": "Unknown agent
+id \"…\""}}` or `{"error": {"message": "Unauthorized", …}}` and are
+reported with their message. The fixture `import-openclaw-intents` is that
+answer from OpenClaw 2026.12.8 for two agents; its intents were created
+through the plugin's own `intent` tool executor with a channel and sender
+identity (creating one needs an authenticated channel turn, which needs a
+model and a messaging account).
+
+| Intent field | v3 | Notes |
+|---|---|---|
+| one intent with status `pending`, `armed` or `fired` | one inbox capture (default); `--as note`: a note under `imported/openclaw-intents/agents/<agentId>/` | Title: the description's first line. Body: the description, "When: …" (the trigger keywords), "Where: …" (its channel, one conversation, or anywhere), "Limits: …" (fire budget and count, cooldown, expiry). Tag `standing-intent`. |
+| `id` | `import.source_key` | The identity: a re-run or a renamed file finds it again. |
+| `createdAt` | `created`, `modified` | Epoch milliseconds. |
+| `triggerKeywords` | `import.triggers` | As listed. |
+| `status`, `scope`, `expiresAt` | `import.status`, `import.scope`, `import.expires` | |
+| the agent | `import.agent` | From the file name; `--option agent=<id>` sets it. |
+| `channelScope`, `senderScope`, `creatorSender`, `sourceSessionId`, `lastFiredAt`, `triggerEmbedding` | — | Channel and sender identities of the user's messaging accounts: they mean nothing outside that OpenClaw. |
+
+**Reported, not imported:** an intent that is `done`, `cancelled` or
+`expired` (it no longer acts); one without `id` or description; a Gateway
+error (with its message); an empty listing; a file that is no such answer.
+palaia does not fire intents: they arrive as entries for the curator, who
+files them where the user keeps such rules.
 
 ## Chat apps: claude.ai, ChatGPT, Gemini app → v3
 
