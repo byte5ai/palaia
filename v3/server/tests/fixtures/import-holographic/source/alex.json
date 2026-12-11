@@ -1,0 +1,391 @@
+{
+ "schema_version": 1,
+ "SNAP": {
+  "made": "2026-12-11T19:00:00+00:00",
+  "tz": "UTC",
+  "store": "memory_store.db",
+  "schema": {
+   "store": "2",
+   "history": "1",
+   "entity_rules": "5",
+   "experience": null
+  },
+  "counts": {
+   "current": 4,
+   "ended": 1,
+   "merged": 0,
+   "forgotten": 1,
+   "corrected": 1,
+   "hidden": 0,
+   "entities": 3,
+   "provisional": 0,
+   "legacy": 0
+  },
+  "week_from": "2026-12-04",
+  "excluded": [],
+  "ranking": {
+   "source": "defaults",
+   "min_trust": 0.3,
+   "half_life": 0,
+   "rerank": false,
+   "meaning": false
+  },
+  "experience": {
+   "included": false
+  },
+  "dreaming": {
+   "read": false,
+   "reason": "not_requested",
+   "files": {},
+   "invalid": []
+  },
+  "limits": {
+   "facts": {
+    "max": null,
+    "total": 5,
+    "shown": 5
+   },
+   "entities": {
+    "max": null,
+    "total": 3,
+    "shown": 3
+   }
+  }
+ },
+ "ENT": [
+  {
+   "id": 1,
+   "name": "Alex",
+   "type": "person",
+   "type_by": "speaker",
+   "type_fact": null,
+   "declared": true,
+   "aliases": [],
+   "text_aliases": [],
+   "standing": "established",
+   "stale": false,
+   "since": "2026-12-11",
+   "facts": 3
+  },
+  {
+   "id": 3,
+   "name": "Lisbon",
+   "type": null,
+   "type_by": null,
+   "type_fact": null,
+   "declared": true,
+   "aliases": [],
+   "text_aliases": [],
+   "standing": "established",
+   "stale": false,
+   "since": "2026-12-11",
+   "facts": 1
+  },
+  {
+   "id": 4,
+   "name": "Acme",
+   "type": null,
+   "type_by": null,
+   "type_fact": null,
+   "declared": true,
+   "aliases": [],
+   "text_aliases": [],
+   "standing": "established",
+   "stale": false,
+   "since": "2026-12-11",
+   "facts": 1
+  }
+ ],
+ "FACTS": [
+  {
+   "id": 1,
+   "text": "Alex lives in Lisbon.",
+   "ents": [
+    1,
+    3
+   ],
+   "cat": "user_pref",
+   "origin": "unknown",
+   "trust": 0.5,
+   "trust_level": "normal",
+   "status": "current",
+   "from": "2026-03-01",
+   "to": null,
+   "to_exact": null,
+   "rec": "2026-12-11",
+   "first": "2026-12-11",
+   "via": "tool",
+   "chat": "dm",
+   "by": "Alex",
+   "conf": [],
+   "recalls": 0,
+   "helpful": 0,
+   "last": null,
+   "versions": [
+    {
+     "seq": 1,
+     "status": "changed",
+     "text": "Alex lives in Porto.",
+     "from": "2024-01-01",
+     "to": "2026-03-01",
+     "to_exact": true,
+     "rec": "2026-12-11",
+     "closed": "2026-12-11",
+     "origin": null,
+     "via": "tool"
+    },
+    {
+     "seq": 2,
+     "status": "current",
+     "text": "Alex lives in Lisbon.",
+     "from": "2026-03-01",
+     "to": null,
+     "to_exact": true,
+     "rec": "2026-12-11",
+     "closed": null,
+     "origin": null,
+     "via": "tool"
+    }
+   ],
+   "mergedFrom": [],
+   "weak": [
+    "no_source"
+   ]
+  },
+  {
+   "id": 2,
+   "text": "Alex works at Acme as a data engineer.",
+   "ents": [
+    1,
+    4
+   ],
+   "cat": "project",
+   "origin": "unknown",
+   "trust": 0.5,
+   "trust_level": "normal",
+   "status": "current",
+   "from": "2026-03-01",
+   "to": null,
+   "to_exact": null,
+   "rec": "2026-12-11",
+   "first": "2026-12-11",
+   "via": "tool",
+   "chat": "dm",
+   "by": "Alex",
+   "conf": [],
+   "recalls": 0,
+   "helpful": 0,
+   "last": null,
+   "versions": [
+    {
+     "seq": 1,
+     "status": "current",
+     "text": "Alex works at Acme as a data engineer.",
+     "from": "2026-03-01",
+     "to": null,
+     "to_exact": true,
+     "rec": "2026-12-11",
+     "closed": null,
+     "origin": null,
+     "via": "tool"
+    }
+   ],
+   "mergedFrom": [],
+   "weak": [
+    "no_source"
+   ]
+  },
+  {
+   "id": 3,
+   "text": "Alex has trial access to the Acme analytics workspace.",
+   "ents": [],
+   "cat": "project",
+   "origin": "unknown",
+   "trust": 0.5,
+   "trust_level": "normal",
+   "status": "ended",
+   "from": "2026-02-01",
+   "to": "2026-04-01",
+   "to_exact": true,
+   "rec": "2026-12-11",
+   "first": "2026-12-11",
+   "via": "tool",
+   "chat": "dm",
+   "by": "Alex",
+   "conf": [],
+   "recalls": null,
+   "helpful": null,
+   "last": null,
+   "versions": [
+    {
+     "seq": 1,
+     "status": "ended",
+     "text": "Alex has trial access to the Acme analytics workspace.",
+     "from": "2026-02-01",
+     "to": "2026-04-01",
+     "to_exact": true,
+     "rec": "2026-12-11",
+     "closed": "2026-12-11",
+     "origin": null,
+     "via": "tool"
+    }
+   ],
+   "mergedFrom": [],
+   "weak": []
+  },
+  {
+   "id": 4,
+   "text": "Alex prefers answers without preamble.",
+   "ents": [
+    1
+   ],
+   "cat": "user_pref",
+   "origin": "unknown",
+   "trust": 0.5,
+   "trust_level": "normal",
+   "status": "current",
+   "from": null,
+   "to": null,
+   "to_exact": null,
+   "rec": "2026-12-11",
+   "first": "2026-12-11",
+   "via": "tool",
+   "chat": "dm",
+   "by": "Alex",
+   "conf": [],
+   "recalls": 0,
+   "helpful": 0,
+   "last": null,
+   "versions": [
+    {
+     "seq": 1,
+     "status": "corrected",
+     "text": null,
+     "from": null,
+     "to": null,
+     "to_exact": true,
+     "rec": "2026-12-11",
+     "closed": "2026-12-11",
+     "origin": null,
+     "via": "tool"
+    },
+    {
+     "seq": 2,
+     "status": "current",
+     "text": "Alex prefers answers without preamble.",
+     "from": null,
+     "to": null,
+     "to_exact": true,
+     "rec": "2026-12-11",
+     "closed": null,
+     "origin": null,
+     "via": "tool"
+    }
+   ],
+   "mergedFrom": [],
+   "weak": [
+    "no_source"
+   ]
+  },
+  {
+   "id": 5,
+   "text": "The deploy runbook lives in the ops wiki.",
+   "ents": [],
+   "cat": "tool",
+   "origin": "unknown",
+   "trust": 0.7,
+   "trust_level": "strong",
+   "status": "current",
+   "from": null,
+   "to": null,
+   "to_exact": null,
+   "rec": "2026-12-11",
+   "first": "2026-12-11",
+   "via": "auto_extract",
+   "chat": "dm",
+   "by": null,
+   "conf": [],
+   "recalls": 0,
+   "helpful": 0,
+   "last": null,
+   "versions": [
+    {
+     "seq": 1,
+     "status": "current",
+     "text": "The deploy runbook lives in the ops wiki.",
+     "from": null,
+     "to": null,
+     "to_exact": true,
+     "rec": "2026-12-11",
+     "closed": null,
+     "origin": null,
+     "via": "auto_extract"
+    }
+   ],
+   "mergedFrom": [],
+   "weak": [
+    "no_source"
+   ]
+  }
+ ],
+ "CONFLICTS": [],
+ "PENDING": [],
+ "TOMBS": [
+  {
+   "id": 6,
+   "d": "2026-12-11"
+  }
+ ],
+ "MERGES": [],
+ "HIDDEN": [],
+ "FEED": [
+  {
+   "d": "2026-12-11",
+   "k": "del",
+   "id": 6
+  },
+  {
+   "d": "2026-12-11",
+   "k": "end",
+   "f": 3
+  },
+  {
+   "d": "2026-12-11",
+   "k": "chg",
+   "f": 1,
+   "how": "changed"
+  },
+  {
+   "d": "2026-12-11",
+   "k": "chg",
+   "f": 4,
+   "how": "corrected"
+  },
+  {
+   "d": "2026-12-11",
+   "k": "new",
+   "f": 1
+  },
+  {
+   "d": "2026-12-11",
+   "k": "new",
+   "f": 2
+  },
+  {
+   "d": "2026-12-11",
+   "k": "new",
+   "f": 3
+  },
+  {
+   "d": "2026-12-11",
+   "k": "new",
+   "f": 4
+  },
+  {
+   "d": "2026-12-11",
+   "k": "new",
+   "f": 5
+  }
+ ],
+ "ATTEMPTS": []
+}

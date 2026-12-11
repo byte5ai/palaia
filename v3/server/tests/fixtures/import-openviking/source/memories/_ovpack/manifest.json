@@ -1,0 +1,115 @@
+{
+  "kind": "openviking.ovpack",
+  "format_version": 3,
+  "root": {
+    "name": "memories",
+    "uri": "viking://user/alex/memories",
+    "scope": "user"
+  },
+  "entries": [
+    {
+      "path": "",
+      "kind": "directory"
+    },
+    {
+      "path": ".abstract.md",
+      "kind": "file",
+      "size": 71,
+      "sha256": "d36e7684fda7dc6292d6279d8e928abc53f144ff7b28e5eb7fc6afd5430f55df"
+    },
+    {
+      "path": ".overview.md",
+      "kind": "file",
+      "size": 126,
+      "sha256": "4918900bc2eaa19f3b03450d924466cc72925d104517c5634d087d1818c062c9"
+    },
+    {
+      "path": "entities",
+      "kind": "directory"
+    },
+    {
+      "path": "entities/organization",
+      "kind": "directory"
+    },
+    {
+      "path": "entities/organization/acme.md",
+      "kind": "file",
+      "size": 222,
+      "sha256": "8fbf748321aa912f0ce28179fbb62e48f256057fadd389fce78cc038b802ae43"
+    },
+    {
+      "path": "events",
+      "kind": "directory"
+    },
+    {
+      "path": "events/2026",
+      "kind": "directory"
+    },
+    {
+      "path": "events/2026/03",
+      "kind": "directory"
+    },
+    {
+      "path": "events/2026/03/02",
+      "kind": "directory"
+    },
+    {
+      "path": "events/2026/03/02/moved_to_lisbon.md",
+      "kind": "file",
+      "size": 355,
+      "sha256": "cfad0d579bb49a94ca38593f41d0d09b3c55c7f8246b763d531356e92f0c906b"
+    },
+    {
+      "path": "preferences",
+      "kind": "directory"
+    },
+    {
+      "path": "preferences/.abstract.md",
+      "kind": "file",
+      "size": 53,
+      "sha256": "87a5dae38f7536b0dd0e87e34b94bbd870e11cfab11faf1c9870525b0faaee37"
+    },
+    {
+      "path": "preferences/.overview.md",
+      "kind": "file",
+      "size": 107,
+      "sha256": "fd965927963a0e932011a2e3dbc6160a7efd2dd59137a0131c1b0c97c929fd52"
+    },
+    {
+      "path": "preferences/alex",
+      "kind": "directory"
+    },
+    {
+      "path": "preferences/alex/communication_style.md",
+      "kind": "file",
+      "size": 222,
+      "sha256": "5fda603d37c898d0f94063f167a670784bdd466a542726faa17662f0064dc778"
+    },
+    {
+      "path": "preferences/alex/editor.md",
+      "kind": "file",
+      "size": 151,
+      "sha256": "d3aa87bd565182445fc11455efa700dc02ca40b172ebb8b0398588bd67b34fce"
+    },
+    {
+      "path": "profile.md",
+      "kind": "file",
+      "size": 182,
+      "sha256": "c38d19acf4a6ced47070fa2ac7e9ddcca202dee5ecdbc2e468ceab891c1823fa"
+    },
+    {
+      "path": "soul.md",
+      "kind": "file",
+      "size": 46,
+      "sha256": "2fe4f1dcadc04dfca9b98b57dd720c4bff019b1a59680e5da949f19fe30981e6"
+    }
+  ],
+  "content_sha256": "2947ef0fbc49ee3c67c253a9719df3ebea6911f1c685f04b4b159bc2539b36e9",
+  "index": {
+    "records": {
+      "path": "_ovpack/index_records.jsonl",
+      "count": 19,
+      "sha256": "bd7c942da33990a7ff4cb4c9edd124900702eae1e84adf797c3e6daa897cdef5"
+    }
+  }
+}

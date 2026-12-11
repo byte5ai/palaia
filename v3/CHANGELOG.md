@@ -14,6 +14,11 @@ capability a user would notice.
 
 ### Import
 
+- **Bring your memory from OpenViking and Holographic.** OpenViking's
+  `ov export` package and Holographic's memory map now import like the
+  other Hermes memory providers: each memory or fact lands as an entry to
+  file, with its id and days kept; ended facts and earlier texts are left
+  out unless you ask for them. (#742)
 - **Bring your memory from Zep, Graphiti, Supermemory, Honcho, Hindsight
   and Letta agent files.** Where a service needs a key, a short export
   script runs on your own computer, so the key stays there, and palaia

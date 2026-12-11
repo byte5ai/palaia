@@ -361,6 +361,10 @@ _IMPORT_HELP: dict[str, tuple[str, str]] = {
         "Import a Bear backup (.bear2bk)",
         "Path to the .bear2bk file, or its unzipped folder",
     ),
+    "openviking": (
+        "Import OpenViking memories (an .ovpack from 'ov export')",
+        "Path to the .ovpack file, or its unzipped folder",
+    ),
     "apple-notes": (
         "Import Apple Notes (the folder palaia's export script writes on the Mac)",
         "Path to the apple-notes-export folder, or a .zip of it",
