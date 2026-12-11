@@ -47,14 +47,16 @@ Your AI picks the one that fits; you can also take one yourself.
 
 - **Your AI reads the files.** When the AI can read files on the computer
   that holds your old memory (Claude Code, Codex, Gemini CLI and similar),
-  it reads them and sends them to palaia. For a note app's library, or an
-  export too big for one go, it sends you to the dashboard or the command
-  line instead, which take the whole export at once so links between notes
-  keep working.
-- **Upload a zip in the dashboard.** When you use your AI only in a browser
-  or on your phone, zip the export and upload it under **Memories ›
-  Import**. You see the same preview and import with one click (a zip of up
-  to 16 MB, at most 8 MB per file in it).
+  it reads them and sends them to palaia. A note app's library, or an
+  export too big for one go, it sends in batches of one import session:
+  palaia treats them as one import, so links between notes keep working.
+  The import runs on your hub, also after the chat has ended.
+- **Upload the export in the dashboard.** When you use your AI only in a
+  browser or on your phone, upload the export (a zip of the folder, or the
+  one export file) under **Memories › Import**. You see the same preview
+  and import with one click (up to 8 GB, as long as your hub has the disk
+  space). The hub imports on its own: you can close the page, and you get
+  a notification when it is done.
 - **The command line on your hub.** If you can open a terminal on the
   machine that runs palaia, `palaia import <source> <folder, zip or file>
   --vault <memory folder> --dry-run` shows the preview; run it again

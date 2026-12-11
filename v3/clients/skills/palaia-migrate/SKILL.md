@@ -51,28 +51,28 @@ fits:
   for a chat app's memory, give the user its export prompt (its steps); they
   paste it into a new chat in that app and paste the answer back to you
   to send (step 3).
-  For files, the user zips the export and uploads it in the palaia
-  dashboard under **Memories › Import**, which shows the same preview and
-  imports on their go (one zip up to 16 MB, at most 8 MB per file in it).
+  For files, the user uploads the export (a zip of the folder or the one
+  export file) in the palaia dashboard under **Memories › Import**, which
+  shows the same preview and imports on their go (one zip or export file
+  up to 8 GB, as long as the palaia server has the disk space; at most
+  16 MB per file in a zip, an Evernote .enex up to 4 GB) on its own.
 - **The user has a shell on the machine that runs palaia**: `palaia import
   <source> <folder or zip> --vault <memory folder> --dry-run`, then without
   `--dry-run`. In the Docker install it runs in the container (`docker exec
   palaia palaia import ...`, steps in palaia's `deploy/README.md`).
 
-Take the dashboard or the shell instead of the import tools for a note
-app's library (Obsidian, Logseq, Foam, Dendron, Joplin, Notion, Bear, a
-Markdown folder), for any export that does not fit one call, and for a file
-over 1 MB. Each call is an import of its own: links between notes, Joplin's
-notebooks and tags, the settings and index files of Logseq, Claude Code,
-Cline and Letta are read only within one import, so a split export comes out
-differently. If you can write files, zip the folder for them; for an AI tool,
-a new folder holding its files under the paths of step 3 (the folder, not its contents).
+A file over 1 MB (a large .enex, a Roam graph): dashboard or shell.
 
 ## 3. Send the files
 
-Each memory has its own import tools: `<memory>_memory_import_preview` and
-`<memory>_memory_import_apply` (for example `work_memory_import_preview`),
-with the same arguments:
+Each memory has its own import tools (`work_memory_import_session_open`
+for the memory `work`). Open an import session with
+`import_session_open` (`source`, `exported_at`, `destination`, `options`);
+send the export with `import_session_add` (`session`, `files`), in as many
+calls as it takes. All batches of a session are ONE import: links between
+notes, Notion databases and their pages, Joplin's notebooks and tags, the
+settings and index files of Logseq, Claude Code, Cline and Letta resolve
+across batches.
 
 - `files`: at most 200 files and 4 MB per call, 1 MB per file, each
   `{"path": "<path inside the export>", "text": "<content>"}`; `base64`
@@ -80,40 +80,39 @@ with the same arguments:
   a time zone) when you know the file's time. `path` starts at the
   export's top folder (for the AI tools, at the folder named below), uses
   `/`, and stays the same in every call: it is how palaia recognises the
-  file again.
+  file again. A path sent again replaces its earlier copy.
 - `source`: the name in the table. With `auto`, palaia tells from the
   files and the answer names what it found; if the files fit several
   sources, ask the user which tool they come from.
 - `exported_at`: the date the user made the export, if known (`2026-12-08`).
 - `destination` and `options`: only where the table names them.
 
-Send only what the table names, one top folder per import and call. The
-AI tools keep files of one name (`CLAUDE.md`, `MEMORY.md`) in several
-folders, so their paths start at one fixed folder in every call: the home
-folder for Claude Code, Gemini CLI, Cline and Cursor (`~/.claude/CLAUDE.md`
-is `.claude/CLAUDE.md`, `~/code/app/CLAUDE.md` is `code/app/CLAUDE.md`; a
+Send only what the table names, one top folder per session. The AI tools
+keep files of one name (`CLAUDE.md`, `MEMORY.md`) in several folders, so
+their paths start at one fixed folder: the home folder for
+Claude Code, Gemini CLI, Cline and Cursor (`~/.claude/CLAUDE.md` is
+`.claude/CLAUDE.md`, `~/code/app/CLAUDE.md` is `code/app/CLAUDE.md`; a
 project outside it starts with `@root` and then its full path:
 `/code/app/CLAUDE.md` is `@root/code/app/CLAUDE.md`), the tool's own folder
 for Codex, OpenClaw, Hermes and Letta
 (`~/.openclaw/workspace-ops/MEMORY.md` is `workspace-ops/MEMORY.md`). Sent
 from each project's own folder, two `CLAUDE.md` would share a path and
-palaia would leave out the second as imported before. A tool's folders may
-then take several calls, each folder's files in one. Apart from them, only
-exports read file by file (palaia v2, basic-memory, Evernote, Roam
-Research, Apple Notes, Mem0, Zep, Graphiti, Supermemory, Honcho,
-Hindsight, Letta agent files, the chat apps) may take several calls: each
-stands on its own, so they add up, and repeating one after an error is
-harmless. A pasted chat-app answer is one file:
-`{"path": "chatgpt-memory.txt", "text": "<the whole answer>"}`. If a call is
-refused because your connection may not write, take the dashboard route.
+palaia would leave out the second as imported before. A pasted chat-app
+answer is one file: `{"path": "chatgpt-memory.txt", "text": "<the whole
+answer>"}`; an export that small may also go in one call of
+`import_preview` and `import_apply` (same arguments). If a call is refused
+because your connection may not write, take the dashboard route.
 
 ## 4. Check, then import
 
-1. Call `import_preview` for every batch. Tell the user how many notes and
+1. Call `import_session_preview`. Tell the user how many notes and
    entries for review would be created, how many were imported before,
    every file or line that cannot be imported with its reason, and two or
-   three example titles.
-2. Ask for their go, then call `import_apply` with the same batches.
+   three example titles. If it is still previewing when the call returns,
+   `import_status` says when it is done; then preview again.
+2. Ask for their go, then call `import_session_apply`. The import runs on
+   the palaia server, also after this chat ends or palaia restarts, never
+   twice; `import_status` shows how far it is, and the user is notified.
 3. Report what landed where (which memory, `imported/<source>/`, entries
    for review in `inbox/`), what was left out and why, and that running the
    import again is safe.
@@ -167,8 +166,8 @@ guide plus those steps. Give them to the user exactly as they come.
 | Dendron | supported | `dendron` | The workspace or vault folder. | `*.schema.yml` is left out. |
 | Joplin | supported | `joplin` | An export as Markdown + Front Matter or Markdown (`export --format md_frontmatter` or `md` in the terminal app). A JEX export: `joplin-jex`. | Attachments (`_resources/`) and HTML notes are left out. |
 | Joplin JEX | supported | `joplin-jex` | A `.jex` file unpacked into a folder (`mkdir notes && tar -xf notes.jex -C notes`), or Joplin's RAW export (desktop: File, Export all, RAW - Joplin Export Directory; terminal app: `export --format raw <folder>`). Send the folder. | Keeps notebooks, tags, times, links between notes and HTML notes. Attachments are named, not imported; encrypted, trashed and conflict notes are left out. |
-| Notion | supported | `notion` | Notion's Export, Markdown & CSV: the zip it downloads, or its unzipped folder. | Needs the whole export in one import: dashboard or shell. Databases become tables, row properties searchable fields; attachments are reported. |
-| Evernote | supported | `evernote` | `.enex` files: in the Evernote desktop app select a notebook or notes, Export..., format ENEX. | Attachments are named in the note, not imported. A file over 1 MB cannot go through the import tools, over 8 MB not through the dashboard: export smaller selections (up to 100 notes each) or use the shell (16 MB). |
+| Notion | supported | `notion` | Notion's Export, Markdown & CSV: the zip it downloads, or its unzipped folder. | Needs the whole export in one import (one session). Databases become tables, row properties searchable fields; attachments are reported. |
+| Evernote | supported | `evernote` | `.enex` files: in the Evernote desktop app select a notebook or notes, Export..., format ENEX. | Attachments are named in the note, not imported. A file over 1 MB cannot go through the import tools: upload it in the dashboard or use the shell (an .enex up to 4 GB is read note by note). |
 | Roam Research | supported | `roam` | Export All, JSON: a zip with one `.json`. | Pages without text are left out; block times and editors are not kept. A graph over 1 MB: dashboard or shell. |
 | Bear | supported | `bear` | A backup: on a Mac File, Backup Notes; on iPhone or iPad the sidebar's more menu, Backup all notes. The `.bear2bk` file is a zip: the dashboard takes it renamed to `.zip`, the shell as it is. | Keeps tags, dates, archived and pinned. Attachments are named, not imported; locked and trashed notes are left out. A Markdown export imports with `markdown`, without dates. |
 | Apple Notes | supported | `apple-notes` | Notes exports one note at a time only, so palaia's export script reads them all on the Mac (it changes nothing in Notes; offer to show it first; the first run asks to let Terminal control Notes): `curl -fsSLo apple-notes-export.js https://raw.githubusercontent.com/byte5ai/palaia/main/v3/clients/apple-notes/apple-notes-export.js` then `osascript -l JavaScript apple-notes-export.js apple-notes-export`. Send the folder `apple-notes-export/`. | Keeps folders and dates. Pictures are saved as files and named, not imported; a locked note is reported: unlock it in Notes and export again. |

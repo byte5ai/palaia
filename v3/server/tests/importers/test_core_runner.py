@@ -166,14 +166,13 @@ async def test_note_and_capture_are_written_with_the_contract(
     assert "- [why] " in capture.body
     assert vparse.parse_note(capture.text, capture.path).warnings == ()
 
-    # One attributed commit per written item.
+    # One attributed commit per batch (issue #782), carrying every item's permalink.
     assert all(item.commit for item in report.items)
-    assert len({item.commit for item in report.items}) == 3
-    log = engine.git.log(None, limit=10)
-    newest_first = [str(item.commit) for item in reversed(report.items)]
-    assert [commit.sha[: len(short)] for commit, short in zip(log, newest_first, strict=False)] == (
-        newest_first
-    )
+    assert len({item.commit for item in report.items}) == 1
+    (newest, *_) = engine.git.log(None, limit=1)
+    assert newest.sha.startswith(str(report.items[0].commit))
+    message = engine.git._run(["log", "-1", "--format=%B"]).stdout
+    assert all(f"Palaia-Permalink: {item.permalink}" in message for item in report.items)
 
 
 async def test_progress_counts_every_item_once_the_files_are_mapped(
@@ -195,10 +194,13 @@ async def test_progress_counts_every_item_once_the_files_are_mapped(
         origin="",
         dry_run=False,
         progress=progress,
+        batch_size=1,
     )
 
+    # Told after every batch (issue #782): one item per batch here.
     assert heard == [(1, 3), (2, 3), (3, 3)]
     assert report.created_count == 3
+    assert len({item.commit for item in report.items}) == 3
 
 
 async def test_rerun_is_a_no_op_for_both_destinations(tmp_path: Path, fake: FakeSource) -> None:

@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from .atomic import atomic_write_bytes, atomic_write_text, sha256_bytes, sha256_file
 from .doctor import Finding, IndexEntry, IndexView, ReindexSink, VaultDoctor, summarize
-from .engine import CatalogEntry, VaultEngine
+from .engine import CatalogEntry, NewNote, VaultEngine
 from .errors import (
     AmbiguousReferenceError,
     ChecksumConflictError,
@@ -103,6 +103,7 @@ __all__ = [
     "RenameResult",
     "VaultConfigError",
     "VaultDoctor",
+    "NewNote",
     "VaultEngine",
     "VaultError",
     "VaultEvent",

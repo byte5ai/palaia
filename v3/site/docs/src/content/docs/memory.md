@@ -220,7 +220,7 @@ memory into palaia": it asks where your memory is, shows you what it would
 create and what it cannot take, and imports only on your go. Nothing in the
 old tool changes. [Bring your existing memory](/bring-your-memory/) lists
 every source with its status and the three ways in: your AI tool, the
-dashboard (**Memories › Import**, with a zip of the folder), or the command
+dashboard (**Memories › Import**, with a zip of the folder or the export file), or the command
 line on the machine that hosts your hub (`palaia import auto <folder>`, with
 `--dry-run` to only report). [For developers](/developers/) has the
 technical detail on the file format itself, for anyone who wants to script

@@ -92,9 +92,10 @@ and an agent can finish the job, or the other way round.
 
 | Way | Who uses it | How much at once |
 |---|---|---|
-| `palaia import <source\|auto> <path> --vault <root>` | someone with a shell on the hub's machine | an export folder, a zip, or one export file (an Evernote `.enex`, a Roam `.json`); `CLI_LIMITS` (200,000 files, 16 MB each, 2 GB) |
-| the MCP tools `<memory>_memory_import_preview` / `_import_apply` | a connected agent | batches of 200 files / 4 MB (`BATCH_LIMITS`) |
-| the dashboard, **Memories › Import** | a person in the browser | one zip of up to 16 MB, unpacked at most 20,000 files / 256 MB (`UPLOAD_LIMITS`) |
+| `palaia import <source\|auto> <path> --vault <root>` | someone with a shell on the hub's machine | an export folder, a zip, or one export file (an Evernote `.enex`, a Roam `.json`); `CLI_LIMITS` (200,000 files, 16 MB each, 8 GB, an `.enex` up to 4 GB) |
+| the MCP import session `<memory>_memory_import_session_open` / `_add` / `_preview` / `_apply`, `import_status` | a connected agent | any number of batches of 200 files / 4 MB (`BATCH_LIMITS`), one import of up to `JOB_LIMITS` |
+| the MCP tools `<memory>_memory_import_preview` / `_import_apply` | a connected agent | one batch of 200 files / 4 MB (`BATCH_LIMITS`), an import of its own |
+| the dashboard, **Memories › Import** | a person in the browser | one zip or export file, uploaded in chunks, up to `JOB_LIMITS` (as the CLI) and the hub's free disk space |
 
 **The CLI** prints the report, or `--json`; `--dry-run` writes nothing. In
 the Docker install it runs inside the container; the steps (copy the zip
@@ -114,8 +115,8 @@ would write. Both take the same arguments:
 | `options` | source-specific options |
 
 `import_preview` writes nothing and says which memory it would write into;
-`import_apply` writes. A batch is a self-contained import: an export larger
-than one batch is sent as several, and since idempotence is per item,
+`import_apply` writes. Such a batch is a self-contained import: an export
+larger than one batch is sent as several, and since idempotence is per item,
 repeating a batch (after a timeout, say) only reports `already-imported`.
 This holds because the sources map file by file (v2, basic-memory, and
 Evernote and Roam, whose export is one file per notebook or graph) or, for
@@ -123,27 +124,51 @@ Mem0, memory by memory. MemPalace captures are per fact too, but a batch
 should carry every page of one timeline listing: pages missing from the
 batch are reported as missing, and MemPalace notes (`destination` `note`)
 are written only from a complete listing. Notion needs the whole export at
-once: its links, databases and row pages are resolved across files, so a
-Notion export split over several batches imports with links and row
-properties left as written. Import a Notion export through the CLI or the
-dashboard.
+once: its links, databases and row pages are resolved across files.
 The Markdown profiles (#740) map file by file too, but read some things
-across files (links between notes, Logseq's settings, Letta's indexes):
-across batches those come out differently, so a note-app vault or any
-export larger than one batch goes through the CLI or the dashboard
-([details](#markdown-memories-from-other-tools-740)).
+across files (links between notes, Logseq's settings, Letta's indexes).
+Such an export goes through an **import session** (issue #782):
+`import_session_open` (source, `exported_at`, `destination`, `options`)
+answers a session id; `import_session_add` stages one batch on the hub's
+data volume, as many as the export takes (a path sent again replaces its
+earlier copy); `import_session_preview` reads every staged file as ONE
+import and answers the report (it waits up to 50 seconds; a larger preview
+goes on and `import_status` says when it is done); `import_session_apply`
+starts the import as a job of the hub, which survives the end of the chat
+and a restart of the hub. Across a session's batches, links, Notion
+databases with their row pages and the Logseq or Letta files read across
+the export resolve as in one CLI run.
 No MCP App (MASTERPLAN §4 rule 8): the report is text plus structured
 content, and the dashboard is the visual surface for people.
 
-**The dashboard** uploads the zip twice: `POST /api/vaults/{key}/import/preview`
-answers with the report (counts plus every file that will not be imported,
-with the reason), and `POST /api/vaults/{key}/import/apply` imports and
-streams its progress as NDJSON (`{"done", "total"}` per item, then
-`{"report": …}`, or `{"error": …}` when it stops half-way), so a large
-import is not cut off by a proxy timeout. `GET /api/vaults/import-sources`
-lists the sources for the picker and the upload limit. The body is capped
-at 16 MB (`import_api.MAX_UPLOAD_BYTES`; nginx's `client_max_body_size` is
-at least that), answered with 413 and a fix that points to the CLI.
+**The dashboard** runs an import as a job (issue #782): `POST
+/api/vaults/{key}/import/jobs` (`source`, `filename`, `size`) creates it,
+after checking the cap and the free disk space (413, 507); `PUT
+/api/import/jobs/{id}/upload?offset=` takes the file in chunks of
+`chunk_bytes` (8 MB, under nginx's `client_max_body_size`), and an
+interrupted upload continues from the job's `upload_received` (a chunk at
+the wrong offset answers 409 with the job); `POST …/preview` and `POST
+…/start` run the preview and the import on the hub, `GET
+/api/import/jobs/{id}` and `GET /api/vaults/{key}/import/jobs` show their
+state and progress, `GET …/report?kind=preview|apply` the report, `DELETE`
+cancels. `GET /api/vaults/import-sources` lists the sources for the picker,
+the largest import and the chunk size.
+
+**Import jobs** (`importers/jobs.py`, both the dashboard's and the MCP
+sessions') live under `<palaia home>/import-jobs/<id>/`: `job.json` (state
+`open` → `previewing` → `open` → `queued` → `running` → `done` or
+`failed`), the staged files, `items.jsonl` (the outcome of every item
+written), `pending.json` (the batch being committed) and the reports. The
+runner writes one commit per batch of about 200 notes
+(`VaultEngine.create_notes`) and records each batch in the journal; a job
+interrupted by a restart or update is resumed when the hub starts, skips
+what its journal holds, commits a batch written before the crash
+(`commit_paths_if_dirty`) and continues: nothing is imported twice. One bad
+item is reported and never stops the job. The free disk space is checked
+before the upload (the file plus a margin) and before the import (twice the
+staged files). The end, done or failed, is a notification. A job carries a
+`consolidation` field for the consolidation question of SPEC-702 (not
+implemented yet; the field stays empty until it is).
 In any zip (dashboard or CLI), only stored and deflated files are unpacked,
 the compression every zip tool uses by default; a file packed with bzip2
 or LZMA is reported with a fix, because Python unpacks those without a
@@ -293,7 +318,8 @@ files. An agent's MCP batch is one import of its own, so across batches a
 wikilink stays as written (it still resolves by title or alias), a Markdown
 link stays a Markdown link, and a page or memory file may be named or
 sorted differently. A note-app vault, or any export larger than one batch,
-goes through the CLI or the dashboard, where the whole export is one import.
+goes through an import session, the CLI or the dashboard, where the whole
+export is one import.
 
 ### Auto-detection
 
@@ -1394,11 +1420,13 @@ never fetched.
 
 **Unmappable** (reported with a reason): a file that is not well-formed
 XML or has no `<en-export>` root; a file with a refused declaration; a
-file without notes; every attachment. A file over the per-file limit
-(16 MB in the CLI, 8 MB in a dashboard upload, 1 MB per MCP file) is
-reported by the loader and not read: attachments are stored inside the
-`.enex`, so a notebook with many attachments can be larger. Export it in
-smaller selections (Evernote exports up to 100 selected notes at once).
+file without notes; every attachment. The CLI and the dashboard read an
+`.enex` as a stream (issue #782), one `<note>` at a time with the same
+parser settings, so an export of several GB imports with bounded memory:
+a first pass reads only each note's title and creation time (for the
+duplicate titles), the second maps note by note; an attachment's data is
+reduced to its size and MD5 on the way and never held whole. An `.enex`
+is taken up to 4 GB (`max_stream_bytes`); an MCP file is limited to 1 MB.
 
 ## Roam Research (JSON) → v3
 

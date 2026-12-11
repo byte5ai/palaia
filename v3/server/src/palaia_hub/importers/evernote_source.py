@@ -25,6 +25,15 @@ The ENML body is converted by :mod:`.enml`. Attachments are not imported
 that names it, where it sat, and a skipped item in the report that says
 where it still is.
 
+**Streaming** (issue #760). Evernote writes exports of up to 2 GB, most
+of it base64 attachments. The file is read a piece at a time
+(:func:`iter_enex`) and each ``<note>`` is handed on as soon as it ends; an
+attachment's bytes are decoded a piece at a time too, only to take their
+MD5 (the ``en-media`` hash) and size, and are never held whole. Mapping
+reads the file twice: once for every note's title and identity (links
+between notes are resolved by title across the whole file), once to map
+each note. Memory stays bounded by the largest single note's text.
+
 **Safe XML.** The file is parsed with the standard library's expat bound to
 the rules of ``defusedxml``: a document type declaration with an internal
 subset, any entity declaration and any external entity reference are
@@ -41,12 +50,13 @@ import base64
 import binascii
 import hashlib
 import html
+import io
 import re
 import xml.parsers.expat as expat
 from collections import Counter
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field, replace
-from typing import Any
+from typing import IO, Any
 
 from .compose import build_item, import_permalink
 from .enml import Hooks, enml_to_markdown
@@ -132,8 +142,48 @@ class EnexExport:
     notes: list[EnexNote] = field(default_factory=list)
 
 
+#: Bytes of an ENEX file handed to expat per step.
+_READ_BYTES = 1024 * 1024
+
+
+class _Base64Digest:
+    """MD5 and size of base64 text fed a piece at a time, never held whole."""
+
+    def __init__(self) -> None:
+        self._md5 = hashlib.md5(usedforsecurity=False)
+        self._rest = ""
+        self.size = 0
+        self.broken = False
+
+    def feed(self, text: str) -> None:
+        if self.broken:
+            return
+        chunk = self._rest + "".join(text.split())
+        usable = len(chunk) - len(chunk) % 4
+        self._rest = chunk[usable:]
+        self._decode(chunk[:usable])
+
+    def finish(self) -> tuple[str, int] | None:
+        if self._rest:
+            self._decode(self._rest + "=" * (-len(self._rest) % 4))
+            self._rest = ""
+        return None if self.broken else (self._md5.hexdigest(), self.size)
+
+    def _decode(self, chunk: str) -> None:
+        if not chunk:
+            return
+        try:
+            payload = base64.b64decode(chunk, validate=False)
+        except (binascii.Error, ValueError):
+            self.broken = True
+            return
+        self._md5.update(payload)
+        self.size += len(payload)
+
+
 class _EnexReader:
-    """Streams one ENEX document through expat into :class:`EnexExport`."""
+    """Streams one ENEX document through expat; :meth:`iter_notes` hands on
+    each :class:`EnexNote` as soon as its element ends."""
 
     def __init__(self) -> None:
         self.export = EnexExport()
@@ -143,11 +193,28 @@ class _EnexReader:
         self._note: EnexNote | None = None
         self._resource: EnexResource | None = None
         self._task: EnexTask | None = None
-        self._data: list[str] = []
+        self._data: _Base64Digest | None = None
 
     # -- expat wiring -------------------------------------------------------
 
     def parse(self, data: bytes) -> EnexExport:
+        self.export.notes.extend(self.iter_notes(io.BytesIO(data)))
+        return self.export
+
+    def iter_notes(self, handle: IO[bytes]) -> Iterator[EnexNote]:
+        """Every note of the document, in order, reading ``handle`` a piece
+        at a time (issue #760)."""
+        parser = self._parser()
+        while True:
+            chunk = handle.read(_READ_BYTES)
+            parser.Parse(chunk, not chunk)
+            if self.export.notes:
+                yield from self.export.notes
+                self.export.notes.clear()
+            if not chunk:
+                return
+
+    def _parser(self) -> Any:
         parser = expat.ParserCreate()
         # Never read an external DTD or parameter entity (defusedxml's rule).
         parser.SetParamEntityParsing(expat.XML_PARAM_ENTITY_PARSING_NEVER)
@@ -162,8 +229,7 @@ class _EnexReader:
         parser.EndElementHandler = self._end
         parser.CharacterDataHandler = self._chars
         parser.buffer_text = True
-        parser.Parse(data, True)
-        return self.export
+        return parser
 
     @staticmethod
     def _doctype(name: str, system_id: Any, public_id: Any, has_internal_subset: int) -> None:
@@ -203,13 +269,14 @@ class _EnexReader:
             self._note = EnexNote()
         elif name == "resource" and parent == "note" and self._note is not None:
             self._resource = EnexResource()
-            self._data = []
+        elif name == "data" and parent == "resource" and self._resource is not None:
+            self._data = _Base64Digest()
         elif name == "task" and parent == "note" and self._note is not None:
             self._task = EnexTask()
 
     def _chars(self, data: str) -> None:
-        if self._path and self._path[-1] == "data" and self._resource is not None:
-            self._data.append(data)
+        if self._data is not None and self._path and self._path[-1] == "data":
+            self._data.feed(data)
         else:
             self._text.append(data)
 
@@ -257,15 +324,11 @@ class _EnexReader:
         self, resource: EnexResource, name: str, parent: str | None, text: str
     ) -> None:
         if name == "data" and parent == "resource":
-            raw = "".join(self._data)
-            self._data = []
-            try:
-                payload = base64.b64decode(raw, validate=False)
-            except (binascii.Error, ValueError):
-                return
-            # en-media hash = MD5 of the resource bytes (ENML DTD, en-media).
-            resource.md5 = hashlib.md5(payload, usedforsecurity=False).hexdigest()
-            resource.size = len(payload)
+            digest, self._data = self._data, None
+            done = digest.finish() if digest is not None else None
+            if done is not None:
+                # en-media hash = MD5 of the resource bytes (ENML DTD, en-media).
+                resource.md5, resource.size = done
         elif name == "mime" and parent == "resource":
             resource.mime = text.strip()
         elif name == "file-name" and parent == "resource-attributes":
@@ -275,22 +338,38 @@ class _EnexReader:
 
 
 def read_enex(data: bytes) -> EnexExport:
-    """Parse one ENEX file. Raises :class:`UnsafeXmlError` for entity or DTD
-    declarations and :class:`ValueError` for anything that is no ENEX."""
+    """Parse one ENEX file held in memory. Raises :class:`UnsafeXmlError`
+    for entity or DTD declarations and :class:`ValueError` for anything
+    that is no ENEX."""
+    export = EnexExport()
+    export.notes.extend(iter_enex(io.BytesIO(data), export))
+    return export
+
+
+def iter_enex(handle: IO[bytes], export: EnexExport | None = None) -> Iterator[EnexNote]:
+    """The notes of one ENEX file, read from ``handle`` a piece at a time.
+
+    ``export``, when given, receives the root's attributes. Raises like
+    :func:`read_enex` — at the point of the file where the problem is, so a
+    caller that must not act on a broken file reads it to the end first.
+    """
     reader = _EnexReader()
     try:
-        export = reader.parse(data)
+        yield from reader.iter_notes(handle)
     except expat.ExpatError as exc:
         raise ValueError(
             f"not well-formed XML ({expat.ErrorString(exc.code)}, line {exc.lineno})"
         ) from exc
     if not reader.seen_root:
         raise ValueError(f"no <{_ROOT}> root element")
-    return export
+    if export is not None:
+        export.export_date = reader.export.export_date
+        export.application = reader.export.application
+        export.version = reader.export.version
 
 
 def _looks_like_enex(item: SourceItem) -> bool:
-    return item.suffix == ".enex" and f"<{_ROOT}" in item.text[:_SNIFF_CHARS]
+    return item.suffix == ".enex" and f"<{_ROOT}" in item.head(_SNIFF_CHARS)
 
 
 @dataclass(frozen=True, slots=True)
@@ -298,7 +377,7 @@ class _Planned:
     """One note of an export, with the identity and place it will get."""
 
     item: SourceItem
-    note: EnexNote
+    note: _Header
     key: str
     display_path: str
     permalink: str
@@ -320,13 +399,14 @@ class EvernoteSource:
     def map(
         self, items: Sequence[SourceItem], options: ImportOptions
     ) -> Iterator[MappedNote | SkippedItem]:
+        # Pass 1: every note's identity and title, file by file, without
+        # keeping any note's content (issue #760). A file that is broken
+        # anywhere is reported and none of its notes is imported.
         planned: list[_Planned] = []
         failures: dict[str, SkippedItem] = {}
-        order: list[str] = []
         for item in items:
-            order.append(item.path)
             try:
-                export = read_enex(item.content)
+                plans = _plan(item, _headers(item))
             except UnsafeXmlError as exc:
                 failures[item.path] = SkippedItem(
                     item.path,
@@ -340,23 +420,39 @@ class EvernoteSource:
                     f"not a readable ENEX export: {exc}. Export the notebook from Evernote again",
                 )
                 continue
-            if not export.notes:
+            if not plans:
                 failures[item.path] = SkippedItem(item.path, "the ENEX file holds no notes")
                 continue
-            planned.extend(_plan(item, export))
+            planned.extend(plans)
         titles = _unique_titles(planned)
         by_file: dict[str, list[_Planned]] = {}
         for plan in planned:
             by_file.setdefault(plan.item.path, []).append(plan)
-        for path in order:
-            if path in failures:
-                yield failures[path]
+        # Pass 2: read each file again and map its notes one at a time.
+        for item in items:
+            if item.path in failures:
+                yield failures[item.path]
                 continue
-            for plan in by_file.get(path, []):
-                yield from _map_note(plan, titles, options)
+            plans = by_file.get(item.path, [])
+            with item.open() as handle:
+                for plan, note in zip(plans, iter_enex(handle), strict=False):
+                    yield from _map_note(plan, note, titles, options)
 
 
-def _plan(item: SourceItem, export: EnexExport) -> list[_Planned]:
+@dataclass(frozen=True, slots=True)
+class _Header:
+    """What pass 1 keeps of a note: its creation time and title."""
+
+    created: str
+    title: str
+
+
+def _headers(item: SourceItem) -> list[_Header]:
+    with item.open() as handle:
+        return [_Header(note.created, note.title) for note in iter_enex(handle)]
+
+
+def _plan(item: SourceItem, notes: Sequence[_Header]) -> list[_Planned]:
     """Identity and place of every note in one export file.
 
     The identity is the file plus the note's creation time and title (an
@@ -367,7 +463,7 @@ def _plan(item: SourceItem, export: EnexExport) -> list[_Planned]:
     notebook = item.path[: -len(item.suffix)] if item.suffix else item.path
     seen: Counter[tuple[str, str]] = Counter()
     planned = []
-    for note in export.notes:
+    for note in notes:
         title = note.title or "Untitled"
         seen[(note.created, title)] += 1
         count = seen[(note.created, title)]
@@ -396,9 +492,9 @@ def _unique_titles(planned: Sequence[_Planned]) -> dict[str, str]:
 
 
 def _map_note(
-    plan: _Planned, titles: dict[str, str], options: ImportOptions
+    plan: _Planned, note: EnexNote, titles: dict[str, str], options: ImportOptions
 ) -> Iterator[MappedNote | SkippedItem]:
-    note, item = plan.note, plan.item
+    item = plan.item
     title = note.title or "Untitled"
     # Two attachments with the same bytes share a hash; each reference
     # takes the next one, so neither is lost from the note.
@@ -528,5 +624,6 @@ __all__ = [
     "EnexResource",
     "EvernoteSource",
     "UnsafeXmlError",
+    "iter_enex",
     "read_enex",
 ]

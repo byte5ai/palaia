@@ -74,6 +74,7 @@ from .gateway.stash_tools import build_stash_gateway
 from .gateway.wiring import EngineVaultService
 from .hooks import OUTBOX_RELATIVE_PATH, HookDispatcher, HookOutbox, HookStore, build_hooks_router
 from .import_api import build_import_router
+from .importers.jobs import IMPORT_JOBS_RELATIVE_PATH, ImportJobManager
 from .index import VaultIndex
 from .logging import setup_logging
 from .market import (
@@ -160,6 +161,7 @@ def create_app(
     automation_store: AutomationStore | None = None,
     automation_outbox: AutomationOutbox | None = None,
     notification_store: NotificationStore | None = None,
+    import_jobs: ImportJobManager | None = None,
     client_usage: ClientUsageStore | None = None,
     curator_wiring: CuratorWiring | None = None,
     upstream_service: UpstreamService | None = None,
@@ -415,6 +417,11 @@ def create_app(
             of ``automation_store`` on purpose, same as ``stash_service``
             vs. ``hook_store`` — a caller can expose the bell without
             automations, though nothing else writes to it today.
+        import_jobs: the hub's import jobs (issue #782). Omitted while a
+            ``vault_registry`` is given, one is built under ``home``'s
+            ``import-jobs/`` folder; it resumes interrupted imports from
+            this app's lifespan and reports a finished one to
+            ``notification_store``.
     """
     config = config or load_config()
     vault_services = vault_services or {}
@@ -614,6 +621,18 @@ def create_app(
         event_bus.on(automation_dispatcher.on_event)
 
     hub_home = home or palaia_home()
+    if import_jobs is None and vault_registry is not None:
+        import_registry = vault_registry
+
+        def _import_notify(title: str, body: str) -> None:
+            if notification_store is not None:
+                notification_store.create(title=title, body=body, source="import")
+
+        import_jobs = ImportJobManager(
+            hub_home / IMPORT_JOBS_RELATIVE_PATH,
+            import_registry.get,
+            notify=_import_notify,
+        )
     if update_service is None:
         update_service = UpdateService(config, home=hub_home)
 
@@ -692,6 +711,9 @@ def create_app(
         # never competes with anything above for the event loop.
         if backup_scheduler is not None:
             await backup_scheduler.start()
+        # Issue #782: imports the hub stopped in continue where they were.
+        if import_jobs is not None:
+            await import_jobs.start()
         publish_event(
             event_bus,
             "hub.started",
@@ -722,6 +744,9 @@ def create_app(
             # module docstring for why that is safe.
             if backup_scheduler is not None:
                 await backup_scheduler.aclose()
+            # A running import stops between batches and resumes at the next start.
+            if import_jobs is not None:
+                await import_jobs.aclose()
             await stop_background_tasks(tasks)
             if curator is not None:
                 await curator.aclose()
@@ -1051,8 +1076,9 @@ def create_app(
                 attribution=client_attribution(token_store),
             )
         )
-        # Issue #739: the dashboard's zip import, into any of these vaults.
-        app.include_router(build_import_router(vault_registry))
+        # Issue #739, #782: the dashboard's import, as resumable jobs.
+        if import_jobs is not None:
+            app.include_router(build_import_router(import_jobs))
 
     # SPEC-301 deliverable #2: the runtime profile-editor REST surface.
     # Needs a live gateway to apply an edit to and `home` to persist it to

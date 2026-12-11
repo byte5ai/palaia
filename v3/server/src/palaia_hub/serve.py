@@ -66,6 +66,7 @@ from .gateway.settings_bridge import (
 )
 from .gateway.wiring import EngineVaultService
 from .hooks import HookStore
+from .importers.jobs import IMPORT_JOBS_RELATIVE_PATH, ImportJobManager
 from .index import VaultIndex
 from .market import (
     CuratedIndexClient,
@@ -281,6 +282,15 @@ async def build_production_app(
             cache_dir=(home or palaia_home()) / "registry_cache" / "reachability"
         ),
     )
+    # Issue #782: imports run as the hub's own jobs, shared by the dashboard
+    # and every memory's MCP import-session tools; `create_app` resumes them.
+    import_jobs = ImportJobManager(
+        (home or palaia_home()) / IMPORT_JOBS_RELATIVE_PATH,
+        registry.get,
+        notify=lambda title, body: notification_store.create(
+            title=title, body=body, source="import"
+        ),
+    )
     indexes: dict[str, VaultIndex] = {}
     watchers: dict[str, VaultWatcher] = {}
     vault_services: dict[str, VaultService] = {}
@@ -310,6 +320,7 @@ async def build_production_app(
             index,
             similar_note_threshold=config.nudges.effective_similar_note_threshold,
             attribution=client_attribution(token_store),
+            import_jobs=import_jobs,
         )
         mounts.append(
             VaultMountConfig(
@@ -599,6 +610,7 @@ async def build_production_app(
         automation_store=automation_store,
         automation_outbox=automation_outbox,
         notification_store=notification_store,
+        import_jobs=import_jobs,
         client_usage=client_usage,
         curator_wiring=curator,
         upstream_service=upstream_service,

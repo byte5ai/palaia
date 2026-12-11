@@ -134,6 +134,8 @@ async def test_every_tool_with_a_json_body_route_declares_its_model(
         # palaia_settings_set: one setting per call, checked by the tests below.
         ("POST", "/api/mode"),
         ("PUT", "/api/update/channel"),
+        # palaia_memory_import: the job's size is the decoded zip's (issue #782).
+        ("POST", "/api/vaults/{vault_key}/import/jobs"),
     }
     for route in walk_routes(production_oauth.app.routes):
         if not isinstance(route, APIRoute) or not route.dependant.body_params:

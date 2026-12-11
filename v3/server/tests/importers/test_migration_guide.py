@@ -37,11 +37,10 @@ from pathlib import Path
 
 import pytest
 
-from palaia_hub.import_api import MAX_UPLOAD_BYTES
 from palaia_hub.importers import (
     BATCH_LIMITS,
     CLI_LIMITS,
-    UPLOAD_LIMITS,
+    JOB_LIMITS,
     ImportService,
     items_from_batch,
     registry,
@@ -69,6 +68,7 @@ COMMAND_SOURCES = (
 )
 #: The statuses the guide's table may give a source.
 STATUSES = frozenset({"supported", "on demand", "no way out"})
+_GB = 1024 * 1024 * 1024
 _MB = 1024 * 1024
 
 _FRONTMATTER_RE = re.compile(r"\A(---\n.*?\n---\n)(.*)\Z", re.DOTALL)
@@ -194,19 +194,21 @@ def test_the_general_part_carries_no_source_steps() -> None:
 
 
 def test_the_limits_the_guide_quotes_are_the_import_cores() -> None:
-    guide = migration_guide()
+    guide = " ".join(migration_guide().split())
     batch = (
         f"at most {BATCH_LIMITS.max_items} files and "
         f"{BATCH_LIMITS.max_total_bytes // _MB} MB per call, "
         f"{BATCH_LIMITS.max_item_bytes // _MB} MB per file"
     )
+    # The dashboard's import is a job (issue #782): the job's caps.
     upload = (
-        f"one zip up to {MAX_UPLOAD_BYTES // _MB} MB, at most "
-        f"{UPLOAD_LIMITS.max_item_bytes // _MB} MB per file in it"
+        f"one zip or export file up to {JOB_LIMITS.max_total_bytes // _GB} GB, as long as the "
+        f"palaia server has the disk space; at most {JOB_LIMITS.max_item_bytes // _MB} MB per "
+        f"file in a zip, an Evernote .enex up to {JOB_LIMITS.max_stream_bytes // _GB} GB"
     )
     assert batch in guide
     assert upload in guide
-    assert f"use the shell ({CLI_LIMITS.max_item_bytes // _MB} MB)" in guide
+    assert f"an .enex up to {CLI_LIMITS.max_stream_bytes // _GB} GB is read note by note" in guide
 
 
 # ------------------------------------------------------------------- paths

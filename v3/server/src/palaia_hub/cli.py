@@ -20,6 +20,7 @@ import asyncio
 import getpass
 import json
 import sys
+import tempfile
 import zipfile
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
@@ -889,14 +890,18 @@ async def _run_import(
 
     service = ImportService(engine_for, limits=CLI_LIMITS)
     try:
-        report = await service.run(
-            load,
-            source=source_name,
-            vault=engine.name,
-            options=options,
-            origin=str(path),
-            dry_run=dry_run,
-        )
+        # The mapped notes wait on disk, not in memory: a 2 GB Evernote
+        # export or 50,000 notes import with bounded memory (issue #760, #782).
+        with tempfile.TemporaryDirectory(prefix="palaia-import-") as workdir:
+            report = await service.run(
+                load,
+                source=source_name,
+                vault=engine.name,
+                options=options,
+                origin=str(path),
+                dry_run=dry_run,
+                workdir=Path(workdir),
+            )
     except BaseException:
         if index is not None:
             await index.close()
