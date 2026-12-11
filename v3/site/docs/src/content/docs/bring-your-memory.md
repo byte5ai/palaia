@@ -109,15 +109,16 @@ at all.
 | Windsurf memories | no way out | — |
 | Obsidian | supported | Your library folder. |
 | Logseq | supported | Your graph folder. |
-| Logseq DB version | supported | Its export as standard Markdown. |
+| Logseq DB version | supported | Its Markdown Mirror (desktop app: Settings, Markdown Mirror), the graph's `mirror/markdown/` folder. |
 | Foam | supported | Your workspace folder. |
 | Dendron | supported | Your workspace folder. |
-| Joplin | supported | An export as Markdown (not JEX). |
+| Joplin | supported | An export as Markdown. |
+| Joplin JEX | supported | A JEX file unpacked into a folder, or Joplin's RAW export. |
 | Notion | supported | Notion's export as Markdown & CSV, in one import: the dashboard or the command line. |
 | Evernote | supported | `.enex` files exported from the Evernote desktop app. |
 | Roam Research | supported | Its JSON export. |
-| Bear | supported | Its notes exported as Markdown. |
-| Apple Notes | supported | Notes exported as Markdown (macOS 26 / iOS 26 and later). |
+| Bear | supported | A Bear backup (`.bear2bk`): File, Backup Notes. |
+| Apple Notes | supported | The folder palaia's export script writes on your Mac; your AI gives you the script. |
 | Any Markdown folder | supported | Any folder of `.md` files. |
 
 Attachments (images, PDFs) don't come along; the preview names each one

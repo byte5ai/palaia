@@ -352,6 +352,18 @@ _IMPORT_HELP: dict[str, tuple[str, str]] = {
         "Import Notion pages and databases (Markdown & CSV export)",
         "Path to the export .zip, or its unzipped folder",
     ),
+    "joplin-jex": (
+        "Import a Joplin JEX (unpacked) or RAW export",
+        "Path to the folder a .jex was unpacked into (tar -xf), or a RAW export folder",
+    ),
+    "bear": (
+        "Import a Bear backup (.bear2bk)",
+        "Path to the .bear2bk file, or its unzipped folder",
+    ),
+    "apple-notes": (
+        "Import Apple Notes (the folder palaia's export script writes on the Mac)",
+        "Path to the apple-notes-export folder, or a .zip of it",
+    ),
 }
 
 

@@ -29,8 +29,23 @@ block gets a palaia block anchor (``^`` + the uuid's 32 hex digits, format
 spec §5.4) in place of its ``id::`` line, and ``((uuid))`` outside code
 becomes a link to that anchor; page references to imported pages become permalink
 links; ``#tags`` become note tags. Org-mode pages, whiteboards and
-attachments are reported, not imported. A Logseq DB-version graph is no
-file graph: it needs its Markdown mirror.
+attachments are reported, not imported.
+
+**DB graphs (Logseq 2.x)** have no page files; the desktop app's Markdown
+Mirror (Settings, "Markdown Mirror", then "Regenerate full mirror") writes
+a derived copy to ``<graph>/mirror/markdown/`` (logseq/logseq at da0ec28,
+2026-12-11: docs/adr/0016-markdown-mirror.md, docs/logseq-markdown-syntax.md;
+logseq/docs Changelog, Beta 2.0.3). The import reads that folder (or the
+graph folder holding it): ``pages/<title>.md`` and
+``journals/<journal file name>.md``, a ``.index.edn`` of Logseq's own; each
+file starts with ``id:: <page uuid>`` (the page's identity: kept as the
+note's identity, so a page renamed in Logseq keeps its note), page
+properties are ``* key:: value`` items before the first block, blocks are
+``-`` items indented by two spaces. A page title is the file name (the
+mirror normalises it: ``/`` and other unsafe characters are replaced, a
+second page of one title is ``<title> (2)``); block properties, the open
+``* key::`` values below a property and built-in or property pages (not
+mirrored) stay as Logseq wrote them or are absent.
 """
 
 from __future__ import annotations
@@ -64,6 +79,10 @@ from .timestamps import filename_date
 
 CONFIG = "logseq/config.edn"
 SCORE = 95
+#: The DB graph Markdown Mirror's folder inside a graph, and its index file.
+MIRROR = ("mirror", "markdown")
+MIRROR_INDEX = ".index.edn"
+MIRROR_INDEX_REASON = "Logseq's Markdown Mirror index (file names to page ids); not imported"
 
 CONFIG_REASON = "Logseq settings; read for the page file name format, not imported"
 ORG_REASON = "Org-mode page; this import takes Markdown pages only"
@@ -76,6 +95,13 @@ _BLOCK_ID_RE = re.compile(
     r"^\s*id::\s*(?P<uuid>[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\s*$"
 )
 _BULLET_RE = re.compile(r"^(?P<indent>\s*)-\s(?P<text>.*)$")
+_PAGE_ID_RE = re.compile(
+    r"^id::\s*(?P<uuid>[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\s*$"
+)
+#: A mirror page property: ``* key:: value`` at the top level.
+_MIRROR_PROPERTY_RE = re.compile(
+    r"^\*\s+(?P<key>[A-Za-z][\w.*+!?$%&=<>-]*)::\s?(?P<value>.*\S)\s*$"
+)
 _BLOCK_REF_RE = re.compile(r"\(\((?P<uuid>[0-9a-fA-F-]{36})\)\)")
 _TAG_RE = re.compile(
     r"(?<![^\s(])#(?:\[\[(?P<long>[^\[\]\n]+)\]\]|(?P<tag>[^\s#\[\],.!?;:\"'()]+))"
@@ -133,6 +159,45 @@ def split_page_properties(text: str) -> _Page:
     return _Page(properties=properties, body="\n".join(rest))
 
 
+def mirror_parts(path: str) -> list[str]:
+    """``path``'s parts inside the Markdown Mirror folder (the folder itself
+    or a graph folder holding ``mirror/markdown/``)."""
+    parts = path.split("/")
+    for index in range(len(parts) - 2):
+        if tuple(parts[index : index + 2]) == MIRROR:
+            return parts[index + 2 :]
+    return parts
+
+
+def is_mirror_index(path: str) -> bool:
+    return path.rsplit("/", 1)[-1] == MIRROR_INDEX
+
+
+def split_mirror_page(text: str) -> tuple[str | None, dict[str, str], str]:
+    """``(page uuid, page properties, body)`` of a Markdown Mirror page."""
+    lines = text.split("\n")
+    index = 0
+    while index < len(lines) and not lines[index].strip():
+        index += 1
+    uuid = None
+    if index < len(lines):
+        match = _PAGE_ID_RE.match(lines[index].strip())
+        if match:
+            uuid = match.group("uuid").lower()
+            index += 1
+    properties: dict[str, str] = {}
+    while index < len(lines):
+        if not lines[index].strip():
+            index += 1
+            continue
+        match = _MIRROR_PROPERTY_RE.match(lines[index])
+        if match is None:
+            break
+        properties.setdefault(match.group("key").lower().replace("_", "-"), match.group("value"))
+        index += 1
+    return uuid, properties, "\n".join(lines[index:])
+
+
 def _references(value: str) -> list[str]:
     """``[[a]], b, #c`` → ``["a", "b", "c"]`` (comma-separated page refs)."""
     found = re.findall(r"\[\[([^\[\]]+)\]\]", value)
@@ -184,16 +249,28 @@ class LogseqSource(MarkdownSource):
         return parts[0] != "logseq" and not in_hidden_folder(path)
 
     def detect(self, items: Sequence[SourceItem]) -> int:
-        return SCORE if any(item.path.endswith(CONFIG) for item in items) else 0
+        if any(item.path.endswith(CONFIG) for item in items):
+            return SCORE
+        return SCORE if _is_mirror(items) else 0
 
     def collect(
         self, items: Sequence[SourceItem], options: ImportOptions
     ) -> Iterator[Doc | SkippedItem]:
         config = next((item for item in items if item.path == CONFIG), None)
         triple_lowbar = bool(config and _TRIPLE_LOWBAR_RE.search(config.text))
+        mirror = config is None and _is_mirror(items)
         for item in items:
             if item.path == CONFIG:
                 yield SkippedItem(item.path, CONFIG_REASON)
+                continue
+            if mirror and is_mirror_index(item.path):
+                yield SkippedItem(item.path, MIRROR_INDEX_REASON)
+                continue
+            if mirror:
+                if not is_markdown(item.path):
+                    yield SkippedItem(item.path, NOT_A_NOTE_REASON)
+                    continue
+                yield self._mirror_page(item)
                 continue
             if item.suffix == ".org":
                 yield SkippedItem(item.path, ORG_REASON)
@@ -244,6 +321,47 @@ class LogseqSource(MarkdownSource):
         doc.blocks = blocks
         return doc
 
+    def _mirror_page(self, item: SourceItem) -> Doc | SkippedItem:
+        uuid, props, rest = split_mirror_page(normalized_text(item))
+        body, blocks = anchor_blocks(rest)
+        parts = mirror_parts(item.path)
+        relative = "/".join(parts)
+        journal = parts[0] == "journals" and filename_date(relative) is not None
+        if journal:
+            iso = filename_date(relative)
+            assert iso is not None
+            default_title = iso
+            names = [journal_title(iso), stem(item.path)]
+        else:
+            default_title = stem(item.path)
+            names = [default_title]
+        front: dict[str, Any] = {}
+        if "title" in props:
+            front["title"] = props.pop("title")
+            names.append(front["title"])
+        aliases = _references(props.pop("alias", ""))
+        tags = _references(props.pop("tags", ""))
+        front.update(props)
+        doc = markdown_doc(
+            item,
+            default_title=default_title,
+            link_names=[*names, *aliases],
+            front=front,
+            body=body,
+            display_path=relative,
+        )
+        if isinstance(doc, SkippedItem):
+            return doc
+        if uuid is not None:
+            doc.key = f"logseq:{uuid}"
+        if journal:
+            doc.aliases = unique([journal_title(default_title), *aliases])
+        else:
+            doc.aliases = unique(aliases)
+        doc.tags = clean_tags([*tags, *page_tags(body)])
+        doc.blocks = blocks
+        return doc
+
     def link_body(self, doc: Doc, body: str, index: LinkIndex) -> str:
         linked = rewrite_links(
             body,
@@ -261,6 +379,19 @@ class LogseqSource(MarkdownSource):
             return f"[[{target.permalink}#^{anchor}{label}]]"
 
         return outside_code(linked, lambda text: _BLOCK_REF_RE.sub(block_link, text))
+
+
+def _is_mirror(items: Sequence[SourceItem]) -> bool:
+    """A DB graph's Markdown Mirror: Logseq's mirror index next to pages
+    that start with their page id."""
+    if not any(is_mirror_index(item.path) for item in items):
+        return False
+    return any(
+        is_markdown(item.path)
+        and mirror_parts(item.path)[0] in {"pages", "journals"}
+        and _PAGE_ID_RE.match(item.text.lstrip().split("\n", 1)[0].strip()) is not None
+        for item in items
+    )
 
 
 SOURCE = LogseqSource()
