@@ -57,7 +57,16 @@ MAPPINGS = V3 / "docs" / "import-mappings.md"
 UPDATE = os.environ.get("PALAIA_UPDATE_GUIDE") == "1"
 
 #: Sources whose page gives an export command (a script or a shell loop).
-COMMAND_SOURCES = ("mempalace", "mem0", "zep", "graphiti", "supermemory", "honcho", "hindsight")
+COMMAND_SOURCES = (
+    "mempalace",
+    "mem0",
+    "zep",
+    "graphiti",
+    "supermemory",
+    "honcho",
+    "hindsight",
+    "openclaw-lancedb",
+)
 #: The statuses the guide's table may give a source.
 STATUSES = frozenset({"supported", "on demand", "no way out"})
 _MB = 1024 * 1024
