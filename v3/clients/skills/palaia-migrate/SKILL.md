@@ -100,7 +100,8 @@ from each project's own folder, two `CLAUDE.md` would share a path and
 palaia would leave out the second as imported before. A tool's folders may
 then take several calls, each folder's files in one. Apart from them, only
 exports read file by file (palaia v2, basic-memory, Evernote, Roam
-Research, Apple Notes, Mem0, the chat apps) may take several calls: each
+Research, Apple Notes, Mem0, Zep, Graphiti, Supermemory, Honcho,
+Hindsight, Letta agent files, the chat apps) may take several calls: each
 stands on its own, so they add up, and repeating one after an error is
 harmless. A pasted chat-app answer is one file:
 `{"path": "chatgpt-memory.txt", "text": "<the whole answer>"}`. If a call is
@@ -130,11 +131,14 @@ export at all.
 | MemPalace facts (its knowledge graph) | supported | `mempalace` | The answers of MemPalace's `mempalace_kg_timeline` tool, saved as files: see "MemPalace facts" below. | Each fact becomes an entry for review; facts that ended come as history. `destination` `note` writes one note per subject, only from a complete listing. Lost: confidence, source drawer and file, extraction time, entity types. |
 | MemPalace drawers | supported | `mempalace-export` | The folder `mempalace export <folder>` writes. | Each drawer becomes an entry for review; `destination` `note` files them as notes. `index.md` is left out. |
 | Mem0 | supported | `mem0` | JSON files of Mem0's own listing, made on the user's computer: see "Mem0" below. The API key stays there. | Each memory becomes an entry for review; `destination` `note` files them as notes. Replaced and expired memories are left out; `options` `{"superseded": "include"}` or `{"expired": "include"}` bring them (import tools and shell only, not the dashboard). |
-| Zep | on demand | — | Its API, per user graph. | No importer yet. |
-| Supermemory | on demand | — | Hosted, behind its API. | No importer yet. |
+| Zep | supported | `zep` | One JSON file per user, made by the Zep export script on the user's computer: see "Zep" below. The API key stays there. | Each fact and summary becomes an entry for review; `destination` `note` files them as notes. Replaced and expired facts are left out (`options` `{"superseded": "include"}`, `{"expired": "include"}` bring them); the conversations the graph was built from only with `{"episodes": "include"}`. |
+| Graphiti | supported | `graphiti` | One JSON file per `group_id`, made by the Graphiti export script with the app's own database connection: see "Graphiti" below. | As Zep. |
+| Supermemory | supported | `supermemory` | Pages of its v5 list API, made by the Supermemory export script on the user's computer: see "Supermemory" below. The API key stays there. | Each memory becomes an entry for review. Older versions and forgotten memories are left out (`superseded`, `expired` options). Its v3/v4 API shuts down on 2026-12-31. |
 | OpenClaw LanceDB memory (`memory-lancedb` plugin) | on demand | — | `~/.openclaw/memory/lancedb`; `openclaw ltm list` shows it. | No importer yet. The OpenClaw workspace files import with `openclaw`. |
-| Letta agent file (`.af`) | on demand | — | A legacy Letta export. | No importer yet. Current Letta keeps memory as files: `letta`. |
-| Hermes memory providers (Honcho, Hindsight, Supermemory, OpenViking, Holographic) | on demand | — | Each provider's own backend. | No importer yet. Hermes' own files import with `hermes`, its Mem0 provider with `mem0`. |
+| Letta agent file (`.af`) | supported | `letta-af` | `.af` files: in Letta's ADE, Export, or `client.agents.export_file(agent_id=...)` in the SDK. | One note per memory block; message history, tools and settings are left out. Current Letta keeps memory as files: `letta`. |
+| Hermes memory provider Honcho | supported | `honcho` | Conclusions and peer cards, made by the Honcho export script where the key or the self-hosted server is: see "Honcho" below. | Each conclusion and peer card becomes an entry for review. |
+| Hermes memory provider Hindsight | supported | `hindsight` | The pages of `hindsight memory list`, in a folder named after the bank: see "Hindsight" below. | Each memory becomes an entry for review; invalidated ones are left out (`superseded` option). |
+| Hermes memory providers OpenViking, Holographic | on demand | — | OpenViking: `ov export viking://user/<user>/memories <file>.ovpack`. Holographic: `$HERMES_HOME/memory_store.db`. | No importer yet. Hermes' own files import with `hermes`, its Mem0 and Supermemory providers with `mem0` and `supermemory`. |
 | Claude Code | supported | `claude-code` | `~/.claude/`: `CLAUDE.md`, `rules/`, the auto memory in `projects/<project>/memory/`. In a project: `CLAUDE.md`, `.claude/CLAUDE.md`, `CLAUDE.local.md`, `.claude/rules/`. Markdown files only; never `settings.json`, session logs or credentials. | Instruction files become rule notes. `@path` imports stay as written. |
 | OpenAI Codex | supported | `codex` | `~/.codex/` (or `$CODEX_HOME`): the `memories/` or `memories_v2/` folder. | Generated files without a documented format, read as the current Codex writes them. `skills/` is left out. |
 | Gemini CLI | supported | `gemini-cli` | `~/.gemini/`: `GEMINI.md` and the project memories in `tmp/<project>/memory/`. In a project: `GEMINI.md`. | `@file` imports stay as written. A context file renamed through `context.fileName` (such as `AGENTS.md`) imports with `markdown`. |
@@ -294,6 +298,189 @@ while True:
 Platform, Mem0 CLI (keeps less of each memory than the SDK): `mem0 list
 --user-id alice --page 1 --page-size 100 --output json >
 mem0-export/alice-001.json`, then page 2 and on until one has fewer than 100.
+
+## Zep
+
+The user runs this on the computer that holds `ZEP_API_KEY`, after
+`pip install zep-cloud`; it writes one file per user into `zep-export/`.
+For a graph that belongs to no user, set `graph` to its UUID and `user_id`
+to a name for it.
+
+```python
+import json
+from pathlib import Path
+
+from zep_cloud import Zep
+
+client = Zep()  # reads ZEP_API_KEY
+Path("zep-export").mkdir(exist_ok=True)
+for user_id in ["alice"]:  # every Zep user to bring
+    graph = client.user.lookup(user_id=user_id).graph_uuid
+    export = {"zep_export": 1, "user_id": user_id, "graph_uuid": graph}
+    for kind, lister in {
+        "edges": client.graph.edge.list,
+        "nodes": client.graph.node.list,
+        "observations": client.graph.observation.list,
+        "thread_summaries": client.graph.thread_summary.list,
+        "episodes": client.graph.episode.list,
+    }.items():
+        export[kind] = [item.dict() for item in lister(graph, page_size=100)]
+    with open(f"zep-export/{user_id}.json", "w", encoding="utf-8") as f:
+        json.dump(export, f, ensure_ascii=False, indent=2)
+```
+
+## Graphiti
+
+Graphiti has no export command. The user runs this where the app runs,
+connecting to the graph database as the app does (same environment); it
+writes one file per `group_id` into `graphiti-export/`.
+
+```python
+import asyncio
+import json
+from pathlib import Path
+
+from graphiti_core import Graphiti
+
+
+async def main() -> None:
+    graphiti = Graphiti("bolt://localhost:7687", "neo4j", "password")  # connect as your app does
+    Path("graphiti-export").mkdir(exist_ok=True)
+    for group in ["alice"]:  # every group_id to bring
+        export = {"graphiti_export": 1, "group_id": group}
+        for kind, namespace in {
+            "entity_edges": graphiti.edges.entity,
+            "entity_nodes": graphiti.nodes.entity,
+            "episodes": graphiti.nodes.episode,
+            "communities": graphiti.nodes.community,
+        }.items():
+            records, cursor = [], None
+            while True:
+                page = await namespace.get_by_group_ids([group], limit=100, uuid_cursor=cursor)
+                records += page
+                if len(page) < 100:
+                    break
+                cursor = page[-1].uuid
+            export[kind] = [
+                record.model_dump(mode="json", exclude={"name_embedding", "fact_embedding"})
+                for record in records
+            ]
+        with open(f"graphiti-export/{group}.json", "w", encoding="utf-8") as f:
+            json.dump(export, f, ensure_ascii=False, indent=2)
+    await graphiti.close()
+
+
+asyncio.run(main())
+```
+
+## Supermemory
+
+Only the v5 API: v3/v4 shut down on 2026-12-31. The user runs this
+(Python 3 only) where `SUPERMEMORY_API_KEY` is; it writes one file per page
+into `supermemory-export/`. For forgotten and expired memories too, send
+`data=b'{"include": {"forgotten": true}}'` and import with the option
+`{"expired": "include"}`.
+
+```python
+import json
+import os
+import urllib.parse
+import urllib.request
+
+key = os.environ["SUPERMEMORY_API_KEY"]
+os.makedirs("supermemory-export", exist_ok=True)
+for namespace in ["user_alex"]:  # every namespace (container tag) to bring
+    cursor, page = None, 1
+    while True:
+        query = urllib.parse.urlencode({"limit": 100, **({"cursor": cursor} if cursor else {})})
+        request = urllib.request.Request(
+            f"https://api.supermemory.ai/ns/{namespace}/list/memories?{query}",
+            data=b"{}",
+            headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(request) as response:
+            result = json.load(response)
+        with open(f"supermemory-export/{namespace}-{page:03d}.json", "w", encoding="utf-8") as f:
+            json.dump({"namespace": namespace, **result}, f, ensure_ascii=False, indent=2)
+        cursor = result["pagination"].get("nextCursor")
+        if not cursor:
+            break
+        page += 1
+```
+
+## Honcho
+
+The user runs this where the key is (Honcho Cloud), or with `HONCHO_URL`
+set to a self-hosted Honcho. For Hermes, `workspace`, the AI peer
+(`aiPeer`) and the user peer (`peerName`) are in `honcho.json`
+(`$HERMES_HOME/honcho.json` or `~/.honcho/config.json`).
+
+```python
+import json
+import os
+import urllib.request
+
+base = os.environ.get("HONCHO_URL", "https://api.honcho.dev")  # self-hosted: its URL
+key = os.environ.get("HONCHO_API_KEY")  # not needed by a self-hosted Honcho without auth
+workspace = "hermes"
+cards = [("hermes", "alex")]  # (observer peer, observed peer) for each peer card to bring
+
+
+def call(method, path, body=None):
+    request = urllib.request.Request(
+        base + path,
+        method=method,
+        data=None if body is None else json.dumps(body).encode(),
+        headers={
+            "Content-Type": "application/json",
+            **({"Authorization": f"Bearer {key}"} if key else {}),
+        },
+    )
+    with urllib.request.urlopen(request) as response:
+        return json.load(response)
+
+
+os.makedirs(f"honcho-export/{workspace}", exist_ok=True)
+page = 1
+while True:
+    result = call("POST", f"/v3/workspaces/{workspace}/conclusions/list?page={page}&size=100", {})
+    with open(f"honcho-export/{workspace}/conclusions-{page:03d}.json", "w", encoding="utf-8") as f:
+        json.dump({"workspace": workspace, **result}, f, ensure_ascii=False, indent=2)
+    if page >= result.get("pages", 1):
+        break
+    page += 1
+for observer, target in cards:
+    card = call("GET", f"/v3/workspaces/{workspace}/peers/{observer}/card?target={target}")
+    with open(
+        f"honcho-export/{workspace}/card-{observer}-{target}.json", "w", encoding="utf-8"
+    ) as f:
+        json.dump(
+            {"workspace": workspace, "observer": observer, "target": target, **card},
+            f,
+            ensure_ascii=False,
+            indent=2,
+        )
+```
+
+## Hindsight
+
+With the Hindsight CLI pointed at the bank's server (`hindsight
+configure`). For Hermes, the bank is `bank_id` in
+`$HERMES_HOME/hindsight/config.json` (`hermes` by default). Send the files
+with the folder named after the bank (`hermes/memories-0.json`): the
+answer itself does not name the bank.
+
+```bash
+bank=hermes
+mkdir -p "hindsight-export/$bank"
+offset=0
+while :; do
+  file="hindsight-export/$bank/memories-$offset.json"
+  hindsight memory list "$bank" -o json -l 1000 -s "$offset" > "$file"
+  python3 -c 'import json, sys; sys.exit(len(json.load(open(sys.argv[1]))["items"]) < 1000)' "$file" || break
+  offset=$((offset + 1000))
+done
+```
 
 ## Per-model notes
 

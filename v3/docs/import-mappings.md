@@ -21,6 +21,10 @@ the [Markdown memories of other tools](#markdown-memories-from-other-tools-740)
 (AI tools and note apps), the
 [MemPalace knowledge graph](#mempalace-knowledge-graph--v3),
 [Mem0](#mem0--v3), the
+[memory services and graph databases](#memory-services-and-graph-databases-shared-rules-742)
+([Zep](#zep--v3), [Graphiti](#graphiti--v3), [Supermemory](#supermemory--v3),
+[Honcho](#honcho--v3), [Hindsight](#hindsight--v3)),
+[Letta agent files](#letta-agent-files-af--v3), the
 [chat apps](#chat-apps-claudeai-chatgpt-gemini-app--v3),
 [Evernote](#evernote-enex--v3), [Roam Research](#roam-research-json--v3),
 [Notion](#notion-markdown--csv--v3),
@@ -39,8 +43,9 @@ in `research/basic-memory.md` and against v3's own grammar).
 All importers:
 
 - write only into a dedicated folder (`imported/<source>/`, e.g.
-  `imported/v2/`; v2 `task`s, MemPalace and Mem0 captures and chat-app
-  memories go to `inbox/` instead — see below),
+  `imported/v2/`; v2 `task`s, the captures of MemPalace, Mem0 and the
+  memory services, and chat-app memories go to `inbox/` instead — see
+  below),
   so a review/rollback is "delete that folder and revert the commits", never
   a scan of the whole vault;
 - mint every new permalink **deterministically from the source item's own
@@ -663,6 +668,374 @@ tools; the dashboard takes none): `expired` and `superseded`, each `skip`
 with empty text; a CLI error envelope (with its message); a file that is
 not one of the shapes above. A memory that appears in several files (say
 one per user and one per run) is imported once.
+
+## Memory services and graph databases: shared rules (#742)
+
+Zep, Graphiti, Supermemory, Honcho and Hindsight keep memory in a database
+or behind an API. As for Mem0, an export step runs on the user's machine,
+where the key or the database is, and writes JSON files; only those files
+reach the hub, never a key. Their sources share these rules
+(`importers/api_export.py`):
+
+- every record is a machine-extracted claim, so it lands as an inbox
+  capture (`[entity]`/title: the first line, cut at 80 characters; `[raw]`:
+  the whole text plus the lines named below); `--as note` writes notes
+  under `imported/<source>/<owner>/` instead;
+- the record's id in its system is `import.source_key`, so a re-run finds
+  it again whatever file or position it comes from, and a record that
+  several files carry is imported once;
+- a record the system replaced or marked as no longer current is skipped
+  as superseded, one whose validity ended before the export day (the day
+  of `--exported-at`, else the file's time) as expired; `--option
+  superseded=include` and `--option expired=include` bring them, with a
+  line that says so. Any other value of these options is reported and the
+  default kept. The dashboard takes no options.
+
+## Zep → v3
+
+Source name `zep`. Zep keeps each user's memory as a temporal knowledge
+graph behind its API. Format from **zep-cloud 4.2.0** (getzep/zep-python
+commit `eb82880`, 2026-11-24: `src/zep_cloud/types/edge.py`, `node.py`,
+`observation.py`, `thread_summary.py`, `episode.py`; the listings
+`client.graph.{edge,node,observation,thread_summary,episode}.list` page
+with an opaque cursor, and iterating the pager reads every page). The
+fixture `import-zep` is built from those types (synthetic: a real export
+needs a Zep account).
+
+**Getting the export.** On the computer that holds `ZEP_API_KEY`, with
+`pip install zep-cloud`, one file per user:
+
+```python
+import json
+from pathlib import Path
+
+from zep_cloud import Zep
+
+client = Zep()  # reads ZEP_API_KEY
+Path("zep-export").mkdir(exist_ok=True)
+for user_id in ["alice"]:  # every Zep user to bring
+    graph = client.user.lookup(user_id=user_id).graph_uuid
+    export = {"zep_export": 1, "user_id": user_id, "graph_uuid": graph}
+    for kind, lister in {
+        "edges": client.graph.edge.list,
+        "nodes": client.graph.node.list,
+        "observations": client.graph.observation.list,
+        "thread_summaries": client.graph.thread_summary.list,
+        "episodes": client.graph.episode.list,
+    }.items():
+        export[kind] = [item.dict() for item in lister(graph, page_size=100)]
+    with open(f"zep-export/{user_id}.json", "w", encoding="utf-8") as f:
+        json.dump(export, f, ensure_ascii=False, indent=2)
+```
+
+For a graph that belongs to no user, set `graph` to the graph's UUID and
+`user_id` to a name for it. Then `palaia import zep zep-export --vault
+<root> --dry-run`.
+
+| Zep record | v3 | Notes |
+|---|---|---|
+| edge (`fact`) | one capture; `--as note`: `imported/zep/<user>/facts/` | `[raw]` adds `<source> → <RELATION> → <target>` and the validity window ("Holds from … until …"). Tag: the relation, slugified. |
+| edge `expired_at` set | skipped as superseded | Zep set it when a newer fact replaced the edge. |
+| edge `invalid_at` before the export day | skipped as expired | The fact stopped being true. |
+| node, observation with a `summary` | one capture of the summary, titled by `name`; `--as note`: `entities/` | Tags: the labels without `Entity`. A node without a summary is counted in one report line, not imported: its facts name it. |
+| thread summary | one capture, "Summary of thread …"; `--as note`: `summaries/` | `last_summarized_at` is its last change. |
+| episode | counted in one report line, not imported | The conversations and documents the graph was built from. `--option episodes=include` imports each as a note under `episodes/` (with `--as note` or without). |
+| `uuid` | `import.source_key` | |
+| `created_at` | `created`; `modified`: `expired_at`, `last_summarized_at`, else `created_at` | |
+| `user_id`, `graph_uuid`, relation, both node uuids and names, `valid_at`, `invalid_at`, `expired_at`, `episode_uuids`, `attributes`, `labels` | `import.*` | `score`, `relevance` (search-only values) are not kept. |
+
+**Lost:** hyperedges and document summaries (not listed by the script),
+node `degree`.
+
+## Graphiti → v3
+
+Source name `graphiti`. Graphiti is the open-source engine under Zep, a
+library over the user's own graph database (Neo4j, FalkorDB, Neptune); it
+has no export command. Its read route is the `graphiti.edges` and
+`graphiti.nodes` namespaces, whose `get_by_group_ids(group_ids, limit=,
+uuid_cursor=)` page a group's records by uuid, newest uuid first. Format
+from **graphiti-core 0.32.1** (tag `v0.32.1`, commit `b22ae9e`:
+`graphiti_core/edges.py` `EntityEdge`, `graphiti_core/nodes.py`,
+`graphiti_core/namespaces/`). The fixtures `import-graphiti*` were written
+by graphiti-core 0.32.1 itself (see their README).
+
+**Getting the export.** Where the app runs, with the same connection and
+environment the app uses, one file per `group_id`:
+
+```python
+import asyncio
+import json
+from pathlib import Path
+
+from graphiti_core import Graphiti
+
+
+async def main() -> None:
+    graphiti = Graphiti("bolt://localhost:7687", "neo4j", "password")  # connect as your app does
+    Path("graphiti-export").mkdir(exist_ok=True)
+    for group in ["alice"]:  # every group_id to bring
+        export = {"graphiti_export": 1, "group_id": group}
+        for kind, namespace in {
+            "entity_edges": graphiti.edges.entity,
+            "entity_nodes": graphiti.nodes.entity,
+            "episodes": graphiti.nodes.episode,
+            "communities": graphiti.nodes.community,
+        }.items():
+            records, cursor = [], None
+            while True:
+                page = await namespace.get_by_group_ids([group], limit=100, uuid_cursor=cursor)
+                records += page
+                if len(page) < 100:
+                    break
+                cursor = page[-1].uuid
+            export[kind] = [
+                record.model_dump(mode="json", exclude={"name_embedding", "fact_embedding"})
+                for record in records
+            ]
+        with open(f"graphiti-export/{group}.json", "w", encoding="utf-8") as f:
+            json.dump(export, f, ensure_ascii=False, indent=2)
+    await graphiti.close()
+
+
+asyncio.run(main())
+```
+
+Then `palaia import graphiti graphiti-export --vault <root> --dry-run`.
+
+The mapping is Zep's (same rules, `imported/graphiti/<group_id>/`): an
+entity edge is a fact (`expired_at` — "when Graphiti marked the edge as
+invalidated" — skips it as superseded, `invalid_at` before the export day
+as expired), an entity node or community with a summary is a capture of
+that summary, episodic nodes are counted and imported only with
+`episodes=include`. Edge names (`source_node_name`) are not part of a
+Graphiti edge, so the names come from the file's `entity_nodes`.
+`group_id`, `episodes`, `attributes`, `reference_time` are kept under
+`import.*`.
+
+**Lost:** saga nodes, embeddings (left out by the script).
+
+## Supermemory → v3
+
+Source name `supermemory`. Supermemory keeps memories behind its API. Its
+v3/v4 API is deprecated and **shuts down on 2026-12-31** (Supermemory's own
+docs, `apps/docs/api-reference/memories.mdx` at commit `a5026ae`,
+2026-12-11), so the export reads the **v5** API only: `POST
+/ns/{namespace}/list/memories` (OpenAPI `https://api.supermemory.ai/v5/openapi`,
+version 5.0.0, fetched 2026-12-11). Each page is `{"documents": [],
+"chunks": [], "memories": [...], "pagination": {..., "nextCursor"}}`. The
+fixture is built from that schema (synthetic: a real page needs an
+account).
+
+**Getting the export.** On the computer that holds `SUPERMEMORY_API_KEY`,
+with Python 3 only, one file per page:
+
+```python
+import json
+import os
+import urllib.parse
+import urllib.request
+
+key = os.environ["SUPERMEMORY_API_KEY"]
+os.makedirs("supermemory-export", exist_ok=True)
+for namespace in ["user_alex"]:  # every namespace (container tag) to bring
+    cursor, page = None, 1
+    while True:
+        query = urllib.parse.urlencode({"limit": 100, **({"cursor": cursor} if cursor else {})})
+        request = urllib.request.Request(
+            f"https://api.supermemory.ai/ns/{namespace}/list/memories?{query}",
+            data=b"{}",
+            headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(request) as response:
+            result = json.load(response)
+        with open(f"supermemory-export/{namespace}-{page:03d}.json", "w", encoding="utf-8") as f:
+            json.dump({"namespace": namespace, **result}, f, ensure_ascii=False, indent=2)
+        cursor = result["pagination"].get("nextCursor")
+        if not cursor:
+            break
+        page += 1
+```
+
+The script adds `namespace` to each page (the answer does not name it).
+To bring forgotten and expired memories too, send
+`data=b'{"include": {"forgotten": true}}'` and import with `--option
+expired=include`. Then `palaia import supermemory supermemory-export
+--vault <root> --dry-run`.
+
+| Supermemory memory | v3 | Notes |
+|---|---|---|
+| one memory (`id`, `memory`) | one capture; `--as note`: `imported/supermemory/<namespace>/` | |
+| `isLatest: false` | skipped as superseded | An older version of a memory chain; the newest version comes in. |
+| `isForgotten: true` | skipped as expired | Listed only when the export asked for it. |
+| `isInference: true` | imported, with "Supermemory inferred this memory; it was not stated." | |
+| `isStatic: true` | tag `profile` | The stable profile section. |
+| `system.createdAt`, `system.updatedAt` | `created`, `modified` | |
+| `namespace`, `metadata`, `isStatic`, `isInference`, `isLatest`, `isForgotten`, `version` | `import.*` (snake case) | |
+
+**Not imported:** documents and chunks (the sources the memories were
+extracted from); the script lists memories only.
+
+## Honcho → v3
+
+Source name `honcho`. Honcho (Plastic Labs; hosted or self-hosted) is a
+Hermes Agent memory provider. What it knows about a peer are its
+*conclusions* and a *peer card*. Read routes: `POST
+/v3/workspaces/{workspace_id}/conclusions/list?page=&size=` (at most 100 a
+page) and `GET /v3/workspaces/{workspace_id}/peers/{peer_id}/card?target=`.
+Format from Honcho's OpenAPI `docs/v3/openapi.json` (API 3.8.0) at commit
+`c67c1eb` (2026-12-11). `honcho conclusion list --json` (honcho-cli 0.7.0)
+reads one page only, so the export is a short script. The fixture is built
+from the schema (synthetic: a real Honcho needs Postgres and a model to
+derive conclusions).
+
+**Getting the export.** Where the key is (cloud), or with the URL of the
+self-hosted server; for Hermes, workspace and peers are in `honcho.json`
+(`workspace`, `aiPeer`, `peerName`):
+
+```python
+import json
+import os
+import urllib.request
+
+base = os.environ.get("HONCHO_URL", "https://api.honcho.dev")  # self-hosted: its URL
+key = os.environ.get("HONCHO_API_KEY")  # not needed by a self-hosted Honcho without auth
+workspace = "hermes"
+cards = [("hermes", "alex")]  # (observer peer, observed peer) for each peer card to bring
+
+
+def call(method, path, body=None):
+    request = urllib.request.Request(
+        base + path,
+        method=method,
+        data=None if body is None else json.dumps(body).encode(),
+        headers={
+            "Content-Type": "application/json",
+            **({"Authorization": f"Bearer {key}"} if key else {}),
+        },
+    )
+    with urllib.request.urlopen(request) as response:
+        return json.load(response)
+
+
+os.makedirs(f"honcho-export/{workspace}", exist_ok=True)
+page = 1
+while True:
+    result = call("POST", f"/v3/workspaces/{workspace}/conclusions/list?page={page}&size=100", {})
+    with open(f"honcho-export/{workspace}/conclusions-{page:03d}.json", "w", encoding="utf-8") as f:
+        json.dump({"workspace": workspace, **result}, f, ensure_ascii=False, indent=2)
+    if page >= result.get("pages", 1):
+        break
+    page += 1
+for observer, target in cards:
+    card = call("GET", f"/v3/workspaces/{workspace}/peers/{observer}/card?target={target}")
+    with open(
+        f"honcho-export/{workspace}/card-{observer}-{target}.json", "w", encoding="utf-8"
+    ) as f:
+        json.dump(
+            {"workspace": workspace, "observer": observer, "target": target, **card},
+            f,
+            ensure_ascii=False,
+            indent=2,
+        )
+```
+
+The script adds `workspace` (and for a card `observer`, `target`) to each
+answer. Then `palaia import honcho honcho-export --vault <root> --dry-run`.
+
+| Honcho record | v3 | Notes |
+|---|---|---|
+| conclusion (`id`, `content`) | one capture; `--as note`: `imported/honcho/<workspace>/<observed peer>/` | Tag: its `level` (`explicit`, `deductive`, `inductive`, `contradiction`). |
+| `created_at` | `created`, `modified` | |
+| `observer_id`, `observed_id`, `session_id`, `level`, `source_ids`, `source_message_ids`, `times_derived` | `import.*`, observer and observed named in `[why]` | |
+| peer card (`peer_card` lines) | one capture "Peer card: <target> (as <observer> sees them)", one line per card line | Key: workspace, observer and target. Times: the file's. |
+
+Honcho deletes the conclusions it drops, so nothing is skipped as
+superseded. **Not imported:** messages, sessions, session summaries and
+the representation (Honcho composes it from the conclusions).
+
+## Hindsight → v3
+
+Source name `hindsight`. Hindsight (vectorize-io; cloud, or a local
+server, also the one Hermes embeds) is a Hermes Agent memory provider that
+keeps memory units in a bank. Read route: `GET
+/v1/default/banks/{bank_id}/memories/list?limit=&offset=` (`limit` trimmed
+to 1000), printed by `hindsight memory list <bank> -o json -l <limit> -s
+<offset>` (hindsight-cli 1.3.2). Format from
+`hindsight-clients/go/api/openapi.yaml` (API 1.3.2) at commit `fe2a6dd`
+(2026-12-11): `ListMemoryUnitsResponse` (`items`, `total`, `limit`,
+`offset`) of `MemoryUnitListItem`. The fixture is built from that schema
+(synthetic: retaining memories needs a model key).
+
+**Getting the export.** With the Hindsight CLI pointed at the bank's
+server (`hindsight configure`; for Hermes, the bank is `bank_id` in
+`$HERMES_HOME/hindsight/config.json`, `hermes` by default):
+
+```bash
+bank=hermes
+mkdir -p "hindsight-export/$bank"
+offset=0
+while :; do
+  file="hindsight-export/$bank/memories-$offset.json"
+  hindsight memory list "$bank" -o json -l 1000 -s "$offset" > "$file"
+  python3 -c 'import json, sys; sys.exit(len(json.load(open(sys.argv[1]))["items"]) < 1000)' "$file" || break
+  offset=$((offset + 1000))
+done
+```
+
+The answer does not name the bank: the folder `hindsight-export/<bank>/`
+does, so keep it. Then `palaia import hindsight hindsight-export --vault
+<root> --dry-run`.
+
+| Hindsight memory unit | v3 | Notes |
+|---|---|---|
+| one unit (`id`, `text`) | one capture; `--as note`: `imported/hindsight/<bank>/` | `[raw]` adds `Context: …` and "Happened from … until …" when known. Tags: `fact_type` (`world`, `experience`, `observation`) and `tags`, slugified. |
+| `state: invalidated` | skipped as superseded | With its `invalidation_reason`. |
+| `mentioned_at`, else `date` | `created` | |
+| `updated_at` | `modified` | |
+| `entities`, `context`, `date`, `occurred_start`, `occurred_end`, `document_id`, `chunk_id`, `proof_count`, `metadata`, `state`, `invalidation_reason`, `invalidated_at`, `source_memory_ids` | `import.*` | `consolidated_at`, `edited_at` are not kept. |
+
+**Not imported:** documents, chunks, mental models and directives.
+
+## Letta agent files (`.af`) → v3
+
+Source name `letta-af`. An agent file is Letta's JSON export of one or more
+agents (letta-ai/agent-file, commit `78212eb`, 2026-03-24). Current Letta
+keeps memory as files (source `letta`); `.af` is the older route and the
+way agents are shared. Exported in Letta's ADE (Export) or with the SDK's
+`client.agents.export_file(agent_id=…)`. Two schemas are read:
+`AgentFileSchema` (`agents` with `block_ids`, top-level `blocks`, every
+example since agent-file `6b406bf`, 2025-10-31; block ids are local to the
+file and blocks carry no times) and the older `AgentSchema` (`core_memory`
+blocks with `created_at`/`updated_at`, agent-file `11b649a`). A file that
+holds the JSON as a JSON string (as some published ones do) is read
+through. The fixture `import-letta-af` holds two real files from
+agent-file.
+
+| Agent file | v3 | Notes |
+|---|---|---|
+| memory block (`label`, `value`) | one note `imported/letta-af/<agent>/<label>.md`, titled `<agent>: <label>`; `--as capture`: an inbox capture | `human` is a `person` note, `persona` a `rule`, others `note` (as for `letta`). |
+| agent `name` + block `label` | `import.source_key` | Block ids change with every export, so they are not the identity. |
+| block `created_at`/`updated_at` (old schema); else the file's `created_at` | `created`, `modified` | |
+| `description`, `limit`, `read_only`, `metadata` | `import.*` | |
+| a block no agent lists | under the agent "shared blocks" | |
+| messages | one report line per agent, not imported | Chat history is not memory. |
+
+**Not imported:** system prompt, tools, tool rules, model settings,
+sources and files.
+
+## Memory providers without an importer yet
+
+- **OpenViking** (Hermes provider; volcengine/OpenViking, commit
+  `435740b`): memories are files under `viking://user/<user>/memories/`;
+  `ov export viking://user/<user>/memories <file>.ovpack` writes them as an
+  OVPack v3 zip (`<root>/files/…`, generated `.abstract.md` /
+  `.overview.md` sidecars, `_ovpack/` metadata; `docs/en/guides/09-ovpack.md`).
+  No importer yet.
+- **Holographic** (Hermes provider; itpartypattaya/hermes-plugin-holographic,
+  commit `0516b88`): a SQLite fact store, `$HERMES_HOME/memory_store.db`;
+  its `memory_map.py --store <db> --json` writes a read-only JSON snapshot
+  (`schema_version` 1, documented in `docs/memory-map.md`, marked
+  experimental there). No importer yet.
 
 ## Chat apps: claude.ai, ChatGPT, Gemini app → v3
 

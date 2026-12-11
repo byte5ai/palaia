@@ -1,0 +1,150 @@
+{
+  "zep_export": 1,
+  "user_id": "alex",
+  "graph_uuid": "0b6f1c3e-7d2a-4b8e-9a51-3f0c2d9e8a10",
+  "edges": [
+    {
+      "attributes": {},
+      "created_at": "2026-03-02T09:00:12Z",
+      "episode_uuids": ["4c1e9a7b-2f3d-4e8a-b6c1-9d0e7f2a5b31"],
+      "fact": "Alex works at Acme as a data engineer.",
+      "graph_uuid": "0b6f1c3e-7d2a-4b8e-9a51-3f0c2d9e8a10",
+      "name": "WORKS_AT",
+      "scope": "entity",
+      "source_node_name": "Alex",
+      "source_node_uuid": "9a0d4c2e-1b3f-4a5c-8e7d-6f1a2b3c4d01",
+      "target_node_name": "Acme",
+      "target_node_uuid": "9a0d4c2e-1b3f-4a5c-8e7d-6f1a2b3c4d02",
+      "user_uuid": "5e2b7a90-3c4d-4f1e-a8b9-0c1d2e3f4a5b",
+      "uuid": "e7a1c3d5-0001-4b2a-9c8d-7e6f5a4b3c21",
+      "valid_at": "2026-03-01T00:00:00Z"
+    },
+    {
+      "attributes": {},
+      "created_at": "2025-06-01T10:00:00Z",
+      "episode_uuids": ["4c1e9a7b-2f3d-4e8a-b6c1-9d0e7f2a5b30"],
+      "expired_at": "2026-03-02T09:00:12Z",
+      "fact": "Alex lives in Porto.",
+      "graph_uuid": "0b6f1c3e-7d2a-4b8e-9a51-3f0c2d9e8a10",
+      "invalid_at": "2026-03-15T00:00:00Z",
+      "name": "LIVES_IN",
+      "scope": "entity",
+      "source_node_name": "Alex",
+      "source_node_uuid": "9a0d4c2e-1b3f-4a5c-8e7d-6f1a2b3c4d01",
+      "target_node_name": "Porto",
+      "target_node_uuid": "9a0d4c2e-1b3f-4a5c-8e7d-6f1a2b3c4d04",
+      "user_uuid": "5e2b7a90-3c4d-4f1e-a8b9-0c1d2e3f4a5b",
+      "uuid": "e7a1c3d5-0002-4b2a-9c8d-7e6f5a4b3c22",
+      "valid_at": "2024-01-01T00:00:00Z"
+    },
+    {
+      "attributes": {"plan": "trial"},
+      "created_at": "2026-03-02T09:00:12Z",
+      "episode_uuids": ["4c1e9a7b-2f3d-4e8a-b6c1-9d0e7f2a5b31"],
+      "fact": "Alex has trial access to Acme's analytics workspace.",
+      "graph_uuid": "0b6f1c3e-7d2a-4b8e-9a51-3f0c2d9e8a10",
+      "invalid_at": "2026-04-01T00:00:00Z",
+      "name": "HAS_TRIAL_ACCESS",
+      "scope": "entity",
+      "source_node_name": "Alex",
+      "source_node_uuid": "9a0d4c2e-1b3f-4a5c-8e7d-6f1a2b3c4d01",
+      "target_node_name": "Acme",
+      "target_node_uuid": "9a0d4c2e-1b3f-4a5c-8e7d-6f1a2b3c4d02",
+      "user_uuid": "5e2b7a90-3c4d-4f1e-a8b9-0c1d2e3f4a5b",
+      "uuid": "e7a1c3d5-0003-4b2a-9c8d-7e6f5a4b3c23",
+      "valid_at": "2026-03-02T00:00:00Z"
+    },
+    {
+      "attributes": {},
+      "created_at": "2026-11-20T16:45:03Z",
+      "episode_uuids": ["4c1e9a7b-2f3d-4e8a-b6c1-9d0e7f2a5b32"],
+      "fact": "Alex prefers release notes as a bulleted list.\nShort lines, newest change first.",
+      "graph_uuid": "0b6f1c3e-7d2a-4b8e-9a51-3f0c2d9e8a10",
+      "name": "PREFERS",
+      "scope": "entity",
+      "source_node_name": "Alex",
+      "source_node_uuid": "9a0d4c2e-1b3f-4a5c-8e7d-6f1a2b3c4d01",
+      "target_node_name": "Release notes",
+      "target_node_uuid": "9a0d4c2e-1b3f-4a5c-8e7d-6f1a2b3c4d05",
+      "user_uuid": "5e2b7a90-3c4d-4f1e-a8b9-0c1d2e3f4a5b",
+      "uuid": "e7a1c3d5-0004-4b2a-9c8d-7e6f5a4b3c24"
+    }
+  ],
+  "nodes": [
+    {
+      "attributes": {},
+      "created_at": "2025-06-01T10:00:05Z",
+      "episode_uuids": ["4c1e9a7b-2f3d-4e8a-b6c1-9d0e7f2a5b31", "4c1e9a7b-2f3d-4e8a-b6c1-9d0e7f2a5b30"],
+      "episode_uuids_truncated": false,
+      "graph_uuid": "0b6f1c3e-7d2a-4b8e-9a51-3f0c2d9e8a10",
+      "labels": ["Entity", "User"],
+      "name": "Alex",
+      "summary": "Alex is a data engineer at Acme who moved from Porto to Lisbon in March 2026.",
+      "user_uuid": "5e2b7a90-3c4d-4f1e-a8b9-0c1d2e3f4a5b",
+      "uuid": "9a0d4c2e-1b3f-4a5c-8e7d-6f1a2b3c4d01"
+    },
+    {
+      "attributes": {"industry": "logistics"},
+      "created_at": "2026-03-02T09:00:10Z",
+      "episode_uuids": ["4c1e9a7b-2f3d-4e8a-b6c1-9d0e7f2a5b31"],
+      "episode_uuids_truncated": false,
+      "graph_uuid": "0b6f1c3e-7d2a-4b8e-9a51-3f0c2d9e8a10",
+      "labels": ["Entity", "Organization"],
+      "name": "Acme",
+      "summary": "Acme is a logistics company; Alex works there.",
+      "user_uuid": "5e2b7a90-3c4d-4f1e-a8b9-0c1d2e3f4a5b",
+      "uuid": "9a0d4c2e-1b3f-4a5c-8e7d-6f1a2b3c4d02"
+    },
+    {
+      "attributes": {},
+      "created_at": "2025-06-01T10:00:05Z",
+      "episode_uuids": ["4c1e9a7b-2f3d-4e8a-b6c1-9d0e7f2a5b30"],
+      "episode_uuids_truncated": false,
+      "graph_uuid": "0b6f1c3e-7d2a-4b8e-9a51-3f0c2d9e8a10",
+      "labels": ["Entity", "Location"],
+      "name": "Porto",
+      "summary": "",
+      "user_uuid": "5e2b7a90-3c4d-4f1e-a8b9-0c1d2e3f4a5b",
+      "uuid": "9a0d4c2e-1b3f-4a5c-8e7d-6f1a2b3c4d04"
+    }
+  ],
+  "observations": [
+    {
+      "attributes": {},
+      "created_at": "2026-11-21T08:00:00Z",
+      "episode_uuids": ["4c1e9a7b-2f3d-4e8a-b6c1-9d0e7f2a5b32"],
+      "graph_uuid": "0b6f1c3e-7d2a-4b8e-9a51-3f0c2d9e8a10",
+      "labels": ["Observation"],
+      "name": "Writing style",
+      "summary": "Alex asks for short, plain answers and corrects long ones.",
+      "user_uuid": "5e2b7a90-3c4d-4f1e-a8b9-0c1d2e3f4a5b",
+      "uuid": "3d9f2b7c-0001-4e6a-8b5c-1a2b3c4d5e61"
+    }
+  ],
+  "thread_summaries": [
+    {
+      "created_at": "2026-11-20T16:40:00Z",
+      "graph_uuid": "0b6f1c3e-7d2a-4b8e-9a51-3f0c2d9e8a10",
+      "last_summarized_at": "2026-11-20T17:05:00Z",
+      "last_summarized_episode_valid_at": "2026-11-20T16:45:00Z",
+      "summary": "Alex and the assistant drafted the release notes for version 2.4 and agreed on a bulleted format.",
+      "thread_uuid": "7b8c9d0e-1f2a-4b3c-8d4e-5f6a7b8c9d01",
+      "uuid": "1f2e3d4c-0001-4a5b-8c7d-9e0f1a2b3c71"
+    }
+  ],
+  "episodes": [
+    {
+      "content": "I moved from Porto to Lisbon in March and now work at Acme.",
+      "created_at": "2026-03-02T09:00:05Z",
+      "graph_uuid": "0b6f1c3e-7d2a-4b8e-9a51-3f0c2d9e8a10",
+      "processed": true,
+      "reference_time": "2026-03-02T09:00:00Z",
+      "role": "user",
+      "role_name": "Alex",
+      "source": "message",
+      "thread_uuid": "7b8c9d0e-1f2a-4b3c-8d4e-5f6a7b8c9d00",
+      "user_uuid": "5e2b7a90-3c4d-4f1e-a8b9-0c1d2e3f4a5b",
+      "uuid": "4c1e9a7b-2f3d-4e8a-b6c1-9d0e7f2a5b31"
+    }
+  ]
+}

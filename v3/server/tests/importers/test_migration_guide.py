@@ -135,7 +135,10 @@ def test_every_export_command_is_the_one_the_mapping_doc_documents() -> None:
         for m in _FENCE_RE.finditer(migration_guide())
         if m.group("info").strip() in {"bash", "python"}
     ]
-    assert len(commands) == 3, "the MemPalace loop and the two Mem0 scripts"
+    assert len(commands) == 8, (
+        "the MemPalace loop, the two Mem0 scripts and the Zep, Graphiti, Supermemory, Honcho "
+        "and Hindsight exports"
+    )
     for command in commands:
         assert command in documented, command
 

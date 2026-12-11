@@ -1,0 +1,79 @@
+{
+  "source": "zep",
+  "source_path": "fixture",
+  "vault": "golden",
+  "detected": false,
+  "dry_run": false,
+  "created": 6,
+  "already_imported": 0,
+  "unmappable": 4,
+  "total": 10,
+  "items": [
+    {
+      "source_path": "alex.json",
+      "permalink": "inbox/zep-alex-works-at-acme-as-a-data-engineer-olagfgpkad",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "Zep capture -> inbox/zep-alex-works-at-acme-as-a-data-engineer-olagfgpkad",
+      "commit": true
+    },
+    {
+      "source_path": "alex.json",
+      "permalink": "inbox/zep-alex-prefers-release-notes-as-a-ancgfffggg",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "Zep capture -> inbox/zep-alex-prefers-release-notes-as-a-ancgfffggg",
+      "commit": true
+    },
+    {
+      "source_path": "alex.json",
+      "permalink": "inbox/zep-alex-lfckiindcn",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "Zep capture -> inbox/zep-alex-lfckiindcn",
+      "commit": true
+    },
+    {
+      "source_path": "alex.json",
+      "permalink": "inbox/zep-acme-egokopmfin",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "Zep capture -> inbox/zep-acme-egokopmfin",
+      "commit": true
+    },
+    {
+      "source_path": "alex.json",
+      "permalink": "inbox/zep-writing-style-baoembbgen",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "Zep capture -> inbox/zep-writing-style-baoembbgen",
+      "commit": true
+    },
+    {
+      "source_path": "alex.json",
+      "permalink": "inbox/zep-summary-of-thread-7b8c9d0e-1f2a-4b3c-gnfbbmgpki",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "Zep capture -> inbox/zep-summary-of-thread-7b8c9d0e-1f2a-4b3c-gnfbbmgpki",
+      "commit": true
+    }
+  ],
+  "skipped": [
+    {
+      "source_path": "alex.json#e7a1c3d5-0002-4b2a-9c8d-7e6f5a4b3c22",
+      "reason": "Zep marked this fact as replaced on 2026-03-02T09:00:12Z; skipped as superseded. Fix: import it anyway with the option superseded=include (--option superseded=include on the command line)."
+    },
+    {
+      "source_path": "alex.json#e7a1c3d5-0003-4b2a-9c8d-7e6f5a4b3c23",
+      "reason": "Zep fact e7a1c3d5-0003-4b2a-9c8d-7e6f5a4b3c23 stopped holding on 2026-04-01, before the export (2026-12-11); skipped. Fix: import it anyway with the option expired=include (--option expired=include on the command line)."
+    },
+    {
+      "source_path": "alex.json#entities",
+      "reason": "1 entity of Zep without a summary (named in the facts that connect them); not imported on their own"
+    },
+    {
+      "source_path": "alex.json#episodes",
+      "reason": "1 episode of Zep: the conversations and documents Zep built its graph from, not memory; not imported. Fix: import them as notes with the option episodes=include (--option episodes=include on the command line)."
+    }
+  ]
+}

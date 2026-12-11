@@ -28,7 +28,8 @@ you don't need to know the details below.
   titles. Nothing is written until you say yes.
 - **It only adds.** Notes land in their own folder, `imported/<source>/`,
   in the memory you chose. What a chat app or a memory service remembered
-  about you (claude.ai, ChatGPT, Gemini, MemPalace, Mem0) comes in as
+  about you (claude.ai, ChatGPT, Gemini, MemPalace, Mem0, Zep, Supermemory
+  and other memory services) comes in as
   short entries listed under **To file** in Memories, for a background
   process to file into notes (see [Your memory](/memory/)). That process
   runs an AI model, so it starts once you choose one under
@@ -88,11 +89,14 @@ at all.
 | MemPalace facts (its knowledge graph) | supported | A listing of its facts, which your AI makes with MemPalace's own tools. |
 | MemPalace drawers | supported | The folder `mempalace export` writes. |
 | Mem0 | supported | A listing your AI helps you make on your own computer, so your key stays there. |
-| Zep | on demand | — |
-| Supermemory | on demand | — |
+| Zep | supported | A listing your AI helps you make on your own computer with Zep's own tools, so your key stays there. |
+| Graphiti | supported | A listing made where your app runs, with Graphiti's own read functions. |
+| Supermemory | supported | A listing your AI helps you make on your own computer, so your key stays there. |
 | OpenClaw LanceDB memory (`memory-lancedb` plugin) | on demand | — |
-| Letta agent file (`.af`) | on demand | — |
-| Hermes memory providers (Honcho, Hindsight, Supermemory, OpenViking, Holographic) | on demand | — |
+| Letta agent file (`.af`) | supported | The `.af` file Letta exports; its memory blocks come in, not the chat history. |
+| Hermes memory provider Honcho | supported | A listing your AI helps you make on your own computer, so your key stays there. |
+| Hermes memory provider Hindsight | supported | A listing made with Hindsight's own command-line tool. |
+| Hermes memory providers OpenViking, Holographic | on demand | — |
 | Claude Code | supported | Its memory and instruction files in `~/.claude/` and in your projects. |
 | OpenAI Codex | supported | Its memories in `~/.codex/`. |
 | Gemini CLI | supported | `GEMINI.md` and its memories in `~/.gemini/`. |
