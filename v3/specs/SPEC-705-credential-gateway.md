@@ -1,0 +1,253 @@
+---
+id: SPEC-705
+title: Credential gateway — agents call APIs with centrally kept credentials they never see
+phase: 7
+depends_on: [SPEC-302, SPEC-203, SPEC-205, SPEC-604, SPEC-703, SPEC-704]
+model: opus-5
+effort: high
+status: draft
+---
+
+# SPEC-705: Credential gateway
+
+## Goal
+Owner, 2026-12-10: "Ich habe so oft das Problem, dass Agents
+ssh-Zugangsdaten oder API-Zugriffsdaten von mir wollen, die ich schon so
+oft gegeben habe. Da diese natürlich nicht lokal in einer .env oder .md
+Datei liegen dürfen, ergibt sich hier ein Problem." And: "Hier geht es
+eben nicht um MCP-Konnektoren, sondern API-Call mit zentralem
+Zugangsdaten-Handling."
+
+A user enters an API credential once, in the palaia dashboard. From then
+on every agent they allow (in any connected AI app, in scripts on any of
+their machines, and palaia agents on the palaia server) can call that API.
+No agent, script, file or chat ever holds the credential itself: palaia
+puts it into each request on the way out. Rotating a key is one change in
+the dashboard, effective everywhere at once.
+
+A provider's MCP connector and its API are different offers with
+different accounts and credentials; this SPEC is only about API calls.
+
+## Principle (binding)
+**Use, never reveal.** A credential value leaves the hub only inside a
+request to a host it is bound to. No tool result, REST response, log line,
+journal entry, event, backup listing or error message contains it. What an
+agent or a machine holds is a palaia identity that is useless outside
+palaia and revocable at once.
+
+## Terms
+| Term | Meaning |
+|---|---|
+| **Credential** | A named entry: one or more secret values plus how and where they are used |
+| **Binding** | The hosts (HTTPS only, exact names) and optional path prefixes a credential may be sent to, and the form it takes there |
+| **Rule** | A limit on method and path for one credential: allowed, blocked, or allowed up to N per day |
+| **Grant** | Who may use a credential: named devices, AI-app connections (profiles), palaia agents (SPEC-704) |
+| **Device** | A machine that runs scripts or command-line tools for the user, signed in to palaia once |
+| **Placeholder** | A fixed, non-secret stand-in value a program sees instead of the credential, e.g. `palaia:higgsfield-api` |
+
+## The credential
+Stored in the existing secret store (SPEC-302: Fernet-encrypted values,
+write-only, names-only listing). New per credential:
+
+- `name`, `purpose` (shown to agents so they pick the right one)
+- `values`: one or more fields (e.g. key ID and secret)
+- `binding`: hosts, optional path prefixes, and the **form**: a header
+  template (`Authorization: Key {key_id}:{secret}`), a bearer token, a
+  custom header, or a query parameter
+- `env`: names of environment variables that programs read the credential
+  from (e.g. `HF_KEY`, `HF_CREDENTIALS`), each filled with the
+  placeholder; the placeholder's shape follows the service's own format so
+  SDKs accept it (Higgsfield SDKs split `id:secret` at the colon)
+- `rules`, `grants`, `paused` (a paused credential refuses every request)
+
+**Entry only in the dashboard.** The value is typed into a form and never
+shown again; replacing it is the only edit. Over MCP an agent can create
+the entry's shape (name, binding, env, rules) and gets back a dashboard
+link where the person types the value; no MCP tool accepts or returns a
+credential value. Presets fill binding and env for common forms (bearer,
+custom header) and for known services; the Higgsfield API is the first
+preset, because it is the reference case of this SPEC.
+
+## The gateway (hub)
+One component in the hub, used by all three ways in below:
+
+1. Identify the caller (device key, AI-app token, agent run token) and
+   check the grant.
+2. Match host and path against the credential's binding; anything else is
+   refused, never forwarded with a credential.
+3. Apply the rules; a daily limit counts per credential and rule.
+4. Remove any incoming value of the credential's header, insert the real
+   one, send the request, stream the response back.
+5. Never follow a redirect with the credential: a redirect is returned to
+   the caller as it is.
+6. Mask the credential's exact values (and their base64 and URL-encoded
+   forms) if a response echoes them.
+7. Journal every use (time, credential, caller, method, host, path,
+   status, size; never bodies or headers) and publish
+   `credential.used` / `credential.refused` on the event bus (SPEC-201),
+   so automations can notify on refusals or unusual volume.
+
+Request and response bodies are streamed, with a size limit per
+credential (default 100 MB). Hosts without a credential never pass
+through the gateway at all (see the local helper), so large up- and
+downloads to storage hosts go directly.
+
+## Three ways in
+
+### 1. AI apps without a shell (MCP)
+For claude.ai, ChatGPT, mobile apps and any client that cannot run
+programs: two tools on the profiles the owner chooses.
+- `credentials_list`: name, purpose, hosts, env names; never values.
+- `api_request(credential, method, url, headers?, body?)`: the gateway
+  call above; returns status, chosen headers and body (text or base64,
+  size-capped).
+When a credential is missing, `api_request` answers with the dashboard
+link to create it.
+
+### 2. Programs on a device: `palaia run`
+`palaia run -- <command>` starts the command with:
+- `HTTPS_PROXY` / `https_proxy` pointing at a local helper on loopback
+- the trust bundle: `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`,
+  `CURL_CA_BUNDLE` (system CAs plus the helper's CA) and
+  `NODE_EXTRA_CA_CERTS` (the helper's CA)
+- `NODE_USE_ENV_PROXY=1`, because Node's built-in `fetch` otherwise
+  ignores the proxy (measured, see Verification)
+- the placeholders in the `env` names of every credential granted to this
+  device
+
+The **local helper** (part of the `palaia` command, runs only while the
+command runs):
+- passes connections to hosts without a credential straight through,
+  untouched (a plain tunnel; no interception);
+- for hosts with a credential, terminates TLS with its own CA and sends
+  the request over HTTPS to the hub's gateway endpoint, authenticated with
+  the device key; the hub inserts the credential;
+- its CA is created per device, carries X.509 name constraints limited to
+  the bound hosts, is renewed when bindings change, and is trusted only by
+  processes started through `palaia run`, never system-wide.
+
+If a program ignores the proxy, it sends only the placeholder to the
+provider and fails; the credential is never on the device, so nothing
+leaks.
+
+### 3. palaia agents on the palaia server (SPEC-704)
+A run uses the same gateway with its short-lived run token; its grants
+are part of the agent's definition. This is the "network access only
+through the tools it was given" of SPEC-704's safety rules.
+
+## Devices
+- **Add a device** (dashboard): shows one line to paste into the
+  device's terminal. It installs the `palaia` command and signs the device
+  in: with a browser sign-in where the device has a browser, otherwise
+  with a one-time code shown in the terminal and confirmed in the
+  dashboard (the code expires after 10 minutes and works once).
+- The resulting **device key** is the only palaia secret on the device. It
+  is kept in the OS keychain where one exists (macOS Keychain, Windows
+  Credential Manager, Secret Service on a Linux desktop), otherwise in a
+  file readable only by the user (`0600`, like an SSH key).
+- A device key can use the gateway with that device's grants, nothing
+  else: no memory, no tools, no admin. The dashboard lists devices with
+  last use; revoking one is immediate.
+- The gateway endpoint for devices is reachable wherever `/mcp` is
+  (SPEC-205): on the LAN or tailnet in Locked mode, and through the cloud
+  entry in Cloud and Open mode, which adds the gateway path to the cloud
+  entry's allowed paths. Requests to it without a valid device key are
+  refused before any matching.
+
+## Safety (binding)
+1. No credential value in any tool result, response, log, journal, event
+   or error (tests scan all of them with a canary credential).
+2. A credential reaches only its bound hosts over HTTPS; no redirect is
+   followed with it; incoming copies of its header are removed.
+3. Prompt injection cannot extract a credential; it can only use one
+   within its grants and rules. The docs page says so in plain words, and
+   rules plus the journal are the answer to it.
+4. Grants are explicit: a new credential is granted to nobody until the
+   owner picks devices, AI apps or agents.
+5. The backup (SPEC-604) already contains the secret store and its key,
+   so a backup file grants every credential. The backup page says this
+   once credentials exist (see owner decision 3).
+
+## MCP App question (MASTERPLAN §4 rule 8)
+Entering a credential is never an MCP App surface (security-sensitive).
+A usage view (which credential was used by whom, refusals) could be one;
+not in this SPEC.
+
+## Verification already done (2026-12-11)
+Design check for way 2, in an isolated container, with an intercepting
+proxy standing in for helper plus gateway, the provider host pinned to an
+unreachable address and a canned response:
+- With only the environment variables listed under way 2, all five
+  clients sent their request through the proxy over intercepted TLS,
+  carrying the placeholder, and accepted the response: Python
+  `higgsfield-client` 0.2.0 (httpx 0.28.1), Python `requests` 2.34.2, Node
+  `@higgsfield/client` 0.2.6 (axios 1.22.0), Node 24.11.1 `fetch`, curl
+  8.5.0 (OpenSSL).
+- Without the CA variables all five refused with certificate errors.
+- Without `NODE_USE_ENV_PROXY=1`, Node's `fetch` connected directly and
+  bypassed the proxy; axios used the proxy on its own.
+Not yet checked: macOS and Windows runtimes (system curl, Python, Node),
+Go, Rust and Java programs, Node versions below 24.11.1. These are
+acceptance criteria below.
+
+## Deliverables
+1. Credential model in the secret store, presets (bearer, custom header,
+   Higgsfield API), dashboard screens: credentials, devices, journal.
+2. Gateway in the hub: matching, rules, insertion, redirect and echo
+   handling, streaming, journal, events.
+3. Device sign-in (browser and one-time code), device keys, revocation.
+4. The `palaia` command for macOS, Linux and Windows: `palaia run`, the
+   local helper and its per-device CA.
+5. MCP tools `credentials_list`, `api_request`, and the admin tool that
+   creates a credential's shape and returns the dashboard link (SPEC-703
+   family).
+6. Gateway grants for palaia agents (SPEC-704).
+7. Threat model update (`docs/security/threat-model.md`): credentials,
+   device keys, the helper CA, the gateway endpoint as assets and
+   boundaries.
+8. Docs page "Credentials": what it does, what it cannot prevent, setup
+   per AI app and per device, the Higgsfield walkthrough.
+
+## Acceptance criteria
+- [ ] e2e: a credential bound to a fake API host; a Python script using
+      the official Higgsfield SDK, run with `palaia run` on a device, gets
+      the fake API's answer; the fake API saw the real value, the script's
+      environment and output only the placeholder
+- [ ] the same with Node (SDK and `fetch`) and curl, on Linux, macOS and
+      Windows runners; Go and Rust HTTP clients on Linux
+- [ ] a request to a host without a credential bypasses the gateway (fake
+      storage host sees the device's own connection)
+- [ ] canary test: the credential value never appears in any tool result,
+      REST response, log, journal, event, error or the helper's files
+- [ ] a redirect from the bound host to another host carries no credential
+- [ ] rules: a blocked path is refused; the N+1st request of a daily limit
+      is refused with a dashboard link; a paused credential refuses all
+- [ ] grants: a device, AI app or agent without a grant is refused; a
+      revoked device key is refused at once
+- [ ] `api_request` works from a connected MCP client; no MCP tool accepts
+      or returns a credential value (test over the whole tool catalog)
+- [ ] a certificate signed by the helper CA for a host outside its name
+      constraints is rejected by the clients (test with a forged leaf)
+- [ ] owner test: one credential used from an AI app, from scripts on two
+      different machines and from a palaia agent; key rotated once in the
+      dashboard, all three keep working
+- [ ] cross-provider security review before merge of the gateway and the
+      helper
+
+## Non-goals (this SPEC)
+SSH keys and other non-HTTP credentials (own SPEC if wanted); website
+logins and passwords for the managed browser; OAuth flows against
+third-party APIs (only static keys and tokens here); a system-wide proxy
+or system-wide trust of the helper CA; changing `palaia_secret_set`
+(SPEC-703), which keeps its current behaviour for upstream credentials.
+
+## Owner decisions
+1. Device endpoint in Cloud and Open mode: add the gateway path to the
+   cloud entry's allowed paths, so devices outside the LAN or tailnet can
+   use credentials (recommended), or keep devices LAN/tailnet-only.
+2. Own gateway in the hub (recommended: same Python stack as the hub,
+   ADR-004) or build on OneCLI (open source, Apache-2.0, Rust), which uses
+   the same placeholder-and-proxy pattern.
+3. Backups once credentials exist: encrypt the backup archive with a
+   passphrase the owner chooses (recommended), or keep SPEC-604's
+   unencrypted archive and only warn.
