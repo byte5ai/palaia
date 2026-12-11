@@ -34,7 +34,6 @@ capability a user would notice.
   source with its own export script or chat-app prompt, the AI asks the
   guide for that source and gets exactly those steps. The `palaia-migrate`
   skill stays one short page. (#742)
-
 - **Large imports finish, also with the browser or chat closed.** An
   import is now a job of your hub: the dashboard uploads the export in
   pieces (an interrupted upload continues where it stopped), checks the
@@ -52,6 +51,32 @@ capability a user would notice.
 - **Evernote exports of several GB.** An `.enex` file is read one note at a
   time, through the command line and the dashboard, with little memory.
   (#760)
+- **Bear, Joplin JEX, Apple Notes and Logseq DB graphs come along with
+  their dates.** A Bear backup (`.bear2bk`) imports with its tags, dates,
+  and archived and pinned notes; an unpacked Joplin JEX or RAW export with
+  notebooks, tags, times, links between notes and web-clipped HTML notes;
+  Apple Notes through a short export script your AI hands you to run on
+  your Mac, with folders and dates; a Logseq DB graph through its Markdown
+  Mirror. A note renamed or moved in the app stays one note when you import
+  again. Locked, encrypted and trashed notes are listed with the reason
+  instead of imported; attachments are named, not imported. (#743)
+- **All of OpenClaw comes along, every agent kept apart.** One import of
+  `~/.openclaw` brings every agent's workspace (each note says which
+  workspace and, where OpenClaw's folder name tells, which agent), the
+  personal `users/<profile>/USER.md` files, the memory-wiki vaults and the
+  Knowledge vaults; generated reports, wiki copies of memory files,
+  unfilled templates and no longer active Knowledge records are listed as
+  left out. Memories of OpenClaw's LanceDB plugin come in through the new
+  source `openclaw-lancedb`, from what `openclaw ltm list` prints on your
+  computer, as entries for review. The migration guide walks an AI through
+  it on the machine that runs OpenClaw. (#742)
+- **OpenClaw's standing intents come along too.** The reminders an
+  OpenClaw agent keeps for when something comes up ("when the launch is
+  mentioned, ask about rollback") come in through the new source
+  `openclaw-intents`, from a listing your AI makes with OpenClaw's own
+  running Gateway on your computer, as entries for review; done, cancelled
+  and expired ones are listed as left out. OpenClaw's Honcho memory is now
+  tested end to end with a self-hosted Honcho. (#742)
 
 ### Releases
 
@@ -107,35 +132,6 @@ capability a user would notice.
 - **A Telegram rule can move to another bot or chat.** An AI app can now
   change a rule's bot and chat too, as the dashboard can, instead of
   failing to find the rule. (#806)
-
-### Bring your memory
-
-- **Bear, Joplin JEX, Apple Notes and Logseq DB graphs come along with
-  their dates.** A Bear backup (`.bear2bk`) imports with its tags, dates,
-  and archived and pinned notes; an unpacked Joplin JEX or RAW export with
-  notebooks, tags, times, links between notes and web-clipped HTML notes;
-  Apple Notes through a short export script your AI hands you to run on
-  your Mac, with folders and dates; a Logseq DB graph through its Markdown
-  Mirror. A note renamed or moved in the app stays one note when you import
-  again. Locked, encrypted and trashed notes are listed with the reason
-  instead of imported; attachments are named, not imported. (#743)
-- **All of OpenClaw comes along, every agent kept apart.** One import of
-  `~/.openclaw` brings every agent's workspace (each note says which
-  workspace and, where OpenClaw's folder name tells, which agent), the
-  personal `users/<profile>/USER.md` files, the memory-wiki vaults and the
-  Knowledge vaults; generated reports, wiki copies of memory files,
-  unfilled templates and no longer active Knowledge records are listed as
-  left out. Memories of OpenClaw's LanceDB plugin come in through the new
-  source `openclaw-lancedb`, from what `openclaw ltm list` prints on your
-  computer, as entries for review. The migration guide walks an AI through
-  it on the machine that runs OpenClaw. (#742)
-- **OpenClaw's standing intents come along too.** The reminders an
-  OpenClaw agent keeps for when something comes up ("when the launch is
-  mentioned, ask about rollback") come in through the new source
-  `openclaw-intents`, from a listing your AI makes with OpenClaw's own
-  running Gateway on your computer, as entries for review; done, cancelled
-  and expired ones are listed as left out. OpenClaw's Honcho memory is now
-  tested end to end with a self-hosted Honcho. (#742)
 
 ### Fixed
 
