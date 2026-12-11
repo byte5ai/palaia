@@ -18,9 +18,10 @@ never grants one: it sends no CORS headers at all. So:
   (415 otherwise), with or without a body. That is what the dashboard sends
   (``web/src/lib/api/client.ts``: every write is a JSON ``fetch``, and a write
   that takes no input sends ``{}``) and what an API client sends anyway. The
-  one exception is ``application/zip``, the body of the dashboard's import
-  upload (issue #739, :mod:`palaia_hub.import_api`): it is not a type a
-  browser sends across sites without a preflight either.
+  exceptions are ``application/zip`` and ``application/octet-stream``, the
+  bodies of the dashboard's import upload (issue #739, sent in chunks since
+  #782, :mod:`palaia_hub.import_api`): neither is a type a browser sends
+  across sites without a preflight either.
   ``DELETE`` is exempt: the dashboard sends it with no body, and no browser
   sends a cross-site ``DELETE`` without the preflight.
 * A ``Sec-Fetch-Site`` other than ``same-origin`` or ``none`` (typed or
@@ -73,9 +74,12 @@ JSON_METHODS = frozenset({"POST", "PUT", "PATCH"})
 
 #: The content types those methods may carry. Neither is one a browser sends
 #: across sites without a CORS preflight (only form encodings and
-#: ``text/plain`` are), and this hub grants none. ``application/zip`` is the
-#: body of the dashboard's import upload, sent as the file itself.
-ACCEPTED_CONTENT_TYPES = frozenset({"application/json", "application/zip"})
+#: ``text/plain`` are), and this hub grants none. ``application/zip`` and
+#: ``application/octet-stream`` are the bodies of the dashboard's import
+#: upload, a chunk of the file itself (issue #782).
+ACCEPTED_CONTENT_TYPES = frozenset(
+    {"application/json", "application/zip", "application/octet-stream"}
+)
 
 #: ``Sec-Fetch-Site`` values a browser sends for this hub's own pages
 #: (``same-origin``) or for an address typed or bookmarked (``none``).

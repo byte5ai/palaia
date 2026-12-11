@@ -36,8 +36,15 @@ from .conftest import VAULT_SCOPES, access_token
 pytestmark = pytest.mark.anyio
 
 MUTATING = frozenset({"POST", "PUT", "PATCH", "DELETE"})
-#: POST routes that change nothing: the import's dry run.
-DRY_RUNS = frozenset({("POST", "/api/vaults/{vault_key}/import/preview")})
+#: Routes that change no memory: the import's dry run (issue #782: a job is
+#: created, the zip staged into it and previewed; nothing is imported).
+DRY_RUNS = frozenset(
+    {
+        ("POST", "/api/vaults/{vault_key}/import/jobs"),
+        ("PUT", "/api/import/jobs/{job_id}/upload"),
+        ("POST", "/api/import/jobs/{job_id}/preview"),
+    }
+)
 APP_CLIENT = "https://app.example.test/client.json"
 MANUAL_ENTRY = "acme-remote"
 

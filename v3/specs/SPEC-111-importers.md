@@ -87,9 +87,19 @@ over the per-file cap become `SkippedItem`s with a reason (a `.zip` inside
 the import is one too: archives are never opened inside an import); VCS folders and
 OS clutter are left out silently; a zip that is the zip of one folder gives
 the same paths as that folder. Caps are `ImportLimits(max_items,
-max_item_bytes, max_total_bytes)` per transport (`CLI_LIMITS`,
-`BATCH_LIMITS`, `UPLOAD_LIMITS`); over a count or total cap is an
-`ImportLimitError` that says how to split the import — never a silent cut.
+max_item_bytes, max_total_bytes, max_stream_bytes)` per transport
+(`CLI_LIMITS`, `JOB_LIMITS`, `BATCH_LIMITS`, `UPLOAD_LIMITS`); over a count
+or total cap is an `ImportLimitError` that says how to split the import —
+never a silent cut.
+
+*Streamed items* (issue #782). A file whose suffix is in `STREAM_SUFFIXES`
+(`.enex`) and that is larger than `max_item_bytes` but within
+`max_stream_bytes` is loaded as a file-backed item: `SourceItem.file` is its
+path, `content` stays empty, `size` is its length, `open()` a binary handle
+and `head(n)` its first bytes. A source reads such an item with `open()`
+in bounded pieces; every other item keeps its content in memory as before.
+`extract_zip(source, dest, limits=, wants=)` unpacks a zip to disk entry by
+entry with the same rules as `items_from_zip` (the import jobs' staging).
 
 **Sources** (`registry.py`). A source is an object satisfying
 `ImportSource`: `name` (slug; also the `imported/<name>/` folder, the CLI
@@ -147,8 +157,19 @@ source should build items with `build_item(...)`, which supplies:
 **Runner** (`runner.py`). Per item: contract check (folder per
 destination; a violation is `ImportContractError`, a code bug), the
 writer's own name checks, a within-run duplicate check, the idempotence
-check, then — unless dry run — one `write_note(..., must_create=True)`, so
-one attributed commit (`origin: {client: palaia-import}`) per item. The
+check, then — unless dry run — the write. Notes are written in batches of
+`BATCH_SIZE` (200) through `VaultEngine.create_notes`: each note is
+created as `write_note(..., must_create=True)` would, and the batch is one
+attributed commit (`origin: {client: palaia-import}`, every permalink a
+trailer) and one catalog publish (issue #782; it was one commit per item).
+A note the writer refuses is reported in its place; the rest of the batch
+is written. The mapped notes are spilled to the run's `workdir` when one is
+given, so a run's memory does not grow with the export. An optional
+`ImportJournal` (`recorded()`, `pending()`, `begin(batch)`,
+`commit(outcomes)`) makes a run resumable: items it has recorded are
+reported as recorded and not planned again; a batch begun but not recorded
+before a crash is committed (`commit_paths_if_dirty`) and counted as
+created. The
 original times become the note's `created`/`modified` (git records the
 import time). A capture additionally gets `type: capture`, `status:
 uncurated`, `inbox` in `tags` and `capture_id = "cap-" +
@@ -183,36 +204,74 @@ subcommand per registered source plus `auto`: `palaia import
 `IMPORT_INPUT_ERRORS` lists every error `run` raises for the caller's input
 (a cap, the source choice, a read-only memory), always before any write; a
 transport shows its message as it is. `progress(done, total)` is awaited
-after each item once the source has mapped the files (`total` counts the
-items that reach the runner).
+after each written batch once the source has mapped the files (`total`
+counts the items that reach the runner). `run` also takes `batch_size`,
+`workdir` and `journal` for the runner. A source's `map` is consumed
+lazily, in a worker thread.
 
-**Transports** (issue #739). Each only loads files and renders the report:
+**Jobs** (`jobs.py`, issue #782). `ImportJobManager(root, engine_for,
+notify=)` runs an import as a job of the hub, independent of the browser or
+chat that started it: `create(vault=, source=, transport=, origin=, upload_size=…)`
+(checks the cap and the free disk space: the upload plus a margin),
+`receive_chunk(id, offset, data)` (resumable: a chunk at the wrong offset
+is refused with the job), `add_files(id, load)` (an MCP batch; a path sent
+again replaces its copy), `preview(id, source=)`, `start_apply(id)` (checks
+the free space: twice the staged files), `cancel(id)`, `get`, `list(vault)`,
+`report(id, kind)`, `wait(id, timeout)`. A job lives in
+`<palaia home>/import-jobs/<id>/` (`job.json`, the staged files, the
+journal `items.jsonl` + `pending.json`, `preview.json`, `report.json`). Its
+states: `open` → `previewing` → `open` → `queued` → `running` → `done` |
+`failed` (`cancelled` by the user). `start()` at hub start resumes `queued`
+and `running` jobs through the journal (no duplicates) and puts back a
+preview that was running; one bad item is reported and never fails the
+job; the end is a notification (`notify(title, body)`). A job carries
+`consolidation`, the hook for SPEC-702's consolidation question (SPEC-702
+is not implemented; the field stays empty).
 
-- *CLI* — `palaia import` as above, `CLI_LIMITS`. In the Docker install it
-  runs in the container (`deploy/README.md`).
-- *MCP tools* — `import_preview` and `import_apply` in every vault's tool
-  family (`gateway/memory_tools.py`), both needing the write scope. Arguments:
-  `files: [{path, text | base64, modified}]` (`ImportFile`, exactly one of
-  `text`/`base64`, `modified` ISO 8601 with a zone), `source` (default
-  `"auto"`), `exported_at`, `destination`, `options`. The batch is loaded with
-  `items_from_batch(files, limits=BATCH_LIMITS)` — the same item rules as the
-  other loaders, every file counted against the cap, ignored paths dropped —
-  and a bad entry fails the whole batch before any write. A larger export is
-  sent as several batches; idempotence per item makes a repeated batch
-  harmless. The result is `ImportReportResult` (the report's JSON) plus a
-  text summary that names the target memory and, for a preview, the apply
-  tool. No MCP App (MASTERPLAN §4 rule 8): the dashboard is the visual
-  surface.
-- *Dashboard* — `import_api.py`: `GET /api/vaults/import-sources`;
-  `POST /api/vaults/{key}/import/preview` and `/import/apply` with the zip as
-  the body (`application/zip`, at most `MAX_UPLOAD_BYTES` = 16 MB, 413
-  above), `source`, `exported_at`, `destination` and `filename` as query
-  parameters, `UPLOAD_LIMITS` on the content. Errors before any write: 404
-  unknown memory, 409 ambiguous source (`{detail, candidates: [{name,
-  label}]}`), 400 any other input error. The apply answers NDJSON:
-  `{"done", "total"}` per item, then `{"report": …}` or `{"error": …}`; it
-  runs as its own task, so a browser that goes away does not stop it. The
-  screen is `web/src/routes/ImportMemories.tsx` (Memories › Import).
+**Transports** (issue #739, #782). Each only loads files and renders the report:
+
+- *CLI* — `palaia import` as above, `CLI_LIMITS`, the run's `workdir` a
+  temporary folder. In the Docker install it runs in the container
+  (`deploy/README.md`).
+- *MCP tools* — in every vault's tool family (`gateway/memory_tools.py`),
+  all needing the write scope:
+  - `import_preview` and `import_apply`: one batch, an import of its own.
+    Arguments: `files: [{path, text | base64, modified}]` (`ImportFile`,
+    exactly one of `text`/`base64`, `modified` ISO 8601 with a zone),
+    `source` (default `"auto"`), `exported_at`, `destination`, `options`.
+    The batch is loaded with `items_from_batch(files, limits=BATCH_LIMITS)` —
+    the same item rules as the other loaders, every file counted against the
+    cap, ignored paths dropped — and a bad entry fails the whole batch before
+    any write. Idempotence per item makes a repeated batch harmless. The
+    result is `ImportReportResult` (the report's JSON) plus a text summary
+    that names the target memory and, for a preview, the apply tool.
+  - The import session: `import_session_open` (`source`, `exported_at`,
+    `destination`, `options`; answers the job), `import_session_add`
+    (`session`, `files`, one `BATCH_LIMITS` batch staged into the job),
+    `import_session_preview` (`session`; waits up to 50 s for the report,
+    which lists every item not created and every skipped file, at most 200
+    lines each), `import_session_apply` (`session`; starts the job) and
+    `import_status` (`job`, or every job of the memory). All batches of a
+    session are ONE import, so what a source reads across files (links,
+    Notion databases and row pages, Logseq's config, Letta's indexes)
+    resolves as in one CLI run.
+
+  No MCP App (MASTERPLAN §4 rule 8): the result is text plus structured
+  content, and the dashboard is the visual surface.
+- *Dashboard* — `import_api.py`, a job per import: `GET
+  /api/vaults/import-sources` (sources, `max_upload_bytes`, `chunk_bytes`);
+  `POST /api/vaults/{key}/import/jobs` (`source`, `exported_at`,
+  `destination`, `filename`, `size`); `PUT /api/import/jobs/{id}/upload?offset=`
+  (`application/octet-stream`, at most `chunk_bytes` = 8 MB, 409 with the
+  job at a wrong offset); `POST …/preview?source=`, `POST …/start`, `GET
+  /api/import/jobs/{id}`, `GET /api/vaults/{key}/import/jobs`, `GET
+  …/report?kind=preview|apply`, `DELETE …`. The upload is a zip (unpacked
+  with `extract_zip`) or one export file; `JOB_LIMITS` (as `CLI_LIMITS`) and
+  the free disk space bound it. Errors: 404 unknown memory or job, 413 over
+  a cap, 507 no disk space, 400 any other input error; an ambiguous source
+  leaves the job `open` with `candidates: [{name, label}]`. The screen is
+  `web/src/routes/ImportMemories.tsx` (Memories › Import); it polls the
+  job, so a closed and reopened browser shows its progress and result.
 
 **Golden fixtures.** `server/tests/fixtures/import-<name>/source/` (the
 export as the tool writes it), `expected/vault/` (every file the import

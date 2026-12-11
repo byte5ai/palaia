@@ -1,9 +1,9 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { ImportReport, ImportSources, VaultSummary } from "../lib/api/client";
-import { ApiError, api, ImportInterruptedError } from "../lib/api/client";
+import type { ImportJob, ImportReport, ImportSources, VaultSummary } from "../lib/api/client";
+import { ApiError, api } from "../lib/api/client";
 import { ImportMemories } from "./ImportMemories";
 
 const WORK: VaultSummary = { key: "work", purpose: "Work.", path: "/w", writable: true, note_count: 3 };
@@ -15,8 +15,40 @@ const SOURCES: ImportSources = {
     { name: "v2", label: "palaia v2" },
     { name: "basic-memory", label: "basic-memory" },
   ],
-  max_upload_bytes: 16 * 1024 * 1024,
+  max_upload_bytes: 8 * 1024 * 1024 * 1024,
+  chunk_bytes: 2,
 };
+
+const FILE = new File(["PK345"], "export.zip", { type: "application/zip" });
+
+function job(overrides: Partial<ImportJob> = {}): ImportJob {
+  return {
+    id: "j1",
+    vault: "notes",
+    source: "auto",
+    transport: "upload",
+    origin: "export.zip",
+    state: "open",
+    upload_name: "export.zip",
+    upload_size: FILE.size,
+    upload_received: 0,
+    staged: false,
+    staged_files: 0,
+    done: 0,
+    total: 0,
+    detected_source: null,
+    preview_counts: null,
+    counts: null,
+    error: null,
+    candidates: null,
+    resumed: 0,
+    created_at: "2026-12-11T10:00:00Z",
+    finished_at: null,
+    ...overrides,
+  };
+}
+
+const COUNTS = { created: 2, already_imported: 1, not_written: 1, unmappable: 1, total: 5 };
 
 function report(overrides: Partial<ImportReport> = {}): ImportReport {
   return {
@@ -53,245 +85,170 @@ function mount() {
 }
 
 function pick(file: File) {
-  fireEvent.change(screen.getByLabelText(/export as a zip|export als zip/i), {
+  fireEvent.change(screen.getByLabelText(/export file|exportdatei/i), {
     target: { files: [file] },
   });
 }
 
-const ZIP = new File(["PK"], "export.zip", { type: "application/zip" });
-const OTHER_ZIP = new File(["PK2"], "other.zip", { type: "application/zip" });
+/** The hub as the screen sees it: chunks arrive in order, the preview and
+ * the import end at the next poll. */
+function hub(jobs: ImportJob[] = []) {
+  vi.spyOn(api, "listVaults").mockResolvedValue([ARCHIVE, NOTES, WORK]);
+  vi.spyOn(api, "importSources").mockResolvedValue(SOURCES);
+  vi.spyOn(api, "importJobs").mockResolvedValue(jobs);
+  let current = job();
+  const create = vi.spyOn(api, "createImportJob").mockImplementation(async () => current);
+  const chunks: number[] = [];
+  vi.spyOn(api, "uploadImportChunk").mockImplementation(async (_id, offset, chunk) => {
+    chunks.push(offset);
+    current = { ...current, upload_received: offset + chunk.size };
+    return current;
+  });
+  const preview = vi.spyOn(api, "previewImportJob").mockImplementation(async () => {
+    current = { ...current, state: "previewing", staged: true };
+    return current;
+  });
+  const start = vi.spyOn(api, "startImportJob").mockImplementation(async () => {
+    current = { ...current, state: "running", done: 1, total: 2 };
+    return current;
+  });
+  vi.spyOn(api, "importJob").mockImplementation(async () => {
+    if (current.state === "previewing") current = { ...current, state: "open", preview_counts: COUNTS };
+    else if (current.state === "running") current = { ...current, state: "done", counts: COUNTS };
+    return current;
+  });
+  vi.spyOn(api, "importJobReport").mockImplementation(async (_id, kind) =>
+    report({ dry_run: kind === "preview" }),
+  );
+  return { create, chunks, preview, start };
+}
 
 afterEach(() => {
   vi.restoreAllMocks();
   delete (navigator as { languages?: unknown }).languages;
 });
 
-describe("Memories › Import (issue 739)", () => {
-  it("checks the zip, shows every file it can't take, and imports on the go", async () => {
+describe("Memories › Import (issue 739, 782)", () => {
+  it("uploads in chunks, shows the preview, and imports as a job of the hub", async () => {
     setLanguages(["en-US"]);
-    vi.spyOn(api, "listVaults").mockResolvedValue([ARCHIVE, NOTES, WORK]);
-    vi.spyOn(api, "importSources").mockResolvedValue(SOURCES);
-    const check = vi.spyOn(api, "importPreview").mockResolvedValue(report());
-    let finish: (value: ImportReport) => void = () => {};
-    const apply = vi.spyOn(api, "importApply").mockImplementation((_v, _f, _c, onProgress) => {
-      onProgress?.(1, 2);
-      return new Promise((resolve) => {
-        finish = resolve;
-      });
-    });
-
+    const calls = hub();
     mount();
 
-    // Only memories palaia can write to are offered; the first is chosen.
-    const memory = await screen.findByLabelText("Memory");
-    expect(within(memory).getAllByRole("option").map((o) => o.textContent)).toEqual(["notes", "work"]);
-    fireEvent.change(memory, { target: { value: "work" } });
-    pick(ZIP);
+    await screen.findByRole("option", { name: "notes" });
+    expect(screen.queryByRole("option", { name: "old" })).toBeNull(); // read-only
+    pick(FILE);
     fireEvent.click(screen.getByRole("button", { name: "Check" }));
 
-    expect(await screen.findByText("What an import would do")).toBeInTheDocument();
-    expect(check).toHaveBeenLastCalledWith("work", ZIP, { source: "auto", filename: "export.zip" });
-    expect(screen.getByText("Into “notes”, read as palaia v2. (recognised by its files)")).toBeInTheDocument();
-    const facts = screen.getByText("New notes").closest("dl") as HTMLElement;
-    expect(within(facts).getByText("New notes").nextSibling).toHaveTextContent("1");
-    expect(within(facts).getByText("Inbox items to review").nextSibling).toHaveTextContent("1");
-    expect(within(facts).getByText("Imported before").nextSibling).toHaveTextContent("1");
-    expect(within(facts).getByText("Can't be imported").nextSibling).toHaveTextContent("2");
-    // Every file not imported, with the reason: the source's and the runner's.
-    const table = screen.getByRole("table", { name: "Not imported" });
-    expect(within(table).getByText("palaia.db")).toBeInTheDocument();
-    expect(within(table).getByText("non-markdown attachment")).toBeInTheDocument();
-    expect(within(table).getByText("hot/c.md")).toBeInTheDocument();
-    expect(within(table).getByText(/same permalink as 'hot\/a.md'/)).toBeInTheDocument();
+    const card = await screen.findByText("What an import would do", {}, { timeout: 3000 });
+    expect(calls.create).toHaveBeenCalledWith("notes", {
+      source: "auto",
+      filename: "export.zip",
+      size: FILE.size,
+    });
+    expect(calls.chunks).toEqual([0, 2, 4]);
+    const preview = card.closest(".card") as HTMLElement;
+    expect(within(preview).getByText("palaia.db")).toBeTruthy();
+    expect(within(preview).getByText("maps to the same permalink as 'hot/a.md'")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Import 2 items" }));
+    expect(await screen.findByText(/palaia imports on its own/)).toBeTruthy();
+    expect(
+      await screen.findByText("2 items imported into “notes”", {}, { timeout: 3000 }),
+    ).toBeTruthy();
+    // The apply's report is fetched once the job is done.
+    expect(await screen.findByText("What the import did")).toBeTruthy();
+  });
 
-    // The button counts along while the hub writes.
-    expect(await screen.findByRole("button", { name: "Importing… 1 of 2" })).toBeDisabled();
-    finish(report({ dry_run: false }));
-    expect(await screen.findByText("2 items imported into “notes”")).toBeInTheDocument();
-    expect(apply).toHaveBeenLastCalledWith(
-      "work",
-      ZIP,
-      { source: "auto", filename: "export.zip" },
-      expect.any(Function),
+  it("shows an import started earlier when the page is opened again", async () => {
+    setLanguages(["en-US"]);
+    hub([job({ state: "running", staged: true, done: 400, total: 1000, upload_received: FILE.size })]);
+    vi.spyOn(api, "importJob").mockResolvedValue(
+      job({ state: "running", done: 600, total: 1000, upload_received: FILE.size }),
     );
-    expect(screen.queryByText("What an import would do")).not.toBeInTheDocument();
+    mount();
+
+    expect(await screen.findByText("Importing into “notes”")).toBeTruthy();
+    expect(screen.getByText(/400 of 1000/)).toBeTruthy();
+    expect(await screen.findByText(/600 of 1000/, {}, { timeout: 3000 })).toBeTruthy();
   });
 
-  it("drops the preview when the choice changes, so only what was checked is imported", async () => {
-    setLanguages(["en"]);
-    vi.spyOn(api, "listVaults").mockResolvedValue([WORK, NOTES]);
-    vi.spyOn(api, "importSources").mockResolvedValue(SOURCES);
-    vi.spyOn(api, "importPreview").mockResolvedValue(report());
-
+  it("continues a cut-off upload from where the hub says it stands", async () => {
+    setLanguages(["en-US"]);
+    const calls = hub([job({ upload_received: 2 })]);
     mount();
-    await screen.findByLabelText("Memory");
-    pick(ZIP);
+
+    expect(await screen.findByText("An upload was cut off")).toBeTruthy();
+    pick(FILE);
     fireEvent.click(screen.getByRole("button", { name: "Check" }));
-    expect(await screen.findByRole("button", { name: "Import 2 items" })).toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText("Comes from"), { target: { value: "basic-memory" } });
-
-    expect(screen.queryByRole("button", { name: /^Import \d/ })).not.toBeInTheDocument();
+    await screen.findByText("What an import would do", {}, { timeout: 3000 });
+    expect(calls.create).not.toHaveBeenCalled();
+    expect(calls.chunks).toEqual([2, 4]);
   });
 
-  it("drops a check that answers after the zip changed, and imports only what was checked (issue 765)", async () => {
-    setLanguages(["en"]);
-    vi.spyOn(api, "listVaults").mockResolvedValue([WORK, NOTES]);
-    vi.spyOn(api, "importSources").mockResolvedValue(SOURCES);
-    let answerFirst: (value: ImportReport) => void = () => {};
-    const check = vi
-      .spyOn(api, "importPreview")
-      .mockImplementationOnce(
-        () =>
-          new Promise((resolve) => {
-            answerFirst = resolve;
-          }),
-      )
-      .mockResolvedValueOnce(report({ created: 1, items: [report().items[0]!] }));
-    const apply = vi
-      .spyOn(api, "importApply")
-      .mockResolvedValue(report({ dry_run: false, created: 1 }));
-
-    mount();
-    await screen.findByLabelText("Memory");
-    pick(ZIP);
-    fireEvent.click(screen.getByRole("button", { name: "Check" }));
-    // While export.zip is being checked, the person picks another zip.
-    pick(OTHER_ZIP);
-    await act(async () => answerFirst(report()));
-
-    // export.zip's late answer is not offered for other.zip, which nobody checked.
-    expect(await screen.findByRole("button", { name: "Check" })).toBeEnabled();
-    expect(screen.queryByText("What an import would do")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /^Import \d/ })).not.toBeInTheDocument();
-
-    // Checked now, other.zip is what Import sends.
-    fireEvent.click(screen.getByRole("button", { name: "Check" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Import 1 item" }));
-    expect(await screen.findByText("1 item imported into “notes”")).toBeInTheDocument();
-    expect(check).toHaveBeenLastCalledWith("work", OTHER_ZIP, {
-      source: "auto",
-      filename: "other.zip",
+  it("goes on from the hub's offset when a chunk is refused as out of place", async () => {
+    setLanguages(["en-US"]);
+    const calls = hub();
+    let refused = false;
+    vi.spyOn(api, "uploadImportChunk").mockImplementation(async (_id, offset, chunk) => {
+      if (!refused) {
+        refused = true;
+        throw new ApiError("/upload", 409, { job: job({ upload_received: 4 }) });
+      }
+      calls.chunks.push(offset);
+      return job({ upload_received: offset + chunk.size });
     });
-    expect(apply).toHaveBeenCalledTimes(1);
-    expect(apply).toHaveBeenLastCalledWith(
-      "work",
-      OTHER_ZIP,
-      { source: "auto", filename: "other.zip" },
-      expect.any(Function),
-    );
-  });
-
-  it("drops a refusal that answers after the memory changed (issue 765)", async () => {
-    setLanguages(["en"]);
-    vi.spyOn(api, "listVaults").mockResolvedValue([WORK, NOTES]);
-    vi.spyOn(api, "importSources").mockResolvedValue(SOURCES);
-    let refuseFirst: (reason: unknown) => void = () => {};
-    vi.spyOn(api, "importPreview").mockImplementationOnce(
-      () =>
-        new Promise((_resolve, reject) => {
-          refuseFirst = reject;
-        }),
-    );
-
     mount();
-    await screen.findByLabelText("Memory");
-    pick(ZIP);
-    fireEvent.click(screen.getByRole("button", { name: "Check" }));
-    // While the zip is being checked for "work", the person picks "notes".
-    fireEvent.change(screen.getByLabelText("Memory"), { target: { value: "notes" } });
-    await act(async () =>
-      refuseFirst(
-        new ApiError("/api/vaults/work/import/preview", 409, {
-          detail: "these files match several import sources equally well",
-          candidates: [
-            { name: "v2", label: "palaia v2" },
-            { name: "basic-memory", label: "basic-memory" },
-          ],
-        }),
-      ),
-    );
 
-    expect(await screen.findByRole("button", { name: "Check" })).toBeEnabled();
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    await screen.findByRole("option", { name: "notes" });
+    pick(FILE);
+    fireEvent.click(screen.getByRole("button", { name: "Check" }));
+
+    await screen.findByText("What an import would do", {}, { timeout: 3000 });
+    expect(calls.chunks).toEqual([4]);
   });
 
-  it("asks which tool when the files fit several", async () => {
-    setLanguages(["en"]);
-    vi.spyOn(api, "listVaults").mockResolvedValue([WORK]);
-    vi.spyOn(api, "importSources").mockResolvedValue(SOURCES);
-    vi.spyOn(api, "importPreview").mockRejectedValue(
-      new ApiError("/api/vaults/work/import", 409, {
-        detail: "these files match several import sources equally well",
+  it("asks which tool when the files match several, and checks again with the pick", async () => {
+    setLanguages(["en-US"]);
+    const calls = hub([
+      job({
+        staged: true,
+        upload_received: FILE.size,
+        error: "matches several sources",
         candidates: [
           { name: "v2", label: "palaia v2" },
           { name: "basic-memory", label: "basic-memory" },
         ],
       }),
-    );
-
+    ]);
     mount();
-    await screen.findByLabelText("Memory");
-    pick(ZIP);
-    fireEvent.click(screen.getByRole("button", { name: "Check" }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "These files could come from more than one tool: palaia v2 / basic-memory. Choose the right one under “Comes from” and check again.",
-    );
+    expect(await screen.findByText("Which tool does this come from?")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "basic-memory" }));
+    await waitFor(() => expect(calls.preview).toHaveBeenCalledWith("j1", "basic-memory"));
   });
 
-  it("says when the import stopped half-way, so the person checks again", async () => {
-    setLanguages(["en"]);
-    vi.spyOn(api, "listVaults").mockResolvedValue([WORK]);
-    vi.spyOn(api, "importSources").mockResolvedValue(SOURCES);
-    vi.spyOn(api, "importPreview").mockResolvedValue(report());
-    vi.spyOn(api, "importApply").mockRejectedValue(new ImportInterruptedError(null));
-
+  it("refuses a file over the largest import before uploading anything", async () => {
+    setLanguages(["en-US"]);
+    const calls = hub();
+    vi.spyOn(api, "importSources").mockResolvedValue({ ...SOURCES, max_upload_bytes: 3 });
     mount();
-    await screen.findByLabelText("Memory");
-    pick(ZIP);
-    fireEvent.click(screen.getByRole("button", { name: "Check" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Import 2 items" }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      /palaia may still be importing: check again/,
-    );
-  });
-
-  it("refuses a zip over the limit before sending it", async () => {
-    setLanguages(["en"]);
-    vi.spyOn(api, "listVaults").mockResolvedValue([WORK]);
-    vi.spyOn(api, "importSources").mockResolvedValue({ ...SOURCES, max_upload_bytes: 1 });
-    const upload = vi.spyOn(api, "importPreview");
-
-    mount();
-    await screen.findByLabelText("Memory");
-    pick(ZIP);
+    await screen.findByRole("option", { name: "notes" });
+    pick(FILE);
     fireEvent.click(screen.getByRole("button", { name: "Check" }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(/over the limit of/);
-    expect(upload).not.toHaveBeenCalled();
+    expect(await screen.findByText(/over the limit of/)).toBeTruthy();
+    expect(calls.create).not.toHaveBeenCalled();
   });
 
-  it("speaks German to a German browser, the hub's reasons as sent", async () => {
-    setLanguages(["de-DE", "de"]);
-    vi.spyOn(api, "listVaults").mockResolvedValue([NOTES]);
-    vi.spyOn(api, "importSources").mockResolvedValue(SOURCES);
-    vi.spyOn(api, "importPreview").mockResolvedValue(
-      report({ created: 1, items: [report().items[0]] }),
-    );
-
+  it("speaks German in a German browser, also for a stopped import", async () => {
+    setLanguages(["de-DE"]);
+    hub([job({ state: "failed", staged: true, upload_received: FILE.size, error: "disk full." })]);
     mount();
 
-    expect(await screen.findByRole("heading", { name: "Gedächtnis importieren" })).toBeInTheDocument();
-    await screen.findByLabelText("Gedächtnis");
-    pick(ZIP);
-    fireEvent.click(screen.getByRole("button", { name: "Prüfen" }));
-    expect(await screen.findByText("Was ein Import bewirken würde")).toBeInTheDocument();
-    expect(screen.getByText("non-markdown attachment")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "1 Eintrag importieren" })).toBeInTheDocument();
-    await waitFor(() => expect(document.documentElement.lang).toBe("de"));
+    expect(await screen.findByText("Der Import ist stehen geblieben")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Fortsetzen" })).toBeTruthy();
+    expect(screen.getByLabelText("Exportdatei")).toBeTruthy();
   });
 });

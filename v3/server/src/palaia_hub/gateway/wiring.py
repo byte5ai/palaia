@@ -71,9 +71,13 @@ from palaia_hub.vault import permalink as pl
 
 from . import inbox as inbox_shape
 from .vault_protocol import (
+    IMPORT_SESSION_REPORT_LINES,
     CaptureResult,
     ImportFile,
+    ImportJobInfo,
     ImportReportResult,
+    ImportSessionResult,
+    ImportStatusResult,
     InboxStatusResult,
     NoteFindingHit,
     NoteRecord,
@@ -89,6 +93,9 @@ from .vault_protocol import (
     VaultStatus,
     matched_channels,
 )
+
+if TYPE_CHECKING:  # the import core uses this package's `inbox`: no runtime import
+    from palaia_hub.importers.jobs import ImportJob, ImportJobManager
 
 logger = logging.getLogger("palaia_hub.gateway.wiring")
 
@@ -252,8 +259,12 @@ class EngineVaultService:
         on_event: HubEventHook | None = None,
         similar_note_threshold: float | None = DEFAULT_SIMILAR_NOTE_THRESHOLD,
         attribution: Callable[[], Attribution | None] | None = None,
+        import_jobs: ImportJobManager | None = None,
     ) -> None:
         self._engine = engine
+        #: The hub's import jobs (issue #782); without them this memory
+        #: offers the one-shot import tools only.
+        self._import_jobs = import_jobs
         #: Names the caller of the tool call in progress (see
         #: :func:`palaia_hub.auth.attribution.client_attribution`), so a
         #: write is committed as the app that made it.
@@ -929,10 +940,134 @@ class EngineVaultService:
             raise VaultServiceError(str(exc)) from exc
         return ImportReportResult.model_validate(report.to_json())
 
+    # --------------------------------------------- import sessions (#782)
+
+    def _jobs(self) -> ImportJobManager:
+        if self._import_jobs is None:
+            raise VaultServiceError(
+                "import sessions are not available on this connection; send the files with "
+                "the import_preview and import_apply tools instead"
+            )
+        return self._import_jobs
+
+    def _session(self, session: str) -> ImportJob:
+        from palaia_hub.importers.jobs import UnknownImportJobError
+
+        try:
+            job = self._jobs().get(session.strip())
+        except UnknownImportJobError as exc:
+            raise VaultServiceError(str(exc)) from exc
+        if job.vault != self._engine.name:
+            raise VaultServiceError(
+                f"import {session!r} belongs to the memory {job.vault!r}; use that memory's "
+                f"import tools"
+            )
+        return job
+
+    async def import_session_open(
+        self,
+        *,
+        source: str,
+        exported_at: str | None = None,
+        destination: Literal["note", "capture"] | None = None,
+        options: Mapping[str, str] | None = None,
+    ) -> ImportSessionResult:
+        from palaia_hub.importers import IMPORT_INPUT_ERRORS
+        from palaia_hub.importers.jobs import ImportJobError
+
+        try:
+            job = await self._jobs().create(
+                vault=self._engine.name,
+                source=source,
+                transport="session",
+                origin="an import session of a connected AI app",
+                exported_at=exported_at or None,
+                destination=destination,
+                options=dict(options or {}),
+            )
+        except _session_errors(ImportJobError, IMPORT_INPUT_ERRORS) as exc:
+            raise VaultServiceError(str(exc)) from exc
+        return ImportSessionResult(job=_job_info(job))
+
+    async def import_session_add(
+        self, session: str, files: Sequence[ImportFile]
+    ) -> ImportSessionResult:
+        from palaia_hub.importers import BATCH_LIMITS, IMPORT_INPUT_ERRORS, items_from_batch
+        from palaia_hub.importers.jobs import ImportJobError
+
+        job = self._session(session)
+        try:
+            load = items_from_batch(
+                [_import_file_entry(file) for file in files], limits=BATCH_LIMITS
+            )
+            job = await self._jobs().add_files(job.id, load)
+        except _session_errors(ImportJobError, IMPORT_INPUT_ERRORS, ImportFileError) as exc:
+            raise VaultServiceError(str(exc)) from exc
+        return ImportSessionResult(job=_job_info(job))
+
+    async def import_session_preview(
+        self, session: str, *, wait_seconds: float
+    ) -> ImportSessionResult:
+        from palaia_hub.importers import IMPORT_INPUT_ERRORS
+        from palaia_hub.importers.jobs import ImportJobError
+
+        job = self._session(session)
+        jobs = self._jobs()
+        try:
+            await jobs.preview(job.id)
+        except _session_errors(ImportJobError, IMPORT_INPUT_ERRORS) as exc:
+            raise VaultServiceError(str(exc)) from exc
+        job = await jobs.wait(job.id, wait_seconds)
+        report = jobs.report(job.id, "preview") if job.preview_counts is not None else None
+        return ImportSessionResult(
+            job=_job_info(job), report=_trimmed_report(report) if report else None
+        )
+
+    async def import_session_apply(self, session: str) -> ImportSessionResult:
+        from palaia_hub.importers import IMPORT_INPUT_ERRORS
+        from palaia_hub.importers.jobs import ImportJobError
+
+        job = self._session(session)
+        try:
+            job = await self._jobs().start_apply(job.id)
+        except _session_errors(ImportJobError, IMPORT_INPUT_ERRORS) as exc:
+            raise VaultServiceError(str(exc)) from exc
+        return ImportSessionResult(job=_job_info(job))
+
+    async def import_status(self, job: str = "") -> ImportStatusResult:
+        if job.strip():
+            return ImportStatusResult(jobs=[_job_info(self._session(job))])
+        return ImportStatusResult(
+            jobs=[_job_info(item) for item in self._jobs().list(self._engine.name)]
+        )
+
     async def _import_engine(self, name: str) -> VaultEngine:
         if name != self._engine.name:  # pragma: no cover - the service passes ours
             raise VaultServiceError(f"this tool family imports into {self._engine.name!r} only")
         return self._engine
+
+
+def _session_errors(
+    job_error: type[Exception], input_errors: tuple[type[Exception], ...], *more: type[Exception]
+) -> tuple[type[Exception], ...]:
+    """The caller errors of an import-session call, as one ``except`` tuple."""
+    return (job_error, *input_errors, *more)
+
+
+def _job_info(job: ImportJob) -> ImportJobInfo:
+    return ImportJobInfo.model_validate(job.to_json(), from_attributes=False)
+
+
+def _trimmed_report(report: dict[str, Any]) -> ImportReportResult:
+    """A preview's report for the model: counts, and at most
+    :data:`IMPORT_SESSION_REPORT_LINES` of the files it cannot take and of
+    the items it would not write (the created ones are counted, not listed)."""
+    trimmed = dict(report)
+    trimmed["items"] = [
+        item for item in report.get("items", []) if item.get("outcome") != "created"
+    ][:IMPORT_SESSION_REPORT_LINES]
+    trimmed["skipped"] = list(report.get("skipped", []))[:IMPORT_SESSION_REPORT_LINES]
+    return ImportReportResult.model_validate(trimmed)
 
 
 class ImportFileError(ValueError):

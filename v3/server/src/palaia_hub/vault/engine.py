@@ -132,6 +132,18 @@ OPEN_RESIDUE_MIN_AGE_SECONDS = 60.0
 
 
 @dataclass(frozen=True, slots=True)
+class NewNote:
+    """One note for :meth:`VaultEngine.create_notes`: what
+    :meth:`VaultEngine.write_note` takes with ``must_create=True``."""
+
+    path: str
+    body: str = ""
+    title: str | None = None
+    frontmatter: Mapping[str, Any] | None = None
+    permalink: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class CatalogEntry:
     """The engine's in-memory record of one note file.
 
@@ -973,6 +985,97 @@ class VaultEngine:
             )
         )
 
+    async def create_notes(
+        self,
+        notes: Sequence[NewNote],
+        *,
+        attribution: Attribution = ENGINE,
+        summary: str,
+    ) -> list[WriteResult | VaultError]:
+        """Create many new notes as ONE commit (issue #782: large imports).
+
+        Every note goes through exactly the checks of
+        ``write_note(..., must_create=True)``; one that fails them (it
+        exists, its permalink is taken or volatile) gets its error in its
+        place in the result and the others are still written. External
+        edits are swept once before the batch, the catalog is published
+        once after it, and the files written are committed together — the
+        three git processes per note of single writes are what made a large
+        import slow. The returned results carry that one commit.
+        """
+        self._require_writable()
+
+        def run() -> tuple[list[WriteResult | VaultError], list[ChangeEvent]]:
+            self._sweep_external_edits()
+            outcomes: list[WriteResult | VaultError] = []
+            events: list[ChangeEvent] = []
+            written: list[str] = []
+            permalinks: list[str] = []
+            for spec in notes:
+                try:
+                    result, note_events = self._write_note_sync(
+                        spec.path,
+                        body=spec.body,
+                        title=spec.title,
+                        extra=spec.frontmatter,
+                        permalink=spec.permalink,
+                        attribution=attribution,
+                        summary=None,
+                        expected_checksum=None,
+                        must_create=True,
+                        merge=False,
+                        operation="write",
+                        commit=False,
+                    )
+                except VaultError as exc:
+                    outcomes.append(exc)
+                    continue
+                assert result.note is not None
+                outcomes.append(result)
+                events.extend(note_events)
+                written.append(result.note.path)
+                permalinks.append(result.note.permalink or result.note.path)
+            if not written:
+                return outcomes, events
+            commit = self._commit_changes(
+                written,
+                build_commit_message(
+                    attribution, summary, operation="write", permalinks=permalinks
+                ),
+                attribution,
+                events=events,
+            )
+            return [
+                replace(outcome, commit=commit) if isinstance(outcome, WriteResult) else outcome
+                for outcome in outcomes
+            ], events
+
+        return await self._locked(run)
+
+    async def commit_paths_if_dirty(
+        self, paths: Sequence[str], *, attribution: Attribution, summary: str
+    ) -> str | None:
+        """Commit ``paths`` as ``attribution`` if they changed on disk since
+        the last commit — notes a batch wrote before the process stopped
+        between the write and its commit (an import resumed, issue #782).
+        Paths that are not dirty are left alone; returns the commit, if any."""
+        self._require_writable()
+
+        def run() -> tuple[str | None, list[ChangeEvent]]:
+            wanted = {self.normalize_path(path) for path in paths}
+            dirty = [path for path in self.git.dirty_paths() if path in wanted]
+            if not dirty:
+                return None, []
+            for path in dirty:
+                candidate = self.root / path
+                entry = self._read_entry(candidate) if candidate.exists() else None
+                if entry is not None:
+                    self._catalog_put(entry)
+            message = build_commit_message(attribution, summary, operation="write")
+            return self.git.commit_paths(dirty, message, attribution), []
+
+        return await self._locked(run)
+
     def _write_note_sync(
         self,
         path: str,
@@ -987,7 +1090,10 @@ class VaultEngine:
         must_create: bool,
         merge: bool,
         operation: Operation,
+        commit: bool = True,
     ) -> tuple[WriteResult, list[ChangeEvent]]:
+        """One write; with ``commit=False`` the caller sweeps external edits
+        before and commits after (:meth:`create_notes`)."""
         relative = self.normalize_path(path)
         target = self._note_file(relative)
         exists = target.exists()
@@ -1076,16 +1182,17 @@ class VaultEngine:
             # Nothing changed: no write, no empty commit — unless this very
             # content is still waiting for its commit (issue #333): then the
             # retry is what commits it.
-            commit = self._recover_uncommitted(only=relative)
+            recovered = self._recover_uncommitted(only=relative)
             return (
-                WriteResult(note=existing, commit=commit, created=False, operation=operation),
+                WriteResult(note=existing, commit=recovered, created=False, operation=operation),
                 [],
             )
         if existing is not None and not caller_set_modified:
             merged["modified"] = now
             text = fm.render(merged, resolved_body)
 
-        self._sweep_external_edits()
+        if commit:
+            self._sweep_external_edits()
         data = atomic_write_text(target, text)
         note = self._note_from_bytes(relative, data)
         self._catalog_put(
@@ -1118,19 +1225,23 @@ class VaultEngine:
                 actor=attribution.actor,
             )
         )
-        commit = self._commit_changes(
-            [relative],
-            build_commit_message(
+        sha = (
+            self._commit_changes(
+                [relative],
+                build_commit_message(
+                    attribution,
+                    summary or f"{'write' if not exists else 'edit'} {resolved_permalink}",
+                    operation=operation,
+                    permalinks=[resolved_permalink],
+                ),
                 attribution,
-                summary or f"{'write' if not exists else 'edit'} {resolved_permalink}",
-                operation=operation,
-                permalinks=[resolved_permalink],
-            ),
-            attribution,
-            events=[event],
+                events=[event],
+            )
+            if commit
+            else None
         )
         return (
-            WriteResult(note=note, commit=commit, created=not exists, operation=operation),
+            WriteResult(note=note, commit=sha, created=not exists, operation=operation),
             [event],
         )
 

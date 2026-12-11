@@ -11,7 +11,21 @@ both destinations are implemented once:
   (``type: capture``, ``status: uncurated``, ``tags`` with ``inbox``, a
   ``capture_id`` derived from the permalink), so the curator picks it up;
 - both get the item's original times as ``created`` / ``modified``
-  (git records the import time) and one attributed commit each.
+  (git records the import time); the notes are written in batches of
+  :data:`BATCH_SIZE`, one attributed commit per batch (issue #782: three
+  git processes per note made a large import slow).
+
+Memory stays bounded for any size of import: with a ``workdir`` the mapped
+notes are spilled to a file there as the source yields them, and only
+their keys (permalink, identity, destination) stay in memory to plan the
+run; the notes are read back one batch at a time.
+
+Resume (issue #782): an :class:`ImportJournal` records each batch before
+and after its write. A run given a journal that already holds batches
+skips the items it recorded (the mapping is deterministic, so positions
+are stable) and counts the notes of a batch that was being written when
+the hub stopped as created by this run, so the final report equals one of
+a run that never stopped.
 
 Idempotence: an item is already imported when a note of the same source
 item is in the vault — its permalink resolves (also after the note was
@@ -49,13 +63,15 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
-from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
-from typing import Any
+import pickle
+from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping, Sequence
+from pathlib import Path
+from typing import Any, BinaryIO, Protocol
 
 from palaia_hub.gateway import inbox as inbox_shape
 from palaia_hub.vault import permalink as pl
-from palaia_hub.vault.engine import VaultEngine
-from palaia_hub.vault.errors import NoteExistsError, PermalinkConflictError, VolatileNameError
+from palaia_hub.vault.engine import NewNote, VaultEngine
+from palaia_hub.vault.errors import VaultError
 from palaia_hub.vault.links import rewrite_targets
 from palaia_hub.vault.models import Attribution
 
@@ -65,9 +81,36 @@ from .models import Destination, ImportedItem, ImportOutcome, ImportReport, Mapp
 #: The attribution every import commit carries (vault-format.md §2.1 origin).
 IMPORT_ATTRIBUTION = Attribution(client="palaia-import")
 
-#: Told ``(done, total)`` after each mapped item, so a transport can show
-#: how far a long apply is (the dashboard streams it, issue #739).
+#: Told ``(done, total)`` after each batch of mapped items, so a transport
+#: can show how far a long apply is (issue #739, #782).
 ProgressHook = Callable[[int, int], Awaitable[None]]
+
+#: Notes written per commit (issue #782: "one commit per batch of about 200
+#: notes instead of one per note").
+BATCH_SIZE = 200
+
+#: Outcomes recorded at once at most when no note needs writing (a re-run
+#: of an import that is already in the vault).
+_WINDOW_LIMIT = 1000
+
+
+class ImportJournal(Protocol):
+    """Where a resumable run records its progress (an import job, #782).
+
+    ``recorded()`` are the outcomes of the first notes of the run, in
+    order, from an earlier attempt; ``pending()`` the permalinks of the
+    batch that attempt was writing when it stopped. ``begin`` is awaited
+    before a batch is written, ``commit`` after it with that batch's
+    outcomes (and every outcome decided since the last batch).
+    """
+
+    def recorded(self) -> list[ImportedItem]: ...
+
+    def pending(self) -> frozenset[str]: ...
+
+    async def begin(self, permalinks: Sequence[str]) -> None: ...
+
+    async def commit(self, items: Sequence[ImportedItem]) -> None: ...
 
 
 class ImportContractError(ValueError):
@@ -106,12 +149,26 @@ class _Plan:
     lands_at: Mapping[str, str]
 
 
-def _plan(notes: Sequence[MappedNote], earlier: _EarlierImports) -> _Plan:
+@dataclasses.dataclass(frozen=True, slots=True)
+class _Key:
+    """What planning needs of a mapped note: everything but its content."""
+
+    source_path: str
+    permalink: str
+    destination: Destination
+    identity: str | None
+
+    @classmethod
+    def of(cls, note: MappedNote) -> _Key:
+        return cls(note.source_path, note.permalink, note.destination, note.identity)
+
+
+def _plan(notes: Sequence[_Key], earlier: _EarlierImports) -> _Plan:
     """One destination per source item: the note imported before, else the
     first of this run's items with its identity (or, without an identity,
     its permalink)."""
-    first_at: dict[str, MappedNote] = {}
-    first_of: dict[_Identity, MappedNote] = {}
+    first_at: dict[str, _Key] = {}
+    first_of: dict[_Identity, _Key] = {}
     duplicates: dict[int, str] = {}
     lands_at: dict[str, str] = {}
     for index, note in enumerate(notes):
@@ -154,6 +211,9 @@ class ImportRunner:
         dry_run: bool,
         vault: str | None = None,
         progress: ProgressHook | None = None,
+        batch_size: int = BATCH_SIZE,
+        workdir: Path | None = None,
+        journal: ImportJournal | None = None,
     ) -> ImportReport:
         report = ImportReport(
             source=source_name, source_path=source_path, dry_run=dry_run, vault=vault
@@ -161,23 +221,129 @@ class ImportRunner:
         # Mapping parses every file (YAML, XML, JSON): run it in a worker
         # thread, so a large or slow import never stalls the hub's event
         # loop (#777). Sources keep no state between calls.
-        entries = await asyncio.to_thread(list, mapped)
-        notes = [entry for entry in entries if isinstance(entry, MappedNote)]
-        total = len(notes)
-        earlier = await asyncio.to_thread(self._earlier_imports, source_name, notes)
-        plan = _plan(notes, earlier)
-        report.skipped.extend(entry for entry in entries if isinstance(entry, SkippedItem))
-        for position, note in enumerate(notes):
-            _check_contract(note, source_name)
-            if plan.lands_at:
-                note = _link_to_existing(note, plan.lands_at)
-            duplicate = plan.duplicates.get(position)
-            report.items.append(await self._one(note, duplicate, earlier, dry_run=dry_run))
-            if progress is not None:
-                await progress(len(report.items), total)
+        spill = _Spill(workdir / "mapped.pickle" if workdir is not None else None)
+        try:
+            keys, skipped = await asyncio.to_thread(spill.fill, mapped)
+            for key in keys:
+                _check_contract(key, source_name)
+            total = len(keys)
+            earlier = await asyncio.to_thread(
+                self._earlier_imports,
+                source_name,
+                any(key.destination == "capture" and key.identity for key in keys),
+            )
+            plan = _plan(keys, earlier)
+            report.skipped.extend(skipped)
+            recorded = journal.recorded() if journal is not None else []
+            pending = journal.pending() if journal is not None else frozenset()
+            report.items.extend(recorded[:total])
+            start = len(report.items)
+            if pending and not dry_run:
+                await self.engine.commit_paths_if_dirty(
+                    sorted(pending), attribution=IMPORT_ATTRIBUTION, summary="import: resumed batch"
+                )
+            window: list[ImportedItem | None] = []
+            batch: list[tuple[int, MappedNote]] = []
+            reader = spill.read(skip=start)
+            try:
+                position = start
+                while chunk := await asyncio.to_thread(_take, reader, batch_size):
+                    for note in chunk:
+                        if plan.lands_at:
+                            note = _link_to_existing(note, plan.lands_at)
+                        decided = await self._decide(
+                            note, plan.duplicates.get(position), earlier, pending, dry_run=dry_run
+                        )
+                        position += 1
+                        if decided is None:
+                            batch.append((len(window), note))
+                        window.append(decided)
+                        # A batch is full, or many items in a row needed no
+                        # write (a re-run): record them and report progress.
+                        if len(batch) >= batch_size or len(window) >= _WINDOW_LIMIT:
+                            await self._flush(window, batch, report, journal, source_name)
+                            window, batch = [], []
+                            if progress is not None:
+                                await progress(len(report.items), total)
+                if window:
+                    await self._flush(window, batch, report, journal, source_name)
+                    if progress is not None:
+                        await progress(len(report.items), total)
+            finally:
+                reader.close()
+        finally:
+            spill.close()
+        if progress is not None and (not total or start >= total):
+            # Nothing left to write or record: still say where the run is.
+            await progress(len(report.items), total)
         return report
 
-    def _earlier_imports(self, source: str, notes: Sequence[MappedNote]) -> _EarlierImports:
+    async def _flush(
+        self,
+        window: list[ImportedItem | None],
+        batch: list[tuple[int, MappedNote]],
+        report: ImportReport,
+        journal: ImportJournal | None,
+        source_name: str,
+    ) -> None:
+        """Write ``batch`` as one commit and record ``window`` (every outcome
+        since the last flush, in order; ``None`` where a batch note goes)."""
+        if batch:
+            if journal is not None:
+                await journal.begin([note.permalink for _, note in batch])
+            results = await self.engine.create_notes(
+                [
+                    NewNote(
+                        path=note.permalink,
+                        body=note.body,
+                        title=note.title,
+                        frontmatter=_frontmatter(note),
+                        permalink=note.permalink,
+                    )
+                    for _, note in batch
+                ],
+                attribution=IMPORT_ATTRIBUTION,
+                summary=f"import: {len(batch)} item(s) from {source_name}",
+            )
+            for (slot, note), result in zip(batch, results, strict=True):
+                if isinstance(result, VaultError):
+                    # A concurrent write between the idempotence check and
+                    # the batch — reported as skipped; the rest is written.
+                    window[slot] = _item(note, "skipped", str(result))
+                else:
+                    window[slot] = _item(note, "created", note.describe, result.commit)
+        items = [item for item in window if item is not None]
+        assert len(items) == len(window)
+        report.items.extend(items)
+        if journal is not None:
+            await journal.commit(items)
+
+    async def _decide(
+        self,
+        note: MappedNote,
+        duplicate: str | None,
+        earlier: _EarlierImports,
+        pending: frozenset[str],
+        *,
+        dry_run: bool,
+    ) -> ImportedItem | None:
+        """The outcome of an item that is not written; ``None`` for one to write."""
+        if duplicate is not None:
+            return _item(note, "skipped", duplicate)
+        problem = _name_problem(note)
+        if problem is not None:
+            return _item(note, "skipped", problem)
+        if note.permalink in pending and self.engine.path_for_permalink(note.permalink):
+            # Written by the batch an earlier attempt of this run was in.
+            return _item(note, "created", note.describe)
+        already = await self._already_imported(note, earlier)
+        if already is not None:
+            return _item(note, *already)
+        if dry_run:
+            return _item(note, "created", f"would create: {note.describe}")
+        return None
+
+    def _earlier_imports(self, source: str, has_captures: bool) -> _EarlierImports:
         """Index the notes and captures ``source`` imported before by identity.
 
         One pass over the engine's catalog (an immutable snapshot), and,
@@ -199,7 +365,7 @@ class ImportRunner:
                 if permalink.startswith(prefix):
                     in_vault.setdefault((destination, identity), permalink)
         in_history: set[_Identity] = set()
-        if any(note.destination == "capture" and note.identity for note in notes):
+        if has_captures:
             capture_prefix = f"{INBOX_ROOT}/{source}-"
             for path in self.engine.git.paths_in_history(f"{INBOX_ROOT}/"):
                 stem = path.removesuffix(".md")
@@ -207,51 +373,6 @@ class ImportRunner:
                 if stem.startswith(capture_prefix) and identity is not None:
                     in_history.add(("capture", identity))
         return _EarlierImports(in_vault=in_vault, in_history=frozenset(in_history))
-
-    async def _one(
-        self,
-        note: MappedNote,
-        duplicate: str | None,
-        earlier: _EarlierImports,
-        *,
-        dry_run: bool,
-    ) -> ImportedItem:
-        def outcome(kind: Any, detail: str, commit: str | None = None) -> ImportedItem:
-            return ImportedItem(
-                source_path=note.source_path,
-                permalink=note.permalink,
-                outcome=kind,
-                detail=detail,
-                commit=commit,
-                destination=note.destination,
-            )
-
-        if duplicate is not None:
-            return outcome("skipped", duplicate)
-        problem = _name_problem(note)
-        if problem is not None:
-            return outcome("skipped", problem)
-        already = await self._already_imported(note, earlier)
-        if already is not None:
-            return outcome(*already)
-        if dry_run:
-            return outcome("created", f"would create: {note.describe}")
-        try:
-            result = await self.engine.write_note(
-                note.permalink,
-                body=note.body,
-                title=note.title,
-                frontmatter=_frontmatter(note),
-                permalink=note.permalink,
-                attribution=IMPORT_ATTRIBUTION,
-                summary=f"import: {note.describe}",
-                must_create=True,
-            )
-        except (NoteExistsError, PermalinkConflictError, VolatileNameError) as exc:
-            # A concurrent write between the idempotence check and this call
-            # — surface it as skipped rather than failing the whole run.
-            return outcome("skipped", str(exc))
-        return outcome("created", note.describe, result.commit)
 
     async def _already_imported(
         self, note: MappedNote, earlier: _EarlierImports
@@ -321,7 +442,102 @@ def _link_to_existing(note: MappedNote, lands_at: Mapping[str, str]) -> MappedNo
     return dataclasses.replace(note, body=body) if count else note
 
 
-def _check_contract(note: MappedNote, source_name: str) -> None:
+def _item(
+    note: MappedNote, outcome: ImportOutcome, detail: str, commit: str | None = None
+) -> ImportedItem:
+    return ImportedItem(
+        source_path=note.source_path,
+        permalink=note.permalink,
+        outcome=outcome,
+        detail=detail,
+        commit=commit,
+        destination=note.destination,
+    )
+
+
+def _take(reader: Iterator[MappedNote], count: int) -> list[MappedNote]:
+    chunk: list[MappedNote] = []
+    for note in reader:
+        chunk.append(note)
+        if len(chunk) >= count:
+            break
+    return chunk
+
+
+class _Spill:
+    """The mapped notes of one run, in order: in a file under the run's
+    workdir (memory stays bounded whatever the import's size), or in a list
+    without one. The file holds pickles this process wrote itself."""
+
+    def __init__(self, path: Path | None) -> None:
+        self._path = path
+        self._notes: list[MappedNote] = []
+        self._readers: list[BinaryIO] = []
+
+    def fill(
+        self, mapped: Iterable[MappedNote | SkippedItem]
+    ) -> tuple[list[_Key], list[SkippedItem]]:
+        keys: list[_Key] = []
+        skipped: list[SkippedItem] = []
+        handle = None
+        if self._path is not None:
+            self._path.parent.mkdir(parents=True, exist_ok=True)
+            handle = self._path.open("wb")
+        try:
+            for entry in mapped:
+                if isinstance(entry, SkippedItem):
+                    skipped.append(entry)
+                    continue
+                keys.append(_Key.of(entry))
+                if handle is None:
+                    self._notes.append(entry)
+                else:
+                    pickle.dump(entry, handle, protocol=pickle.HIGHEST_PROTOCOL)
+        finally:
+            if handle is not None:
+                handle.close()
+        return keys, skipped
+
+    def read(self, *, skip: int) -> _Reader:
+        if self._path is None:
+            return _Reader(iter(self._notes[skip:]), None)
+        handle = self._path.open("rb")
+        self._readers.append(handle)
+        reader = _Reader(_unpickle(handle), handle)
+        for _ in range(skip):
+            next(reader, None)
+        return reader
+
+    def close(self) -> None:
+        for handle in self._readers:
+            handle.close()
+        if self._path is not None:
+            self._path.unlink(missing_ok=True)
+
+
+class _Reader(Iterator[MappedNote]):
+    def __init__(self, notes: Iterator[MappedNote], handle: BinaryIO | None) -> None:
+        self._notes = notes
+        self._handle = handle
+
+    def __next__(self) -> MappedNote:
+        return next(self._notes)
+
+    def close(self) -> None:
+        if self._handle is not None:
+            self._handle.close()
+
+
+def _unpickle(handle: BinaryIO) -> Iterator[MappedNote]:
+    while True:
+        try:
+            note = pickle.load(handle)  # noqa: S301 - this run's own spill file
+        except EOFError:
+            return
+        yield note
+
+
+def _check_contract(note: MappedNote | _Key, source_name: str) -> None:
     if note.destination == "capture":
         if not note.permalink.startswith(f"{INBOX_ROOT}/"):
             raise ImportContractError(
@@ -367,4 +583,11 @@ def _frontmatter(note: MappedNote) -> dict[str, Any]:
     return frontmatter
 
 
-__all__ = ["IMPORT_ATTRIBUTION", "ImportContractError", "ImportRunner", "ProgressHook"]
+__all__ = [
+    "BATCH_SIZE",
+    "IMPORT_ATTRIBUTION",
+    "ImportContractError",
+    "ImportJournal",
+    "ImportRunner",
+    "ProgressHook",
+]
