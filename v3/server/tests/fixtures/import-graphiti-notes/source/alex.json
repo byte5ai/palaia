@@ -1,0 +1,153 @@
+{
+  "graphiti_export": 1,
+  "group_id": "alex",
+  "entity_edges": [
+    {
+      "uuid": "5f0d3c1e-0000-4000-8000-0000000000e4",
+      "group_id": "alex",
+      "source_node_uuid": "5f0d3c1e-0000-4000-8000-0000000000a1",
+      "target_node_uuid": "5f0d3c1e-0000-4000-8000-0000000000a2",
+      "created_at": "2026-03-02T09:00:12Z",
+      "name": "HAS_TRIAL_ACCESS",
+      "fact": "Alex has trial access to Acme's analytics workspace.",
+      "episodes": [
+        "5f0d3c1e-0000-4000-8000-000000000e01"
+      ],
+      "expired_at": null,
+      "valid_at": "2026-03-02T00:00:00Z",
+      "invalid_at": "2026-04-01T00:00:00Z",
+      "reference_time": null,
+      "attributes": {
+        "source_uuid": "5f0d3c1e-0000-4000-8000-0000000000a1",
+        "target_uuid": "5f0d3c1e-0000-4000-8000-0000000000a2",
+        "plan": "trial"
+      }
+    },
+    {
+      "uuid": "5f0d3c1e-0000-4000-8000-0000000000e3",
+      "group_id": "alex",
+      "source_node_uuid": "5f0d3c1e-0000-4000-8000-0000000000a1",
+      "target_node_uuid": "5f0d3c1e-0000-4000-8000-0000000000a4",
+      "created_at": "2025-06-01T10:00:00Z",
+      "name": "LIVES_IN",
+      "fact": "Alex lives in Porto.",
+      "episodes": [
+        "5f0d3c1e-0000-4000-8000-000000000e01"
+      ],
+      "expired_at": "2026-03-02T09:00:12Z",
+      "valid_at": "2024-01-01T00:00:00Z",
+      "invalid_at": "2026-03-15T00:00:00Z",
+      "reference_time": null,
+      "attributes": {
+        "source_uuid": "5f0d3c1e-0000-4000-8000-0000000000a1",
+        "target_uuid": "5f0d3c1e-0000-4000-8000-0000000000a4"
+      }
+    },
+    {
+      "uuid": "5f0d3c1e-0000-4000-8000-0000000000e2",
+      "group_id": "alex",
+      "source_node_uuid": "5f0d3c1e-0000-4000-8000-0000000000a1",
+      "target_node_uuid": "5f0d3c1e-0000-4000-8000-0000000000a3",
+      "created_at": "2026-03-02T09:00:12Z",
+      "name": "LIVES_IN",
+      "fact": "Alex lives in Lisbon.",
+      "episodes": [
+        "5f0d3c1e-0000-4000-8000-000000000e01"
+      ],
+      "expired_at": null,
+      "valid_at": "2026-03-15T00:00:00Z",
+      "invalid_at": null,
+      "reference_time": null,
+      "attributes": {
+        "source_uuid": "5f0d3c1e-0000-4000-8000-0000000000a1",
+        "target_uuid": "5f0d3c1e-0000-4000-8000-0000000000a3"
+      }
+    },
+    {
+      "uuid": "5f0d3c1e-0000-4000-8000-0000000000e1",
+      "group_id": "alex",
+      "source_node_uuid": "5f0d3c1e-0000-4000-8000-0000000000a1",
+      "target_node_uuid": "5f0d3c1e-0000-4000-8000-0000000000a2",
+      "created_at": "2026-03-02T09:00:12Z",
+      "name": "WORKS_AT",
+      "fact": "Alex works at Acme as a data engineer.",
+      "episodes": [
+        "5f0d3c1e-0000-4000-8000-000000000e01"
+      ],
+      "expired_at": null,
+      "valid_at": "2026-03-01T00:00:00Z",
+      "invalid_at": null,
+      "reference_time": null,
+      "attributes": {
+        "source_uuid": "5f0d3c1e-0000-4000-8000-0000000000a1",
+        "target_uuid": "5f0d3c1e-0000-4000-8000-0000000000a2"
+      }
+    }
+  ],
+  "entity_nodes": [
+    {
+      "uuid": "5f0d3c1e-0000-4000-8000-0000000000a4",
+      "name": "Porto",
+      "group_id": "alex",
+      "labels": [
+        "Entity",
+        "Location"
+      ],
+      "created_at": "2026-03-02T09:00:10Z",
+      "summary": "",
+      "attributes": {}
+    },
+    {
+      "uuid": "5f0d3c1e-0000-4000-8000-0000000000a3",
+      "name": "Lisbon",
+      "group_id": "alex",
+      "labels": [
+        "Entity",
+        "Location"
+      ],
+      "created_at": "2026-03-02T09:00:10Z",
+      "summary": "",
+      "attributes": {}
+    },
+    {
+      "uuid": "5f0d3c1e-0000-4000-8000-0000000000a2",
+      "name": "Acme",
+      "group_id": "alex",
+      "labels": [
+        "Entity",
+        "Organization"
+      ],
+      "created_at": "2026-03-02T09:00:10Z",
+      "summary": "Acme is a logistics company.",
+      "attributes": {}
+    },
+    {
+      "uuid": "5f0d3c1e-0000-4000-8000-0000000000a1",
+      "name": "Alex",
+      "group_id": "alex",
+      "labels": [
+        "Entity",
+        "Person"
+      ],
+      "created_at": "2026-03-02T09:00:10Z",
+      "summary": "Alex works at Acme as a data engineer and lives in Lisbon.",
+      "attributes": {}
+    }
+  ],
+  "episodes": [
+    {
+      "uuid": "5f0d3c1e-0000-4000-8000-000000000e01",
+      "name": "onboarding chat",
+      "group_id": "alex",
+      "labels": [],
+      "created_at": "2026-03-02T09:00:05Z",
+      "source": "message",
+      "source_description": "support chat",
+      "content": "user: I moved from Porto to Lisbon in March and now work at Acme.",
+      "valid_at": "2026-03-02T09:00:00Z",
+      "entity_edges": [],
+      "episode_metadata": null
+    }
+  ],
+  "communities": []
+}

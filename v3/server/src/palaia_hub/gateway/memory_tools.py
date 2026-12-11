@@ -14,9 +14,10 @@ sends another tool's exported files in batches, and the import core
 :meth:`~palaia_hub.gateway.vault_protocol.VaultService.import_files`) maps
 and writes them, exactly as for the CLI and the dashboard upload. Issue
 #744 adds the guide an agent follows to get there: the ``migration_guide``
-resource and the ``import_guide`` tool, both serving
-:func:`palaia_hub.importers.guide.migration_guide`, and a pointer to it in
-the server instructions (:func:`migration_pointer`).
+resource (the whole text, :func:`palaia_hub.importers.guide.migration_guide`)
+and the ``import_guide`` tool (its general part, and with ``source`` that
+source's own steps too, issue #742), and a pointer to it in the server
+instructions (:func:`migration_pointer`).
 Deliverable #4 (tool ergonomics) is implemented here directly on each tool:
 
 - **Behavior annotations** (``readOnlyHint``/``destructiveHint``/
@@ -364,20 +365,45 @@ def migration_pointer(vaults: Sequence[VaultMountConfig]) -> str:
     )
 
 
+def _guide_header(vault: VaultMountConfig) -> str:
+    preview = compose_tool_name(vault.namespace, "import_preview")
+    apply = compose_tool_name(vault.namespace, "import_apply")
+    return (
+        f"> Served by the palaia memory {vault.name!r}. Its import tools are "
+        f"`{preview}` and `{apply}`; every memory has its own.\n\n"
+    )
+
+
 def migration_guide_for(vault: VaultMountConfig) -> str:
-    """The migration guide as one memory serves it: a line naming this
-    memory's own import tools, then the guide."""
+    """The whole migration guide as one memory serves it (the resource): a
+    line naming this memory's own import tools, then the guide."""
     # Imported here, not at module level: the import core's runner uses this
     # package's `inbox` module, so a module-level import would be circular
     # (same as wiring.EngineVaultService.import_files).
     from ..importers.guide import migration_guide
 
-    preview = compose_tool_name(vault.namespace, "import_preview")
-    apply = compose_tool_name(vault.namespace, "import_apply")
-    return (
-        f"> Served by the palaia memory {vault.name!r}. Its import tools are "
-        f"`{preview}` and `{apply}`; every memory has its own.\n\n{migration_guide()}"
-    )
+    return _guide_header(vault) + migration_guide()
+
+
+def import_guide_for(vault: VaultMountConfig, source: str | None = None) -> str:
+    """What ``import_guide`` answers: the header line and the general part,
+    then, with ``source``, that source's own steps (issue #742). Without
+    ``source``, the names that have steps close the answer; a name without
+    steps says so instead of failing, since its table row is all there is."""
+    from ..importers.guide import general_guide, source_page, source_pages
+
+    text = _guide_header(vault) + general_guide().rstrip() + "\n"
+    name = (source or "").strip()
+    if not name:
+        names = ", ".join(f"`{n}`" for n in source_pages())
+        return f"{text}\nSources with their own steps: {names}.\n"
+    page = source_page(name)
+    if page is None:
+        return (
+            f"{text}\nNo steps of its own for `{name}`: its row in the Sources table "
+            "says what to send. Check the name against the table's `source` column.\n"
+        )
+    return f"{text}\n{page}"
 
 
 class ImportGuideResult(BaseModel):
@@ -1087,21 +1113,34 @@ def build_vault_server(
             "How to bring the user's existing memory from another tool or app "
             "into palaia (Claude Code, ChatGPT, claude.ai, Obsidian, Notion, "
             "Mem0, a palaia v2 store and more): what to ask first, where each "
-            "tool keeps its data and how to get it out, which way to import it, "
-            "what gets lost, and the export prompts for chat apps. Call it "
-            "before the first import, whenever the user wants to move, import "
-            "or bring along an old memory or notes. Writes nothing."
+            "tool keeps its data and how to get it out, which way to import it "
+            "and what gets lost. Call it before the first import, whenever the "
+            "user wants to move, import or bring along an old memory or notes; "
+            "call it again with `source` for a source's own export steps, "
+            "script or chat-app prompt. Writes nothing."
         ),
         annotations=ToolAnnotations(
             readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False
         ),
     )
-    async def import_guide() -> ToolResult:
+    async def import_guide(
+        source: Annotated[
+            str,
+            Field(
+                default="",
+                description=(
+                    "The source's name from the guide's table (such as `mem0`, "
+                    "`chatgpt`, `zep`) to get its own export steps, script or "
+                    "prompt as well. Leave empty for the guide itself."
+                ),
+            ),
+        ] = "",
+    ) -> ToolResult:
         if (err := scope_error(IMPORT_GUIDE_TOOL)) is not None:
             return err
         return _ok(
             IMPORT_GUIDE_TOOL,
-            migration_guide_for(vault),
+            import_guide_for(vault, source),
             ImportGuideResult(
                 memory=vault.name,
                 preview_tool=import_preview_tool_name,
@@ -1157,10 +1196,10 @@ def build_vault_server(
             "exported from another tool (a palaia v2 store, a basic-memory "
             "vault, ...): send the files in batches, show the user the "
             "preview, and apply only with their go. Repeating a batch is "
-            "safe; what was imported before is skipped. **import_guide** (the "
-            "same text as the migration_guide resource) says what to ask "
-            "first and how to get each tool's data out: read it before the "
-            "first import.\n\n"
+            "safe; what was imported before is skipped. **import_guide** says "
+            "what to ask first and how to get each tool's data out (with "
+            "`source`, that source's own steps; the migration_guide resource "
+            "holds all of it): read it before the first import.\n\n"
             "## Reading a search result\n"
             "`search` tells you *how* every hit was found, so you can weigh "
             "it: each hit's `matched` lists its retrieval channel(s) — "
@@ -1198,6 +1237,7 @@ __all__ = [
     "MIGRATION_GUIDE_RESOURCE",
     "build_vault_server",
     "import_report_text",
+    "import_guide_for",
     "migration_guide_for",
     "migration_pointer",
     "vault_identity_block",

@@ -12,6 +12,24 @@ capability a user would notice.
 
 ## Unreleased
 
+### Import
+
+- **Bring your memory from Zep, Graphiti, Supermemory, Honcho, Hindsight
+  and Letta agent files.** Where a service needs a key, a short export
+  script runs on your own computer, so the key stays there, and palaia
+  imports the files it writes. Facts, summaries and memories land as
+  entries to file, with their ids, dates and validity kept; replaced,
+  expired, forgotten and invalidated ones are left out unless you ask for
+  them, and so are the conversations a graph was built from. A Letta `.af`
+  file brings each agent's memory blocks as notes, not its chat history.
+  Supermemory is read through its v5 API, since v3 and v4 shut down on
+  2026-12-31. (#742)
+- **Your AI gets each source's export steps when it needs them.** The
+  migration guide your AI reads now gives the general steps first; for a
+  source with its own export script or chat-app prompt, the AI asks the
+  guide for that source and gets exactly those steps. The `palaia-migrate`
+  skill stays one short page. (#742)
+
 ### Releases
 
 - **The release build no longer hangs on the dashboard.** The dashboard is

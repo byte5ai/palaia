@@ -44,9 +44,13 @@ user's own files has no license implications — ADR-002.)
    agent three ways: the per-memory resource `guide://<vault key>/
    migration_guide` next to `ai_assistant_guide` (a profile mounts it as
    `guide://<namespace>/<vault key>/migration_guide`), the read-only tool
-   `<ns>_import_guide` (the same text; a model reaches tools in every
-   client, resources only where the app hands them over), and the skill
-   `clients/skills/palaia-migrate`, whose body is the guide verbatim. The
+   `<ns>_import_guide` (a model reaches tools in every client, resources
+   only where the app hands them over), and the skill
+   `clients/skills/palaia-migrate`. Since #742 the guide is a general part
+   plus one page per source with its own export steps
+   (`importers/guide_sources/<source>.md`): the resource serves all of it,
+   the tool the general part and, with `source`, that source's page, and the
+   skill's body is the general part verbatim, so it stays one loadable page. The
    server instructions carry a MIGRATION paragraph that names the tool and
    the resource in the words a user says it, in English and German ("bring
    my old memory into palaia", "Hol mein altes Gedächtnis nach palaia"); not

@@ -1,0 +1,25 @@
+## claude.ai export prompt
+
+The user pastes the prompt into a new chat in that app and gives you the
+whole answer. If the app says entries remain, ask it to go on and send the
+rest as another file. The prompts are not yet tried on real accounts: check
+the answer has one memory per line before you send it.
+
+```text
+I'm moving my memory to palaia and need a complete export. Write out every memory you have about me verbatim, exactly as it appears in your memory, topic by topic, including the lines kept under a History heading, plus every instruction I have given you about how to respond. Preserve my words verbatim where possible. Do not summarize, merge or leave out any entry.
+
+Output everything in one single code block, in exactly this format:
+
+palaia-export: claude-ai
+## Category
+[YYYY-MM-DD] - memory
+
+Rules for the code block:
+- The first line is exactly "palaia-export: claude-ai".
+- Use the name of each memory topic as a heading on its own line starting with "## ". Put the lines a topic keeps under History below a line "### History" under that topic.
+- One memory per line. Never wrap a memory onto a second line, never nest lists, no blank lines between memories.
+- Start each memory line with the date it was saved, in square brackets as YYYY-MM-DD, or [unknown] when you do not know it, then " - ", then the memory.
+- Keep every memory in the language it was saved in.
+
+After the code block, say whether this is the complete set or whether any entries remain.
+```

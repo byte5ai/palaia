@@ -1,0 +1,45 @@
+{
+  "workspace": "hermes",
+  "items": [
+    {
+      "id": "Kq3vT8xP2mN7wR4y",
+      "content": "alex is a backend developer who mostly writes Go.",
+      "observer_id": "alex",
+      "observed_id": "alex",
+      "session_id": "hermes-home-alex-code",
+      "level": "explicit",
+      "source_ids": [],
+      "source_message_ids": ["msg_8Fh2kL9q", "msg_8Fh2kM1r"],
+      "times_derived": 3,
+      "created_at": "2026-10-14T18:22:05.412000Z"
+    },
+    {
+      "id": "Zb6cD1eF5gH9jK2l",
+      "content": "alex prefers answers without preamble.",
+      "observer_id": "hermes",
+      "observed_id": "alex",
+      "session_id": null,
+      "level": "inductive",
+      "source_ids": ["Kq3vT8xP2mN7wR4y", "Wm4nP7qR1sT5uV8x"],
+      "source_message_ids": null,
+      "times_derived": 1,
+      "created_at": "2026-11-02T03:10:44.003000Z"
+    },
+    {
+      "id": "Wm4nP7qR1sT5uV8x",
+      "content": "alex said they moved to Lisbon, but earlier said they live in Porto.",
+      "observer_id": "alex",
+      "observed_id": "alex",
+      "session_id": "hermes-home-alex-chat",
+      "level": "contradiction",
+      "source_ids": ["Pa1sD4fG7hJ0kL3z", "Qw2eR5tY8uI1oP4a"],
+      "source_message_ids": null,
+      "times_derived": 1,
+      "created_at": "2026-11-05T03:12:00Z"
+    }
+  ],
+  "total": 3,
+  "page": 1,
+  "size": 100,
+  "pages": 1
+}

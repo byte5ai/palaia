@@ -48,7 +48,7 @@ fits:
   Code, Codex, Gemini CLI, a desktop app with file access): read what the
   table names and send it (step 3). Ask before reading outside the project.
 - **You can only chat** (claude.ai, ChatGPT, Gemini on the web or phone):
-  for a chat app's memory, give the user its export prompt (below); they
+  for a chat app's memory, give the user its export prompt (its steps); they
   paste it into a new chat in that app and paste the answer back to you
   to send (step 3).
   For files, the user zips the export and uploads it in the palaia
@@ -100,7 +100,8 @@ from each project's own folder, two `CLAUDE.md` would share a path and
 palaia would leave out the second as imported before. A tool's folders may
 then take several calls, each folder's files in one. Apart from them, only
 exports read file by file (palaia v2, basic-memory, Evernote, Roam
-Research, Apple Notes, Mem0, the chat apps) may take several calls: each
+Research, Apple Notes, Mem0, Zep, Graphiti, Supermemory, Honcho,
+Hindsight, Letta agent files, the chat apps) may take several calls: each
 stands on its own, so they add up, and repeating one after an error is
 harmless. A pasted chat-app answer is one file:
 `{"path": "chatgpt-memory.txt", "text": "<the whole answer>"}`. If a call is
@@ -123,18 +124,26 @@ refused because your connection may not write, take the dashboard route.
 no importer yet, built when users ask. **no way out**: the tool has no
 export at all.
 
+Where a row says **its steps**, the source has an export step, script or
+prompt of its own: call the memory's `import_guide` tool (for example
+`work_memory_import_guide`) with `source` set to that name; it returns this
+guide plus those steps. Give them to the user exactly as they come.
+
 | Source | Status | `source` | Where it is, what to send | Notes |
 |---|---|---|---|---|
 | palaia v2 | supported | `v2` | The `.palaia/` folder: in the project or a folder above it, `~/.palaia`, `~/.openclaw/workspace/.palaia`, or where `PALAIA_HOME` points. Send `hot/`, `warm/` and `cold/` with their files. | v2 tasks become entries for review. An entry without `id` or with an empty body is reported. |
 | basic-memory | supported | `basic-memory` | The project folder, by default `~/basic-memory`; `basic-memory project list` shows each project's folder. Send the `.md` files. | Attachments and other non-Markdown files are reported, not imported. |
-| MemPalace facts (its knowledge graph) | supported | `mempalace` | The answers of MemPalace's `mempalace_kg_timeline` tool, saved as files: see "MemPalace facts" below. | Each fact becomes an entry for review; facts that ended come as history. `destination` `note` writes one note per subject, only from a complete listing. Lost: confidence, source drawer and file, extraction time, entity types. |
+| MemPalace facts (its knowledge graph) | supported | `mempalace` | The answers of MemPalace's `mempalace_kg_timeline` tool, saved as files: see its steps. | Each fact becomes an entry for review; facts that ended come as history. `destination` `note` writes one note per subject, only from a complete listing. Lost: confidence, source drawer and file, extraction time, entity types. |
 | MemPalace drawers | supported | `mempalace-export` | The folder `mempalace export <folder>` writes. | Each drawer becomes an entry for review; `destination` `note` files them as notes. `index.md` is left out. |
-| Mem0 | supported | `mem0` | JSON files of Mem0's own listing, made on the user's computer: see "Mem0" below. The API key stays there. | Each memory becomes an entry for review; `destination` `note` files them as notes. Replaced and expired memories are left out; `options` `{"superseded": "include"}` or `{"expired": "include"}` bring them (import tools and shell only, not the dashboard). |
-| Zep | on demand | — | Its API, per user graph. | No importer yet. |
-| Supermemory | on demand | — | Hosted, behind its API. | No importer yet. |
+| Mem0 | supported | `mem0` | JSON files of Mem0's own listing, made on the user's computer: see its steps. The API key stays there. | Each memory becomes an entry for review; `destination` `note` files them as notes. Replaced and expired memories are left out; `options` `{"superseded": "include"}` or `{"expired": "include"}` bring them (import tools and shell only, not the dashboard). |
+| Zep | supported | `zep` | One JSON file per user, made by the Zep export script on the user's computer: see its steps. The API key stays there. | Each fact and summary becomes an entry for review; `destination` `note` files them as notes. Replaced and expired facts are left out (`options` `{"superseded": "include"}`, `{"expired": "include"}` bring them); the conversations the graph was built from only with `{"episodes": "include"}`. |
+| Graphiti | supported | `graphiti` | One JSON file per `group_id`, made by the Graphiti export script with the app's own database connection: see its steps. | As Zep. |
+| Supermemory | supported | `supermemory` | Pages of its v5 list API, made by the Supermemory export script on the user's computer: see its steps. The API key stays there. | Each memory becomes an entry for review. Older versions and forgotten memories are left out (`superseded`, `expired` options). Its v3/v4 API shuts down on 2026-12-31. |
 | OpenClaw LanceDB memory (`memory-lancedb` plugin) | on demand | — | `~/.openclaw/memory/lancedb`; `openclaw ltm list` shows it. | No importer yet. The OpenClaw workspace files import with `openclaw`. |
-| Letta agent file (`.af`) | on demand | — | A legacy Letta export. | No importer yet. Current Letta keeps memory as files: `letta`. |
-| Hermes memory providers (Honcho, Hindsight, Supermemory, OpenViking, Holographic) | on demand | — | Each provider's own backend. | No importer yet. Hermes' own files import with `hermes`, its Mem0 provider with `mem0`. |
+| Letta agent file (`.af`) | supported | `letta-af` | `.af` files: in Letta's ADE, Export, or `client.agents.export_file(agent_id=...)` in the SDK. | One note per memory block; message history, tools and settings are left out. Current Letta keeps memory as files: `letta`. |
+| Hermes memory provider Honcho | supported | `honcho` | Conclusions and peer cards, made by the Honcho export script where the key or the self-hosted server is: see its steps. | Each conclusion and peer card becomes an entry for review. |
+| Hermes memory provider Hindsight | supported | `hindsight` | The pages of `hindsight memory list`, in a folder named after the bank: see its steps. | Each memory becomes an entry for review; invalidated ones are left out (`superseded` option). |
+| Hermes memory providers OpenViking, Holographic | on demand | — | OpenViking: `ov export viking://user/<user>/memories <file>.ovpack`. Holographic: `$HERMES_HOME/memory_store.db`. | No importer yet. Hermes' own files import with `hermes`, its Mem0 and Supermemory providers with `mem0` and `supermemory`. |
 | Claude Code | supported | `claude-code` | `~/.claude/`: `CLAUDE.md`, `rules/`, the auto memory in `projects/<project>/memory/`. In a project: `CLAUDE.md`, `.claude/CLAUDE.md`, `CLAUDE.local.md`, `.claude/rules/`. Markdown files only; never `settings.json`, session logs or credentials. | Instruction files become rule notes. `@path` imports stay as written. |
 | OpenAI Codex | supported | `codex` | `~/.codex/` (or `$CODEX_HOME`): the `memories/` or `memories_v2/` folder. | Generated files without a documented format, read as the current Codex writes them. `skills/` is left out. |
 | Gemini CLI | supported | `gemini-cli` | `~/.gemini/`: `GEMINI.md` and the project memories in `tmp/<project>/memory/`. In a project: `GEMINI.md`. | `@file` imports stay as written. A context file renamed through `context.fileName` (such as `AGENTS.md`) imports with `markdown`. |
@@ -144,9 +153,9 @@ export at all.
 | Hermes Agent | supported | `hermes` | `~/.hermes/memories/` (`MEMORY.md`, `USER.md`); profiles in `~/.hermes/profiles/<name>/memories/`. | One note per entry. Entries carry no dates: the files' times are used. |
 | Letta | supported | `letta` | The agent's memory folder, `~/.letta/agents/<id>/memory/`. | Dates are the files' times (Letta keeps them only in its git history). `skills/` is left out. |
 | Windsurf rules | supported | `markdown` | The rule files the user points you to (Markdown on disk). | Windsurf's memories have no way out (below). |
-| claude.ai | supported | `claude-ai` | The answer to the claude.ai export prompt (below), run once in a chat outside any project and once inside each project whose memory should come along. | Each memory becomes an entry for review. |
-| ChatGPT | supported | `chatgpt` | The answer to the ChatGPT export prompt (below). | Each memory becomes an entry for review. |
-| Gemini app | supported | `gemini-app` | The answer to the Gemini export prompt (below). | Each memory becomes an entry for review. |
+| claude.ai | supported | `claude-ai` | The answer to the claude.ai export prompt (its steps), run once in a chat outside any project and once inside each project whose memory should come along. | Each memory becomes an entry for review. |
+| ChatGPT | supported | `chatgpt` | The answer to the ChatGPT export prompt (its steps). | Each memory becomes an entry for review. |
+| Gemini app | supported | `gemini-app` | The answer to the Gemini export prompt (its steps). | Each memory becomes an entry for review. |
 | GitHub Copilot memory | no way out | — | View and delete only, no export, no API. | Tell the user it cannot come along. |
 | Windsurf memories | no way out | — | View and edit only, per workspace. | Windsurf rules are files: see above. |
 | Obsidian | supported | `obsidian` | The library folder (it holds `.obsidian/`). | Attachments, `.canvas` and `.base` files are reported, not imported. |
@@ -162,138 +171,6 @@ export at all.
 | Bear | supported | `bear` | A backup: on a Mac File, Backup Notes; on iPhone or iPad the sidebar's more menu, Backup all notes. The `.bear2bk` file is a zip: the dashboard takes it renamed to `.zip`, the shell as it is. | Keeps tags, dates, archived and pinned. Attachments are named, not imported; locked and trashed notes are left out. A Markdown export imports with `markdown`, without dates. |
 | Apple Notes | supported | `apple-notes` | Notes exports one note at a time only, so palaia's export script reads them all on the Mac (it changes nothing in Notes; offer to show it first; the first run asks to let Terminal control Notes): `curl -fsSLo apple-notes-export.js https://raw.githubusercontent.com/byte5ai/palaia/main/v3/clients/apple-notes/apple-notes-export.js` then `osascript -l JavaScript apple-notes-export.js apple-notes-export`. Send the folder `apple-notes-export/`. | Keeps folders and dates. Pictures are saved as files and named, not imported; a locked note is reported: unlock it in Notes and export again. |
 | Any Markdown folder | supported | `markdown` | Any folder of `.md` files. | Title from `title`, the first heading or the file name. Other files are left out. |
-
-## Chat app export prompts
-
-The user pastes the prompt into a new chat in that app and gives you the
-whole answer. If the app says entries remain, ask it to go on and send the
-rest as another file. The prompts are not yet tried on real accounts: check
-the answer has one memory per line before you send it.
-
-claude.ai (`claude-ai`):
-
-```text
-I'm moving my memory to palaia and need a complete export. Write out every memory you have about me verbatim, exactly as it appears in your memory, topic by topic, including the lines kept under a History heading, plus every instruction I have given you about how to respond. Preserve my words verbatim where possible. Do not summarize, merge or leave out any entry.
-
-Output everything in one single code block, in exactly this format:
-
-palaia-export: claude-ai
-## Category
-[YYYY-MM-DD] - memory
-
-Rules for the code block:
-- The first line is exactly "palaia-export: claude-ai".
-- Use the name of each memory topic as a heading on its own line starting with "## ". Put the lines a topic keeps under History below a line "### History" under that topic.
-- One memory per line. Never wrap a memory onto a second line, never nest lists, no blank lines between memories.
-- Start each memory line with the date it was saved, in square brackets as YYYY-MM-DD, or [unknown] when you do not know it, then " - ", then the memory.
-- Keep every memory in the language it was saved in.
-
-After the code block, say whether this is the complete set or whether any entries remain.
-```
-
-ChatGPT (`chatgpt`):
-
-```text
-I'm moving my memory to palaia and need a complete export. List every saved memory you have stored about me, everything you have learned about me from past conversations, and my custom instructions. Preserve my words verbatim where possible. Do not summarize, merge or leave out any entry.
-
-Output everything in one single code block, in exactly this format:
-
-palaia-export: chatgpt
-## Category
-[YYYY-MM-DD] - memory
-
-Rules for the code block:
-- The first line is exactly "palaia-export: chatgpt".
-- Group the memories under these headings, each on its own line starting with "## ": Instructions (how I want you to respond: tone, format, style, "always do X", "never do Y"), Personal details (name, location, job, family, interests), Projects and goals (including recurring topics), Tools and languages (including frameworks), Preferences and corrections (what I corrected in your behaviour), Other. Leave out a heading that has nothing under it.
-- One memory per line. Never wrap a memory onto a second line, never nest lists, no blank lines between memories.
-- Start each memory line with the date it was saved, in square brackets as YYYY-MM-DD, or [unknown] when you do not know it, then " - ", then the memory.
-- Keep every memory in the language it was saved in.
-
-After the code block, say whether this is the complete set or whether any entries remain.
-```
-
-Gemini app (`gemini-app`):
-
-```text
-I'm moving my memory to palaia and need a complete export. List everything you remember about me: every fact I asked you to remember or you learned from our past chats, and all of my instructions for Gemini. Preserve my words verbatim where possible. Do not summarize, merge or leave out any entry.
-
-Output everything in one single code block, in exactly this format:
-
-palaia-export: gemini-app
-## Category
-[YYYY-MM-DD] - memory
-
-Rules for the code block:
-- The first line is exactly "palaia-export: gemini-app".
-- Group the memories under these headings, each on its own line starting with "## ": Instructions (how I want you to respond: tone, format, style, "always do X", "never do Y"), Personal details (name, location, job, family, interests), Projects and goals (including recurring topics), Tools and languages (including frameworks), Preferences and corrections (what I corrected in your behaviour), Other. Leave out a heading that has nothing under it.
-- One memory per line. Never wrap a memory onto a second line, never nest lists, no blank lines between memories.
-- Start each memory line with the date it was saved, in square brackets as YYYY-MM-DD, or [unknown] when you do not know it, then " - ", then the memory.
-- Keep every memory in the language it was saved in.
-
-After the code block, say whether this is the complete set or whether any entries remain.
-```
-
-## MemPalace facts
-
-Connected to MemPalace yourself: call `mempalace_kg_timeline` without
-`entity`, `limit` 100, `offset` 0, 100, 200, ... until `offset` reaches the
-answer's `total`, and save each answer's text unchanged as its own file
-(`kg-timeline-000.json`, `kg-timeline-100.json`, ...). Otherwise the user
-runs this where MemPalace is installed (`python` is MemPalace's; `--palace
-<path>` after `mempalace.mcp_server` for another palace; raise `9900` for
-more than 10,000 facts):
-
-```bash
-mkdir -p mempalace-kg
-{
-  echo '{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"palaia-export","version":"1"}}}'
-  for offset in $(seq 0 100 9900); do
-    echo "{\"jsonrpc\":\"2.0\",\"id\":$((offset + 1)),\"method\":\"tools/call\",\"params\":{\"name\":\"mempalace_kg_timeline\",\"arguments\":{\"limit\":100,\"offset\":$offset}}}"
-  done
-} | python -m mempalace.mcp_server > mempalace-kg/kg-timeline.jsonl
-```
-
-Send every page of one listing in the same call, nothing else of
-MemPalace's: pages missing from a call are reported as missing.
-
-## Mem0
-
-The export runs on the user's computer, where the key or the store is, into
-a folder `mem0-export/`. Open source (`from mem0 import Memory`), with the
-app's config, for every `user_id` (or `agent_id`, `run_id`) to bring;
-`show_expired=True` only if expired memories should come too:
-
-```python
-import json
-from mem0 import Memory
-
-m = Memory.from_config(config)  # the config your app uses
-for user in ["alice"]:  # every user_id (or agent_id / run_id) to bring
-    result = m.get_all(filters={"user_id": user}, top_k=100000)
-    with open(f"mem0-export/{user}.json", "w", encoding="utf-8") as f:
-        json.dump(result, f, ensure_ascii=False, indent=2)
-```
-
-Platform, Python SDK (key from `MEM0_API_KEY` there), one file per page:
-
-```python
-import json
-from mem0 import MemoryClient
-
-client = MemoryClient()
-page = 1
-while True:
-    result = client.get_all(filters={"user_id": "alice"}, page=page, page_size=100)
-    with open(f"mem0-export/alice-{page:03d}.json", "w", encoding="utf-8") as f:
-        json.dump(result, f, ensure_ascii=False, indent=2)
-    if not result.get("next"):
-        break
-    page += 1
-```
-
-Platform, Mem0 CLI (keeps less of each memory than the SDK): `mem0 list
---user-id alice --page 1 --page-size 100 --output json >
-mem0-export/alice-001.json`, then page 2 and on until one has fewer than 100.
 
 ## Per-model notes
 
