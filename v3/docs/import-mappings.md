@@ -9,10 +9,12 @@
 > byte-exact vault output and report in `expected/` — exercised by
 > `server/tests/importers/`.
 >
-> Agents learn these facts from the migration guide,
-> `server/src/palaia_hub/importers/migration_guide.md` (SPEC-111 deliverable
-> 7), and people from the docs page "Bring your existing memory". A new
-> source updates both in the same change;
+> Agents learn these facts from the migration guide (SPEC-111 deliverable
+> 7): its general part, `server/src/palaia_hub/importers/migration_guide.md`,
+> holds the source table, and a source with export steps of its own keeps
+> them in `importers/guide_sources/<source>.md`. People learn them from the
+> docs page "Bring your existing memory". A new source updates both in the
+> same change;
 > `server/tests/importers/test_migration_guide.py` fails until it does, and
 > checks the guide's export commands against the blocks on this page.
 

@@ -316,10 +316,16 @@
       "readOnlyHint": true,
       "title": null
     },
-    "description": "A palaia memory vault.\n\nHow to bring the user's existing memory from another tool or app into palaia (Claude Code, ChatGPT, claude.ai, Obsidian, Notion, Mem0, a palaia v2 store and more): what to ask first, where each tool keeps its data and how to get it out, which way to import it, what gets lost, and the export prompts for chat apps. Call it before the first import, whenever the user wants to move, import or bring along an old memory or notes. Writes nothing.",
+    "description": "A palaia memory vault.\n\nHow to bring the user's existing memory from another tool or app into palaia (Claude Code, ChatGPT, claude.ai, Obsidian, Notion, Mem0, a palaia v2 store and more): what to ask first, where each tool keeps its data and how to get it out, which way to import it and what gets lost. Call it before the first import, whenever the user wants to move, import or bring along an old memory or notes; call it again with `source` for a source's own export steps, script or chat-app prompt. Writes nothing.",
     "input_schema": {
       "additionalProperties": false,
-      "properties": {},
+      "properties": {
+        "source": {
+          "default": "",
+          "description": "The source's name from the guide's table (such as `mem0`, `chatgpt`, `zep`) to get its own export steps, script or prompt as well. Leave empty for the guide itself.",
+          "type": "string"
+        }
+      },
       "type": "object"
     }
   },

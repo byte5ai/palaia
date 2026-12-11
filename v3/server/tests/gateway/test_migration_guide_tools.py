@@ -1,10 +1,11 @@
 """Issue #744: how a connected agent finds the migration guide.
 
-Three ways, all serving :func:`palaia_hub.importers.guide.migration_guide`:
-the ``migration_guide`` resource next to ``ai_assistant_guide``, the
+Three ways: the ``migration_guide`` resource next to ``ai_assistant_guide``
+(the whole guide, :func:`palaia_hub.importers.guide.migration_guide`), the
 read-only ``import_guide`` tool (a model reaches tools in every client,
-resources only where the app hands them over), and a MIGRATION paragraph in
-the server instructions that names both, in the words a user says it in
+resources only where the app hands them over; its general part, and with
+``source`` that source's own steps, issue #742), and a MIGRATION paragraph
+in the server instructions that names both, in the words a user says it in
 English and German.
 """
 
@@ -20,7 +21,7 @@ from palaia_hub.gateway.build import build_gateway
 from palaia_hub.gateway.config import GatewayConfig, ProfileConfig, VaultMountConfig
 from palaia_hub.gateway.fake_vault import FakeVaultService
 from palaia_hub.gateway.memory_tools import build_vault_server
-from palaia_hub.importers.guide import migration_guide
+from palaia_hub.importers.guide import general_guide, migration_guide, source_pages
 
 pytestmark = pytest.mark.anyio
 
@@ -67,7 +68,11 @@ async def test_the_resource_serves_the_guide_under_its_name() -> None:
     assert "`work_memory_import_preview` and `work_memory_import_apply`" in content.text
 
 
-async def test_the_tool_serves_the_same_guide_and_writes_nothing() -> None:
+def _text(result: object) -> str:
+    return "".join(getattr(block, "text", "") for block in getattr(result, "content", []))
+
+
+async def test_the_tool_serves_the_general_part_and_writes_nothing() -> None:
     async with Client(_vault_server()) as client:
         tools = {t.name: t for t in await client.list_tools()}
         result = await client.call_tool_mcp("import_guide", {})
@@ -77,12 +82,32 @@ async def test_the_tool_serves_the_same_guide_and_writes_nothing() -> None:
     assert tool.annotations.readOnlyHint is True
     assert tool.annotations.destructiveHint is False
     assert not result.isError
-    text = "".join(getattr(block, "text", "") for block in result.content)
-    assert migration_guide() in text
+    text = _text(result)
+    assert general_guide().rstrip() in text
+    assert all(page not in text for page in source_pages().values())
+    # It names the sources that have steps, so the agent knows what to ask for.
+    assert all(f"`{name}`" in text for name in source_pages())
     assert result.structuredContent is not None
     assert result.structuredContent["memory"] == "work"
     assert result.structuredContent["preview_tool"] == "work_memory_import_preview"
     assert result.structuredContent["apply_tool"] == "work_memory_import_apply"
+
+
+async def test_the_tool_adds_a_sources_own_steps() -> None:
+    async with Client(_vault_server()) as client:
+        zep = await client.call_tool_mcp("import_guide", {"source": "zep"})
+        chatgpt = await client.call_tool_mcp("import_guide", {"source": "chatgpt"})
+        cursor = await client.call_tool_mcp("import_guide", {"source": "cursor"})
+
+    assert not zep.isError
+    assert general_guide().rstrip() in _text(zep)
+    assert _text(zep).endswith(source_pages()["zep"])
+    assert source_pages()["mem0"] not in _text(zep)
+    assert _text(chatgpt).endswith(source_pages()["chatgpt"])
+    # A source without a page of its own gets the guide and a plain answer.
+    assert not cursor.isError
+    assert general_guide().rstrip() in _text(cursor)
+    assert "No steps of its own for `cursor`" in _text(cursor)
 
 
 async def test_the_import_preview_points_at_the_guide() -> None:

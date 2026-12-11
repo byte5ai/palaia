@@ -24,6 +24,11 @@ capability a user would notice.
   file brings each agent's memory blocks as notes, not its chat history.
   Supermemory is read through its v5 API, since v3 and v4 shut down on
   2026-12-31. (#742)
+- **Your AI gets each source's export steps when it needs them.** The
+  migration guide your AI reads now gives the general steps first; for a
+  source with its own export script or chat-app prompt, the AI asks the
+  guide for that source and gets exactly those steps. The `palaia-migrate`
+  skill stays one short page. (#742)
 
 ### Releases
 
