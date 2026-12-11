@@ -317,7 +317,7 @@ flowchart LR
   client config file. The same holds for the user's own API credentials: agents,
   scripts and palaia agents call those APIs through palaia, which inserts the
   credential on the way out, so no agent or machine ever holds it
-  ([SPEC-705](specs/SPEC-705-credential-gateway.md), draft).
+  ([SPEC-705](specs/SPEC-705-credential-gateway.md)).
 - **Capability adaptation:** clients differ in MCP feature support; the gateway
   degrades gracefully per client (this is also where new spec features get adopted
   once, for all tools). Protocol stance (revised at the Phase-0 gate,

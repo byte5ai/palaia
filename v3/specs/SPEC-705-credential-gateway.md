@@ -5,7 +5,7 @@ phase: 7
 depends_on: [SPEC-302, SPEC-203, SPEC-205, SPEC-604, SPEC-703, SPEC-704]
 model: opus-5
 effort: high
-status: draft
+status: ready
 ---
 
 # SPEC-705: Credential gateway
@@ -69,7 +69,10 @@ custom header) and for known services; the Higgsfield API is the first
 preset, because it is the reference case of this SPEC.
 
 ## The gateway (hub)
-One component in the hub, used by all three ways in below:
+One component in the hub, built in the hub's own stack (Python, ADR-004)
+and used by all three ways in below. OneCLI (Apache-2.0), which uses the
+same placeholder-and-proxy pattern, is prior art only: no code from it and
+no runtime dependency on it.
 
 1. Identify the caller (device key, AI-app token, agent run token) and
    check the grant.
@@ -137,8 +140,9 @@ through the tools it was given" of SPEC-704's safety rules.
 
 ## Devices
 - **Add a device** (dashboard): shows one line to paste into the
-  device's terminal. It installs the `palaia` command and signs the device
-  in: with a browser sign-in where the device has a browser, otherwise
+  device's terminal. It needs nothing else on the device (no language
+  runtime to install first), installs the `palaia` command and signs the
+  device in: with a browser sign-in where the device has a browser, otherwise
   with a one-time code shown in the terminal and confirmed in the
   dashboard (the code expires after 10 minutes and works once).
 - The resulting **device key** is the only palaia secret on the device. It
@@ -148,11 +152,16 @@ through the tools it was given" of SPEC-704's safety rules.
 - A device key can use the gateway with that device's grants, nothing
   else: no memory, no tools, no admin. The dashboard lists devices with
   last use; revoking one is immediate.
-- The gateway endpoint for devices is reachable wherever `/mcp` is
-  (SPEC-205): on the LAN or tailnet in Locked mode, and through the cloud
-  entry in Cloud and Open mode, which adds the gateway path to the cloud
-  entry's allowed paths. Requests to it without a valid device key are
-  refused before any matching.
+- The gateway endpoint for devices, `/gateway`, is reachable wherever
+  `/mcp` is (SPEC-205): on the LAN or tailnet in Locked mode, and through
+  the cloud entry in Cloud and Open mode, so a device outside the user's
+  network (a laptop on the road, a rented server) can use its credentials.
+  The cloud entry gets this one more route; no new port, listener or
+  tunnel. Its body limit there follows the credential's size limit, not
+  the cloud entry's 16 MB for `/mcp`. Requests to it without a valid
+  device key are refused before any matching; repeated failures are
+  throttled like failed sign-ins (SPEC-205 rate limit, which counts
+  failures only).
 
 ## Safety (binding)
 1. No credential value in any tool result, response, log, journal, event
@@ -164,9 +173,38 @@ through the tools it was given" of SPEC-704's safety rules.
    rules plus the journal are the answer to it.
 4. Grants are explicit: a new credential is granted to nobody until the
    owner picks devices, AI apps or agents.
-5. The backup (SPEC-604) already contains the secret store and its key,
-   so a backup file grants every credential. The backup page says this
-   once credentials exist (see owner decision 3).
+5. A backup archive holds the secret store and its key (SPEC-604), so
+   once credentials exist every archive is encrypted with the owner's
+   backup password (next section). A copied archive without that password
+   grants nothing.
+
+## Backup encryption (extends SPEC-604)
+palaia writes archives without a person present (scheduled backups to a
+backup target, issues #297 and #438), so it must encrypt without knowing
+the password:
+- **Set once, in the dashboard.** The owner chooses a backup password
+  (typed twice; the page says plainly that a lost password makes every
+  archive written under it unrecoverable). palaia then creates a key pair,
+  keeps the public key, keeps the private key only encrypted with that
+  password, and forgets the password.
+- **When.** The first credential cannot be saved until a backup password
+  is set. The owner may set one earlier; from then on every archive is
+  encrypted: the dashboard download, scheduled runs of every backup
+  target, `palaia backup` on the command line, and `palaia_backup_run`.
+  A hub with neither credentials nor a backup password keeps SPEC-604's
+  plain archive, unchanged.
+- **Format.** The open age format (age-encryption.org/v1): the archive is
+  encrypted to the public key, and the password-encrypted private key
+  travels with every archive. Restoring needs only the archive and the
+  password, with palaia's own restore command or the standard `age` tool
+  (it accepts a password-encrypted key file with `-i`; checked against
+  the age README, 2026-12-12). No palaia server is needed to decrypt.
+- **Change.** Changing the password asks for the old one and re-encrypts
+  the private key; archives written earlier keep needing the old
+  password, and the page says so. A forgotten password can only be
+  replaced by a new key pair, which protects new archives only.
+- The password is never accepted or returned by any MCP tool and never
+  logged; MCP can only report whether one is set.
 
 ## MCP App question (MASTERPLAN §4 rule 8)
 Entering a credential is never an MCP App surface (security-sensitive).
@@ -194,7 +232,10 @@ acceptance criteria below.
 1. Credential model in the secret store, presets (bearer, custom header,
    Higgsfield API), dashboard screens: credentials, devices, journal.
 2. Gateway in the hub: matching, rules, insertion, redirect and echo
-   handling, streaming, journal, events.
+   handling, streaming, journal, events; the `/gateway` route on the cloud
+   entry (`deploy/nginx.conf.template` and the hub's own
+   `CLOUD_ENTRY_PREFIXES`, kept identical as before), the exposure
+   self-test and `docs/exposure.md` updated.
 3. Device sign-in (browser and one-time code), device keys, revocation.
 4. The `palaia` command for macOS, Linux and Windows: `palaia run`, the
    local helper and its per-device CA.
@@ -202,10 +243,13 @@ acceptance criteria below.
    creates a credential's shape and returns the dashboard link (SPEC-703
    family).
 6. Gateway grants for palaia agents (SPEC-704).
-7. Threat model update (`docs/security/threat-model.md`): credentials,
-   device keys, the helper CA, the gateway endpoint as assets and
-   boundaries.
-8. Docs page "Credentials": what it does, what it cannot prevent, setup
+7. Backup encryption: the backup password screen, encrypted archives on
+   every backup path, the restore command, `docs/backup-restore.md` and
+   its site page (restore with the password, with palaia or with `age`).
+8. Threat model update (`docs/security/threat-model.md`): credentials,
+   device keys, the helper CA, the gateway endpoint on the cloud entry and
+   the backup key pair as assets and boundaries.
+9. Docs page "Credentials": what it does, what it cannot prevent, setup
    per AI app and per device, the Higgsfield walkthrough.
 
 ## Acceptance criteria
@@ -228,6 +272,18 @@ acceptance criteria below.
       or returns a credential value (test over the whole tool catalog)
 - [ ] a certificate signed by the helper CA for a host outside its name
       constraints is rejected by the clients (test with a forged leaf)
+- [ ] cloud entry: in Cloud mode a device outside the LAN and tailnet
+      uses a credential through `/gateway`; in Locked mode the cloud entry
+      refuses it; a request without a device key is refused before
+      matching; the route lists of nginx and the hub stay identical (test)
+- [ ] backup: with a credential saved, every backup path writes an
+      encrypted archive; the archive holds no readable secret-store file;
+      e2e restore onto a fresh home with the password brings the
+      credential back and it works; the wrong password restores nothing;
+      the standard `age` tool decrypts the archive with the password
+- [ ] backup: no credential can be saved before a backup password is set;
+      a hub without credentials and without a password still writes
+      SPEC-604's plain archive
 - [ ] owner test: one credential used from an AI app, from scripts on two
       different machines and from a palaia agent; key rotated once in the
       dashboard, all three keep working
@@ -241,13 +297,10 @@ third-party APIs (only static keys and tokens here); a system-wide proxy
 or system-wide trust of the helper CA; changing `palaia_secret_set`
 (SPEC-703), which keeps its current behaviour for upstream credentials.
 
-## Owner decisions
-1. Device endpoint in Cloud and Open mode: add the gateway path to the
-   cloud entry's allowed paths, so devices outside the LAN or tailnet can
-   use credentials (recommended), or keep devices LAN/tailnet-only.
-2. Own gateway in the hub (recommended: same Python stack as the hub,
-   ADR-004) or build on OneCLI (open source, Apache-2.0, Rust), which uses
-   the same placeholder-and-proxy pattern.
-3. Backups once credentials exist: encrypt the backup archive with a
-   passphrase the owner chooses (recommended), or keep SPEC-604's
-   unencrypted archive and only warn.
+## Owner decisions (2026-12-12)
+1. Devices outside the LAN or tailnet can use credentials: the gateway
+   path is added to the cloud entry in Cloud and Open mode (see Devices).
+2. The gateway is built in the hub, in its own Python stack (ADR-004);
+   OneCLI is prior art only (see The gateway).
+3. Once credentials exist, backup archives are encrypted with a password
+   the owner chooses (see Backup encryption).
