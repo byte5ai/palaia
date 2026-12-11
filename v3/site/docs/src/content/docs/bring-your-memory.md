@@ -28,8 +28,8 @@ you don't need to know the details below.
   titles. Nothing is written until you say yes.
 - **It only adds.** Notes land in their own folder, `imported/<source>/`,
   in the memory you chose. What a chat app or a memory service remembered
-  about you (claude.ai, ChatGPT, Gemini, MemPalace, Mem0, Zep, Supermemory
-  and other memory services) comes in as
+  about you (claude.ai, ChatGPT, Gemini, MemPalace, Mem0, Zep, Supermemory,
+  OpenClaw's LanceDB memory and other memory services) comes in as
   short entries listed under **To file** in Memories, for a background
   process to file into notes (see [Your memory](/memory/)). That process
   runs an AI model, so it starts once you choose one under
@@ -92,7 +92,9 @@ at all.
 | Zep | supported | A listing your AI helps you make on your own computer with Zep's own tools, so your key stays there. |
 | Graphiti | supported | A listing made where your app runs, with Graphiti's own read functions. |
 | Supermemory | supported | A listing your AI helps you make on your own computer, so your key stays there. |
-| OpenClaw LanceDB memory (`memory-lancedb` plugin) | on demand | — |
+| OpenClaw LanceDB memory (`memory-lancedb` plugin) | supported | A listing your AI makes with OpenClaw's `openclaw ltm list` on your computer, one file per agent. |
+| OpenClaw Honcho memory (`openclaw-honcho` plugin) | supported | A listing your AI helps you make on your own computer, as for Honcho with Hermes. |
+| OpenClaw standing intents | on demand | — |
 | Letta agent file (`.af`) | supported | The `.af` file Letta exports; its memory blocks come in, not the chat history. |
 | Hermes memory provider Honcho | supported | A listing your AI helps you make on your own computer, so your key stays there. |
 | Hermes memory provider Hindsight | supported | A listing made with Hindsight's own command-line tool. |
@@ -102,7 +104,7 @@ at all.
 | Gemini CLI | supported | `GEMINI.md` and its memories in `~/.gemini/`. |
 | Cline | supported | The memory bank and rule files in your project. |
 | Cursor | supported | The rule files in your project. |
-| OpenClaw | supported | The memory files of its workspace, `~/.openclaw/workspace`. |
+| OpenClaw | supported | The memory files of every agent's workspace, its memory-wiki and Knowledge vaults, all under `~/.openclaw`. |
 | Hermes Agent | supported | Its memory files in `~/.hermes/memories/`. |
 | Letta | supported | The agent's memory folder in `~/.letta/agents/`. |
 | Windsurf rules | supported | The rule files, as plain Markdown. |

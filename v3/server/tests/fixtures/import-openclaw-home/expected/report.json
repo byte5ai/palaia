@@ -1,0 +1,351 @@
+{
+  "source": "openclaw",
+  "source_path": "fixture",
+  "vault": "golden",
+  "detected": false,
+  "dry_run": false,
+  "created": 20,
+  "already_imported": 0,
+  "unmappable": 44,
+  "total": 64,
+  "items": [
+    {
+      "source_path": "knowledge/stores/7d1c4b2e-8f3a-4e6b-9c5d-1a2b3c4d5e6f/vault/private/claims/pilot-decision.md",
+      "permalink": "imported/openclaw/knowledge/7d1c4b2e-8f3a-4e6b-9c5d-1a2b3c4d5e6f/private/claims/pilot-decision-mbadpbbikm",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "OpenClaw workspace decision -> imported/openclaw/knowledge/7d1c4b2e-8f3a-4e6b-9c5d-1a2b3c4d5e6f/private/claims/pilot-decision-mbadpbbikm",
+      "commit": true
+    },
+    {
+      "source_path": "knowledge/stores/7d1c4b2e-8f3a-4e6b-9c5d-1a2b3c4d5e6f/vault/private/companies/harbor-collective.md",
+      "permalink": "imported/openclaw/knowledge/7d1c4b2e-8f3a-4e6b-9c5d-1a2b3c4d5e6f/private/companies/harbor-collective-caeghlnlnd",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "OpenClaw workspace note -> imported/openclaw/knowledge/7d1c4b2e-8f3a-4e6b-9c5d-1a2b3c4d5e6f/private/companies/harbor-collective-caeghlnlnd",
+      "commit": true
+    },
+    {
+      "source_path": "knowledge/stores/7d1c4b2e-8f3a-4e6b-9c5d-1a2b3c4d5e6f/vault/private/meetings/planning.md",
+      "permalink": "imported/openclaw/knowledge/7d1c4b2e-8f3a-4e6b-9c5d-1a2b3c4d5e6f/private/meetings/planning-ljefoaaben",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "OpenClaw workspace note -> imported/openclaw/knowledge/7d1c4b2e-8f3a-4e6b-9c5d-1a2b3c4d5e6f/private/meetings/planning-ljefoaaben",
+      "commit": true
+    },
+    {
+      "source_path": "knowledge/stores/7d1c4b2e-8f3a-4e6b-9c5d-1a2b3c4d5e6f/vault/private/people/alex-rivera.md",
+      "permalink": "imported/openclaw/knowledge/7d1c4b2e-8f3a-4e6b-9c5d-1a2b3c4d5e6f/private/people/alex-rivera-eheinjgndm",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "OpenClaw workspace person -> imported/openclaw/knowledge/7d1c4b2e-8f3a-4e6b-9c5d-1a2b3c4d5e6f/private/people/alex-rivera-eheinjgndm",
+      "commit": true
+    },
+    {
+      "source_path": "knowledge/stores/7d1c4b2e-8f3a-4e6b-9c5d-1a2b3c4d5e6f/vault/private/projects/community-garden.md",
+      "permalink": "imported/openclaw/knowledge/7d1c4b2e-8f3a-4e6b-9c5d-1a2b3c4d5e6f/private/projects/community-garden-jhjkcpgadl",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "OpenClaw workspace project -> imported/openclaw/knowledge/7d1c4b2e-8f3a-4e6b-9c5d-1a2b3c4d5e6f/private/projects/community-garden-jhjkcpgadl",
+      "commit": true
+    },
+    {
+      "source_path": "knowledge/stores/7d1c4b2e-8f3a-4e6b-9c5d-1a2b3c4d5e6f/vault/private/relationships/alex-leads-garden.md",
+      "permalink": "imported/openclaw/knowledge/7d1c4b2e-8f3a-4e6b-9c5d-1a2b3c4d5e6f/private/relationships/alex-leads-garden-abllcmgdda",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "OpenClaw workspace note -> imported/openclaw/knowledge/7d1c4b2e-8f3a-4e6b-9c5d-1a2b3c4d5e6f/private/relationships/alex-leads-garden-abllcmgdda",
+      "commit": true
+    },
+    {
+      "source_path": "knowledge/stores/7d1c4b2e-8f3a-4e6b-9c5d-1a2b3c4d5e6f/vault/private/relationships/harbor-supports-garden.md",
+      "permalink": "imported/openclaw/knowledge/7d1c4b2e-8f3a-4e6b-9c5d-1a2b3c4d5e6f/private/relationships/harbor-supports-garden-ihbedgpgdh",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "OpenClaw workspace note -> imported/openclaw/knowledge/7d1c4b2e-8f3a-4e6b-9c5d-1a2b3c4d5e6f/private/relationships/harbor-supports-garden-ihbedgpgdh",
+      "commit": true
+    },
+    {
+      "source_path": "wiki/main/entities/priya-nair.md",
+      "permalink": "imported/openclaw/wiki/main/entities/priya-nair-ccjpnpdcha",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "OpenClaw workspace person -> imported/openclaw/wiki/main/entities/priya-nair-ccjpnpdcha",
+      "commit": true
+    },
+    {
+      "source_path": "wiki/main/inbox.md",
+      "permalink": "imported/openclaw/wiki/main/inbox-biemljemnh",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "OpenClaw workspace note -> imported/openclaw/wiki/main/inbox-biemljemnh",
+      "commit": true
+    },
+    {
+      "source_path": "wiki/main/sources/vendor-call.md",
+      "permalink": "imported/openclaw/wiki/main/sources/vendor-call-oiamonjiob",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "OpenClaw workspace note -> imported/openclaw/wiki/main/sources/vendor-call-oiamonjiob",
+      "commit": true
+    },
+    {
+      "source_path": "wiki/main/syntheses/freight-vendors.md",
+      "permalink": "imported/openclaw/wiki/main/syntheses/freight-vendors-ihjnbmjagh",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "OpenClaw workspace note -> imported/openclaw/wiki/main/syntheses/freight-vendors-ihjnbmjagh",
+      "commit": true
+    },
+    {
+      "source_path": "wiki/ops/sources/oncall.md",
+      "permalink": "imported/openclaw/wiki/ops/sources/oncall-hajamomeoc",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "OpenClaw workspace note -> imported/openclaw/wiki/ops/sources/oncall-hajamomeoc",
+      "commit": true
+    },
+    {
+      "source_path": "workspace/MEMORY.md",
+      "permalink": "imported/openclaw/workspace/memory-imbbljiobp",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "OpenClaw workspace note -> imported/openclaw/workspace/memory-imbbljiobp",
+      "commit": true
+    },
+    {
+      "source_path": "workspace/USER.md",
+      "permalink": "imported/openclaw/workspace/user-cidmdfmncn",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "OpenClaw workspace person -> imported/openclaw/workspace/user-cidmdfmncn",
+      "commit": true
+    },
+    {
+      "source_path": "workspace/memory/2026-12-10.md",
+      "permalink": "imported/openclaw/workspace/memory/entry-lakenbkced",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "OpenClaw workspace note -> imported/openclaw/workspace/memory/entry-lakenbkced",
+      "commit": true
+    },
+    {
+      "source_path": "workspace/memory/2026-12-11-1645.md",
+      "permalink": "imported/openclaw/workspace/memory/1645-gddpealdkc",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "OpenClaw workspace note -> imported/openclaw/workspace/memory/1645-gddpealdkc",
+      "commit": true
+    },
+    {
+      "source_path": "workspace/memory/2026-12-11-vendor-call.md",
+      "permalink": "imported/openclaw/workspace/memory/vendor-call-gecbhpedjn",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "OpenClaw workspace note -> imported/openclaw/workspace/memory/vendor-call-gecbhpedjn",
+      "commit": true
+    },
+    {
+      "source_path": "workspace/users/0b7f2c8e-5d1a-4c3e-9f6a-2e8d4b1c7a90/USER.md",
+      "permalink": "imported/openclaw/workspace/users/0b7f2c8e-5d1a-4c3e-9f6a-2e8d4b1c7a90/user-olmmejmcdf",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "OpenClaw workspace person -> imported/openclaw/workspace/users/0b7f2c8e-5d1a-4c3e-9f6a-2e8d4b1c7a90/user-olmmejmcdf",
+      "commit": true
+    },
+    {
+      "source_path": "workspace-ops/MEMORY.md",
+      "permalink": "imported/openclaw/workspace-ops/memory-copninbjki",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "OpenClaw workspace note -> imported/openclaw/workspace-ops/memory-copninbjki",
+      "commit": true
+    },
+    {
+      "source_path": "workspace-ops/memory/2026-12-11.md",
+      "permalink": "imported/openclaw/workspace-ops/memory/entry-ojjjdecocb",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "OpenClaw workspace note -> imported/openclaw/workspace-ops/memory/entry-ojjjdecocb",
+      "commit": true
+    }
+  ],
+  "skipped": [
+    {
+      "source_path": "knowledge/stores/7d1c4b2e-8f3a-4e6b-9c5d-1a2b3c4d5e6f/vault/private/README.md",
+      "reason": "not OpenClaw memory: only MEMORY.md, USER.md, memory/, memory-wiki and Knowledge vaults are imported"
+    },
+    {
+      "source_path": "knowledge/stores/7d1c4b2e-8f3a-4e6b-9c5d-1a2b3c4d5e6f/vault/private/RESOLVER.md",
+      "reason": "not OpenClaw memory: only MEMORY.md, USER.md, memory/, memory-wiki and Knowledge vaults are imported"
+    },
+    {
+      "source_path": "knowledge/stores/7d1c4b2e-8f3a-4e6b-9c5d-1a2b3c4d5e6f/vault/private/claims/pilot-size-early.md",
+      "reason": "OpenClaw Knowledge record sample_claim_pilot_size_early is superseded; only active records are imported (its history stays in the Knowledge vault)"
+    },
+    {
+      "source_path": "wiki/main/WIKI.md",
+      "reason": "memory-wiki vault overview (generated), not memory"
+    },
+    {
+      "source_path": "wiki/main/concepts/index.md",
+      "reason": "memory-wiki page index (generated), not memory"
+    },
+    {
+      "source_path": "wiki/main/entities/index.md",
+      "reason": "memory-wiki page index (generated), not memory"
+    },
+    {
+      "source_path": "wiki/main/index.md",
+      "reason": "memory-wiki page index (generated), not memory"
+    },
+    {
+      "source_path": "wiki/main/reports/claim-health.md",
+      "reason": "memory-wiki dashboard (generated), not memory"
+    },
+    {
+      "source_path": "wiki/main/reports/contradictions.md",
+      "reason": "memory-wiki dashboard (generated), not memory"
+    },
+    {
+      "source_path": "wiki/main/reports/index.md",
+      "reason": "memory-wiki dashboard (generated), not memory"
+    },
+    {
+      "source_path": "wiki/main/reports/lint.md",
+      "reason": "memory-wiki dashboard (generated), not memory"
+    },
+    {
+      "source_path": "wiki/main/reports/low-confidence.md",
+      "reason": "memory-wiki dashboard (generated), not memory"
+    },
+    {
+      "source_path": "wiki/main/reports/open-questions.md",
+      "reason": "memory-wiki dashboard (generated), not memory"
+    },
+    {
+      "source_path": "wiki/main/reports/person-agent-directory.md",
+      "reason": "memory-wiki dashboard (generated), not memory"
+    },
+    {
+      "source_path": "wiki/main/reports/privacy-review.md",
+      "reason": "memory-wiki dashboard (generated), not memory"
+    },
+    {
+      "source_path": "wiki/main/reports/provenance-coverage.md",
+      "reason": "memory-wiki dashboard (generated), not memory"
+    },
+    {
+      "source_path": "wiki/main/reports/relationship-graph.md",
+      "reason": "memory-wiki dashboard (generated), not memory"
+    },
+    {
+      "source_path": "wiki/main/reports/stale-pages.md",
+      "reason": "memory-wiki dashboard (generated), not memory"
+    },
+    {
+      "source_path": "wiki/main/sources/index.md",
+      "reason": "memory-wiki page index (generated), not memory"
+    },
+    {
+      "source_path": "wiki/main/syntheses/index.md",
+      "reason": "memory-wiki page index (generated), not memory"
+    },
+    {
+      "source_path": "wiki/ops/WIKI.md",
+      "reason": "memory-wiki vault overview (generated), not memory"
+    },
+    {
+      "source_path": "wiki/ops/concepts/index.md",
+      "reason": "memory-wiki page index (generated), not memory"
+    },
+    {
+      "source_path": "wiki/ops/entities/index.md",
+      "reason": "memory-wiki page index (generated), not memory"
+    },
+    {
+      "source_path": "wiki/ops/inbox.md",
+      "reason": "memory-wiki inbox as created, nothing written in it"
+    },
+    {
+      "source_path": "wiki/ops/index.md",
+      "reason": "memory-wiki page index (generated), not memory"
+    },
+    {
+      "source_path": "wiki/ops/reports/claim-health.md",
+      "reason": "memory-wiki dashboard (generated), not memory"
+    },
+    {
+      "source_path": "wiki/ops/reports/contradictions.md",
+      "reason": "memory-wiki dashboard (generated), not memory"
+    },
+    {
+      "source_path": "wiki/ops/reports/index.md",
+      "reason": "memory-wiki dashboard (generated), not memory"
+    },
+    {
+      "source_path": "wiki/ops/reports/low-confidence.md",
+      "reason": "memory-wiki dashboard (generated), not memory"
+    },
+    {
+      "source_path": "wiki/ops/reports/open-questions.md",
+      "reason": "memory-wiki dashboard (generated), not memory"
+    },
+    {
+      "source_path": "wiki/ops/reports/person-agent-directory.md",
+      "reason": "memory-wiki dashboard (generated), not memory"
+    },
+    {
+      "source_path": "wiki/ops/reports/privacy-review.md",
+      "reason": "memory-wiki dashboard (generated), not memory"
+    },
+    {
+      "source_path": "wiki/ops/reports/provenance-coverage.md",
+      "reason": "memory-wiki dashboard (generated), not memory"
+    },
+    {
+      "source_path": "wiki/ops/reports/relationship-graph.md",
+      "reason": "memory-wiki dashboard (generated), not memory"
+    },
+    {
+      "source_path": "wiki/ops/reports/stale-pages.md",
+      "reason": "memory-wiki dashboard (generated), not memory"
+    },
+    {
+      "source_path": "wiki/ops/sources/index.md",
+      "reason": "memory-wiki page index (generated), not memory"
+    },
+    {
+      "source_path": "wiki/ops/syntheses/index.md",
+      "reason": "memory-wiki page index (generated), not memory"
+    },
+    {
+      "source_path": "workspace/DREAMS.md",
+      "reason": "OpenClaw Dream Diary (generated review output), not memory"
+    },
+    {
+      "source_path": "workspace/memory/dreaming/light/2026-12-11.md",
+      "reason": "OpenClaw dreaming phase report (generated), not memory"
+    },
+    {
+      "source_path": "workspace/memory/imports/codex/MEMORY.md",
+      "reason": "copy of another tool's memory that OpenClaw imported; import that tool's own files instead"
+    },
+    {
+      "source_path": "workspace-ops/BOOTSTRAP.md",
+      "reason": "OpenClaw first-run ritual, not memory"
+    },
+    {
+      "source_path": "workspace-ops/IDENTITY.md",
+      "reason": "OpenClaw agent identity (name, vibe), not memory"
+    },
+    {
+      "source_path": "workspace-ops/SOUL.md",
+      "reason": "OpenClaw persona, not memory"
+    },
+    {
+      "source_path": "workspace-ops/USER.md",
+      "reason": "OpenClaw's USER.md template, never filled in; no memory in it"
+    }
+  ]
+}

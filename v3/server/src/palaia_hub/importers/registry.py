@@ -49,6 +49,7 @@ SOURCE_MODULES: tuple[str, ...] = (
     "honcho_source",
     "hindsight_source",
     "letta_af_source",
+    "openclaw_lancedb_source",
     "claude_ai_source",
     "chatgpt_source",
     "gemini_app_source",

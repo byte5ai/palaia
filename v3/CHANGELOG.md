@@ -96,6 +96,16 @@ capability a user would notice.
   Mirror. A note renamed or moved in the app stays one note when you import
   again. Locked, encrypted and trashed notes are listed with the reason
   instead of imported; attachments are named, not imported. (#743)
+- **All of OpenClaw comes along, every agent kept apart.** One import of
+  `~/.openclaw` brings every agent's workspace (each note says which
+  workspace and, where OpenClaw's folder name tells, which agent), the
+  personal `users/<profile>/USER.md` files, the memory-wiki vaults and the
+  Knowledge vaults; generated reports, wiki copies of memory files,
+  unfilled templates and no longer active Knowledge records are listed as
+  left out. Memories of OpenClaw's LanceDB plugin come in through the new
+  source `openclaw-lancedb`, from what `openclaw ltm list` prints on your
+  computer, as entries for review. The migration guide walks an AI through
+  it on the machine that runs OpenClaw. (#742)
 
 ### Fixed
 

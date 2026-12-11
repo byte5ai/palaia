@@ -22,7 +22,7 @@ Sections: [palaia v2](#palaia-v2--v3), [basic-memory](#basic-memory--v3),
 the [Markdown memories of other tools](#markdown-memories-from-other-tools-740)
 (AI tools and note apps), the
 [MemPalace knowledge graph](#mempalace-knowledge-graph--v3),
-[Mem0](#mem0--v3), the
+[Mem0](#mem0--v3), [OpenClaw's LanceDB memory](#openclaw-lancedb-memory--v3), the
 [memory services and graph databases](#memory-services-and-graph-databases-shared-rules-742)
 ([Zep](#zep--v3), [Graphiti](#graphiti--v3), [Supermemory](#supermemory--v3),
 [Honcho](#honcho--v3), [Hindsight](#hindsight--v3)),
@@ -45,8 +45,8 @@ in `research/basic-memory.md` and against v3's own grammar).
 All importers:
 
 - write only into a dedicated folder (`imported/<source>/`, e.g.
-  `imported/v2/`; v2 `task`s, the captures of MemPalace, Mem0 and the
-  memory services, and chat-app memories go to `inbox/` instead — see
+  `imported/v2/`; v2 `task`s, the captures of MemPalace, Mem0, OpenClaw's
+  LanceDB memory and the memory services, and chat-app memories go to `inbox/` instead — see
   below),
   so a review/rollback is "delete that folder and revert the commits", never
   a scan of the whole vault;
@@ -308,6 +308,7 @@ The levels:
 |---|---|---|
 | `mempalace` (#742) | a `mempalace_kg_timeline` result (`.json`/`.jsonl`) | 100 |
 | `mem0` (#742) | Mem0's CLI listing or `get_all` result; a bare list of Mem0 records | 100; 50 |
+| `openclaw-lancedb` (#742) | a JSON array whose rows carry exactly `id`, `text`, `importance`, `category`, `createdAt` (`openclaw ltm list`) | 90 |
 | `claude-ai`, `chatgpt`, `gemini-app` (#741) | a pasted export starting `palaia-export: <app>`; else one text in the strict memory-line shape (all three, so `auto` asks) | 100; 40 |
 | `evernote`, `roam` (#743) | an `.enex` file; a Roam JSON export | 100 |
 | `notion` (#743) | half the `.md`/`.csv` names or more ending in Notion's 32-hex-digit ID; some | 100; 30 |
@@ -316,7 +317,7 @@ The levels:
 | `mempalace-export` | a room file (`# wing / room` with `## <drawer>` sections) | 93 |
 | `codex` | `raw_memories.md` starting `# Raw Memories`, `memory_summary.md`, or a rollout summary starting `thread_id:` | 92 |
 | `hermes` | a `§` delimiter line in `MEMORY.md`/`USER.md`; else only those two files in a `memories/` folder | 91; 61 |
-| `openclaw` | `SOUL.md` or `IDENTITY.md` next to `MEMORY.md`, `USER.md` or `memory/` | 89 |
+| `openclaw` | `SOUL.md` or `IDENTITY.md` next to `MEMORY.md`, `USER.md` or `memory/`; a memory-wiki `WIKI.md`; a Knowledge record (`format: knowledge-record-v1`) | 89 |
 | `claude-code` | an auto-memory file with a memory `type` next to its `MEMORY.md` index; else `CLAUDE.md`, `CLAUDE.local.md`, `.claude/rules/` or a bare `memory/MEMORY.md` | 88; 40 |
 | `gemini-cli` | `## Gemini Added Memories` in a `GEMINI.md`, or `tmp/<project>/memory/MEMORY.md`; else a `GEMINI.md` or a bare `memory/MEMORY.md` | 87; 40 |
 | `letta` | a frontmatter-free `MEMORY.md` index next to files with exactly `name` and `description` (older format: `system/` files with a `description`) | 86 |
@@ -421,15 +422,66 @@ accepts) is read line by line. *Skipped*: `.md` files in `.cursor/rules/`
 (Cursor ignores them). Cursor's own Memories feature was removed in 2.1;
 nothing else to import.
 
-**OpenClaw** (`openclaw`; `~/.openclaw/workspace[-<agent>]`). `MEMORY.md`
-becomes "OpenClaw long-term memory", `USER.md` the `person` note "OpenClaw
-user profile", each daily note `memory/YYYY-MM-DD[-<slug>].md` a note
-dated by its name and titled by its heading, else its slug, else the
-import fallback. *Skipped*: `AGENTS.md`, `SOUL.md`, `IDENTITY.md`,
+**OpenClaw** (`openclaw`; `~/.openclaw/`). One import takes everything
+OpenClaw keeps as Markdown, with paths from `~/.openclaw`: every agent's
+workspace, every memory-wiki vault and every Knowledge vault. Format from
+docs.openclaw.ai and openclaw/openclaw at `87c4681` (2026-12-11, release
+2026.12.8); the fixture `import-openclaw-home` was made with OpenClaw
+2026.12.8 itself (its README says which files are real output).
+
+- *Workspaces.* The default agent's is `workspace/` (a named profile:
+  `~/.openclaw-<profile>/workspace`), each other agent's
+  `workspace-<agentId>/`, or `<agents.defaults.workspace>/<agentId>` when
+  that root is configured; `openclaw agents list --json` names each
+  agent's `workspace`. A workspace outside `~/.openclaw` is sent as
+  `workspace-<agentId>/…`. `MEMORY.md` becomes "OpenClaw long-term memory
+  (<workspace>)", `USER.md` the `person` note "OpenClaw user profile
+  (<workspace>)", a personal `users/<profile-id>/USER.md` the `person` note
+  "OpenClaw personal user profile <profile-id> (<workspace>)" with
+  `import.profile`, each daily note `memory/YYYY-MM-DD[-<slug>].md` (the
+  session-memory hook's `YYYY-MM-DD-<slug>.md` too) a note dated by its
+  name and titled by its heading, else its slug, else the import fallback.
+  Every workspace note carries `import.workspace`; from
+  `workspace-<agentId>/` also `import.agent`. A `USER.md` shared through
+  `sharedUserDir` (a folder outside any workspace) is sent like a workspace
+  (`<folder name>/USER.md`).
+- *memory-wiki* (`wiki/main/`, or `wiki/<agentId>/` per agent; `openclaw
+  wiki status --agent <id> --json` names `vaultPath`). A folder with the
+  `WIKI.md` that `openclaw wiki init` writes is a vault. Its pages in
+  `entities/`, `concepts/`, `syntheses/`, `sources/` and the user's
+  `inbox.md` become notes with `import.wiki_vault`; the frontmatter (claims,
+  evidence, `confidence`, `questions`, …) is kept as written; `ingestedAt`
+  and `updatedAt` are the times; an entity with `entityType: person` is a
+  `person` note. Links between pages point at the imported notes.
+- *Knowledge* (`knowledge/stores/<vaultId>/vault/`, permalinks under
+  `imported/openclaw/knowledge/<vaultId>/…`). Every record with
+  `lifecycle: active` (page, claim, relationship) becomes a note titled by
+  its `title`, its `id` the identity (a renamed file is found again),
+  `recorded_at`/`updated_at` the times, a `decision` claim a `decision`
+  note, the rest of the frontmatter (evidence, entities, attribution) kept.
+
+*Skipped, with the reason:* `AGENTS.md`, `SOUL.md`, `IDENTITY.md`,
 `BOOT.md`, `BOOTSTRAP.md` (persona and instructions), `HEARTBEAT.md`,
 `TOOLS.md` (retired), `DREAMS.md` and `memory/dreaming/` (generated
 reports), `memory/imports/` (copies of other tools' memory: import those
-tools' own files).
+tools' own files), a `USER.md` that is still OpenClaw's unfilled template;
+the wiki's `WIKI.md`, `AGENTS.md`, `log.md`, every `index.md`, `reports/`
+and `_views/` (generated), an `inbox.md` as created, and `sources/` pages
+with `sourceType: memory-bridge`, `memory-bridge-events` or
+`memory-unsafe-local` (copies of the memory files, which come from the
+workspace); Knowledge records that are `superseded`, `withdrawn` or
+`merged` (their history stays in OpenClaw); other workspace files (working
+files, not memory). Hidden folders (`memory/.dreams/`,
+`memory/.session-memory/`, `.openclaw-wiki/`, `.git/`) are left out.
+
+*Lost, or not reachable from files:* the quarantine OpenClaw keeps on
+`MEMORY.md`, `USER.md` and `users/<id>/USER.md` (memory provenance): it is
+a trust record in OpenClaw's database, not in the file, so such a file
+imports like any other; `openclaw doctor` lists them (check
+`core/doctor/memory-provenance`) for the user to review first. Knowledge's
+evidence files (`artifacts/`), journal and Git history; the wiki's compiled
+digests (plugin state). Memory held outside Markdown by other plugins: see
+"OpenClaw memory plugins" below.
 
 **Hermes Agent** (`hermes`; `~/.hermes/memories/` or a profile's). Each
 entry of `MEMORY.md` and `USER.md` — entries end at a line holding only
@@ -1038,6 +1090,75 @@ sources and files.
   its `memory_map.py --store <db> --json` writes a read-only JSON snapshot
   (`schema_version` 1, documented in `docs/memory-map.md`, marked
   experimental there). No importer yet.
+
+## OpenClaw LanceDB memory → v3
+
+Source name `openclaw-lancedb`. OpenClaw's `memory-lancedb` plugin (npm
+`@openclaw/memory-lancedb`; source `extensions/memory-lancedb` in
+openclaw/openclaw at `87c4681`, release 2026.12.8) keeps memories in one
+LanceDB table `memories` under `~/.openclaw/memory/lancedb` (the state
+directory's `memory/lancedb`, or the plugin's `dbPath`, which may be S3
+storage), one row per memory with `id`, `text`, `vector`, `importance`,
+`category`, `createdAt` (epoch milliseconds) and the owning `agentId`. The
+table is binary and needs the plugin to read; the export runs on the
+user's machine with OpenClaw's own CLI, so neither the store nor an
+embedding key reaches the hub. The fixture `import-openclaw-lancedb` is the
+real output of OpenClaw 2026.12.8 (its README says how it was made).
+
+**Getting the export.** `openclaw config get plugins.slots.memory` says
+`memory-lancedb` when the plugin is the active memory (its rows stay after
+a switch back, and `openclaw ltm` works as long as the plugin is
+installed). `openclaw agents list --json` lists the agents; then, for each
+agent id:
+
+```bash
+mkdir -p openclaw-ltm
+openclaw ltm list --agent main > openclaw-ltm/main.json
+```
+
+`ltm list` without `--limit` prints every memory of that agent as a JSON
+array on stdout (logs go to stderr). The file name is the agent: the
+listing does not repeat it. `--agent` is required as soon as several agents
+are configured; without it, or when the store cannot be opened, the CLI
+prints `{"ok": false, "error": {…}}`, which the import reports with its
+message. An agent id OpenClaw does not know lists `[]`.
+
+Then `palaia import openclaw-lancedb openclaw-ltm --vault <root> --dry-run`,
+and without `--dry-run` once the counts look right.
+
+| LanceDB row | v3 | Notes |
+|---|---|---|
+| one memory (`id`, `text`) | one inbox capture (default); `--as note`: a note under `imported/openclaw-lancedb/agents/<agentId>/` | The plugin captures memories automatically or on the agent's `memory_store`, so they wait for the curator. Title: the first line (cut at 80 characters); `[raw]` the whole text. |
+| `id` | `import.source_key` | The identity: a re-run, a renamed file or the same row in two files finds it again. |
+| `createdAt` | `created`, `modified` | Epoch milliseconds; the plugin never changes a row, so there is no other time. |
+| `category` | `import.category`, and a tag | `preference`, `fact`, `decision`, `entity`, `other`. |
+| `importance` | `import.importance` | 0–1, as stored. |
+| the agent | `import.agent`, named in `[why]`/`[source]` | From the file name; `--option agent=<id>` sets it when the name does not. |
+| `vector` | — | Not exported; palaia embeds the text itself. |
+
+**Reported, not imported:** a CLI error (with its message); an empty
+listing; a row without `id` or `text`, or with empty text; a file that is
+no `ltm list` output. Rows from before per-agent ownership are listed only
+after `openclaw doctor --fix` assigned them to the default agent (the
+plugin refuses to read them before). Old rows the plugin's doctor flags as
+holding chat envelope text (`memory-lancedb-legacy-envelope-rows`) import
+as they are; `openclaw doctor --fix` removes them first if wanted.
+
+### OpenClaw memory plugins
+
+Checked against openclaw/openclaw at `87c4681` and the plugins' docs
+(docs.openclaw.ai/concepts/memory, /plugins/*), 2026-12-11:
+
+| Plugin | Where its content is | Route |
+|---|---|---|
+| `memory-core` (default) | Workspace Markdown; SQLite holds only the search index and dreaming state derived from it | `openclaw` |
+| `memory-wiki` (bundled) | A Markdown vault, `~/.openclaw/wiki/…` | `openclaw` |
+| `knowledge` (bundled) | A Markdown vault per store, `~/.openclaw/knowledge/stores/<vaultId>/vault/`; journal and history in `state.sqlite` | `openclaw` (active records; history stays) |
+| `memory-lancedb` (npm) | LanceDB table | `openclaw-lancedb` |
+| Honcho (npm `@honcho-ai/openclaw-honcho`, 1.8.0) | A Honcho server (hosted or self-hosted): workspace `workspaceId` (default `openclaw`), the owner peer `peerName` (default `owner`), one peer per agent, `agent-<agentId>` (an older install's default agent: `openclaw`), mapped in the workspace metadata `agentPeerMap` | `honcho` (see [Honcho](#honcho--v3)) with those values; read from the plugin's code, not run against a Honcho server (UNVERIFIED end to end). |
+| Standing intents (core) | The agent's `openclaw-agent.sqlite`; no export command, the `intent` tool lists them in chat | None yet: on demand. |
+| `active-memory` | Nothing of its own (a recall sub-agent) | — |
+| `logbook` | Screen frames and a timeline in SQLite (a work journal, not memory) | Not imported. |
 
 ## Chat apps: claude.ai, ChatGPT, Gemini app → v3
 

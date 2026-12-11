@@ -1,0 +1,54 @@
+{
+  "source": "openclaw-lancedb",
+  "source_path": "fixture",
+  "vault": "golden",
+  "detected": false,
+  "dry_run": false,
+  "created": 5,
+  "already_imported": 0,
+  "unmappable": 0,
+  "total": 5,
+  "items": [
+    {
+      "source_path": "main.json",
+      "permalink": "inbox/openclaw-lancedb-user-prefers-replies-in-german-short-nbdmdmappe",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "OpenClaw LanceDB memory capture -> inbox/openclaw-lancedb-user-prefers-replies-in-german-short-nbdmdmappe",
+      "commit": true
+    },
+    {
+      "source_path": "main.json",
+      "permalink": "inbox/openclaw-lancedb-decided-to-keep-lumen-freight-as-the-kecgjlkkhi",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "OpenClaw LanceDB memory capture -> inbox/openclaw-lancedb-decided-to-keep-lumen-freight-as-the-kecgjlkkhi",
+      "commit": true
+    },
+    {
+      "source_path": "main.json",
+      "permalink": "inbox/openclaw-lancedb-priya-nair-is-the-account-lead-at-lumen-deogcoijak",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "OpenClaw LanceDB memory capture -> inbox/openclaw-lancedb-priya-nair-is-the-account-lead-at-lumen-deogcoijak",
+      "commit": true
+    },
+    {
+      "source_path": "ops.json",
+      "permalink": "inbox/openclaw-lancedb-staging-database-restarts-every-sunday-pnkdcigali",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "OpenClaw LanceDB memory capture -> inbox/openclaw-lancedb-staging-database-restarts-every-sunday-pnkdcigali",
+      "commit": true
+    },
+    {
+      "source_path": "ops.json",
+      "permalink": "inbox/openclaw-lancedb-pager-rotation-agcfpalnod",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "OpenClaw LanceDB memory capture -> inbox/openclaw-lancedb-pager-rotation-agcfpalnod",
+      "commit": true
+    }
+  ],
+  "skipped": []
+}
