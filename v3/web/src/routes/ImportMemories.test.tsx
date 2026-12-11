@@ -155,7 +155,8 @@ describe("Memories › Import (issue 739, 782)", () => {
     expect(
       await screen.findByText("2 items imported into “notes”", {}, { timeout: 3000 }),
     ).toBeTruthy();
-    expect(screen.getByText("What the import did")).toBeTruthy();
+    // The apply's report is fetched once the job is done.
+    expect(await screen.findByText("What the import did")).toBeTruthy();
   });
 
   it("shows an import started earlier when the page is opened again", async () => {
