@@ -25,7 +25,8 @@ the [Markdown memories of other tools](#markdown-memories-from-other-tools-740)
 [Mem0](#mem0--v3), [OpenClaw's LanceDB memory](#openclaw-lancedb-memory--v3), the
 [memory services and graph databases](#memory-services-and-graph-databases-shared-rules-742)
 ([Zep](#zep--v3), [Graphiti](#graphiti--v3), [Supermemory](#supermemory--v3),
-[Honcho](#honcho--v3), [Hindsight](#hindsight--v3)),
+[Honcho](#honcho--v3), [Hindsight](#hindsight--v3), [OpenViking](#openviking--v3),
+[Holographic](#holographic--v3)),
 [Letta agent files](#letta-agent-files-af--v3), the
 [chat apps](#chat-apps-claudeai-chatgpt-gemini-app--v3),
 [Evernote](#evernote-enex--v3), [Roam Research](#roam-research-json--v3),
@@ -1103,19 +1104,95 @@ agent-file.
 **Not imported:** system prompt, tools, tool rules, model settings,
 sources and files.
 
-## Memory providers without an importer yet
+## OpenViking → v3
 
-- **OpenViking** (Hermes provider; volcengine/OpenViking, commit
-  `435740b`): memories are files under `viking://user/<user>/memories/`;
-  `ov export viking://user/<user>/memories <file>.ovpack` writes them as an
-  OVPack v3 zip (`<root>/files/…`, generated `.abstract.md` /
-  `.overview.md` sidecars, `_ovpack/` metadata; `docs/en/guides/09-ovpack.md`).
-  No importer yet.
-- **Holographic** (Hermes provider; itpartypattaya/hermes-plugin-holographic,
-  commit `0516b88`): a SQLite fact store, `$HERMES_HOME/memory_store.db`;
-  its `memory_map.py --store <db> --json` writes a read-only JSON snapshot
-  (`schema_version` 1, documented in `docs/memory-map.md`, marked
-  experimental there). No importer yet.
+Source name `openviking`. OpenViking (volcengine; AGPL-3.0, self-hosted) is
+a context database and a Hermes Agent memory provider. It keeps the
+memories it extracts as Markdown files under
+`viking://user/<user>/memories/`: `profile.md`, `preferences/<user>/<topic>.md`,
+`entities/<category>/<name>.md`, `events/<y>/<m>/<d>/<event>.md`, `cases/`,
+`experiences/`, `trajectories/`, `tools/`, `skills/`; a peer's under
+`viking://user/<user>/peers/<peer>/memories/`
+(`docs/en/api/16-memory.md` and the templates in
+`openviking/system_assets/memory/memory_templates/builtin/`). Each file ends
+in a `<!-- MEMORY_FIELDS {json} -->` comment holding its fields
+(`openviking/session/memory/utils/memory_fields.py`,
+`memory_file_utils.py`). The way out is an OVPack v3 package: a zip with one
+root folder, `files/` (the files under their paths, plus generated
+`.abstract.md`/`.overview.md` per folder) and `_ovpack/` (`manifest.json`
+with `kind: openviking.ovpack` and `root.uri`, `index_records.jsonl`)
+(`docs/en/guides/09-ovpack.md`). All read at commit `435740b` (2026-12-11);
+no OpenViking code is used. The fixture `import-openviking` is built from
+these (synthetic: extracting memories needs OpenViking's extraction and
+embedding models).
+
+**Getting the export.** With the `ov` CLI pointed at the server (for
+Hermes, the OpenViking the provider uses), one package per user:
+
+```bash
+ov export viking://user/alice/memories ./alice-memories.ovpack
+```
+
+Then `palaia import openviking alice-memories.ovpack --vault <root>
+--dry-run` (the CLI reads the zip as it is; the dashboard takes it renamed
+to `.zip`, the import tools its unzipped files).
+
+| OpenViking | v3 | Notes |
+|---|---|---|
+| one memory file | one capture; `--as note`: `imported/openviking/<user>/<folders>/` | Text: the file without its fields comment. |
+| `profile.md` | "Profile of <user>" | |
+| preference (`user`, `topic`) | "Preference of <user>: <topic>" | |
+| entity (`category`, `name`) | titled by `name` | |
+| event (`event_name`, `summary`) | titled by `summary`, else `event_name` | The body keeps its `ChatLog` lines. `created`: the day in its path. |
+| other types (`cases`, `experiences`, ...) | titled by `name`, else the file name | |
+| file URI (`root.uri` + path) | `import.source_key`, `import.uri` | |
+| fields (`version`, `links`, `ranges`, ...) | `import.*` | |
+| `created_at`, `updated_at` fields, if present | `created`, `modified` | Otherwise the file's time in the zip: a package carries no other. |
+
+**Not imported:** the generated folder summaries (counted in one report
+line), `soul.md` and `identity.md` (the agent's instructions), content
+outside `memories/` (sessions, resources), the package metadata,
+embeddings. **Lost:** creation and change times, which the package does
+not carry.
+
+## Holographic → v3
+
+Source name `holographic`. Holographic (itpartypattaya/hermes-plugin-holographic,
+MIT) is a Hermes Agent memory provider: a local SQLite fact store,
+`$HERMES_HOME/memory_store.db` for a profile, with versions, trust scores
+and the names a fact links. Its read-only way out is the memory map
+(`docs/memory-map.md` and `memory_map.py` at commit `0516b88`, 2026-12-11,
+plugin 0.50.2; the doc marks it experimental, `schema_version` 1). The
+fixture `import-holographic` is the map of a store the plugin itself wrote
+(see its README).
+
+**Getting the export.** Where Hermes runs, with Hermes' own Python, one
+file per profile (the map names the store only as `memory_store.db`, so
+the file name says whose it is):
+
+```bash
+mkdir -p holographic-export
+python "$HERMES_HOME/plugins/holographic/memory_map.py" --store "$HERMES_HOME/memory_store.db" --max-facts 0 --max-entities 0 --json > holographic-export/default.json
+```
+
+For another profile, its `memory_store.db` under `~/.hermes/profiles/<name>/`
+into `holographic-export/<name>.json`. Then `palaia import holographic
+holographic-export --vault <root> --dry-run`.
+
+| Holographic memory map | v3 | Notes |
+|---|---|---|
+| fact (`FACTS[]`: `id`, `text`) | one capture; `--as note`: `imported/holographic/<file name>/` | `[raw]` adds its days ("Holds from … until …"), the names it links (`ents` resolved through `ENT`), "inferred" when `origin` says so, and the facts Holographic sees it contradict (`CONFLICTS`). Tag: `cat`. |
+| file name + `id` | `import.source_key` (`<file name>/<id>`) | |
+| `first`, `rec` | `created`, `modified` | Days only. |
+| `status: ended`, `to` before the export day | skipped as expired | `expired=include` brings it. |
+| a `changed` version's text | skipped as superseded | `superseded=include` brings it as its own entry (`<file name>/<id>/v<seq>`). |
+| `cat`, `origin`, `trust`, `trust_level`, `from`, `to`, `via`, `chat`, `by`, `conf`, `recalls`, `helpful`, `weak`, merged ids | `import.*` | |
+
+**Not imported:** names (`ENT`) on their own, corrected versions (they never
+held and have no text), forgotten facts (`TOMBS`: number and day only) and
+facts its screen keeps out of answers (`HIDDEN`: no text), each reported;
+pending questions, the week's feed and the nightly review's files. A map
+cut by the default size limit (`SNAP.limits`) is reported with the fix.
 
 ## OpenClaw LanceDB memory → v3
 

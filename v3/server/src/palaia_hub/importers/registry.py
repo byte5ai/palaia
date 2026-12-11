@@ -50,6 +50,8 @@ SOURCE_MODULES: tuple[str, ...] = (
     "hindsight_source",
     "letta_af_source",
     "openclaw_lancedb_source",
+    "openviking_source",
+    "holographic_source",
     "claude_ai_source",
     "chatgpt_source",
     "gemini_app_source",

@@ -65,6 +65,8 @@ COMMAND_SOURCES = (
     "honcho",
     "hindsight",
     "openclaw-lancedb",
+    "openviking",
+    "holographic",
 )
 #: The statuses the guide's table may give a source.
 STATUSES = frozenset({"supported", "on demand", "no way out"})

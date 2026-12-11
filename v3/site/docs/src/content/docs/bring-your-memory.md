@@ -100,7 +100,8 @@ at all.
 | Letta agent file (`.af`) | supported | The `.af` file Letta exports; its memory blocks come in, not the chat history. |
 | Hermes memory provider Honcho | supported | A listing your AI helps you make on your own computer, so your key stays there. |
 | Hermes memory provider Hindsight | supported | A listing made with Hindsight's own command-line tool. |
-| Hermes memory providers OpenViking, Holographic | on demand | — |
+| Hermes memory provider OpenViking | supported | The package OpenViking's own `ov export` writes. |
+| Hermes memory provider Holographic | supported | A listing made with Holographic's own memory map where Hermes runs. |
 | Claude Code | supported | Its memory and instruction files in `~/.claude/` and in your projects. |
 | OpenAI Codex | supported | Its memories in `~/.codex/`. |
 | Gemini CLI | supported | `GEMINI.md` and its memories in `~/.gemini/`. |

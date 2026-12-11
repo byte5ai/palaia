@@ -1,0 +1,71 @@
+{
+  "source": "openviking",
+  "source_path": "fixture",
+  "vault": "golden",
+  "detected": false,
+  "dry_run": false,
+  "created": 5,
+  "already_imported": 0,
+  "unmappable": 4,
+  "total": 9,
+  "items": [
+    {
+      "source_path": "memories/files/entities/organization/acme.md",
+      "permalink": "inbox/openviking-acme-gipnncdpio",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "OpenViking capture -> inbox/openviking-acme-gipnncdpio",
+      "commit": true
+    },
+    {
+      "source_path": "memories/files/events/2026/03/02/moved_to_lisbon.md",
+      "permalink": "inbox/openviking-alex-moved-from-porto-to-lisbon-and-kkpeblheal",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "OpenViking capture -> inbox/openviking-alex-moved-from-porto-to-lisbon-and-kkpeblheal",
+      "commit": true
+    },
+    {
+      "source_path": "memories/files/preferences/alex/communication_style.md",
+      "permalink": "inbox/openviking-preference-of-alex-communication-style-egnigdddoh",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "OpenViking capture -> inbox/openviking-preference-of-alex-communication-style-egnigdddoh",
+      "commit": true
+    },
+    {
+      "source_path": "memories/files/preferences/alex/editor.md",
+      "permalink": "inbox/openviking-preference-of-alex-editor-ifgdnlohpj",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "OpenViking capture -> inbox/openviking-preference-of-alex-editor-ifgdnlohpj",
+      "commit": true
+    },
+    {
+      "source_path": "memories/files/profile.md",
+      "permalink": "inbox/openviking-profile-of-alex-labahhijda",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "OpenViking capture -> inbox/openviking-profile-of-alex-labahhijda",
+      "commit": true
+    }
+  ],
+  "skipped": [
+    {
+      "source_path": "memories/_ovpack/index_records.jsonl",
+      "reason": "OpenViking's package metadata (manifest and index), not memory; not imported"
+    },
+    {
+      "source_path": "memories/_ovpack/manifest.json",
+      "reason": "OpenViking's package metadata (manifest and index), not memory; not imported"
+    },
+    {
+      "source_path": "memories/files/soul.md",
+      "reason": "the agent's instructions in OpenViking, not memory; not imported"
+    },
+    {
+      "source_path": "memories/files#summaries",
+      "reason": "4 folder summaries OpenViking generated (.abstract.md, .overview.md), made from the memories themselves; not imported"
+    }
+  ]
+}
