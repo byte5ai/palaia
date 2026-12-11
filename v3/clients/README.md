@@ -20,7 +20,13 @@ vendor-specific — [Agent Skills](https://agentskills.io) (`SKILL.md`), with
 | [`skills/palaia-migrate`](skills/palaia-migrate/SKILL.md) | an agent bringing an old memory in | What to ask, where each tool keeps its memory and how to get it out, which way to import it, and a preview before anything is written. Its body is the hub's migration guide verbatim (`server/src/palaia_hub/importers/migration_guide.md`, also served as each memory's `import_guide` tool); edit the guide and rewrite it with `PALAIA_UPDATE_GUIDE=1 uv run pytest server/tests/importers/test_migration_guide.py`. |
 | [`skills/palaia-install`](skills/palaia-install/SKILL.md) | an assistant setting palaia up, before any hub exists | A guided, plain-language install: where it should live, the Tailscale key, the ready-to-paste cloud-config or the one-line installer, and reading `/var/log/cloud-init-output.log` when it does not come up. |
 
-All five carry a `## Per-model notes` section, written with the vault
+[`apple-notes/apple-notes-export.js`](apple-notes/apple-notes-export.js) is
+no skill: the script the migration guide has the user run on a Mac to export
+Apple Notes for the `apple-notes` import (`docs/import-mappings.md`). The
+guide fetches it from `main`, so a change to the format it writes bumps its
+`version` and the importer's `VERSIONS` together.
+
+All five skills carry a `## Per-model notes` section, written with the vault
 format's own variant markers (`[anthropic]`, `[openai]`, `[google]`) — the
 same idea as per-model observation variants in a note, applied to skill
 prose.

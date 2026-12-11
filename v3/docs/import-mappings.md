@@ -23,8 +23,10 @@ the [Markdown memories of other tools](#markdown-memories-from-other-tools-740)
 [Mem0](#mem0--v3), the
 [chat apps](#chat-apps-claudeai-chatgpt-gemini-app--v3),
 [Evernote](#evernote-enex--v3), [Roam Research](#roam-research-json--v3),
-[Notion](#notion-markdown--csv--v3) and
-[other note apps](#other-note-apps).
+[Notion](#notion-markdown--csv--v3),
+[Joplin JEX and RAW](#joplin-jex-and-raw--v3), [Bear](#bear-backup--v3),
+[Apple Notes](#apple-notes--v3) and
+[Logseq DB graphs](#logseq-db-graphs-markdown-mirror--v3).
 
 The v2 and basic-memory importers are read-only clean-room
 re-implementations of the source on-disk format: neither imports code from
@@ -473,7 +475,8 @@ stays as written. `[[Page]]` and `#[[tag]]` references to imported pages become
 permalink links. *Lossy*: the outline stays a Markdown list; a reference
 to a page the graph has no file for stays as written. *Skipped*: Org-mode
 pages, whiteboards, attachments, `config.edn` (read, not imported). A
-Logseq DB-version graph is not a file graph: import its Markdown mirror.
+Logseq DB-version graph imports through its Markdown Mirror
+([below](#logseq-db-graphs-markdown-mirror--v3)).
 
 **Foam** (`foam`; a workspace). One note per file, titled by `title`,
 else the first heading, else the file name (Foam's own order);
@@ -500,7 +503,8 @@ exported notes (relative paths) are rewritten. *Lossy*: links into
 `:/<id>`. *Skipped*: `_resources/` (attachments), HTML notes; `_folder.yml`
 (a notebook icon) is not read. A "Markdown" export without frontmatter and
 without resources looks like any Markdown folder: name `joplin`
-explicitly.
+explicitly. A JEX or RAW export has its own importer,
+[`joplin-jex`](#joplin-jex-and-raw--v3).
 
 A **Notion** export has its own importer, [`notion`](#notion-markdown--csv--v3)
 (#743).
@@ -964,28 +968,137 @@ read, and the database's own page with it (2026 layout), which is not
 written without its rows. Notion's own database views, formulas and
 rollups are exported as their values only.
 
-## Other note apps
+## Joplin JEX and RAW → v3
 
-Bear and Apple Notes have no importer of their own (issue #743: on
-demand); their Markdown exports go through the Markdown importer
-(`markdown`, issue #740). Logseq and Joplin have their own importers
-(`logseq` and `joplin`, above); what to export from them:
+Source: a JEX file (Joplin's "Joplin Export File", a tar archive) unpacked
+into a folder, `mkdir notes && tar -xf notes.jex -C notes`, or Joplin's RAW
+export, which writes the same files into a folder (desktop: File → Export
+all → RAW - Joplin Export Directory; terminal app: `export --format raw
+<folder>`). The import core opens zips only, so a JEX is unpacked first
+(zip the folder for the dashboard). Source: `joplin-jex`, module
+`importers/joplin_jex_source.py`; format rules from Joplin's own source
+(`BaseItem.serialize`/`unserialize`, the RAW and JEX exporters; commit in
+the module docstring). The golden fixture is a real export of the Joplin
+terminal app 3.7.1.
 
-- **Logseq DB graphs**: in Logseq, the three-dots menu → **Export graph** →
-  **Export as standard Markdown (no block properties)** (Logseq docs,
-  `db-version.md`, "Graph Export"), then import that folder. Logseq says
-  this export carries no timestamps and not all properties; the EDN export
-  is the lossless one, which palaia does not read. A file graph is imported
-  as it is, with `logseq`.
-- **Bear**: export the notes as `.md` (Bear FAQ, "Export Notes in
-  Different Formats"; available in the free version).
-- **Joplin**: export as Markdown or Markdown + Front Matter (`export
-  --format md` / `md_frontmatter` in the terminal app, Joplin's
-  `readme/apps/terminal.md`) and import it with `joplin`, not as JEX: JEX
-  is a tar archive in Joplin's own format, which palaia does not read.
-- **Apple Notes**: macOS 26 / iOS 26 and later export a note as Markdown
-  (Apple's Notes User Guide, "Import, export, and print notes on Mac");
-  earlier versions have no Markdown export.
+| Joplin item | v3 destination | Notes |
+|---|---|---|
+| `<id>.md`, `type_: 1` (note) | one note in `imported/joplin-jex/<notebook path>/` | Identity: the Joplin id, so a note renamed or moved to another notebook keeps its palaia note. Title from the first line, body from the third. |
+| `type_: 2` (notebook) | folders | Nested notebooks by `parent_id`. |
+| `type_: 5` (tag) + `type_: 6` (note–tag link) | `tags` | Lower-cased, spaces become `-`. |
+| `user_created_time` / `user_updated_time` | `created` / `modified` | The times the user sees in Joplin (`created_time`/`updated_time` are sync times, the fallback). |
+| `[text](:/<id>)` to another exported note | `[[permalink\|text]]` | Also `:/<id>#anchor`. A link to an item outside the export stays as written; one inside code too. |
+| `![name](:/<id>)` / `[name](:/<id>)` to a resource (`type_: 4`) | a line `(attachment not imported: name, type, size)` where the note shows it | The file in `resources/` is reported as not imported. |
+| `markup_language: 2` (HTML note, the web clipper's) | body converted to Markdown | With the ENML converter's HTML rules (below). |
+| `source_url`, `author`, to-do state (`is_todo`, `todo_due`, `todo_completed`), location | `joplin.*` frontmatter | Kept as text, times as ISO 8601. |
+
+**Unmappable** (reported with a reason): notes encrypted with Joplin's
+end-to-end encryption (`encryption_applied: 1`; export from an app that
+holds the master password), notes in the trash (`deleted_time`), conflict
+copies (`is_conflict: 1`), item files without a `type_` line, other item
+types, every attachment. Notebooks, tags and note–tag links are read into
+the notes and not listed on their own.
+
+## Bear (backup) → v3
+
+Source: Bear's backup (Bear FAQ, "Backup and Restore Your Notes in Bear":
+on a Mac File → Backup Notes…, on iPhone or iPad the sidebar's more menu →
+Backup all notes): one `.bear2bk` file, a zip with one TextBundle per note
+(`<title>.textbundle/text.md`, `info.json`, `assets/`). The CLI takes the
+file as it is (it reads any zip); the dashboard takes it renamed to `.zip`;
+its unzipped folder works everywhere. Source: `bear`, module
+`importers/bear_source.py`. The shape follows the TextBundle spec and the
+real backups in the Obsidian importer's tests (sources in the module
+docstring); the golden fixture is synthetic, built in that shape. A Bear
+Markdown export imports with `markdown`, but without Bear's dates.
+
+| Bear | v3 destination | Notes |
+|---|---|---|
+| a TextBundle | one note in `imported/bear/` (archived notes in `imported/bear/archive/`) | Identity: `uniqueIdentifier`, so a renamed note keeps its palaia note. |
+| the first `# ` heading | `title` | An empty heading: the first line of text, as Bear lists the note. The heading stays in the body. |
+| `creationDate`, `modificationDate` | `created` / `modified` | ISO 8601 UTC. The file's own time is the backup time, never used. |
+| inline `#tag`, `#nested/tag`, `#multi word tag#` | `tags` | Outside code; a tag ends at punctuation; `#2024`, a hex colour and `\#` are no tags. Lower-cased, spaces become `-`; the body keeps them as written. |
+| `[[Title]]`, `[text](bear://x-callback-url/open-note?id=…)` | `[[permalink\|text]]` | A link to a note the backup does not hold stays as written. |
+| `![](assets/<file>)` | a line `(attachment not imported: <file>)` | Bear's size comment after it is dropped; the file is reported as not imported. |
+| `archived`, `pinned` | `bear.archived`, `bear.pinned` | — |
+
+**Unmappable** (reported with a reason): locked notes (`encrypted: 1`; the
+backup holds only their ciphertext), notes in Bear's trash, bundles
+without a text file, `tags.json` and `backup.json` (Bear's lists, read
+from the notes instead), attachments. An iPhone/iPad "Application Data"
+export (a SQLite database) is not read: make a backup instead.
+
+## Apple Notes → v3
+
+Apple Notes exports one note at a time (macOS 26 / iOS 26: Markdown or PDF;
+Apple's "Export or print notes on iPhone"), without folders or dates. The
+route is palaia's export script, which the user (or their agent) runs on
+the Mac; it reads every note through Notes' scripting interface (JavaScript
+for Automation), changes nothing in Notes, and writes a folder the hub
+imports. Source: `apple-notes`, module `importers/apple_notes_source.py`.
+
+```bash
+curl -fsSLo apple-notes-export.js https://raw.githubusercontent.com/byte5ai/palaia/main/v3/clients/apple-notes/apple-notes-export.js
+osascript -l JavaScript apple-notes-export.js apple-notes-export
+```
+
+The script is [`clients/apple-notes/apple-notes-export.js`](../clients/apple-notes/apple-notes-export.js),
+fetched from this repository's `main`; each file it writes names its format
+version, and a hub older than the script reports a newer version instead of
+misreading it.
+
+The folder holds `notes/<account>/<folder>/…/<title> <key>.json` (one per
+note: `format: palaia-apple-notes`, `version: 1`, `id`, `title`, `account`,
+`folder`, `created`, `modified`, `locked`, `shared`, `html`,
+`attachments`), the pictures as `attachments/<key>/image-<n>.<ext>`, and
+`palaia-apple-notes.json` (the export date and counts). The golden fixture
+is the script's own output, run once under Node with a stand-in for Notes'
+scripting objects: it shows what the script writes, not what Notes hands
+out. **UNVERIFIED on a Mac**: the scripting terms (`notes`, `id`, `name`,
+`body`, `creationDate`, `modificationDate`, `passwordProtected`, `shared`,
+`container`, `attachments`) follow published JXA readers of Notes; whether
+`body` carries pictures as `data:` URLs, how checklists and other
+attachments (scans, PDFs, drawings) appear, and whether "Recently Deleted"
+is listed are not yet checked on a real library.
+
+| Apple Notes | v3 destination | Notes |
+|---|---|---|
+| a note | one note in `imported/apple-notes/<account>/<folders>/` | Identity: the Notes id (`x-coredata://…/ICNote/p…`), so a note renamed or moved keeps its palaia note. |
+| `body` (HTML) | body, converted to Markdown | The ENML converter's HTML rules (headings, lists, tables, links, bold/italic). |
+| `creationDate`, `modificationDate` | `created` / `modified` | — |
+| pictures in the body | saved as files by the script; a line `(attachment not imported: image-<n>.<ext>)` in the note | The files are reported as not imported. |
+| other attachments | a list `(attachment not imported: <name>)` at the end of the note | Only their names come along. |
+| account, folders, shared | `apple_notes.*` frontmatter | — |
+
+**Unmappable** (reported with a reason): locked notes (Notes does not hand
+out their text; remove the lock and export again), files of a newer export
+version, files that are not the script's, the summary file, attachments.
+
+## Logseq DB graphs (Markdown Mirror) → v3
+
+Logseq 2.x DB graphs keep pages in a database. The desktop app's Markdown
+Mirror (from Beta 2.0.3; Settings → Markdown Mirror, then "Regenerate full
+mirror", which writes every page) keeps a Markdown copy in the graph's
+`mirror/markdown/` folder (`~/logseq/graphs/<graph>/mirror/markdown/`);
+import that folder, or the graph folder holding it, with `logseq` (Logseq
+ADR 0016 and `docs/logseq-markdown-syntax.md`; commit in the module
+docstring). The golden fixture is synthetic, built from that syntax
+document.
+
+| Mirror | v3 destination | Notes |
+|---|---|---|
+| `pages/<title>.md`, `journals/<yyyy_MM_dd>.md` | one note per page in `imported/logseq/pages/` / `journals/` | Identity: the page id from the file's first line `id:: <uuid>` (removed from the body), so a page renamed in Logseq keeps its note. |
+| `* key:: value` before the first block (page properties) | frontmatter; `tags`, `alias`, `title` as for file graphs | An open value written as blocks under an empty `* key::` stays in the body. |
+| blocks (`-`, two spaces per level), `* key:: value` under a block | body as written | — |
+| `[[Page]]`, `#tag`, `#[[multi word]]` | as for file graphs | The mirror writes node values as `[[title]]`; two pages of one title are ambiguous there too. |
+| `.index.edn` | not imported | Logseq's own index of the mirror. |
+
+The title is the mirror's file name, which Logseq normalises (`/` and
+other unsafe characters replaced, a second page of one title gets ` (2)`);
+built-in and property pages are not mirrored. The EDN export remains the
+only lossless export; palaia does not read it. Logseq's "Export as
+standard Markdown" also works with `markdown`, without page ids,
+timestamps or properties.
 
 ## Embedding after an import
 

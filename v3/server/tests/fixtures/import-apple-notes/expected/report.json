@@ -1,0 +1,43 @@
+{
+  "source": "apple-notes",
+  "source_path": "fixture",
+  "vault": "golden",
+  "detected": false,
+  "dry_run": false,
+  "created": 2,
+  "already_imported": 0,
+  "unmappable": 3,
+  "total": 5,
+  "items": [
+    {
+      "source_path": "notes/iCloud/Notes/Grocery list p101.json",
+      "permalink": "imported/apple-notes/icloud/notes/grocery-list-ediihkfeph",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Apple Notes (palaia export script) note -> imported/apple-notes/icloud/notes/grocery-list-ediihkfeph",
+      "commit": true
+    },
+    {
+      "source_path": "notes/iCloud/Work/Projects/Orion kickoff p205.json",
+      "permalink": "imported/apple-notes/icloud/work/projects/orion-kickoff-daiahhahnf",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Apple Notes (palaia export script) note -> imported/apple-notes/icloud/work/projects/orion-kickoff-daiahhahnf",
+      "commit": true
+    }
+  ],
+  "skipped": [
+    {
+      "source_path": "attachments/p205/image-1.png",
+      "reason": "non-markdown attachment; v3 import does not ingest attachments yet"
+    },
+    {
+      "source_path": "notes/iCloud/Work/Passwords p310.json",
+      "reason": "a locked Apple note; Notes does not hand out a locked note's text. Unlock it in Notes (Remove Lock), export again and import again to bring it"
+    },
+    {
+      "source_path": "palaia-apple-notes.json",
+      "reason": "the export's summary (date and counts); read, not imported"
+    }
+  ]
+}

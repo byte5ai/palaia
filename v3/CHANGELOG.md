@@ -67,6 +67,18 @@ capability a user would notice.
   change a rule's bot and chat too, as the dashboard can, instead of
   failing to find the rule. (#806)
 
+### Bring your memory
+
+- **Bear, Joplin JEX, Apple Notes and Logseq DB graphs come along with
+  their dates.** A Bear backup (`.bear2bk`) imports with its tags, dates,
+  and archived and pinned notes; an unpacked Joplin JEX or RAW export with
+  notebooks, tags, times, links between notes and web-clipped HTML notes;
+  Apple Notes through a short export script your AI hands you to run on
+  your Mac, with folders and dates; a Logseq DB graph through its Markdown
+  Mirror. A note renamed or moved in the app stays one note when you import
+  again. Locked, encrypted and trashed notes are listed with the reason
+  instead of imported; attachments are named, not imported. (#743)
+
 ### Fixed
 
 - **Securing a server no longer leaves your AI tools unusable without a

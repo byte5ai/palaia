@@ -49,6 +49,9 @@ SOURCE_MODULES: tuple[str, ...] = (
     "evernote_source",
     "roam_source",
     "notion_source",
+    "joplin_jex_source",
+    "bear_source",
+    "apple_notes_source",
     # Markdown profiles (#740): AI tools that keep memory as files, then
     # note apps, then any Markdown folder (Notion is #743's notion_source).
     "claude_code_source",

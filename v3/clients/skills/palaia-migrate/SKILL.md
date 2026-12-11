@@ -60,13 +60,13 @@ fits:
   palaia palaia import ...`, steps in palaia's `deploy/README.md`).
 
 Take the dashboard or the shell instead of the import tools for a note
-app's library (Obsidian, Logseq, Foam, Dendron, Joplin, Notion, a Markdown
-folder), for any export that does not fit one call, and for a file over
-1 MB. Each call is an import of its own: links between notes, Logseq's
-`logseq/config.edn` and the index files of Claude Code, Cline and Letta are
-read only within one import, so a split export comes out differently. If
-you can write files, zip the folder for them; for an AI tool, a new folder
-holding its files under the paths of step 3 (the folder, not its contents).
+app's library (Obsidian, Logseq, Foam, Dendron, Joplin, Notion, Bear, a
+Markdown folder), for any export that does not fit one call, and for a file
+over 1 MB. Each call is an import of its own: links between notes, Joplin's
+notebooks and tags, the settings and index files of Logseq, Claude Code,
+Cline and Letta are read only within one import, so a split export comes out
+differently. If you can write files, zip the folder for them; for an AI tool,
+a new folder holding its files under the paths of step 3 (the folder, not its contents).
 
 ## 3. Send the files
 
@@ -100,9 +100,9 @@ from each project's own folder, two `CLAUDE.md` would share a path and
 palaia would leave out the second as imported before. A tool's folders may
 then take several calls, each folder's files in one. Apart from them, only
 exports read file by file (palaia v2, basic-memory, Evernote, Roam
-Research, Mem0, the chat apps) may take several calls: each stands on its
-own, so they add up, and repeating one after an error is harmless. A pasted
-chat-app answer is one file:
+Research, Apple Notes, Mem0, the chat apps) may take several calls: each
+stands on its own, so they add up, and repeating one after an error is
+harmless. A pasted chat-app answer is one file:
 `{"path": "chatgpt-memory.txt", "text": "<the whole answer>"}`. If a call is
 refused because your connection may not write, take the dashboard route.
 
@@ -151,15 +151,16 @@ export at all.
 | Windsurf memories | no way out | — | View and edit only, per workspace. | Windsurf rules are files: see above. |
 | Obsidian | supported | `obsidian` | The library folder (it holds `.obsidian/`). | Attachments, `.canvas` and `.base` files are reported, not imported. |
 | Logseq | supported | `logseq` | The graph folder: `pages/`, `journals/` and `logseq/config.edn` (page names depend on it). | The outline stays a Markdown list. |
-| Logseq DB version | supported | `markdown` | In Logseq: Export graph, Export as standard Markdown (no block properties). | Logseq says this export has no timestamps and not all properties. |
+| Logseq DB version | supported | `logseq` | The graph's Markdown Mirror: in the Logseq desktop app, Settings, turn on Markdown Mirror, then Regenerate full mirror. Send the graph's `mirror/markdown/` folder (`~/logseq/graphs/<graph>/mirror/markdown/`). | Pages keep their Logseq id, so a renamed page stays one note. Block properties stay as written; built-in and property pages are not mirrored. |
 | Foam | supported | `foam` | The workspace folder. | |
 | Dendron | supported | `dendron` | The workspace or vault folder. | `*.schema.yml` is left out. |
-| Joplin | supported | `joplin` | An export as Markdown + Front Matter or Markdown (`export --format md_frontmatter` or `md` in the terminal app). Not JEX: export again as Markdown. | Attachments (`_resources/`) and HTML notes are left out. |
+| Joplin | supported | `joplin` | An export as Markdown + Front Matter or Markdown (`export --format md_frontmatter` or `md` in the terminal app). A JEX export: `joplin-jex`. | Attachments (`_resources/`) and HTML notes are left out. |
+| Joplin JEX | supported | `joplin-jex` | A `.jex` file unpacked into a folder (`mkdir notes && tar -xf notes.jex -C notes`), or Joplin's RAW export (desktop: File, Export all, RAW - Joplin Export Directory; terminal app: `export --format raw <folder>`). Send the folder. | Keeps notebooks, tags, times, links between notes and HTML notes. Attachments are named, not imported; encrypted, trashed and conflict notes are left out. |
 | Notion | supported | `notion` | Notion's Export, Markdown & CSV: the zip it downloads, or its unzipped folder. | Needs the whole export in one import: dashboard or shell. Databases become tables, row properties searchable fields; attachments are reported. |
 | Evernote | supported | `evernote` | `.enex` files: in the Evernote desktop app select a notebook or notes, Export..., format ENEX. | Attachments are named in the note, not imported. A file over 1 MB cannot go through the import tools, over 8 MB not through the dashboard: export smaller selections (up to 100 notes each) or use the shell (16 MB). |
 | Roam Research | supported | `roam` | Export All, JSON: a zip with one `.json`. | Pages without text are left out; block times and editors are not kept. A graph over 1 MB: dashboard or shell. |
-| Bear | supported | `markdown` | Its notes exported as `.md` (also in the free version). | |
-| Apple Notes | supported | `markdown` | macOS 26 / iOS 26 and later export a note as Markdown; earlier versions have none. | |
+| Bear | supported | `bear` | A backup: on a Mac File, Backup Notes; on iPhone or iPad the sidebar's more menu, Backup all notes. The `.bear2bk` file is a zip: the dashboard takes it renamed to `.zip`, the shell as it is. | Keeps tags, dates, archived and pinned. Attachments are named, not imported; locked and trashed notes are left out. A Markdown export imports with `markdown`, without dates. |
+| Apple Notes | supported | `apple-notes` | Notes exports one note at a time only, so palaia's export script reads them all on the Mac (it changes nothing in Notes; offer to show it first; the first run asks to let Terminal control Notes): `curl -fsSLo apple-notes-export.js https://raw.githubusercontent.com/byte5ai/palaia/main/v3/clients/apple-notes/apple-notes-export.js` then `osascript -l JavaScript apple-notes-export.js apple-notes-export`. Send the folder `apple-notes-export/`. | Keeps folders and dates. Pictures are saved as files and named, not imported; a locked note is reported: unlock it in Notes and export again. |
 | Any Markdown folder | supported | `markdown` | Any folder of `.md` files. | Title from `title`, the first heading or the file name. Other files are left out. |
 
 ## Chat app export prompts
