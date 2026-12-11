@@ -30,6 +30,24 @@ capability a user would notice.
   guide for that source and gets exactly those steps. The `palaia-migrate`
   skill stays one short page. (#742)
 
+- **Large imports finish, also with the browser or chat closed.** An
+  import is now a job of your hub: the dashboard uploads the export in
+  pieces (an interrupted upload continues where it stopped), checks the
+  free disk space instead of a 16 MB limit, and the hub imports on its own.
+  Close the page and open it again later: progress and result are there,
+  and a notification says when it is done. A restart or update of palaia in
+  the middle goes on where it stopped, without importing anything twice; one
+  file that cannot be imported never stops the rest. Imports write one
+  commit per batch of 200 notes, about three times faster. (#782)
+- **Your AI can import a whole note library.** An import session takes
+  any number of batches as one import, so links between notes, Notion
+  databases with their pages and Logseq or Letta libraries come out as if
+  imported in one go; no detour through the dashboard or the command line.
+  (#782)
+- **Evernote exports of several GB.** An `.enex` file is read one note at a
+  time, through the command line and the dashboard, with little memory.
+  (#760)
+
 ### Releases
 
 - **The release build no longer hangs on the dashboard.** The dashboard is
@@ -69,26 +87,6 @@ capability a user would notice.
   yourself before keeps its SSH, firewall, accounts and updates exactly as
   they are. The cloud setup file does the same by default and tries the
   securing again at the next start if it did not finish. (#823)
-
-### Import
-
-- **Large imports finish, also with the browser or chat closed.** An
-  import is now a job of your hub: the dashboard uploads the export in
-  pieces (an interrupted upload continues where it stopped), checks the
-  free disk space instead of a 16 MB limit, and the hub imports on its own.
-  Close the page and open it again later: progress and result are there,
-  and a notification says when it is done. A restart or update of palaia in
-  the middle goes on where it stopped, without importing anything twice; one
-  file that cannot be imported never stops the rest. Imports write one
-  commit per batch of 200 notes, about three times faster. (#782)
-- **Your AI can import a whole note library.** An import session takes
-  any number of batches as one import, so links between notes, Notion
-  databases with their pages and Logseq or Letta libraries come out as if
-  imported in one go; no detour through the dashboard or the command line.
-  (#782)
-- **Evernote exports of several GB.** An `.enex` file is read one note at a
-  time, through the command line and the dashboard, with little memory.
-  (#760)
 
 ### Let your AI manage palaia
 
