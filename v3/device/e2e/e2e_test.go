@@ -8,9 +8,10 @@
 //
 // PALAIA_E2E_CLIENTS=curl,python,node picks clients (default all: python,
 // node, curl, go, rust); PALAIA_E2E_STRICT=1 fails instead of skipping a
-// client whose runtime is missing; PALAIA_E2E_LINUX_ONLY tests (unbound
-// storage host, forged certificate) need *.localhost to resolve to
-// loopback, which they check first.
+// client whose runtime is missing. The binary is built with the e2etest
+// tag: its helper reaches the test-only host names (unbound storage host,
+// forged certificates) through PALAIA_E2E_RESOLVE, on every OS, without a
+// hosts file or DNS.
 package e2e
 
 import (
@@ -41,7 +42,7 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	palaiaBin = filepath.Join(dir, exe("palaia"))
-	build := exec.Command("go", "build", "-o", palaiaBin, "../cmd/palaia")
+	build := exec.Command("go", "build", "-tags", "e2etest", "-o", palaiaBin, "../cmd/palaia")
 	build.Stdout, build.Stderr = os.Stdout, os.Stderr
 	if err := build.Run(); err != nil {
 		panic("building palaia: " + err.Error())
@@ -79,6 +80,10 @@ func newDevice(t *testing.T, rootsFile string) *device {
 	d.env = append(d.env,
 		"HOME="+home, "XDG_CONFIG_HOME="+filepath.Join(home, ".config"), "APPDATA="+filepath.Join(home, "AppData"),
 		state.DirEnv+"="+d.cfg, "PALAIA_KEYSTORE=file", "PALAIA_NO_BROWSER=1",
+		// The test-only names live on this machine (internal/run/dial_e2etest.go).
+		"PALAIA_E2E_RESOLVE="+strings.Join([]string{
+			storageHost + "=127.0.0.1", controlHost + "=127.0.0.1", evilHost + "=127.0.0.1", subHost + "=127.0.0.1",
+		}, ","),
 		// The device's "system roots" are the test PKI's root.
 		"SSL_CERT_FILE="+rootsFile,
 	)
@@ -171,18 +176,17 @@ func noCanary(t *testing.T, where, text string) {
 	}
 }
 
-func localhostResolves(name string) bool {
-	addrs, err := net.LookupHost(name)
-	if err != nil {
-		return false
-	}
-	for _, a := range addrs {
-		if ip := net.ParseIP(a); ip != nil && ip.IsLoopback() {
-			return true
-		}
-	}
-	return false
-}
+// Host names only the helper resolves (to this machine, through
+// PALAIA_E2E_RESOLVE); ".test" never resolves anywhere else (RFC 6761), so
+// a client that skipped the helper could not reach them. subHost is a
+// subdomain of the bound host: the device CA's name constraints must
+// exclude it (B15).
+const (
+	storageHost = "storage.palaia-e2e.test"
+	controlHost = "control.palaia-e2e.test"
+	evilHost    = "evil.palaia-e2e.test"
+	subHost     = "evil." + boundHost
+)
 
 func TestDeviceProgram(t *testing.T) {
 	pki := newTestCA(t)
@@ -336,15 +340,7 @@ func TestDeviceProgram(t *testing.T) {
 		}
 	})
 
-	// The two Linux criteria need host names that resolve to this machine
-	// without touching /etc/hosts; *.localhost does (RFC 6761).
-	const storageHost, controlHost, evilHost = "storage.palaia-e2e.localhost", "control.palaia-e2e.localhost", "evil.palaia-e2e.localhost"
-	localOK := localhostResolves(storageHost)
-
 	t.Run("unbound host bypasses the gateway", func(t *testing.T) {
-		if !localOK {
-			t.Skip("*.localhost does not resolve to loopback here")
-		}
 		storage, storageSeen := plainTLSServer(t, pki.leaf(t, storageHost), "storage-answer-77")
 		url := "https://" + storageHost + ":" + port(storage) + "/bucket/object"
 		for _, c := range clients {
@@ -388,46 +384,66 @@ func TestDeviceProgram(t *testing.T) {
 		}
 	})
 
-	t.Run("forged certificate outside the name constraints is rejected", func(t *testing.T) {
-		if !localOK {
-			t.Skip("*.localhost does not resolve to loopback here")
-		}
-		// Load the device's own CA (and key) from its config folder.
-		t.Setenv(state.DirEnv, dev.cfg)
-		ca, created, err := devca.LoadOrCreate([]string{boundHost})
-		if err != nil || created {
-			t.Fatalf("device CA: created=%v err=%v", created, err)
-		}
-		forgedLeaf, err := ca.Sign(evilHost, time.Now())
-		if err != nil {
-			t.Fatal(err)
-		}
-		forged, forgedSeen := plainTLSServer(t, *forgedLeaf, "forged-answer")
-		control, _ := plainTLSServer(t, pki.leaf(t, controlHost), "control-answer")
+	// A stolen device CA key forges a certificate: for any other host (it is
+	// outside the permitted names), and for a subdomain of the bound host
+	// (excluded, B15). Every client must refuse both, natively.
+	for _, forgedHost := range []string{evilHost, subHost} {
+		t.Run("forged certificate outside the name constraints is rejected/"+forgedHost, func(t *testing.T) {
+			// Load the device's own CA (and key) from its config folder.
+			t.Setenv(state.DirEnv, dev.cfg)
+			ca, created, err := devca.LoadOrCreate([]string{boundHost})
+			if err != nil || created {
+				t.Fatalf("device CA: created=%v err=%v", created, err)
+			}
+			forgedLeaf, err := ca.Sign(forgedHost, time.Now())
+			if err != nil {
+				t.Fatal(err)
+			}
+			forged, forgedSeen := plainTLSServer(t, *forgedLeaf, "forged-answer")
+			control, _ := plainTLSServer(t, pki.leaf(t, controlHost), "control-answer")
+			for _, c := range clients {
+				if c.get == nil {
+					continue
+				}
+				t.Run(c.name, func(t *testing.T) {
+					if c.trustsBundle {
+						// Control: the same route with a certificate from a
+						// trusted root works, so a refusal below is the
+						// name constraint and nothing else.
+						r := dev.run(t, c.dir, nil, c.get("https://"+controlHost+":"+port(control)+"/")...)
+						if r.code != 0 || !strings.Contains(r.stdout, "control-answer") {
+							t.Fatalf("control failed: exit %d\n%s\n%s", r.code, r.stdout, r.stderr)
+						}
+					}
+					before := forgedSeen.count()
+					r := dev.run(t, c.dir, nil, c.get("https://"+forgedHost+":"+port(forged)+"/")...)
+					if r.code == 0 || strings.Contains(r.stdout, "forged-answer") || forgedSeen.count() != before {
+						t.Fatalf("the forged certificate was accepted: exit %d\n%s\n%s", r.code, r.stdout, r.stderr)
+					}
+					why := firstLine(r.stdout, "ERROR", "ANSWER")
+					if !regexp.MustCompile(`(?i)subtree|constraint|not permitted`).MatchString(why) {
+						t.Errorf("refused, but not for the name constraint: %s", why)
+					}
+					t.Logf("refused as expected: %s", why)
+				})
+			}
+		})
+	}
+
+	// B17: the service's answer breaks off after it started. The hub ends
+	// its stream without a clean end, the helper passes that on, and every
+	// client sees a failed request, never a short answer it takes as whole.
+	t.Run("an answer that breaks off reaches the program broken", func(t *testing.T) {
 		for _, c := range clients {
 			if c.get == nil {
 				continue
 			}
 			t.Run(c.name, func(t *testing.T) {
-				if c.trustsBundle {
-					// Control: the same route with a certificate from a
-					// trusted root works, so a refusal below is the
-					// name constraint and nothing else.
-					r := dev.run(t, c.dir, nil, c.get("https://"+controlHost+":"+port(control)+"/")...)
-					if r.code != 0 || !strings.Contains(r.stdout, "control-answer") {
-						t.Fatalf("control failed: exit %d\n%s\n%s", r.code, r.stdout, r.stderr)
-					}
+				r := dev.run(t, c.dir, nil, c.get("https://"+boundHost+"/e2e/truncated")...)
+				if r.code == 0 {
+					t.Fatalf("the program took a broken answer as complete:\n%s\n%s", r.stdout, r.stderr)
 				}
-				before := forgedSeen.count()
-				r := dev.run(t, c.dir, nil, c.get("https://"+evilHost+":"+port(forged)+"/")...)
-				if r.code == 0 || strings.Contains(r.stdout, "forged-answer") || forgedSeen.count() != before {
-					t.Fatalf("the forged certificate was accepted: exit %d\n%s\n%s", r.code, r.stdout, r.stderr)
-				}
-				why := firstLine(r.stdout, "ERROR", "ANSWER")
-				if !regexp.MustCompile(`(?i)subtree|constraint|not permitted`).MatchString(why) {
-					t.Errorf("refused, but not for the name constraint: %s", why)
-				}
-				t.Logf("refused as expected: %s", why)
+				t.Logf("failed as expected (exit %d): %s", r.code, firstLine(r.stdout, "ERROR", "ANSWER"))
 			})
 		}
 	})

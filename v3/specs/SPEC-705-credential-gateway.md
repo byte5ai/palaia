@@ -126,8 +126,10 @@ command runs):
   the request over HTTPS to the hub's gateway endpoint, authenticated with
   the device key; the hub inserts the credential;
 - its CA is created per device, carries X.509 name constraints limited to
-  the bound hosts, is renewed when bindings change, and is trusted only by
-  processes started through `palaia run`, never system-wide.
+  exactly the bound hosts (each host permitted, every name below it
+  excluded; hosts where one is below the other get separate CAs), is
+  renewed when bindings change, and is trusted only by processes started
+  through `palaia run`, never system-wide.
 
 If a program ignores the proxy, it sends only the placeholder to the
 provider and fails; the credential is never on the device, so nothing
@@ -148,7 +150,9 @@ through the tools it was given" of SPEC-704's safety rules.
 - The resulting **device key** is the only palaia secret on the device. It
   is kept in the OS keychain where one exists (macOS Keychain, Windows
   Credential Manager, Secret Service on a Linux desktop), otherwise in a
-  file readable only by the user (`0600`, like an SSH key).
+  file readable only by the user (`0600`, like an SSH key; on Windows a
+  DACL that lets only the user in, since mode bits do not keep others out
+  there).
 - A device key can use the gateway with that device's grants, nothing
   else: no memory, no tools, no admin. The dashboard lists devices with
   last use; revoking one is immediate.

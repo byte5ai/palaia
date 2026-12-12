@@ -7,7 +7,13 @@ fn main() {
     match client.get(&url).header("Authorization", format!("Key {}", key)).send() {
         Ok(resp) => {
             println!("STATUS {}", resp.status().as_u16());
-            println!("ANSWER {}", resp.text().unwrap_or_default());
+            match resp.text() {
+                Ok(text) => println!("ANSWER {}", text),
+                Err(e) => {
+                    println!("ERROR reading the answer: {}", e);
+                    std::process::exit(4);
+                }
+            }
         }
         Err(e) => {
             let mut msg = format!("{}", e);

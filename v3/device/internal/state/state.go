@@ -29,7 +29,9 @@ type Device struct {
 // ErrNotSignedIn means no sign-in is recorded on this device.
 var ErrNotSignedIn = errors.New("this device is not signed in to palaia")
 
-// Dir returns the folder, creating it (0700) when create is set.
+// Dir returns the folder, creating it when create is set. It is readable
+// only by the user: 0700, and on Windows a protected DACL for the user
+// alone (private_windows.go); a folder palaia cannot make so is refused.
 func Dir(create bool) (string, error) {
 	dir := os.Getenv(DirEnv)
 	if dir == "" {
@@ -43,8 +45,9 @@ func Dir(create bool) (string, error) {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return "", fmt.Errorf("cannot create %s: %w", dir, err)
 		}
-		// MkdirAll leaves an existing folder's mode alone; tighten it.
-		_ = os.Chmod(dir, 0o700)
+		if err := secureDir(dir); err != nil {
+			return "", err
+		}
 	}
 	return dir, nil
 }
@@ -113,9 +116,17 @@ func Clear() error {
 
 // WriteFileAtomic writes data to a temporary file in the same folder with the
 // given mode and renames it into place, so a reader never sees half a file
-// and a secret file is never readable by others, not even for a moment.
+// and a secret file (a mode without group or other bits) is never readable
+// by others, not even for a moment; on Windows such a file is created with
+// a DACL for the user alone.
 func WriteFileAtomic(path string, data []byte, mode os.FileMode) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".tmp-*")
+	var tmp *os.File
+	var err error
+	if mode&0o077 == 0 {
+		tmp, err = createPrivate(filepath.Dir(path))
+	} else {
+		tmp, err = os.CreateTemp(filepath.Dir(path), ".tmp-*")
+	}
 	if err != nil {
 		return err
 	}

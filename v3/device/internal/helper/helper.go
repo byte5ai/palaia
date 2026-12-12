@@ -56,7 +56,7 @@ func (h *Helper) Start() error {
 		return fmt.Errorf("cannot start the local helper: %w", err)
 	}
 	h.ln = ln
-	h.CA.CRLURL = "http://" + ln.Addr().String() + CRLPath
+	h.CA.CRLBase = "http://" + ln.Addr().String()
 	if h.Dial == nil {
 		d := &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}
 		h.Dial = d.DialContext
@@ -118,20 +118,19 @@ func (h *Helper) authorized(r *http.Request) bool {
 	return ok && user == ProxyUser && subtle.ConstantTimeCompare([]byte(pass), []byte(h.Token)) == 1
 }
 
-// CRLPath is where the helper serves the device CA's (empty) revocation
-// list. It is public data, so it needs no proxy password.
-const CRLPath = "/palaia-ca.crl"
-
 func (h *Helper) serveProxy(w http.ResponseWriter, r *http.Request) {
-	if r.Method == http.MethodGet && !r.URL.IsAbs() && r.URL.Path == CRLPath {
-		crl, err := h.CA.CRL(time.Now())
-		if err != nil {
-			http.Error(w, "no CRL", http.StatusInternalServerError)
+	// The device CA's (empty) revocation lists (devca.CRLPath). They are
+	// public data, so they need no proxy password.
+	if r.Method == http.MethodGet && !r.URL.IsAbs() {
+		if crl, ok, err := h.CA.CRL(r.URL.Path, time.Now()); ok {
+			if err != nil {
+				http.Error(w, "no CRL", http.StatusInternalServerError)
+				return
+			}
+			w.Header().Set("Content-Type", "application/pkix-crl")
+			_, _ = w.Write(crl)
 			return
 		}
-		w.Header().Set("Content-Type", "application/pkix-crl")
-		_, _ = w.Write(crl)
-		return
 	}
 	if !h.authorized(r) {
 		w.Header().Set("Proxy-Authenticate", `Basic realm="palaia"`)
@@ -384,8 +383,16 @@ func (h *Helper) forward(w http.ResponseWriter, r *http.Request) {
 				flusher.Flush()
 			}
 		}
-		if rerr != nil {
+		if rerr == io.EOF {
 			return
+		}
+		if rerr != nil {
+			// The hub's answer broke off (the hub aborts its stream when the
+			// service's answer breaks, docs/credential-gateway.md). Pass it
+			// on as broken: close the program's connection without a clean
+			// end, so it never takes a partial body for a whole one.
+			h.notice("palaia: %s %s: the answer broke off: %v", r.Method, target, rerr)
+			panic(http.ErrAbortHandler)
 		}
 	}
 }

@@ -325,7 +325,9 @@ func status(ctx context.Context, args []string, stdout io.Writer) error {
 		}
 	}
 	if ca, _, err := devca.LoadOrCreate(cfg.InterceptHosts); err == nil {
-		fmt.Fprintf(stdout, "\nDevice certificate (SHA-256): %s\n", ca.Fingerprint())
+		for _, fp := range ca.Fingerprints() {
+			fmt.Fprintf(stdout, "\nDevice certificate (SHA-256): %s\n", fp)
+		}
 	}
 	return nil
 }
