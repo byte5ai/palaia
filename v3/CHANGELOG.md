@@ -21,7 +21,7 @@ capability a user would notice.
   approve it in the dashboard, where you compare the code it shows. The
   screen lists your computers with when they were last used; signing one
   out takes effect at once. This is the first part of using credentials
-  you keep in palaia from scripts on your computers. (#PRNUM)
+  you keep in palaia from scripts on your computers. (#918)
 
 ### Add-ons
 
