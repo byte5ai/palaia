@@ -412,6 +412,18 @@ class DynamicGateway:
                             self._token_verifiers[path] = verifier
             # Issue #315: refuse *before* the config or the mounts change.
             self._refuse_unauthenticated(profile_paths)
+            # SPEC-705: a profile this creates is a new connection, like one
+            # created in the dashboard. Written before anything changes: if
+            # it cannot be, nothing did.
+            configured = {p.path for p in self._config.profiles}
+            snapshot = self._profile_generations.snapshot()
+            try:
+                for path in profile_paths:
+                    if path not in configured:
+                        self._profile_generations.begin(path)
+            except BaseException:
+                self._profile_generations.restore(snapshot)
+                raise
 
             self._config = self._config.model_copy(update={"vaults": [*self._config.vaults, vault]})
             self._vault_services[vault.key] = service

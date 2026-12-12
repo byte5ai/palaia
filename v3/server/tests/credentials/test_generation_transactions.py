@@ -585,3 +585,30 @@ def _auth(built: ProductionApp, server: Any, path: str) -> Any:
     return build_profile_auth(
         [path], key=server.key, resources=resources, token_store=built.token_store
     )[path]
+
+
+async def test_a_profile_the_first_memory_creates_is_a_new_connection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The setup's first memory mounts ``default`` through ``add_vault``: it
+    gets a generation like a profile created in the dashboard, all or
+    nothing."""
+    from palaia_hub.gateway.config import GatewayConfig, VaultMountConfig
+    from palaia_hub.gateway.fake_vault import FakeVaultService
+
+    generations = ProfileGenerations(tmp_path)
+    gateway = DynamicGateway(GatewayConfig(), {}, profile_generations=generations)
+    vault = VaultMountConfig(key="work", name="work", purpose="Work.")
+    try:
+        free = _fail_writes(monkeypatch, FILE_NAME)
+        with pytest.raises(OSError):
+            await gateway.add_vault(vault, FakeVaultService(), profile_paths=["default"])
+        assert gateway.config.profiles == [] and gateway.config.vaults == []
+        assert gateway.generation("default") is None
+        free()
+        await gateway.add_vault(vault, FakeVaultService(), profile_paths=["default"])
+        created = gateway.generation("default")
+        assert created is not None and not created.legacy
+        assert _current(tmp_path, "default")["id"] == created.id
+    finally:
+        await gateway.aclose()
