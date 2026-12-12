@@ -665,6 +665,9 @@ export interface InstalledAddon {
   installed_at: number;
   /** Whether the add-on has a screen the dashboard can show (issue 493). */
   screen: boolean;
+  /** The settings it was installed with, by environment name, and how each
+   * is kept — names only, never a value (rc16 review H4.2). */
+  settings: Record<string, "plain" | "secret">;
 }
 
 /** A one-time ticket that opens one WebSocket under `/api/` (issue 493). */

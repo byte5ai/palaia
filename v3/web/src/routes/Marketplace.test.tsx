@@ -6,6 +6,7 @@ import { ToastProvider } from "../components/Toast";
 import type {
   GatewayProfile,
   InstalledAddon,
+  MarketConfigSchema,
   MarketEntry,
   PlanPreview,
 } from "../lib/api/client";
@@ -85,6 +86,7 @@ const INSTALLED_FETCH: InstalledAddon = {
   profiles: ["default"],
   installed_at: 1_700_000_000,
   screen: false,
+  settings: { USER_AGENT: "plain" },
 };
 
 const BROWSE = "/add-ons?view=browse";
@@ -208,6 +210,7 @@ describe("Add-ons (SPEC-304, issue 570)", () => {
       profiles: [],
       installed_at: 1,
       screen: false,
+      settings: { ACCESS_TOKEN: "secret" },
     });
 
     mount();
@@ -511,6 +514,52 @@ describe("Add-ons (SPEC-304, issue 570)", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Update add-on" }));
 
     await waitFor(() => expect(updateSpy).toHaveBeenCalledWith("palaia-fetch", "tok-1"));
+  });
+
+  it("shows which settings an update keeps, deletes or cannot carry over (rc16 H4.2)", async () => {
+    vi.spyOn(api, "searchMarket").mockResolvedValue({ entries: [], stale: false, notes: {} });
+    vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([]);
+    vi.spyOn(api, "listInstalledAddons").mockResolvedValue([
+      { ...INSTALLED_FETCH, settings: { USER_AGENT: "plain", API_KEY: "secret", TOKEN: "secret" } },
+    ]);
+    const consent = (properties: MarketConfigSchema["properties"]) => ({
+      token: "tok-2",
+      expires_at: 0,
+      preview: {
+        kind: "container" as const,
+        url: null,
+        image: "img@sha256:" + "b".repeat(64),
+        permissions: [],
+        config_schema: { type: "object" as const, properties },
+        plan_hash: "h2",
+      },
+    });
+    const consentSpy = vi
+      .spyOn(api, "issueMarketConsent")
+      .mockResolvedValue(
+        consent({ user_agent: { type: "string" }, token: { type: "secret" }, region: {} }),
+      );
+    const updateSpy = vi.spyOn(api, "updateInstalledAddon").mockResolvedValue(INSTALLED_FETCH);
+
+    mount("/add-ons");
+    fireEvent.click(await screen.findByRole("button", { name: /^update$/i }));
+    let dialog = await screen.findByRole("dialog", { name: "Update Fetch?" });
+    const settings = within(dialog).getByTestId("update-settings");
+    expect(settings).toHaveTextContent("It keeps these settings: TOKEN, USER_AGENT.");
+    expect(settings).toHaveTextContent("palaia deletes them: API_KEY.");
+    expect(settings).toHaveTextContent("new settings, which stay empty: REGION.");
+    expect(within(dialog).getByRole("button", { name: "Update add-on" })).toBeEnabled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+    // A secret that the new version keeps as a plain value cannot be carried over.
+    consentSpy.mockResolvedValue(consent({ user_agent: { type: "string" }, token: {} }));
+    fireEvent.click(await screen.findByRole("button", { name: /^update$/i }));
+    dialog = await screen.findByRole("dialog", { name: "Update Fetch?" });
+    expect(within(dialog).getByRole("alert")).toHaveTextContent(
+      "keeps these settings differently: TOKEN",
+    );
+    expect(within(dialog).getByRole("button", { name: "Update add-on" })).toBeDisabled();
+    expect(updateSpy).not.toHaveBeenCalled();
   });
 
   it("links to the screen only of an add-on that has one (issue 493)", async () => {

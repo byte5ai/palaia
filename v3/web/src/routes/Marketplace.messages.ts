@@ -52,7 +52,14 @@ export const marketplaceMessages = defineMessages("marketplace", {
     remove: "Remove",
     updateTitle: (name: string) => `Update ${name}?`,
     updateConfirm: "Update add-on",
-    updateText: "It restarts with this version and keeps its settings and stored data:",
+    updateText: "It restarts with this version and keeps its stored data:",
+    updateKeeps: (names: string) => `It keeps these settings: ${names}.`,
+    updateDrops: (names: string) =>
+      `This version no longer uses these settings, so palaia deletes them: ${names}.`,
+    updateAdds: (names: string) =>
+      `This version asks for new settings, which stay empty: ${names}.`,
+    updateChanged: (names: string) =>
+      `This version keeps these settings differently: ${names}. Remove the add-on and install it again to enter them.`,
     updatedToast: (name: string) => `${name} is up to date.`,
     removeTitle: (name: string) => `Remove ${name}?`,
     removeConfirm: "Remove add-on",
@@ -137,8 +144,14 @@ export const marketplaceMessages = defineMessages("marketplace", {
     remove: "Entfernen",
     updateTitle: (name: string) => `${name} aktualisieren?`,
     updateConfirm: "Add-on aktualisieren",
-    updateText:
-      "Es startet mit dieser Version neu und behält seine Einstellungen und gespeicherten Daten:",
+    updateText: "Es startet mit dieser Version neu und behält seine gespeicherten Daten:",
+    updateKeeps: (names: string) => `Es behält diese Einstellungen: ${names}.`,
+    updateDrops: (names: string) =>
+      `Diese Version braucht diese Einstellungen nicht mehr, palaia löscht sie: ${names}.`,
+    updateAdds: (names: string) =>
+      `Diese Version fragt nach neuen Einstellungen, die leer bleiben: ${names}.`,
+    updateChanged: (names: string) =>
+      `Diese Version speichert diese Einstellungen anders: ${names}. Entferne das Add-on und installiere es neu, um sie einzugeben.`,
     updatedToast: (name: string) => `${name} ist auf dem neuesten Stand.`,
     removeTitle: (name: string) => `${name} entfernen?`,
     removeConfirm: "Add-on entfernen",
