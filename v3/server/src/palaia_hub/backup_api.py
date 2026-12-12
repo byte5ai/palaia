@@ -31,14 +31,19 @@ over a surface whose whole subject is key material. The archive contains the
 OAuth signing key, the upstream secret store *and* its encryption key
 (:mod:`palaia_hub.upstream.secrets`), the owner's password hash and every
 client token — a file that can act as the hub. When the admin session gate
-is mounted (:mod:`palaia_hub.admin_session`), it answers 401 for an
-anonymous caller before this route runs. When it is *not* mounted — ``mode:
-locked`` with no ``dashboard.require_sign_in`` override, or a hub with no
-sign-in server at all — "trusts the network" is the documented posture for
-the rest of ``/api/*``, but not for key material: this route then refuses
-with 403 and names the two ways out (turn on sign-in, or ``palaia
-backup`` on the host). ``session_gated`` is how :func:`palaia_hub.app.
-create_app` tells the route which of the two worlds it lives in.
+is mounted (:mod:`palaia_hub.admin_session`) and an owner account exists, it
+answers 401 for an anonymous caller before this route runs. Every other way
+a request can arrive without a session — ``mode: locked`` with no
+``dashboard.require_sign_in`` override, a hub with no sign-in server at all,
+and the first-start window in which the gate lets every caller through
+because no account exists yet — "trusts the network" is the documented
+posture for the rest of ``/api/*``, but not for key material: these routes
+then refuse with 403 and name the two ways out (turn on sign-in, or
+``palaia backup`` on the host). Each route asks per request whether the gate
+admitted a signed-in owner (:func:`palaia_hub.admin_session.session_owner`),
+so the answer is right in every one of those states, not only in the one the
+hub started in (SPEC-705 "Safety"). An admin tool's in-process call carries
+its own admission (:data:`palaia_hub.admin_session.ADMIN_TOOL_OWNER`).
 
 Nothing here writes the archive to disk; :func:`palaia_hub.backup.
 iter_archive_bytes` streams it straight from the builder thread to the
@@ -58,6 +63,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.responses import StreamingResponse
 
 from . import backup_crypto
+from .admin_session import session_owner
 from .backup import ArchivePlan, BackupError
 from .backup_schedule import (
     MANUAL_TRIGGER,
@@ -67,6 +73,7 @@ from .backup_schedule import (
 )
 from .backup_targets import BackupTarget, BackupTargetError
 from .events.schema import HubEventHook
+from .security.quiet_validation import QuietValidationRoute
 
 BACKUP_PATH = "/api/backup"
 BACKUP_TARGETS_PATH = "/api/backup/targets"
@@ -108,7 +115,6 @@ UNGATED_TARGETS_DETAIL = (
 def build_backup_router(
     *,
     home: Path,
-    session_gated: bool = True,
     targets: Mapping[str, BackupTarget] | None = None,
     publish: HubEventHook | None = None,
     ledger: BackupLedger | None = None,
@@ -119,10 +125,6 @@ def build_backup_router(
     Args:
         home: the hub home to archive — the same directory every other
             store in this package persists under.
-        session_gated: whether :class:`~palaia_hub.admin_session.
-            AdminSessionMiddleware` is mounted in front of this route.
-            ``False`` makes every route here refuse with 403 and the
-            matching detail — see the module docstring.
         targets: the configured destinations, by name
             (:func:`palaia_hub.backup_targets.build_targets`). Omitted or
             empty, the list route answers an empty list and the run route
@@ -143,7 +145,11 @@ def build_backup_router(
             ``backup.interval_hours`` is set. Only read, for the list
             route's ``schedule`` block; ``None`` answers ``schedule: null``.
     """
-    router = APIRouter(tags=["backup"])
+    router = APIRouter(tags=["backup"], route_class=QuietValidationRoute)
+
+    def _signed_in(request: Request) -> bool:
+        return session_owner(request.scope) is not None
+
     runs = ledger if ledger is not None else BackupLedger(home, targets or {}, publish=publish)
     configured: Mapping[str, BackupTarget] = runs.targets
 
@@ -187,16 +193,16 @@ def build_backup_router(
         return HTTPException(status_code=400, detail=str(exc))
 
     @router.get(BACKUP_PASSWORD_PATH)
-    async def backup_password_status() -> dict[str, Any]:
+    async def backup_password_status(request: Request) -> dict[str, Any]:
         """Whether a backup password is set, and since when. Never more."""
-        if not session_gated:
+        if not _signed_in(request):
             raise HTTPException(status_code=403, detail=UNGATED_PASSWORD_DETAIL)
         return backup_crypto.status(home)
 
     @router.put(BACKUP_PASSWORD_PATH)
     async def set_backup_password(request: Request) -> dict[str, Any]:
         """The first backup password (SPEC-705). 409 when one is set."""
-        if not session_gated:
+        if not _signed_in(request):
             raise HTTPException(status_code=403, detail=UNGATED_PASSWORD_DETAIL)
         body = await _password_body(request, "password")
         try:
@@ -210,7 +216,7 @@ def build_backup_router(
     @router.post(BACKUP_PASSWORD_CHANGE_PATH)
     async def change_backup_password(request: Request) -> dict[str, Any]:
         """A new password for the same key (needs the current one)."""
-        if not session_gated:
+        if not _signed_in(request):
             raise HTTPException(status_code=403, detail=UNGATED_PASSWORD_DETAIL)
         body = await _password_body(request, "current_password", "new_password")
         try:
@@ -228,7 +234,7 @@ def build_backup_router(
     @router.post(BACKUP_PASSWORD_REPLACE_PATH)
     async def replace_backup_password(request: Request) -> dict[str, Any]:
         """A lost password: a new key pair, for new archives only."""
-        if not session_gated:
+        if not _signed_in(request):
             raise HTTPException(status_code=403, detail=UNGATED_PASSWORD_DETAIL)
         body = await _password_body(request, "new_password")
         try:
@@ -239,8 +245,8 @@ def build_backup_router(
         return backup_crypto.status(home)
 
     @router.get(BACKUP_PATH)
-    async def download_backup() -> StreamingResponse:
-        if not session_gated:
+    async def download_backup(request: Request) -> StreamingResponse:
+        if not _signed_in(request):
             raise HTTPException(status_code=403, detail=UNGATED_DETAIL)
         # SPEC-705: encrypted from the moment a backup password is set.
         try:
@@ -258,11 +264,11 @@ def build_backup_router(
         )
 
     @router.get(BACKUP_TARGETS_PATH)
-    async def list_targets() -> dict[str, Any]:
+    async def list_targets(request: Request) -> dict[str, Any]:
         """Every configured destination, in ``config.yaml`` order, with how
         its last run went — and the schedule, when there is one (issue
         #438: "surfaced in the dashboard")."""
-        if not session_gated:
+        if not _signed_in(request):
             raise HTTPException(status_code=403, detail=UNGATED_TARGETS_DETAIL)
         listed = []
         for name, target in configured.items():
@@ -282,14 +288,14 @@ def build_backup_router(
         }
 
     @router.post(BACKUP_TARGET_RUN_PATH)
-    async def run_backup_target(name: str) -> dict[str, Any]:
+    async def run_backup_target(name: str, request: Request) -> dict[str, Any]:
         """Write a backup to one target, now.
 
         Runs in a worker thread: building the archive is minutes of
         blocking filesystem and SQLite work, and this route must not hold
         the event loop for the rest of the hub while it happens.
         """
-        if not session_gated:
+        if not _signed_in(request):
             raise HTTPException(status_code=403, detail=UNGATED_TARGETS_DETAIL)
         target = configured.get(name)
         if target is None:

@@ -14,6 +14,13 @@ least one credential to:
 **Built per profile, and the profile is an argument, not a lookup** — the
 same fence as the Telegram tools (``gateway/telegram_tools.py``): a
 mis-mounted server can only ever call as the profile it was built for.
+
+**Only for a verified caller** (SPEC-705 "Safety"). The tools call as the
+profile, so they exist only where the profile knows who is calling: the
+gateway mounts them only on a profile with a token verifier, whose access
+tokens are pinned to that one path, and each tool also refuses — and is
+left out of ``tools/list`` — when the call carries no verified access token.
+An anonymous connection never gets them, whatever was granted to its path.
 """
 
 from __future__ import annotations
@@ -22,7 +29,9 @@ import base64
 from typing import Annotated, Any
 
 from fastmcp import FastMCP
+from fastmcp.server.dependencies import get_access_token
 from fastmcp.tools.base import ToolResult
+from fastmcp.utilities.authorization import AuthContext
 from mcp.types import ToolAnnotations
 from pydantic import AliasChoices, Field
 
@@ -62,6 +71,12 @@ CREDENTIALS_IDENTITY = (
     "ask the user for an API key or token for these services: use palaia_api_request."
 )
 
+#: What a call without a verified access token is told.
+UNVERIFIED = (
+    "This connection does not sign in, so palaia cannot tell who is calling and does not "
+    "use credentials for it. Fix: connect this app with an access key or palaia sign-in."
+)
+
 _TEXT_TYPES = ("text/", "application/json", "application/xml", "application/javascript")
 
 
@@ -80,6 +95,18 @@ def _is_text(content_type: str, data: bytes) -> bool:
             return False
         return True
     return False
+
+
+def _verified(context: AuthContext) -> bool:
+    """fastmcp's component ``auth`` hook: list and resolve only for a verified token."""
+    return context.token is not None
+
+
+def _unverified_result() -> ToolResult | None:
+    """The refusal for a call with no verified access token, else ``None``."""
+    if get_access_token() is None:
+        return ToolResult(content=UNVERIFIED, is_error=True)
+    return None
 
 
 def _refusal_result(refusal: Refusal) -> ToolResult:
@@ -107,8 +134,11 @@ def build_credentials_server(service: CredentialService, *, profile: str) -> Fas
             "Never their values. Start here."
         ),
         annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True),
+        auth=_verified,
     )
     async def palaia_credentials_list() -> ToolResult:
+        if (refused := _unverified_result()) is not None:
+            return refused
         rows = [
             service.describe(c) for c in service.store.all() if c.granted_to("profile", profile)
         ]
@@ -144,6 +174,7 @@ def build_credentials_server(service: CredentialService, *, profile: str) -> Fas
         annotations=ToolAnnotations(
             readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=True
         ),
+        auth=_verified,
     )
     async def palaia_api_request(
         credential: Annotated[
@@ -164,6 +195,8 @@ def build_credentials_server(service: CredentialService, *, profile: str) -> Fas
             str | None, Field(description="A binary body, base64-encoded, instead of body.")
         ] = None,
     ) -> ToolResult:
+        if (refused := _unverified_result()) is not None:
+            return refused
         if body is not None and body_base64 is not None:
             return ToolResult(content="Send body or body_base64, not both.", is_error=True)
         try:

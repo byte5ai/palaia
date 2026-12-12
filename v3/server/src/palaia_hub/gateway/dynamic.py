@@ -591,6 +591,14 @@ class DynamicGateway:
             upstreams=list(upstreams),
         )
 
+    def verifies(self, path: str) -> bool:
+        """Whether the profile at ``path`` checks its callers' access tokens.
+
+        SPEC-705: a credential is granted only to a profile that does — its
+        tools call as the profile, so the profile must know who is calling.
+        """
+        return path in self._token_verifiers
+
     async def rebuild_profiles(self, paths: Iterable[str]) -> None:
         """Rebuild existing profiles whose tool set changed outside their config.
 

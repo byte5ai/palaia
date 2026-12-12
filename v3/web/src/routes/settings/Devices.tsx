@@ -6,8 +6,10 @@
  * `DeviceConfirm` is the page a device's sign-in link opens
  * (`/devices/confirm?code=ABCD-EFGH`): who asks (name, system,
  * time, code) and Approve / Deny. Both need the owner's dashboard session,
- * like every `/api` call. The hub never sends a device key or a device code
- * to the dashboard; nothing here could show one.
+ * in every mode (SPEC-705 "Safety"): on a hub whose dashboard asks nobody
+ * to sign in the hub answers 403, and both screens say why and offer to
+ * turn sign-in on instead. The hub never sends a device key or a device
+ * code to the dashboard; nothing here could show one.
  *
  * Not an MCP App (MASTERPLAN §4 rule 8): approving a device and signing one
  * out are security-sensitive owner actions, like entering a credential.
@@ -28,6 +30,7 @@ import {
   ListRow,
   LoadingState,
   PageHeader,
+  SignInRequired,
   Table,
   useToast,
 } from "../../components";
@@ -107,6 +110,7 @@ function DevicesScreen() {
   const locale = useLocale();
   const toast = useToast();
   const [view, setView] = useState<DevicesView | null | undefined>(undefined);
+  const [blocked, setBlocked] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [busy, setBusy] = useState<string | null>(null);
   const [toSignOut, setToSignOut] = useState<DeviceRow | null>(null);
@@ -123,10 +127,14 @@ function DevicesScreen() {
         .then((value) => {
           if (cancelled) return;
           setView(value);
+          setBlocked(false);
           setNow(Date.now());
         })
-        .catch(() => {
-          if (!cancelled) setView((previous) => previous ?? null);
+        .catch((err: unknown) => {
+          if (cancelled) return;
+          // 403: nobody is signed in to this dashboard — a state with a fix.
+          if (err instanceof ApiError && err.status === 403) setBlocked(true);
+          else setView((previous) => previous ?? null);
         });
     };
     read();
@@ -145,6 +153,18 @@ function DevicesScreen() {
     />
   );
 
+  if (blocked) {
+    return (
+      <div className="stack narrow">
+        {header}
+        <SignInRequired
+          testId="devices-need-sign-in"
+          title={t.needsSignInTitle}
+          reason={t.needsSignInText}
+        />
+      </div>
+    );
+  }
   if (view === undefined) {
     return (
       <div className="stack narrow">
@@ -322,9 +342,14 @@ type ConfirmOutcome =
   | { kind: "missing" }
   | { kind: "failed" }
   | { kind: "shown"; signIn: DeviceSignIn }
-  | { kind: "done"; approved: boolean };
+  | { kind: "done"; approved: boolean }
+  | { kind: "blocked" };
 
-type ConfirmState = { kind: "enter" } | { kind: "loading" } | ConfirmOutcome;
+type ConfirmState =
+  | { kind: "enter" }
+  | { kind: "loading" }
+  | { kind: "blocked" }
+  | ConfirmOutcome;
 
 function ConfirmScreen() {
   const t = useMessages(devicesMessages);
@@ -351,7 +376,11 @@ function ConfirmScreen() {
       .catch((err: unknown) => {
         if (cancelled) return;
         const kind =
-          err instanceof ApiError && err.status === 404 ? "missing" : "failed";
+          err instanceof ApiError && err.status === 404
+            ? "missing"
+            : err instanceof ApiError && err.status === 403
+              ? "blocked"
+              : "failed";
         setResult({ code, outcome: { kind } });
       });
     return () => {
@@ -392,6 +421,8 @@ function ConfirmScreen() {
     } catch (err) {
       if (err instanceof ApiError && err.status === 404) {
         setResult({ code, outcome: { kind: "missing" } });
+      } else if (err instanceof ApiError && err.status === 403) {
+        setResult({ code, outcome: { kind: "blocked" } });
       } else if (err instanceof ApiError && err.status === 409) reload();
       else setResult({ code, outcome: { kind: "failed" } });
     } finally {
@@ -429,6 +460,14 @@ function ConfirmScreen() {
     );
   } else if (state.kind === "loading") {
     body = <LoadingState label={t.loading} />;
+  } else if (state.kind === "blocked") {
+    body = (
+      <SignInRequired
+        testId="devices-need-sign-in"
+        title={t.needsSignInTitle}
+        reason={t.needsSignInText}
+      />
+    );
   } else if (state.kind === "failed") {
     body = (
       <ErrorState title={t.loadErrorTitle} onRetry={reload}>

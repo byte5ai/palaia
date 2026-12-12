@@ -11,6 +11,10 @@
  * MASTERPLAN §4 rule 8: entering a credential is never an MCP App surface
  * (security-sensitive), so this is a dashboard screen.
  *
+ * Only for a signed-in owner (SPEC-705 "Safety"): on a hub whose dashboard
+ * asks nobody to sign in the hub answers 403, and the screen says why and
+ * offers to turn sign-in on instead.
+ *
  * Live via the hub's event stream: every `credential.used`/`credential.refused`
  * bumps `stream.credentialActivityCount`, which refetches the journal and the
  * daily counts.
@@ -34,6 +38,7 @@ import {
   LoadingState,
   PageHeader,
   Segmented,
+  SignInRequired,
   SwitchRow,
   Table,
   useToast,
@@ -47,7 +52,7 @@ import type {
   CredentialsOverview,
   GatewayProfile,
 } from "../lib/api/client";
-import { api } from "../lib/api/client";
+import { ApiError, api } from "../lib/api/client";
 import { docsUrl } from "../lib/docs";
 import { describeApiError } from "../lib/errors";
 import type { EventStreamState } from "../lib/events";
@@ -104,6 +109,7 @@ function CreateCredential({
   const [purpose, setPurpose] = useState("");
   const [hosts, setHosts] = useState((initial?.hosts ?? []).join(", "));
   const [header, setHeader] = useState(initial?.header ?? "");
+  const [queryParam, setQueryParam] = useState(initial?.query_param ?? "");
   const [env, setEnv] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -113,6 +119,7 @@ function CreateCredential({
     setPresetId(id);
     setHosts((next?.hosts ?? []).join(", "));
     setHeader(next?.header ?? "");
+    setQueryParam(next?.query_param ?? "");
     if (next?.id === "higgsfield" && !name) setName("higgsfield-api");
   };
 
@@ -126,6 +133,7 @@ function CreateCredential({
         purpose: purpose.trim(),
         hosts: splitList(hosts),
         header_name: preset?.editable_header ? header.trim() : undefined,
+        query_param: preset?.editable_query_param ? queryParam.trim() : undefined,
         env: preset?.editable_env ? splitList(env) : undefined,
       });
       onCreated(created);
@@ -191,6 +199,14 @@ function CreateCredential({
             hint="The header the service expects the key in, as its documentation names it."
             value={header}
             onChange={(event) => setHeader(event.target.value)}
+          />
+        ) : null}
+        {preset?.editable_query_param ? (
+          <LabeledInput
+            label="Query parameter name"
+            hint="The name the service expects the key under in the address, as its documentation names it, like api_key in ?api_key=…"
+            value={queryParam}
+            onChange={(event) => setQueryParam(event.target.value)}
           />
         ) : null}
         {preset?.editable_env ? (
@@ -271,11 +287,21 @@ function GrantsForm({
 }: {
   credential: Credential;
   overview: CredentialsOverview;
-  profiles: GatewayProfile[];
+  profiles: GatewayProfile[] | null;
   onSaved: (c: Credential) => void;
 }) {
   const key = (grant: CredentialGrant) => `${grant.kind}:${grant.id}`;
-  const [chosen, setChosen] = useState<Set<string>>(new Set(credential.grants.map(key)));
+  // Only grants this form can show start out chosen: a device that signed
+  // out (or a connection that was deleted) would otherwise stay invisibly
+  // selected and be sent back with every save. Connections are checked
+  // only once their list has loaded.
+  const shown = (grant: CredentialGrant) =>
+    grant.kind === "device"
+      ? overview.devices.some((d) => d.id === grant.id)
+      : profiles === null || profiles.some((p) => p.path === grant.id);
+  const [chosen, setChosen] = useState<Set<string>>(
+    new Set(credential.grants.filter(shown).map(key)),
+  );
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const toast = useToast();
@@ -345,7 +371,7 @@ function GrantsForm({
       </Field>
       <Field label="AI app connections" hint="They get two tools: one to see this credential, one to call the service with it.">
         <div className="stack stack--2">
-          {profiles.length === 0 ? (
+          {profiles === null || profiles.length === 0 ? (
             <InlineEmpty>No AI app connection yet.</InlineEmpty>
           ) : (
             choices(
@@ -485,6 +511,7 @@ function RulesForm({ credential, onSaved }: { credential: Credential; onSaved: (
 
 function WhereForm({ credential, onSaved }: { credential: Credential; onSaved: (c: Credential) => void }) {
   const [hosts, setHosts] = useState(credential.hosts.join(", "));
+  const [queryParam, setQueryParam] = useState(credential.query_param ?? "");
   const [paths, setPaths] = useState(credential.path_prefixes.join(", "));
   const [purpose, setPurpose] = useState(credential.purpose);
   const [error, setError] = useState<string | null>(null);
@@ -498,6 +525,7 @@ function WhereForm({ credential, onSaved }: { credential: Credential; onSaved: (
           purpose: purpose.trim(),
           hosts: splitList(hosts),
           path_prefixes: splitList(paths),
+          query_param: credential.query_param !== null ? queryParam.trim() : undefined,
         }),
       );
       toast.show("Saved.");
@@ -521,6 +549,14 @@ function WhereForm({ credential, onSaved }: { credential: Credential; onSaved: (
         value={paths}
         onChange={(e) => setPaths(e.target.value)}
       />
+      {credential.query_param !== null ? (
+        <LabeledInput
+          label="Query parameter name"
+          hint="The key goes into this parameter of the address."
+          value={queryParam}
+          onChange={(e) => setQueryParam(e.target.value)}
+        />
+      ) : null}
       {credential.env.length > 0 ? (
         <Field label="Programs read it from" hint="On your devices these hold a stand-in, never the key.">
           <ul className="stack stack--1">
@@ -551,7 +587,7 @@ function CredentialDetail({
 }: {
   credential: Credential;
   overview: CredentialsOverview;
-  profiles: GatewayProfile[];
+  profiles: GatewayProfile[] | null;
   onChanged: (c: Credential) => void;
   onDeleted: () => void;
 }) {
@@ -687,7 +723,9 @@ export function Credentials() {
   const stream = useOutletContext<EventStreamState | undefined>();
   const [params, setParams] = useSearchParams();
   const [overview, setOverview] = useState<CredentialsOverview | null | undefined>(undefined);
-  const [profiles, setProfiles] = useState<GatewayProfile[]>([]);
+  // `null` until the list has loaded (or when it could not be loaded).
+  const [profiles, setProfiles] = useState<GatewayProfile[] | null>(null);
+  const [blocked, setBlocked] = useState(false);
   const [journal, setJournal] = useState<CredentialJournalEntry[]>([]);
   const [creating, setCreating] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -703,11 +741,18 @@ export function Credentials() {
         if (cancelled) return;
         setOverview(next);
         setJournal(entries);
+        setBlocked(false);
         setLoadError(null);
       })
       .catch((err: unknown) => {
         if (cancelled) return;
         setOverview(null);
+        // 403: nobody is signed in to this dashboard — a state with a fix.
+        if (err instanceof ApiError && err.status === 403) {
+          setBlocked(true);
+          setLoadError(null);
+          return;
+        }
         setLoadError(describeApiError(err));
       });
     return () => {
@@ -723,7 +768,7 @@ export function Credentials() {
         if (!cancelled) setProfiles(list);
       })
       .catch(() => {
-        if (!cancelled) setProfiles([]);
+        if (!cancelled) setProfiles(null);
       });
     return () => {
       cancelled = true;
@@ -755,6 +800,22 @@ export function Credentials() {
   );
 
   if (overview === undefined) return <LoadingState />;
+
+  if (blocked) {
+    return (
+      <div className="stack narrow">
+        <PageHeader
+          title="Credentials"
+          description="API keys and tokens your AI apps and devices can use without ever seeing them."
+        />
+        <SignInRequired
+          testId="credentials-need-sign-in"
+          title="Credentials need dashboard sign-in"
+          reason="Who may use your API keys is decided here, so palaia only offers this after you sign in. Otherwise anyone on your network could change it."
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="stack narrow">

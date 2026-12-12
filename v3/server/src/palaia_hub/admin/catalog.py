@@ -1946,7 +1946,8 @@ def credentials_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
         "palaia_credential_prepare",
         "credentials",
         "Prepare a credential (an API key or token) for the owner to enter: its name, purpose, "
-        "preset (bearer, header, higgsfield), the hosts it may be sent to, optional paths and "
+        "preset (bearer, header, query, higgsfield), the hosts it may be sent to, optional "
+        "paths, the header or query parameter name for the header and query presets, and "
         "environment variable names. Returns the dashboard link where the owner types the "
         "value; this tool never takes a value, and the new credential is granted to no one "
         "until the owner chooses.",

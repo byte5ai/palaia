@@ -196,10 +196,12 @@ class CredentialStore:
         if missing:
             labels = ", ".join(f.label for f in credential.fields if f.key in missing)
             raise CredentialError("invalid", f"Enter every value of {name!r}: {labels}.")
-        unknown = sorted(set(values) - set(keys))
-        if unknown:
+        if set(values) - set(keys):
+            # The unknown names are not repeated: a value pasted into the
+            # wrong place arrives as exactly such a name (SPEC-705 "Safety").
+            labels = ", ".join(f.label for f in credential.fields)
             raise CredentialError(
-                "invalid", f"{name!r} has no value called {', '.join(map(repr, unknown))}."
+                "invalid", f"{name!r} takes only these values: {labels}. Nothing was saved."
             )
         if any(c in values[key] for key in keys for c in "\r\n\0"):
             raise CredentialError(

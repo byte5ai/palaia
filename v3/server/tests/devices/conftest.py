@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 from fastapi import FastAPI
+from signed_in_owner import SignedInOwner
 
 from palaia_hub.app import create_app
 from palaia_hub.config import ExposureSettings, HubConfig, OAuthSettings
@@ -33,7 +34,7 @@ class Clock:
 
 @dataclass
 class DeviceHub:
-    app: FastAPI
+    app: FastAPI | SignedInOwner
     home: Path
     registry: DeviceRegistry
     clock: Clock
@@ -48,8 +49,15 @@ class DeviceHub:
         return session
 
 
-def build_device_hub(home: Path, *, mode: str = "locked", sign_in: bool = False) -> DeviceHub:
-    """A hub in ``mode``; with ``sign_in`` (always in Cloud/Open) it has an owner."""
+def build_device_hub(
+    home: Path, *, mode: str = "locked", sign_in: bool = False, as_owner: bool = False
+) -> DeviceHub:
+    """A hub in ``mode``; with ``sign_in`` (always in Cloud/Open) it has an owner.
+
+    ``as_owner`` lets every request in as the signed-in owner
+    (:class:`SignedInOwner`), for the tests about what the device routes do
+    rather than who may reach them.
+    """
     bus = EventBus()
     server = None
     if mode in ("cloud", "open") or sign_in:
@@ -63,7 +71,8 @@ def build_device_hub(home: Path, *, mode: str = "locked", sign_in: bool = False)
         set_owner_password(server.store, OWNER, PASSWORD, now=NOW)
     else:
         config = HubConfig(mode="locked", host="127.0.0.1")
-    app = create_app(config, home=home, oauth_server=server, event_bus=bus)
+    built = create_app(config, home=home, oauth_server=server, event_bus=bus)
+    app: FastAPI | SignedInOwner = SignedInOwner(built) if as_owner else built
     registry = registry_for(home)
     clock = Clock()
     registry.clock = clock
@@ -80,7 +89,7 @@ def _fresh_registries() -> Iterator[None]:
 
 @pytest.fixture
 def hub(tmp_path: Path) -> Iterator[DeviceHub]:
-    built = build_device_hub(tmp_path)
+    built = build_device_hub(tmp_path, as_owner=True)
     yield built
     if built.server is not None:
         built.server.store.close()

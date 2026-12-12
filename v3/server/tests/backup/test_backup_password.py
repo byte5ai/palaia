@@ -26,8 +26,10 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from signed_in_owner import SignedInOwner
 
 from palaia_hub import backup_crypto
+from palaia_hub.app import create_app
 from palaia_hub.backup import ArchivePlan, BackupError, write_archive_file
 from palaia_hub.backup_api import (
     BACKUP_PASSWORD_CHANGE_PATH,
@@ -37,6 +39,8 @@ from palaia_hub.backup_api import (
     build_backup_router,
 )
 from palaia_hub.backup_targets import BackupTargetError, LocalDirectoryTarget
+from palaia_hub.config import DashboardSettings, HubConfig, OAuthSettings
+from palaia_hub.oauth import AuthorizationServer
 from palaia_hub.restore import restore_archive
 
 FIRST = "first backup password"  # noqa: S105 - test fixture
@@ -263,11 +267,11 @@ def _client(
     app.include_router(
         build_backup_router(
             home=home,
-            session_gated=gated,
             publish=lambda event, data: published.append((event, data)),
         )
     )
-    return TestClient(app)
+    # `gated`: the admin session gate admitted a signed-in owner.
+    return TestClient(SignedInOwner(app) if gated else app)
 
 
 def test_the_password_routes_set_change_and_replace_and_never_echo_it(
@@ -333,3 +337,38 @@ def test_a_hub_without_sign_in_refuses_the_password_routes(tmp_path: Path) -> No
         assert response.status_code == 403
         assert response.json()["detail"] == UNGATED_PASSWORD_DETAIL
     assert not backup_crypto.password_is_set(home)
+
+
+def test_the_first_start_window_does_not_open_the_password_routes(tmp_path: Path) -> None:
+    """Codex review B1: sign-in is turned on but no owner account exists yet,
+    so the admin session gate lets every caller through (the first-run wizard
+    must stay reachable). The password routes must still refuse: otherwise
+    anyone on the network could set, change or replace the backup password."""
+    home = _home(tmp_path)
+    backup_crypto.set_password(home, FIRST)
+    config = HubConfig(
+        mode="locked",
+        host="127.0.0.1",
+        oauth=OAuthSettings(enabled=True, issuer="https://hub.example.test"),
+        dashboard=DashboardSettings(require_sign_in=True),
+    )
+    server = AuthorizationServer.build(config, {"default": ["vault:work:read"]}, home=home)
+    try:
+        assert server.store.get_owner() is None
+        with TestClient(create_app(config, home=home, oauth_server=server)) as client:
+            answers = [
+                client.get(BACKUP_PASSWORD_PATH),
+                client.put(BACKUP_PASSWORD_PATH, json={"password": SECOND}),
+                client.post(
+                    BACKUP_PASSWORD_CHANGE_PATH,
+                    json={"current_password": FIRST, "new_password": SECOND},
+                ),
+                client.post(BACKUP_PASSWORD_REPLACE_PATH, json={"new_password": SECOND}),
+            ]
+    finally:
+        server.store.close()
+    for response in answers:
+        assert response.status_code == 403, response.text
+        assert response.json()["detail"] == UNGATED_PASSWORD_DETAIL
+    # Still the first password: nothing was changed or replaced.
+    backup_crypto.change_password(home, FIRST, FIRST)

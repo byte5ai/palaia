@@ -41,6 +41,10 @@ CREDENTIALS_PATH = "/settings/credentials"
 #: Called with the profile paths whose credential tools may have changed.
 ProfilesChanged = Callable[[set[str]], Awaitable[None]]
 
+#: Whether a profile path checks its callers' access tokens (SPEC-705
+#: "Safety": the credential tools exist only where the caller is verified).
+ProfileVerified = Callable[[str], bool]
+
 
 def _hub_password_is_set(home: Path) -> Callable[[], bool]:
     def check() -> bool:
@@ -78,6 +82,10 @@ class CredentialService:
         )
         #: Set by the app once the MCP gateway exists (profile tools).
         self.on_profiles_changed: ProfilesChanged | None = None
+        #: Set by the app once the MCP gateway exists: whether a profile
+        #: verifies its callers. ``None`` (no gateway) checks nothing here;
+        #: the tools themselves never run for an unverified caller.
+        self.profile_verified: ProfileVerified | None = None
 
     # -------------------------------------------------------------- links
 
@@ -124,6 +132,7 @@ class CredentialService:
         hosts: list[str] | None = None,
         path_prefixes: list[str] | None = None,
         header_name: str | None = None,
+        query_param: str | None = None,
         env: list[str] | None = None,
         rules: list[Rule] | None = None,
         size_limit_mb: int | None = None,
@@ -142,7 +151,11 @@ class CredentialService:
                 preset=chosen.id,
                 fields=list(chosen.fields),
                 binding=preset_binding(
-                    chosen, hosts=hosts, path_prefixes=path_prefixes, header_name=header_name
+                    chosen,
+                    hosts=hosts,
+                    path_prefixes=path_prefixes,
+                    header_name=header_name,
+                    query_param=query_param,
                 ),
                 env=preset_env(chosen, name, env),
                 rules=_numbered(rules or []),
@@ -161,6 +174,7 @@ class CredentialService:
         hosts: list[str] | None = None,
         path_prefixes: list[str] | None = None,
         header_name: str | None = None,
+        query_param: str | None = None,
         env: list[str] | None = None,
         size_limit_mb: int | None = None,
     ) -> Credential:
@@ -175,6 +189,13 @@ class CredentialService:
             data["binding"]["path_prefixes"] = path_prefixes
         if header_name and preset is not None and preset.editable_header:
             data["binding"]["headers"][0]["name"] = header_name
+        if (
+            query_param
+            and preset is not None
+            and preset.editable_query_param
+            and data["binding"]["query"] is not None
+        ):
+            data["binding"]["query"]["param"] = query_param
         if env is not None and (preset is None or preset.editable_env):
             data["env"] = [
                 EnvVar(name=e, placeholder=single_placeholder(name)).model_dump() for e in env
@@ -192,6 +213,16 @@ class CredentialService:
         return self.store.set_values(name, values)
 
     async def set_grants(self, name: str, grants: Iterable[Grant]) -> Credential:
+        """Replace who may use ``name``.
+
+        A device that has since signed out may still be listed — the grant
+        it held, sent back unchanged by a dashboard that loaded before the
+        sign-out. It is dropped rather than refused: refusing would block
+        every other change in the same save, and a signed-out device can use
+        nothing anyway. A device id that was never granted and is not signed
+        in is refused. A profile that does not verify its callers cannot be
+        granted anything (SPEC-705 "Safety").
+        """
         current = self.store.require(name)
         unique: list[Grant] = []
         for grant in grants:
@@ -202,12 +233,30 @@ class CredentialService:
             if any(g.kind == "device" for g in unique)
             else set()
         )
+        held = {g.id for g in current.grants if g.kind == "device"}
+        unique = [g for g in unique if g.kind != "device" or g.id in known or g.id not in held]
         unknown = [g.id for g in unique if g.kind == "device" and g.id not in known]
         if unknown:
             raise CredentialError(
                 "invalid", f"There is no signed-in device {', '.join(map(repr, unknown))}."
             )
         before = {g.id for g in current.grants if g.kind == "profile"}
+        verified = self.profile_verified
+        unverified = [
+            g.id
+            for g in unique
+            if g.kind == "profile"
+            and g.id not in before
+            and verified is not None
+            and not verified(g.id)
+        ]
+        if unverified:
+            raise CredentialError(
+                "invalid",
+                f"The AI app connection {unverified[0]!r} lets apps connect without an access "
+                "key, so palaia cannot tell who is calling and cannot give it a credential. "
+                "Fix: let it connect only with an access key or palaia sign-in.",
+            )
         updated = self.store.save(current.model_copy(update={"grants": unique}))
         after = {g.id for g in unique if g.kind == "profile"}
         await self._profiles_changed(before ^ after)
@@ -234,6 +283,34 @@ class CredentialService:
         self.store.delete(name)
         await self._profiles_changed({g.id for g in current.grants if g.kind == "profile"})
         return True
+
+    def forget_profile(self, path: str) -> list[str]:
+        """Remove every grant to the AI-app connection ``path``, which was deleted.
+
+        A connection created later under the same path is a new one and
+        starts with no grant (SPEC-705 "Grants"). Returns the credentials
+        changed. The deleted profile's tools are gone with it, so nothing is
+        rebuilt.
+        """
+        return self._forget(Grant(kind="profile", id=path))
+
+    def forget_device(self, device_id: str) -> list[str]:
+        """Remove every grant to the device ``device_id``, which was signed out.
+
+        Its key stops working at once anyway (``devices.registry``); this
+        keeps the grants list to the devices the dashboard can still show.
+        Returns the credentials changed.
+        """
+        return self._forget(Grant(kind="device", id=device_id))
+
+    def _forget(self, grant: Grant) -> list[str]:
+        changed: list[str] = []
+        for credential in self.store.all():
+            if grant in credential.grants:
+                kept = [g for g in credential.grants if g != grant]
+                self.store.save(credential.model_copy(update={"grants": kept}))
+                changed.append(credential.name)
+        return changed
 
     async def _profiles_changed(self, paths: set[str]) -> None:
         if paths and self.on_profiles_changed is not None:
@@ -320,5 +397,6 @@ __all__ = [
     "BACKUP_PASSWORD_PATH",
     "CREDENTIALS_PATH",
     "CredentialService",
+    "ProfileVerified",
     "ProfilesChanged",
 ]
