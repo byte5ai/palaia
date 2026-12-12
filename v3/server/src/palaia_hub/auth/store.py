@@ -452,17 +452,21 @@ class TokenStore:
         generation = lookup(profile) if lookup is not None else read_generation(self.home, profile)
         return generation.id if generation is not None else None
 
-    def issued_to_current(self, record: TokenRecord) -> bool:
-        """Whether ``record`` was issued to its profile as it is now (SPEC-705).
+    def issued_to_ended(self, record: TokenRecord) -> bool:
+        """Whether ``record`` was issued to a generation that is over (SPEC-705).
 
-        Always true where no generations are known (a store the hub did not
-        wire, as in the CLI).
+        A key that names the generation it was issued to, when that is not
+        its profile's current one: the connection was deleted or created
+        anew. A key without one (issued before generations, or for a path
+        with no profile) is not known to be, and the hub-wide mounts accept
+        it as before (issue #313). Always false where no generations are
+        known (a store the hub did not wire, as in the CLI).
         """
         lookup = self.generation_of
-        if lookup is None:
-            return True
+        if lookup is None or record.generation is None:
+            return False
         generation = lookup(record.profile)
-        return generation is not None and generation.admits(record.generation)
+        return generation is None or not generation.admits(record.generation)
 
     def revoke_profile(self, profile: str) -> list[str]:
         """Revoke every token bound to ``profile``, short-lived ones included.

@@ -116,7 +116,7 @@ class HubTokenVerifier(TokenVerifier):
             return None
         # SPEC-705: a key of a deleted connection opens no hub-wide mount
         # either, revoked or not.
-        if not self._store.issued_to_current(record):
+        if self._store.issued_to_ended(record):
             return None
         return AccessToken(
             token=token,

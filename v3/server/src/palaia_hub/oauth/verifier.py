@@ -194,9 +194,10 @@ def admitted(access: AccessToken, generation: Generation | None) -> bool:
 class HubAuth(MultiAuth):
     """The hub-wide mounts' ``MultiAuth``, refusing tokens of ended connections.
 
-    An OAuth access token is accepted here for any profile's audience; once
-    that profile is deleted, or created anew, the token belongs to no
-    current connection and is refused like on the profile itself. (An
+    An OAuth access token is accepted here for any profile's audience; one
+    issued to a generation of that profile that is over (deleted, or created
+    anew) belongs to no current connection and is refused like on the
+    profile itself. (An
     access key is checked by :class:`~palaia_hub.auth.verifier.HubTokenVerifier`.)
     """
 
@@ -214,9 +215,12 @@ class HubAuth(MultiAuth):
         access = await super().verify_token(token)
         if access is None or self._generation_of is None or self._resources is None:
             return access
-        audience = access.claims.get("aud") if access.claims else None
-        if audience is None:
-            return access  # an access key: its own verifier checked it
+        claims = access.claims or {}
+        audience = claims.get("aud")
+        if audience is None or claims.get(GENERATION_CLAIM) is None:
+            # An access key (its own verifier checked it), or a token from
+            # before generations: accepted here as before (issue #313).
+            return access
         if not isinstance(audience, str):
             return None
         profile = self._resources.profile_for_audience(audience)
