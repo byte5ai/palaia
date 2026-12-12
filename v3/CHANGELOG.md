@@ -47,7 +47,7 @@ capability a user would notice.
   `palaia restore` opens it with the password, and so does the free `age`
   tool; it changes the folder you restore into only once the whole backup
   has been checked and unpacked, so a damaged backup leaves your data as it
-  was. Without a backup password, backups stay as they were. (#920)
+  was. Without a backup password, backups stay as they were. (#920, #950)
 
 ### Credentials
 
