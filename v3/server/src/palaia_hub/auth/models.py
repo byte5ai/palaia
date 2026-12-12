@@ -23,6 +23,10 @@ class TokenRecord(BaseModel):
     hash: str
     created_at: str
     revoked_at: str | None = None
+    #: SPEC-705: the generation of ``profile`` the token was issued to
+    #: (:mod:`palaia_hub.gateway.generations`); ``None`` for a token issued
+    #: before generations were recorded, which counts for a legacy one only.
+    generation: str | None = None
 
     @property
     def is_revoked(self) -> bool:

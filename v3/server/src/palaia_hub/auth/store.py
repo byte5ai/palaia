@@ -77,6 +77,7 @@ from typing import Any
 import yaml
 
 from ..config import palaia_home
+from ..profile_generations import Generation, read_generation
 from ..security.files import harden_directory, harden_file
 from ..vault.atomic import atomic_write_text
 from .hashing import hash_secret, spend_constant_time_miss, verify_secret
@@ -260,6 +261,10 @@ class TokenStore:
         #: token_id -> short-lived token (module docstring, "Short-lived
         #: tokens"). Memory only.
         self._ephemeral: dict[str, _EphemeralToken] = {}
+        #: SPEC-705: the current generation of a profile path, set by the
+        #: hub to its gateway's. Unset (the CLI), a new token takes the
+        #: generation from the record on disk.
+        self.generation_of: Callable[[str], Generation | None] | None = None
         self._records = self._read()
         self._disk_state = self._stat()
 
@@ -416,6 +421,7 @@ class TokenStore:
             scopes=validated_scopes,
             hash=hash_secret(secret),
             created_at=_now(),
+            generation=self._generation_id(profile),
         )
         self._records[token_id] = record
         self._save()
@@ -439,6 +445,28 @@ class TokenStore:
         self._save()
         logger.info("revoked token %r (id=%s)", updated.name, token_id)
         return TokenInfo.from_record(updated)
+
+    def _generation_id(self, profile: str) -> str | None:
+        """The generation a token for ``profile`` issued now belongs to."""
+        lookup = self.generation_of
+        generation = lookup(profile) if lookup is not None else read_generation(self.home, profile)
+        return generation.id if generation is not None else None
+
+    def issued_to_ended(self, record: TokenRecord) -> bool:
+        """Whether ``record`` was issued to a generation that is over (SPEC-705).
+
+        A key that names the generation it was issued to, when that is not
+        its profile's current one: the connection was deleted or created
+        anew. A key without one (issued before generations, or for a path
+        with no profile) is not known to be, and the hub-wide mounts accept
+        it as before (issue #313). Always false where no generations are
+        known (a store the hub did not wire, as in the CLI).
+        """
+        lookup = self.generation_of
+        if lookup is None or record.generation is None:
+            return False
+        generation = lookup(record.profile)
+        return generation is None or not generation.admits(record.generation)
 
     def revoke_profile(self, profile: str) -> list[str]:
         """Revoke every token bound to ``profile``, short-lived ones included.
@@ -492,6 +520,7 @@ class TokenStore:
             # verify against anything if it ever reached the argon2 path.
             hash="ephemeral",
             created_at=_now(),
+            generation=self._generation_id(profile),
         )
         self._ephemeral[token_id] = _EphemeralToken(
             record=record,
