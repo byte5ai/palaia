@@ -13,6 +13,9 @@ export const devicesMessages = defineMessages("devices", {
     loading: "Loading…",
     loadErrorTitle: "Couldn't load your devices",
     loadErrorText: "palaia didn't answer. It may be restarting.",
+    needsSignInTitle: "Devices need dashboard sign-in",
+    needsSignInText:
+      "A device you approve can use your saved keys, so palaia only lets you approve devices after you sign in. Otherwise anyone on your network could approve one.",
     retry: "Try again",
 
     addTitle: "Add a device",
@@ -95,6 +98,9 @@ export const devicesMessages = defineMessages("devices", {
     loadErrorTitle: "Deine Geräte konnten nicht geladen werden",
     loadErrorText:
       "palaia hat nicht geantwortet. Vielleicht startet es gerade neu.",
+    needsSignInTitle: "Geräte brauchen die Anmeldung fürs Dashboard",
+    needsSignInText:
+      "Ein Gerät, das du freigibst, kann deine gespeicherten Schlüssel nutzen. Deshalb lässt palaia dich Geräte erst nach der Anmeldung freigeben. Sonst könnte jeder in deinem Netzwerk eins freigeben.",
     retry: "Nochmal versuchen",
 
     addTitle: "Gerät hinzufügen",

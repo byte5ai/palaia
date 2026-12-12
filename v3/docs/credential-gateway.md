@@ -185,8 +185,14 @@ service's format so the service's SDK accepts it:
 ## 6. AI apps (MCP)
 
 On every profile (AI-app connection) the owner granted at least one
-credential to — never on the curator's — two tools appear; a grant change
-rebuilds the profile:
+credential to — never on the curator's, and never on one that checks no
+access token — two tools appear; a grant change rebuilds the profile. The
+tools call as their profile, so they need a verified caller: they are
+mounted only where the profile has a token verifier (its tokens are pinned
+to that one path), each call needs a verified access token (without one
+the tool is neither listed nor run), and a profile without a verifier
+cannot be granted a credential. Deleting a profile removes its grants, so a
+profile created again under the same path starts with none.
 
 - `palaia_credentials_list` — name, purpose, hosts, path prefixes,
   environment variable names, paused. Never a value.
@@ -207,15 +213,28 @@ it may use. `palaia_secret_set` cannot reach a credential's value: values
 live under the secret store's reserved names (`palaia.credential.*`), which
 the ordinary secret API neither lists, reads, writes nor deletes.
 
-## 7. The dashboard (`/api/credentials`, behind the admin session)
+## 7. The dashboard (`/api/credentials`, only for a signed-in owner)
+
+Every route here, and the device routes under `/api/devices` (list,
+confirm, deny, sign out) and the backup-password routes, need a signed-in
+owner in every mode: also in Locked mode without dashboard sign-in, and
+while no owner account exists yet (the dashboard's sign-in gate then lets
+every caller through so the setup wizard stays reachable). Without one they
+answer `403`, and the dashboard explains that and offers to turn sign-in
+on. The admin session gate records the owner it admitted on the request
+(`palaia_hub.admin_session.require_owner_session`); the one other caller is
+`palaia_credential_prepare`, run in-process for a connection that holds
+`hub:admin`. A body that does not fit is refused with `422` and a plain
+sentence that names the field only — never the value sent, never a field
+name the caller made up (`palaia_hub.security.quiet_validation`).
 
 | Route | What it does |
 |---|---|
 | `GET /api/credentials` | Credentials (shape, `has_value`, never a value), presets, signed-in devices, whether a backup password is set |
-| `POST /api/credentials` | Create a shape from a preset (`bearer`, `header`, `higgsfield`); granted to nobody |
-| `PATCH /api/credentials/{name}` | Purpose, hosts, paths, header name, environment names, size limit |
+| `POST /api/credentials` | Create a shape from a preset (`bearer`, `header`, `query`, `higgsfield`); `header_name` for `header`, `query_param` (default `api_key`) for `query`; granted to nobody |
+| `PATCH /api/credentials/{name}` | Purpose, hosts, paths, header name, query parameter name, environment names, size limit |
 | `PUT /api/credentials/{name}/value` | `{"values": {field: value}}` — the one place a value travels in; every field at once |
-| `PUT /api/credentials/{name}/grants` | `{"grants": [{"kind": "device" \| "profile", "id"}]}` |
+| `PUT /api/credentials/{name}/grants` | `{"grants": [{"kind": "device" \| "profile", "id"}]}`; a device that has signed out since is dropped, an unknown one refused |
 | `PUT /api/credentials/{name}/rules` | `{"rules": [{"method", "path_prefix", "action", "per_day"}]}` |
 | `PUT /api/credentials/{name}/paused` | `{"paused": true \| false}` |
 | `DELETE /api/credentials/{name}` | Shape and values |

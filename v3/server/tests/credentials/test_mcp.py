@@ -22,6 +22,7 @@ from fastmcp.exceptions import ToolError
 import palaia_hub.credentials.service as service_module
 from palaia_hub.config import load_config
 from palaia_hub.credentials.models import Grant
+from palaia_hub.credentials.store import CredentialError
 from palaia_hub.serve import ProductionApp, build_production_app
 from palaia_hub.vault import VaultRegistry
 
@@ -346,3 +347,105 @@ async def test_a_device_signed_in_through_the_registry_uses_its_credential(
         assert len(fake_api.seen) == 1
     finally:
         close_registries()
+
+
+# ------------------------------------------------- Codex review B2, B3
+
+
+@pytest.fixture
+async def unverified(
+    tmp_path: Path, fake_api: FakeApi, test_ca: TlsFiles, monkeypatch: pytest.MonkeyPatch
+) -> AsyncIterator[ProductionApp]:
+    """A Locked hub whose profiles check no access token (``auth_enabled: false``)."""
+    monkeypatch.setattr(service_module, "_hub_password_is_set", lambda home: lambda: True)
+    registry = VaultRegistry(tmp_path)
+    await registry.create("work", tmp_path / "vaults" / "work", purpose="Work notes.")
+    (tmp_path / "config.yaml").write_text(
+        "mode: locked\n"
+        "auth_enabled: false\n"
+        "gateway:\n  profiles:\n    - path: default\n      vaults: [work]\n"
+        "credential_gateway_test:\n"
+        f"  host_overrides:\n    {API_HOST}: 127.0.0.1:{fake_api.port}\n"
+        f"  extra_ca_file: {test_ca.ca_file}\n",
+        encoding="utf-8",
+    )
+    config = load_config(home=tmp_path, create_if_missing=False)
+    built = await build_production_app(config, home=tmp_path)
+    try:
+        async with built.app.router.lifespan_context(built.app):
+            yield built
+    finally:
+        await built.dynamic_gateway.aclose()
+        if built.stash_store is not None:
+            built.stash_store.close()
+
+
+async def test_an_anonymous_profile_never_gets_the_credential_tools(
+    unverified: ProductionApp, fake_api: FakeApi
+) -> None:
+    """B2: a profile anyone on the network can reach without a token gets no
+    credential tools and cannot be granted a credential; a grant already
+    stored for its path (written before this fix) does not change that."""
+    service = unverified.credential_service
+    assert service is not None
+    service.create(name="hf", preset="higgsfield", purpose="Video jobs.", hosts=[API_HOST])
+    service.set_values("hf", {"key_id": CANARY_ID, "secret": CANARY_SECRET})
+    stored = service.store.require("hf")
+    service.store.save(stored.model_copy(update={"grants": [Grant(kind="profile", id="default")]}))
+    await unverified.dynamic_gateway.rebuild_profiles({"default"})
+
+    transport = mcp_client_transport(unverified.app, PROFILE_URL, token=None)
+    async with Client(transport) as client:
+        names = {t.name for t in await client.list_tools()}
+        assert names, "the profile itself still serves its memory tools"
+        assert not {"palaia_api_request", "palaia_credentials_list"} & names
+        with pytest.raises(ToolError):
+            await client.call_tool(
+                "palaia_api_request", {"credential": "hf", "url": f"https://{API_HOST}/x"}
+            )
+    assert fake_api.seen == []
+    # And the dashboard cannot grant it one.
+    await service.set_grants("hf", [])
+    with pytest.raises(CredentialError, match="without an access key"):
+        await service.set_grants("hf", [Grant(kind="profile", id="default")])
+
+
+async def test_the_tools_refuse_a_call_without_a_verified_token(
+    production: ProductionApp, fake_api: FakeApi
+) -> None:
+    """B2, second fence: the tool server itself, served without any token
+    check (as a mis-mounted server would be), neither lists nor runs its
+    tools for a caller without a verified token."""
+    from palaia_hub.credentials.tools import build_credentials_server
+
+    await _higgsfield(production)
+    assert production.credential_service is not None
+    server = build_credentials_server(production.credential_service, profile="default")
+    async with Client(server) as client:
+        result = await client.call_tool(
+            "palaia_api_request",
+            {"credential": "hf", "url": f"https://{API_HOST}/x"},
+            raise_on_error=False,
+        )
+        listed = await client.call_tool("palaia_credentials_list", {}, raise_on_error=False)
+        names = {t.name for t in await client.list_tools()}
+    assert result.is_error and listed.is_error
+    assert "Video jobs" not in _text(listed)
+    assert not names
+    assert fake_api.seen == []
+
+
+async def test_a_profile_created_again_under_a_deleted_ones_path_inherits_no_grant(
+    production: ProductionApp,
+) -> None:
+    """B3: grants are kept by profile path; deleting the profile removes them."""
+    await _higgsfield(production, grant="other")
+    service = production.credential_service
+    assert service is not None
+    await production.dynamic_gateway.remove_profile("other")
+    assert service.store.require("hf").grants == []
+    await production.dynamic_gateway.upsert_profile("other", ["work"])
+    token = production.token_store.create("new app", "other", VAULT_SCOPES).token
+    transport = mcp_client_transport(production.app, f"{BASE_URL}/mcp/other/", token=token)
+    async with Client(transport) as client:
+        assert "palaia_api_request" not in {t.name for t in await client.list_tools()}

@@ -1491,8 +1491,12 @@ export interface CredentialPreset {
   description: string;
   fields: CredentialField[];
   hosts: string[] | null;
-  header: string;
+  /** The header the key goes into; `null` for the query-parameter preset. */
+  header: string | null;
   editable_header: boolean;
+  /** The URL query parameter the key goes into; `null` for header presets. */
+  query_param: string | null;
+  editable_query_param: boolean;
   editable_env: boolean;
   env: string[];
 }
@@ -1519,6 +1523,7 @@ export interface CreateCredentialRequest {
   hosts?: string[];
   path_prefixes?: string[];
   header_name?: string;
+  query_param?: string;
   env?: string[];
   size_limit_mb?: number;
 }

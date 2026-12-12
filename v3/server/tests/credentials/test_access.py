@@ -1,0 +1,333 @@
+"""SPEC-705 "Safety": who may change credentials and grants, and what errors say.
+
+The Blockers of the cross-provider security review this file proves fixed:
+
+* **B1** — without a real owner session (Locked mode without dashboard
+  sign-in, and the first-start window in which the admin session gate lets
+  everyone through) nobody changes a credential, its value or its grants.
+* **B4** — a device that signed out loses its grants, and a dashboard that
+  still sends such a grant back can save the other changes.
+* **B8** — a request that does not fit the model is refused without quoting
+  what was sent (a value in the wrong type, a made-up field name).
+* **B18** — a service that takes its key only as a query parameter can be set
+  up through the dashboard's REST surface, and the gateway uses it there.
+"""
+
+from __future__ import annotations
+
+import time
+from collections.abc import AsyncIterator
+from typing import Any
+
+import httpx
+import pytest
+from signed_in_owner import SignedInOwner
+
+from palaia_hub.app import create_app
+from palaia_hub.config import DashboardSettings, HubConfig, OAuthSettings
+from palaia_hub.credentials.api import OWNER_ONLY_DETAIL
+from palaia_hub.credentials.models import Grant
+from palaia_hub.devices.registry import close_registries, registry_for
+from palaia_hub.oauth import AuthorizationServer, set_owner_password
+from palaia_hub.oauth.login import CSRF_COOKIE, CSRF_HEADER, SESSION_COOKIE
+
+from .conftest import (
+    API_HOST,
+    CANARY_ID,
+    CANARY_SECRET,
+    DEVICE_KEY,
+    Hub,
+    assert_no_canary,
+)
+
+pytestmark = pytest.mark.anyio
+
+ISSUER = "https://hub.example.test"
+OWNER = "owner"
+PASSWORD = "a-long-enough-passphrase"  # noqa: S105 - test fixture
+
+
+def _changes(name: str) -> list[tuple[str, str, dict[str, Any] | None]]:
+    """Every change the credentials surface offers, as (method, path, body)."""
+    return [
+        ("POST", "/api/credentials", {"name": "new", "preset": "bearer", "hosts": [API_HOST]}),
+        ("PUT", f"/api/credentials/{name}/value", {"values": {"key_id": "a", "secret": "b"}}),
+        ("PATCH", f"/api/credentials/{name}", {"hosts": ["evil.example"]}),
+        ("PUT", f"/api/credentials/{name}/grants", {"grants": [{"kind": "device", "id": "x"}]}),
+        ("PUT", f"/api/credentials/{name}/rules", {"rules": []}),
+        ("PUT", f"/api/credentials/{name}/paused", {"paused": True}),
+        ("DELETE", f"/api/credentials/{name}", None),
+        ("GET", "/api/credentials", None),
+        ("GET", "/api/credentials/journal", None),
+    ]
+
+
+@pytest.fixture
+async def ungated(hub: Hub, request: pytest.FixtureRequest) -> AsyncIterator[httpx.AsyncClient]:
+    """The real app over ``hub``'s service, in a state with no owner session."""
+    server = None
+    if request.param == "locked without sign-in":
+        config = HubConfig(mode="locked", host="127.0.0.1")
+    else:  # the first-start window: sign-in on, no owner account yet
+        config = HubConfig(
+            mode="locked",
+            host="127.0.0.1",
+            oauth=OAuthSettings(enabled=True, issuer=ISSUER),
+            dashboard=DashboardSettings(require_sign_in=True),
+        )
+        server = AuthorizationServer.build(
+            config, {"default": ["vault:work:read"]}, home=hub.service.home
+        )
+        assert server.store.get_owner() is None
+    app = create_app(
+        config, credential_service=hub.service, home=hub.service.home, oauth_server=server
+    )
+    transport = httpx.ASGITransport(app=app)
+    try:
+        async with httpx.AsyncClient(transport=transport, base_url="http://hub.test") as client:
+            yield client
+    finally:
+        if server is not None:
+            server.store.close()
+        close_registries()
+
+
+@pytest.mark.parametrize("ungated", ["locked without sign-in", "first start"], indirect=True)
+async def test_without_an_owner_session_nobody_changes_a_credential(
+    hub: Hub, ungated: httpx.AsyncClient
+) -> None:
+    await hub.higgsfield(grant_device=None)
+    before = hub.service.store.require("hf")
+    for method, path, body in _changes("hf"):
+        response = await ungated.request(method, path, json=body)
+        assert response.status_code == 403, (method, path, response.text)
+        assert response.json()["detail"] == OWNER_ONLY_DETAIL
+    after = hub.service.store.require("hf")
+    assert after == before
+    assert [c.name for c in hub.service.store.all()] == ["hf"]
+    assert hub.service.store.values(after) == {"key_id": CANARY_ID, "secret": CANARY_SECRET}
+
+
+async def test_a_signed_in_owner_changes_grants_on_a_hub_with_sign_in(hub: Hub) -> None:
+    config = HubConfig(
+        mode="locked",
+        host="127.0.0.1",
+        oauth=OAuthSettings(enabled=True, issuer=ISSUER),
+        dashboard=DashboardSettings(require_sign_in=True),
+    )
+    server = AuthorizationServer.build(
+        config, {"default": ["vault:work:read"]}, home=hub.service.home
+    )
+    now = int(time.time())
+    set_owner_password(server.store, OWNER, PASSWORD, now=now)
+    app = create_app(
+        config, credential_service=hub.service, home=hub.service.home, oauth_server=server
+    )
+    await hub.higgsfield(grant_device=None)
+    session, _ = server.store.create_login_session(OWNER, now=now, ttl=server.settings.session_ttl)
+    try:
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://hub.test") as client:
+            grants = {"grants": [{"kind": "device", "id": "dev_laptop"}]}
+            anonymous = await client.put("/api/credentials/hf/grants", json=grants)
+            client.cookies.set(SESSION_COOKIE, session)
+            client.cookies.set(CSRF_COOKIE, "csrf-value")
+            signed_in = await client.put(
+                "/api/credentials/hf/grants", json=grants, headers={CSRF_HEADER: "csrf-value"}
+            )
+    finally:
+        server.store.close()
+        close_registries()
+    assert anonymous.status_code == 401
+    assert signed_in.status_code == 200, signed_in.text
+    assert hub.service.store.require("hf").grants == [Grant(kind="device", id="dev_laptop")]
+
+
+async def test_the_admin_tool_still_prepares_a_credential_in_process(hub: Hub) -> None:
+    """``palaia_credential_prepare`` runs ``POST /api/credentials`` in-process;
+    the admin guard admitted its connection, which stands for the session."""
+    from palaia_hub.admin.invoker import RouteInvoker
+
+    app = create_app(
+        HubConfig(mode="locked"), credential_service=hub.service, home=hub.service.home
+    )
+    invoker = RouteInvoker()
+    invoker.bind(app)
+    try:
+        answer = await invoker.call(
+            "POST",
+            "/api/credentials",
+            json_body={"name": "github", "preset": "bearer", "hosts": ["api.github.com"]},
+        )
+    finally:
+        close_registries()
+    assert answer.status == 201, answer.body
+    assert hub.service.store.require("github").grants == []
+
+
+# ------------------------------------------------------------------ B4
+
+
+async def test_a_signed_out_device_in_the_grants_does_not_block_other_changes(hub: Hub) -> None:
+    await hub.higgsfield(grant_device="dev_laptop")
+    hub.devices.revoke(DEVICE_KEY)  # the device signs out; its grant is still stored
+    response = await hub.client.put(
+        "/api/credentials/hf/grants",
+        json={
+            "grants": [
+                {"kind": "device", "id": "dev_laptop"},
+                {"kind": "profile", "id": "default"},
+            ]
+        },
+    )
+    assert response.status_code == 200, response.text
+    assert hub.service.store.require("hf").grants == [Grant(kind="profile", id="default")]
+    # A device that was never granted and is not signed in is still refused.
+    never = await hub.client.put(
+        "/api/credentials/hf/grants", json={"grants": [{"kind": "device", "id": "dev_ghost"}]}
+    )
+    assert never.status_code == 422
+
+
+async def test_signing_a_device_out_removes_its_grants(hub: Hub) -> None:
+    app = SignedInOwner(
+        create_app(HubConfig(mode="locked"), credential_service=hub.service, home=hub.service.home)
+    )
+    transport = httpx.ASGITransport(app=app)
+    await hub.higgsfield(grant_device=None)
+    clock = [1_800_000_000.0]
+    registry_for(hub.service.home).clock = lambda: clock[0]
+    try:
+        async with httpx.AsyncClient(transport=transport, base_url="http://hub.test") as client:
+            device_ids = []
+            for name in ("laptop", "desktop"):
+                started = (
+                    await client.post(
+                        "/gateway/v1/device/authorize",
+                        json={"name": name, "platform": "linux-amd64"},
+                    )
+                ).json()
+                approved = await client.post(
+                    f"/api/devices/sign-ins/{started['user_code']}/approve", json={}
+                )
+                assert approved.status_code == 200, approved.text
+                clock[0] += 10  # past the polling interval
+                answer = await client.post(
+                    "/gateway/v1/device/token", json={"device_code": started["device_code"]}
+                )
+                assert answer.status_code == 200, answer.text
+                issued = answer.json()
+                device_ids.append((issued["device"]["id"], issued["device_key"]))
+            (laptop, _), (desktop, desktop_key) = device_ids
+            credential = hub.service.store.require("hf")
+            hub.service.store.save(
+                credential.model_copy(
+                    update={
+                        "grants": [
+                            Grant(kind="device", id=laptop),
+                            Grant(kind="device", id=desktop),
+                            Grant(kind="profile", id="default"),
+                        ]
+                    }
+                )
+            )
+            # The owner signs the laptop out on the Devices screen …
+            assert (await client.delete(f"/api/devices/{laptop}")).status_code == 204
+            assert hub.service.store.require("hf").grants == [
+                Grant(kind="device", id=desktop),
+                Grant(kind="profile", id="default"),
+            ]
+            # … and the desktop signs itself out.
+            signed_out = await client.post(
+                "/gateway/v1/device/signout", headers={"X-Palaia-Device": desktop_key}
+            )
+            assert signed_out.status_code == 204
+    finally:
+        close_registries()
+    assert hub.service.store.require("hf").grants == [Grant(kind="profile", id="default")]
+
+
+# ------------------------------------------------------------------ B8
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "body"),
+    [
+        # A value of the wrong type: FastAPI's 422 would quote it.
+        ("PUT", "/api/credentials/hf/value", {"values": {"key_id": [CANARY_ID], "secret": 1}}),
+        ("PUT", "/api/credentials/hf/value", {"values": [CANARY_ID, CANARY_SECRET]}),
+        # A value pasted where a field name goes.
+        ("PUT", "/api/credentials/hf/value", {"values": {"key_id": "a"}, CANARY_SECRET: "x"}),
+        (
+            "PUT",
+            "/api/credentials/hf/value",
+            {"values": {"key_id": "a", "secret": "b", CANARY_SECRET: "c"}},
+        ),
+        ("POST", "/api/credentials", {"name": [CANARY_SECRET], "hosts": [API_HOST]}),
+        ("POST", "/api/credentials", {"name": "x", "hosts": [API_HOST], CANARY_ID: 1}),
+        ("PATCH", "/api/credentials/hf", {"purpose": {"k": CANARY_SECRET}}),
+        ("PUT", "/api/credentials/hf/grants", {"grants": [{"kind": CANARY_SECRET, "id": "x"}]}),
+        ("PUT", "/api/credentials/hf/rules", {"rules": [{"method": [CANARY_SECRET]}]}),
+        ("PUT", "/api/credentials/hf/paused", {"paused": CANARY_SECRET}),
+    ],
+)
+async def test_a_refused_request_never_quotes_what_was_sent(
+    hub: Hub, method: str, path: str, body: dict[str, Any]
+) -> None:
+    await hub.higgsfield(grant_device=None)
+    response = await hub.client.request(method, path, json=body)
+    assert response.status_code == 422, response.text
+    assert_no_canary(response.text, f"the answer to {method} {path}")
+    assert isinstance(response.json()["detail"], str)
+
+
+async def test_a_refusal_still_names_the_declared_field(hub: Hub) -> None:
+    await hub.higgsfield(grant_device=None)
+    response = await hub.client.put("/api/credentials/hf/paused", json={"paused": "maybe"})
+    assert response.status_code == 422
+    assert response.json()["detail"] == "'paused' does not have the expected form."
+
+
+# ------------------------------------------------------------------ B18
+
+
+async def test_a_query_parameter_credential_is_set_up_and_used(hub: Hub) -> None:
+    overview = (await hub.client.get("/api/credentials")).json()
+    query = next(p for p in overview["presets"] if p["id"] == "query")
+    assert query["query_param"] == "api_key" and query["editable_query_param"] is True
+    assert query["header"] is None
+
+    created = await hub.client.post(
+        "/api/credentials",
+        json={
+            "name": "weather",
+            "preset": "query",
+            "hosts": [API_HOST],
+            "query_param": "appid",
+            "env": ["WEATHER_KEY"],
+        },
+    )
+    assert created.status_code == 201, created.text
+    assert created.json()["query_param"] == "appid"
+    assert created.json()["headers"] == []
+    stored = await hub.client.put(
+        "/api/credentials/weather/value", json={"values": {"key": CANARY_SECRET}}
+    )
+    assert stored.status_code == 200, stored.text
+    granted = await hub.client.put(
+        "/api/credentials/weather/grants", json={"grants": [{"kind": "device", "id": "dev_laptop"}]}
+    )
+    assert granted.status_code == 200
+
+    answer = await hub.forward(f"https://{API_HOST}/data?q=berlin&appid=palaia:weather")
+    assert answer.status_code == 200, answer.text
+    assert hub.api.last().path == f"/data?q=berlin&appid={CANARY_SECRET}"
+    assert_no_canary(answer.text, "the gateway's answer")
+
+    # The owner renames the parameter later, as the service's docs name it.
+    edited = await hub.client.patch("/api/credentials/weather", json={"query_param": "key"})
+    assert edited.status_code == 200, edited.text
+    assert edited.json()["query_param"] == "key"
+    answer = await hub.forward(f"https://{API_HOST}/data?key=palaia:weather")
+    assert answer.status_code == 200, answer.text
+    assert hub.api.last().path == f"/data?key={CANARY_SECRET}"

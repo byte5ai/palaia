@@ -220,9 +220,16 @@ class ToolServers:
         return server
 
     def forget_profile(self, profile_path: str) -> None:
-        """Drop what was built for a profile path that no longer exists."""
+        """Drop what was built for a profile path that no longer exists.
+
+        Its credential grants go too (SPEC-705): they are kept by path, and a
+        connection created later under the same path is a new one, which
+        must not inherit what the owner granted the deleted one.
+        """
         self._telegram.pop(profile_path, None)
         self._credentials.pop(profile_path, None)
+        if self._credential_service is not None:
+            self._credential_service.forget_profile(profile_path)
 
 
 def _build_vault_servers(
@@ -375,9 +382,14 @@ def _build_profile_server(
         server.mount(telegram_server)
     # SPEC-705: the credential tools, on every profile the owner granted a
     # credential to — never on the curator's, whose unattended session must
-    # not reach the outside world.
+    # not reach the outside world, and never on a profile that checks no
+    # access token: the tools call as the profile, so the profile must know
+    # who is calling. Its verifier is what pins a token to this one path
+    # (`oauth.verifier`'s audience, `auth.verifier`'s token record), and
+    # each tool checks a verified token is present on every call as well.
     if (
         profile.path != CURATOR_PROFILE_PATH
+        and auth is not None
         and (credentials_server := tools.credentials(profile.path)) is not None
     ):
         server.mount(credentials_server)

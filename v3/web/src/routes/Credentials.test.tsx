@@ -3,8 +3,8 @@ import { createMemoryRouter, Outlet, RouterProvider } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ToastProvider } from "../components/Toast";
-import type { Credential, CredentialsOverview } from "../lib/api/client";
-import { api } from "../lib/api/client";
+import type { Credential, CredentialsOverview, ModeStatus } from "../lib/api/client";
+import { ApiError, api } from "../lib/api/client";
 import { Credentials } from "./Credentials";
 
 const HF: Credential = {
@@ -51,6 +51,21 @@ const OVERVIEW: CredentialsOverview = {
       hosts: null,
       header: "Authorization",
       editable_header: false,
+      query_param: null,
+      editable_query_param: false,
+      editable_env: true,
+      env: [],
+    },
+    {
+      id: "query",
+      label: "Key in the URL",
+      description: "A key in the address.",
+      fields: [{ key: "key", label: "Key" }],
+      hosts: null,
+      header: null,
+      editable_header: false,
+      query_param: "api_key",
+      editable_query_param: true,
       editable_env: true,
       env: [],
     },
@@ -62,6 +77,8 @@ const OVERVIEW: CredentialsOverview = {
       hosts: ["api.higgsfield.ai"],
       header: "Authorization",
       editable_header: false,
+      query_param: null,
+      editable_query_param: false,
       editable_env: false,
       env: ["HF_KEY"],
     },
@@ -70,6 +87,19 @@ const OVERVIEW: CredentialsOverview = {
   backup_password_set: true,
   backup_password_url: "/settings/backups",
   max_size_limit_mb: 1024,
+};
+
+const LOCKED_MODE: ModeStatus = {
+  active_mode: "locked",
+  configured_mode: "locked",
+  restart_required: false,
+  host: "127.0.0.1",
+  auth_enabled: true,
+  oauth_enabled: false,
+  oauth_issuer: null,
+  dashboard_require_sign_in: null,
+  public_url: null,
+  tunnel: null,
 };
 
 function Shell() {
@@ -193,5 +223,112 @@ describe("Credentials", () => {
       ),
     );
     expect(await screen.findByRole("button", { name: "Save value" })).toBeInTheDocument();
+  });
+
+  it("without dashboard sign-in: says why and offers to turn it on (SPEC-705 B1)", async () => {
+    const refused = new ApiError("/api/credentials", 403, { detail: "only for a signed-in owner" });
+    vi.spyOn(api, "credentials").mockRejectedValue(refused);
+    vi.spyOn(api, "credentialJournal").mockRejectedValue(refused);
+    vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([]);
+    vi.spyOn(api, "mode").mockResolvedValue(LOCKED_MODE);
+    vi.spyOn(api, "setupStatus").mockRejectedValue(new Error("not needed"));
+    vi.spyOn(api, "ownerAccount").mockResolvedValue({ configured: true });
+    const change = vi
+      .spyOn(api, "changeMode")
+      .mockResolvedValue({ ...LOCKED_MODE, dashboard_require_sign_in: true, restart_required: true, oauth_enabled: true });
+    mount();
+    const blocked = await screen.findByTestId("credentials-need-sign-in");
+    expect(blocked).toHaveTextContent("Credentials need dashboard sign-in");
+    expect(screen.queryByRole("button", { name: "Add a credential" })).not.toBeInTheDocument();
+    const turnOn = await screen.findByRole("button", { name: "Turn on dashboard sign-in" });
+    await waitFor(() => expect(turnOn).toBeEnabled());
+    fireEvent.click(turnOn);
+    await waitFor(() =>
+      expect(change).toHaveBeenCalledWith(expect.objectContaining({ dashboard_require_sign_in: true })),
+    );
+    expect(await screen.findByText(/after the restart, sign in/i)).toBeInTheDocument();
+  });
+
+  it("without an owner account: offers to create it first", async () => {
+    const refused = new ApiError("/api/credentials", 403, { detail: "only for a signed-in owner" });
+    vi.spyOn(api, "credentials").mockRejectedValue(refused);
+    vi.spyOn(api, "credentialJournal").mockRejectedValue(refused);
+    vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([]);
+    vi.spyOn(api, "mode").mockResolvedValue(LOCKED_MODE);
+    vi.spyOn(api, "setupStatus").mockRejectedValue(new Error("not needed"));
+    vi.spyOn(api, "ownerAccount").mockResolvedValue({ configured: false });
+    mount();
+    expect(await screen.findByRole("link", { name: "Create the owner account" })).toHaveAttribute(
+      "href",
+      "/onboarding?step=account",
+    );
+  });
+
+  it("never sends back a grant to a device that signed out (SPEC-705 B4)", async () => {
+    // The stored grants still name a device that is no longer signed in, and
+    // an AI app connection the owner now takes away.
+    stubApi({
+      ...OVERVIEW,
+      credentials: [
+        {
+          ...HF,
+          grants: [
+            { kind: "device", id: "dev_gone" },
+            { kind: "profile", id: "claude" },
+          ],
+        },
+      ],
+    });
+    vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([
+      {
+        path: "claude",
+        label: "Claude",
+        vaults: [],
+        stash: false,
+        telegram: false,
+        hidden_tools: [],
+        semantic_routing: false,
+        tool_count: 0,
+        upstreams: [],
+        managed: false,
+      },
+    ]);
+    const grant = vi.spyOn(api, "setCredentialGrants").mockResolvedValue({ ...HF, grants: [] });
+    mount("/?credential=higgsfield-api");
+    fireEvent.click(await screen.findByLabelText("Claude"));
+    fireEvent.click(screen.getAllByRole("button", { name: "Save" })[0]);
+    await waitFor(() => expect(grant).toHaveBeenCalledWith("higgsfield-api", []));
+  });
+
+  it("sets up a key that goes into the address as a query parameter (SPEC-705 B18)", async () => {
+    stubApi({ ...OVERVIEW, credentials: [] });
+    const create = vi.spyOn(api, "createCredential").mockResolvedValue({
+      ...HF,
+      name: "weather",
+      preset: "query",
+      headers: [],
+      query_param: "appid",
+      fields: [{ key: "key", label: "Key" }],
+      has_value: false,
+    });
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Add a credential" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Key in the URL" }));
+    expect(screen.queryByLabelText("Header name")).not.toBeInTheDocument();
+    const param = screen.getByLabelText("Query parameter name");
+    expect(param).toHaveValue("api_key");
+    fireEvent.change(param, { target: { value: "appid" } });
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "weather" } });
+    fireEvent.change(screen.getByLabelText("Where it may be sent"), {
+      target: { value: "api.weather.example" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await waitFor(() =>
+      expect(create).toHaveBeenCalledWith(
+        expect.objectContaining({ name: "weather", preset: "query", query_param: "appid" }),
+      ),
+    );
+    // Its parameter stays editable on the credential itself.
+    expect(await screen.findByLabelText("Query parameter name")).toHaveValue("appid");
   });
 });
