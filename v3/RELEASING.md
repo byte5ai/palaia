@@ -130,10 +130,14 @@ no dates filled in before the release.
       tag-parsing strips exactly `refs/tags/v3.` and keeps the rest, so
       the tag really is `v3.` + `v3/VERSION`'s content), publishes the
       GitHub release from `v3/docs/release-notes/<version>.md` (which must
-      exist — write it first), and dispatches both image builds on the tag:
-      `v3-release.yml` (the hub container image) and `v3-pi-image.yml` (the
+      exist — write it first), and dispatches three builds on the tag:
+      `v3-release.yml` (the hub container image), `v3-pi-image.yml` (the
       Raspberry Pi appliance image, attached to the release as
-      `.img.xz` + `.sha256`). Neither would run on its own — a tag created
+      `.img.xz` + `.sha256`) and `v3-device-release.yml` (the `palaia`
+      device program, SPEC-705: `palaia_<version>_<os>_<arch>[.exe]` for
+      linux/darwin/windows × amd64/arm64 plus `palaia_<version>_checksums.txt`,
+      attached to the release; the hub's device install scripts download
+      exactly these). None would run on its own — a tag created
       by the workflow's token does not fire their `push: tags:` triggers.
       This is the step that actually publishes — nothing before it does.
       (A plain `git tag v3.3.0.0 && git push origin v3.3.0.0` by someone
@@ -157,6 +161,11 @@ no dates filled in before the release.
       "release anyway" situation — fix and re-tag; a failed `promote`
       job alone is safe to re-run, since it only ever moves a channel
       forward.
+- [ ] Watch `v3-device-release.yml`'s run: when it is green, the release
+      carries the six `palaia_<version>_*` binaries and the checksum file.
+      Without them, "Add a device" in the dashboard cannot install anything
+      for this version. A failed run is safe to re-run on the tag
+      (`workflow_dispatch`, ref = the tag); it replaces the files.
 - [ ] Watch `v3-pi-image.yml`'s run too (it takes longer — a real OS image
       is built twice for the reproducibility check): when it is green, the
       release carries `palaia-appliance-*.img.xz` and its `.sha256`, which

@@ -1,0 +1,77 @@
+package run
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/byte5ai/palaia/v3/device/internal/hub"
+)
+
+func lookup(env []string, name string) (string, int) {
+	val, n := "", 0
+	for _, kv := range env {
+		k, v, _ := strings.Cut(kv, "=")
+		if k == name {
+			val, n = v, n+1
+		}
+	}
+	return val, n
+}
+
+func TestChildEnvSetsExactlyTheSpecVariables(t *testing.T) {
+	base := []string{"PATH=/bin", "HF_KEY=the-real-key-someone-exported", "https_proxy=http://corp:3128", "KEEP=me"}
+	f := Files{Bundle: "/tmp/b.pem", CA: "/tmp/ca.pem"}
+	creds := []hub.Credential{{Name: "higgsfield-api", Env: map[string]string{"HF_KEY": "palaia-higgsfield-api:palaia", "HF_API_SECRET": "palaia"}}}
+	env := childEnv(base, "http://palaia:t@127.0.0.1:5", f, creds, false)
+	want := map[string]string{
+		"HTTPS_PROXY": "http://palaia:t@127.0.0.1:5", "https_proxy": "http://palaia:t@127.0.0.1:5",
+		"SSL_CERT_FILE": f.Bundle, "REQUESTS_CA_BUNDLE": f.Bundle, "CURL_CA_BUNDLE": f.Bundle,
+		"NODE_EXTRA_CA_CERTS": f.CA, "NODE_USE_ENV_PROXY": "1",
+		"HF_KEY": "palaia-higgsfield-api:palaia", "HF_API_SECRET": "palaia",
+		"PATH": "/bin", "KEEP": "me",
+	}
+	for k, v := range want {
+		got, n := lookup(env, k)
+		if got != v || n != 1 {
+			t.Errorf("%s=%q (%d times), want %q once", k, got, n, v)
+		}
+	}
+	if len(env) != len(want) {
+		t.Errorf("unexpected variables: %v", env)
+	}
+	for _, kv := range env {
+		if strings.Contains(kv, "the-real-key") {
+			t.Errorf("an inherited value survived: %s", kv)
+		}
+	}
+	for _, bad := range []string{"HTTP_PROXY", "http_proxy", "NO_PROXY"} {
+		if _, n := lookup(env, bad); n != 0 {
+			t.Errorf("%s set although the spec does not list it", bad)
+		}
+	}
+}
+
+func TestChildEnvOnWindowsTreatsNamesWithoutCase(t *testing.T) {
+	base := []string{"Path=C:\\Windows", "hf_key=old", "Https_Proxy=http://corp"}
+	creds := []hub.Credential{{Env: map[string]string{"HF_KEY": "palaia:x"}}}
+	env := childEnv(base, "http://p", Files{"b", "c"}, creds, true)
+	count := func(name string) int {
+		n := 0
+		for _, kv := range env {
+			k, _, _ := strings.Cut(kv, "=")
+			if strings.EqualFold(k, name) {
+				n++
+			}
+		}
+		return n
+	}
+	for _, name := range []string{"HTTPS_PROXY", "HF_KEY", "Path"} {
+		if count(name) != 1 {
+			t.Errorf("%s appears %d times: %v", name, count(name), env)
+		}
+	}
+	if !slices.Contains(env, "HF_KEY=palaia:x") || !slices.Contains(env, "HTTPS_PROXY=http://p") {
+		t.Errorf("values not set: %v", env)
+	}
+}

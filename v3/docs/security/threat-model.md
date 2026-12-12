@@ -28,6 +28,8 @@
 | **Stash entries** | `<home>/stash.db` | Hand-off payloads between agents — often the most recent, most specific working context |
 | **The owner password hash** | `<home>/oauth/oauth.sqlite3`, argon2id | Offline cracking → the whole hub |
 | **A browser add-on's profile** (issue #493) | The add-on's own Docker volume `palaia-addon-<key>-data`, at `/data/profile` inside it — outside the hub home, so never in a backup; removed with the add-on | The owner's signed-in sessions on other websites, often stronger than an API token: whoever holds the profile, or the screen, acts as the owner on those sites |
+| **A device key** (`pld_…`, SPEC-705) | On each signed-in device: the OS keychain, else `<config>/palaia/device-key` (`0600`); on the hub only as an argon2id hash | Use the credentials granted to that device, through the gateway, until it is revoked. Never a credential value itself |
+| **A device CA key** (SPEC-705) | `<config>/palaia/ca-key.pem` (`0600`) on each device | Sign TLS certificates that programs started through `palaia run` on that device accept — but only for the hosts in the CA's name constraints, and only in those programs |
 | **A downloaded backup archive** | Wherever the owner saved it after `GET /api/backup` (SPEC-604) — outside the hub's control from that point on | Everything in every row above, in one file. Restoring it onto another host impersonates this hub completely |
 
 The first two rows are the reason the product exists; the rest are the doors
@@ -464,6 +466,69 @@ siblings were created under the process umask (world-readable) next to
 `parse_note` never raises on user content (format spec invariant 3). That is
 fuzzed with hypothesis, seeded from the golden conformance corpus, inside a
 stated time budget: `server/tests/security/test_parser_fuzz.py`.
+
+### 7.6 The device program and its helper (SPEC-705)
+
+`palaia` on a device (`v3/device/`, ADR-009) holds a device key and runs a
+local helper for the program `palaia run` starts. Its boundaries:
+
+| # | Boundary | Who is on the far side | What crosses it |
+|---|---|---|---|
+| D1 | The helper's listener (`127.0.0.1`, random port, only while the child runs) | The child, and any other process on the machine | Proxy requests; for bound hosts, whole HTTP requests the hub then sends with a credential |
+| D2 | Device ↔ hub (`/gateway/v1/*`) | The hub, over HTTPS (plain HTTP only to loopback, private or tailnet addresses) | The device key on every request; forwarded requests and their answers |
+| D3 | The device CA | Every TLS client started by `palaia run` | Trust: certificates the helper issues for bound hosts |
+
+Controls, each with its test (`v3/device/…`):
+
+1. **No credential value ever reaches the device.** The child's
+   environment holds placeholders; the hub inserts the value. The e2e suite
+   runs seven clients (Python SDK and `requests`, Node SDK and `fetch`,
+   curl, Go, Rust) and checks that the fake API received the real value in
+   the header form each client used, while the child's environment, its
+   output, palaia's output and every file under the device's home hold
+   only the placeholder (`e2e/e2e_test.go`).
+2. **Only the child can use the helper (D1).** The proxy URL carries a
+   random per-run password; a request without it gets `407` and never
+   reaches the hub (`internal/helper/helper_test.go`,
+   `TestTheHelperServesOnlyWithTheRunToken`). A process running as the
+   same user can read the child's environment and the device key anyway;
+   that user is trusted, as with an SSH key.
+3. **The program cannot speak for the device or pick the target.** Every
+   `X-Palaia-*` header and every hop-by-hop header the program sends is
+   removed; `X-Palaia-Target` is built from the host the program connected
+   to (`TestInterceptedRequestGoesThroughTheHubWithTheRealValue`).
+4. **Hosts without a credential never pass the hub (D1).** `CONNECT` to
+   them is a plain tunnel; the e2e suite checks that the storage host sees
+   the device's own connection with the program's own headers and the hub
+   sees nothing.
+5. **The device CA vouches for the bound hosts only (D3).** Critical X.509
+   name constraints permit exactly `intercept_hosts` and exclude every IP
+   address; the CA cannot sign sub-CAs (path length 0); it is replaced when
+   the host set changes and trusted only through the per-run trust files
+   (`SSL_CERT_FILE` etc.), never system-wide. A certificate forged with the
+   device CA's own key for another host is refused by every client in the
+   e2e suite with a name-constraint error (`internal/devca/ca_test.go`,
+   e2e "forged certificate").
+6. **The device key stays where only the user can read it.** OS keychain,
+   else a `0600` file; the macOS key is passed to `security` on stdin, never
+   on a command line. `palaia signout` revokes it on the hub and removes it
+   and the CA from the device (`cmd/palaia/main_test.go`).
+7. **Redirects are not followed** by the helper's hub client; the program
+   gets the redirect as the upstream sent it
+   (`TestRedirectsAreReturnedNotFollowed`).
+
+Accepted on the device side:
+
+- A program that ignores the proxy sends the placeholder straight to the
+  service and fails; nothing leaks, but nothing works either.
+- Malware running as the user can use the device's grants for as long as
+  the device key is valid; revoking the device in the dashboard ends it at
+  once. Rules and the journal on the hub are the answer to misuse.
+- The macOS binaries are not signed with a Developer ID or notarized. The
+  install scripts fetch them with `curl`, which sets no quarantine flag, so
+  Gatekeeper does not assess them; the SHA-256 from the release's checksum
+  file is the integrity check (`v3/device/gatekeeper-check.sh` records the
+  behaviour in CI).
 
 ---
 
