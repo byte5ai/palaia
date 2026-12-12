@@ -581,7 +581,7 @@ function BackupPasswordCard({ onChanged }: { onChanged: () => void }) {
             {form === null ? (
               <div className="row row--wrap">
                 <Button onClick={() => open("change")}>Change password</Button>
-                <Button variant="ghost" onClick={() => open("forgot")}>
+                <Button variant="plain" onClick={() => open("forgot")}>
                   I forgot it
                 </Button>
               </div>
