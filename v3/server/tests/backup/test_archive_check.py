@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import gzip
 import io
+import os
 import tarfile
 import zipfile
 from collections.abc import Callable
@@ -344,7 +345,13 @@ def test_what_restore_refuses_the_check_refuses(tmp_path: Path, name: str) -> No
     assert _tree(into) == before
     with pytest.raises(ArchiveDamaged):
         check_plain_archive(path)
-    assert backup_check.main(["plain", str(path)]) == 1
+    # The command the installer runs; it sets the umask, so the test's is
+    # put back for the tests after it.
+    umask = os.umask(0o022)
+    try:
+        assert backup_check.main(["plain", str(path)]) == 1
+    finally:
+        os.umask(umask)
 
 
 def test_a_hard_link_to_an_earlier_file_restores_and_passes(tmp_path: Path) -> None:
