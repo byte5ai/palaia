@@ -151,7 +151,7 @@ def _is_wiki_overview(item: SourceItem) -> bool:
 
 
 def _is_knowledge_record(item: SourceItem) -> bool:
-    if _KNOWLEDGE_MARKER not in item.content:
+    if _KNOWLEDGE_MARKER not in item.data:
         return False
     return read_note(item).frontmatter.get("format") == KNOWLEDGE_FORMAT
 

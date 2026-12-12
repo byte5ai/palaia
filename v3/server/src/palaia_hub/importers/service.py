@@ -32,7 +32,7 @@ from .registry import (
     left_out,
     resolve_source,
 )
-from .runner import BATCH_SIZE, ImportJournal, ImportRunner, ProgressHook
+from .runner import BATCH_SIZE, DiskGuard, ImportJournal, ImportRunner, ProgressHook
 
 #: Opens the engine of a memory by name; raises :class:`UnknownVaultError`
 #: (or any ``LookupError``) for a name the hub does not serve.
@@ -108,12 +108,14 @@ class ImportService:
         batch_size: int = BATCH_SIZE,
         workdir: Path | None = None,
         journal: ImportJournal | None = None,
+        disk_guard: DiskGuard | None = None,
     ) -> ImportReport:
         """Check caps, pick the source, map and run; ``progress`` hears
         ``(done, total)`` after each batch of ``batch_size`` notes (one
         commit each). With ``workdir`` the mapped notes are kept on disk
-        there, not in memory; ``journal`` makes the run resumable
-        (:class:`~.runner.ImportJournal`, issue #782).
+        there, not in memory, and ``disk_guard`` is asked before each
+        further piece of them is written; ``journal`` makes the run
+        resumable (:class:`~.runner.ImportJournal`, issue #782).
 
         Raises :class:`~.items.ImportLimitError` over a cap,
         :class:`~.registry.UnknownSourceError` /
@@ -159,6 +161,7 @@ class ImportService:
             batch_size=batch_size,
             workdir=workdir,
             journal=journal,
+            disk_guard=disk_guard,
         )
         report.skipped[:0] = [*loader_skips, *left_out(dropped, chosen)]
         report.detected = detected

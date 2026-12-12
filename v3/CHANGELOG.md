@@ -53,6 +53,17 @@ capability a user would notice.
   the middle goes on where it stopped, without importing anything twice; one
   file that cannot be imported never stops the rest. Imports write one
   commit per batch of 200 notes, about three times faster. (#782)
+- **Large imports stay within the server's memory and disk.** An import
+  job keeps the export's files on disk and reads each one only when it
+  needs it, so a large export no longer fills the hub's memory. A zip is
+  checked against the free disk space by the size it unpacks to, before
+  and while it is unpacked, and imports running at the same time keep their
+  space from each other. When the disk runs full, the import stops and
+  says how much space it needs; after you free some, Continue goes on where
+  it stopped. If palaia stops three times in a row at the same point of an
+  import (for example because the server ran out of memory), it no longer
+  starts that import again by itself: the import shows as stopped until you
+  continue it. (#911)
 - **Your AI can import a whole note library.** An import session takes
   any number of batches as one import, so links between notes, Notion
   databases with their pages and Logseq or Letta libraries come out as if

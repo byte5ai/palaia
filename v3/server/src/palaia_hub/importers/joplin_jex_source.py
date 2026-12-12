@@ -234,6 +234,9 @@ def _read(items: Sequence[SourceItem]) -> _Export:
             if reason is not None:
                 export.order.append((item.path, SkippedItem(item.path, reason)))
                 continue
+            # A note's text is read again when it is mapped (_map_note): an
+            # export of any size never sits in memory whole.
+            parsed.body = ""
             export.notes.append(parsed)
             export.order.append((item.path, parsed))
         else:
@@ -357,7 +360,8 @@ def _item_images(html: str) -> str:
 def _map_note(
     plan: _Planned, export: _Export, plans: dict[str, _Planned], options: ImportOptions
 ) -> Iterator[MappedNote | SkippedItem]:
-    note = plan.note
+    note = parse_item(plan.item.path, plan.item.text)
+    assert note is not None, "parsed the same way when the export was read"
     html = note.props.get("markup_language", "1").strip() == "2"
     body = _html_body(note, export, plans) if html else note.body
     body = _rewrite_links(body, export, plans)

@@ -87,40 +87,33 @@ def wants_path(path: str) -> bool:
     return not any(part in IGNORED_FOLDERS for part in path.split("/")[:-1])
 
 
-def entries_from_items(items: Sequence[SourceItem]) -> list[BMSourceEntry]:
-    """Every wanted item as a raw entry, sorted by path (folder by folder)."""
-    entries: list[BMSourceEntry] = []
+def entries_from_items(items: Sequence[SourceItem]) -> Iterator[BMSourceEntry]:
+    """Every wanted item as a raw entry, sorted by path (folder by folder),
+    read one at a time (a vault of any size never sits in memory whole)."""
     for item in sorted(items, key=lambda item: path_sort_key(item.path)):
         if not wants_path(item.path):
             continue
         if item.suffix != ".md":
-            entries.append(
-                BMSourceEntry(source_path=item.path, is_markdown=False, frontmatter={}, body="")
-            )
+            yield BMSourceEntry(source_path=item.path, is_markdown=False, frontmatter={}, body="")
             continue
         try:
             text = item.text
         except UnicodeDecodeError:
-            entries.append(
-                BMSourceEntry(
-                    source_path=item.path,
-                    is_markdown=True,
-                    frontmatter={"__undecodable__": True},
-                    body="",
-                )
+            yield BMSourceEntry(
+                source_path=item.path,
+                is_markdown=True,
+                frontmatter={"__undecodable__": True},
+                body="",
             )
             continue
         parsed = fm.parse(text)
-        entries.append(
-            BMSourceEntry(
-                source_path=item.path,
-                is_markdown=True,
-                frontmatter=parsed.frontmatter,
-                body=parsed.body,
-                malformed_frontmatter=parsed.malformed,
-            )
+        yield BMSourceEntry(
+            source_path=item.path,
+            is_markdown=True,
+            frontmatter=parsed.frontmatter,
+            body=parsed.body,
+            malformed_frontmatter=parsed.malformed,
         )
-    return entries
 
 
 def map_bm_entry(entry: BMSourceEntry) -> MappedNote | SkippedItem:
