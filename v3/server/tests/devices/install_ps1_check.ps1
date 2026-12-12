@@ -54,13 +54,36 @@ $script = $script.Replace('@@PALAIA_HUB@@', (Quote $hub))
 $script = $script.Replace('@@PALAIA_VERSION@@', (Quote $version))
 $script = $script.Replace('@@PALAIA_DOWNLOAD@@', (Quote 'https://example.invalid/not-used'))
 if ($script.Contains('@@')) { Fail 'a placeholder was left in the template' }
-Set-Content -Path (Join-Path $work 'install.ps1') -Value $script -Encoding utf8
+# As the hub serves it: UTF-8 without a byte-order mark, as text/plain.
+[IO.File]::WriteAllText((Join-Path $work 'install.ps1'), $script, (New-Object Text.UTF8Encoding $false))
+$serverScript = Join-Path ([IO.Path]::GetTempPath()) ('palaia-ps1-serve-' + [guid]::NewGuid().ToString('N') + '.py')
+@'
+import functools
+import http.server
+import sys
+
+
+class Handler(http.server.SimpleHTTPRequestHandler):
+    extensions_map = {
+        **http.server.SimpleHTTPRequestHandler.extensions_map,
+        ".ps1": "text/plain; charset=utf-8",
+    }
+
+    def log_message(self, *args):
+        pass
+
+
+port, root = int(sys.argv[1]), sys.argv[2]
+http.server.ThreadingHTTPServer(
+    ("127.0.0.1", port), functools.partial(Handler, directory=root)
+).serve_forever()
+'@ | Set-Content -Path $serverScript -Encoding ascii
 
 $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
 $listener.Start()
 $port = $listener.LocalEndpoint.Port
 $listener.Stop()
-$server = Start-Process -FilePath python -ArgumentList '-m', 'http.server', $port, '--bind', '127.0.0.1', '--directory', $work -PassThru -WindowStyle Hidden
+$server = Start-Process -FilePath python -ArgumentList $serverScript, $port, $work -PassThru -WindowStyle Hidden
 try {
     $base = "http://127.0.0.1:$port"
     for ($i = 0; $i -lt 50; $i++) {
@@ -99,5 +122,6 @@ try {
 } finally {
     Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue
     Remove-Item -Recurse -Force -LiteralPath $work -ErrorAction SilentlyContinue
+    Remove-Item -Force -LiteralPath $serverScript -ErrorAction SilentlyContinue
 }
 Write-Host 'install.ps1 check passed'
