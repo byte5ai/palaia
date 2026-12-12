@@ -74,6 +74,12 @@ func setup(t *testing.T) *env {
 		up.reqs = append(up.reqs, r)
 		up.sums = append(up.sums, sha256.Sum256(body))
 		up.mu.Unlock()
+		if r.URL.Path == "/truncated" {
+			// Half an answer, then the connection breaks.
+			io.WriteString(w, "the first half")
+			w.(http.Flusher).Flush()
+			panic(http.ErrAbortHandler)
+		}
 		if r.URL.Path == "/redirect" {
 			w.Header().Set("Location", "https://elsewhere.example/steal")
 			w.WriteHeader(http.StatusFound)
@@ -85,7 +91,9 @@ func setup(t *testing.T) *env {
 	upSrv.StartTLS()
 	t.Cleanup(upSrv.Close)
 	upPool := x509.NewCertPool()
-	upPool.AddCert(svcCA.Cert)
+	for _, c := range svcCA.Certs() {
+		upPool.AddCert(c)
+	}
 
 	fh := fakehub.New()
 	t.Cleanup(fh.Close)
@@ -119,7 +127,9 @@ func setup(t *testing.T) *env {
 
 func (e *env) client(t *testing.T, proxy string, extraRoots ...*x509.Certificate) *http.Client {
 	pool := x509.NewCertPool()
-	pool.AddCert(e.ca.Cert)
+	for _, c := range e.ca.Certs() {
+		pool.AddCert(c)
+	}
 	for _, c := range extraRoots {
 		pool.AddCert(c)
 	}
@@ -211,7 +221,7 @@ func TestOtherHostsAreTunneledWithoutTheHub(t *testing.T) {
 		t.Errorf("%q", body)
 	}
 	// The tunnel shows the server's own certificate, not one from the CA.
-	if resp.TLS.PeerCertificates[0].Issuer.String() == e.ca.Cert.Subject.String() {
+	if resp.TLS.PeerCertificates[0].Issuer.String() == e.ca.Certs()[0].Subject.String() {
 		t.Error("a host without credential was intercepted")
 	}
 	if n := len(e.hub.Forwards()); n != 0 {
@@ -270,6 +280,35 @@ func TestRedirectsAreReturnedNotFollowed(t *testing.T) {
 	}
 }
 
+// B17: when the answer breaks off upstream, the hub aborts its own stream
+// without a clean end (docs/credential-gateway.md), and the program must
+// see a broken answer too, never a short one that looks complete.
+func TestABrokenAnswerReachesTheProgramBroken(t *testing.T) {
+	e := setup(t)
+	resp, err := e.client(t, e.h.URL()).Get("https://" + bound + "/truncated")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if err == nil {
+		t.Fatalf("the program read %q as a complete answer", body)
+	}
+	if !strings.HasPrefix(string(body), "the first half") {
+		t.Errorf("the part that came is lost: %q", body)
+	}
+	// The helper's connection was closed, so a second request still works.
+	resp, err = e.client(t, e.h.URL()).Get("https://" + bound + "/after")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ = io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if string(body) != "upstream says hi /after" {
+		t.Errorf("next request: %q", body)
+	}
+}
+
 func TestCleanHeaders(t *testing.T) {
 	h := http.Header{}
 	h.Set("Connection", "close, X-Custom-Hop")
@@ -293,7 +332,7 @@ func TestLeavesNameARevocationListTheHelperServes(t *testing.T) {
 	}
 	resp.Body.Close()
 	leaf := resp.TLS.PeerCertificates[0]
-	if len(leaf.CRLDistributionPoints) != 1 || leaf.CRLDistributionPoints[0] != "http://"+e.h.Addr()+CRLPath {
+	if len(leaf.CRLDistributionPoints) != 1 || leaf.CRLDistributionPoints[0] != "http://"+e.h.Addr()+devca.CRLPath(0) {
 		t.Fatalf("CRL distribution points: %v", leaf.CRLDistributionPoints)
 	}
 	// Fetched directly, without the proxy password, as Windows does.
@@ -307,7 +346,7 @@ func TestLeavesNameARevocationListTheHelperServes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := crl.CheckSignatureFrom(e.ca.Cert); err != nil {
+	if err := crl.CheckSignatureFrom(e.ca.Certs()[0]); err != nil {
 		t.Errorf("CRL not signed by the device CA: %v", err)
 	}
 	if len(crl.RevokedCertificateEntries) != 0 || !crl.NextUpdate.After(time.Now()) {
@@ -328,7 +367,8 @@ func TestGatewayMessages(t *testing.T) {
 	cases := map[string]string{
 		`{"error":"no_value","message":""}`: "the credential has no value yet; enter it in your dashboard [no_value]",
 		`{"error":"daily_limit","message":"Today's 100 requests are used up.","dashboard_url":"https://hub/x"}`: "Today's 100 requests are used up. https://hub/x [daily_limit]",
-		`not json`: "your hub answered 409 (refused)",
+		`not json`:                      "your hub answered 409 (refused)",
+		`{"error":"upstream_encoding"}`: "the service answered in an encoding your hub cannot read, so the answer was not passed on [upstream_encoding]",
 	}
 	for raw, want := range cases {
 		if got := GatewayMessage("refused", 409, []byte(raw)); got != want {

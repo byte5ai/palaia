@@ -17,7 +17,11 @@ Everything for devices is under `/gateway/v1/`, with JSON bodies. In Cloud
 and Open mode a device reaches it through the cloud entry over HTTPS
 (`/gateway` is one route of the cloud entry, see
 [exposure.md](exposure.md) §5c); plain HTTP is allowed only where `/mcp` is
-(loopback, LAN, tailnet). Locked mode refuses the cloud entry.
+(loopback, LAN, tailnet). Locked mode refuses the cloud entry. Over plain
+HTTP the device program connects only to an address it has just checked is
+loopback or private, on every connection, and never through a proxy (one
+from `HTTP_PROXY` sits outside that network); a name that now points
+elsewhere is refused, not followed.
 
 Every device request carries its device key in the header
 `X-Palaia-Device: pld_…` — never in `Authorization`, which belongs to the
@@ -99,7 +103,7 @@ is streamed; send `Content-Length` when it is known (it is passed on as is),
 otherwise chunked.
 
 The answer is the upstream response: status, headers minus hop-by-hop ones,
-body streamed.
+body streamed (an answer that breaks off: §4.1).
 
 ### 4.1 What the hub does
 

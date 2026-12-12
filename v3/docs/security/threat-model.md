@@ -29,8 +29,8 @@
 | **Stash entries** | `<home>/stash.db` | Hand-off payloads between agents — often the most recent, most specific working context |
 | **The owner password hash** | `<home>/oauth/oauth.sqlite3`, argon2id | Offline cracking → the whole hub |
 | **A browser add-on's profile** (issue #493) | The add-on's own Docker volume `palaia-addon-<key>-data`, at `/data/profile` inside it — outside the hub home, so never in a backup; removed with the add-on | The owner's signed-in sessions on other websites, often stronger than an API token: whoever holds the profile, or the screen, acts as the owner on those sites |
-| **Device keys** (`pld_…`, SPEC-705) | Only on the device (OS keychain or a `0600` file); the hub keeps an argon2id digest in `<home>/devices.sqlite3` | Use the credential gateway with that device's grants, until the owner revokes it. Nothing else: no memory, no tools, no admin |
-| **A device CA key** (SPEC-705) | `<config>/palaia/ca-key.pem` (`0600`) on each device | Sign TLS certificates that programs started through `palaia run` on that device accept — but only for the hosts in the CA's name constraints, and only in those programs |
+| **Device keys** (`pld_…`, SPEC-705) | Only on the device (OS keychain, or a file only the user can read: `0600`, on Windows a DACL for the user alone); the hub keeps an argon2id digest in `<home>/devices.sqlite3` | Use the credential gateway with that device's grants, until the owner revokes it. Nothing else: no memory, no tools, no admin |
+| **A device CA key** (SPEC-705) | `<config>/palaia/ca-key.pem` (`0600`; on Windows a DACL for the user alone) on each device | Sign TLS certificates that programs started through `palaia run` on that device accept — but only for exactly the hosts in the CA's name constraints (each bound host, no name below it), and only in those programs |
 | **A backup archive** | Wherever the owner saved it after `GET /api/backup` (SPEC-604), or a backup target's folder — outside the hub's control from that point on | Everything in every row above, in one file. Restoring it onto another host impersonates this hub completely. With a backup password set (SPEC-705, §7.7) it is encrypted and worth nothing without that password |
 | **The backup key pair** (SPEC-705) | `<home>/backup-key.json`: the public key, and the private key encrypted with the backup password (age scrypt); the same encrypted private key travels as `key.age` inside every encrypted archive | The private key opens every archive written under it. Locked by the password, so the file alone is an offline guessing target, not a key |
 | **The backup password** (SPEC-705) | Nowhere: typed into the dashboard or `palaia backup-password`, used once to lock the private key, then forgotten | Opens every archive written under it, wherever copies of those went |
@@ -639,7 +639,7 @@ local helper for the program `palaia run` starts. Its boundaries:
 | # | Boundary | Who is on the far side | What crosses it |
 |---|---|---|---|
 | D1 | The helper's listener (`127.0.0.1`, random port, only while the child runs) | The child, and any other process on the machine | Proxy requests; for bound hosts, whole HTTP requests the hub then sends with a credential |
-| D2 | Device ↔ hub (`/gateway/v1/*`) | The hub, over HTTPS (plain HTTP only to loopback, private or tailnet addresses) | The device key on every request; forwarded requests and their answers |
+| D2 | Device ↔ hub (`/gateway/v1/*`) | The hub, over HTTPS (plain HTTP only directly to loopback, private or tailnet addresses, control 9) | The device key on every request; forwarded requests and their answers |
 | D3 | The device CA | Every TLS client started by `palaia run` | Trust: certificates the helper issues for bound hosts |
 
 Controls, each with its test (`v3/device/…`):
@@ -655,7 +655,7 @@ Controls, each with its test (`v3/device/…`):
    random per-run password; a request without it gets `407` and never
    reaches the hub (`internal/helper/helper_test.go`,
    `TestTheHelperServesOnlyWithTheRunToken`). The one exception is
-   `GET /palaia-ca.crl` (control 8). A process running as the
+   `GET /palaia-ca.crl` and its siblings (control 8). A process running as the
    same user can read the child's environment and the device key anyway;
    that user is trusted, as with an SSH key.
 3. **The program cannot speak for the device or pick the target.** Every
@@ -667,16 +667,26 @@ Controls, each with its test (`v3/device/…`):
    the device's own connection with the program's own headers and the hub
    sees nothing.
 5. **The device CA vouches for the bound hosts only (D3).** Critical X.509
-   name constraints permit exactly `intercept_hosts` and exclude every IP
-   address; the CA cannot sign sub-CAs (path length 0); it is replaced when
-   the host set changes and trusted only through the per-run trust files
-   (`SSL_CERT_FILE` etc.), never system-wide. A certificate forged with the
-   device CA's own key for another host is refused by every client in the
-   e2e suite with a name-constraint error (`internal/devca/ca_test.go`,
-   e2e "forged certificate").
+   name constraints permit exactly `intercept_hosts` and exclude every name
+   below each of them (a permitted DNS name alone also permits its
+   subdomains, RFC 5280 §4.2.1.10; the excluded `.host` form means
+   "subdomains only") and every IP address. Hosts where one is below the
+   other cannot share such a CA, so they get one each, under names of their
+   own. The CA cannot sign sub-CAs (path length 0); it is replaced when the
+   host set or its constraints change (a CA from before the subdomain
+   exclusion is replaced on the next run) and trusted only through the
+   per-run trust files (`SSL_CERT_FILE` etc.), never system-wide. A
+   certificate forged with the device CA's own key for another host, or for
+   a subdomain of a bound host, is refused by every client in the e2e suite
+   on Linux, macOS and Windows with a name-constraint error
+   (`internal/devca/ca_test.go`, e2e "forged certificate").
 6. **The device key stays where only the user can read it.** OS keychain,
    else a `0600` file; the macOS key is passed to `security` on stdin, never
-   on a command line. `palaia signout` revokes it on the hub and removes it
+   on a command line. On Windows mode bits do not keep others out (a file
+   inherits its folder's DACL), so the config folder gets a protected DACL
+   for the user alone, and the key file and the CA key are created with
+   one, whatever the folder allowed before
+   (`internal/state/userdacl_windows_test.go`, Windows CI lane). `palaia signout` revokes it on the hub and removes it
    and the CA from the device (`cmd/palaia/main_test.go`).
 7. **Redirects are not followed** by the helper's hub client; the program
    gets the redirect as the upstream sent it
@@ -696,9 +706,22 @@ Controls, each with its test (`v3/device/…`):
    revoked because it lives for one run; revoking access is the hub's job
    (device revocation, rules). The CRL is signed with the same key as the
    leaves, so it adds no trust the CA did not already have
-   (`TestLeavesNameARevocationListTheHelperServes`). On Windows the same run
+   (`TestLeavesNameARevocationListTheHelperServes`). With several CAs
+   (control 5) each signs its own list, `/palaia-ca-2.crl` and on. On Windows the same run
    sets `CURL_HOME` to its per-run folder, whose `.curlrc` names the trust
    bundle and repeats the person's own curlrc; it is removed with the run.
+9. **Plain HTTP stays inside the private network (D2).** For a hub on
+   `http://`, the device connects only to addresses it checks are loopback
+   or private on every connection, and never through a proxy from the
+   environment; a name that now resolves elsewhere is refused before the
+   device key is sent (`internal/hub/client_test.go`,
+   `TestAPlainHTTPHubIsReachedOnlyAtAnAddressCheckedPrivate`,
+   `TestAPlainHTTPHubIsNeverReachedThroughAProxy`).
+10. **A broken answer stays broken.** When the service's answer breaks off,
+    the hub ends its stream without a clean end and the helper closes the
+    program's connection the same way, so no program takes a partial body
+    for a whole one (`TestABrokenAnswerReachesTheProgramBroken`, e2e "an
+    answer that breaks off", against the real hub).
 
 Accepted on the device side:
 
