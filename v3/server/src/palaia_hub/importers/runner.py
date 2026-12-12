@@ -18,7 +18,8 @@ both destinations are implemented once:
 Memory stays bounded for any size of import: with a ``workdir`` the mapped
 notes are spilled to a file there as the source yields them, and only
 their keys (permalink, identity, destination) stay in memory to plan the
-run; the notes are read back one batch at a time.
+run; the notes are read back one batch at a time, a batch being at most
+:data:`BATCH_SIZE` notes and :data:`BATCH_BYTES` of their text.
 
 Resume (issue #782): an :class:`ImportJournal` records each batch before
 and after its write. A run given a journal that already holds batches
@@ -88,10 +89,25 @@ ProgressHook = Callable[[int, int], Awaitable[None]]
 #: Notes written per commit (issue #782: "one commit per batch of about 200
 #: notes instead of one per note").
 BATCH_SIZE = 200
+#: Most note text one batch holds: a batch of large notes is cut short, so
+#: what a run holds in memory does not grow with the notes' size either
+#: (rc16 review; a note may be as large as the per-file cap).
+BATCH_BYTES = 16 * 1024 * 1024
 
 #: Outcomes recorded at once at most when no note needs writing (a re-run
 #: of an import that is already in the vault).
 _WINDOW_LIMIT = 1000
+
+#: A run given a disk guard calls it before it writes each further this many
+#: bytes to its spill file; also about what one batch writes at most (its
+#: notes and their git objects), so an import job checks the free space
+#: for that much between two batches.
+DISK_CHECK_BYTES = 2 * BATCH_BYTES
+
+#: Called with the bytes a run has spilled so far, before it spills up to
+#: :data:`DISK_CHECK_BYTES` more; raises to stop the run when the disk has
+#: too little room left.
+DiskGuard = Callable[[int], None]
 
 
 class ImportJournal(Protocol):
@@ -214,6 +230,7 @@ class ImportRunner:
         batch_size: int = BATCH_SIZE,
         workdir: Path | None = None,
         journal: ImportJournal | None = None,
+        disk_guard: DiskGuard | None = None,
     ) -> ImportReport:
         report = ImportReport(
             source=source_name, source_path=source_path, dry_run=dry_run, vault=vault
@@ -221,7 +238,7 @@ class ImportRunner:
         # Mapping parses every file (YAML, XML, JSON): run it in a worker
         # thread, so a large or slow import never stalls the hub's event
         # loop (#777). Sources keep no state between calls.
-        spill = _Spill(workdir / "mapped.pickle" if workdir is not None else None)
+        spill = _Spill(workdir / "mapped.pickle" if workdir is not None else None, disk_guard)
         try:
             keys, skipped = await asyncio.to_thread(spill.fill, mapped)
             for key in keys:
@@ -244,6 +261,7 @@ class ImportRunner:
                 )
             window: list[ImportedItem | None] = []
             batch: list[tuple[int, MappedNote]] = []
+            batch_bytes = 0
             reader = spill.read(skip=start)
             try:
                 position = start
@@ -257,12 +275,17 @@ class ImportRunner:
                         position += 1
                         if decided is None:
                             batch.append((len(window), note))
+                            batch_bytes += len(note.body)
                         window.append(decided)
                         # A batch is full, or many items in a row needed no
                         # write (a re-run): record them and report progress.
-                        if len(batch) >= batch_size or len(window) >= _WINDOW_LIMIT:
+                        if (
+                            len(batch) >= batch_size
+                            or batch_bytes >= BATCH_BYTES
+                            or len(window) >= _WINDOW_LIMIT
+                        ):
                             await self._flush(window, batch, report, journal, source_name)
-                            window, batch = [], []
+                            window, batch, batch_bytes = [], [], 0
                             if progress is not None:
                                 await progress(len(report.items), total)
                 if window:
@@ -456,10 +479,14 @@ def _item(
 
 
 def _take(reader: Iterator[MappedNote], count: int) -> list[MappedNote]:
+    """The next notes: at most ``count``, and at most :data:`BATCH_BYTES` of
+    text (at least one note)."""
     chunk: list[MappedNote] = []
+    size = 0
     for note in reader:
         chunk.append(note)
-        if len(chunk) >= count:
+        size += len(note.body)
+        if len(chunk) >= count or size >= BATCH_BYTES:
             break
     return chunk
 
@@ -469,8 +496,9 @@ class _Spill:
     workdir (memory stays bounded whatever the import's size), or in a list
     without one. The file holds pickles this process wrote itself."""
 
-    def __init__(self, path: Path | None) -> None:
+    def __init__(self, path: Path | None, guard: DiskGuard | None = None) -> None:
         self._path = path
+        self._guard = guard
         self._notes: list[MappedNote] = []
         self._readers: list[BinaryIO] = []
 
@@ -483,6 +511,7 @@ class _Spill:
         if self._path is not None:
             self._path.parent.mkdir(parents=True, exist_ok=True)
             handle = self._path.open("wb")
+        checked = -DISK_CHECK_BYTES
         try:
             for entry in mapped:
                 if isinstance(entry, SkippedItem):
@@ -491,8 +520,11 @@ class _Spill:
                 keys.append(_Key.of(entry))
                 if handle is None:
                     self._notes.append(entry)
-                else:
-                    pickle.dump(entry, handle, protocol=pickle.HIGHEST_PROTOCOL)
+                    continue
+                if self._guard is not None and handle.tell() - checked >= DISK_CHECK_BYTES:
+                    checked = handle.tell()
+                    self._guard(checked)
+                pickle.dump(entry, handle, protocol=pickle.HIGHEST_PROTOCOL)
         finally:
             if handle is not None:
                 handle.close()
@@ -584,7 +616,10 @@ def _frontmatter(note: MappedNote) -> dict[str, Any]:
 
 
 __all__ = [
+    "BATCH_BYTES",
     "BATCH_SIZE",
+    "DISK_CHECK_BYTES",
+    "DiskGuard",
     "IMPORT_ATTRIBUTION",
     "ImportContractError",
     "ImportJournal",

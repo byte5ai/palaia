@@ -12,7 +12,7 @@ import io
 import re
 import time
 import zipfile
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -34,14 +34,14 @@ NGINX_TEMPLATE = Path(__file__).resolve().parents[2] / "deploy" / "nginx.conf.te
 OCTETS = {"content-type": "application/octet-stream"}
 
 
-def _app(home: Path, *, free: int = 1 << 40) -> Any:
+def _app(home: Path, *, free: int | Callable[[], int] = 1 << 40) -> Any:
     registry_ = VaultRegistry(home)
     notifications = NotificationStore(home / "notifications.sqlite3")
     jobs = ImportJobManager(
         home / "import-jobs",
         registry_.get,
         notify=lambda title, body: notifications.create(title=title, body=body, source="import"),
-        free_bytes=lambda _path: free,
+        free_bytes=lambda _path: free() if callable(free) else free,
     )
     return create_app(
         HubConfig(),
@@ -216,6 +216,27 @@ def test_an_import_over_the_cap_or_the_disk_is_refused_before_any_upload(
         )
         assert no_room.status_code == 507
         assert "free disk space" in no_room.json()["detail"]
+
+
+def test_a_chunk_the_disk_has_no_room_for_is_refused_and_not_resent(tmp_path: Path) -> None:
+    """The disk fills while a file uploads: the next chunk is refused as
+    "not enough space" (507), which the browser shows, and not as a
+    conflict (409), which makes it send the chunk again and again."""
+    free = [1 << 40]
+    data = _zip(BM_VAULT)
+    with TestClient(_app(tmp_path / "home", free=lambda: free[0])) as client:
+        assert client.post("/api/vaults", json={"key": "work"}).status_code == 200
+        job = client.post(
+            "/api/vaults/work/import/jobs", json={"filename": "e.zip", "size": len(data)}
+        ).json()
+        url = f"/api/import/jobs/{job['id']}/upload"
+        first = client.put(url, params={"offset": 0}, content=data[:500], headers=OCTETS)
+        assert first.status_code == 200
+        free[0] = 0
+        refused = client.put(url, params={"offset": 500}, content=data[500:1000], headers=OCTETS)
+        assert refused.status_code == 507
+        assert "free disk space" in refused.json()["detail"]
+        assert client.get(f"/api/import/jobs/{job['id']}").json()["upload_received"] == 500
 
 
 class _TieSource:

@@ -29,11 +29,30 @@ batch it recorded; imports are idempotent by permalink, and the batch that
 was being written is counted as this job's, so nothing is duplicated and
 the final counts equal those of a run that never stopped.
 
+A job that keeps the hub from running (it stopped while the job ran, again
+and again, without the job getting further: the server running out of
+memory, say) is not started again by itself: after
+:data:`MAX_STALLED_RESTARTS` such restarts it ends as failed, with a
+message, and the user starts it again when the cause is gone.
+
 **One bad item never stops the job.** The import core reports an item it
 cannot map or write as skipped, with its reason, and goes on; the job
-report lists them. Before files are staged and before an apply starts, the
-hub checks the free disk space and refuses with a clear message instead of
-filling the volume.
+report lists them.
+
+**Disk space** (rc16 review): every write a job makes is budgeted against
+the free space of the data volume minus :data:`DISK_MARGIN_BYTES` and the
+space other jobs have claimed for writes they are making (an upload under
+way, a zip being unpacked, a preview or an apply). Before a zip is
+unpacked, the sizes its entries declare (bounded by the import's size cap)
+are checked; while it is unpacked, every piece is checked again, so a zip
+whose headers understate it, or a disk that fills from elsewhere, stops
+the job before the margin is reached. An upload is checked chunk by
+chunk, an apply between its batches. A refusal says how much is needed
+and what to do; nothing half-written stays behind.
+
+**Memory**: the staged files stay on disk and are read when a source reads
+them (``items_from_directory(..., lazy=True)``), so the job holds no file's
+content, whatever the size of the export.
 
 **Consolidation** (issue #782 item 5, SPEC-702): asking the user whether
 and when consolidation runs on the imported notes is part of the job
@@ -52,6 +71,8 @@ import logging
 import os
 import secrets
 import shutil
+import threading
+import time
 import zipfile
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
@@ -69,7 +90,7 @@ from .items import (
 )
 from .models import Destination, ImportedItem, ImportOptions, ImportReport, SkippedItem
 from .registry import AUTO, AmbiguousSourceError, LoaderFilter, get_source
-from .runner import BATCH_SIZE
+from .runner import BATCH_SIZE, DISK_CHECK_BYTES
 from .service import EngineFor, ImportService
 
 logger = logging.getLogger("palaia_hub.importers.jobs")
@@ -90,6 +111,18 @@ DISK_MARGIN_BYTES = 256 * 1024 * 1024
 #: An apply writes the notes and git stores them again: about twice what
 #: is staged (Markdown is a little larger than the source text, git packs).
 APPLY_SPACE_FACTOR = 2
+#: A preview and an apply first spill the mapped notes to the job's
+#: ``work/`` folder: about as much as is staged.
+SPILL_SPACE_FACTOR = 1
+#: What a run of the staged files writes, per staged byte (spill and apply).
+_RUN_FACTOR = SPILL_SPACE_FACTOR + APPLY_SPACE_FACTOR
+#: An upload claims the space for its rest while chunks arrive; the claim
+#: lapses when none arrived for this long (the page was closed), so an
+#: upload nobody continues holds no space (the next chunk claims it again).
+UPLOAD_CLAIM_SECONDS = 15 * 60
+#: Hub stops during a job's apply, in a row at the same point of the job
+#: (no batch recorded in between), after which the job is not resumed.
+MAX_STALLED_RESTARTS = 2
 #: Dashboard chunks are at most this large (below the packaged nginx's
 #: ``client_max_body_size`` of 16 MB).
 MAX_CHUNK_BYTES = 8 * 1024 * 1024
@@ -163,6 +196,13 @@ class ImportJob:
     candidates: list[dict[str, str]] | None = None
     #: How often the apply was resumed after the hub stopped.
     resumed: int = 0
+    #: Journal entries when the apply was last resumed after the hub
+    #: stopped, and how many such resumes in a row found no new entry.
+    resume_mark: int | None = None
+    stalled_restarts: int = 0
+    #: The share of the apply's notes already decided (0 to 1), so an apply
+    #: started again budgets the disk space of what is left only.
+    applied: float = 0.0
     started_at: str | None = None
     finished_at: str | None = None
 
@@ -277,6 +317,11 @@ class ImportJobManager:
         self._tasks: dict[str, asyncio.Task[None]] = {}
         self._apply_lock = asyncio.Lock()
         self._loaded = False
+        #: Job id -> (disk bytes it is still about to write, when the claim
+        #: lapses or ``None``), see the module doc; staging runs in worker
+        #: threads, hence the lock.
+        self._claims: dict[str, tuple[int, float | None]] = {}
+        self._claims_lock = threading.Lock()
 
     # ------------------------------------------------------------ lifecycle
 
@@ -289,11 +334,44 @@ class ImportJobManager:
                 job.state = "open"
                 self._save(job)
             elif job.state in ("queued", "running"):
-                job.resumed += 1 if job.state == "running" else 0
+                if job.state == "running" and self._stalled(job):
+                    continue
                 job.state = "queued"
                 self._save(job)
                 logger.info("resuming import job %s into %r", job.id, job.vault)
                 self._spawn(job, dry_run=False)
+
+    def _stalled(self, job: ImportJob) -> bool:
+        """Count a restart of the hub during ``job``'s apply; end the job as
+        failed when the hub stopped in it :data:`MAX_STALLED_RESTARTS` times
+        in a row without a batch recorded in between (it would be started
+        into the same stop again and again)."""
+        job.resumed += 1
+        recorded = len(_Journal(self._folder(job)).recorded())
+        job.stalled_restarts = job.stalled_restarts + 1 if job.resume_mark == recorded else 0
+        job.resume_mark = recorded
+        if job.stalled_restarts < MAX_STALLED_RESTARTS:
+            return False
+        logger.warning(
+            "import job %s into %r stopped the hub %d times without progress; not resumed",
+            job.id,
+            job.vault,
+            job.stalled_restarts + 1,
+        )
+        job.state = "failed"
+        job.error = (
+            f"palaia stopped {job.stalled_restarts + 1} times in a row at the same point of "
+            f"this import (for example because the server ran out of memory), so it did not "
+            f"start the import again by itself."
+        )
+        job.finished_at = _now()
+        self._save(job)
+        self._tell(
+            "Import stopped",
+            f"The import of {job.origin} into the memory {job.vault!r} stopped: {job.error} "
+            f"Start it again in Memories › Import: it continues where it stopped.",
+        )
+        return True
 
     async def aclose(self) -> None:
         """Stop running work; a stopped apply stays ``queued`` and resumes."""
@@ -388,8 +466,9 @@ class ImportJobManager:
                     f"export into several files and import them one after another; files "
                     f"imported before are skipped."
                 )
-            # The upload, its unpacked files and what the apply writes.
-            self._check_disk(upload_size * (1 + 1 + APPLY_SPACE_FACTOR))
+            # The upload, its unpacked files and what a run writes (the zip's
+            # real size inside is checked again before it is unpacked).
+            self._check_disk(upload_size * (2 + SPILL_SPACE_FACTOR + APPLY_SPACE_FACTOR))
         job = ImportJob(
             id=secrets.token_hex(8),
             vault=vault,
@@ -408,6 +487,8 @@ class ImportJobManager:
         (folder / _FILES).mkdir(parents=True)
         self._jobs[job.id] = job
         self._save(job)
+        if transport == "upload":
+            self._claim(job.id, upload_size, lapses=True)
         return job
 
     # -------------------------------------------------------------- staging
@@ -435,6 +516,9 @@ class ImportJobManager:
             raise ImportJobError(
                 f"the chunk goes past the announced size of {job.upload_size} bytes"
             )
+        # The rest of the upload must still fit (the disk may have filled
+        # from elsewhere since the job was created).
+        self._check_disk(job.upload_size - offset, job)
         path = self._folder(job) / _UPLOAD
 
         def append() -> None:
@@ -448,6 +532,7 @@ class ImportJobManager:
         await asyncio.to_thread(append)
         job.upload_received = offset + len(data)
         self._save(job)
+        self._claim(job.id, job.upload_size - job.upload_received, lapses=True)
         return job
 
     async def add_files(self, job_id: str, load: LoadResult) -> ImportJob:
@@ -465,7 +550,8 @@ class ImportJobManager:
                 f"this import session would hold more than {_size(self.limits.max_total_bytes)}. "
                 f"Fix: apply this session, then open a new one for the rest."
             )
-        self._check_disk(incoming * (1 + APPLY_SPACE_FACTOR))
+        # The batch itself, and what a run of the whole session will write.
+        self._check_disk(incoming + (job.staged_bytes + incoming) * _RUN_FACTOR, job)
         folder = self._folder(job)
 
         def stage() -> tuple[int, int]:
@@ -474,7 +560,8 @@ class ImportJobManager:
                 target = files / item.path
                 target.parent.mkdir(parents=True, exist_ok=True)
                 temp = target.with_name(f".{target.name}.part")
-                temp.write_bytes(item.content)
+                with item.open() as source, temp.open("wb") as out:
+                    shutil.copyfileobj(source, out)
                 if item.mtime is not None:
                     stamp = item.mtime.timestamp()
                     os.utime(temp, (stamp, stamp))
@@ -499,7 +586,13 @@ class ImportJobManager:
         return job
 
     def _stage_upload(self, job: ImportJob) -> None:
-        """Unpack a complete upload into ``files/`` (once)."""
+        """Unpack a complete upload into ``files/`` (once).
+
+        A zip is unpacked only when the sizes its entries declare fit on
+        the disk, and every piece is checked again as it is written; a zip
+        that does not fit leaves nothing unpacked behind (the upload stays,
+        so the job can be started again once there is room).
+        """
         if job.staged or job.transport != "upload":
             return
         if job.upload_received < job.upload_size:
@@ -513,7 +606,26 @@ class ImportJobManager:
         wants = None if job.source == AUTO else LoaderFilter(get_source(job.source))
         skipped: list[SkippedItem] = []
         if zipfile.is_zipfile(upload):
-            skipped = extract_zip(upload, files, limits=self.limits, wants=wants)
+
+            def budget(declared: int) -> None:
+                self._check_disk(declared, job)
+                self._claim(job.id, declared)
+
+            def guard(remaining: int) -> None:
+                self._check_disk(remaining, job)
+                self._claim(job.id, remaining)
+
+            try:
+                skipped = extract_zip(
+                    upload, files, limits=self.limits, wants=wants, budget=budget, guard=guard
+                )
+            except BaseException:
+                # Nothing half-unpacked stays: it would only take room.
+                shutil.rmtree(files, ignore_errors=True)
+                files.mkdir(parents=True, exist_ok=True)
+                raise
+            finally:
+                self._claim(job.id, 0)
             upload.unlink()
         else:
             name = Path(job.upload_name or "upload").name or "upload"
@@ -557,12 +669,14 @@ class ImportJobManager:
         self._require_files(job)
         if job.transport == "upload":
             await asyncio.to_thread(self._stage_upload, job)
-        self._check_disk(job.staged_bytes * APPLY_SPACE_FACTOR)
+        need = self._run_need(job, dry_run=False)
+        self._check_disk(need, job)
         if consolidation is not None:
             job.consolidation = consolidation
         job.state = "queued"
         job.error = None
         self._save(job)
+        self._claim(job.id, need)
         self._spawn(job, dry_run=False)
         return job
 
@@ -580,6 +694,7 @@ class ImportJobManager:
         task = self._tasks.pop(job.id, None)
         if task is not None:
             task.cancel()
+        self._claim(job.id, 0)
         folder = self._folder(job)
         await asyncio.to_thread(_drop_staging, folder)
         if job.state not in FINAL_STATES:
@@ -640,6 +755,11 @@ class ImportJobManager:
         try:
             if job.transport == "upload":
                 await asyncio.to_thread(self._stage_upload, job)
+            # Checked again when the run really starts: an apply may have
+            # waited for another one, a resumed one was checked by nobody.
+            need = self._run_need(job, dry_run=dry_run)
+            self._check_disk(need, job)
+            self._claim(job.id, need)
             if not dry_run:
                 job.state = "running"
                 job.started_at = job.started_at or _now()
@@ -649,7 +769,19 @@ class ImportJobManager:
 
             async def progress(done: int, total: int) -> None:
                 job.done, job.total = done, total
+                if not dry_run:
+                    job.applied = done / total if total else 0.0
                 self._save(job)
+                if not dry_run and done < total:
+                    # Between two batches: the next one must still fit.
+                    left = self._run_need(job, dry_run=False, spilled=True)
+                    self._claim(job.id, left)
+                    self._check_disk(min(DISK_CHECK_BYTES, left), job)
+
+            def guard(spilled: int) -> None:
+                # While the mapped notes are spilled: the next piece must fit.
+                left = max(job.staged_bytes * SPILL_SPACE_FACTOR - spilled, 0)
+                self._check_disk(min(DISK_CHECK_BYTES, left), job)
 
             work = folder / _WORK
             work.mkdir(exist_ok=True)
@@ -668,6 +800,7 @@ class ImportJobManager:
                 batch_size=self.batch_size,
                 workdir=work,
                 journal=None if dry_run else _Journal(folder),
+                disk_guard=guard,
             )
         except asyncio.CancelledError:
             # The hub is stopping: an apply resumes at the next start, a
@@ -695,6 +828,8 @@ class ImportJobManager:
                     f"stopped.",
                 )
             return
+        finally:
+            self._claim(job.id, 0)
         job.detected_source = report.source
         job.done = job.total
         if dry_run:
@@ -720,7 +855,7 @@ class ImportJobManager:
 
     def _load_staged(self, job: ImportJob, folder: Path) -> LoadResult:
         wants = None if job.source == AUTO else LoaderFilter(get_source(job.source))
-        load = items_from_directory(folder / _FILES, limits=self.limits, wants=wants)
+        load = items_from_directory(folder / _FILES, limits=self.limits, wants=wants, lazy=True)
         if wants is not None:
             wants.add_left_out(load)
         load.skipped[:0] = _read_skipped(folder)
@@ -728,16 +863,49 @@ class ImportJobManager:
 
     # --------------------------------------------------------------- helpers
 
-    def _check_disk(self, needed: int) -> None:
+    def _run_need(self, job: ImportJob, *, dry_run: bool, spilled: bool = False) -> int:
+        """The disk space a preview or an apply of ``job`` still writes: the
+        spill of its mapped notes (unless ``spilled``), and for an apply the
+        notes and their git objects of the part not written yet."""
+        spill = 0 if spilled else job.staged_bytes * SPILL_SPACE_FACTOR
+        if dry_run:
+            return spill
+        return spill + int(job.staged_bytes * APPLY_SPACE_FACTOR * (1.0 - job.applied))
+
+    def _claim(self, job_id: str, nbytes: int, *, lapses: bool = False) -> None:
+        """Record what ``job_id`` is still about to write (0: nothing); an
+        upload's claim ``lapses`` after :data:`UPLOAD_CLAIM_SECONDS`."""
+        until = time.monotonic() + UPLOAD_CLAIM_SECONDS if lapses else None
+        with self._claims_lock:
+            if nbytes > 0:
+                self._claims[job_id] = (nbytes, until)
+            else:
+                self._claims.pop(job_id, None)
+
+    def _claimed_by_others(self, job: ImportJob | None) -> int:
+        now = time.monotonic()
+        with self._claims_lock:
+            return sum(
+                nbytes
+                for job_id, (nbytes, until) in self._claims.items()
+                if (job is None or job_id != job.id) and (until is None or until > now)
+            )
+
+    def _check_disk(self, needed: int, job: ImportJob | None = None) -> None:
+        """Refuse when ``needed`` more bytes would leave less than the margin
+        free, counting what other jobs are still about to write."""
         self.root.mkdir(parents=True, exist_ok=True)
         free = self._free_bytes(self.root)
-        if free < needed + DISK_MARGIN_BYTES:
-            raise InsufficientDiskError(
-                f"there is not enough free disk space on the palaia server for this import: "
-                f"it needs about {_size(needed + DISK_MARGIN_BYTES)}, {_size(free)} are free. "
-                f"Fix: free disk space on the server (or give it a larger disk), then try "
-                f"again."
-            )
+        others = self._claimed_by_others(job)
+        if free - others >= needed + DISK_MARGIN_BYTES:
+            return
+        held = f" ({_size(others)} of them are kept for other imports under way)" if others else ""
+        raise InsufficientDiskError(
+            f"there is not enough free disk space on the palaia server for this import: "
+            f"it needs about {_size(needed + DISK_MARGIN_BYTES)}, {_size(free)} are "
+            f"free{held}. Fix: free disk space on the server (or give it a larger disk), "
+            f"then try again."
+        )
 
     def _folder(self, job: ImportJob) -> Path:
         return self.root / job.id
@@ -776,7 +944,10 @@ __all__ = [
     "FINAL_STATES",
     "IMPORT_JOBS_RELATIVE_PATH",
     "MAX_CHUNK_BYTES",
+    "MAX_STALLED_RESTARTS",
     "OPEN_STATES",
+    "SPILL_SPACE_FACTOR",
+    "UPLOAD_CLAIM_SECONDS",
     "ImportJob",
     "ImportJobError",
     "ImportJobManager",

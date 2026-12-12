@@ -158,8 +158,9 @@ class _Database:
     notion_id: str | None
     csvs: list[SourceItem] = field(default_factory=list)
     chosen: SourceItem | None = None
+    #: The CSV's header; its rows are read again when the database's note is
+    #: written (:func:`_rows`), so no export sits in memory whole.
     header: list[str] = field(default_factory=list)
-    rows: list[list[str]] = field(default_factory=list)
     unreadable: str | None = None
     page: _Page | None = None
     row_pages: list[_Page] = field(default_factory=list)
@@ -178,9 +179,11 @@ class _Database:
 
 @dataclass
 class _Page:
+    """What the mapping keeps of a page until it is written: its place and
+    title, never its text (read again by :func:`_split_page`)."""
+
     item: SourceItem
     title: str
-    body: str
     notion_id: str | None
     key: str
     display_path: str
@@ -307,36 +310,20 @@ class _ExportMapper:
                     f"imported from {database.chosen.name!r}, which holds every row",
                 )
         try:
-            rows = list(csv.reader(io.StringIO(database.chosen.text.lstrip("﻿"))))
+            database.header = _header(database.chosen)
         except csv.Error as exc:
             database.unreadable = f"the CSV cannot be read ({exc})"
-            return
-        if rows:
-            database.header = rows[0]
-            database.rows = [row for row in rows[1:] if row]
 
     def _page(self, item: SourceItem) -> _Page:
-        text = item.text.lstrip("﻿").replace("\r\n", "\n")
-        lines = text.split("\n")
         stem = _stem(item.name)[0]
         name, notion_id, _ = split_id(stem)
-        title = name
-        start = 0
-        for index, line in enumerate(lines):
-            if not line.strip():
-                continue
-            if line.startswith("# "):
-                title = line[2:].strip() or name
-                start = index + 1
-            break
-        body = "\n".join(lines[start:]).strip("\n")
+        heading, _body = _split_page(item)
         local = self._local(item.path)
         key = f"notion:{notion_id}" if notion_id else local
         display = _display_path(local)
         return _Page(
             item=item,
-            title=title,
-            body=body,
+            title=heading or name,
             notion_id=notion_id,
             key=key,
             display_path=display,
@@ -380,7 +367,7 @@ class _ExportMapper:
                 # else: merged into its page
 
     def _page_note(self, page: _Page, own_database: _Database | None) -> MappedNote:
-        body = page.body
+        _heading, body = _split_page(page.item)
         properties: dict[str, str] = {}
         relations: list[str] = []
         raw_properties: dict[str, str] = {}
@@ -453,17 +440,18 @@ class _ExportMapper:
         return "\n".join(out).strip("\n")
 
     def _database_block(self, database: _Database) -> str:
-        count = len(database.rows)
+        rows = _rows(database.chosen or database.csvs[0])
+        count = len(rows)
         parts = [f"Notion database, {count} row{'' if count == 1 else 's'}."]
         if database.row_pages:
-            rows = sorted(database.row_pages, key=lambda page: path_sort_key(page.item.path))
-            parts.append("\n".join(f"- {_wikilink(page.permalink, page.title)}" for page in rows))
+            pages = sorted(database.row_pages, key=lambda page: path_sort_key(page.item.path))
+            parts.append("\n".join(f"- {_wikilink(page.permalink, page.title)}" for page in pages))
         if database.header:
-            width = max([len(database.header), *(len(row) for row in database.rows)])
+            width = max([len(database.header), *(len(row) for row in rows)])
             header = database.header + [""] * (width - len(database.header))
             folder = posixpath.dirname((database.chosen or database.csvs[0]).path)
             table = [_table_row(header), _table_row(["---"] * width)]
-            for row in database.rows:
+            for row in rows:
                 cells = [self._relation_value(cell, folder, base_is_folder=True)[0] for cell in row]
                 table.append(_table_row(cells + [""] * (width - len(cells))))
             parts.append("\n".join(table))
@@ -580,6 +568,36 @@ def _notion_date(raw: str) -> str | None:
         return f"{year:04d}-{month:02d}-{day:02d}"
     hour = int(match.group("hour")) % 12 + (12 if match.group("ampm") == "PM" else 0)
     return f"{year:04d}-{month:02d}-{day:02d}T{hour:02d}:{match.group('minute')}:00"
+
+
+def _split_page(item: SourceItem) -> tuple[str | None, str]:
+    """A page's ``# <title>`` (``None`` without one) and the text after it."""
+    lines = item.text.lstrip("﻿").replace("\r\n", "\n").split("\n")
+    heading: str | None = None
+    start = 0
+    for index, line in enumerate(lines):
+        if not line.strip():
+            continue
+        if line.startswith("# "):
+            heading = line[2:].strip() or None
+            start = index + 1
+        break
+    return heading, "\n".join(lines[start:]).strip("\n")
+
+
+def _csv(item: SourceItem) -> list[list[str]]:
+    """Every line of a database CSV (raises :class:`csv.Error`)."""
+    return list(csv.reader(io.StringIO(item.text.lstrip("﻿"))))
+
+
+def _header(item: SourceItem) -> list[str]:
+    rows = _csv(item)
+    return rows[0] if rows else []
+
+
+def _rows(item: SourceItem) -> list[list[str]]:
+    """The non-empty rows below the header (the CSV was read once already)."""
+    return [row for row in _csv(item)[1:] if row]
 
 
 def _split_properties(body: str, header: Sequence[str]) -> tuple[dict[str, str], str]:

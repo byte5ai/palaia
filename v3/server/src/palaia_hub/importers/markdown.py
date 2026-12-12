@@ -749,25 +749,27 @@ class MarkdownSource:
     def map(
         self, items: Sequence[SourceItem], options: ImportOptions
     ) -> Iterator[MappedNote | SkippedItem]:
+        """Two passes over the notes, so memory never holds them all (an
+        export may be gigabytes; rc16 review): the first learns where each
+        note lands and the names links use, the second reads the notes
+        again and yields them with their links rewritten, one at a time.
+        ``collect`` is a pure function of the items, so both passes see the
+        same notes in the same order."""
         ordered = sorted(items, key=lambda item: path_sort_key(item.path))
-        entries = list(self.collect(ordered, options))
-        built: list[tuple[Doc, MappedNote] | SkippedItem] = []
         index = LinkIndex()
-        for entry in entries:
+        for entry in self.collect(ordered, options):
             if isinstance(entry, SkippedItem):
-                built.append(entry)
                 continue
             note = self._build(entry, options)
-            built.append((entry, note))
             if entry.linkable and note.destination == "note":
                 index.add(entry.path, note.permalink, entry.link_names)
                 index.add_blocks(entry.path, entry.blocks)
-        for result in built:
-            if isinstance(result, SkippedItem):
-                yield result
+        for entry in self.collect(ordered, options):
+            if isinstance(entry, SkippedItem):
+                yield entry
                 continue
-            doc, note = result
-            body = self.link_body(doc, note.body, index)
+            note = self._build(entry, options)
+            body = self.link_body(entry, note.body, index)
             yield note if body == note.body else dataclasses.replace(note, body=body)
 
     def _build(self, doc: Doc, options: ImportOptions) -> MappedNote:
