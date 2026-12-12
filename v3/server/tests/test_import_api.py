@@ -167,6 +167,27 @@ def test_upload_preview_apply_and_the_job_stays_visible(tmp_path: Path) -> None:
         assert again["counts"]["already_imported"] == created
 
 
+def test_a_single_file_keeps_the_time_the_browser_knows(client: TestClient) -> None:
+    """rc15 review: a single uploaded file took its upload time as its own,
+    so Mem0 judged expiry against an export date nobody gave. The browser
+    sends ``File.lastModified``; without it the file has no time."""
+    data = (
+        b'{"results": [{"id": "m1", "memory": "Plans the offsite", '
+        b'"expiration_date": "2026-03-31"}]}'
+    )
+
+    def created(**choices: Any) -> int:
+        job = _upload(client, data, filename="alex.json", source="mem0", **choices)
+        assert client.post(f"/api/import/jobs/{job['id']}/preview", json={}).status_code == 200
+        job = _until(client, job["id"], "open")
+        count: int = job["preview_counts"]["created"]
+        return count
+
+    assert created() == 1
+    assert created(last_modified=1_780_272_000_000) == 0  # 2026-06-01, after the expiry
+    assert created(last_modified=1_772_323_200_000) == 1  # 2026-03-01, before it
+
+
 def test_an_interrupted_upload_resumes_where_it_stands(client: TestClient) -> None:
     data = _zip(BM_VAULT)
     job = client.post(
