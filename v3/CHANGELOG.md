@@ -67,6 +67,11 @@ capability a user would notice.
   in its last checksum used to pass: a restore then replaced your data
   with part of it, and a fresh start deleted the data behind a backup that
   could not be restored.
+- **A git push address palaia cannot read gets a plain answer.** An
+  address with a character palaia cannot read (an international `＠` or
+  `／`, a port that is no number) is refused with a note to copy the
+  address again. It used to end in a server error that wrote the whole
+  address, and an access token pasted into it, to the server log.
 
 ### Credentials
 
@@ -104,6 +109,18 @@ capability a user would notice.
   a parameter in the URL (`?api_key=…`). Pick "Key in the URL" when you add
   a credential and name the parameter; palaia puts the key there on the
   way out.
+
+### Access & sign-in
+
+- **Only the signed-in owner lets an app manage palaia.** Creating an
+  access key with "Let this app manage palaia", switching it on later for a
+  key or a signed-in app, and changing the access token of a vault's git
+  push under Settings › Secrets now need you signed in to the dashboard —
+  also on a hub that has no owner account yet, and on a Private hub without
+  dashboard sign-in, where these are refused with a note to turn sign-in
+  on. Ordinary keys, switching "manage palaia" off and every other secret
+  work as before. A git push token can no longer be used by an external
+  server or bot that names it.
 
 ### Add-ons
 
