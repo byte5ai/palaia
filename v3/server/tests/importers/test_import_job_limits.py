@@ -407,8 +407,18 @@ def _export(source: str, notes: int, size: int) -> dict[str, bytes]:
                 f"---\ntitle: Note {i}\ntype: note\npermalink: notes/note-{i}\n---\n\n"
                 f"See [[Note {j}]].\n\n{text}"
             )
+        elif source == "openviking":
+            files[f"files/entities/notes/note_{i}.md"] = (
+                f"Note {i}, see [Note {j}](note_{j}.md).\n\n{text}\n\n<!-- MEMORY_FIELDS\n"
+                f'{{"category": "notes", "name": "Note {i}", "memory_type": "entities"}}\n-->\n'
+            )
         else:
             raise AssertionError(source)
+    if source == "openviking":
+        root = {"uri": "viking://user/alex/memories"}
+        files["_ovpack/manifest.json"] = json.dumps(
+            {"kind": "openviking.ovpack", "format_version": 3, "root": root}
+        )
     return {f"export/{name}": data.encode() for name, data in files.items()}
 
 
@@ -449,13 +459,17 @@ async def test_an_import_job_holds_no_more_memory_for_a_larger_export(tmp_path: 
     )
 
 
-@pytest.mark.parametrize("source", ["auto", "notion", "joplin-jex", "v2", "basic-memory"])
+@pytest.mark.parametrize(
+    "source", ["auto", "notion", "joplin-jex", "v2", "basic-memory", "openviking"]
+)
 def test_every_kind_of_export_is_read_and_mapped_one_note_at_a_time(
     tmp_path: Path, source: str
 ) -> None:
     """Detection and mapping read a staged file when they need it and keep
     no note's text: the generic Markdown mapping and the sources that see
-    the whole export first (Notion, Joplin, v2, Basic Memory)."""
+    the whole export first (Notion, Joplin, v2, Basic Memory, OpenViking,
+    whose links between memories are planned before the first is written:
+    rc16 review, #914)."""
     root = tmp_path / "staged"
     files = _export(source, 128, 64 * 1024)
     total = sum(len(data) for data in files.values())
