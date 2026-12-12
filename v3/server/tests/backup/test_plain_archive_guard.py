@@ -1,0 +1,200 @@
+"""SPEC-705: no plain archive ever carries what the hub stored after its
+first backup password, or a credential (security review finding B9).
+
+What each test guards against:
+
+* a backup key file that went missing while credentials exist turning every
+  archive back into a plain, readable ``tar.gz``;
+* a plain archive already being written when the first password is set
+  going on to read the credential created right after it;
+* an archive planned plain before the password was set being written plain
+  after it.
+"""
+
+from __future__ import annotations
+
+import io
+import os
+import tarfile
+import threading
+from pathlib import Path
+
+import pytest
+
+from palaia_hub import backup_crypto
+from palaia_hub.backup import ArchivePlan, BackupError, iter_archive_bytes
+from palaia_hub.credentials.models import Binding, Credential, HeaderForm, ValueField
+from palaia_hub.credentials.store import DB_NAME, CredentialStore
+from palaia_hub.upstream.secrets import SecretStore
+
+PASSWORD = "first backup password"  # noqa: S105 - test fixture
+VALUE = "credential-value-canary-0004"
+
+
+def _home(tmp_path: Path) -> Path:
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / "config.yaml").write_text("mode: locked\n", encoding="utf-8")
+    return home
+
+
+def _add_credential(home: Path) -> None:
+    secrets = SecretStore(home)
+    store = CredentialStore(home, secrets)
+    try:
+        store.create(
+            Credential(
+                name="api",
+                fields=[ValueField(key="token", label="Token")],
+                binding=Binding(
+                    hosts=["api.example.com"],
+                    headers=[HeaderForm(name="Authorization", template="Bearer {token}")],
+                ),
+            )
+        )
+        store.set_values("api", {"token": VALUE})
+    finally:
+        store.close()
+        secrets.close()
+
+
+def _members(data: bytes) -> set[str]:
+    with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tar:
+        return set(tar.getnames())
+
+
+# ------------------------------------------------------------ the key file is gone
+
+
+def test_a_missing_key_file_with_credentials_stored_refuses_the_archive(tmp_path: Path) -> None:
+    home = _home(tmp_path)
+    backup_crypto.set_password(home, PASSWORD)
+    _add_credential(home)
+    backup_crypto.key_file_path(home).unlink()
+
+    with pytest.raises(BackupError, match="stores credentials"):
+        ArchivePlan(home)
+    with pytest.raises(BackupError, match="stores credentials"):
+        b"".join(iter_archive_bytes(home))
+
+
+def test_credential_values_alone_are_enough_to_refuse(tmp_path: Path) -> None:
+    """The shapes' file lost as well: the values in the secret store still
+    count."""
+    home = _home(tmp_path)
+    backup_crypto.set_password(home, PASSWORD)
+    _add_credential(home)
+    backup_crypto.key_file_path(home).unlink()
+    (home / DB_NAME).unlink()
+
+    with pytest.raises(BackupError, match="stores credentials"):
+        ArchivePlan(home)
+
+
+def test_an_unreadable_credential_store_counts_as_credentials_stored(tmp_path: Path) -> None:
+    home = _home(tmp_path)
+    (home / DB_NAME).write_bytes(b"this is not a database")
+
+    with pytest.raises(BackupError, match="stores credentials"):
+        ArchivePlan(home)
+
+
+def test_a_hub_without_credentials_or_password_keeps_its_plain_archive(tmp_path: Path) -> None:
+    home = _home(tmp_path)
+    SecretStore(home).close()  # a secret store with its new, empty table
+
+    plan = ArchivePlan(home)
+    assert not plan.encrypted
+    members = _members(b"".join(plan.iter_bytes()))
+    assert "config.yaml" in members
+    assert backup_crypto.LOCK_FILE_NAME not in members
+
+
+def test_setting_the_password_again_brings_the_encrypted_archive_back(tmp_path: Path) -> None:
+    home = _home(tmp_path)
+    backup_crypto.set_password(home, PASSWORD)
+    _add_credential(home)
+    backup_crypto.key_file_path(home).unlink()
+
+    backup_crypto.set_password(home, "a new backup password")
+    assert ArchivePlan(home).encrypted
+
+
+# ------------------------------------------------------------ the first password
+
+
+def _big_home(tmp_path: Path) -> Path:
+    """A home whose plain archive is far larger than the stream's buffer,
+    so the archive is still being written after its first chunk."""
+    home = _home(tmp_path)
+    (home / "notes").mkdir()
+    for index in range(8):
+        (home / "notes" / f"n{index}.bin").write_bytes(os.urandom(1024 * 1024))
+    return home
+
+
+def test_the_first_password_waits_for_a_plain_archive_being_written(tmp_path: Path) -> None:
+    home = _big_home(tmp_path)
+    chunks = iter_archive_bytes(home)
+    data = bytearray(next(chunks))  # the archive is being written now
+
+    done = threading.Event()
+    failure: list[BaseException] = []
+
+    def set_password_then_add_a_credential() -> None:
+        try:
+            backup_crypto.set_password(home, PASSWORD)
+            _add_credential(home)
+        except BaseException as exc:  # noqa: BLE001 - reported below
+            failure.append(exc)
+        finally:
+            done.set()
+
+    worker = threading.Thread(target=set_password_then_add_a_credential)
+    worker.start()
+    # While the plain archive is not finished, no password is set.
+    assert not done.wait(1.0)
+    assert not backup_crypto.password_is_set(home)
+
+    for chunk in chunks:
+        data += chunk
+    worker.join(timeout=30)
+    assert done.is_set() and not failure, failure
+
+    # The plain archive holds the hub as it was before the password: no key
+    # file, no credential, no credential value.
+    members = _members(bytes(data))
+    assert backup_crypto.KEY_FILE_NAME not in members
+    assert DB_NAME not in members
+    assert VALUE.encode() not in bytes(data)
+    # And from now on every archive is encrypted.
+    assert ArchivePlan(home).encrypted
+
+
+def test_the_first_password_gives_up_on_a_plain_archive_that_does_not_finish(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(backup_crypto, "FIRST_PASSWORD_WAIT_SECONDS", 0.5)
+    home = _big_home(tmp_path)
+    chunks = iter_archive_bytes(home)
+    next(chunks)
+    try:
+        with pytest.raises(backup_crypto.BackupPasswordError, match="being written"):
+            backup_crypto.set_password(home, PASSWORD)
+        assert not backup_crypto.password_is_set(home)
+    finally:
+        chunks.close()  # type: ignore[attr-defined]
+    # Once the archive is gone, the password can be set.
+    backup_crypto.set_password(home, PASSWORD)
+    assert backup_crypto.password_is_set(home)
+
+
+def test_an_archive_planned_plain_is_refused_once_a_password_is_set(tmp_path: Path) -> None:
+    home = _home(tmp_path)
+    plan = ArchivePlan(home)
+    assert not plan.encrypted
+    backup_crypto.set_password(home, PASSWORD)
+    _add_credential(home)
+
+    with pytest.raises(BackupError, match="password was set"):
+        b"".join(plan.iter_bytes())

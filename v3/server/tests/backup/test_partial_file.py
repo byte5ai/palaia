@@ -57,9 +57,9 @@ def _watch_partial_files(
     def look() -> None:
         modes.extend(stat.S_IMODE(p.stat().st_mode) for p in folder.glob(f"*{PARTIAL_SUFFIX}"))
 
-    def watching(home: Path) -> Iterator[bytes]:
+    def watching(home: Path, *, leased: bool) -> Iterator[bytes]:
         look()
-        for chunk in real(home):
+        for chunk in real(home, leased=leased):
             yield chunk
             look()
             if fail:
