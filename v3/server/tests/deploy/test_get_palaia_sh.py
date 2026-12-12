@@ -87,7 +87,7 @@ def test_cleanup_removes_a_key_the_caller_cannot_see_without_sudo(tmp_path: Path
     )
     try:
         result = _run(
-            _function("cleanup") + "cleanup\n",
+            _function("fresh_unstage") + _function("cleanup") + "cleanup\n",
             {"SUDO": "fakesudo", "KEYFILE": str(key), "UFW_OPENED": "0"},
             tmp_path,
         )
@@ -1025,6 +1025,7 @@ def test_a_closed_output_pipe_still_removes_the_key_file(tmp_path: Path) -> None
     script = (
         HELPERS
         + 'SUDO=""\n'
+        + _function("fresh_unstage")
         + _function("cleanup")
         + "\n".join(traps)
         + "\nwhile :; do echo still here; sleep 0.05; done\n"
@@ -3371,6 +3372,7 @@ SECURE_FUNCTIONS = (
     "setup_page_open",
     "open_setup_rule",
     "drop_setup_rules",
+    "fresh_unstage",
     "cleanup",
     # The check's firewall line (#858).
     "check_firewall",
