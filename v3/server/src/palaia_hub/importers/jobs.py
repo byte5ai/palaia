@@ -51,6 +51,23 @@ memory, say) is not started again by itself: after
 :data:`MAX_STALLED_RESTARTS` such restarts it ends as failed, with a
 message, and the user starts it again when the cause is gone.
 
+**One change at a time** (rc16 review): everything that changes a job
+from outside — a chunk of its upload, a batch of its files, its source, a
+preview, a start, a cancel — runs under the job's own lock and to its end,
+even when the caller goes away in between. So the files and the source a
+start reads are the whole set the job took before it, a file sent while
+it starts is either in that set or refused (the job is no longer open),
+and a cancel never meets a staging still writing.
+
+**A state is shown only once it is stored** (rc16 review): every change
+of a job is written to ``job.json`` first; when that write fails (a full
+disk), the job is put back to what is stored and the caller gets the
+error, so a start that could not store "queued" leaves the job as it was,
+to be started again once there is room. A worker that ends always leaves
+its job at rest (open, failed, done); if even that cannot be stored, the
+stored state still says the import is under way, and the hub's next start
+continues it.
+
 **One bad item never stops the job.** The import core reports an item it
 cannot map or write as skipped, with its reason, and goes on; the job
 report lists them.
@@ -81,6 +98,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import copy
 import dataclasses
 import json
 import logging
@@ -90,7 +108,7 @@ import shutil
 import threading
 import time
 import zipfile
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -172,6 +190,23 @@ class InsufficientDiskError(ImportJobError):
 
 #: Reports the end of a job to the user: ``(title, body)``.
 Notify = Callable[[str, str], object]
+
+
+async def _to_end[T](work: Awaitable[T]) -> T:
+    """Await ``work`` to its end even when the caller is cancelled (the
+    cancellation is raised once it ended): a change of a job or a write to
+    its folder never stops half-way, and a thread is never left writing
+    after its lock was released."""
+    task = asyncio.ensure_future(work)
+    cancelled = False
+    while not task.done():
+        try:
+            await asyncio.wait({task})
+        except asyncio.CancelledError:
+            cancelled = True
+    if cancelled:
+        raise asyncio.CancelledError
+    return task.result()
 
 
 @dataclass
@@ -338,6 +373,10 @@ class ImportJobManager:
         self.batch_size = batch_size
         self._free_bytes = free_bytes or (lambda path: shutil.disk_usage(path).free)
         self._jobs: dict[str, ImportJob] = {}
+        #: Each job as ``job.json`` holds it (see :meth:`_save`).
+        self._stored: dict[str, ImportJob] = {}
+        #: One lock per job: changes from outside run one at a time.
+        self._locks: dict[str, asyncio.Lock] = {}
         self._tasks: dict[str, asyncio.Task[None]] = {}
         self._apply_lock = asyncio.Lock()
         self._loaded = False
@@ -356,14 +395,20 @@ class ImportJobManager:
             if job.state == "previewing":
                 # A preview writes nothing: it is simply asked for again.
                 job.state = "open"
-                self._save(job)
+                self._rest(job)
             elif job.state in ("queued", "running"):
                 if job.state == "running" and self._stalled(job):
                     continue
                 job.state = "queued"
-                self._save(job)
+                # Not stored (a full disk): the job still resumes, and its
+                # worker ends it as failed if the disk is still full.
+                self._rest(job)
                 logger.info("resuming import job %s into %r", job.id, job.vault)
                 self._spawn(job, dry_run=False)
+            elif job.state in FINAL_STATES:
+                # The hub stopped between storing the end and removing the
+                # staged files: they only take room.
+                await asyncio.to_thread(_drop_staging, self._folder(job))
 
     def _stalled(self, job: ImportJob) -> bool:
         """Count a restart of the hub during ``job``'s apply; end the job as
@@ -389,7 +434,7 @@ class ImportJobManager:
             f"start the import again by itself."
         )
         job.finished_at = _now()
-        self._save(job)
+        self._rest(job)
         self._tell(
             "Import stopped",
             f"The import of {job.origin} into the memory {job.vault!r} stopped: {job.error} "
@@ -422,6 +467,7 @@ class ImportJobManager:
                 logger.warning("ignoring unreadable import job %s", folder.name)
                 continue
             self._jobs[job.id] = job
+            self._stored[job.id] = copy.deepcopy(job)
 
     # ------------------------------------------------------------- queries
 
@@ -511,8 +557,13 @@ class ImportJobManager:
         )
         folder = self._folder(job)
         (folder / _FILES).mkdir(parents=True)
+        try:
+            self._save(job)
+        except BaseException:
+            # Never stored, so never shown: nothing of it stays.
+            shutil.rmtree(folder, ignore_errors=True)
+            raise
         self._jobs[job.id] = job
-        self._save(job)
         if transport == "upload":
             self._claim(job.id, upload_size, lapses=True)
         return job
@@ -526,6 +577,9 @@ class ImportJobManager:
         (the answer names where it stands, so the browser resumes there); a
         chunk sent again that is already in is acknowledged.
         """
+        return await _to_end(self._locked(job_id, self._receive_chunk, offset, data))
+
+    async def _receive_chunk(self, job_id: str, offset: int, data: bytes) -> ImportJob:
         job = self.get(job_id)
         if job.transport != "upload" or job.state not in OPEN_STATES or job.staged:
             raise ImportJobError(f"import job {job_id} takes no more upload data")
@@ -563,7 +617,13 @@ class ImportJobManager:
 
     async def add_files(self, job_id: str, load: LoadResult) -> ImportJob:
         """Stage one batch of an import session (files already checked by
-        the batch loader). A file sent again replaces its earlier copy."""
+        the batch loader). A file sent again replaces its earlier copy.
+
+        A start that comes while the batch is staged waits for it; a batch
+        that comes once the job started is refused."""
+        return await _to_end(self._locked(job_id, self._add_files, load))
+
+    async def _add_files(self, job_id: str, load: LoadResult) -> ImportJob:
         job = self.get(job_id)
         if job.transport != "session" or job.state not in OPEN_STATES:
             raise ImportJobError(
@@ -724,6 +784,9 @@ class ImportJobManager:
     async def preview(self, job_id: str, *, source: str | None = None) -> ImportJob:
         """Start a dry run of the whole staged set (in the background);
         ``source`` replaces the job's source first."""
+        return await _to_end(self._locked(job_id, self._preview, source))
+
+    async def _preview(self, job_id: str, source: str | None) -> ImportJob:
         job = self.get(job_id)
         self._require_open(job)
         self._set_source(job, source)
@@ -740,7 +803,12 @@ class ImportJobManager:
         self, job_id: str, *, source: str | None = None, consolidation: str | None = None
     ) -> ImportJob:
         """Queue the job's apply; it runs in the background and survives a
-        hub restart."""
+        hub restart. The job's files and source are frozen from here on."""
+        return await _to_end(self._locked(job_id, self._start_apply, source, consolidation))
+
+    async def _start_apply(
+        self, job_id: str, source: str | None, consolidation: str | None
+    ) -> ImportJob:
         job = self.get(job_id)
         self._require_open(job)
         self._set_source(job, source)
@@ -763,23 +831,38 @@ class ImportJobManager:
 
         Notes an apply wrote stay in the memory (they are ordinary notes,
         and deleting is the user's call)."""
+        return await _to_end(self._locked(job_id, self._cancel))
+
+    async def _cancel(self, job_id: str) -> ImportJob:
         job = self.get(job_id)
+        if job.state == "previewing":
+            # Its worker reads the files and writes its spill in threads
+            # that a cancel cannot stop: they would meet the removal.
+            raise ImportJobError(
+                "a preview of this import is running. Fix: cancel the import once the "
+                "preview is done."
+            )
         if job.state in ("queued", "running"):
             raise ImportJobError(
                 "an import that is running cannot be cancelled; it stops by itself when it "
                 "is done, and what it wrote can be deleted afterwards."
             )
-        task = self._tasks.pop(job.id, None)
-        if task is not None:
-            task.cancel()
-        self._claim(job.id, 0)
-        folder = self._folder(job)
-        await asyncio.to_thread(_drop_staging, folder)
         if job.state not in FINAL_STATES:
+            # Stored before the files go: a failed write leaves the job as
+            # it was, with its files.
             job.state = "cancelled"
             job.finished_at = _now()
-        self._save(job)
+            self._save(job)
+        self._claim(job.id, 0)
+        await asyncio.to_thread(_drop_staging, self._folder(job))
         return job
+
+    async def _locked[T](self, job_id: str, change: Callable[..., Awaitable[T]], *args: Any) -> T:
+        """Run ``change(job_id, *args)`` under the job's lock."""
+        self.get(job_id)  # an unknown job fails here, before a lock is made
+        lock = self._locks.setdefault(job_id, asyncio.Lock())
+        async with lock:
+            return await change(job_id, *args)
 
     def _set_source(self, job: ImportJob, source: str | None) -> None:
         if source is None or source == job.source:
@@ -845,7 +928,10 @@ class ImportJobManager:
         folder = self._folder(job)
         try:
             if job.transport == "upload":
-                await asyncio.to_thread(self._stage_upload, job)
+                # To its end even when the run is cancelled (the hub
+                # stopping): the staging thread goes on regardless, and the
+                # run's state is stored only once it ended.
+                await _to_end(asyncio.to_thread(self._stage_upload, job))
             # Checked again when the run really starts: an apply may have
             # waited for another one, a resumed one was checked by nobody.
             need = self._run_need(job, dry_run=dry_run)
@@ -899,7 +985,7 @@ class ImportJobManager:
                 job.preview_counts = _counts(report)
                 job.done = job.total
                 job.state = "open"
-                self._save(job)
+                self._rest(job)
                 return
             # The report, then "done", then the staged files go: a failed
             # write before "done" is stored leaves a failed job, and starting
@@ -914,7 +1000,7 @@ class ImportJobManager:
             # The hub is stopping: an apply resumes at the next start, a
             # preview is asked for again.
             job.state = "open" if dry_run else "queued"
-            self._save(job)
+            self._rest(job)
             raise
         except Exception as exc:  # noqa: BLE001 - every failure ends up in the job
             logger.exception("import job %s into %r failed", job.id, job.vault)
@@ -927,7 +1013,9 @@ class ImportJobManager:
                 ]
             if not dry_run:
                 job.finished_at = _now()
-            self._save(job)
+            # No worker runs any more, whether this is stored or not (when
+            # not, the stored state resumes the import at the next start).
+            self._rest(job)
             if not dry_run:
                 self._tell(
                     "Import stopped",
@@ -1020,8 +1108,33 @@ class ImportJobManager:
         return self.root / job.id
 
     def _save(self, job: ImportJob) -> None:
+        """Store ``job``; when that fails, put it back to what is stored and
+        raise: a change is shown only once it is stored (see the module doc)."""
+        before = job.updated_at
         job.updated_at = _now()
-        _write_json(self._folder(job) / _JOB, job.to_json())
+        try:
+            _write_json(self._folder(job) / _JOB, job.to_json())
+        except BaseException:
+            stored = self._stored.get(job.id)
+            if stored is None:
+                job.updated_at = before
+            else:
+                for item in dataclasses.fields(ImportJob):
+                    setattr(job, item.name, copy.deepcopy(getattr(stored, item.name)))
+            raise
+        self._stored[job.id] = copy.deepcopy(job)
+
+    def _rest(self, job: ImportJob) -> None:
+        """Store ``job`` at rest, as a worker leaves it or the hub's start
+        finds it: when that fails, the job still is at rest in this hub (no
+        worker runs for it), and the error is logged."""
+        wanted = copy.copy(job)
+        try:
+            self._save(job)
+        except Exception:  # noqa: BLE001 - the stored state stays as it was
+            logger.exception("could not store the state of import job %s", job.id)
+            for item in dataclasses.fields(ImportJob):
+                setattr(job, item.name, getattr(wanted, item.name))
 
     def _tell(self, title: str, body: str) -> None:
         if self._notify is None:
