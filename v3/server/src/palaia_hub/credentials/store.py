@@ -1,9 +1,10 @@
 """Where credentials live (SPEC-705).
 
 * **Values** — in the hub's secret store (:mod:`palaia_hub.upstream.secrets`,
-  SPEC-302: Fernet-encrypted, ``0600``), under the reserved names
-  ``palaia.credential.<name>.<field>`` that no other reader in the hub can
-  list, read, write or delete.
+  SPEC-302: Fernet-encrypted, ``0600``), in its own table
+  ``credential_values`` beside the ordinary secrets, which no other reader
+  in the hub can list, read, write or delete. A credential's values are
+  replaced together in one transaction and read together in one statement.
 * **Shape** — name, purpose, binding, env, rules, grants, paused, size limit —
   in ``<home>/credentials.sqlite3`` beside it, as JSON per credential. No
   value is ever written there.
@@ -26,7 +27,7 @@ from pathlib import Path
 from typing import Any
 
 from ..security.files import harden_directory, harden_sqlite_database
-from ..upstream.secrets import RESERVED_PREFIX, SecretStore
+from ..upstream.secrets import SecretStore, SecretStoreError
 from .models import Credential
 
 DB_NAME = "credentials.sqlite3"
@@ -45,11 +46,6 @@ class CredentialError(RuntimeError):
     def __init__(self, code: str, message: str) -> None:
         super().__init__(message)
         self.code = code
-
-
-def value_secret_name(credential: str, field: str) -> str:
-    """The secret store's name for one value of one credential."""
-    return f"{RESERVED_PREFIX}{credential}.{field}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -178,8 +174,7 @@ class CredentialStore:
         credential = self.get(name)
         if credential is None:
             return False
-        for field in credential.fields:
-            self._secrets.delete_reserved(value_secret_name(name, field.key))
+        self._secrets.delete_credential_values(name)
         with self._lock, self._conn:
             self._conn.execute("DELETE FROM credentials WHERE name = ?", (name,))
             self._conn.execute("DELETE FROM counters WHERE credential = ?", (name,))
@@ -190,12 +185,14 @@ class CredentialStore:
     def set_values(self, name: str, values: dict[str, str]) -> Credential:
         """Store a credential's values, replacing the old ones.
 
-        Every field must be given and non-empty: a half-replaced key pair
-        would send one new and one old half.
+        Every field must be given, non-empty and on one line, and all of
+        them are checked before anything is written; then the whole set is
+        replaced in one transaction. A half-replaced key pair would send
+        one new and one old half.
         """
         credential = self.require(name)
         keys = [f.key for f in credential.fields]
-        missing = [k for k in keys if not values.get(k)]
+        missing = [k for k in keys if not isinstance(values.get(k), str) or not values.get(k)]
         if missing:
             labels = ", ".join(f.label for f in credential.fields if f.key in missing)
             raise CredentialError("invalid", f"Enter every value of {name!r}: {labels}.")
@@ -206,13 +203,14 @@ class CredentialStore:
             raise CredentialError(
                 "invalid", f"{name!r} takes only these values: {labels}. Nothing was saved."
             )
-        for key in keys:
-            value = values[key]
-            if any(c in value for c in "\r\n\0"):
-                raise CredentialError(
-                    "invalid", "A value cannot contain line breaks. Paste it on one line."
-                )
-            self._secrets.put_reserved(value_secret_name(name, key), value)
+        if any(c in values[key] for key in keys for c in "\r\n\0"):
+            raise CredentialError(
+                "invalid", "A value cannot contain line breaks. Paste it on one line."
+            )
+        try:
+            self._secrets.put_credential_values(name, {key: values[key] for key in keys})
+        except SecretStoreError as exc:
+            raise CredentialError("invalid", str(exc)) from exc
         return self.save(credential.model_copy(update={"value_set_at": time.time()}))
 
     def values(self, credential: Credential) -> dict[str, str] | None:
@@ -220,20 +218,15 @@ class CredentialStore:
 
         **For the gateway's one request only** (:mod:`palaia_hub.credentials.
         engine`): it puts them into a request to a bound host and nowhere else.
+        All of them are read at once, so a rotation is never seen half done.
         """
-        result: dict[str, str] = {}
-        for field in credential.fields:
-            value = self._secrets.get_reserved(value_secret_name(credential.name, field.key))
-            if not value:
-                return None
-            result[field.key] = value
-        return result
+        return self._secrets.credential_values(
+            credential.name, [field.key for field in credential.fields]
+        )
 
     def has_values(self, credential: Credential) -> bool:
-        return all(
-            self._secrets.reserved_info(value_secret_name(credential.name, f.key)) is not None
-            for f in credential.fields
-        )
+        stored = self._secrets.credential_value_fields(credential.name)
+        return all(field.key in stored for field in credential.fields)
 
     # ------------------------------------------------------------ counters
 
@@ -329,5 +322,4 @@ __all__ = [
     "CredentialError",
     "CredentialStore",
     "JournalEntry",
-    "value_secret_name",
 ]
