@@ -92,6 +92,13 @@ HOP_BY_HOP = frozenset(
         "upgrade",
         "host",
         "content-length",
+        # Added by the hub's own proxy (nginx), not by the caller: they would
+        # tell the service the device's address and the hub's inner layout.
+        "forwarded",
+        "x-forwarded-for",
+        "x-forwarded-host",
+        "x-forwarded-proto",
+        "x-real-ip",
     }
 )
 #: Values shorter than this are not masked in responses: masking every

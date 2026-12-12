@@ -95,6 +95,17 @@ async def test_without_any_form_the_default_form_is_inserted(hub: Hub) -> None:
     assert hub.api.last().headers["authorization"] == f"Key {REAL_PAIR}"
 
 
+async def test_the_hubs_proxy_headers_do_not_reach_the_api(hub: Hub) -> None:
+    await hub.higgsfield()
+    await hub.forward(
+        f"{URL}/v1/status",
+        headers={"X-Forwarded-For": "203.0.113.7", "X-Real-IP": "203.0.113.7", "X-Trace": "kept"},
+    )
+    seen = hub.api.last().headers
+    assert "x-forwarded-for" not in seen and "x-real-ip" not in seen
+    assert seen["x-trace"] == "kept"
+
+
 async def test_an_incoming_copy_of_the_header_never_reaches_the_api(hub: Hub) -> None:
     await hub.higgsfield()
     await hub.forward(f"{URL}/v1/status", headers={"Authorization": "Key attacker:chosen"})
