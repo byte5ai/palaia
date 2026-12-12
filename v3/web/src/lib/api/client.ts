@@ -629,13 +629,18 @@ export interface MarketSearchResult {
 /** What installing an entry would actually run or connect to (issue 349) —
  * the consent screen shows it before asking, and the token the hub issues
  * is bound to `plan_hash`: an install whose plan no longer matches is
- * refused with a 409. */
+ * refused with a 409. The hash covers the target, the permissions and which
+ * settings are secrets, so the consent screen renders all three from here. */
 export interface PlanPreview {
   kind: "http" | "container";
   /** `http`: the address the hub will connect to. */
   url: string | null;
   /** `container`: the image that will be pulled and run. */
   image: string | null;
+  /** The permissions the entry declares. */
+  permissions: string[];
+  /** The settings form to show. */
+  config_schema: MarketConfigSchema | null;
   plan_hash: string;
 }
 

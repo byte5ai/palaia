@@ -49,12 +49,13 @@ from typing import Any
 import httpx
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+from pydantic import ValidationError
 
 from ..config import palaia_home
 from ..security.bounded_fetch import ResponseTooLargeError, get_bounded
 from ..security.files import harden_file
 from .cache import DiskCache
-from .models import MarketEntry, SourceLocator
+from .models import MarketEntry, SourceLocator, is_abolished_entry
 
 logger = logging.getLogger("palaia_hub.market.curated")
 
@@ -165,6 +166,50 @@ def _entry_from_raw(raw: dict[str, Any], *, provenance: str) -> MarketEntry:
         verified=bool(raw.get("verified", False)),
         provenance=provenance,  # type: ignore[arg-type]
     )
+
+
+def index_entries(document: dict[str, Any]) -> tuple[MarketEntry, ...]:
+    """The entries of an index document, each checked against the entry shape.
+
+    An entry that points at a listing of the official MCP registry
+    (``registry_ref``, valid up to rc15 and abolished since rc16, SPEC-303)
+    is left out, so an index or a last verified copy written for rc15 still
+    serves its other entries. Any other entry this hub cannot read refuses
+    the whole document with :class:`IndexVerificationError` naming it: a
+    document is trusted as a whole or not at all.
+    """
+    raw_entries = document.get("entries")
+    if not isinstance(raw_entries, list):
+        raise IndexVerificationError("curated index 'entries' is not a list")
+    entries: list[MarketEntry] = []
+    for raw in raw_entries:
+        if is_abolished_entry(raw):
+            logger.info(
+                "curated index entry %r points at the public MCP registry, which palaia "
+                "no longer offers; it is not listed",
+                raw.get("id"),
+            )
+            continue
+        entry_id = raw.get("id") if isinstance(raw, dict) else None
+        try:
+            if not isinstance(raw, dict):
+                raise TypeError("it is not a JSON object")
+            entries.append(_entry_from_raw(raw, provenance="curated"))
+        except ValidationError as exc:
+            problem = "; ".join(
+                f"{'.'.join(str(part) for part in error['loc'])}: {error['msg']}"
+                for error in exc.errors()
+            )
+        except KeyError as exc:
+            problem = f"no {exc} field"
+        except TypeError as exc:
+            problem = str(exc)
+        else:
+            continue
+        raise IndexVerificationError(
+            f"curated index entry {entry_id!r} cannot be read by this hub ({problem})"
+        )
+    return tuple(entries)
 
 
 def check_index_shape(document: dict[str, Any], *, signed: bool = False) -> None:
@@ -318,9 +363,12 @@ class CuratedIndexClient:
         outcome = cached.payload.get("outcome")
         if outcome == "verified" and age < self.ttl_seconds:
             last_good = self._read_last_good()
-            if last_good is None or "entries" not in last_good:
+            if last_good is None:
                 return None  # the copy the cache vouches for is gone — refetch
-            return self._fresh_result(last_good)
+            try:
+                return self._fresh_result(last_good)
+            except IndexVerificationError:
+                return None  # the copy on disk is unreadable — refetch
         if outcome == "failed" and age < self.failure_ttl_seconds:
             warning = str(cached.payload.get("warning", "index unavailable"))
             return self._fallback_result(warning, log_level=logging.DEBUG)
@@ -335,12 +383,12 @@ class CuratedIndexClient:
         note explains it."""
         try:
             starter = load_starter_index()
+            entries = index_entries(starter)
         except (FileNotFoundError, ModuleNotFoundError, IndexVerificationError) as exc:
             logger.warning("bundled starter index unusable: %s", exc)
             return CuratedIndexResult(
                 entries=(), generated_at="", stale=False, warning=NO_INDEX_NOTE
             )
-        entries = tuple(_entry_from_raw(e, provenance="curated") for e in starter["entries"])
         return CuratedIndexResult(
             entries=entries,
             generated_at=str(starter["generated_at"]),
@@ -349,8 +397,11 @@ class CuratedIndexClient:
         )
 
     @staticmethod
-    def _fresh_result(document: dict[str, Any]) -> CuratedIndexResult:
-        entries = tuple(_entry_from_raw(e, provenance="curated") for e in document["entries"])
+    def _fresh_result(
+        document: dict[str, Any], entries: tuple[MarketEntry, ...] | None = None
+    ) -> CuratedIndexResult:
+        if entries is None:
+            entries = index_entries(document)
         return CuratedIndexResult(
             entries=entries, generated_at=str(document["generated_at"]), stale=False, warning=""
         )
@@ -359,9 +410,17 @@ class CuratedIndexClient:
         self, warning: str, *, log_level: int = logging.WARNING
     ) -> CuratedIndexResult:
         last_good = self._read_last_good()
+        entries: tuple[MarketEntry, ...] = ()
+        if last_good is not None:
+            try:
+                entries = index_entries(last_good)
+            except IndexVerificationError as exc:
+                logger.warning("the last verified curated index copy is unreadable: %s", exc)
+                last_good = None
         if last_good is None:
             try:
                 last_good = load_starter_index()
+                entries = index_entries(last_good)
             except (FileNotFoundError, ModuleNotFoundError, IndexVerificationError):
                 logger.log(
                     log_level,
@@ -382,9 +441,11 @@ class CuratedIndexClient:
                 last_good.get("generated_at", "?"),
                 warning,
             )
-        entries = tuple(_entry_from_raw(e, provenance="curated") for e in last_good["entries"])
         return CuratedIndexResult(
-            entries=entries, generated_at=last_good["generated_at"], stale=True, warning=warning
+            entries=entries,
+            generated_at=str(last_good["generated_at"]),
+            stale=True,
+            warning=warning,
         )
 
     # --------------------------------------------------------------- fetch
@@ -435,6 +496,9 @@ class CuratedIndexClient:
             verify_index_document(
                 document, public_key_b64=self.public_key_b64, known_generated_at=known_generated_at
             )
+            # The last verified copy is replaced only by a document whose
+            # entries this hub can read (rc16 review).
+            entries = index_entries(document)
         except _FetchFailure as exc:
             reason = exc.reason
         except IndexVerificationError as exc:
@@ -443,7 +507,7 @@ class CuratedIndexClient:
         else:
             self._write_last_good(document)
             self._remember({"outcome": "verified", "generated_at": str(document["generated_at"])})
-            return self._fresh_result(document)
+            return self._fresh_result(document, entries)
 
         self._remember({"outcome": "failed", "warning": reason})
         return self._fallback_result(reason)
@@ -460,5 +524,6 @@ __all__ = [
     "IndexVerificationError",
     "canonical_bytes",
     "check_index_shape",
+    "index_entries",
     "verify_index_document",
 ]
