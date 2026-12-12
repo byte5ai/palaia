@@ -92,3 +92,13 @@ func TestExistingFilesOthersMayReadAreRestrictedBeforeTheyAreRead(t *testing.T) 
 		}
 	})
 }
+
+// The run's folder is 0700 (on Windows: runfiles_windows_test.go).
+func TestTheRunFolderIsReadableOnlyByTheUser(t *testing.T) {
+	t.Setenv("TMPDIR", t.TempDir())
+	dir, err := state.MkdirTemp("palaia-run-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	onlyTheUser(t, dir, 0o700)
+}

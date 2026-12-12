@@ -125,3 +125,21 @@ func TestAKeyFilePalaiaCannotRestrictIsNotRead(t *testing.T) {
 		t.Fatal("state.Load went on in a folder with a file it cannot restrict")
 	}
 }
+
+// B16: the folder for one run's files is readable only by the user, even
+// when the system's temporary folder lets everyone read what is created in
+// it.
+func TestTheRunFolderIsReadableOnlyByTheUser(t *testing.T) {
+	tmp := t.TempDir()
+	dacltest.EveryoneReads(t, tmp)
+	t.Setenv("TMP", tmp)
+	t.Setenv("TEMP", tmp)
+	dir, err := state.MkdirTemp("palaia-run-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if filepath.Dir(dir) != tmp {
+		t.Fatalf("%s is not in %s", dir, tmp)
+	}
+	dacltest.OnlyTheUser(t, dir)
+}

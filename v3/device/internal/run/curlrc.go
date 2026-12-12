@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/byte5ai/palaia/v3/device/internal/state"
 )
 
 // Windows' own curl.exe uses Schannel, and curl ignores CURL_CA_BUNDLE and
@@ -110,5 +112,5 @@ func writeCurlHome(dir, bundle string, f curlrcFinder) error {
 		}
 		content += "# Your own curl settings, from " + own + ":\n" + string(raw) + "\n"
 	}
-	return os.WriteFile(filepath.Join(dir, ".curlrc"), []byte(content), 0o600)
+	return state.WriteFileAtomic(filepath.Join(dir, ".curlrc"), []byte(content), 0o600)
 }
