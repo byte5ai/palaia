@@ -101,11 +101,40 @@ NOT_MEMORY_REASON = (
     "not OpenClaw memory: only MEMORY.md, USER.md, memory/, memory-wiki and Knowledge "
     "vaults are imported"
 )
-#: Lines only the unfilled template of ``USER.md`` holds
-#: (docs/reference/templates/USER.md, seeded by ``openclaw agents add``).
-_USER_TEMPLATE_MARKERS = (
-    "Replace the example below with a real directive before you save this file.",
-    "\n- Prefer ...\n",
+#: ``USER.md`` as ``openclaw agents add`` seeds it (docs/reference/templates/USER.md,
+#: OpenClaw 2026.12.8): only this whole file, unchanged, is the unfilled template.
+_USER_TEMPLATE = (
+    "# USER.md - User Model\n"
+    "\n"
+    "Store stable user preferences and profile facts as directives that can guide future "
+    "sessions.\n"
+    "\n"
+    "Use one directive per entry:\n"
+    "\n"
+    "```md\n"
+    "- Prefer concise progress updates during implementation work.\n"
+    "```\n"
+    "\n"
+    "- Begin each directive with an imperative such as `Always`, `Never`, or `Prefer`.\n"
+    "- Keep only current directives; no date or status metadata is required.\n"
+    "- When a preference changes, replace the old directive in place. If history matters, "
+    "record it with its observation date in `memory/YYYY-MM-DD.md`, not here.\n"
+    "- Keep stable communication style, relationships, and active-project context here. Put "
+    "durable non-profile facts and decisions in `MEMORY.md`.\n"
+    "- Save this file at the workspace root as `USER.md`. It loads every session with a "
+    "separate 4,000-character budget. All text counts, including comments and history; the "
+    "loader does not filter them.\n"
+    "\n"
+    "## Directives\n"
+    "\n"
+    "Replace the example below with a real directive before you save this file. Never leave a "
+    "placeholder directive.\n"
+    "\n"
+    "- Prefer ...\n"
+    "\n"
+    "## Related\n"
+    "\n"
+    "- [Agent workspace](/concepts/agent-workspace)\n"
 )
 
 # ------------------------------------------------------------- memory-wiki
@@ -242,8 +271,7 @@ class OpenClawSource(MarkdownSource):
         if item.name in SKIP_REASONS:
             return SkippedItem(item.path, SKIP_REASONS[item.name])
         if item.name == USER_FILE:
-            text = normalized_text(item)
-            if all(marker in text for marker in _USER_TEMPLATE_MARKERS):
+            if normalized_text(item).strip() == _USER_TEMPLATE.strip():
                 return SkippedItem(item.path, USER_TEMPLATE_REASON)
             if len(parts) >= 3 and parts[-3] == "users":
                 profile = parts[-2]
