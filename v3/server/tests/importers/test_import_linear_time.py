@@ -122,9 +122,12 @@ CASES: dict[str, tuple[str, Callable[[int], list[SourceItem]]]] = {
         "joplin-jex",
         lambda n: _joplin(f"[](:/{HEX}#" * (n // 38)),
     ),
-    "joplin: image tags that never close": (
+    # One ">" at the end: every "<img" before it is scanned to it again. Without
+    # any ">", Python's own HTML parser is quadratic too before 3.12.12
+    # (CVE-2025-6069, gh-135462), which this test is not about.
+    "joplin: image tags without a source": (
         "joplin-jex",
-        lambda n: _joplin("<img " * (n // 5), markup="2"),
+        lambda n: _joplin("<img " * (n // 5) + ">", markup="2"),
     ),
     "joplin: an image tag with many sources": (
         "joplin-jex",
