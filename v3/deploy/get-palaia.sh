@@ -5350,18 +5350,26 @@ DIGEST="$($DOCKER image inspect --format '{{range .RepoDigests}}{{println .}}{{e
 # pulled), never one put together here, and nothing is deleted until it is
 # known to hold all of palaia's data, undamaged:
 #
+# - palaia's container is stopped, or gone, before the first check, and is
+#   still the same stopped one (or none) right before the deletion: what a
+#   running palaia writes after the backup would be deleted with the data.
+#   A `docker stop` that did not stop it ends the fresh start.
 # - Whether it must be encrypted is decided before anything is written:
 #   with a backup password set (SPEC-705), and also on a server whose palaia
 #   stores credentials while its key file is gone, a plain copy would hand
 #   anyone who gets the file every credential. Then the image must be one
-#   whose backup encrypts; one that cannot (an older version) never runs, so
-#   no plain file is ever written, not even for a moment.
+#   whose backup encrypts, and reads what it encrypts with restore's reader
+#   first (the inside of an encrypted file cannot be checked here without
+#   the password); one that does not (an older version) never runs, so no
+#   plain file is ever written, not even for a moment.
 # - Every folder and file of the data must be readable for palaia's user: a
 #   backup leaves out what it cannot read, and older images do so without
 #   a word.
-# - The finished file is read back to its very end by the same check
-#   `palaia restore` runs before it changes anything: every gzip and TAR
-#   checksum and the TAR's end, or the encrypted zip's checksums.
+# - The finished file is read back to its very end by the reader
+#   `palaia restore` unpacks with, before it changes anything: every gzip
+#   and TAR checksum, every member as tarfile reads it held against the
+#   TAR's layout, what restore would refuse to unpack, and the TAR's end;
+#   or the encrypted zip's checksums.
 #
 # The checks are FRESH_CHECK_PY, run with the image's own Python as
 # `python3 -I -c "$FRESH_CHECK_PY" <command> <path>`. It is the hub's
@@ -5394,21 +5402,33 @@ The commands, each exiting 0 only when all is well:
     backup key is there, ``no-key`` when one must be encrypted but the key
     file is missing (no archive may be written then), else ``plain``.
 ``writer``
-    Whether the palaia in this Python writes encrypted archives (SPEC-705).
+    Whether the palaia in this Python writes encrypted archives (SPEC-705)
+    and reads each one with :func:`read_archive` before encrypting it.
 ``readable HOME``
     Whether every folder and file under HOME can be read by whoever runs
     this; a backup would otherwise leave out what it cannot read.
 ``plain FILE`` / ``sealed FILE``
     Whether FILE is a complete, undamaged archive of that kind.
 
+**One reader.** :func:`read_archive` is the only code that reads the
+``tar.gz`` of a backup: ``palaia restore`` runs it to unpack, the installer
+runs it (through ``plain``) before it releases the data for deletion, and
+the backup itself runs it on every archive it writes, before the archive is
+encrypted (:mod:`palaia_hub.backup`). An archive one of them accepts, the
+others accept too.
+
 Why a check of its own: Python ``tarfile`` ends an archive, without an
 error, at the first header after the first member that is damaged, cut off
-or empty, and it stops reading at the end marker, so the gzip checksum
-behind it is never read. GNU tar reports all of these. :class:`TarCheck`
-reads the archive block by block to its required end: every header checksum,
-every size, the two zero blocks that end an archive and only zeros after
-them; the gzip layer is read to its very end, which checks its CRC and
-length.
+or empty (a wrong checksum, but also a number field such as the owner that
+is not a number), and it stops reading at the end marker, so the gzip
+checksum behind it is never read. GNU tar reports all of these.
+:class:`TarCheck` reads the archive block by block to its required end:
+every header checksum, every size, the two zero blocks that end an archive
+and only zeros after them; the gzip layer is read to its very end, which
+checks its CRC and length. :func:`read_archive` then holds what tarfile
+read against what :class:`TarCheck` read, member by member: where each one
+starts and how much data it has. A member tarfile stopped before, or read
+differently, refuses the archive.
 """
 
 from __future__ import annotations
@@ -5417,9 +5437,10 @@ import gzip
 import os
 import sqlite3
 import sys
+import tarfile
 import zipfile
 import zlib
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import IO, Protocol
 
@@ -5523,7 +5544,11 @@ class TarCheck:
         self._describes_next = False
         self._ended_at: int | None = None
         self._zeros_after = 0
+        self._starts_at: int | None = None
         self.members = 0
+        #: Every member as (where its first header starts, its data size),
+        #: the way tarfile reports them as ``offset`` and ``size``.
+        self.layout: list[tuple[int, int]] = []
 
     def feed(self, data: bytes) -> None:
         if self._ended_at is not None:
@@ -5572,6 +5597,8 @@ class TarCheck:
         if kind in _META_TYPES:
             if size > _META_LIMIT:
                 raise ArchiveDamaged(f"the tar header at byte {at} is damaged (a header too long)")
+            if kind != ord("g") and self._starts_at is None:
+                self._starts_at = at
             self._meta = bytearray()
             self._meta_type = kind
             self._meta_size = size
@@ -5594,6 +5621,8 @@ class TarCheck:
             raise ArchiveDamaged(
                 f"the tar header at byte {at} is damaged (an unknown member type {chr(kind)!r})"
             )
+        self.layout.append((at if self._starts_at is None else self._starts_at, size))
+        self._starts_at = None
         self._next_size = None
         self._describes_next = False
         self.members += 1
@@ -5649,19 +5678,84 @@ class CheckedReader:
 #: Every error the gzip layer raises for a damaged or cut off stream.
 GZIP_ERRORS = (OSError, EOFError, zlib.error)
 
+#: What :func:`read_archive` does with each member tarfile read: unpack it
+#: (``palaia restore``) or only check it (:func:`check_member`).
+Extract = Callable[[tarfile.TarFile, tarfile.TarInfo], None]
+
+#: Where :func:`check_member` pretends to unpack: never created or written.
+_NOWHERE = "/nonexistent/palaia-restore-check"
+
+
+def check_member(tar: tarfile.TarFile, member: tarfile.TarInfo) -> None:
+    """Refuse a member ``palaia restore`` would refuse to unpack, without
+    unpacking it: what the ``data`` filter refuses (an absolute path, a path
+    or a link out of the folder, a device file), and a hard link to a member
+    that is not before it."""
+    data_filter = getattr(tarfile, "data_filter", None)
+    if data_filter is None:
+        raise ArchiveDamaged("this Python cannot check what an archive would unpack")
+    try:
+        data_filter(member, _NOWHERE)
+    except tarfile.FilterError as exc:
+        raise ArchiveDamaged(f"the archive holds a member that is not restored ({exc})") from exc
+    if member.islnk():
+        target = os.path.normpath(member.linkname)
+        members = tar.members  # type: ignore[attr-defined]  # every member read so far
+        earlier = members[: members.index(member)]
+        if not any(os.path.normpath(m.name) == target and m.isreg() for m in earlier):
+            raise ArchiveDamaged(
+                f"the archive links {member.name} to {member.linkname}, which is not before it"
+            )
+
+
+def read_archive(raw: Readable, extract: Extract = check_member) -> int:
+    """Read the ``tar.gz`` stream ``raw`` to its very end, with tarfile, and
+    hand every member to ``extract``; how many members it holds.
+
+    Every byte tarfile reads passes through :class:`TarCheck`; the gzip
+    layer is read to its end (CRC, length), and what tarfile read is held
+    against what :class:`TarCheck` read, member by member. Raises
+    :class:`ArchiveDamaged` for any damage; what ``extract`` raises (a full
+    disk while unpacking, say) comes out as it is.
+    """
+    check = TarCheck()
+    read: list[tuple[int, int]] = []
+    try:
+        with gzip.GzipFile(fileobj=raw, mode="rb") as unzipped:  # type: ignore[call-overload]
+            checked = CheckedReader(unzipped, check)
+            tar = tarfile.open(  # type: ignore[call-overload]  # noqa: SIM115 - closed below
+                fileobj=checked, mode="r|", encoding="utf-8", errors="surrogateescape"
+            )
+            try:
+                while (member := tar.next()) is not None:
+                    read.append((member.offset, member.size))
+                    extract(tar, member)
+            finally:
+                tar.close()
+            while checked.read(_CHUNK):
+                pass
+    except tarfile.TarError as exc:
+        raise ArchiveDamaged(f"the archive is damaged ({exc})") from exc
+    except ArchiveDamaged:
+        raise
+    except GZIP_ERRORS as exc:
+        if isinstance(exc, OSError) and exc.errno is not None:
+            raise
+        raise ArchiveDamaged(f"the compressed archive is damaged or cut off ({exc})") from exc
+    held = check.finish()
+    if read != check.layout:
+        raise ArchiveDamaged(
+            f"the archive holds {held} members, but only {len(read)} could be read"
+            if len(read) != held
+            else "the archive reads differently than it is laid out"
+        )
+    return held
+
 
 def check_plain_stream(raw: IO[bytes]) -> int:
-    """Read the ``tar.gz`` stream ``raw`` to its very end: the gzip CRC and
-    length of every gzip member, and the whole tar. How many members it
-    holds."""
-    check = TarCheck()
-    try:
-        with gzip.GzipFile(fileobj=raw, mode="rb") as unzipped:
-            while chunk := unzipped.read(_CHUNK):
-                check.feed(chunk)
-    except GZIP_ERRORS as exc:
-        raise ArchiveDamaged(f"the compressed archive is damaged or cut off ({exc})") from exc
-    return check.finish()
+    """Whether the ``tar.gz`` stream ``raw`` restores: :func:`read_archive`,
+    every member checked and none unpacked. How many members it holds."""
+    return read_archive(raw)
 
 
 def check_plain_archive(path: Path) -> int:
@@ -5729,12 +5823,18 @@ def encryption_duty(home: Path) -> str:
 
 def writer_encrypts() -> bool:
     """Whether the palaia installed next to this Python writes an encrypted
-    archive whenever a backup password is set (SPEC-705)."""
+    archive whenever a backup password is set (SPEC-705), and reads the
+    inside of each with :func:`read_archive` before it encrypts it: nobody
+    can check that inside later without the password."""
     try:
         from palaia_hub import backup, backup_crypto  # noqa: PLC0415 - only in the image
     except ImportError:
         return False
-    return hasattr(backup, "ArchivePlan") and hasattr(backup_crypto, "write_sealed_archive")
+    return (
+        hasattr(backup, "ArchivePlan")
+        and hasattr(backup_crypto, "write_sealed_archive")
+        and getattr(backup, "ARCHIVE_READ_BACK", False) is True
+    )
 
 
 def unreadable(home: Path) -> Iterator[str]:
@@ -5804,6 +5904,20 @@ fresh_check() {
         --entrypoint python3 -v "$mount" \
         "${IMAGE}" -I -c "$FRESH_CHECK_PY" "$@"
 }
+# What palaia's own container is doing: its status and when it last
+# started, or "absent" when there is none (its data volume can outlive it).
+# Fails when Docker cannot say.
+fresh_hub_state() {
+    if state="$($DOCKER inspect --format '{{.State.Status}} {{.State.StartedAt}}' "${CONTAINER_NAME}" 2>/dev/null)"; then
+        echo "$state"
+        return 0
+    fi
+    names="$($DOCKER ps -a --format '{{.Names}}' 2>/dev/null)" || return 1
+    if printf '%s\n' "$names" | grep -Fqx "${CONTAINER_NAME}"; then
+        return 1
+    fi
+    echo absent
+}
 # Puts palaia back as it was and stops: nothing was deleted.
 fresh_stop() {
     fresh_unstage
@@ -5822,7 +5936,18 @@ start_fresh() {
     owner="$($SUDO stat -c '%u:%g' "$source_dir" 2>/dev/null)" || owner=""
     [ -n "$owner" ] || die "could not read who owns palaia's data '${data}'; nothing was changed."
     log "PALAIA_FRESH=1: stopping palaia and backing up its data '${data}' into ${FRESH_BACKUP_DIR} ..."
-    $DOCKER stop "${CONTAINER_NAME}" >/dev/null 2>&1 || true
+    # palaia must not run while its data is checked and backed up: what it
+    # writes after the backup would be deleted with the data. So the
+    # container must be stopped, or not be there at all, before the first
+    # check, whatever `docker stop` said.
+    stop_error="$($DOCKER stop "${CONTAINER_NAME}" 2>&1 >/dev/null)" || true
+    hub_state="$(fresh_hub_state)" || hub_state=""
+    case "$hub_state" in
+        absent|exited\ *|created\ *|dead\ *) ;;
+        *)
+            stop_error="$(printf '%s\n' "$stop_error" | head -n 1)"
+            fresh_stop "palaia's container '${CONTAINER_NAME}' did not stop (${stop_error:-Docker says: ${hub_state:-nothing}}), so its data could still change while it is backed up; nothing was backed up or deleted, palaia runs on. Run this again; if it happens again, see why with: docker ps -a; docker logs ${CONTAINER_NAME}" ;;
+    esac
     duty="$(fresh_check "${data}:/data" duty /data)" || duty=""
     case "$duty" in
         plain|sealed) ;;
@@ -5830,7 +5955,7 @@ start_fresh() {
         *) fresh_stop "could not read whether palaia's backups must be encrypted; nothing was deleted, palaia runs on. Run this again; if it happens again, start without PALAIA_FRESH." ;;
     esac
     if [ "$duty" = "sealed" ] && ! fresh_check "${data}:/data" writer >/dev/null 2>&1; then
-        fresh_stop "a backup password is set, so the backup must be encrypted, and the palaia version in ${IMAGE} cannot write an encrypted backup; nothing was written or deleted, palaia runs on. Install a newer version (PALAIA_CHANNEL=beta), then run this again."
+        fresh_stop "a backup password is set, so the backup must be encrypted, and the palaia version in ${IMAGE} cannot write an encrypted backup it has checked; nothing was written or deleted, palaia runs on. Install a newer version (PALAIA_CHANNEL=beta), then run this again."
     fi
     if ! problem="$(fresh_check "${data}:/data" readable /data 2>&1 >/dev/null)"; then
         problem="$(printf '%s\n' "$problem" | head -n 1)"
@@ -5874,6 +5999,13 @@ start_fresh() {
             fresh_stop "the backup did not work, so nothing was deleted; palaia runs on with its data. A backup password is set, so the backup must be encrypted, and this palaia could not write an encrypted one. The disk may also be full: make room on it, then run this again."
         fi
         fresh_stop "the backup did not work, so nothing was deleted; palaia runs on with its data. The disk may be full: make room on it, then run this again."
+    fi
+    # Still the same stopped container (or none) as before the first check:
+    # one started meanwhile may have changed the data after the backup.
+    now_state="$(fresh_hub_state)" || now_state=""
+    if [ "$now_state" != "$hub_state" ]; then
+        $SUDO rm -f "$backup"
+        fresh_stop "palaia's container '${CONTAINER_NAME}' was started again while its data was backed up, so the backup may lack what it wrote since; nothing was deleted, palaia runs on with its data. Run this again."
     fi
     fresh_unstage
     $DOCKER rm -f "${CONTAINER_NAME}" >/dev/null 2>&1 || true

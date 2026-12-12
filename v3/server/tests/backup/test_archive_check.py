@@ -110,6 +110,29 @@ def _pax_record(raw: bytes) -> bytes:
     return tar[:start] + bytes(header) + bytes(data) + tar[start + 1024 :]
 
 
+def _refit(header: bytearray) -> bytes:
+    """``header`` with a checksum that fits it again."""
+    header[148:156] = b" " * 8
+    header[148:156] = b"%06o\x00 " % sum(header)
+    return bytes(header)
+
+
+def _number_field(name: str, start: int, end: int) -> Callable[[bytes], bytes]:
+    """The third member's number field ``name`` holds a letter, its
+    checksum made to fit again (extra round J1.1): tarfile stops reading at
+    such a header without an error, and the installer's own parser used to
+    count every member and pass the archive."""
+
+    def damage(raw: bytes) -> bytes:
+        at = _offsets(raw)[2]
+        header = bytearray(raw[at : at + 512])
+        header[start:end] = b"0" * (end - start - 3) + b"x0\x00"
+        return raw[:at] + _refit(header) + raw[at + 512 :]
+
+    damage.__name__ = f"{name}_field"
+    return damage
+
+
 def _no_end_marker(raw: bytes) -> bytes:
     return raw[: _end_marker(raw)]
 
@@ -148,6 +171,12 @@ TAR_DAMAGE: list[Callable[[bytes], bytes]] = [
     _cut_in_a_header,
     _data_after_the_end,
     _empty_header_inside,
+    _number_field("mode", 100, 108),
+    _number_field("uid", 108, 116),
+    _number_field("gid", 116, 124),
+    _number_field("mtime", 136, 148),
+    _number_field("devmajor", 329, 337),
+    _number_field("devminor", 337, 345),
 ]
 
 
@@ -254,6 +283,95 @@ def test_restore_changes_nothing_for_damage_anywhere(
 
     assert _tree(into) == before
     assert sorted(p.name for p in into.iterdir()) == ["config.yaml", "vaults"]
+
+
+def _with(*members: tuple[tarfile.TarInfo, bytes | None]) -> bytes:
+    """A TAR of one note and then ``members``, each written as given."""
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w", format=tarfile.PAX_FORMAT) as tar:
+        note = tarfile.TarInfo("note.md")
+        note.size = 5
+        tar.addfile(note, io.BytesIO(b"note\n"))
+        for info, data in members:
+            if data is None:
+                tar.addfile(info)
+            else:
+                # addfile copies `size` bytes whatever the member's type.
+                tar.addfile(info, io.BytesIO(data))
+    return buffer.getvalue()
+
+
+def _member(name: str, kind: bytes, *, linkname: str = "", size: int = 0) -> tarfile.TarInfo:
+    info = tarfile.TarInfo(name)
+    info.type = kind
+    info.linkname = linkname
+    info.size = size
+    return info
+
+
+#: Archives with a sound layout whose members ``palaia restore`` refuses to
+#: unpack; the installer's check must refuse them too (extra round J1).
+REFUSED: dict[str, bytes] = {
+    # What palaia wrote for a SQLite file with a second name (J1.2).
+    "hard_link_with_data": _with(
+        (_member("copy.sqlite3", tarfile.LNKTYPE, linkname="note.md", size=7), b"sqlite!")
+    ),
+    "hard_link_to_nothing": _with((_member("copy.md", tarfile.LNKTYPE, linkname="gone.md"), None)),
+    "hard_link_to_a_later_member": _with(
+        (_member("first.md", tarfile.LNKTYPE, linkname="later.md"), None),
+        (_member("later.md", tarfile.REGTYPE, size=2), b"x\n"),
+    ),
+    "link_to_an_absolute_path": _with(
+        (_member("vaults/outside", tarfile.SYMTYPE, linkname="/srv/notes"), None)
+    ),
+    "link_out_of_the_folder": _with(
+        (_member("vaults/up", tarfile.SYMTYPE, linkname="../../etc"), None)
+    ),
+    "name_out_of_the_folder": _with((_member("../palaia.md", tarfile.REGTYPE, size=2), b"x\n")),
+    "device_file": _with((_member("vaults/null", tarfile.CHRTYPE), None)),
+}
+
+
+@pytest.mark.parametrize("name", sorted(REFUSED))
+def test_what_restore_refuses_the_check_refuses(tmp_path: Path, name: str) -> None:
+    """One reader: the check and restore agree on every archive."""
+    path = tmp_path / "refused.tar.gz"
+    path.write_bytes(gzip.compress(REFUSED[name]))
+    into = _live_hub(tmp_path)
+    before = _tree(into)
+    with pytest.raises(RestoreError, match="Nothing in"):
+        restore_archive(path, into, password=lambda: "", replace=True)
+    assert _tree(into) == before
+    with pytest.raises(ArchiveDamaged):
+        check_plain_archive(path)
+    assert backup_check.main(["plain", str(path)]) == 1
+
+
+def test_a_hard_link_to_an_earlier_file_restores_and_passes(tmp_path: Path) -> None:
+    """What older palaia versions wrote for a plain file with a second name:
+    a link without data to the member before it. Both still read it."""
+    path = tmp_path / "linked.tar.gz"
+    path.write_bytes(
+        gzip.compress(_with((_member("copy.md", tarfile.LNKTYPE, linkname="note.md"), None)))
+    )
+    assert check_plain_archive(path) == 2
+    restore_archive(path, tmp_path / "r", password=lambda: "")
+    assert (tmp_path / "r" / "copy.md").read_bytes() == b"note\n"
+
+
+def test_the_check_and_restore_read_the_same_members(tmp_path: Path) -> None:
+    """The reported case of J1.1, by number: the installer's parser counted
+    every member, restore's tarfile stopped after the second."""
+    raw = _number_field("uid", 108, 116)(_tar())
+    with tarfile.open(fileobj=io.BytesIO(raw), mode="r|") as tar:
+        assert len(list(tar)) == 2
+    check = backup_check.TarCheck()
+    check.feed(raw)
+    assert check.finish() == len(_offsets(_tar()))
+    path = tmp_path / "uid.tar.gz"
+    path.write_bytes(gzip.compress(raw))
+    with pytest.raises(ArchiveDamaged, match="only 2 could be read"):
+        check_plain_archive(path)
 
 
 def _sealed_home(tmp_path: Path) -> Path:
