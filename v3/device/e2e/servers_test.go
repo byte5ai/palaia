@@ -61,6 +61,12 @@ func fakeAPI(t *testing.T, ca *testCA, host string) (*httptest.Server, *recorder
 				"status_url": "https://" + host + "/requests/req-1/status",
 				"cancel_url": "https://" + host + "/requests/req-1/cancel",
 			})
+		case r.URL.Path == "/e2e/truncated":
+			// Half an answer, then the connection breaks.
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"marker":"`+apiMarker+`","items":[`)
+			w.(http.Flusher).Flush()
+			panic(http.ErrAbortHandler)
 		case strings.HasPrefix(r.URL.Path, "/requests/"):
 			reply(w, map[string]string{"status": "completed", "marker": apiMarker})
 		default:
