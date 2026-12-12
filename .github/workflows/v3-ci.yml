@@ -367,10 +367,18 @@ jobs:
         include:
           - os: ubuntu-24.04
             clients: all
+            hub: real
           - os: macrunner
             clients: curl,python,node,go
+            hub: real
+          # The hub is a Linux/macOS server (its image runs Linux) and does
+          # not start natively on Windows (it uses os.getuid), so this lane
+          # tests the device side against the contract's fake hub
+          # (e2e/fakehub); the hub side is the same code the other two
+          # lanes run for real.
           - os: windows-2025
             clients: curl,python,node,go
+            hub: fake
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -394,12 +402,12 @@ jobs:
         with:
           node-version: '26'
 
-      - name: e2e (clients ${{ matrix.clients }})
+      - name: e2e (clients ${{ matrix.clients }}, ${{ matrix.hub }} hub)
         working-directory: v3/device
         env:
           # The hub from this checkout (`palaia serve` through uv), with the
           # credential gateway's test-only seam; see e2e/realhub_test.go.
-          PALAIA_E2E_HUB: real
+          PALAIA_E2E_HUB: ${{ matrix.hub }}
           PALAIA_E2E_CLIENTS: ${{ matrix.clients }}
           PALAIA_E2E_STRICT: '1'
           PALAIA_E2E_CACHE: ${{ runner.temp }}/palaia-e2e
