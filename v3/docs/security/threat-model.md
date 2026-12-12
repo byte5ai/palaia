@@ -22,7 +22,7 @@
 | **OAuth grants, codes and login sessions** | `<home>/oauth/oauth.sqlite3` | A live session is the admin dashboard; a refresh grant is a long-lived MCP client |
 | **The token signing key** | `<home>/oauth/signing-key.pem` (ES256 private key) | Mint access tokens for any profile, forever |
 | **Upstream credentials** | `<home>/secrets.sqlite3`, encrypted under `<home>/secrets.key` | The user's API keys for *other* services connected through the gateway |
-| **Credentials** (SPEC-705) | Values in `<home>/secrets.sqlite3` under the reserved names `palaia.credential.*`, encrypted under `<home>/secrets.key`; shape, grants, rules and the use journal in `<home>/credentials.sqlite3` (no value) | The user's API keys for other services, usable by every device and AI app the owner granted them to. Whoever has a value calls that service as the user, without palaia's rules or journal |
+| **Credentials** (SPEC-705) | Values in `<home>/secrets.sqlite3`, in their own table `credential_values` apart from the ordinary secrets, encrypted under `<home>/secrets.key`; shape, grants, rules and the use journal in `<home>/credentials.sqlite3` (no value) | The user's API keys for other services, usable by every device and AI app the owner granted them to. Whoever has a value calls that service as the user, without palaia's rules or journal |
 | **Identity-provider client secret** | `config.yaml`, plain text | Impersonate the hub to the user's identity provider |
 | **Session-directory secrets** | `<home>/directory.db`, hashed | Speak as another agent: send messages, claim work |
 | **Messenger envelopes** | `<home>/messenger.db`, plain text bodies | What the user's agents said to each other |
@@ -513,9 +513,10 @@ Controls, in the order a request meets them:
    the admin session); the routes that set a value, binding, grants, rules
    or pausing have no admin tool, so even a `hub:admin` connection cannot
    widen its own access — it can only prepare a credential's shape
-   (`palaia_credential_prepare`). Values sit under the secret store's
-   reserved names, which `palaia_secret_set`, `/api/secrets`, outside
-   servers' auth, bots and `git push` cannot list, read, write or delete.
+   (`palaia_credential_prepare`). Values sit in the secret store's own
+   table for them, which `palaia_secret_set`, `/api/secrets`, outside
+   servers' auth, bots and `git push` cannot list, read, write or delete
+   under any name; an existing secret never becomes a credential's value.
 9. **Nothing logs a value.** The gateway's errors are fixed sentences (an
    HTTP library's exception text can quote the URL); the HTTP library's own
    request logging (the URL at INFO, response headers at DEBUG) is muted

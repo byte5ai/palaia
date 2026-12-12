@@ -225,14 +225,14 @@ async def test_no_tool_in_the_catalog_accepts_or_returns_a_credential_value(
                 fields = _schema_fields(tool.inputSchema)
                 assert not fields & {"value", "values", "secret", "key_id", "token"}, tool.name
 
-        # The one tool that stores secrets cannot reach a credential's value.
-        refused = await client.call_tool(
+        # The one tool that stores secrets cannot reach a credential's value:
+        # credential values are not secrets, whatever a secret is called.
+        attempt = await client.call_tool(
             "palaia_secret_set",
             {"name": "palaia.credential.hf.secret", "value": "overwritten-by-an-app"},
             raise_on_error=False,
         )
-        assert refused.is_error
-        outputs.append(_text(refused))
+        outputs.append(_text(attempt))
 
         # Returning: call every read-only tool, every credential tool and the
         # secret listing, and look for the value in every answer.
