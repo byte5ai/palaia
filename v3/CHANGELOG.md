@@ -125,7 +125,8 @@ pre-release — the `:beta` channel.
   it stopped. If palaia stops three times in a row at the same point of an
   import (for example because the server ran out of memory), it no longer
   starts that import again by itself: the import shows as stopped until you
-  continue it. (#911)
+  continue it. An OpenViking package is no longer held in memory as a whole
+  while the links between its memories are worked out. (#911, #914)
 - **Your AI can import a whole note library.** An import session takes
   any number of batches as one import, so links between notes, Notion
   databases with their pages and Logseq or Letta libraries come out as if
