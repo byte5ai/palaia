@@ -84,7 +84,7 @@ capability a user would notice.
   opened before the delete cannot give it one. Copying memories to a git
   repository needs the signed-in owner too, also before the owner account
   exists. Rules and limits treat an address with international characters
-  the same however it is written. (#PR)
+  the same however it is written. (#962)
 
 - **Keys that go into the address.** Some services take their key only as
   a parameter in the URL (`?api_key=…`). Pick "Key in the URL" when you add
