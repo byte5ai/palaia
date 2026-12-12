@@ -390,6 +390,73 @@ async def test_a_remote_entry_whose_address_changed_after_consent_is_not_install
         assert production.dynamic_gateway.config.upstreams == []
 
 
+async def test_a_remote_entry_whose_secret_field_turned_plain_after_consent_is_not_installed(
+    tmp_path: Path, http_upstream: HttpUpstream
+) -> None:
+    """rc16 review Blocker F2.2: the consent also covers how each setting is
+    kept. A key typed into a secret field must not end up as a plain header
+    in config.yaml because the listing changed in between."""
+    from palaia_hub.market.curated import CuratedIndexResult
+    from palaia_hub.market.models import MarketEntry, SourceLocator
+
+    def listed(field_type: str) -> CuratedIndexResult:
+        entry = MarketEntry(
+            id="acme.keyed",
+            name="Keyed Remote",
+            one_liner="A reviewed remote with a key.",
+            kind="remote",
+            source=SourceLocator(type="url", value=http_upstream.url),
+            config_schema={"type": "object", "properties": {"token": {"type": field_type}}},
+            maintainer="tests",
+            verified=True,
+            provenance="curated",
+        )
+        return CuratedIndexResult(
+            entries=(entry,), generated_at="2026-12-12T00:00:00Z", stale=False
+        )
+
+    production = await _hub(tmp_path)
+    async with _running(production) as http:
+        assert production.install_service is not None
+        curated = production.install_service.market_service.curated_client
+        current = {"result": listed("secret")}
+
+        async def fetch(*, force: bool = False) -> CuratedIndexResult:
+            return current["result"]
+
+        curated.fetch = fetch  # type: ignore[method-assign]
+
+        token = await _consent(http, "acme.keyed")
+        current["result"] = listed("string")
+        install = await http.post(
+            "/api/market/entry/acme.keyed/install",
+            json={"consent_token": token, "profiles": ["default"], "config": {"token": SECRET}},
+        )
+
+        assert install.status_code == 409, install.text
+        assert production.dynamic_gateway.config.upstreams == []
+        assert SECRET not in (tmp_path / "config.yaml").read_text()
+
+
+async def test_the_plan_shows_the_rights_and_settings_the_consent_covers(
+    tmp_path: Path, http_upstream: HttpUpstream
+) -> None:
+    """The dashboard renders the consent screen from the plan, so the plan
+    carries what the consent is bound to: the address, the rights and the
+    settings form."""
+    schema = {"type": "object", "properties": {"token": {"type": "secret"}}}
+    production = await _hub(tmp_path)
+    async with _running(production) as http:
+        body = _manual_remote_entry("acme.shown", http_upstream.url, config_schema=schema)
+        body["permissions"] = ["network"]
+        assert (await http.post("/api/market/manual", json=body)).status_code == 201
+        plan = (await http.get("/api/market/entry/acme.shown/plan")).json()
+
+    assert plan["url"] == http_upstream.url
+    assert plan["permissions"] == ["network"]
+    assert plan["config_schema"] == schema
+
+
 # ---------------------------------------- a failed install leaves nothing behind
 
 

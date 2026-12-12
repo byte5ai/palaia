@@ -33,9 +33,10 @@ export const marketplaceMessages = defineMessages("marketplace", {
     runsVersion: "Runs on this server, exactly this version:",
     connectsTo: "Connects to",
     lookingUpVersion: "Looking up the current version…",
+    lookingUpAddress: "Checking where it would connect…",
     cannotInstall: (reason: string) => `Can't install it: ${reason}`,
     planChanged:
-      "What this add-on would run changed since you opened it. Check the details above, then install again.",
+      "What this add-on would run changed since you opened it. Check the details above, type any keys in again, then install again.",
     toolSets: "Advanced: which tool sets get it",
     install: "Install add-on",
     installing: "Installing…",
@@ -116,9 +117,10 @@ export const marketplaceMessages = defineMessages("marketplace", {
     runsVersion: "Läuft auf diesem Server, genau diese Version:",
     connectsTo: "Verbindet sich mit",
     lookingUpVersion: "Frage die aktuelle Version ab …",
+    lookingUpAddress: "Prüfe, womit es sich verbinden würde …",
     cannotInstall: (reason: string) => `Kann nicht installiert werden: ${reason}`,
     planChanged:
-      "Was dieses Add-on ausführen würde, hat sich geändert, seit du es geöffnet hast. Prüf die Angaben oben und installiere dann noch einmal.",
+      "Was dieses Add-on ausführen würde, hat sich geändert, seit du es geöffnet hast. Prüf die Angaben oben, gib Schlüssel neu ein und installiere dann noch einmal.",
     toolSets: "Erweitert: welche Tool-Sets es bekommen",
     install: "Add-on installieren",
     installing: "Installiere …",

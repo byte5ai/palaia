@@ -990,6 +990,16 @@ def _describe_plan(plan: dict[str, Any]) -> str:
         what = f"run the container image {plan.get('image')} on this server"
     else:
         what = f"connect to {plan.get('url')}"
+    permissions = plan.get("permissions") or []
+    if permissions:
+        what += f", with access to: {', '.join(str(p) for p in permissions)}"
+    secrets = sorted(
+        name
+        for name, prop in ((plan.get("config_schema") or {}).get("properties") or {}).items()
+        if isinstance(prop, dict) and prop.get("type") == "secret"
+    )
+    if secrets:
+        what += f", keeping {', '.join(secrets)} as a secret"
     return f"{what} (plan_hash {plan.get('plan_hash')})"
 
 
