@@ -137,6 +137,15 @@ ships in `3.0.0-rc16` unless it says it is planned; the full list is in
   storage and network and no open port. A separate add-on helper starts and stops
   these containers; palaia itself has no access to Docker
   ([ADR-008](../decisions/008-addon-container-runtime.md)).
+- **API keys your agents use without holding them.** Settings › Credentials keeps
+  the keys for the services your agents call. You enter a key once and choose which
+  AI app connections and computers may use it and where it may be sent; palaia puts
+  it into each request on the way out, with rules, daily limits and a history of
+  every use. Computers sign in once with the small `palaia` command for macOS,
+  Linux and Windows (Settings › Devices), and `palaia run -- <command>` gives any
+  script a stand-in value instead of the key
+  ([credentials](../site/docs/src/content/docs/credentials.md),
+  [how the gateway works](credential-gateway.md)).
 - **An event bus with a rules editor.** A new note, a capture, a message, an idle
   session: hook any of it to webhooks, notifications, tool runs or memory writes
   ([events](events.md)). Recall is not on the bus — retrieval happens when an agent
@@ -190,6 +199,11 @@ ships in `3.0.0-rc16` unless it says it is planned; the full list is in
   into folders you name, shown under Settings › Backups, readable only by you from
   their first byte and on the disk before older ones are deleted, and a memory can
   be **pushed to a git repository** you own (notes only, never keys).
+- **Backups encrypted with your password.** Set a backup password under
+  Settings › Backups and every backup, downloaded, scheduled or written with
+  `palaia backup`, is encrypted with it; a copied file is useless without it.
+  `palaia restore` (or the free `age` tool) opens it
+  ([backup & restore](backup-restore.md)).
 - **A health check for the whole hub.** `palaia doctor` checks memories,
   search, connected tools, configuration and storage, says what to do about each
   finding, and with `--fix` performs the repairs that cannot lose anything.
@@ -328,7 +342,9 @@ channel semantics: [`deploy/README.md`](../deploy/README.md#updates-spec-501).
 
 **Back up first.** "Back up" in the dashboard streams a `tar.gz` of the whole hub
 home: config, every vault including its git history, OAuth keys, the encrypted secret
-store, tokens, hooks and automations. Or from the host:
+store, tokens, hooks and automations. With a backup password set, it is an encrypted
+`.zip` instead. Or from the host, as a plain copy that no backup password
+encrypts:
 
 ```bash
 docker run --rm -v palaia_home:/data -v "$(pwd)":/backup alpine \

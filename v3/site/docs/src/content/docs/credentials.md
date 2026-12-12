@@ -37,8 +37,8 @@ An agent that is tricked by text it reads, a web page or a document, cannot
 get your key out of palaia. But it can still **use** the key, within what you
 allowed. That is why the rules and the history are there: allow only the
 addresses and requests the agent needs, set a daily limit, and look at the
-history now and then. A computer you no longer trust: remove it under
-**Devices**, and it can no longer use anything.
+history now and then. A computer you no longer trust: sign it out under
+**Settings › Devices**, and it can no longer use anything.
 
 ## Add a credential
 
@@ -74,9 +74,10 @@ with one of them. Ask your assistant to use it, for example: "Use my
 
 Programs on your computer use the key through the small `palaia` command.
 
-1. In the dashboard, open **Devices** and click **Add a device**. Paste the
-   one line it shows into the computer's terminal. It installs `palaia` and
-   signs the computer in; you confirm it in the dashboard.
+1. In the dashboard, open **Settings › Devices**. Under **Add a device**,
+   copy the line for the computer's system and paste it into its terminal.
+   It installs `palaia` and signs the computer in; you confirm it in the
+   dashboard after checking that the code matches.
 2. Grant the credential to that computer.
 3. Start your program through palaia:
 
@@ -121,3 +122,27 @@ screen shows it in the history:
 | paused | Switch **Paused** off |
 | no value entered yet | Paste the key |
 | the device is not signed in | Run `palaia signin` on that computer |
+
+## The `palaia` command on your computer
+
+The line from **Settings › Devices** downloads the `palaia` command of your
+palaia's own version, checks that it is the published file, and installs it
+into `~/.local/bin` (Mac and Linux) or your user's `Programs\palaia` folder
+(Windows). Then it signs the computer in. After that:
+
+| Command | What it does |
+|---|---|
+| `palaia run -- <command>` | Starts a program that can use the credentials granted to this computer |
+| `palaia status` | Shows your palaia, this computer and the credentials it may use, never their values |
+| `palaia signin --hub <address>` | Signs the computer in again, for example after it was signed out; `<address>` is the one you open the dashboard at |
+| `palaia signout` | Signs the computer out and removes its key |
+| `palaia version` | Shows the version |
+
+The computer's own key, which proves to palaia that it is this computer, is
+kept in the system's keychain where there is one (the macOS Keychain, the
+Windows Credential Manager, or an unlocked keyring on a Linux desktop),
+otherwise in a file only your user can read.
+
+Two kinds of program cannot use credentials through `palaia run`: programs
+built with Go older than 1.27 on a Mac or on Windows, and `curl -q`. Their
+requests fail, and the real key is never sent.

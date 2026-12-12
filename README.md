@@ -65,8 +65,14 @@ Think Home Assistant, for your AI tools.
   palaia's own add-ons give them a real browser, signed in to your websites, which you
   watch and use on its screen in the dashboard, and Finance: prices and history for
   stocks, ETFs, currencies and crypto, with your portfolio kept on your server. Any
-  other MCP server you add by hand
+  other MCP server can be added by hand
   ([how](v3/site/docs/src/content/docs/marketplace.md)).
+- **Your agents use your API keys without holding them.** Enter a key once under
+  Settings › Credentials and choose which AI apps and computers may use it; palaia
+  adds it to each request on its way out, so no agent, script or chat ever sees it.
+  A computer signs in once with the small `palaia` command for Mac, Linux and
+  Windows, and `palaia run` lets any script on it use the keys
+  ([how](v3/site/docs/src/content/docs/credentials.md)).
 - **Your AI can run palaia for you.** Allow an AI app to manage palaia, and it checks
   for and installs updates, changes settings and runs backups over the connection it
   already has; before a risky change it tells you what would happen
@@ -84,7 +90,8 @@ Think Home Assistant, for your AI tools.
   server, the setup offers to secure it first: your own login with your key, password
   logins off, automatic security updates and a firewall
   ([how](v3/site/docs/src/content/docs/install.md#a-new-server)). Back everything up
-  with one click.
+  with one click, encrypted with a backup password if you set one
+  ([how](v3/site/docs/src/content/docs/backup-restore.md)).
 
 ## Get started in 60 seconds
 
