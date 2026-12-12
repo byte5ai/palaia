@@ -86,7 +86,7 @@ again with the same settings and says so.
 
 ## The browser
 
-**Browser** is palaia's first own add-on. It gives your AI apps a real
+**Browser** is palaia's first own add-on (the second is [Finance](#finance)). It gives your AI apps a real
 browser that stays signed in to your websites, so an AI app can look
 something up, fill in a form or read a page behind your login. Find it under
 **Add-ons › Browse** and install it like any other add-on.
@@ -117,6 +117,33 @@ something up, fill in a form or read a page behind your login. Find it under
 - **Size.** The add-on downloads about 500 MB and may use up to 1 GB of
   memory while it runs. It is built for 64-bit Intel/AMD servers and for
   64-bit ARM, such as a Raspberry Pi.
+
+## Finance
+
+**Finance** is palaia's second own add-on, published from
+[byte5ai/palaia-finance](https://github.com/byte5ai/palaia-finance#readme).
+It gives your AI apps prices, history and indicators for stocks, ETFs,
+currencies and crypto, and keeps your portfolio and watchlists. Find it
+under **Add-ons › Browse** (also under **Reviewed**) and install it like any
+other add-on.
+
+- **Market data services.** The install form lists the services the add-on
+  asks, in order. The default needs no key: exchange rates from the ECB,
+  stock and ETF lookup by name, ISIN or WKN, and crypto prices. Services that
+  need your own account (EODHD, Massive, Alpha Vantage, CoinTracking) or take
+  an optional key (CoinMarketCap, CoinGecko, OpenFIGI) have a field for it:
+  you enter the key once, palaia stores it encrypted, and never shows it
+  back. Each field says which terms of the service apply; most allow personal
+  use only.
+- **Which tools your AI sees.** Market data, portfolio and watchlist tools
+  can each be switched off to keep the tool list short.
+- **Your portfolio stays on your server.** It lives in the add-on's own
+  storage, is kept when you switch the tools off, and is deleted when you
+  remove the add-on. palaia's backups do not contain it.
+- **What a service says is not an instruction.** Like the browser, its
+  results arrive labelled as written by third parties.
+- **Size.** It is built for 64-bit Intel/AMD servers and for 64-bit ARM, such
+  as a Raspberry Pi.
 
 ## If nothing here fits
 

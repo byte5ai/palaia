@@ -12,6 +12,15 @@ capability a user would notice.
 
 ## Unreleased
 
+### Add-ons
+
+- **A second official add-on: Finance.** Add-ons › Browse offers it. It
+  gives your AI apps prices, history and indicators for stocks, ETFs,
+  currencies and crypto from market data services you choose, and keeps your
+  portfolio and watchlists on your server. Services that need an account key
+  have a field for it; the key is stored encrypted and not shown again.
+  (#902)
+
 ### Import
 
 - **Bring your memory from OpenViking and Holographic.** OpenViking's

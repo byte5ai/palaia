@@ -120,7 +120,9 @@ def load_starter_index() -> dict[str, Any]:
     Issue #409 emptied it: its two container entries named images that were
     never published, so installing them could only fail. Today it offers the
     managed browser (#493), published at ``ghcr.io/byte5ai/palaia-browser``
-    from its own repository, ``byte5ai/palaia-browser``.
+    from its own repository, ``byte5ai/palaia-browser``, and the finance
+    add-on (#902), published at ``ghcr.io/byte5ai/palaia-finance`` from
+    ``byte5ai/palaia-finance``.
     An entry belongs here only once its source can actually be installed —
     ``server/tests/market/test_starter_index.py`` checks each container
     image against its registry.
