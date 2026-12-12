@@ -56,7 +56,12 @@ Assistant's add-on store."
    the image pinned to its digest (ADR-008); the confirm button names the action ("Install and
    connect"). An unverified/manual entry gets a visibly stronger warning.
    The consent token is bound to the hash of what would run (the address or
-   the pinned image); an install whose plan changed in between is refused.
+   the pinned image), the declared permissions and which `config_schema`
+   fields are secrets or folders (rc16 review, for every installable kind);
+   an install whose plan changed in between is refused. The consent screen
+   renders target, permissions and the form from that plan, not from the
+   list entry, and shows a changed plan again (typed secrets cleared) before
+   it installs.
    Browse says in plain words what it offers and how to add a tool by hand
    (an AI app allowed to manage palaia, SPEC-703), in English and German.
 4. Update surface: `addon.update_available` event (curated index version vs

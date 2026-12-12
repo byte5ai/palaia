@@ -231,6 +231,26 @@ def _secret_name(entry_id: str, field_name: str) -> str:
     return f"market.{slug}.{field_name}"
 
 
+FieldClass = Literal["secret", "path", "plain"]
+
+
+def _field_class(prop: Any) -> FieldClass:
+    """How a submitted value for this ``config_schema`` property is kept."""
+    if isinstance(prop, dict) and prop.get("type") == "secret":
+        return "secret"
+    if isinstance(prop, dict) and prop.get("format") == "path":
+        return "path"
+    return "plain"
+
+
+def _field_classes(config_schema: dict[str, Any] | None) -> dict[str, FieldClass]:
+    """``{field name: how its value is kept}`` for every declared field."""
+    properties = (config_schema or {}).get("properties", {})
+    if not isinstance(properties, dict):
+        return {}
+    return {str(name): _field_class(prop) for name, prop in properties.items()}
+
+
 def _split_config(
     config_schema: dict[str, Any] | None, config: dict[str, Any]
 ) -> tuple[dict[str, str], dict[str, str], dict[str, str]]:
@@ -245,11 +265,11 @@ def _split_config(
     secret: dict[str, str] = {}
     mounts: dict[str, str] = {}
     for key, value in config.items():
-        prop = properties.get(key, {})
+        kept_as = _field_class(properties.get(key, {}))
         raw = "" if value is None else str(value)
-        if isinstance(prop, dict) and prop.get("type") == "secret":
+        if kept_as == "secret":
             secret[key] = raw
-        elif isinstance(prop, dict) and prop.get("format") == "path":
+        elif kept_as == "path":
             mounts[key] = raw
         else:
             plain[key] = raw
@@ -530,8 +550,12 @@ class PlanPreview(BaseModel):
 
     ``GET /api/market/entry/{id}/plan`` renders it on the consent screen;
     the consent token is bound to ``plan_hash``, and the install re-derives
-    the same hash from the plan it built — an entry that changed between the
-    two (a new image digest, another address) is refused rather than run.
+    the same hash from the entry and the plan it built — an entry that
+    changed between the two is refused rather than run. The hash covers the
+    target (address or digest-pinned image), the declared permissions and
+    how each setting is kept (secret, folder or plain; rc16 review), for
+    every kind: the same image with more rights, or a key field that is no
+    longer a secret, is shown again before anything runs.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -542,31 +566,55 @@ class PlanPreview(BaseModel):
     #: For ``container``: the image that will be pulled and run, pinned
     #: to the digest its image registry reports now.
     image: str | None = None
+    #: The permissions the entry declares, as the consent screen shows them.
+    permissions: list[str] = Field(default_factory=list)
+    #: The settings form the consent screen renders; which of its fields are
+    #: secrets is part of ``plan_hash``.
+    config_schema: dict[str, Any] | None = None
     plan_hash: str
 
 
-def _plan_hash(kind: PlanKind, *, url: str | None, image: str | None) -> str:
+def _permissions_of(entry: MarketEntry) -> list[str]:
+    return sorted(set(entry.permissions))
+
+
+def _plan_hash(entry: MarketEntry, kind: PlanKind, *, url: str | None, image: str | None) -> str:
     canonical = json.dumps(
-        {"kind": kind, "url": url, "image": image}, sort_keys=True, separators=(",", ":")
+        {
+            "kind": kind,
+            "url": url,
+            "image": image,
+            "permissions": _permissions_of(entry),
+            "fields": _field_classes(entry.config_schema),
+        },
+        sort_keys=True,
+        separators=(",", ":"),
     )
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:32]
 
 
-def _preview(kind: PlanKind, *, url: str | None = None, image: str | None = None) -> PlanPreview:
+def _preview(
+    entry: MarketEntry, kind: PlanKind, *, url: str | None = None, image: str | None = None
+) -> PlanPreview:
     return PlanPreview(
-        kind=kind, url=url, image=image, plan_hash=_plan_hash(kind, url=url, image=image)
+        kind=kind,
+        url=url,
+        image=image,
+        permissions=_permissions_of(entry),
+        config_schema=entry.config_schema,
+        plan_hash=_plan_hash(entry, kind, url=url, image=image),
     )
 
 
-def _container_hash(image: str) -> str:
-    return _plan_hash("container", url=None, image=image)
+def _container_hash(entry: MarketEntry, image: str) -> str:
+    return _plan_hash(entry, "container", url=None, image=image)
 
 
-def _plan_identity(plan: InstallPlan) -> str:
+def _plan_identity(entry: MarketEntry, plan: InstallPlan) -> str:
     """The hash of what ``plan`` runs — the same function the preview used."""
     if plan.image is not None:
-        return _container_hash(plan.image)
-    return _plan_hash("http", url=plan.upstream.url, image=None)
+        return _container_hash(entry, plan.image)
+    return _plan_hash(entry, "http", url=plan.upstream.url, image=None)
 
 
 class ConsentTokenOut(BaseModel):
@@ -692,11 +740,11 @@ class InstallService:
         """What installing ``entry`` would run — without installing, pulling
         or storing anything (issue #349)."""
         if entry.kind == "remote" and entry.source.type == "url":
-            return _preview("http", url=entry.source.value)
+            return _preview(entry, "http", url=entry.source.value)
         if entry.kind == "container":
             _container_runtime_of(entry)
             _refuse_host_folders(entry)
-            return _preview("container", image=await _pin_image(entry, self.runtime))
+            return _preview(entry, "container", image=await _pin_image(entry, self.runtime))
         if entry.kind == "remote":
             raise MarketInstallError(
                 f"a 'remote' entry cannot install from a {entry.source.type!r} source."
@@ -758,7 +806,7 @@ class InstallService:
                 pinned_image = await _pin_image(entry, self.runtime)
             except MarketInstallError as exc:
                 raise HTTPException(status_code=400, detail=str(exc)) from exc
-            if _container_hash(pinned_image) != consented_hash:
+            if _container_hash(entry, pinned_image) != consented_hash:
                 raise changed
 
         try:
@@ -773,7 +821,7 @@ class InstallService:
             )
         except (MarketInstallError, SecretStoreError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-        if _plan_identity(plan) != consented_hash:
+        if _plan_identity(entry, plan) != consented_hash:
             # Issue #349: the entry now says something else than what the
             # owner reviewed and consented to.
             await self._remove_addon(plan)
@@ -1000,7 +1048,7 @@ class InstallService:
             pinned_image = await _pin_image(entry, self.runtime)
         except MarketInstallError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-        if _container_hash(pinned_image) != consented_hash:
+        if _container_hash(entry, pinned_image) != consented_hash:
             raise HTTPException(
                 status_code=409,
                 detail=f"what {entry.name!r} would update to changed since you reviewed it. "
