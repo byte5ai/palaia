@@ -29,6 +29,10 @@ palaia version
      program sent are removed. Redirects come back to the program as they
      are. A refusal (`X-Palaia-Gateway`) also prints one line on stderr.
    - `CONNECT` to any other host: a plain tunnel, never looked into.
+   - `GET /palaia-ca.crl` (no password; public data): an empty revocation
+     list signed by the device CA, named in every leaf. Windows' Schannel,
+     as curl drives it with a CA file, refuses a leaf whose revocation
+     status it cannot learn.
 4. Writes the per-run trust files into a fresh temporary folder (removed
    after the run): the system's roots plus the device CA, and the device CA
    alone.

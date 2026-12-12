@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/byte5ai/palaia/v3/device/e2e/fakehub"
 	"github.com/byte5ai/palaia/v3/device/internal/devca"
@@ -281,5 +282,44 @@ func TestCleanHeaders(t *testing.T) {
 	CleanHeaders(h, true)
 	if len(h) != 1 || h.Get("Authorization") != "Key p" {
 		t.Errorf("%v", h)
+	}
+}
+
+func TestLeavesNameARevocationListTheHelperServes(t *testing.T) {
+	e := setup(t)
+	resp, err := e.client(t, e.h.URL()).Get("https://" + bound + "/x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	leaf := resp.TLS.PeerCertificates[0]
+	if len(leaf.CRLDistributionPoints) != 1 || leaf.CRLDistributionPoints[0] != "http://"+e.h.Addr()+CRLPath {
+		t.Fatalf("CRL distribution points: %v", leaf.CRLDistributionPoints)
+	}
+	// Fetched directly, without the proxy password, as Windows does.
+	r, err := http.Get(leaf.CRLDistributionPoints[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, _ := io.ReadAll(r.Body)
+	r.Body.Close()
+	crl, err := x509.ParseRevocationList(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := crl.CheckSignatureFrom(e.ca.Cert); err != nil {
+		t.Errorf("CRL not signed by the device CA: %v", err)
+	}
+	if len(crl.RevokedCertificateEntries) != 0 || !crl.NextUpdate.After(time.Now()) {
+		t.Errorf("CRL: %d entries, next update %v", len(crl.RevokedCertificateEntries), crl.NextUpdate)
+	}
+	// Anything else still needs the password.
+	r, err = http.Get("http://" + e.h.Addr() + "/other")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Body.Close()
+	if r.StatusCode != http.StatusProxyAuthRequired {
+		t.Errorf("unauthenticated GET /other: %d", r.StatusCode)
 	}
 }

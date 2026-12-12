@@ -54,6 +54,7 @@ func (h *Helper) Start() error {
 		return fmt.Errorf("cannot start the local helper: %w", err)
 	}
 	h.ln = ln
+	h.CA.CRLURL = "http://" + ln.Addr().String() + CRLPath
 	if h.Dial == nil {
 		d := &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}
 		h.Dial = d.DialContext
@@ -115,7 +116,21 @@ func (h *Helper) authorized(r *http.Request) bool {
 	return ok && user == ProxyUser && subtle.ConstantTimeCompare([]byte(pass), []byte(h.Token)) == 1
 }
 
+// CRLPath is where the helper serves the device CA's (empty) revocation
+// list. It is public data, so it needs no proxy password.
+const CRLPath = "/palaia-ca.crl"
+
 func (h *Helper) serveProxy(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodGet && !r.URL.IsAbs() && r.URL.Path == CRLPath {
+		crl, err := h.CA.CRL(time.Now())
+		if err != nil {
+			http.Error(w, "no CRL", http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/pkix-crl")
+		_, _ = w.Write(crl)
+		return
+	}
 	if !h.authorized(r) {
 		w.Header().Set("Proxy-Authenticate", `Basic realm="palaia"`)
 		http.Error(w, "palaia: this helper serves only the program started by `palaia run`", http.StatusProxyAuthRequired)

@@ -44,6 +44,11 @@ type CA struct {
 	CertPEM []byte
 	key     crypto.Signer
 	Hosts   []string
+	// CRLURL, when set, goes into every leaf as its CRL distribution point.
+	// The helper serves an empty CRL there (see CRL), because Windows'
+	// Schannel, as curl drives it with a CA file, insists on knowing the
+	// revocation status of each certificate in the chain.
+	CRLURL string
 
 	mu     sync.Mutex
 	leaves map[string]*tls.Certificate
@@ -261,6 +266,9 @@ func (ca *CA) Sign(host string, now time.Time) (*tls.Certificate, error) {
 		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 		DNSNames:     []string{host},
 	}
+	if ca.CRLURL != "" {
+		tmpl.CRLDistributionPoints = []string{ca.CRLURL}
+	}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, ca.Cert, key.Public(), ca.key)
 	if err != nil {
 		return nil, err
@@ -270,4 +278,15 @@ func (ca *CA) Sign(host string, now time.Time) (*tls.Certificate, error) {
 		return nil, err
 	}
 	return &tls.Certificate{Certificate: [][]byte{der, ca.Cert.Raw}, PrivateKey: key, Leaf: leaf}, nil
+}
+
+// CRL returns an empty certificate revocation list signed by the CA: no
+// leaf is ever revoked (they live for one run), but a client that checks
+// revocation gets a definite answer.
+func (ca *CA) CRL(now time.Time) ([]byte, error) {
+	return x509.CreateRevocationList(rand.Reader, &x509.RevocationList{
+		Number:     big.NewInt(now.Unix()),
+		ThisUpdate: now.Add(-time.Hour),
+		NextUpdate: now.Add(leafValidity),
+	}, ca.Cert, ca.key)
 }
