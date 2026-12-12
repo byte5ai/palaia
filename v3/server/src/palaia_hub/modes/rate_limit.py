@@ -70,6 +70,19 @@ rest of the window right after they signed in. A stale cookie (signed out
 elsewhere, a new password, a restored backup) is one value sent many times,
 so it costs one attempt, not one per request. Walking through different
 values is throttled exactly as before.
+
+**SPEC-705 adds the device gateway's bucket.** Everything under
+``/gateway/`` is the credential gateway the user's devices call with their
+device key (``X-Palaia-Device``), reachable through the cloud entry in
+Cloud and Open mode. A ``401`` there is a key the hub does not accept, and
+counts once per caller in one bucket for the whole prefix
+(:data:`GATEWAY_DEVICE_BUCKET`), sign-in and forwarding alike. The sign-in
+endpoint ``/gateway/v1/device/token`` answers a device code it does not
+know with ``400 expired_token`` (RFC 8628 has no ``401`` for it) and so
+marks that answer with :data:`FAILED_ATTEMPT_HEADER`; a marked response
+counts as a failure in whatever bucket its path belongs to, and the
+marker is removed before the response leaves. A device that is waiting
+for the owner (``authorization_pending``, ``slow_down``) is never counted.
 """
 
 from __future__ import annotations
@@ -162,12 +175,34 @@ TELEGRAM_WEBHOOK_BUCKET = "telegram-webhook"
 #: caller's.
 TELEGRAM_WEBHOOK_FAILURE_STATUSES: frozenset[int] = frozenset({401})
 
+#: The credential gateway's prefix (SPEC-705). Every route under it needs a
+#: device key, except the sign-in and install routes, which are counted by
+#: their own marked failures (module docstring).
+GATEWAY_PREFIX = "/gateway/"
+
+#: Its bucket: device sign-in and every other gateway route share it, so
+#: walking routes buys no extra tries.
+GATEWAY_DEVICE_BUCKET = "gateway-device"
+
+#: A refused device key.
+GATEWAY_DEVICE_FAILURE_STATUSES: frozenset[int] = frozenset({401})
+
+#: A route that refuses with a status its bucket does not count (the device
+#: sign-in's ``400 expired_token``) sets this response header to say "count
+#: this one". The middleware removes it before the response leaves.
+FAILED_ATTEMPT_HEADER = b"x-palaia-failed-attempt"
+
 #: Every prefix bucket the middleware applies by default.
 PREFIX_BUCKETS: tuple[PrefixBucket, ...] = (
     PrefixBucket(
         prefix=TELEGRAM_WEBHOOK_PREFIX,
         bucket=TELEGRAM_WEBHOOK_BUCKET,
         statuses=TELEGRAM_WEBHOOK_FAILURE_STATUSES,
+    ),
+    PrefixBucket(
+        prefix=GATEWAY_PREFIX,
+        bucket=GATEWAY_DEVICE_BUCKET,
+        statuses=GATEWAY_DEVICE_FAILURE_STATUSES,
     ),
 )
 
@@ -286,14 +321,20 @@ class AuthRateLimitMiddleware:
             return
 
         status_holder: dict[str, int] = {}
+        marked: list[bool] = []
 
         async def observing_send(message: dict[str, Any]) -> None:
             if message["type"] == "http.response.start":
                 status_holder["status"] = message["status"]
+                headers = list(message.get("headers") or ())
+                kept = [(k, v) for k, v in headers if k.lower() != FAILED_ATTEMPT_HEADER]
+                if len(kept) != len(headers):
+                    marked.append(True)
+                    message = {**message, "headers": kept}
             await send(message)
 
         await self._app(scope, receive, observing_send)
-        if not self._counts(bucket, status_holder.get("status", 200)):
+        if not marked and not self._counts(bucket, status_holder.get("status", 200)):
             return
         is_guess, guess = self._guess(bucket, scope)
         if not is_guess:
@@ -333,6 +374,10 @@ __all__ = [
     "DEFAULT_LIMIT",
     "DEFAULT_RATE_LIMITED_PATHS",
     "DEFAULT_WINDOW_SECONDS",
+    "FAILED_ATTEMPT_HEADER",
+    "GATEWAY_DEVICE_BUCKET",
+    "GATEWAY_DEVICE_FAILURE_STATUSES",
+    "GATEWAY_PREFIX",
     "PREFIX_BUCKETS",
     "TELEGRAM_WEBHOOK_BUCKET",
     "TELEGRAM_WEBHOOK_FAILURE_STATUSES",

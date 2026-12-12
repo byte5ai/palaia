@@ -399,7 +399,7 @@ describe("Backups: the backup password (SPEC-705)", () => {
 
     mount();
     const card = await screen.findByTestId("backup-password");
-    expect(within(card).getByText("Not set")).toBeInTheDocument();
+    expect(await within(card).findByText("Not set")).toBeInTheDocument();
     expect(card).toHaveTextContent("If you lose this password, its backups are lost");
 
     fireEvent.click(within(card).getByRole("button", { name: "Set backup password" }));
