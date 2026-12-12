@@ -25,6 +25,8 @@ type hubUnderTest interface {
 	URL() string
 	Approve(t *testing.T, userCode string)
 	RevokeDevices(t *testing.T)
+	// Grant gives the signed-in device the credential.
+	Grant(t *testing.T, deviceID string)
 }
 
 type fakeHub struct{ *fakehub.Hub }
@@ -36,6 +38,9 @@ func (f fakeHub) Approve(t *testing.T, code string) {
 }
 
 func (f fakeHub) RevokeDevices(*testing.T) { f.RevokeAll() }
+
+// Grant: the fake hub grants every credential to every device.
+func (f fakeHub) Grant(*testing.T, string) {}
 
 // startHub starts the hub PALAIA_E2E_HUB names: "fake" (default) or "real".
 // apiAddr is where the bound host really listens; caPEM is the root its

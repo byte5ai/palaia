@@ -17,6 +17,7 @@ import (
 	"bufio"
 	"bytes"
 	"crypto/x509"
+	"encoding/json"
 	"io/fs"
 	"net"
 	"os"
@@ -199,6 +200,11 @@ func TestDeviceProgram(t *testing.T) {
 
 	dev := newDevice(t, rootsFile)
 	dev.signin(t, hub)
+	var signedIn state.Device
+	if raw, err := os.ReadFile(filepath.Join(dev.cfg, "device.json")); err != nil || json.Unmarshal(raw, &signedIn) != nil || signedIn.ID == "" {
+		t.Fatalf("no device id after signin: %v", err)
+	}
+	hub.Grant(t, signedIn.ID)
 
 	t.Run("environment shows only placeholders", func(t *testing.T) {
 		var args []string
