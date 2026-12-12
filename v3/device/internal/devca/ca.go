@@ -141,7 +141,7 @@ func LoadOrCreate(hosts []string) (*CA, bool, error) {
 	if err != nil {
 		return nil, false, err
 	}
-	if ca, err := load(dir); err == nil && slices.Equal(ca.Hosts, hosts) && !ca.nearEnd(time.Now()) {
+	if ca, err := load(); err == nil && slices.Equal(ca.Hosts, hosts) && !ca.nearEnd(time.Now()) {
 		return ca, false, nil
 	}
 	ca, err := create(hosts, time.Now())
@@ -163,16 +163,18 @@ func (ca *CA) nearEnd(now time.Time) bool {
 	return false
 }
 
-func load(dir string) (*CA, error) {
-	certPEM, err := os.ReadFile(filepath.Join(dir, "ca.pem"))
+// load reads the CA through state.ReadFile, which makes each file readable
+// only by the user before reading it and refuses one it cannot restrict.
+func load() (*CA, error) {
+	certPEM, err := state.ReadFile("ca.pem")
 	if err != nil {
 		return nil, err
 	}
-	keyPEM, err := os.ReadFile(filepath.Join(dir, "ca-key.pem"))
+	keyPEM, err := state.ReadFile("ca-key.pem")
 	if err != nil {
 		return nil, err
 	}
-	rawMeta, err := os.ReadFile(filepath.Join(dir, "ca.json"))
+	rawMeta, err := state.ReadFile("ca.json")
 	if err != nil {
 		return nil, err
 	}
@@ -339,10 +341,12 @@ func (ca *CA) save(dir string) error {
 	if err := state.WriteFileAtomic(filepath.Join(dir, "ca-key.pem"), keyPEM, 0o600); err != nil {
 		return err
 	}
-	if err := state.WriteFileAtomic(filepath.Join(dir, "ca.pem"), ca.CertPEM, 0o644); err != nil {
+	// The certificates and their host list decide what the device trusts,
+	// so they are kept like the key: only the user may change them.
+	if err := state.WriteFileAtomic(filepath.Join(dir, "ca.pem"), ca.CertPEM, 0o600); err != nil {
 		return err
 	}
-	return state.WriteFileAtomic(filepath.Join(dir, "ca.json"), rawMeta, 0o644)
+	return state.WriteFileAtomic(filepath.Join(dir, "ca.json"), rawMeta, 0o600)
 }
 
 // Certs are the authorities' certificates.

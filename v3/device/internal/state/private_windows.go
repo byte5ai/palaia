@@ -5,7 +5,9 @@ package state
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"unsafe"
@@ -33,11 +35,23 @@ func userOnly(inherit bool) (*windows.SECURITY_DESCRIPTOR, error) {
 	return windows.SecurityDescriptorFromString(fmt.Sprintf("D:P(A;%s;FA;;;%s)", flags, user.User.Sid))
 }
 
-// secureDir gives dir the user-only DACL. Files already inside inherit it
-// (unless they carry a protected DACL of their own, as secret files do).
-// palaia refuses a folder whose DACL it cannot set.
+// secureDir gives dir the user-only DACL. Files already inside that inherit
+// their DACL get it too; a file with ACEs of its own keeps them, so Dir and
+// ReadFile also restrict every file (secureFile). palaia refuses a folder
+// whose DACL it cannot set.
 func secureDir(dir string) error {
-	sd, err := userOnly(true)
+	return setUserOnly(dir, true)
+}
+
+// secureFile gives an existing file the protected user-only DACL before
+// palaia reads it, replacing whatever the file allowed before. A missing
+// file gives an error matching fs.ErrNotExist.
+func secureFile(path string) error {
+	return setUserOnly(path, false)
+}
+
+func setUserOnly(path string, inherit bool) error {
+	sd, err := userOnly(inherit)
 	if err != nil {
 		return err
 	}
@@ -45,11 +59,45 @@ func secureDir(dir string) error {
 	if err != nil {
 		return err
 	}
-	if err := windows.SetNamedSecurityInfo(dir, windows.SE_FILE_OBJECT,
+	if err := windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT,
 		windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, dacl, nil); err != nil {
-		return fmt.Errorf("cannot make %s readable only by you: %w", dir, err)
+		if errors.Is(err, fs.ErrNotExist) {
+			return &os.PathError{Op: "secure", Path: path, Err: err}
+		}
+		return fmt.Errorf("cannot make %s readable only by you: %w", path, err)
 	}
 	return nil
+}
+
+// mkdirTempPrivate creates a new folder in the temporary folder with the
+// user-only DACL (inherited by what is created inside) from the first
+// moment it exists, so nobody else can open it or put a file into it.
+func mkdirTempPrivate(prefix string) (string, error) {
+	sd, err := userOnly(true)
+	if err != nil {
+		return "", err
+	}
+	sa := &windows.SecurityAttributes{SecurityDescriptor: sd}
+	sa.Length = uint32(unsafe.Sizeof(*sa))
+	for range 100 {
+		rnd := make([]byte, 8)
+		if _, err := rand.Read(rnd); err != nil {
+			return "", err
+		}
+		name := filepath.Join(os.TempDir(), prefix+hex.EncodeToString(rnd))
+		p, err := windows.UTF16PtrFromString(name)
+		if err != nil {
+			return "", err
+		}
+		err = windows.CreateDirectory(p, sa)
+		if err == nil {
+			return name, nil
+		}
+		if !errors.Is(err, windows.ERROR_ALREADY_EXISTS) {
+			return "", &os.PathError{Op: "mkdir", Path: name, Err: err}
+		}
+	}
+	return "", errors.New("cannot create a private temporary folder")
 }
 
 // createPrivate creates a new temporary file in dir that only the user may

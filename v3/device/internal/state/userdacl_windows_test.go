@@ -3,17 +3,18 @@
 package state_test
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
-	"unsafe"
 
-	"golang.org/x/sys/windows"
-
+	"github.com/byte5ai/palaia/v3/device/internal/dacltest"
 	"github.com/byte5ai/palaia/v3/device/internal/devca"
 	"github.com/byte5ai/palaia/v3/device/internal/keystore"
 	"github.com/byte5ai/palaia/v3/device/internal/state"
 )
+
+const hub = "https://hub.example"
 
 // B16: on Windows a file inherits its folder's DACL; mode 0600 does not
 // keep anyone out. With a device folder other users may read, the fallback
@@ -25,89 +26,120 @@ func TestSecretsAreReadableOnlyByTheUserInAFolderOthersMayRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Everyone may read the folder and whatever is created in it.
-	everyoneReads(t, dir)
+	dacltest.EveryoneReads(t, dir)
 	t.Setenv(state.DirEnv, dir)
 	t.Setenv(keystore.Env, keystore.KindFile)
 
-	if _, err := keystore.Store("https://hub.example", "pld_canary"); err != nil {
+	if _, err := keystore.Store(hub, "pld_canary"); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := devca.LoadOrCreate([]string{"api.example.com"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := state.Save(&state.Device{Hub: "https://hub.example", ID: "dev_1", KeyStore: keystore.KindFile}); err != nil {
+	if err := state.Save(&state.Device{Hub: hub, ID: "dev_1", KeyStore: keystore.KindFile}); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"device-key", "ca-key.pem", "device.json"} {
-		onlyTheUser(t, filepath.Join(dir, name))
+	for _, name := range []string{"device-key", "ca-key.pem", "ca.pem", "ca.json", "device.json"} {
+		dacltest.OnlyTheUser(t, filepath.Join(dir, name))
 	}
-	onlyTheUser(t, dir)
+	dacltest.OnlyTheUser(t, dir)
 }
 
-func everyoneReads(t *testing.T, path string) {
+// existingFolder leaves a signed-in device folder whose files were written
+// before palaia restricted them (or were copied in by hand): the folder and
+// every file carry an explicit ACE that lets Everyone read them.
+func existingFolder(t *testing.T) string {
 	t.Helper()
-	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
-	if err != nil {
+	dir := filepath.Join(t.TempDir(), "palaia")
+	t.Setenv(state.DirEnv, dir)
+	t.Setenv(keystore.Env, keystore.KindFile)
+	if _, err := keystore.Store(hub, "pld_canary"); err != nil {
 		t.Fatal(err)
 	}
-	old, _, err := sd.DACL()
-	if err != nil {
+	if _, _, err := devca.LoadOrCreate([]string{"api.example.com"}); err != nil {
 		t.Fatal(err)
 	}
-	everyone, err := windows.CreateWellKnownSid(windows.WinWorldSid)
-	if err != nil {
+	if err := state.Save(&state.Device{Hub: hub, ID: "dev_1", KeyStore: keystore.KindFile}); err != nil {
 		t.Fatal(err)
 	}
-	acl, err := windows.ACLFromEntries([]windows.EXPLICIT_ACCESS{{
-		AccessPermissions: windows.GENERIC_READ,
-		AccessMode:        windows.GRANT_ACCESS,
-		Inheritance:       windows.SUB_CONTAINERS_AND_OBJECTS_INHERIT,
-		Trustee: windows.TRUSTEE{
-			TrusteeForm:  windows.TRUSTEE_IS_SID,
-			TrusteeType:  windows.TRUSTEE_IS_WELL_KNOWN_GROUP,
-			TrusteeValue: windows.TrusteeValueFromSID(everyone),
-		},
-	}}, old)
-	if err != nil {
-		t.Fatal(err)
+	dacltest.EveryoneReads(t, dir)
+	for _, name := range []string{"device-key", "ca-key.pem", "ca.pem", "ca.json", "device.json"} {
+		dacltest.EveryoneReads(t, filepath.Join(dir, name))
 	}
-	if err := windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION, nil, nil, acl, nil); err != nil {
-		t.Fatal(err)
-	}
+	return dir
 }
 
-func onlyTheUser(t *testing.T, path string) {
-	t.Helper()
-	user, err := windows.GetCurrentProcessToken().GetTokenUser()
-	if err != nil {
-		t.Fatal(err)
-	}
-	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
-	if err != nil {
-		t.Fatal(err)
-	}
-	control, _, err := sd.Control()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if control&windows.SE_DACL_PROTECTED == 0 {
-		t.Errorf("%s inherits its folder's DACL: %s", path, sd)
-	}
-	acl, _, err := sd.DACL()
-	if err != nil || acl == nil {
-		t.Fatalf("%s: no DACL (%v), so everyone has access", path, err)
-	}
-	for i := uint32(0); i < uint32(acl.AceCount); i++ {
-		var ace *windows.ACCESS_ALLOWED_ACE
-		if err := windows.GetAce(acl, i, &ace); err != nil {
+// B16 for files that already exist: every path that reads a file from the
+// folder restricts it and the folder to the user before the first read,
+// even when nothing else ran before it (`palaia status` only reads).
+func TestExistingFilesOthersMayReadAreRestrictedBeforeTheyAreRead(t *testing.T) {
+	t.Run("the sign-in record (state.Load)", func(t *testing.T) {
+		dir := existingFolder(t)
+		if d, err := state.Load(); err != nil || d.ID != "dev_1" {
+			t.Fatalf("%+v %v", d, err)
+		}
+		dacltest.OnlyTheUser(t, filepath.Join(dir, "device.json"))
+		dacltest.OnlyTheUser(t, dir)
+	})
+	t.Run("the fallback device key (keystore.Load)", func(t *testing.T) {
+		dir := existingFolder(t)
+		if key, err := keystore.Load(hub, keystore.KindFile); err != nil || key != "pld_canary" {
+			t.Fatalf("%q %v", key, err)
+		}
+		dacltest.OnlyTheUser(t, filepath.Join(dir, "device-key"))
+		dacltest.OnlyTheUser(t, dir)
+	})
+	t.Run("the device CA (devca.LoadOrCreate)", func(t *testing.T) {
+		dir := existingFolder(t)
+		if _, created, err := devca.LoadOrCreate([]string{"api.example.com"}); err != nil || created {
+			t.Fatalf("created=%v %v: the existing CA was not read", created, err)
+		}
+		for _, name := range []string{"ca-key.pem", "ca.pem", "ca.json"} {
+			dacltest.OnlyTheUser(t, filepath.Join(dir, name))
+		}
+		dacltest.OnlyTheUser(t, dir)
+	})
+	t.Run("everything in the folder, whoever reads first", func(t *testing.T) {
+		dir := existingFolder(t)
+		if _, err := state.Load(); err != nil {
 			t.Fatal(err)
 		}
-		if ace.Header.AceType != windows.ACCESS_ALLOWED_ACE_TYPE {
-			continue
+		for _, name := range []string{"device-key", "ca-key.pem", "ca.pem", "ca.json", "device.json"} {
+			dacltest.OnlyTheUser(t, filepath.Join(dir, name))
 		}
-		sid := (*windows.SID)(unsafe.Pointer(&ace.SidStart))
-		if !sid.Equals(user.User.Sid) {
-			t.Errorf("%s: %s may access it too: %s", path, sid, sd)
-		}
+	})
+}
+
+// B16: a file palaia cannot restrict is not read; the command stops.
+func TestAKeyFilePalaiaCannotRestrictIsNotRead(t *testing.T) {
+	dir := existingFolder(t)
+	dacltest.OwnerCannotChangeDACL(t, filepath.Join(dir, "device-key"))
+	key, err := keystore.Load(hub, keystore.KindFile)
+	if err == nil || key != "" {
+		t.Fatalf("read the key %q from a file others may read (err %v)", key, err)
 	}
+	if errors.Is(err, keystore.ErrNotFound) {
+		t.Fatalf("reported a missing key instead of the refusal: %v", err)
+	}
+	if _, err := state.Load(); err == nil {
+		t.Fatal("state.Load went on in a folder with a file it cannot restrict")
+	}
+}
+
+// B16: the folder for one run's files is readable only by the user, even
+// when the system's temporary folder lets everyone read what is created in
+// it.
+func TestTheRunFolderIsReadableOnlyByTheUser(t *testing.T) {
+	tmp := t.TempDir()
+	dacltest.EveryoneReads(t, tmp)
+	t.Setenv("TMP", tmp)
+	t.Setenv("TEMP", tmp)
+	dir, err := state.MkdirTemp("palaia-run-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if filepath.Dir(dir) != tmp {
+		t.Fatalf("%s is not in %s", dir, tmp)
+	}
+	dacltest.OnlyTheUser(t, dir)
 }
