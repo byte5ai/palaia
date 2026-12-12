@@ -47,7 +47,9 @@ palaia and revocable at once.
 
 ## The credential
 Stored in the existing secret store (SPEC-302: Fernet-encrypted values,
-write-only, names-only listing). New per credential:
+write-only, names-only listing), in a table of its own beside the ordinary
+secrets, so no secret name is taken from SPEC-302 and no existing secret can
+become a credential's value. New per credential:
 
 - `name`, `purpose` (shown to agents so they pick the right one)
 - `values`: one or more fields (e.g. key ID and secret)
@@ -192,7 +194,11 @@ the password:
   encrypted: the dashboard download, scheduled runs of every backup
   target, `palaia backup` on the command line, and `palaia_backup_run`.
   A hub with neither credentials nor a backup password keeps SPEC-604's
-  plain archive, unchanged.
+  plain archive, unchanged. Whether an archive must be encrypted is also
+  read from the credential store itself: with a credential stored and the
+  key file gone, every archive is refused until a password is set again.
+  Setting the first password waits for a plain archive being written to
+  finish, so no plain archive holds anything written after it.
 - **Format.** The open age format (age-encryption.org/v1): the archive is
   encrypted to the public key, and the password-encrypted private key
   travels with every archive. Restoring needs only the archive and the
