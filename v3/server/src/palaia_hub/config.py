@@ -405,7 +405,8 @@ curator:
 # palaia's signed, curated list of add-ons from, and the Ed25519 public key
 # (raw 32 bytes, base64) the document must be signed with. null uses the
 # built-in defaults. Set both when you publish your own signed index (see
-# v3/tools/README.md); until then the marketplace lists registry and manual entries.
+# v3/tools/README.md); until then the marketplace lists palaia's official add-ons
+# and the entries added by hand.
 # Changing index_url alone cannot make the hub trust a different signer —
 # public_key is the trust anchor, which is why it lives only in this
 # owner-only file and can never be set over the dashboard or REST.
@@ -936,11 +937,12 @@ class MarketSettings(BaseModel):
     ``config.yaml`` edit already implies control of the host.
 
     Both unset (the default) means **no curated index**: palaia publishes
-    none for 3.0.0, and the marketplace lists the official MCP registry and
-    manually added entries and says so (issue #409). Set both to follow a published index;
-    one without the other is a configuration error, since a URL without its
-    key could never verify and a key without a URL does nothing. See
-    ``v3/tools/README.md`` for publishing an index of your own (issue #321).
+    none for 3.0.0, and the marketplace lists palaia's official add-ons (bundled
+    with the release) and manually added entries and says so (issue #409). Set
+    both to follow a published index; one without the other is a configuration
+    error, since a URL without its key could never verify and a key without a
+    URL does nothing. See ``v3/tools/README.md`` for publishing an index of your
+    own (issue #321).
     """
 
     model_config = ConfigDict(extra="forbid")

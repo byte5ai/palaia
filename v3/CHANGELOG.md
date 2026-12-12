@@ -10,13 +10,16 @@ ADRs, phase-gate records, SPEC index docs, CI and release plumbing) are left
 out on purpose; they moved the project forward but nothing in them is a
 capability a user would notice.
 
-## 3.0.0-rc16 — 2026-12-11 (release candidate)
+## 3.0.0-rc16 — 2026-12-12 (release candidate)
 
 Every update offer now comes with what to do, a button or the one command
 for your kind of install; the setup secures a new server after one
-question; imports recognise what came in before, also when you renamed or
-moved it; and backups and the files palaia writes once survive a power cut.
-Still a pre-release — the `:beta` channel.
+question; imports run on the hub until they are done, take exports of
+several GB and come from many more tools, and recognise what came in
+before, also when you renamed or moved it; the marketplace offers palaia's
+own add-ons, now with Finance, instead of the public MCP registry; and
+backups and the files palaia writes once survive a power cut. Still a
+pre-release — the `:beta` channel.
 
 ### Install and update
 
@@ -103,6 +106,81 @@ Still a pre-release — the `:beta` channel.
 
 ### Import
 
+- **Large imports finish, also with the browser or chat closed.** An
+  import is now a job of your hub: the dashboard uploads the export in
+  pieces (an interrupted upload continues where it stopped), checks the
+  free disk space instead of a 16 MB limit, and the hub imports on its own.
+  Close the page and open it again later: progress and result are there,
+  and a notification says when it is done. A restart or update of palaia in
+  the middle goes on where it stopped, without importing anything twice; one
+  file that cannot be imported never stops the rest. Imports write one
+  commit per batch of 200 notes, about three times faster. (#782)
+- **Large imports stay within the server's memory and disk.** An import
+  job keeps the export's files on disk and reads each one only when it
+  needs it, so a large export no longer fills the hub's memory. A zip is
+  checked against the free disk space by the size it unpacks to, before
+  and while it is unpacked, and imports running at the same time keep their
+  space from each other. When the disk runs full, the import stops and
+  says how much space it needs; after you free some, Continue goes on where
+  it stopped. If palaia stops three times in a row at the same point of an
+  import (for example because the server ran out of memory), it no longer
+  starts that import again by itself: the import shows as stopped until you
+  continue it. (#911)
+- **Your AI can import a whole note library.** An import session takes
+  any number of batches as one import, so links between notes, Notion
+  databases with their pages and Logseq or Letta libraries come out as if
+  imported in one go; no detour through the dashboard or the command line.
+  (#782)
+- **Evernote exports of several GB.** An `.enex` file is read one note at a
+  time, through the command line and the dashboard, with little memory.
+  (#760)
+- **Bring your memory from Zep, Graphiti, Supermemory, Honcho, Hindsight
+  and Letta agent files.** Where a service needs a key, a short export
+  script runs on your own computer, so the key stays there, and palaia
+  imports the files it writes. Facts, summaries and memories land as
+  entries to file, with their ids, dates and validity kept; replaced,
+  expired, forgotten and invalidated ones are left out unless you ask for
+  them, and so are the conversations a graph was built from. A Letta `.af`
+  file brings each agent's memory blocks as notes, not its chat history.
+  Supermemory is read through its v5 API, since v3 and v4 shut down on
+  2026-12-31. (#742)
+- **Bring your memory from OpenViking and Holographic.** OpenViking's
+  `ov export` package and Holographic's memory map now import like the
+  other Hermes memory providers: each memory or fact lands as an entry to
+  file, with its id and days kept, and a link between OpenViking memories
+  points at the entry its target became; ended facts and earlier texts are
+  left out unless you ask for them. (#742)
+- **Bear, Joplin JEX, Apple Notes and Logseq DB graphs come along with
+  their dates.** A Bear backup (`.bear2bk`) imports with its tags, dates,
+  and archived and pinned notes; an unpacked Joplin JEX or RAW export with
+  notebooks, tags, times, links between notes and web-clipped HTML notes;
+  Apple Notes through a short export script your AI hands you to run on
+  your Mac, with folders and dates; a Logseq DB graph through its Markdown
+  Mirror. A note renamed or moved in the app stays one note when you import
+  again. Locked, encrypted and trashed notes are listed with the reason
+  instead of imported; attachments are named, not imported. (#743)
+- **All of OpenClaw comes along, every agent kept apart.** One import of
+  `~/.openclaw` brings every agent's workspace (each note says which
+  workspace and, where OpenClaw's folder name tells, which agent), the
+  personal `users/<profile>/USER.md` files, the memory-wiki vaults and the
+  Knowledge vaults; generated reports, wiki copies of memory files,
+  unfilled templates and no longer active Knowledge records are listed as
+  left out. Memories of OpenClaw's LanceDB plugin come in through the new
+  source `openclaw-lancedb`, from what `openclaw ltm list` prints on your
+  computer, as entries for review. The migration guide walks an AI through
+  it on the machine that runs OpenClaw. (#742)
+- **OpenClaw's standing intents come along too.** The reminders an
+  OpenClaw agent keeps for when something comes up ("when the launch is
+  mentioned, ask about rollback") come in through the new source
+  `openclaw-intents`, from a listing your AI makes with OpenClaw's own
+  running Gateway on your computer, as entries for review; done, cancelled
+  and expired ones are listed as left out. OpenClaw's Honcho memory is now
+  tested end to end with a self-hosted Honcho. (#742)
+- **Your AI gets each source's export steps when it needs them.** The
+  migration guide your AI reads now gives the general steps first; for a
+  source with its own export script or chat-app prompt, the AI asks the
+  guide for that source and gets exactly those steps. The `palaia-migrate`
+  skill stays one short page. (#742)
 - **A renamed, moved or edited item is not imported twice.** Importing a
   newer export recognises what came in before by the item's own id in the
   tool (a Notion page, a Mem0 memory) or its path, not by its name: a page
@@ -140,12 +218,10 @@ Still a pre-release — the `:beta` channel.
   does not take (another tool's files, settings, session logs) are listed as
   not imported instead of being left out silently; a hidden folder such as
   `.obsidian/` is one line. (#766)
-- **The dashboard import imports only the zip you checked.** Picking
+- **The dashboard import imports only the export you checked.** Picking
   another zip or memory while a check was still running could show the old
-  check and then import the new zip unchecked; now only a check of what is
-  chosen counts. And when the connection drops during an import, the page
-  says palaia may still be importing and to check again, instead of "can't
-  reach palaia". (#765)
+  check and then import the new zip unchecked; now Import always imports
+  the export that was checked. (#765)
 - **A Notion export imports to the same notes however it was unzipped.**
   Notion puts every page into a folder `Export-<id>`; unzipped into a folder
   of the zip's name, or zipped again, the notes landed under that folder
@@ -236,24 +312,28 @@ Still a pre-release — the `:beta` channel.
 
 ### Add-ons
 
-- **Registry add-ons start with the settings their listing declares, and
-  you see them first.** A listed add-on that names a setting with a fixed
-  value or a default (for example a mode) now gets it; before, the add-on
-  started without it and failed. Those settings are shown next to its
-  command before you install it, in the dashboard and when an AI app
-  installs it for you, and they are part of what you agree to: if the
-  listing changes them after you looked, palaia installs nothing, shows
-  what it would run now and lets you decide again. What you type still
-  wins. A listing whose settings could make its program run other code than
-  the package it names (such as `NODE_OPTIONS` or `LD_PRELOAD`) is no
-  longer offered. The dashboard also installs only what it showed you: an
-  add-on whose listing or container build changed after you opened it is
-  shown again, not installed unseen. (#768)
-- **Add-ons from the public registry can be checked behind an outgoing
-  proxy.** With `FASTMCP_SSRF_TRUST_PROXY=1` and `HTTPS_PROXY` set, palaia
-  now asks the proxy for the server's name, as it does for sign-ins, instead
-  of reporting every https server as unreachable. A server with several
-  unreachable addresses no longer hides its reachable one. (#772)
+- **The marketplace offers palaia's own add-ons and the tools you add, no
+  longer the public MCP registry.** Browse lists palaia's official
+  add-ons, such as the managed browser, and the tools you added by hand; a
+  server set up to follow a reviewed add-on list shows that list instead.
+  The public MCP registry holds tens of thousands of entries that nobody
+  can find their way through, and most are not worth installing, so palaia
+  no longer lists or installs servers from it, neither in the dashboard nor
+  when an AI app asks. Such a server can still be added by hand: give its
+  address to an AI app you allowed to manage palaia. Browse says what it
+  offers and how to add a tool by hand.
+- **A second official add-on: Finance.** Add-ons › Browse offers it. It
+  gives your AI apps prices, history and indicators for stocks, ETFs,
+  currencies and crypto from market data services you choose, and keeps your
+  portfolio and watchlists on your server. Services that need an account key
+  have a field for it; the key is stored encrypted and not shown again.
+  (#902)
+- **The Add-ons page speaks German** when your browser asks for German,
+  like the other pages that already do.
+- **The dashboard installs only the add-on it showed you.** An add-on whose
+  listing or container build changed after you opened it is shown again
+  with what it would run now, and nothing is installed until you agree
+  again. (#768)
 
 ### Fixed
 

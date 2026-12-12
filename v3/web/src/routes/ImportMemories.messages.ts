@@ -8,7 +8,7 @@ export const importMessages = defineMessages("importMemories", {
   en: {
     title: "Import memory",
     description:
-      "Bring in what another tool remembers: export it as a zip, check what palaia would do, then import.",
+      "Bring in what another tool remembers: choose its export, check what palaia would do, then import. palaia imports on its own: you can close this page.",
     back: "Memories",
     loading: "Loading…",
     loadErrorTitle: "Couldn't load the import options",
@@ -20,11 +20,25 @@ export const importMessages = defineMessages("importMemories", {
     sourceLabel: "Comes from",
     sourceAuto: "Detect automatically",
     sourceHint: "palaia recognises the export by its files. Choose the tool if it can't.",
-    fileLabel: "Export as a zip",
-    fileHint: (max: string) => `A .zip of the exported folder, up to ${max}.`,
+    fileLabel: "Export file",
+    fileHint: (max: string) =>
+      `A .zip of the exported folder, or one export file (such as an Evernote .enex), up to ${max}.`,
     tooBig: (size: string, max: string) =>
-      `This zip is ${size}, over the limit of ${max}. Zip only what you want to import, or ` +
-      `split it into several zips: files imported before are skipped.`,
+      `This file is ${size}, over the limit of ${max}. Split the export into several files and ` +
+      `import them one after another: files imported before are skipped.`,
+    uploading: (sent: string, total: string) => `Uploading… ${sent} of ${total}`,
+    uploadCutTitle: "An upload was cut off",
+    uploadCutText: (name: string, sent: string, total: string) =>
+      `${sent} of ${total} of “${name}” arrived. Choose the same file again and check: the upload continues where it stopped.`,
+    runningTitle: (memory: string) => `Importing into “${memory}”`,
+    runningText:
+      "palaia imports on its own: you can close this page, and you get a notification when it is done.",
+    failedTitle: "The import stopped",
+    failedText: (reason: string) =>
+      `${reason} What was imported stays. Continue picks up where it stopped.`,
+    continueButton: "Continue",
+    reportTitle: "What the import did",
+    moreRows: (n: number) => (n === 1 ? "… and 1 more." : `… and ${n} more.`),
     check: "Check",
     checking: "Checking…",
     ambiguousTitle: "Which tool does this come from?",
@@ -48,21 +62,17 @@ export const importMessages = defineMessages("importMemories", {
     nothingNew: "Nothing new to import: every file was imported before or can't be imported.",
     importing: "Importing…",
     importingProgress: (done: number, total: number) => `Importing… ${done} of ${total}`,
-    stoppedHalfWay: (reason: string) =>
-      `The import stopped half-way (${reason}). What was imported stays; check again to see what is left.`,
-    connectionLost:
-      "The connection ended before the import finished. palaia may still be importing: check again in a moment to see what was imported.",
     doneTitle: (n: number, memory: string) =>
       n === 1 ? `1 item imported into “${memory}”` : `${n} items imported into “${memory}”`,
     doneText:
-      "Notes are in the folder imported/, inbox items wait for the curator. Importing the same zip again adds nothing.",
+      "Notes are in the folder imported/, inbox items wait for the curator. Importing the same export again adds nothing.",
     openMemory: "Open the memory",
     importMore: "Import more",
   },
   de: {
     title: "Gedächtnis importieren",
     description:
-      "Hol dir, was ein anderes Tool gespeichert hat: als Zip exportieren, prüfen, was palaia damit macht, dann importieren.",
+      "Hol dir, was ein anderes Tool gespeichert hat: Export wählen, prüfen, was palaia damit macht, dann importieren. palaia importiert selbstständig: Du kannst die Seite schließen.",
     back: "Gedächtnisse",
     loading: "Wird geladen …",
     loadErrorTitle: "Die Importoptionen konnten nicht geladen werden",
@@ -74,11 +84,25 @@ export const importMessages = defineMessages("importMemories", {
     sourceLabel: "Stammt aus",
     sourceAuto: "Automatisch erkennen",
     sourceHint: "palaia erkennt den Export an seinen Dateien. Wähl das Tool, wenn das nicht klappt.",
-    fileLabel: "Export als Zip",
-    fileHint: (max: string) => `Eine .zip des exportierten Ordners, bis ${max}.`,
+    fileLabel: "Exportdatei",
+    fileHint: (max: string) =>
+      `Eine .zip des exportierten Ordners oder eine Exportdatei (etwa eine Evernote-.enex), bis ${max}.`,
     tooBig: (size: string, max: string) =>
-      `Diese Zip ist ${size} groß, über der Grenze von ${max}. Pack nur ein, was du importieren ` +
-      `willst, oder teil sie in mehrere Zips auf: Schon importierte Dateien werden übersprungen.`,
+      `Diese Datei ist ${size} groß, über der Grenze von ${max}. Teil den Export in mehrere ` +
+      `Dateien und importier sie nacheinander: Schon importierte Dateien werden übersprungen.`,
+    uploading: (sent: string, total: string) => `Wird hochgeladen … ${sent} von ${total}`,
+    uploadCutTitle: "Ein Upload ist abgebrochen",
+    uploadCutText: (name: string, sent: string, total: string) =>
+      `${sent} von ${total} von „${name}“ sind angekommen. Wähl dieselbe Datei noch einmal und prüf: Der Upload macht dort weiter, wo er aufgehört hat.`,
+    runningTitle: (memory: string) => `Import in „${memory}“ läuft`,
+    runningText:
+      "palaia importiert selbstständig: Du kannst die Seite schließen und bekommst eine Benachrichtigung, wenn er fertig ist.",
+    failedTitle: "Der Import ist stehen geblieben",
+    failedText: (reason: string) =>
+      `${reason} Was schon importiert ist, bleibt. „Fortsetzen“ macht dort weiter, wo er aufgehört hat.`,
+    continueButton: "Fortsetzen",
+    reportTitle: "Was der Import bewirkt hat",
+    moreRows: (n: number) => (n === 1 ? "… und 1 weiterer." : `… und ${n} weitere.`),
     check: "Prüfen",
     checking: "Wird geprüft …",
     ambiguousTitle: "Aus welchem Tool stammt das?",
@@ -103,14 +127,10 @@ export const importMessages = defineMessages("importMemories", {
       "Nichts Neues zu importieren: Jede Datei ist schon importiert oder nicht importierbar.",
     importing: "Wird importiert …",
     importingProgress: (done: number, total: number) => `Wird importiert … ${done} von ${total}`,
-    stoppedHalfWay: (reason: string) =>
-      `Der Import ist mittendrin abgebrochen (${reason}). Was schon importiert ist, bleibt; prüf noch einmal, um zu sehen, was fehlt.`,
-    connectionLost:
-      "Die Verbindung ist vor dem Ende des Imports abgerissen. palaia importiert vielleicht noch: Prüf gleich noch einmal, um zu sehen, was importiert ist.",
     doneTitle: (n: number, memory: string) =>
       n === 1 ? `1 Eintrag in „${memory}“ importiert` : `${n} Einträge in „${memory}“ importiert`,
     doneText:
-      "Notizen liegen im Ordner imported/, Einträge im Eingang warten auf den Kurator. Dieselbe Zip noch einmal zu importieren, fügt nichts hinzu.",
+      "Notizen liegen im Ordner imported/, Einträge im Eingang warten auf den Kurator. Denselben Export noch einmal zu importieren, fügt nichts hinzu.",
     openMemory: "Gedächtnis öffnen",
     importMore: "Mehr importieren",
   },

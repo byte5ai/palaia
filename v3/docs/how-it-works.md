@@ -106,14 +106,13 @@ ships in `3.0.0-rc16` unless it says it is planned; the full list is in
 ### A marketplace, and automations
 
 - **Install a tool once; every connected AI has it.** A one-click marketplace in
-  the dashboard that lists servers from the official MCP registry (leaving out what
-  palaia can tell it cannot run) and add-ons you add by hand,
+  the dashboard that lists palaia's official add-ons and the ones you add by hand,
   plus support for any [external MCP server](external-servers.md) with its
   credentials in an encrypted store: entered once, never again in a client config
-  file. A registry add-on starts with the settings its listing declares, shown next
-  to its command before you agree; a listing whose settings could make its program
-  run other code than the package it names is left out. A curated add-on index from
-  palaia is planned
+  file. It does not list servers from the public MCP registry (owner decision
+  2026-12-12: tens of thousands of entries nobody can find their way through,
+  most of them not worth installing); one of those can still be added by hand.
+  A curated add-on index from palaia is planned
   ([#409](https://github.com/byte5ai/palaia/issues/409)), and so are more of
   palaia's own add-ons ([#512](https://github.com/byte5ai/palaia/issues/512)).
 - **A browser for your AI.** palaia's first own add-on, in the bundled catalog: a
@@ -122,6 +121,10 @@ ships in `3.0.0-rc16` unless it says it is planned; the full list is in
   ones you list (the browser enforces the list), and everything it reads reaches
   your AI labelled as third-party content, not instructions
   ([the browser](../site/docs/src/content/docs/marketplace.md#the-browser)).
+- **Finance for your AI.** palaia's second own add-on, in the bundled catalog:
+  prices, history and indicators for stocks, ETFs, currencies and crypto from
+  market data services you choose, plus your portfolio and watchlists, kept on your
+  palaia host ([finance](../site/docs/src/content/docs/marketplace.md#finance)).
 - **Add-ons in their own containers.** An add-on that comes as a container image
   runs in a container of its own, pinned to the build you agreed to, with its own
   storage and network and no open port. A separate add-on helper starts and stops

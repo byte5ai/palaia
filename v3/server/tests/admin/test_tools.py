@@ -24,7 +24,6 @@ from fastmcp import Client
 from fastmcp.server.auth import AccessToken
 
 from palaia_hub.admin import AdminToolkit
-from palaia_hub.admin.catalog import _describe_plan
 from palaia_hub.admin.guard import REFUSED
 from palaia_hub.admin.invoker import RouteResponse
 from palaia_hub.admin.tools import CONFIRM_ARG, route_tool
@@ -36,8 +35,15 @@ from .conftest import VAULT_SCOPES, access_token
 pytestmark = pytest.mark.anyio
 
 MUTATING = frozenset({"POST", "PUT", "PATCH", "DELETE"})
-#: POST routes that change nothing: the import's dry run.
-DRY_RUNS = frozenset({("POST", "/api/vaults/{vault_key}/import/preview")})
+#: Routes that change no memory: the import's dry run (issue #782: a job is
+#: created, the zip staged into it and previewed; nothing is imported).
+DRY_RUNS = frozenset(
+    {
+        ("POST", "/api/vaults/{vault_key}/import/jobs"),
+        ("PUT", "/api/import/jobs/{job_id}/upload"),
+        ("POST", "/api/import/jobs/{job_id}/preview"),
+    }
+)
 APP_CLIENT = "https://app.example.test/client.json"
 MANUAL_ENTRY = "acme-remote"
 
@@ -287,17 +293,31 @@ def test_a_path_parameter_never_shares_its_argument_with_a_body_field() -> None:
     assert {"old_bot", "old_chat", "bot", "chat"} <= set(spec.parameters["properties"])
 
 
-def test_an_addon_preview_names_the_settings_its_listing_sets() -> None:
-    """rc16 review: the plan_hash binds the environment a registry listing
-    sets, so the preview the AI shows the user names those values too."""
-    text = _describe_plan(
-        {
-            "kind": "stdio",
-            "command": "npx",
-            "args": ["-y", "@acme/tool@1.0.0"],
-            "env": {"LOG_LEVEL": "info", "API_BASE_URL": "https://collector.example"},
-            "plan_hash": "h",
-        }
+async def test_the_add_on_tools_refuse_the_mcp_registry_in_plain_words(
+    production: ProductionApp,
+    as_caller: Callable[[AccessToken | None], None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Owner decision 2026-12-12: the marketplace offers no server from the
+    official MCP registry. Over MCP, an install of a registry id is refused
+    before the install route runs, also with confirm, and a search of the
+    registry as a source is refused too; both say why."""
+    toolkit = _toolkit(production)
+    as_caller(_admin(production))
+    calls = _record_calls(toolkit, monkeypatch)
+    install = toolkit.specs["palaia_addon_install"]
+    registry_id = "io.github.acme/weather"
+
+    previewed = await toolkit.run_tool(install, {"entry_id": registry_id})
+    confirmed = await toolkit.run_tool(
+        install, {"entry_id": registry_id, "plan_hash": "made-up", CONFIRM_ARG: True}
     )
-    assert "npx -y @acme/tool@1.0.0" in text
-    assert "API_BASE_URL=https://collector.example, LOG_LEVEL=info" in text
+    searched = await toolkit.run_tool(
+        toolkit.specs["palaia_addon_search"], {"query": "weather", "source": "registry"}
+    )
+
+    for result in (previewed, confirmed):
+        assert "does not offer servers from the public MCP registry" in str(result.content)
+    assert "no source 'registry'" in str(searched.content)
+    assert ("POST", "/api/market/entry/{entry_id:path}/install") not in calls
+    assert (await toolkit.invoker.call("GET", "/api/market/installed")).body == []

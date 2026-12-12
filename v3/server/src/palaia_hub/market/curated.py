@@ -26,8 +26,8 @@ half-trusted document silently accepted.
 
 **Fetched at most once per TTL, not once per request** (issue #321). The
 outcome of every fetch — a verified document *or* the reason it failed —
-is recorded in an on-disk TTL cache next to the last-good copy, mirroring
-:mod:`palaia_hub.registry.client`. Within :data:`DEFAULT_TTL_SECONDS` of a
+is recorded in an on-disk TTL cache (:mod:`palaia_hub.market.cache`) next
+to the last-good copy. Within :data:`DEFAULT_TTL_SECONDS` of a
 success the last-good copy is served with no network round-trip; within
 :data:`DEFAULT_FAILURE_TTL_SECONDS` of a failure the fallback is served
 without retrying, so an unreachable index host costs one bounded timeout
@@ -51,9 +51,9 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from ..config import palaia_home
-from ..registry.cache import DiskCache
 from ..security.bounded_fetch import ResponseTooLargeError, get_bounded
 from ..security.files import harden_file
+from .cache import DiskCache
 from .models import MarketEntry, SourceLocator
 
 logger = logging.getLogger("palaia_hub.market.curated")
@@ -70,14 +70,14 @@ DEFAULT_INDEX_URL: str | None = None
 #: state of a 3.0.0 hub, not a failure.
 NO_INDEX_NOTE = (
     "No curated add-on index is configured for this hub, so the marketplace lists "
-    "servers from the official MCP registry and the ones added here by hand. An "
-    "operator can point it at a published index with `market.index_url` and "
-    "`market.public_key` in config.yaml."
+    "palaia's official add-ons and the servers added here by hand. An operator can "
+    "point it at a published index with `market.index_url` and `market.public_key` "
+    "in config.yaml."
 )
 DEFAULT_TIMEOUT_SECONDS = 8.0
 DEFAULT_MAX_BYTES = 5 * 1024 * 1024
 #: How long a verified fetch is served from disk before the URL is asked
-#: again (same knob as :data:`palaia_hub.registry.client.DEFAULT_TTL_SECONDS`).
+#: again.
 DEFAULT_TTL_SECONDS = 3600.0
 #: How long a *failed* fetch (unreachable host, refused document) is
 #: remembered before retrying — the negative cache that keeps a dead
@@ -120,7 +120,9 @@ def load_starter_index() -> dict[str, Any]:
     Issue #409 emptied it: its two container entries named images that were
     never published, so installing them could only fail. Today it offers the
     managed browser (#493), published at ``ghcr.io/byte5ai/palaia-browser``
-    from its own repository, ``byte5ai/palaia-browser``.
+    from its own repository, ``byte5ai/palaia-browser``, and the finance
+    add-on (#902), published at ``ghcr.io/byte5ai/palaia-finance`` from
+    ``byte5ai/palaia-finance``.
     An entry belongs here only once its source can actually be installed —
     ``server/tests/market/test_starter_index.py`` checks each container
     image against its registry.
@@ -236,7 +238,7 @@ class CuratedIndexClient:
         last_good_path: where the last *verified* document is kept.
         cache_dir: the TTL cache directory; defaults to
             ``<last_good_path's directory>/market_curated_cache`` so both
-            live in the hub home, like ``registry_cache`` does.
+            live in the hub home.
         ttl_seconds: how long a verified fetch is served without a
             network round-trip.
         failure_ttl_seconds: how long a failed fetch is remembered

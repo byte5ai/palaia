@@ -55,6 +55,8 @@ from .vault_protocol import (
     CaptureResult,
     ImportFile,
     ImportReportResult,
+    ImportSessionResult,
+    ImportStatusResult,
     InboxStatusResult,
     NoteFindingHit,
     NoteRecord,
@@ -69,6 +71,8 @@ from .vault_protocol import (
     VaultServiceError,
     VaultStatus,
 )
+
+_NO_IMPORT = "this in-memory test vault cannot import; the import tools need a real vault"
 
 _SLUG_RE = re.compile(r"[^a-z0-9]+")
 
@@ -364,9 +368,34 @@ class FakeVaultService:
         vault engine (git history, one commit per item), which this fake has
         none of. Tests of the import tools run against
         :class:`~palaia_hub.gateway.wiring.EngineVaultService`."""
-        raise VaultServiceError(
-            "this in-memory test vault cannot import; the import tools need a real vault"
-        )
+        raise VaultServiceError(_NO_IMPORT)
+
+    async def import_session_open(
+        self,
+        *,
+        source: str,
+        exported_at: str | None = None,
+        destination: Literal["note", "capture"] | None = None,
+        options: Mapping[str, str] | None = None,
+    ) -> ImportSessionResult:
+        """Not served here, like :meth:`import_files` (issue #782)."""
+        raise VaultServiceError(_NO_IMPORT)
+
+    async def import_session_add(
+        self, session: str, files: Sequence[ImportFile]
+    ) -> ImportSessionResult:
+        raise VaultServiceError(_NO_IMPORT)
+
+    async def import_session_preview(
+        self, session: str, *, wait_seconds: float
+    ) -> ImportSessionResult:
+        raise VaultServiceError(_NO_IMPORT)
+
+    async def import_session_apply(self, session: str) -> ImportSessionResult:
+        raise VaultServiceError(_NO_IMPORT)
+
+    async def import_status(self, job: str = "") -> ImportStatusResult:
+        raise VaultServiceError(_NO_IMPORT)
 
     # -------------------------------------------------------- recall (SPEC-106)
 

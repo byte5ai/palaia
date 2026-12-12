@@ -1,0 +1,75 @@
+{
+  "source": "graphiti",
+  "source_path": "fixture",
+  "vault": "golden",
+  "detected": false,
+  "dry_run": false,
+  "created": 7,
+  "already_imported": 0,
+  "unmappable": 1,
+  "total": 8,
+  "items": [
+    {
+      "source_path": "alex.json",
+      "permalink": "imported/graphiti/alex/facts/alex-has-trial-access-to-acme-s-analytics-workspace-bnhfihchgc",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Graphiti note -> imported/graphiti/alex/facts/alex-has-trial-access-to-acme-s-analytics-workspace-bnhfihchgc",
+      "commit": true
+    },
+    {
+      "source_path": "alex.json",
+      "permalink": "imported/graphiti/alex/facts/alex-lives-in-porto-clhcgiolho",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Graphiti note -> imported/graphiti/alex/facts/alex-lives-in-porto-clhcgiolho",
+      "commit": true
+    },
+    {
+      "source_path": "alex.json",
+      "permalink": "imported/graphiti/alex/facts/alex-lives-in-lisbon-iahlbjeaff",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Graphiti note -> imported/graphiti/alex/facts/alex-lives-in-lisbon-iahlbjeaff",
+      "commit": true
+    },
+    {
+      "source_path": "alex.json",
+      "permalink": "imported/graphiti/alex/facts/alex-works-at-acme-as-a-data-engineer-dflclojhim",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Graphiti note -> imported/graphiti/alex/facts/alex-works-at-acme-as-a-data-engineer-dflclojhim",
+      "commit": true
+    },
+    {
+      "source_path": "alex.json",
+      "permalink": "imported/graphiti/alex/entities/acme-aakfmacbjd",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Graphiti note -> imported/graphiti/alex/entities/acme-aakfmacbjd",
+      "commit": true
+    },
+    {
+      "source_path": "alex.json",
+      "permalink": "imported/graphiti/alex/entities/alex-oikflgjccl",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Graphiti note -> imported/graphiti/alex/entities/alex-oikflgjccl",
+      "commit": true
+    },
+    {
+      "source_path": "alex.json",
+      "permalink": "imported/graphiti/alex/episodes/onboarding-chat-flgchfbbdm",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Graphiti note -> imported/graphiti/alex/episodes/onboarding-chat-flgchfbbdm",
+      "commit": true
+    }
+  ],
+  "skipped": [
+    {
+      "source_path": "alex.json#entities",
+      "reason": "2 entities of Graphiti without a summary (named in the facts that connect them); not imported on their own"
+    }
+  ]
+}

@@ -1,0 +1,59 @@
+{
+  "source": "joplin-jex",
+  "source_path": "fixture",
+  "vault": "golden",
+  "detected": false,
+  "dry_run": false,
+  "created": 5,
+  "already_imported": 0,
+  "unmappable": 1,
+  "total": 6,
+  "items": [
+    {
+      "source_path": "121f3919ede9407f9f44fb521df21926.md",
+      "permalink": "imported/joplin-jex/work/team-rituals-dkkcjliejg",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Joplin JEX or RAW export note -> imported/joplin-jex/work/team-rituals-dkkcjliejg",
+      "commit": true
+    },
+    {
+      "source_path": "4d50fb9bc65d48cdbd65d401f7587f44.md",
+      "permalink": "imported/joplin-jex/work/projects/orion-release-plan-iffnofgkge",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Joplin JEX or RAW export note -> imported/joplin-jex/work/projects/orion-release-plan-iffnofgkge",
+      "commit": true
+    },
+    {
+      "source_path": "7549087c90c942f78773f097cf3e1df9.md",
+      "permalink": "imported/joplin-jex/personal/web-clip-egclfgfcld",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Joplin JEX or RAW export note -> imported/joplin-jex/personal/web-clip-egclfgfcld",
+      "commit": true
+    },
+    {
+      "source_path": "cae3d143b50644ed8c3ce2927837042d.md",
+      "permalink": "imported/joplin-jex/work/projects/write-changelog-plobaibpdj",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Joplin JEX or RAW export note -> imported/joplin-jex/work/projects/write-changelog-plobaibpdj",
+      "commit": true
+    },
+    {
+      "source_path": "e3f2d6f81e6e4fb8b5073061b38eb46b.md",
+      "permalink": "imported/joplin-jex/personal/reading-list-dlnpdokpdp",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Joplin JEX or RAW export note -> imported/joplin-jex/personal/reading-list-dlnpdokpdp",
+      "commit": true
+    }
+  ],
+  "skipped": [
+    {
+      "source_path": "resources/94e25817f2e8409fb18028cd6b3feec5.png",
+      "reason": "non-markdown attachment; v3 import does not ingest attachments yet"
+    }
+  ]
+}

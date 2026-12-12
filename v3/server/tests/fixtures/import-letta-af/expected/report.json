@@ -1,0 +1,55 @@
+{
+  "source": "letta-af",
+  "source_path": "fixture",
+  "vault": "golden",
+  "detected": false,
+  "dry_run": false,
+  "created": 4,
+  "already_imported": 0,
+  "unmappable": 2,
+  "total": 6,
+  "items": [
+    {
+      "source_path": "customer_service.af",
+      "permalink": "imported/letta-af/customer-service/human-mmgcpahffi",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Letta agent file person -> imported/letta-af/customer-service/human-mmgcpahffi",
+      "commit": true
+    },
+    {
+      "source_path": "customer_service.af",
+      "permalink": "imported/letta-af/customer-service/persona-chlhemkpcp",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Letta agent file rule -> imported/letta-af/customer-service/persona-chlhemkpcp",
+      "commit": true
+    },
+    {
+      "source_path": "memgpt_agent.af",
+      "permalink": "imported/letta-af/memgpt-agent/persona-elcejnbcbm",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Letta agent file rule -> imported/letta-af/memgpt-agent/persona-elcejnbcbm",
+      "commit": true
+    },
+    {
+      "source_path": "memgpt_agent.af",
+      "permalink": "imported/letta-af/memgpt-agent/human-blmmkmokbd",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Letta agent file person -> imported/letta-af/memgpt-agent/human-blmmkmokbd",
+      "commit": true
+    }
+  ],
+  "skipped": [
+    {
+      "source_path": "customer_service.af#customer_service/messages",
+      "reason": "1 message of agent customer_service: chat history is not memory; not imported"
+    },
+    {
+      "source_path": "memgpt_agent.af#memgpt_agent/messages",
+      "reason": "4 messages of agent memgpt_agent: chat history is not memory; not imported"
+    }
+  ]
+}

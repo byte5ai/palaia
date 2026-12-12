@@ -16,6 +16,7 @@ neither.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import binascii
 from collections.abc import Sequence
@@ -40,6 +41,9 @@ from ..gateway.api import (
 )
 from ..hooks.routes import CreateHookRequest
 from ..hooks.routes import SetEnabledRequest as HookEnabledRequest
+from ..import_api import ImportJobIn
+from ..importers.jobs import MAX_CHUNK_BYTES
+from ..market.api import SOURCES as MARKET_SOURCES
 from ..market.install import InstallRequest
 from ..market.models import ManualEntryCreate
 from ..messenger_api import SendAsOwnerRequest
@@ -73,6 +77,10 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 #: Mutating routes no admin tool stands for, each with the reason. SPEC-703:
 #: "browser-only flows such as OAuth callbacks, setup-page-only steps".
 ROUTE_EXCEPTIONS: dict[tuple[str, str], str] = {
+    ("DELETE", "/api/import/jobs/{job_id}"): (
+        "Cancels an import job the dashboard prepared but did not start; "
+        "palaia_memory_import starts its job in the same call, so it leaves none to cancel."
+    ),
     ("POST", "/api/auth/owner"): (
         "Creates the owner account during first-run setup and signs that browser in; "
         "only the setup page, in the owner's browser, does that."
@@ -505,8 +513,15 @@ def backups_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
 # -------------------------------------------------------------------- memories
 
 
-IMPORT_PREVIEW = RouteRef("POST", "/api/vaults/{vault_key}/import/preview")
-IMPORT_APPLY = RouteRef("POST", "/api/vaults/{vault_key}/import/apply")
+# Issue #782: an import is a job of the hub (``import_api.py``).
+IMPORT_CREATE = RouteRef("POST", "/api/vaults/{vault_key}/import/jobs")
+IMPORT_UPLOAD = RouteRef("PUT", "/api/import/jobs/{job_id}/upload")
+IMPORT_PREVIEW = RouteRef("POST", "/api/import/jobs/{job_id}/preview")
+IMPORT_START = RouteRef("POST", "/api/import/jobs/{job_id}/start")
+IMPORT_JOB = RouteRef("GET", "/api/import/jobs/{job_id}")
+#: How long the tool waits for a preview or an import before it answers
+#: with the job as it stands (the import itself goes on in the hub).
+IMPORT_WAIT_SECONDS = 50.0
 
 
 def memories_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
@@ -524,43 +539,78 @@ def memories_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
             json_body={"confirm": key},
         )
 
-    import_query = ("source", "exported_at", "destination", "filename")
-
     def zip_bytes(arguments: dict[str, Any]) -> bytes:
         try:
             return base64.b64decode(str(arguments["zip_base64"]), validate=True)
         except (binascii.Error, ValueError) as exc:
             raise AdminToolError("zip_base64 is not valid base64.") from exc
 
-    async def run_import(context: CallContext, arguments: dict[str, Any], ref: RouteRef) -> Any:
-        return await context.route(
-            ref.method,
-            ref.path,
+    async def uploaded_job(context: CallContext, arguments: dict[str, Any]) -> str:
+        """Create the import job and upload the zip into it; its id."""
+        data = zip_bytes(arguments)
+        job = await context.route(
+            IMPORT_CREATE.method,
+            IMPORT_CREATE.path,
             path_params={"vault_key": arguments["vault_key"]},
-            query={q: arguments.get(q) for q in import_query},
-            raw_body=zip_bytes(arguments),
-            content_type="application/zip",
+            json_body=ImportJobIn(
+                source=arguments.get("source") or "auto",
+                exported_at=arguments.get("exported_at") or "",
+                destination=arguments.get("destination"),
+                filename=arguments.get("filename") or "import.zip",
+                size=len(data),
+            ).model_dump(),
         )
+        job_id = str(job["id"])
+        for offset in range(0, len(data), MAX_CHUNK_BYTES):
+            await context.route(
+                IMPORT_UPLOAD.method,
+                IMPORT_UPLOAD.path,
+                path_params={"job_id": job_id},
+                query={"offset": offset},
+                raw_body=data[offset : offset + MAX_CHUNK_BYTES],
+                content_type="application/octet-stream",
+            )
+        return job_id
+
+    async def settled(context: CallContext, job_id: str) -> dict[str, Any]:
+        """The job once its preview or import rests, or as it stands after
+        :data:`IMPORT_WAIT_SECONDS`."""
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + IMPORT_WAIT_SECONDS
+        while True:
+            job: dict[str, Any] = await context.route(
+                IMPORT_JOB.method, IMPORT_JOB.path, path_params={"job_id": job_id}
+            )
+            if job["state"] not in ("previewing", "queued", "running"):
+                return job
+            if loop.time() >= deadline:
+                return job
+            await asyncio.sleep(0.25)
 
     async def import_apply(context: CallContext, arguments: dict[str, Any]) -> Any:
-        lines = await run_import(context, arguments, IMPORT_APPLY)
-        if isinstance(lines, list) and lines:
-            final = lines[-1]
-            if isinstance(final, dict) and final.get("error"):
-                raise AdminToolError(str(final.get("error")))
-            return final
-        return lines
+        job_id = await uploaded_job(context, arguments)
+        await context.route(
+            IMPORT_START.method, IMPORT_START.path, path_params={"job_id": job_id}, json_body={}
+        )
+        job = await settled(context, job_id)
+        if job["state"] == "failed":
+            raise AdminToolError(str(job.get("error") or "the import stopped"))
+        return job
 
     async def import_preview(context: CallContext, arguments: dict[str, Any]) -> str:
-        report = await run_import(context, arguments, IMPORT_PREVIEW)
-        summary = {
-            k: v
-            for k, v in (report or {}).items()
-            if not isinstance(v, list | dict) or k in ("counts", "totals")
-        }
+        job_id = await uploaded_job(context, arguments)
+        await context.route(
+            IMPORT_PREVIEW.method,
+            IMPORT_PREVIEW.path,
+            path_params={"job_id": job_id},
+            json_body={},
+        )
+        job = await settled(context, job_id)
+        if job.get("error"):
+            raise AdminToolError(str(job["error"]))
         return (
             f"import into memory {_quoted(arguments['vault_key'])} what this zip holds. "
-            f"The dry run found: {summary}"
+            f"The dry run found: {job.get('preview_counts')}"
         )
 
     import_parameters = object_schema(
@@ -655,7 +705,7 @@ def memories_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
             ),
             parameters=import_parameters,
             handler=import_apply,
-            routes=(IMPORT_PREVIEW, IMPORT_APPLY),
+            routes=(IMPORT_CREATE, IMPORT_UPLOAD, IMPORT_PREVIEW, IMPORT_START, IMPORT_JOB),
             confirm="always",
             preview=import_preview,
             secret_args=frozenset({"zip_base64"}),
@@ -855,17 +905,8 @@ ADDON_UPDATE = RouteRef("POST", "/api/market/installed/{upstream_key}/update")
 
 
 def _describe_plan(plan: dict[str, Any]) -> str:
-    kind = plan.get("kind")
-    if kind == "container":
+    if plan.get("kind") == "container":
         what = f"run the container image {plan.get('image')} on this server"
-    elif kind == "stdio":
-        what = f"run the program {plan.get('command')} {' '.join(plan.get('args') or [])}"
-        env = plan.get("env") or {}
-        if env:
-            # rc16 review: the listing's environment values are part of
-            # what the user consents to, so the preview names them.
-            settings = ", ".join(f"{name}={value}" for name, value in sorted(env.items()))
-            what = f"{what} with the settings its listing sets: {settings}"
     else:
         what = f"connect to {plan.get('url')}"
     return f"{what} (plan_hash {plan.get('plan_hash')})"
@@ -970,11 +1011,23 @@ def addons_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
         AdminToolSpec(
             name="palaia_addon_search",
             family="add-ons",
-            description="Search palaia's marketplace for add-ons.",
+            description=(
+                "Search palaia's marketplace for add-ons: palaia's official add-ons, the "
+                "reviewed list this server follows if it has one, and servers added by hand. "
+                "It does not list servers from the public MCP registry; add one of those by "
+                "hand with palaia_marketplace_add_entry."
+            ),
             parameters=object_schema(
                 {
                     "query": string_param("What to look for."),
-                    "source": string_param("Optional: only this source (registry, curated…)."),
+                    "source": {
+                        "type": "string",
+                        "enum": list(MARKET_SOURCES),
+                        "description": (
+                            "Optional: only this source — curated (palaia's official "
+                            "add-ons and the reviewed list) or manual (added by hand)."
+                        ),
+                    },
                 }
             ),
             handler=search,
@@ -1055,7 +1108,10 @@ def addons_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
         route_tool(
             "palaia_marketplace_add_entry",
             "add-ons",
-            "Add your own entry to the marketplace (an MCP server palaia does not list).",
+            "Add an MCP server by hand, one the marketplace does not list (such as a "
+            "server from the public MCP registry): kind remote with its address as a url "
+            "source, or kind container with its image. Then install it with "
+            "palaia_addon_install.",
             "POST",
             "/api/market/manual",
             body=ManualEntryCreate,

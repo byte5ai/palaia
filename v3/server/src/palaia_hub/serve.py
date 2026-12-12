@@ -66,13 +66,13 @@ from .gateway.settings_bridge import (
 )
 from .gateway.wiring import EngineVaultService
 from .hooks import HookStore
+from .importers.jobs import IMPORT_JOBS_RELATIVE_PATH, ImportJobManager
 from .index import VaultIndex
 from .market import (
     CuratedIndexClient,
     InstallService,
     ManualEntryStore,
     MarketService,
-    RemoteReachability,
 )
 from .messenger.refs import build_vault_ref_validator
 from .messenger.service import MessengerService
@@ -81,7 +81,6 @@ from .notifications import NotificationStore
 from .notifications.store import NOTIFICATIONS_RELATIVE_PATH
 from .oauth import AuthorizationServer, ResourceRegistry
 from .oauth.verifier import build_hub_auth, build_profile_auth, oauth_client_connected_hook
-from .registry import RegistryClient
 from .stash.service import StashService
 from .stash.store import StashStore
 from .telegram.api import BotApi, HttpBotApi
@@ -259,26 +258,28 @@ async def build_production_app(
     client_usage = ClientUsageStore(home or palaia_home())
     event_bus = EventBus()
 
-    # SPEC-303: the marketplace — official registry + curated index +
-    # manual entries. Always assembled (like `hook_store` above); it costs
-    # nothing until a client actually calls `/api/market/*`, unlike the
-    # curator, which runs a model.
+    # SPEC-303: the marketplace — curated index (the bundled official
+    # add-ons unless an operator configured one) + manual entries. Always
+    # assembled (like `hook_store` above); it costs nothing until a client
+    # actually calls `/api/market/*`, unlike the curator, which runs a model.
     # Both None by default (issue #409): no curated index, bundled entries.
     market_kwargs: dict[str, Any] = {
         "index_url": config.market.index_url,
         "public_key_b64": config.market.public_key,
     }
     market_service = MarketService(
-        registry_client=RegistryClient(cache_dir=home / "registry_cache" if home else None),
         curated_client=CuratedIndexClient(
             last_good_path=home / "market_curated_index.json" if home else None, **market_kwargs
         ),
         manual_store=ManualEntryStore(home / "market_manual.sqlite3" if home else None),
-        # Issue #735: registry listings are shown only when their server
-        # answers without a sign-in; results are cached next to the
-        # registry cache.
-        reachability=RemoteReachability(
-            cache_dir=(home or palaia_home()) / "registry_cache" / "reachability"
+    )
+    # Issue #782: imports run as the hub's own jobs, shared by the dashboard
+    # and every memory's MCP import-session tools; `create_app` resumes them.
+    import_jobs = ImportJobManager(
+        (home or palaia_home()) / IMPORT_JOBS_RELATIVE_PATH,
+        registry.get,
+        notify=lambda title, body: notification_store.create(
+            title=title, body=body, source="import"
         ),
     )
     indexes: dict[str, VaultIndex] = {}
@@ -310,6 +311,7 @@ async def build_production_app(
             index,
             similar_note_threshold=config.nudges.effective_similar_note_threshold,
             attribution=client_attribution(token_store),
+            import_jobs=import_jobs,
         )
         mounts.append(
             VaultMountConfig(
@@ -599,6 +601,7 @@ async def build_production_app(
         automation_store=automation_store,
         automation_outbox=automation_outbox,
         notification_store=notification_store,
+        import_jobs=import_jobs,
         client_usage=client_usage,
         curator_wiring=curator,
         upstream_service=upstream_service,

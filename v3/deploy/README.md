@@ -501,11 +501,16 @@ folders out: a restored hub downloads the model again on first use.
 ## Importing memory from another tool (issue #739)
 
 Most exports go in through the dashboard: **Memories › Import** takes a zip
-of up to 16 MB, shows what would be created and what cannot be taken, and
-imports on your go. A connected AI tool can do the same through the import
-tools (see [`docs/import-mappings.md`](../docs/import-mappings.md#ways-to-run-an-import)).
-For a bigger export, run the `palaia import` command inside the container.
-It reads a zip, so zip a folder export first.
+or one export file of up to 8 GB (issue #782), uploads it in chunks to the
+data volume (`/data/import-jobs/`), checks the free disk space first, shows
+what would be created and what cannot be taken, and imports on your go. The
+import runs as a job of the hub: closing the browser stops nothing, a
+restart or update of the container resumes it without duplicates, and its
+end is reported in the notifications. A connected AI tool can do the same
+through import sessions (see
+[`docs/import-mappings.md`](../docs/import-mappings.md#ways-to-run-an-import)).
+Without the dashboard, run the `palaia import` command inside the
+container. It reads a zip, so zip a folder export first.
 
 ```bash
 # 1. Find the folder of the memory to import into (one name/path pair per memory).

@@ -142,10 +142,47 @@ export interface CloseVaultResult {
 }
 
 /** `GET /api/vaults/import-sources` — `palaia_hub.import_api.ImportSourcesOut`
- * (issue 739): the tools an import can read, and the upload cap in bytes. */
+ * (issue 739, 782): the tools an import can read, the largest import in
+ * bytes (the hub checks its free disk space on top) and the upload's chunk size. */
 export interface ImportSources {
   sources: { name: string; label: string }[];
   max_upload_bytes: number;
+  chunk_bytes: number;
+}
+
+/** Counts of an import job's preview or apply. */
+export interface ImportCounts {
+  created: number;
+  already_imported: number;
+  not_written: number;
+  unmappable: number;
+  total: number;
+}
+
+/** `palaia_hub.import_api.ImportJobOut` (issue 782): one import, run by the
+ * hub independent of the browser — the upload, the preview, the apply. */
+export interface ImportJob {
+  id: string;
+  vault: string;
+  source: string;
+  transport: "upload" | "session";
+  origin: string;
+  state: "open" | "previewing" | "queued" | "running" | "done" | "failed" | "cancelled";
+  upload_name: string;
+  upload_size: number;
+  upload_received: number;
+  staged: boolean;
+  staged_files: number;
+  done: number;
+  total: number;
+  detected_source: string | null;
+  preview_counts: ImportCounts | null;
+  counts: ImportCounts | null;
+  error: string | null;
+  candidates: { name: string; label: string }[] | null;
+  resumed: number;
+  created_at: string;
+  finished_at: string | null;
 }
 
 /** One source file's outcome — `palaia_hub.gateway.vault_protocol.
@@ -174,38 +211,6 @@ export interface ImportReport {
   total: number;
   items: ImportReportItem[];
   skipped: { source_path: string; reason: string }[];
-}
-
-/** What a 409 from the import says: the files match these sources equally
- * well, so the person picks one. */
-export interface ImportAmbiguity {
-  detail: string;
-  candidates: { name: string; label: string }[];
-}
-
-/** The choices an import upload carries as query parameters. */
-export interface ImportChoice {
-  source: string;
-  filename?: string;
-}
-
-/** One line of the apply's stream: progress, the report, or a failure. */
-type ImportStreamLine =
-  | { done: number; total: number }
-  | { report: ImportReport }
-  | { error: string };
-
-/** The apply's stream ended without a report: the hub failed half-way
- * (`reason` says how), or the connection dropped (`reason` is null; the hub
- * may still be importing). Items written before stay imported. */
-export class ImportInterruptedError extends Error {
-  readonly reason: string | null;
-
-  constructor(reason: string | null) {
-    super(reason ?? "the import's connection ended before its report");
-    this.name = "ImportInterruptedError";
-    this.reason = reason;
-  }
 }
 
 export interface NoteSummary {
@@ -567,8 +572,11 @@ export interface NotificationRecord {
  * `palaia_hub.market.models.MarketEntry`. */
 export type MarketEntryKind =
   "remote" | "container" | "mcpb" | "skill" | "plugin";
-export type MarketProvenance = "registry" | "curated" | "manual";
-export type MarketSourceType = "registry_ref" | "image" | "url";
+/** `curated`: palaia's official add-ons (bundled with the release) or the
+ * signed index this hub follows; `manual`: added here by hand. The official
+ * MCP registry is no source (owner decision 2026-12-12, SPEC-303). */
+export type MarketProvenance = "curated" | "manual";
+export type MarketSourceType = "image" | "url";
 
 export interface MarketSourceLocator {
   type: MarketSourceType;
@@ -623,13 +631,7 @@ export interface MarketSearchResult {
  * is bound to `plan_hash`: an install whose plan no longer matches is
  * refused with a 409. */
 export interface PlanPreview {
-  kind: "stdio" | "http" | "container";
-  /** `stdio`: the exact executable and its arguments. */
-  command: string | null;
-  args: string[];
-  /** `stdio`: the settings (environment values) the listing passes to the
-   * program — bound to `plan_hash` like the command (rc16 review). */
-  env: Record<string, string>;
+  kind: "http" | "container";
   /** `http`: the address the hub will connect to. */
   url: string | null;
   /** `container`: the image that will be pulled and run. */
@@ -1229,47 +1231,6 @@ async function failWith(path: string, response: Response): Promise<never> {
   throw new ApiError(path, response.status, body);
 }
 
-/** The hub answered, but its stream of lines broke off before it ended: the
- * connection dropped, or the last line arrived cut in half. The lines read
- * before were handed over. */
-class StreamBrokenError extends Error {
-  constructor(path: string, cause: unknown) {
-    super(`${path}: the answer broke off`, { cause });
-    this.name = "StreamBrokenError";
-  }
-}
-
-/**
- * Send a file as the body and read the answer as JSON lines, handing each to
- * `onLine` as it arrives (the import's apply streams its progress, issue
- * 739). Refusals throw `ApiError` like every other call; an answer that
- * breaks off half-way throws `StreamBrokenError` (issue 765), so the caller
- * can tell it from a hub that never answered.
- */
-async function postFileForLines(
-  path: string,
-  upload: { data: Blob; contentType: string },
-  onLine: (line: unknown) => void,
-): Promise<void> {
-  const headers: Record<string, string> = {
-    Accept: "application/x-ndjson",
-    "Content-Type": upload.contentType,
-  };
-  const token = readCookie(CSRF_COOKIE);
-  if (token) headers[CSRF_HEADER] = token;
-  const response = await fetch(`${API_BASE}${path}`, {
-    method: "POST",
-    headers,
-    body: upload.data,
-  });
-  if (!response.ok) await failWith(path, response);
-  try {
-    await readLines(response, onLine);
-  } catch (cause) {
-    throw new StreamBrokenError(path, cause);
-  }
-}
-
 /** `POST` with no body and read the answer as JSON lines (an AI tool's
  * install streams its output, SPEC-701). */
 async function postForLines(path: string, onLine: (line: unknown) => void): Promise<void> {
@@ -1591,45 +1552,36 @@ export const api = {
     getJson<IndexStatus>(`/api/vaults/${seg(vaultKey)}/index_status`),
   /** Issue 739: the import screen's choices — sources and upload cap. */
   importSources: () => getJson<ImportSources>("/api/vaults/import-sources"),
-  /** Issue 739: what importing this zip into `vaultKey` would do; writes
-   * nothing. 409 carries an `ImportAmbiguity`, 413 says the zip is too big. */
-  importPreview: (vaultKey: string, file: Blob, options: ImportChoice) =>
-    request<ImportReport>(
-      `/api/vaults/${seg(vaultKey)}/import/preview${queryString({ ...options })}`,
-      { method: "POST", upload: { data: file, contentType: "application/zip" } },
-    ),
-  /** Issue 739: import it. `onProgress` hears each item as the hub writes it;
-   * the promise ends with the report. Refused like the preview; a stream
-   * that ends or breaks off without a report throws `ImportInterruptedError`. */
-  importApply: async (
+  /** Issue 782: the memory's import jobs, newest first. */
+  importJobs: (vaultKey: string) =>
+    getJson<ImportJob[]>(`/api/vaults/${seg(vaultKey)}/import/jobs`),
+  /** Issue 782: a new import of one file (a zip or one export file). 413 over
+   * the cap, 507 when the hub's disk has no room for it. */
+  createImportJob: (
     vaultKey: string,
-    file: Blob,
-    options: ImportChoice,
-    onProgress?: (done: number, total: number) => void,
-  ): Promise<ImportReport> => {
-    const path = `/api/vaults/${seg(vaultKey)}/import/apply${queryString({ ...options })}`;
-    let report: ImportReport | null = null;
-    let failure: string | null = null;
-    try {
-      await postFileForLines(
-        path,
-        { data: file, contentType: "application/zip" },
-        (line) => {
-          const value = line as ImportStreamLine;
-          if ("report" in value) report = value.report;
-          else if ("error" in value) failure = value.error;
-          else onProgress?.(value.done, value.total);
-        },
-      );
-    } catch (err) {
-      // Issue 765: the hub answers only once the import runs, and a browser
-      // that goes away does not stop it. A connection lost after that is an
-      // interrupted import (it may still be running), not an unreachable hub.
-      if (!(err instanceof StreamBrokenError)) throw err;
-    }
-    if (report) return report;
-    throw new ImportInterruptedError(failure);
-  },
+    body: { source: string; filename: string; size: number; exported_at?: string },
+  ) => postJson<ImportJob>(`/api/vaults/${seg(vaultKey)}/import/jobs`, body),
+  /** Issue 782: one chunk of the upload at `offset`. 409 carries the job,
+   * whose `upload_received` says where the upload stands. */
+  uploadImportChunk: (jobId: string, offset: number, chunk: Blob) =>
+    request<ImportJob>(`/api/import/jobs/${seg(jobId)}/upload${queryString({ offset })}`, {
+      method: "PUT",
+      upload: { data: chunk, contentType: "application/octet-stream" },
+    }),
+  importJob: (jobId: string) => getJson<ImportJob>(`/api/import/jobs/${seg(jobId)}`),
+  /** Issue 782: start the preview (it runs on the hub; poll the job). */
+  previewImportJob: (jobId: string, source?: string) =>
+    postJson<ImportJob>(
+      `/api/import/jobs/${seg(jobId)}/preview${queryString({ source: source ?? "" })}`,
+      {},
+    ),
+  /** Issue 782: start the import (it runs on the hub, also with the browser closed). */
+  startImportJob: (jobId: string) =>
+    postJson<ImportJob>(`/api/import/jobs/${seg(jobId)}/start`, {}),
+  importJobReport: (jobId: string, kind: "preview" | "apply") =>
+    getJson<ImportReport>(`/api/import/jobs/${seg(jobId)}/report${queryString({ kind })}`),
+  cancelImportJob: (jobId: string) =>
+    request<ImportJob>(`/api/import/jobs/${seg(jobId)}`, { method: "DELETE" }),
 
   // ---- SPEC-504: the local-only first-run funnel ----
   funnelStatus: () => getJson<FunnelStatus>("/api/funnel/status"),

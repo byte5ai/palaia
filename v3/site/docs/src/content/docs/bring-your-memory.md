@@ -34,7 +34,8 @@ you don't need to know the details below.
   guessing and leaving your notes out.
 - **It only adds.** Notes land in their own folder, `imported/<source>/`,
   in the memory you chose. What a chat app or a memory service remembered
-  about you (claude.ai, ChatGPT, Gemini, MemPalace, Mem0) comes in as
+  about you (claude.ai, ChatGPT, Gemini, MemPalace, Mem0, Zep, Supermemory,
+  OpenClaw's LanceDB memory and other memory services) comes in as
   short entries listed under **To file** in Memories, for a background
   process to file into notes (see [Your memory](/memory/)). That process
   runs an AI model, so it starts once you choose one under
@@ -59,16 +60,16 @@ Your AI picks the one that fits; you can also take one yourself.
 
 - **Your AI reads the files.** When the AI can read files on the computer
   that holds your old memory (Claude Code, Codex, Gemini CLI and similar),
-  it reads them and sends them to palaia. For a note app's library, or an
-  export too big for one go, it sends you to the dashboard or the command
-  line instead, which take the whole export at once so links between notes
-  keep working.
-- **Upload a zip in the dashboard.** When you use your AI only in a browser
-  or on your phone, zip the export and upload it under **Memories ›
-  Import**. You see the same preview and import with one click (a zip of up
-  to 16 MB, at most 8 MB per file in it). If the connection drops during
-  the import, the page says palaia may still be importing; check again
-  before you start it once more.
+  it reads them and sends them to palaia. A note app's library, or an
+  export too big for one go, it sends in batches of one import session:
+  palaia treats them as one import, so links between notes keep working.
+  The import runs on your hub, also after the chat has ended.
+- **Upload the export in the dashboard.** When you use your AI only in a
+  browser or on your phone, upload the export (a zip of the folder, or the
+  one export file) under **Memories › Import**. You see the same preview
+  and import with one click (up to 8 GB, as long as your hub has the disk
+  space). The hub imports on its own: you can close the page, and you get
+  a notification when it is done.
 - **The command line on your hub.** If you can open a terminal on the
   machine that runs palaia, `palaia import <source> <folder, zip or file>
   --vault <memory folder> --dry-run` shows the preview; run it again
@@ -104,17 +105,23 @@ at all.
 | MemPalace facts (its knowledge graph) | supported | A listing of its facts, which your AI makes with MemPalace's own tools. |
 | MemPalace drawers | supported | The folder `mempalace export` writes. |
 | Mem0 | supported | A listing your AI helps you make on your own computer, so your key stays there. |
-| Zep | on demand | — |
-| Supermemory | on demand | — |
-| OpenClaw LanceDB memory (`memory-lancedb` plugin) | on demand | — |
-| Letta agent file (`.af`) | on demand | — |
-| Hermes memory providers (Honcho, Hindsight, Supermemory, OpenViking, Holographic) | on demand | — |
+| Zep | supported | A listing your AI helps you make on your own computer with Zep's own tools, so your key stays there. |
+| Graphiti | supported | A listing made where your app runs, with Graphiti's own read functions. |
+| Supermemory | supported | A listing your AI helps you make on your own computer, so your key stays there. |
+| OpenClaw LanceDB memory (`memory-lancedb` plugin) | supported | A listing your AI makes with OpenClaw's `openclaw ltm list` on your computer, one file per agent. |
+| OpenClaw Honcho memory (`openclaw-honcho` plugin) | supported | A listing your AI helps you make on your own computer, as for Honcho with Hermes. |
+| OpenClaw standing intents | supported | A listing your AI makes from OpenClaw's running Gateway on your computer, one file per agent; its key stays there. |
+| Letta agent file (`.af`) | supported | The `.af` file Letta exports; its memory blocks come in, not the chat history. |
+| Hermes memory provider Honcho | supported | A listing your AI helps you make on your own computer, so your key stays there. |
+| Hermes memory provider Hindsight | supported | A listing made with Hindsight's own command-line tool. |
+| Hermes memory provider OpenViking | supported | The package OpenViking's own `ov export` writes. |
+| Hermes memory provider Holographic | supported | A listing made with Holographic's own memory map where Hermes runs. |
 | Claude Code | supported | Its memory and instruction files in `~/.claude/` and in your projects. |
 | OpenAI Codex | supported | Its memories in `~/.codex/`. |
 | Gemini CLI | supported | `GEMINI.md` and its memories in `~/.gemini/`. |
 | Cline | supported | The memory bank and rule files in your project. |
 | Cursor | supported | The rule files in your project. |
-| OpenClaw | supported | The memory files of its workspace, `~/.openclaw/workspace`. |
+| OpenClaw | supported | The memory files of every agent's workspace, its memory-wiki and Knowledge vaults, all under `~/.openclaw`. |
 | Hermes Agent | supported | Its memory files in `~/.hermes/memories/`. |
 | Letta | supported | The agent's memory folder in `~/.letta/agents/`. |
 | Windsurf rules | supported | The rule files, as plain Markdown. |
@@ -125,15 +132,16 @@ at all.
 | Windsurf memories | no way out | — |
 | Obsidian | supported | Your library folder. |
 | Logseq | supported | Your graph folder. |
-| Logseq DB version | supported | Its export as standard Markdown. |
+| Logseq DB version | supported | Its Markdown Mirror (desktop app: Settings, Markdown Mirror), the graph's `mirror/markdown/` folder. |
 | Foam | supported | Your workspace folder. |
 | Dendron | supported | Your workspace folder. |
-| Joplin | supported | An export as Markdown (not JEX). |
+| Joplin | supported | An export as Markdown. |
+| Joplin JEX | supported | A JEX file unpacked into a folder, or Joplin's RAW export. |
 | Notion | supported | Notion's export as Markdown & CSV, in one import: the dashboard or the command line. |
 | Evernote | supported | `.enex` files exported from the Evernote desktop app. |
 | Roam Research | supported | Its JSON export. |
-| Bear | supported | Its notes exported as Markdown. |
-| Apple Notes | supported | Notes exported as Markdown (macOS 26 / iOS 26 and later). |
+| Bear | supported | A Bear backup (`.bear2bk`): File, Backup Notes. |
+| Apple Notes | supported | The folder palaia's export script writes on your Mac; your AI gives you the script. |
 | Any Markdown folder | supported | Any folder of `.md` files. |
 
 Attachments (images, PDFs) don't come along; the preview names each one

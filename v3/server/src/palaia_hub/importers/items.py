@@ -21,6 +21,26 @@ The loaders here are the only code that reads untrusted input:
 
 Every :class:`SourceItem` a loader returns is therefore UTF-8 text without
 NUL bytes; :attr:`SourceItem.text` decodes it.
+
+Two kinds of item stay on disk, so memory stays bounded whatever the size
+of the import. Their item carries the file (:attr:`SourceItem.file`) and
+empty ``content``:
+
+- a file with a suffix in :data:`STREAM_SUFFIXES` that is over the per-file
+  cap but within :attr:`ImportLimits.max_stream_bytes` (issue #760: an
+  Evernote ``.enex`` of up to 2 GB) is *streamed*: the source reads it with
+  :meth:`SourceItem.open`, a piece at a time, and :attr:`SourceItem.text`
+  is empty;
+- every file of a folder loaded with ``lazy=True`` (an import job's staged
+  files, which nothing changes while the job runs) is checked like any
+  other and then read again only when a source asks for it
+  (:attr:`SourceItem.text`, :attr:`SourceItem.data`), so a multi-gigabyte
+  export never sits in memory as a whole (rc16 review).
+
+Sources therefore read an item through :attr:`SourceItem.text`,
+:attr:`SourceItem.data`, :meth:`SourceItem.open` or :meth:`SourceItem.head`,
+never through ``content``, which holds only what a transport carried in
+memory.
 """
 
 from __future__ import annotations
@@ -32,7 +52,7 @@ import struct
 import zipfile
 import zlib
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from typing import BinaryIO
@@ -127,6 +147,10 @@ _READ_CHUNK = _MIB
 #: zipfile inflates deflate in bounded steps, but bzip2 and LZMA in one go.
 _BOUNDED_METHODS = frozenset({zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED})
 
+#: Suffixes of exports a source reads as a stream (one ``<note>`` at a
+#: time, issue #760); only these may exceed the per-file cap.
+STREAM_SUFFIXES = frozenset({".enex"})
+
 #: The DOS epoch zip writers store when they know no time; not a real mtime.
 _ZIP_NO_TIME = (1980, 1, 1, 0, 0, 0)
 #: Zip "extended timestamp" extra field (Info-ZIP, macOS): UTC unix mtime.
@@ -151,6 +175,10 @@ class ImportLimits:
     max_item_bytes: int
     #: Most bytes of file content in one call (uncompressed).
     max_total_bytes: int
+    #: Largest file of a :data:`STREAM_SUFFIXES` type that is kept on disk
+    #: and streamed instead of read (0: none; such a file obeys the per-file
+    #: cap like any other).
+    max_stream_bytes: int = 0
 
     def describe(self) -> str:
         return (
@@ -159,8 +187,20 @@ class ImportLimits:
         )
 
 
-#: The CLI reads a folder or zip on the hub's own disk: generous caps.
-CLI_LIMITS = ImportLimits(max_items=200_000, max_item_bytes=16 * _MIB, max_total_bytes=2048 * _MIB)
+_GIB = 1024 * _MIB
+
+#: The CLI reads a folder or zip on the hub's own disk: generous caps; an
+#: ENEX export up to 4 GB is streamed (issue #760).
+CLI_LIMITS = ImportLimits(
+    max_items=200_000,
+    max_item_bytes=16 * _MIB,
+    max_total_bytes=8 * _GIB,
+    max_stream_bytes=4 * _GIB,
+)
+#: An import job (issue #782): files staged on the hub's data volume, by a
+#: chunked dashboard upload or an agent's import session. Same as the CLI;
+#: the free disk space is checked before anything is staged or written.
+JOB_LIMITS = CLI_LIMITS
 #: A connected agent's batch arrives inside one MCP tool call.
 BATCH_LIMITS = ImportLimits(max_items=200, max_item_bytes=1 * _MIB, max_total_bytes=4 * _MIB)
 #: A zip uploaded through the dashboard (uncompressed content).
@@ -178,8 +218,16 @@ class SourceItem:
     """
 
     path: str
+    #: The bytes a transport carried in memory; empty for an item on disk
+    #: (:attr:`file`). Sources read :attr:`data` or :attr:`text` instead.
     content: bytes
     mtime: datetime | None = None
+    #: The file on disk that holds the item (see the module doc); then
+    #: ``content`` is empty and every reader below reads the file.
+    file: Path | None = None
+    #: A file too large to read whole (:data:`STREAM_SUFFIXES`): only
+    #: :meth:`open` and :meth:`head` read it, :attr:`text` is empty.
+    streamed: bool = False
 
     def __post_init__(self) -> None:
         if normalize_item_path(self.path) != self.path:
@@ -191,9 +239,39 @@ class SourceItem:
             raise ValueError(f"mtime of {self.path!r} must be timezone-aware")
 
     @property
+    def data(self) -> bytes:
+        """The content: in memory, or read from :attr:`file` now (nothing is
+        kept); empty for a streamed item, which a source reads with
+        :meth:`open`."""
+        if self.file is None:
+            return self.content
+        if self.streamed:
+            return b""
+        return self.file.read_bytes()
+
+    @property
     def text(self) -> str:
-        """The content as text (loaders only return UTF-8 items)."""
-        return self.content.decode("utf-8")
+        """The content as text (loaders only return UTF-8 items); empty for a
+        streamed item, which a source reads with :meth:`open`."""
+        return self.data.decode("utf-8")
+
+    @property
+    def size(self) -> int:
+        """Bytes of content, on disk for a streamed item."""
+        return self.file.stat().st_size if self.file is not None else len(self.content)
+
+    def open(self) -> BinaryIO:
+        """The content as a binary stream, also for an item held in memory."""
+        if self.file is not None:
+            return self.file.open("rb")
+        return io.BytesIO(self.content)
+
+    def head(self, count: int) -> str:
+        """The first ``count`` bytes as text (a cut character is dropped)."""
+        if self.file is None:
+            return self.content[:count].decode("utf-8", errors="ignore")
+        with self.file.open("rb") as handle:
+            return handle.read(count).decode("utf-8", errors="ignore")
 
     @property
     def name(self) -> str:
@@ -219,7 +297,7 @@ class LoadResult:
 
     @property
     def total_bytes(self) -> int:
-        return sum(len(item.content) for item in self.items)
+        return sum(item.size for item in self.items)
 
 
 def normalize_item_path(raw: str) -> str:
@@ -339,6 +417,30 @@ def items_from_batch(
     return result
 
 
+def _streamed_item(
+    relative: str, absolute: Path, size: int, mtime: datetime, limits: ImportLimits
+) -> SourceItem | SkippedItem | None:
+    """A file of a :data:`STREAM_SUFFIXES` type over the per-file cap, as an
+    item that stays on disk; ``None`` for any other file (read as usual)."""
+    if size <= limits.max_item_bytes or PurePosixPath(relative).suffix.lower() not in (
+        STREAM_SUFFIXES
+    ):
+        return None
+    if size > limits.max_stream_bytes:
+        cap = replace(limits, max_item_bytes=max(limits.max_stream_bytes, limits.max_item_bytes))
+        return SkippedItem(relative, _too_large(size, cap))
+    with absolute.open("rb") as handle:
+        head = handle.read(_STREAM_SNIFF_BYTES)
+    if b"\x00" in head:
+        return SkippedItem(relative, UNDECODABLE_REASON)
+    return SourceItem(path=relative, content=b"", mtime=mtime, file=absolute, streamed=True)
+
+
+#: How much of a streamed file is checked for text up front; the source's
+#: parser checks the rest as it reads.
+_STREAM_SNIFF_BYTES = 64 * 1024
+
+
 def _ignored_raw(path: str) -> bool:
     """:func:`is_ignored` for a path not normalised yet; an unsafe one is
     never ignored, so it is reported."""
@@ -364,10 +466,18 @@ def items_from_file(
     if is_ignored(path.name) or (wants is not None and not wants(path.name)):
         return result
     info = path.stat()
+    mtime = datetime.fromtimestamp(info.st_mtime, tz=UTC).replace(microsecond=0)
+    streamed = _streamed_item(path.name, path, info.st_size, mtime, limits)
+    if streamed is not None:
+        if isinstance(streamed, SourceItem):
+            _check_total(info.st_size, limits)
+            result.items.append(streamed)
+        else:
+            result.skipped.append(streamed)
+        return result
     if info.st_size > limits.max_item_bytes:
         result.skipped.append(SkippedItem(path.name, _too_large(info.st_size, limits)))
         return result
-    mtime = datetime.fromtimestamp(info.st_mtime, tz=UTC).replace(microsecond=0)
     outcome = make_item(path.name, path.read_bytes(), mtime, limits=limits)
     if isinstance(outcome, SkippedItem):
         result.skipped.append(outcome)
@@ -382,12 +492,19 @@ def items_from_directory(
     *,
     limits: ImportLimits = CLI_LIMITS,
     wants: PathFilter | None = None,
+    lazy: bool = False,
 ) -> LoadResult:
     """Read every file under ``root`` into a :class:`LoadResult`.
 
     Symbolic links (files and folders) are reported and never followed;
     files ``wants`` rejects are not read at all. Items come back sorted by
     path, part by part.
+
+    With ``lazy`` each file is checked as usual and then left on disk: its
+    item is read again whenever a source reads it, so the load holds no
+    file's content. Only for a folder nothing changes while the import
+    runs (an import job's staged files): a file edited in between would be
+    read as it is then.
     """
     if not root.is_dir():
         raise FileNotFoundError(f"import source folder {str(root)!r} does not exist")
@@ -401,6 +518,17 @@ def items_from_directory(
         except OSError as exc:
             result.skipped.append(SkippedItem(relative, f"cannot read file: {exc.strerror}"))
             continue
+        mtime = datetime.fromtimestamp(info.st_mtime, tz=UTC).replace(microsecond=0)
+        streamed = _streamed_item(relative, absolute, info.st_size, mtime, limits)
+        if isinstance(streamed, SkippedItem):
+            result.skipped.append(streamed)
+            continue
+        if streamed is not None:
+            total += info.st_size
+            _check_total(total, limits)
+            result.items.append(streamed)
+            _check_count(len(result.items), limits)
+            continue
         if info.st_size > limits.max_item_bytes:
             result.skipped.append(SkippedItem(relative, _too_large(info.st_size, limits)))
             continue
@@ -409,14 +537,13 @@ def items_from_directory(
         except OSError as exc:
             result.skipped.append(SkippedItem(relative, f"cannot read file: {exc.strerror}"))
             continue
-        mtime = datetime.fromtimestamp(info.st_mtime, tz=UTC).replace(microsecond=0)
         outcome = make_item(relative, content, mtime, limits=limits)
         if isinstance(outcome, SkippedItem):
             result.skipped.append(outcome)
             continue
         total += len(content)
         _check_total(total, limits)
-        result.items.append(outcome)
+        result.items.append(replace(outcome, content=b"", file=absolute) if lazy else outcome)
         _check_count(len(result.items), limits)
     result.items.sort(key=lambda item: path_sort_key(item.path))
     result.skipped.sort(key=lambda item: path_sort_key(item.source_path))
@@ -545,6 +672,127 @@ def items_from_zip(
     return result
 
 
+def extract_zip(
+    source: Path,
+    dest: Path,
+    *,
+    limits: ImportLimits,
+    wants: PathFilter | None = None,
+    budget: Callable[[int], None] | None = None,
+    guard: Callable[[int], None] | None = None,
+) -> list[SkippedItem]:
+    """Unpack a zip to ``dest`` under the rules of :func:`items_from_zip`.
+
+    For an import job (issue #782), whose files are staged on disk rather
+    than held in memory: the same path, link, encryption, compression,
+    binary-suffix and size checks, the same caps (every entry looked at and
+    every byte inflated counts), the same "zip of one folder" rule. An
+    entry of a :data:`STREAM_SUFFIXES` type may be as large as
+    ``limits.max_stream_bytes``. Each entry is copied a piece at a time and
+    cut off past its cap. Returns the entries not unpacked, with reasons.
+
+    Before anything is written, ``budget`` hears the bytes the entries to
+    unpack declare (at most the size cap); before each piece is written,
+    ``guard`` hears the bytes still to come (at least that piece, since a
+    header may understate its entry). Either raises to stop the unpacking
+    (rc16 review: a small zip must not fill the disk); what was written
+    stays for the caller to remove.
+    """
+    skipped: list[SkippedItem] = []
+    try:
+        archive = zipfile.ZipFile(source)
+    except zipfile.BadZipFile as exc:
+        raise ImportLimitError(f"the upload is not a readable zip file ({exc})") from exc
+    with archive:
+        entries: list[tuple[str, zipfile.ZipInfo]] = []
+        folders: list[str] = []
+        for info in archive.infolist():
+            try:
+                relative = normalize_item_path(info.filename)
+            except UnsafePathError:
+                if not info.is_dir():
+                    skipped.append(SkippedItem(info.filename, UNSAFE_PATH_REASON))
+                continue
+            if info.is_dir():
+                folders.append(relative)
+            elif not is_ignored(relative):
+                entries.append((relative, info))
+        prefix = _common_root([relative for relative, _ in entries], folders)
+        # What will be unpacked, decided from the central directory alone.
+        planned: list[tuple[str, zipfile.ZipInfo, int]] = []
+        count = 0
+        for relative, info in entries:
+            path = relative[len(prefix) :] if prefix else relative
+            if wants is not None and not wants(path):
+                continue
+            count += 1
+            _check_count(count, limits)
+            streamable = PurePosixPath(path).suffix.lower() in STREAM_SUFFIXES
+            cap = (
+                max(limits.max_stream_bytes, limits.max_item_bytes)
+                if streamable
+                else (limits.max_item_bytes)
+            )
+            reason: str | None = None
+            if _zip_is_symlink(info):
+                reason = SYMLINK_REASON
+            elif info.flag_bits & 0x1:
+                reason = "encrypted zip entry; cannot read it"
+            elif info.compress_type not in _BOUNDED_METHODS:
+                reason = COMPRESSION_REASON
+            elif info.file_size > cap:
+                reason = _too_large(info.file_size, replace(limits, max_item_bytes=cap))
+            else:
+                reason = _binary_reason(path)
+            if reason is not None:
+                skipped.append(SkippedItem(path, reason))
+                continue
+            planned.append((path, info, cap))
+        declared = min(sum(info.file_size for _, info, _ in planned), limits.max_total_bytes)
+        if budget is not None:
+            budget(declared)
+        total = 0
+        for path, info, cap in planned:
+            target = dest / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            inflated = 0
+            error: Exception | None = None
+            try:
+                with archive.open(info) as handle, target.open("wb") as out:
+                    while inflated <= cap:
+                        chunk = handle.read(min(_READ_CHUNK, cap + 1 - inflated))
+                        if not chunk:
+                            break
+                        _check_total(total + inflated + len(chunk), limits)
+                        if guard is not None:
+                            guard(max(declared - total - inflated, len(chunk)))
+                        out.write(chunk)
+                        inflated += len(chunk)
+            except _ZIP_READ_ERRORS as exc:
+                error = exc
+            total += inflated
+            if error is not None or inflated > cap:
+                target.unlink(missing_ok=True)
+                skipped.append(
+                    SkippedItem(
+                        path,
+                        f"cannot read this zip entry ({error})"
+                        if error is not None
+                        else _too_large(inflated, replace(limits, max_item_bytes=cap)),
+                    )
+                )
+                continue
+            mtime = _zip_mtime(info)
+            if mtime is not None:
+                stamp = mtime.timestamp()
+                os.utime(target, (stamp, stamp))
+    skipped.sort(key=lambda item: path_sort_key(item.source_path))
+    return skipped
+
+
+_ZIP_READ_ERRORS = (zipfile.BadZipFile, zlib.error, NotImplementedError, RuntimeError, EOFError)
+
+
 def _open_binary(source: Path | BinaryIO) -> BinaryIO:
     if isinstance(source, Path):
         return io.BytesIO(source.read_bytes())
@@ -666,7 +914,9 @@ __all__ = [
     "COMPRESSION_REASON",
     "IGNORED_FILES",
     "IGNORED_FOLDERS",
+    "JOB_LIMITS",
     "NESTED_ARCHIVE_REASON",
+    "STREAM_SUFFIXES",
     "SYMLINK_REASON",
     "TEXT_SUFFIXES",
     "UNDECODABLE_REASON",
@@ -679,6 +929,7 @@ __all__ = [
     "SourceItem",
     "UnsafePathError",
     "check_limits",
+    "extract_zip",
     "is_ignored",
     "item_from_text",
     "items_from_batch",

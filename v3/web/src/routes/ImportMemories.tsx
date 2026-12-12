@@ -1,22 +1,22 @@
 /**
- * Memories › Import (issue 739): a zip of another tool's memory, into one of
- * palaia's memories.
+ * Memories › Import (issue 739, 782): another tool's export, into one of
+ * palaia's memories, as an import job of the hub.
  *
- * Choose the memory and the tool (or let palaia recognise it), pick the zip,
- * Check: the hub's preview (`POST /api/vaults/{key}/import/preview`) says
- * what would be created, what was imported before, and every file it cannot
- * take with the reason. Import sends the same zip again for real
- * (`…/import/apply`), and the button counts along as the hub writes. Changing
- * the memory, the tool or the file drops the preview, and the answer of a
- * check still on its way for the old choice (issue 765); Import sends the
- * memory, zip and choices its preview checked, so what is imported is always
- * what was checked. The import is the hub's import core, the same as
- * `palaia import` and the agents' import tools.
+ * Choose the memory and the tool (or let palaia recognise it), pick the
+ * export (a zip, or one export file such as an Evernote .enex). Check
+ * uploads it in chunks to the hub (`/api/vaults/{key}/import/jobs`, then
+ * `PUT /api/import/jobs/{id}/upload`) and starts the hub's preview; the
+ * screen polls the job. Import starts the apply, which the hub runs on its
+ * own: closing the browser stops nothing, and the job's progress and report
+ * are here again when the page is opened later (the newest job of the
+ * memory is shown). An upload cut off half-way continues from where it
+ * stands when the same file is chosen again. The end is also reported in
+ * the notification center.
  *
  * The page speaks the browser's language (issue 704) and is its own page
  * rather than a tab, so the English Memories tabs never sit above German.
  */
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 
 import {
   Button,
@@ -33,14 +33,8 @@ import {
   PageHeader,
   Table,
 } from "../components";
-import type {
-  ImportAmbiguity,
-  ImportChoice,
-  ImportReport,
-  ImportSources,
-  VaultSummary,
-} from "../lib/api/client";
-import { ApiError, api, ImportInterruptedError } from "../lib/api/client";
+import type { ImportJob, ImportReport, ImportSources, VaultSummary } from "../lib/api/client";
+import { ApiError, api } from "../lib/api/client";
 import { describeApiError } from "../lib/errors";
 import { browserLocale, type Locale, useLocale, useMessages } from "../lib/i18n";
 import { LocaleProvider } from "../lib/LocaleProvider";
@@ -49,18 +43,23 @@ import "./memories.css";
 
 const AUTO = "auto";
 const MIB = 1024 * 1024;
+/** How often the screen asks the hub how a running job stands. */
+export const POLL_MS = 1000;
 
-/** "16 MB" / "2.5 MB" ("2,5 MB" in German). */
-function megabytes(bytes: number, locale: Locale): string {
-  const value = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(bytes / MIB);
-  return `${value} MB`;
+/** "16 MB" / "2.5 MB" ("2,5 MB" in German); "1.5 GB" from a gigabyte on. */
+function size(bytes: number, locale: Locale): string {
+  const gib = bytes >= 1024 * MIB;
+  const value = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(
+    bytes / (gib ? 1024 * MIB : MIB),
+  );
+  return `${value} ${gib ? "GB" : "MB"}`;
 }
 
-function ambiguityOf(err: unknown): ImportAmbiguity["candidates"] | null {
-  if (!(err instanceof ApiError) || err.status !== 409) return null;
-  const body = err.body as Partial<ImportAmbiguity> | undefined;
-  return Array.isArray(body?.candidates) ? body.candidates : null;
-}
+/** Lines a report shows of each list; a large import's report is counted,
+ * not listed whole. */
+const SHOWN_ROWS = 500;
+
+const RUNNING: ImportJob["state"][] = ["previewing", "queued", "running"];
 
 export function ImportMemories() {
   const [locale] = useState(() => browserLocale());
@@ -71,22 +70,17 @@ export function ImportMemories() {
   );
 }
 
+type ReportKind = "preview" | "apply";
+
+interface LoadedReport {
+  id: string;
+  kind: ReportKind;
+  report: ImportReport;
+}
+
 interface Choices {
   vaults: VaultSummary[];
   sources: ImportSources;
-}
-
-/** What one check looked at: the memory, the zip and the choices sent with it. */
-interface Selection {
-  vault: string;
-  file: File;
-  choice: ImportChoice;
-}
-
-/** A check's answer, with the selection it checked: Import sends exactly that. */
-interface Checked {
-  report: ImportReport;
-  selection: Selection;
 }
 
 function ImportScreen() {
@@ -99,15 +93,11 @@ function ImportScreen() {
   const [source, setSource] = useState(AUTO);
   const [file, setFile] = useState<File | null>(null);
   const [fileKey, setFileKey] = useState(0);
-  const [busy, setBusy] = useState<"check" | "import" | null>(null);
+  const [current, setJob] = useState<ImportJob | null>(null);
+  const [loaded, setLoaded] = useState<LoadedReport | null>(null);
+  const [uploaded, setUploaded] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const [ambiguous, setAmbiguous] = useState<ImportAmbiguity["candidates"] | null>(null);
-  const [preview, setPreview] = useState<Checked | null>(null);
-  const [done, setDone] = useState<ImportReport | null>(null);
-  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
-  /** Counts the changes of what would be imported: a check answers only if
-   * nothing changed while it ran (issue 765). */
-  const selectionVersion = useRef(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -127,76 +117,167 @@ function ImportScreen() {
     };
   }, [attempt, locale]);
 
+  // The memory's newest job: an import started earlier — also in a browser
+  // closed since — is shown with its progress or its result (issue 782).
+  useEffect(() => {
+    if (!vault) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const jobs = await api.importJobs(vault);
+        const latest = jobs.find((j) => j.state !== "cancelled") ?? null;
+        if (!cancelled) setJob(latest);
+      } catch {
+        // No jobs to show: the screen starts empty.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [vault]);
+
+  // The job shown is the chosen memory's; its report is the one loaded for
+  // its present state (the apply's once done, else the last preview's).
+  const job = current && current.vault === vault ? current : null;
+  const reportKind: ReportKind | null = !job
+    ? null
+    : job.state === "done"
+      ? "apply"
+      : job.preview_counts !== null
+        ? "preview"
+        : null;
+  const report =
+    loaded && job && loaded.id === job.id && loaded.kind === reportKind ? loaded.report : null;
+
+  // Follow a running job until it rests; then fetch its report.
+  useEffect(() => {
+    if (!job) return;
+    let cancelled = false;
+    if (!RUNNING.includes(job.state)) {
+      if (!reportKind) return;
+      (async () => {
+        try {
+          const fetched = await api.importJobReport(job.id, reportKind);
+          if (!cancelled) setLoaded({ id: job.id, kind: reportKind, report: fetched });
+        } catch {
+          // The counts on the job still show what happened.
+        }
+      })();
+      return () => {
+        cancelled = true;
+      };
+    }
+    const timer = window.setTimeout(async () => {
+      try {
+        const next = await api.importJob(job.id);
+        if (!cancelled) setJob(next);
+      } catch (err) {
+        if (!cancelled) setProblem(describeApiError(err, locale));
+      }
+    }, POLL_MS);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [job, reportKind, locale]);
+
   const labels = useMemo(
     () => new Map(choices?.sources.sources.map((s) => [s.name, s.label]) ?? []),
     [choices],
   );
 
-  /** Any change of what would be imported drops the last answer, and the
-   * answer of a check still on its way. */
+  /** A new choice starts a new import: the shown job steps aside, unless it
+   * still runs or its upload was cut off (the same file continues it). */
   function changed() {
-    selectionVersion.current += 1;
-    setPreview(null);
-    setDone(null);
+    setJob((current) =>
+      current && (RUNNING.includes(current.state) || uploadCut(current)) ? current : null,
+    );
     setProblem(null);
   }
 
-  /** What is chosen right now, ready to check. */
-  function chosen(): Selection | null {
-    return file && vault ? { vault, file, choice: { source, filename: file.name } } : null;
+  /** Send `chosen` from where the job's upload stands, chunk by chunk. */
+  async function upload(current: ImportJob, chosen: File, chunk: number): Promise<ImportJob> {
+    let latest = current;
+    while (latest.upload_received < latest.upload_size) {
+      const offset = latest.upload_received;
+      setUploaded(offset);
+      try {
+        latest = await api.uploadImportChunk(
+          latest.id,
+          offset,
+          chosen.slice(offset, Math.min(offset + chunk, latest.upload_size)),
+        );
+      } catch (err) {
+        const stands = conflictJob(err);
+        if (!stands) throw err;
+        latest = stands; // the hub says where the upload stands: go on from there
+      }
+    }
+    setUploaded(null);
+    return latest;
   }
 
-  async function run(dryRun: boolean) {
-    // A check looks at what is chosen now; Import sends what its preview checked.
-    const selection = dryRun ? chosen() : (preview?.selection ?? null);
-    if (!selection || !choices) return;
-    const version = selectionVersion.current;
+  async function check() {
+    if (!file || !vault || !choices) return;
     setProblem(null);
-    setAmbiguous(null);
-    if (selection.file.size > choices.sources.max_upload_bytes) {
-      setProblem(
-        t.tooBig(
-          megabytes(selection.file.size, locale),
-          megabytes(choices.sources.max_upload_bytes, locale),
-        ),
-      );
+    if (file.size > choices.sources.max_upload_bytes) {
+      setProblem(t.tooBig(size(file.size, locale), size(choices.sources.max_upload_bytes, locale)));
       return;
     }
-    setBusy(dryRun ? "check" : "import");
+    setBusy(true);
     try {
-      if (dryRun) {
-        const report = await api.importPreview(selection.vault, selection.file, selection.choice);
-        // The choice changed while this check ran: its answer is for something
-        // no longer chosen, and offering Import on it would import unchecked.
-        if (version === selectionVersion.current) setPreview({ report, selection });
-      } else {
-        setProgress(null);
-        const report = await api.importApply(
-          selection.vault,
-          selection.file,
-          selection.choice,
-          (done, total) => setProgress({ done, total }),
-        );
-        setPreview(null);
-        setDone(report);
-      }
+      // The same file chosen again after a cut-off upload continues it.
+      let current =
+        job &&
+        job.state === "open" &&
+        !job.staged &&
+        job.upload_name === file.name &&
+        job.upload_size === file.size &&
+        job.source === source
+          ? job
+          : await api.createImportJob(vault, { source, filename: file.name, size: file.size });
+      setJob(current);
+      current = await upload(current, file, choices.sources.chunk_bytes);
+      setJob(await api.previewImportJob(current.id));
     } catch (err) {
-      if (dryRun && version !== selectionVersion.current) return;
-      const candidates = ambiguityOf(err);
-      if (candidates) setAmbiguous(candidates);
-      else if (err instanceof ImportInterruptedError)
-        setProblem(err.reason ? t.stoppedHalfWay(err.reason) : t.connectionLost);
-      else setProblem(describeApiError(err, locale));
+      setProblem(describeApiError(err, locale));
     } finally {
-      setBusy(null);
-      setProgress(null);
+      setBusy(false);
+      setUploaded(null);
+    }
+  }
+
+  async function pick(name: string) {
+    if (!job) return;
+    setSource(name);
+    setBusy(true);
+    try {
+      setJob(await api.previewImportJob(job.id, name));
+    } catch (err) {
+      setProblem(describeApiError(err, locale));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function start() {
+    if (!job) return;
+    setBusy(true);
+    setProblem(null);
+    try {
+        setJob(await api.startImportJob(job.id));
+    } catch (err) {
+      setProblem(describeApiError(err, locale));
+    } finally {
+      setBusy(false);
     }
   }
 
   function startOver() {
     setFile(null);
     setFileKey((n) => n + 1);
-    changed();
+    setJob(null);
+    setProblem(null);
   }
 
   const header = (
@@ -236,6 +317,10 @@ function ImportScreen() {
     );
   }
 
+  const running = job !== null && RUNNING.includes(job.state);
+  const halfUploaded = job !== null && uploadCut(job);
+  const previewed = job !== null && job.state === "open" && job.preview_counts !== null;
+
   return (
     <div className="stack">
       {header}
@@ -245,6 +330,7 @@ function ImportScreen() {
             <select
               className="input input--short"
               value={vault}
+              disabled={busy}
               onChange={(event) => {
                 setVault(event.target.value);
                 changed();
@@ -261,9 +347,9 @@ function ImportScreen() {
             <select
               className="input input--short"
               value={source}
+              disabled={busy}
               onChange={(event) => {
                 setSource(event.target.value);
-                setAmbiguous(null);
                 changed();
               }}
             >
@@ -275,36 +361,54 @@ function ImportScreen() {
               ))}
             </select>
           </Field>
-          <Field
-            label={t.fileLabel}
-            hint={t.fileHint(megabytes(choices.sources.max_upload_bytes, locale))}
-          >
+          <Field label={t.fileLabel} hint={t.fileHint(size(choices.sources.max_upload_bytes, locale))}>
             <Input
               key={fileKey}
               type="file"
-              accept=".zip,application/zip"
+              disabled={busy}
               onChange={(event) => {
                 setFile(event.target.files?.[0] ?? null);
-                setAmbiguous(null);
                 changed();
               }}
             />
           </Field>
           <div className="row">
             <Button
-              variant={preview ? "secondary" : "primary"}
-              disabled={!file || busy !== null}
-              onClick={() => void run(true)}
+              variant={previewed ? "secondary" : "primary"}
+              disabled={!file || busy || running}
+              onClick={() => void check()}
             >
-              {busy === "check" ? t.checking : t.check}
+              {uploaded !== null && file
+                ? t.uploading(size(uploaded, locale), size(file.size, locale))
+                : busy || job?.state === "previewing"
+                  ? t.checking
+                  : t.check}
             </Button>
           </div>
         </CardBody>
       </Card>
 
-      {ambiguous ? (
+      {halfUploaded && !busy && job ? (
+        <Callout tone="info" title={t.uploadCutTitle}>
+          {t.uploadCutText(job.upload_name, size(job.upload_received, locale), size(job.upload_size, locale))}
+        </Callout>
+      ) : null}
+      {job?.candidates && job.state === "open" ? (
         <Callout tone="warn" title={t.ambiguousTitle} role="alert">
-          {t.ambiguousText(ambiguous.map((c) => c.label).join(" / "))}
+          <div className="stack stack--2">
+            <span>{t.ambiguousText(job.candidates.map((c) => c.label).join(" / "))}</span>
+            <div className="row">
+              {job.candidates.map((c) => (
+                <Button key={c.name} disabled={busy} onClick={() => void pick(c.name)}>
+                  {c.label}
+                </Button>
+              ))}
+            </div>
+          </div>
+        </Callout>
+      ) : job?.error && job.state !== "failed" ? (
+        <Callout tone="error" title={t.errorTitle} role="alert">
+          {job.error}
         </Callout>
       ) : null}
       {problem ? (
@@ -313,18 +417,35 @@ function ImportScreen() {
         </Callout>
       ) : null}
 
-      {preview ? (
-        <ReportCard
-          report={preview.report}
-          sourceLabel={labels.get(preview.report.source) ?? preview.report.source}
+      {job && (job.state === "queued" || job.state === "running") ? (
+        <Callout tone="info" role="status" title={t.runningTitle(job.vault)}>
+          {job.total > 0 ? t.importingProgress(job.done, job.total) : t.importing} {t.runningText}
+        </Callout>
+      ) : null}
+
+      {job?.state === "failed" ? (
+        <Callout
+          tone="error"
+          role="alert"
+          title={t.failedTitle}
           actions={
-            preview.report.created > 0 ? (
-              <Button variant="primary" disabled={busy !== null} onClick={() => void run(false)}>
-                {busy === "import"
-                  ? progress
-                    ? t.importingProgress(progress.done, progress.total)
-                    : t.importing
-                  : t.importButton(preview.report.created)}
+            <Button variant="primary" disabled={busy} onClick={() => void start()}>
+              {t.continueButton}
+            </Button>
+          }
+        >
+          {t.failedText(job.error ?? "")}
+        </Callout>
+      ) : null}
+
+      {previewed && job && report ? (
+        <ReportCard
+          report={report}
+          sourceLabel={labels.get(report.source) ?? report.source}
+          actions={
+            report.created > 0 ? (
+              <Button variant="primary" disabled={busy} onClick={() => void start()}>
+                {t.importButton(report.created)}
               </Button>
             ) : (
               <p className="t-muted">{t.nothingNew}</p>
@@ -333,23 +454,44 @@ function ImportScreen() {
         />
       ) : null}
 
-      {done ? (
-        <Callout
-          tone="ok"
-          role="status"
-          title={t.doneTitle(done.created, done.vault ?? vault)}
-          actions={
-            <>
-              <LinkButton to="/memories">{t.openMemory}</LinkButton>
-              <Button onClick={startOver}>{t.importMore}</Button>
-            </>
-          }
-        >
-          {t.doneText}
-        </Callout>
+      {job?.state === "done" && job.counts ? (
+        <>
+          <Callout
+            tone="ok"
+            role="status"
+            title={t.doneTitle(job.counts.created, job.vault)}
+            actions={
+              <>
+                <LinkButton to="/memories">{t.openMemory}</LinkButton>
+                <Button onClick={startOver}>{t.importMore}</Button>
+              </>
+            }
+          >
+            {t.doneText}
+          </Callout>
+          {report ? (
+            <ReportCard
+              report={report}
+              sourceLabel={labels.get(report.source) ?? report.source}
+              actions={null}
+            />
+          ) : null}
+        </>
       ) : null}
     </div>
   );
+}
+
+/** An upload the browser stopped sending half-way. */
+function uploadCut(job: ImportJob): boolean {
+  return job.state === "open" && !job.staged && job.upload_received < job.upload_size;
+}
+
+/** The job a 409 to an upload chunk carries, if it carries one. */
+function conflictJob(err: unknown): ImportJob | null {
+  if (!(err instanceof ApiError) || err.status !== 409) return null;
+  const body = err.body as { job?: ImportJob } | undefined;
+  return body?.job ?? null;
 }
 
 interface NotImportedRow {
@@ -365,7 +507,7 @@ function ReportCard({
 }: {
   report: ImportReport;
   sourceLabel: string;
-  actions: ReactNode;
+  actions: ReactNode | null;
 }) {
   const t = useMessages(importMessages);
   const created = report.items.filter((item) => item.outcome === "created");
@@ -385,7 +527,7 @@ function ReportCard({
   return (
     <Card>
       <CardHeader
-        title={t.previewTitle}
+        title={report.dry_run ? t.previewTitle : t.reportTitle}
         description={
           t.summary(report.vault ?? "", sourceLabel) + (report.detected ? t.recognised : "")
         }
@@ -403,7 +545,7 @@ function ReportCard({
             <h2 className="t-strong">{t.skippedTitle}</h2>
             <Table
               caption={t.skippedTitle}
-              rows={rows}
+              rows={rows.slice(0, SHOWN_ROWS)}
               columns={[
                 {
                   key: "file",
@@ -413,20 +555,26 @@ function ReportCard({
                 { key: "reason", header: t.reasonColumn, render: (row) => row.reason },
               ]}
             />
+            {rows.length > SHOWN_ROWS ? (
+              <p className="t-sm t-muted">{t.moreRows(rows.length - SHOWN_ROWS)}</p>
+            ) : null}
           </div>
         ) : null}
         {created.length > 0 ? (
           <Disclosure summary={t.createdList}>
             <ul className="stack stack--1">
-              {created.map((item) => (
+              {created.slice(0, SHOWN_ROWS).map((item) => (
                 <li key={item.permalink} className="t-mono t-sm">
                   {item.permalink}
                 </li>
               ))}
             </ul>
+            {created.length > SHOWN_ROWS ? (
+              <p className="t-sm t-muted">{t.moreRows(created.length - SHOWN_ROWS)}</p>
+            ) : null}
           </Disclosure>
         ) : null}
-        <div className="row">{actions}</div>
+        {actions ? <div className="row">{actions}</div> : null}
       </CardBody>
     </Card>
   );

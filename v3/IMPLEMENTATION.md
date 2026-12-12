@@ -158,7 +158,7 @@ foundation and integrates first) → **3b** = 302, 305 (both need 301) →
 |---|---|---|---|---|---|
 | [301](specs/SPEC-301-gateway-config.md) | Gateway config in config.yaml | 210, 203, 205, 206 | Sonnet 5 | high | Fable 5 review (audience wiring) |
 | [302](specs/SPEC-302-external-servers.md) | External servers + secret store | 301 | **Opus 5** | medium | **Fable 5 security review (max)** |
-| [303](specs/SPEC-303-registry-index.md) | Registry client + curated index | 101 | Sonnet 5 | medium | Fable 5 review (index signing) |
+| [303](specs/SPEC-303-registry-index.md) | Curated index (registry client withdrawn 2026-12-12) | 101 | Sonnet 5 | medium | Fable 5 review (index signing) |
 | [304](specs/SPEC-304-marketplace.md) | Marketplace v1 + MCP App | 302, 303 | Sonnet 5 | high | owner UX pass |
 | [305](specs/SPEC-305-profile-editor.md) | Profile editor | 301 | Sonnet 5 | medium | — |
 | [306](specs/SPEC-306-mcpb-bundles.md) | MCPB + one-click bundles | 203, 205 | Sonnet 5 | high | Fable 5 review (signing story) |
@@ -241,6 +241,7 @@ question).
 | [702](specs/SPEC-702-consolidation.md) | Memory consolidation, optionally automatic | 206, 701, 111, 104 | Opus 5 | high | owner test on a real imported memory |
 | [703](specs/SPEC-703-admin-over-mcp.md) | palaia administered over MCP (`hub:admin`) | 203, 301, 501, 604 | Opus 5 | high | **cross-provider security review** |
 | [704](specs/SPEC-704-palaia-agents.md) | palaia agents: scheduled, chat-addressable, set up over MCP | 701, 703, 307, 403, 302 | Opus 5 | high | **cross-provider security review** + owner test with Telegram and the browser add-on |
+| [705](specs/SPEC-705-credential-gateway.md) | Credential gateway: API calls with central credentials agents never see; encrypted backups once credentials exist | 302, 203, 205, 604, 703, 704 | Opus 5 | high | **cross-provider security review** (gateway, helper) + owner test on two machines |
 
 Also owner-directed on 2026-12-09: SPEC-501's amendment (update channel
 choice, default `stable`, `beta` = newest of both, update button through a

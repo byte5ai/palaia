@@ -1,40 +1,60 @@
-"""The dashboard's zip import over HTTP (issue #739, :mod:`palaia_hub.import_api`).
+"""The dashboard's import over HTTP: resumable upload, job, report (issue
+#739, #782, :mod:`palaia_hub.import_api`).
 
 Through the real app (``create_app`` with a vault registry), so the
-cross-site rule, the routing and the import core all take part.
+cross-site rule, the routing, the import jobs and the import core all take
+part.
 """
 
 from __future__ import annotations
 
 import io
-import json
 import re
+import time
 import zipfile
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 
-from palaia_hub import import_api
 from palaia_hub.app import create_app
 from palaia_hub.config import HubConfig
 from palaia_hub.importers import ImportOptions, SourceItem, registry
-from palaia_hub.importers.items import ATTACHMENT_REASON, UNSAFE_PATH_REASON
+from palaia_hub.importers.items import UNSAFE_PATH_REASON
+from palaia_hub.importers.jobs import MAX_CHUNK_BYTES, ImportJobManager
 from palaia_hub.importers.models import MappedNote, SkippedItem
+from palaia_hub.notifications import NotificationStore
 from palaia_hub.vault import VaultRegistry
 
 FIXTURES = Path(__file__).parent / "fixtures"
 BM_VAULT = FIXTURES / "import-basic-memory" / "source"
 NGINX_TEMPLATE = Path(__file__).resolve().parents[2] / "deploy" / "nginx.conf.template"
-ZIP = {"content-type": "application/zip"}
+OCTETS = {"content-type": "application/octet-stream"}
+
+
+def _app(home: Path, *, free: int | Callable[[], int] = 1 << 40) -> Any:
+    registry_ = VaultRegistry(home)
+    notifications = NotificationStore(home / "notifications.sqlite3")
+    jobs = ImportJobManager(
+        home / "import-jobs",
+        registry_.get,
+        notify=lambda title, body: notifications.create(title=title, body=body, source="import"),
+        free_bytes=lambda _path: free() if callable(free) else free,
+    )
+    return create_app(
+        HubConfig(),
+        vault_registry=registry_,
+        notification_store=notifications,
+        import_jobs=jobs,
+        home=home,
+    )
 
 
 @pytest.fixture
 def client(tmp_path: Path) -> Iterator[TestClient]:
-    app = create_app(HubConfig(), vault_registry=VaultRegistry(tmp_path / "home"))
-    with TestClient(app) as test_client:
+    with TestClient(_app(tmp_path / "home")) as test_client:
         assert test_client.post("/api/vaults", json={"key": "work"}).status_code == 200
         yield test_client
 
@@ -50,110 +70,173 @@ def _zip(root: Path, *, extra: dict[str, bytes] | None = None) -> bytes:
     return buffer.getvalue()
 
 
-def _preview(client: TestClient, body: bytes, **params: Any) -> Any:
-    return client.post("/api/vaults/work/import/preview", params=params, content=body, headers=ZIP)
-
-
-def _apply(client: TestClient, body: bytes, **params: Any) -> list[dict[str, Any]]:
-    """The apply's stream, one JSON object per line."""
-    response = client.post(
-        "/api/vaults/work/import/apply", params=params, content=body, headers=ZIP
+def _upload(
+    client: TestClient,
+    data: bytes,
+    *,
+    chunk: int = 1000,
+    filename: str = "export.zip",
+    **choices: Any,
+) -> dict[str, Any]:
+    created = client.post(
+        "/api/vaults/work/import/jobs",
+        json={"filename": filename, "size": len(data), **choices},
     )
-    assert response.status_code == 200, response.text
-    assert response.headers["content-type"].startswith("application/x-ndjson")
-    return [json.loads(line) for line in response.text.splitlines()]
+    assert created.status_code == 201, created.text
+    job: dict[str, Any] = created.json()
+    for start in range(0, len(data), chunk):
+        sent = client.put(
+            f"/api/import/jobs/{job['id']}/upload",
+            params={"offset": start},
+            content=data[start : start + chunk],
+            headers=OCTETS,
+        )
+        assert sent.status_code == 200, sent.text
+        job = sent.json()
+    assert job["upload_received"] == len(data)
+    return job
+
+
+def _until(client: TestClient, job_id: str, *states: str) -> dict[str, Any]:
+    for _ in range(400):
+        job: dict[str, Any] = client.get(f"/api/import/jobs/{job_id}").json()
+        if job["state"] in states and not (
+            job["state"] == "open" and job["preview_counts"] is None and not job["error"]
+        ):
+            return job
+        time.sleep(0.02)
+    raise AssertionError(f"job {job_id} never reached {states}: {job}")
 
 
 def _notes(client: TestClient) -> list[str]:
     return sorted(note["permalink"] for note in client.get("/api/vaults/work/notes").json())
 
 
-def test_the_screen_learns_the_sources_and_the_cap(client: TestClient) -> None:
+def test_the_screen_learns_the_sources_the_cap_and_the_chunk(client: TestClient) -> None:
     body = client.get("/api/vaults/import-sources").json()
 
-    names = [source["name"] for source in body["sources"]]
-    assert names == list(registry.sources())
-    assert all(source["label"] for source in body["sources"])
-    assert body["max_upload_bytes"] == import_api.MAX_UPLOAD_BYTES
+    assert [source["name"] for source in body["sources"]] == list(registry.sources())
+    # The 16 MB zip cap is gone (issue #782): the cap is the job's, 8 GB,
+    # and the free disk space is checked on top.
+    assert body["max_upload_bytes"] >= 2 * 1024**3
+    assert body["chunk_bytes"] == MAX_CHUNK_BYTES
 
 
-def test_preview_then_apply_then_again(client: TestClient) -> None:
-    upload = _zip(BM_VAULT, extra={"../evil.md": b"---\npermalink: evil\n---\nx\n"})
-
-    preview = _preview(client, upload, filename="notes.zip")
-    assert preview.status_code == 200, preview.text
-    report = preview.json()
-    assert (report["vault"], report["dry_run"], report["detected"]) == ("work", True, True)
-    assert report["source"] == "basic-memory"
-    assert report["source_path"] == "notes.zip"
-    # Every file it cannot take, with the reason.
-    assert {"source_path": "assets/diagram.png", "reason": ATTACHMENT_REASON} in report["skipped"]
-    assert {"source_path": "../evil.md", "reason": UNSAFE_PATH_REASON} in report["skipped"]
-    assert report["created"] > 0
-    assert _notes(client) == []
-
-    lines = _apply(client, upload, source="basic-memory")
-    # One progress line per item, counting up, then the report.
-    total = len(report["items"])
-    assert lines[:-1] == [{"done": n, "total": total} for n in range(1, total + 1)]
-    applied = lines[-1]["report"]
-    assert applied["dry_run"] is False
-    created = [item for item in applied["items"] if item["outcome"] == "created"]
-    assert len(created) == report["created"]
-    assert all(item["permalink"].startswith("imported/basic-memory/") for item in created)
-    assert _notes(client) == sorted(item["permalink"] for item in created)
-
-    again = _apply(client, upload, source="basic-memory")[-1]["report"]
-    assert again["created"] == 0
-    assert again["already_imported"] == len(created)
-    assert _notes(client) == sorted(item["permalink"] for item in created)
-
-
-@pytest.mark.parametrize("source", ["v2", "auto"])
-def test_a_v2_store_zipped_from_its_tier_folders_imports_its_entries(
-    client: TestClient, source: str
-) -> None:
-    """The rc14 review: with warm/ and cold/ empty, only their directory
-    entries are in the zip; hot/ must not be taken for a wrapper folder."""
-    buffer = io.BytesIO()
-    with zipfile.ZipFile(buffer, "w") as archive:
-        for folder in ("hot/", "warm/", "cold/"):
-            archive.writestr(folder, b"")
-        archive.writestr("hot/7f3a.md", b"---\nid: 7f3a\ntype: memory\n---\n\nUse blue-green.\n")
-
-    preview = _preview(client, buffer.getvalue(), source=source)
-
-    assert preview.status_code == 200, preview.text
-    report = preview.json()
-    assert (report["source"], report["created"]) == ("v2", 1)
-    assert [item["source_path"] for item in report["items"]] == ["hot/7f3a.md"]
-
-
-def test_an_upload_over_the_cap_is_refused_with_a_way_out(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(import_api, "MAX_UPLOAD_BYTES", 1024)
-    upload = _zip(BM_VAULT)
-    assert len(upload) > 1024
-
-    declared = _preview(client, upload)
-
-    def chunks() -> Iterator[bytes]:  # no Content-Length: counted while it streams
-        for start in range(0, len(upload), 512):
-            yield upload[start : start + 512]
-
-    streamed = client.post("/api/vaults/work/import/apply", content=chunks(), headers=ZIP)
-
-    for response in (declared, streamed):
-        assert response.status_code == 413, response.text
-        assert "split it into several zips" in response.json()["detail"]
-    assert _notes(client) == []
-
-
-def test_the_upload_cap_fits_through_the_packaged_nginx() -> None:
+def test_chunks_fit_through_the_packaged_nginx() -> None:
     sizes = re.findall(r"client_max_body_size (\d+)m;", NGINX_TEMPLATE.read_text())
     assert sizes
-    assert all(int(size) * 1024 * 1024 >= import_api.MAX_UPLOAD_BYTES for size in sizes)
+    assert all(int(size) * 1024 * 1024 > MAX_CHUNK_BYTES for size in sizes)
+
+
+def test_upload_preview_apply_and_the_job_stays_visible(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    with TestClient(_app(home)) as client:
+        assert client.post("/api/vaults", json={"key": "work"}).status_code == 200
+        job = _upload(client, _zip(BM_VAULT), source="basic-memory")
+
+        assert client.post(f"/api/import/jobs/{job['id']}/preview", json={}).status_code == 200
+        job = _until(client, job["id"], "open")
+        assert job["preview_counts"]["created"] > 0
+        assert _notes(client) == []
+        preview = client.get(f"/api/import/jobs/{job['id']}/report", params={"kind": "preview"})
+        assert preview.status_code == 200 and preview.json()["dry_run"] is True
+
+        assert client.post(f"/api/import/jobs/{job['id']}/start", json={}).status_code == 200
+        job = _until(client, job["id"], "done", "failed")
+        assert job["state"] == "done", job["error"]
+        created = job["counts"]["created"]
+        assert created == job["preview_counts"]["created"]
+        assert len(_notes(client)) == created
+        bell = client.get("/api/notifications").json()
+        assert [entry["title"] for entry in bell] == ["Import finished"]
+
+    # The browser was closed and the hub restarted: the job and its report
+    # are still there.
+    with TestClient(_app(home)) as client:
+        jobs = client.get("/api/vaults/work/import/jobs").json()
+        assert [entry["id"] for entry in jobs] == [job["id"]]
+        assert jobs[0]["counts"]["created"] == created
+        report = client.get(f"/api/import/jobs/{job['id']}/report").json()
+        assert report["created"] == created and report["dry_run"] is False
+
+        # The same export again: nothing new.
+        again = _upload(client, _zip(BM_VAULT), source="basic-memory")
+        client.post(f"/api/import/jobs/{again['id']}/start", json={})
+        again = _until(client, again["id"], "done", "failed")
+        assert again["counts"]["created"] == 0
+        assert again["counts"]["already_imported"] == created
+
+
+def test_an_interrupted_upload_resumes_where_it_stands(client: TestClient) -> None:
+    data = _zip(BM_VAULT)
+    job = client.post(
+        "/api/vaults/work/import/jobs", json={"filename": "e.zip", "size": len(data)}
+    ).json()
+    url = f"/api/import/jobs/{job['id']}/upload"
+    assert (
+        client.put(url, params={"offset": 0}, content=data[:500], headers=OCTETS).status_code == 200
+    )
+    # The browser reloads and sends from the wrong place: told where to go on.
+    wrong = client.put(url, params={"offset": 900}, content=data[900:1000], headers=OCTETS)
+    assert wrong.status_code == 409
+    assert wrong.json()["job"]["upload_received"] == 500
+    stands = client.get(f"/api/import/jobs/{job['id']}").json()["upload_received"]
+    assert (
+        client.put(
+            url, params={"offset": stands}, content=data[stands:], headers=OCTETS
+        ).status_code
+        == 200
+    )
+    client.post(f"/api/import/jobs/{job['id']}/start", json={})
+    assert _until(client, job["id"], "done", "failed")["state"] == "done"
+
+
+def test_an_unpacked_zip_keeps_the_zip_rules(client: TestClient) -> None:
+    upload = _zip(BM_VAULT, extra={"../escape.md": b"# nope\n", "export/picture.png": b"\x89PNG"})
+    job = _upload(client, upload, source="basic-memory")
+    client.post(f"/api/import/jobs/{job['id']}/start", json={})
+    job = _until(client, job["id"], "done", "failed")
+    report = client.get(f"/api/import/jobs/{job['id']}/report").json()
+    reasons = {skip["source_path"]: skip["reason"] for skip in report["skipped"]}
+    assert reasons["../escape.md"] == UNSAFE_PATH_REASON
+    assert not any("escape" in permalink for permalink in _notes(client))
+
+
+def test_an_import_over_the_cap_or_the_disk_is_refused_before_any_upload(
+    tmp_path: Path,
+) -> None:
+    with TestClient(_app(tmp_path / "home", free=50 * 1024 * 1024)) as client:
+        assert client.post("/api/vaults", json={"key": "work"}).status_code == 200
+        too_big = client.post(
+            "/api/vaults/work/import/jobs", json={"filename": "x.zip", "size": 100 * 1024**3}
+        )
+        assert too_big.status_code == 413
+        no_room = client.post(
+            "/api/vaults/work/import/jobs", json={"filename": "x.zip", "size": 1024**3}
+        )
+        assert no_room.status_code == 507
+        assert "free disk space" in no_room.json()["detail"]
+
+
+def test_a_chunk_the_disk_has_no_room_for_is_refused_and_not_resent(tmp_path: Path) -> None:
+    """The disk fills while a file uploads: the next chunk is refused as
+    "not enough space" (507), which the browser shows, and not as a
+    conflict (409), which makes it send the chunk again and again."""
+    free = [1 << 40]
+    data = _zip(BM_VAULT)
+    with TestClient(_app(tmp_path / "home", free=lambda: free[0])) as client:
+        assert client.post("/api/vaults", json={"key": "work"}).status_code == 200
+        job = client.post(
+            "/api/vaults/work/import/jobs", json={"filename": "e.zip", "size": len(data)}
+        ).json()
+        url = f"/api/import/jobs/{job['id']}/upload"
+        first = client.put(url, params={"offset": 0}, content=data[:500], headers=OCTETS)
+        assert first.status_code == 200
+        free[0] = 0
+        refused = client.put(url, params={"offset": 500}, content=data[500:1000], headers=OCTETS)
+        assert refused.status_code == 507
+        assert "free disk space" in refused.json()["detail"]
+        assert client.get(f"/api/import/jobs/{job['id']}").json()["upload_received"] == 500
 
 
 class _TieSource:
@@ -176,98 +259,31 @@ class _TieSource:
 def test_files_two_sources_claim_alike_ask_which(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(registry, "sources", lambda: {n: _TieSource(n) for n in ("one", "two")})
+    ties = {name: _TieSource(name) for name in ("one", "two")}
+    monkeypatch.setattr(registry, "sources", lambda: ties)
+    job = _upload(client, _zip(BM_VAULT))
 
-    for route in ("preview", "apply"):
-        response = client.post(
-            f"/api/vaults/work/import/{route}", content=_zip(BM_VAULT), headers=ZIP
-        )
+    client.post(f"/api/import/jobs/{job['id']}/preview", json={})
+    job = _until(client, job["id"], "open")
 
-        assert response.status_code == 409, response.text
-        assert response.json()["candidates"] == [
-            {"name": "one", "label": "One"},
-            {"name": "two", "label": "Two"},
-        ]
-
-
-def test_an_upload_for_a_named_source_lists_the_files_it_does_not_read(
-    client: TestClient,
-) -> None:
-    buffer = io.BytesIO()
-    with zipfile.ZipFile(buffer, "w") as archive:
-        archive.writestr(".obsidian/app.json", b"{}\n")
-        archive.writestr("MEMORY.md", b"- [Orion](Orion.md)\n")
-        archive.writestr("Orion.md", b"---\ntype: project\n---\nOrion\n")
-        archive.writestr("notes/a.md", b"# A\n")
-
-    preview = _preview(client, buffer.getvalue(), source="claude-code")
-
-    assert preview.status_code == 200, preview.text
-    report = preview.json()
-    assert [item["source_path"] for item in report["items"]] == ["MEMORY.md", "Orion.md"]
-    label = registry.get_source("claude-code").label
-    assert report["skipped"] == [
-        {
-            "source_path": ".obsidian/",
-            "reason": registry.HIDDEN_FOLDER_REASON.format(count=1, plural=""),
-        },
-        {"source_path": "notes/a.md", "reason": registry.LEFT_OUT_REASON.format(label=label)},
-    ]
+    assert job["candidates"] == [{"name": "one", "label": "One"}, {"name": "two", "label": "Two"}]
 
 
 @pytest.mark.parametrize(
-    ("body", "params", "complaint"),
+    ("payload", "status"),
     [
-        (b"not a zip at all", {}, "not a readable zip"),
-        (None, {"source": "no-such-tool"}, "Known sources"),
+        ({"filename": "x.zip", "size": 10, "source": "no-such-tool"}, 400),
+        ({"filename": "x.zip", "size": 0}, 400),
     ],
 )
-@pytest.mark.parametrize("route", ["preview", "apply"])
-def test_bad_input_is_a_400_that_says_why(
-    client: TestClient,
-    body: bytes | None,
-    params: dict[str, str],
-    complaint: str,
-    route: str,
+def test_bad_choices_are_refused_up_front(
+    client: TestClient, payload: dict[str, Any], status: int
 ) -> None:
-    response = client.post(
-        f"/api/vaults/work/import/{route}",
-        params=params,
-        content=body if body is not None else _zip(BM_VAULT),
-        headers=ZIP,
-    )
-
-    assert response.status_code == 400, response.text
-    assert complaint in response.json()["detail"]
-    assert _notes(client) == []
+    response = client.post("/api/vaults/work/import/jobs", json=payload)
+    assert response.status_code == status, response.text
 
 
-@pytest.mark.parametrize("route", ["preview", "apply"])
-def test_an_unknown_memory_is_a_404(client: TestClient, route: str) -> None:
-    response = client.post(f"/api/vaults/nope/import/{route}", content=_zip(BM_VAULT), headers=ZIP)
-
-    assert response.status_code == 404
-
-
-def test_a_failure_half_way_ends_the_stream_with_an_error(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from palaia_hub.importers import runner
-
-    calls = 0
-    original = runner.ImportRunner._one
-
-    async def fail_on_second(self: Any, *args: Any, **kwargs: Any) -> Any:
-        nonlocal calls
-        calls += 1
-        if calls == 2:
-            raise OSError("disk full")
-        return await original(self, *args, **kwargs)
-
-    monkeypatch.setattr(runner.ImportRunner, "_one", fail_on_second)
-
-    lines = _apply(client, _zip(BM_VAULT), source="basic-memory")
-
-    assert lines[0]["done"] == 1
-    assert "disk full" in lines[-1]["error"]
-    assert len(_notes(client)) == 1
+def test_an_unknown_memory_or_job_is_a_404(client: TestClient) -> None:
+    created = client.post("/api/vaults/nope/import/jobs", json={"filename": "x", "size": 3})
+    assert created.status_code == 404
+    assert client.get("/api/import/jobs/nope").status_code == 404

@@ -1,6 +1,6 @@
 ---
 id: SPEC-303
-title: Registry client + curated add-on index
+title: Curated add-on index (registry client withdrawn 2026-12-12)
 phase: 3
 depends_on: [SPEC-101]
 model: sonnet-5
@@ -8,16 +8,40 @@ effort: medium
 status: ready
 ---
 
-# SPEC-303: Registry browse + curated index
+# SPEC-303: Curated index (registry browse withdrawn)
 
 ## Goal
-The marketplace's two data sources (MASTERPLAN §5.3): the official MCP
-registry (minimally moderated, delegates trust) and palaia's curated index
-(the trust layer). This SPEC delivers the data layer + REST; SPEC-304 puts
-the UI and install flows on top.
+The marketplace's data sources (MASTERPLAN §5.3): palaia's curated index
+(the trust layer; its official add-ons ship with the release) and manual
+entries. This SPEC delivers the data layer + REST; SPEC-304 puts the UI and
+install flows on top.
+
+## Owner decision 2026-12-12: no official MCP registry (3.0.0-rc16)
+The marketplace no longer offers servers from the official MCP registry,
+on any path: browse and search, entry detail, the install preview and
+consent, the install, and the admin tools over MCP (SPEC-703). Reason, in
+the owner's words: 18k plugins are far too many, nobody can find their way
+through them, and 99% are junk. It also closes a finding of the rc16
+review: a listing could set environment variables (`NODE_OPTIONS` and the
+like) that make the package runner load other code, and the denylist added
+against that proved bypassable.
+
+- Deliverable #1 below is **withdrawn**: the registry client, the
+  runnable-listing check and the sign-in probe (issue #735) are removed. So
+  are the `registry` provenance and the `registry_ref` source locator, in
+  the hub, the add-on SDK and the dashboard.
+- An id from the registry is answered like any id no source lists: 404
+  with a plain message that palaia does not offer registry servers and that
+  one can be added by hand (deliverable #3); `?source=registry` is a plain
+  400.
+- What rc16 offers: the official add-ons bundled with the release (such as
+  the managed Browser), the signed curated index if an operator configured
+  one, and manual entries.
+- Later (parked, #903): palaia's own marketplace with official add-ons plus
+  a curated community index whose entries an agent has tested.
 
 ## Deliverables
-1. `palaia_hub.registry`: a client for the official registry
+1. *(Withdrawn 2026-12-12, see above.)* `palaia_hub.registry`: a client for the official registry
    (`registry.modelcontextprotocol.io`, **API v0.1 — frozen**; endpoints and
    quirks in `v3/research/mcp-landscape-2026.md`). Search + detail, cached
    on disk with TTL (the hub must browse fine on a flaky connection and say
@@ -38,7 +62,7 @@ the UI and install flows on top.
 2. Curated palaia index: a **signed JSON document** (format fixed here:
    `{schema_version, generated_at, entries[]}`, each entry
    `{id, name, one_liner, kind: remote|container|mcpb|skill|plugin,
-   source (registry ref | image | url), config_schema?, permissions[],
+   source (image | url), config_schema?, permissions[],
    maintainer, verified: bool}`), fetched from a configurable URL with a
    pinned Ed25519 public key baked into the package (verify with
    `cryptography`; refuse an unsigned/invalid index loudly, fall back to the
@@ -53,14 +77,15 @@ the UI and install flows on top.
 5. Events: `market.index.updated` (additive; docs/events.md).
 
 ## Acceptance criteria
-- [ ] registry search/detail against a recorded/mocked v0.1 API; live smoke
-      test env-gated on network, skipped honestly otherwise
+- [ ] ~~registry search/detail against a recorded/mocked v0.1 API~~
+      (withdrawn 2026-12-12); instead: a registry id is refused in plain
+      words on every path, and browsing asks no host but the index
 - [ ] a tampered curated index (bad signature, wrong key, downgraded
       `generated_at`) is refused and the last good copy served, with a
       WARNING naming the reason
 - [ ] offline: search returns cached results marked stale; no request hangs
       past its timeout
-- [ ] merged search returns all three sources in one shape (contract test)
+- [ ] merged search returns every source in one shape (contract test)
 
 ## Non-goals
 Install/lifecycle (SPEC-304); any UI; submission flow for third parties

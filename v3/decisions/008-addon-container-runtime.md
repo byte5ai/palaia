@@ -125,8 +125,10 @@ first official add-ons (#512) are due now. Checked against `main` on
 
 7. **Images.** The supervisor pulls only by digest. Entries in palaia's
    signed index (#409) carry the digest. Any other image (a hand-added
-   entry, an OCI listing from the registry) is pinned to the digest
-   resolved at install and is shown to the owner on the consent screen.
+   entry) is pinned to the digest resolved at install and is shown to the
+   owner on the consent screen. (OCI listings from the official MCP
+   registry were a third case until the registry stopped being a
+   marketplace source on 2026-12-12, see SPEC-303.)
    An update changes the digest only after the owner consents again.
 
 ## Alternatives considered
@@ -155,8 +157,10 @@ first official add-ons (#512) are due now. Checked against `main` on
 - **Add-ons as processes inside the hub container** (npx/uvx). No
   isolation from the hub's data and secrets, a larger hub image, and no
   way to ship a browser stack. Rejected for palaia's own add-ons;
-  registry packages keep this path only where the runner already exists
-  (#735).
+  registry packages kept this path only where the runner already existed
+  (#735), until the official MCP registry stopped being a marketplace
+  source on 2026-12-12 (SPEC-303). No marketplace entry starts a process
+  in the hub since then.
 
 ## Consequences
 

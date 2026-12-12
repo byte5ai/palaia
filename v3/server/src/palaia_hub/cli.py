@@ -20,6 +20,7 @@ import asyncio
 import getpass
 import json
 import sys
+import tempfile
 import zipfile
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
@@ -351,6 +352,22 @@ _IMPORT_HELP: dict[str, tuple[str, str]] = {
     "notion": (
         "Import Notion pages and databases (Markdown & CSV export)",
         "Path to the export .zip, or its unzipped folder",
+    ),
+    "joplin-jex": (
+        "Import a Joplin JEX (unpacked) or RAW export",
+        "Path to the folder a .jex was unpacked into (tar -xf), or a RAW export folder",
+    ),
+    "bear": (
+        "Import a Bear backup (.bear2bk)",
+        "Path to the .bear2bk file, or its unzipped folder",
+    ),
+    "openviking": (
+        "Import OpenViking memories (an .ovpack from 'ov export')",
+        "Path to the .ovpack file, or its unzipped folder",
+    ),
+    "apple-notes": (
+        "Import Apple Notes (the folder palaia's export script writes on the Mac)",
+        "Path to the apple-notes-export folder, or a .zip of it",
     ),
 }
 
@@ -877,14 +894,18 @@ async def _run_import(
 
     service = ImportService(engine_for, limits=CLI_LIMITS)
     try:
-        report = await service.run(
-            load,
-            source=source_name,
-            vault=engine.name,
-            options=options,
-            origin=str(path),
-            dry_run=dry_run,
-        )
+        # The mapped notes wait on disk, not in memory: a 2 GB Evernote
+        # export or 50,000 notes import with bounded memory (issue #760, #782).
+        with tempfile.TemporaryDirectory(prefix="palaia-import-") as workdir:
+            report = await service.run(
+                load,
+                source=source_name,
+                vault=engine.name,
+                options=options,
+                origin=str(path),
+                dry_run=dry_run,
+                workdir=Path(workdir),
+            )
     except BaseException:
         if index is not None:
             await index.close()

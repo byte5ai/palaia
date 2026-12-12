@@ -26,7 +26,7 @@ from pydantic import BaseModel, ConfigDict, Field
 EntryKind = Literal["remote", "container", "mcpb", "skill", "plugin"]
 
 #: Kept identical to ``palaia_hub.market.models.SourceLocatorType``.
-SourceLocatorType = Literal["registry_ref", "image", "url"]
+SourceLocatorType = Literal["image", "url"]
 
 #: SPEC-304 deliverable #2's fixed ``config_schema`` field-kind subset
 #: (mirrors the web dashboard's ``MarketConfigProperty["type"]`` union in

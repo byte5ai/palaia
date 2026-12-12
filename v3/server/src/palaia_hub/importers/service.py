@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable
+from pathlib import Path
 
 from palaia_hub.vault.engine import VaultEngine
 
@@ -31,7 +32,7 @@ from .registry import (
     left_out,
     resolve_source,
 )
-from .runner import ImportRunner, ProgressHook
+from .runner import BATCH_SIZE, DiskGuard, ImportJournal, ImportRunner, ProgressHook
 
 #: Opens the engine of a memory by name; raises :class:`UnknownVaultError`
 #: (or any ``LookupError``) for a name the hub does not serve.
@@ -104,9 +105,17 @@ class ImportService:
         origin: str,
         dry_run: bool,
         progress: ProgressHook | None = None,
+        batch_size: int = BATCH_SIZE,
+        workdir: Path | None = None,
+        journal: ImportJournal | None = None,
+        disk_guard: DiskGuard | None = None,
     ) -> ImportReport:
         """Check caps, pick the source, map and run; ``progress`` hears
-        ``(done, total)`` after each item.
+        ``(done, total)`` after each batch of ``batch_size`` notes (one
+        commit each). With ``workdir`` the mapped notes are kept on disk
+        there, not in memory, and ``disk_guard`` is asked before each
+        further piece of them is written; ``journal`` makes the run
+        resumable (:class:`~.runner.ImportJournal`, issue #782).
 
         Raises :class:`~.items.ImportLimitError` over a cap,
         :class:`~.registry.UnknownSourceError` /
@@ -138,10 +147,10 @@ class ImportService:
                 f"than this hub writes. Fix: update palaia, or import into another memory."
             )
         # A source may parse everything as soon as map() is called (Notion
-        # does), so the call itself runs in the worker thread too (#777).
-        mapped = await asyncio.to_thread(
-            lambda: list(chosen.map(items, options or ImportOptions()))
-        )
+        # does), so the call itself runs in the worker thread too (#777);
+        # the runner consumes what it yields in a worker thread as well, one
+        # item at a time (an ENEX file is streamed, #760).
+        mapped = await asyncio.to_thread(chosen.map, items, options or ImportOptions())
         report = await ImportRunner(engine).run(
             chosen.name,
             origin or chosen.label,
@@ -149,6 +158,10 @@ class ImportService:
             dry_run=dry_run,
             vault=vault,
             progress=progress,
+            batch_size=batch_size,
+            workdir=workdir,
+            journal=journal,
+            disk_guard=disk_guard,
         )
         report.skipped[:0] = [*loader_skips, *left_out(dropped, chosen)]
         report.detected = detected

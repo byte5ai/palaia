@@ -136,8 +136,10 @@ async def test_backlog_drained_callback_fires_once_the_worker_empties_it(
     runner = ImportRunner(engine)
     await runner.run("v2", str(tmp_path), _notes(10), dry_run=False)
 
+    # The manifest note may drain on its own first; wait for the drain that
+    # covers the import (its ten notes are written as one batch, issue #782).
     for _ in range(200):
-        if drained_events:
+        if drained_events and drained_events[-1].embeds.ready >= 10:  # type: ignore[attr-defined]
             break
         await asyncio.sleep(0.05)
 

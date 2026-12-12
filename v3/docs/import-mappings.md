@@ -9,10 +9,12 @@
 > byte-exact vault output and report in `expected/` — exercised by
 > `server/tests/importers/`.
 >
-> Agents learn these facts from the migration guide,
-> `server/src/palaia_hub/importers/migration_guide.md` (SPEC-111 deliverable
-> 7), and people from the docs page "Bring your existing memory". A new
-> source updates both in the same change;
+> Agents learn these facts from the migration guide (SPEC-111 deliverable
+> 7): its general part, `server/src/palaia_hub/importers/migration_guide.md`,
+> holds the source table, and a source with export steps of its own keeps
+> them in `importers/guide_sources/<source>.md`. People learn them from the
+> docs page "Bring your existing memory". A new source updates both in the
+> same change;
 > `server/tests/importers/test_migration_guide.py` fails until it does, and
 > checks the guide's export commands against the blocks on this page.
 
@@ -20,11 +22,19 @@ Sections: [palaia v2](#palaia-v2--v3), [basic-memory](#basic-memory--v3),
 the [Markdown memories of other tools](#markdown-memories-from-other-tools-740)
 (AI tools and note apps), the
 [MemPalace knowledge graph](#mempalace-knowledge-graph--v3),
-[Mem0](#mem0--v3), the
+[Mem0](#mem0--v3), [OpenClaw's LanceDB memory](#openclaw-lancedb-memory--v3),
+[OpenClaw's standing intents](#openclaw-standing-intents--v3), the
+[memory services and graph databases](#memory-services-and-graph-databases-shared-rules-742)
+([Zep](#zep--v3), [Graphiti](#graphiti--v3), [Supermemory](#supermemory--v3),
+[Honcho](#honcho--v3), [Hindsight](#hindsight--v3), [OpenViking](#openviking--v3),
+[Holographic](#holographic--v3)),
+[Letta agent files](#letta-agent-files-af--v3), the
 [chat apps](#chat-apps-claudeai-chatgpt-gemini-app--v3),
 [Evernote](#evernote-enex--v3), [Roam Research](#roam-research-json--v3),
-[Notion](#notion-markdown--csv--v3) and
-[other note apps](#other-note-apps).
+[Notion](#notion-markdown--csv--v3),
+[Joplin JEX and RAW](#joplin-jex-and-raw--v3), [Bear](#bear-backup--v3),
+[Apple Notes](#apple-notes--v3) and
+[Logseq DB graphs](#logseq-db-graphs-markdown-mirror--v3).
 
 The v2 and basic-memory importers are read-only clean-room
 re-implementations of the source on-disk format: neither imports code from
@@ -37,7 +47,8 @@ in `research/basic-memory.md` and against v3's own grammar).
 All importers:
 
 - write only into a dedicated folder (`imported/<source>/`, e.g.
-  `imported/v2/`; v2 `task`s, MemPalace and Mem0 captures and chat-app
+  `imported/v2/`; v2 `task`s, the captures of MemPalace, Mem0, OpenClaw's
+  LanceDB memory and standing intents and the memory services, and chat-app
   memories go to `inbox/` instead — see below),
   so a review/rollback is "delete that folder and revert the commits", never
   a scan of the whole vault;
@@ -83,9 +94,10 @@ and an agent can finish the job, or the other way round.
 
 | Way | Who uses it | How much at once |
 |---|---|---|
-| `palaia import <source\|auto> <path> --vault <root>` | someone with a shell on the hub's machine | an export folder, a zip, or one export file (an Evernote `.enex`, a Roam `.json`); `CLI_LIMITS` (200,000 files, 16 MB each, 2 GB) |
-| the MCP tools `<memory>_memory_import_preview` / `_import_apply` | a connected agent | batches of 200 files / 4 MB (`BATCH_LIMITS`) |
-| the dashboard, **Memories › Import** | a person in the browser | one zip of up to 16 MB, unpacked at most 20,000 files / 256 MB (`UPLOAD_LIMITS`) |
+| `palaia import <source\|auto> <path> --vault <root>` | someone with a shell on the hub's machine | an export folder, a zip, or one export file (an Evernote `.enex`, a Roam `.json`); `CLI_LIMITS` (200,000 files, 16 MB each, 8 GB, an `.enex` up to 4 GB) |
+| the MCP import session `<memory>_memory_import_session_open` / `_add` / `_preview` / `_apply`, `import_status` | a connected agent | any number of batches of 200 files / 4 MB (`BATCH_LIMITS`), one import of up to `JOB_LIMITS` |
+| the MCP tools `<memory>_memory_import_preview` / `_import_apply` | a connected agent | one batch of 200 files / 4 MB (`BATCH_LIMITS`), an import of its own |
+| the dashboard, **Memories › Import** | a person in the browser | one zip or export file, uploaded in chunks, up to `JOB_LIMITS` (as the CLI) and the hub's free disk space |
 
 **The CLI** prints the report, or `--json`; `--dry-run` writes nothing. In
 the Docker install it runs inside the container; the steps (copy the zip
@@ -105,8 +117,8 @@ would write. Both take the same arguments:
 | `options` | source-specific options |
 
 `import_preview` writes nothing and says which memory it would write into;
-`import_apply` writes. A batch is a self-contained import: an export larger
-than one batch is sent as several, and since idempotence is per item,
+`import_apply` writes. Such a batch is a self-contained import: an export
+larger than one batch is sent as several, and since idempotence is per item,
 repeating a batch (after a timeout, say) only reports `already-imported`.
 This holds because the sources map file by file (v2, basic-memory, and
 Evernote and Roam, whose export is one file per notebook or graph) or, for
@@ -114,27 +126,51 @@ Mem0, memory by memory. MemPalace captures are per fact too, but a batch
 should carry every page of one timeline listing: pages missing from the
 batch are reported as missing, and MemPalace notes (`destination` `note`)
 are written only from a complete listing. Notion needs the whole export at
-once: its links, databases and row pages are resolved across files, so a
-Notion export split over several batches imports with links and row
-properties left as written. Import a Notion export through the CLI or the
-dashboard.
+once: its links, databases and row pages are resolved across files.
 The Markdown profiles (#740) map file by file too, but read some things
-across files (links between notes, Logseq's settings, Letta's indexes):
-across batches those come out differently, so a note-app vault or any
-export larger than one batch goes through the CLI or the dashboard
-([details](#markdown-memories-from-other-tools-740)).
+across files (links between notes, Logseq's settings, Letta's indexes).
+Such an export goes through an **import session** (issue #782):
+`import_session_open` (source, `exported_at`, `destination`, `options`)
+answers a session id; `import_session_add` stages one batch on the hub's
+data volume, as many as the export takes (a path sent again replaces its
+earlier copy); `import_session_preview` reads every staged file as ONE
+import and answers the report (it waits up to 50 seconds; a larger preview
+goes on and `import_status` says when it is done); `import_session_apply`
+starts the import as a job of the hub, which survives the end of the chat
+and a restart of the hub. Across a session's batches, links, Notion
+databases with their row pages and the Logseq or Letta files read across
+the export resolve as in one CLI run.
 No MCP App (MASTERPLAN §4 rule 8): the report is text plus structured
 content, and the dashboard is the visual surface for people.
 
-**The dashboard** uploads the zip twice: `POST /api/vaults/{key}/import/preview`
-answers with the report (counts plus every file that will not be imported,
-with the reason), and `POST /api/vaults/{key}/import/apply` imports and
-streams its progress as NDJSON (`{"done", "total"}` per item, then
-`{"report": …}`, or `{"error": …}` when it stops half-way), so a large
-import is not cut off by a proxy timeout. `GET /api/vaults/import-sources`
-lists the sources for the picker and the upload limit. The body is capped
-at 16 MB (`import_api.MAX_UPLOAD_BYTES`; nginx's `client_max_body_size` is
-at least that), answered with 413 and a fix that points to the CLI.
+**The dashboard** runs an import as a job (issue #782): `POST
+/api/vaults/{key}/import/jobs` (`source`, `filename`, `size`) creates it,
+after checking the cap and the free disk space (413, 507); `PUT
+/api/import/jobs/{id}/upload?offset=` takes the file in chunks of
+`chunk_bytes` (8 MB, under nginx's `client_max_body_size`), and an
+interrupted upload continues from the job's `upload_received` (a chunk at
+the wrong offset answers 409 with the job); `POST …/preview` and `POST
+…/start` run the preview and the import on the hub, `GET
+/api/import/jobs/{id}` and `GET /api/vaults/{key}/import/jobs` show their
+state and progress, `GET …/report?kind=preview|apply` the report, `DELETE`
+cancels. `GET /api/vaults/import-sources` lists the sources for the picker,
+the largest import and the chunk size.
+
+**Import jobs** (`importers/jobs.py`, both the dashboard's and the MCP
+sessions') live under `<palaia home>/import-jobs/<id>/`: `job.json` (state
+`open` → `previewing` → `open` → `queued` → `running` → `done` or
+`failed`), the staged files, `items.jsonl` (the outcome of every item
+written), `pending.json` (the batch being committed) and the reports. The
+runner writes one commit per batch of about 200 notes
+(`VaultEngine.create_notes`) and records each batch in the journal; a job
+interrupted by a restart or update is resumed when the hub starts, skips
+what its journal holds, commits a batch written before the crash
+(`commit_paths_if_dirty`) and continues: nothing is imported twice. One bad
+item is reported and never stops the job. The free disk space is checked
+before the upload (the file plus a margin) and before the import (twice the
+staged files). The end, done or failed, is a notification. A job carries a
+`consolidation` field for the consolidation question of SPEC-702 (not
+implemented yet; the field stays empty until it is).
 In any zip (dashboard or CLI), only stored and deflated files are unpacked,
 the compression every zip tool uses by default; a file packed with bzip2
 or LZMA is reported with a fix, because Python unpacks those without a
@@ -284,7 +320,8 @@ files. An agent's MCP batch is one import of its own, so across batches a
 wikilink stays as written (it still resolves by title or alias), a Markdown
 link stays a Markdown link, and a page or memory file may be named or
 sorted differently. A note-app vault, or any export larger than one batch,
-goes through the CLI or the dashboard, where the whole export is one import.
+goes through an import session, the CLI or the dashboard, where the whole
+export is one import.
 
 ### Auto-detection
 
@@ -299,6 +336,8 @@ The levels:
 |---|---|---|
 | `mempalace` (#742) | a `mempalace_kg_timeline` result (`.json`/`.jsonl`) | 100 |
 | `mem0` (#742) | Mem0's CLI listing or `get_all` result; a bare list of Mem0 records | 100; 50 |
+| `openclaw-lancedb` (#742) | a JSON array whose rows carry exactly `id`, `text`, `importance`, `category`, `createdAt` (`openclaw ltm list`) | 90 |
+| `openclaw-intents` (#742) | the Gateway's answer to the `intent` tool's list action: intents with `id`, `description`, `triggerKeywords`, `status`, `createdAt` | 90 |
 | `claude-ai`, `chatgpt`, `gemini-app` (#741) | a pasted export starting `palaia-export: <app>`; else one text in the strict memory-line shape (all three, so `auto` asks) | 100; 40 |
 | `evernote`, `roam` (#743) | an `.enex` file; a Roam JSON export | 100 |
 | `notion` (#743) | half the `.md`/`.csv` names or more ending in Notion's 32-hex-digit ID; some | 100; 30 |
@@ -307,7 +346,7 @@ The levels:
 | `mempalace-export` | a room file (`# wing / room` with `## <drawer>` sections) | 93 |
 | `codex` | `raw_memories.md` starting `# Raw Memories`, `memory_summary.md`, or a rollout summary starting `thread_id:` | 92 |
 | `hermes` | a `§` delimiter line in `MEMORY.md`/`USER.md`; else only those two files in a `memories/` folder | 91; 61 |
-| `openclaw` | `SOUL.md` or `IDENTITY.md` next to `MEMORY.md`, `USER.md` or `memory/` | 89 |
+| `openclaw` | `SOUL.md` or `IDENTITY.md` next to `MEMORY.md`, `USER.md` or `memory/`; a memory-wiki `WIKI.md`; a Knowledge record (`format: knowledge-record-v1`) | 89 |
 | `claude-code` | an auto-memory file with a memory `type` next to its `MEMORY.md` index; else `CLAUDE.md`, `CLAUDE.local.md`, `.claude/rules/` or a bare `memory/MEMORY.md` | 88; 40 |
 | `gemini-cli` | `## Gemini Added Memories` in a `GEMINI.md`, or `tmp/<project>/memory/MEMORY.md`; else a `GEMINI.md` or a bare `memory/MEMORY.md` | 87; 40 |
 | `letta` | a frontmatter-free `MEMORY.md` index next to files with exactly `name` and `description` (older format: `system/` files with a `description`) | 86 |
@@ -412,15 +451,66 @@ accepts) is read line by line. *Skipped*: `.md` files in `.cursor/rules/`
 (Cursor ignores them). Cursor's own Memories feature was removed in 2.1;
 nothing else to import.
 
-**OpenClaw** (`openclaw`; `~/.openclaw/workspace[-<agent>]`). `MEMORY.md`
-becomes "OpenClaw long-term memory", `USER.md` the `person` note "OpenClaw
-user profile", each daily note `memory/YYYY-MM-DD[-<slug>].md` a note
-dated by its name and titled by its heading, else its slug, else the
-import fallback. *Skipped*: `AGENTS.md`, `SOUL.md`, `IDENTITY.md`,
+**OpenClaw** (`openclaw`; `~/.openclaw/`). One import takes everything
+OpenClaw keeps as Markdown, with paths from `~/.openclaw`: every agent's
+workspace, every memory-wiki vault and every Knowledge vault. Format from
+docs.openclaw.ai and openclaw/openclaw at `87c4681` (2026-12-11, release
+2026.12.8); the fixture `import-openclaw-home` was made with OpenClaw
+2026.12.8 itself (its README says which files are real output).
+
+- *Workspaces.* The default agent's is `workspace/` (a named profile:
+  `~/.openclaw-<profile>/workspace`), each other agent's
+  `workspace-<agentId>/`, or `<agents.defaults.workspace>/<agentId>` when
+  that root is configured; `openclaw agents list --json` names each
+  agent's `workspace`. A workspace outside `~/.openclaw` is sent as
+  `workspace-<agentId>/…`. `MEMORY.md` becomes "OpenClaw long-term memory
+  (<workspace>)", `USER.md` the `person` note "OpenClaw user profile
+  (<workspace>)", a personal `users/<profile-id>/USER.md` the `person` note
+  "OpenClaw personal user profile <profile-id> (<workspace>)" with
+  `import.profile`, each daily note `memory/YYYY-MM-DD[-<slug>].md` (the
+  session-memory hook's `YYYY-MM-DD-<slug>.md` too) a note dated by its
+  name and titled by its heading, else its slug, else the import fallback.
+  Every workspace note carries `import.workspace`; from
+  `workspace-<agentId>/` also `import.agent`. A `USER.md` shared through
+  `sharedUserDir` (a folder outside any workspace) is sent like a workspace
+  (`<folder name>/USER.md`).
+- *memory-wiki* (`wiki/main/`, or `wiki/<agentId>/` per agent; `openclaw
+  wiki status --agent <id> --json` names `vaultPath`). A folder with the
+  `WIKI.md` that `openclaw wiki init` writes is a vault. Its pages in
+  `entities/`, `concepts/`, `syntheses/`, `sources/` and the user's
+  `inbox.md` become notes with `import.wiki_vault`; the frontmatter (claims,
+  evidence, `confidence`, `questions`, …) is kept as written; `ingestedAt`
+  and `updatedAt` are the times; an entity with `entityType: person` is a
+  `person` note. Links between pages point at the imported notes.
+- *Knowledge* (`knowledge/stores/<vaultId>/vault/`, permalinks under
+  `imported/openclaw/knowledge/<vaultId>/…`). Every record with
+  `lifecycle: active` (page, claim, relationship) becomes a note titled by
+  its `title`, its `id` the identity (a renamed file is found again),
+  `recorded_at`/`updated_at` the times, a `decision` claim a `decision`
+  note, the rest of the frontmatter (evidence, entities, attribution) kept.
+
+*Skipped, with the reason:* `AGENTS.md`, `SOUL.md`, `IDENTITY.md`,
 `BOOT.md`, `BOOTSTRAP.md` (persona and instructions), `HEARTBEAT.md`,
 `TOOLS.md` (retired), `DREAMS.md` and `memory/dreaming/` (generated
 reports), `memory/imports/` (copies of other tools' memory: import those
-tools' own files).
+tools' own files), a `USER.md` that is still OpenClaw's unfilled template;
+the wiki's `WIKI.md`, `AGENTS.md`, `log.md`, every `index.md`, `reports/`
+and `_views/` (generated), an `inbox.md` as created, and `sources/` pages
+with `sourceType: memory-bridge`, `memory-bridge-events` or
+`memory-unsafe-local` (copies of the memory files, which come from the
+workspace); Knowledge records that are `superseded`, `withdrawn` or
+`merged` (their history stays in OpenClaw); other workspace files (working
+files, not memory). Hidden folders (`memory/.dreams/`,
+`memory/.session-memory/`, `.openclaw-wiki/`, `.git/`) are left out.
+
+*Lost, or not reachable from files:* the quarantine OpenClaw keeps on
+`MEMORY.md`, `USER.md` and `users/<id>/USER.md` (memory provenance): it is
+a trust record in OpenClaw's database, not in the file, so such a file
+imports like any other; `openclaw doctor` lists them (check
+`core/doctor/memory-provenance`) for the user to review first. Knowledge's
+evidence files (`artifacts/`), journal and Git history; the wiki's compiled
+digests (plugin state). Memory held outside Markdown by other plugins: see
+"OpenClaw memory plugins" below.
 
 **Hermes Agent** (`hermes`; `~/.hermes/memories/` or a profile's). Each
 entry of `MEMORY.md` and `USER.md` — entries end at a line holding only
@@ -473,7 +563,8 @@ stays as written. `[[Page]]` and `#[[tag]]` references to imported pages become
 permalink links. *Lossy*: the outline stays a Markdown list; a reference
 to a page the graph has no file for stays as written. *Skipped*: Org-mode
 pages, whiteboards, attachments, `config.edn` (read, not imported). A
-Logseq DB-version graph is not a file graph: import its Markdown mirror.
+Logseq DB-version graph imports through its Markdown Mirror
+([below](#logseq-db-graphs-markdown-mirror--v3)).
 
 **Foam** (`foam`; a workspace). One note per file, titled by `title`,
 else the first heading, else the file name (Foam's own order);
@@ -500,7 +591,8 @@ exported notes (relative paths) are rewritten. *Lossy*: links into
 `:/<id>`. *Skipped*: `_resources/` (attachments), HTML notes; `_folder.yml`
 (a notebook icon) is not read. A "Markdown" export without frontmatter and
 without resources looks like any Markdown folder: name `joplin`
-explicitly.
+explicitly. A JEX or RAW export has its own importer,
+[`joplin-jex`](#joplin-jex-and-raw--v3).
 
 A **Notion** export has its own importer, [`notion`](#notion-markdown--csv--v3)
 (#743).
@@ -659,6 +751,578 @@ tools; the dashboard takes none): `expired` and `superseded`, each `skip`
 with empty text; a CLI error envelope (with its message); a file that is
 not one of the shapes above. A memory that appears in several files (say
 one per user and one per run) is imported once.
+
+## Memory services and graph databases: shared rules (#742)
+
+Zep, Graphiti, Supermemory, Honcho and Hindsight keep memory in a database
+or behind an API. As for Mem0, an export step runs on the user's machine,
+where the key or the database is, and writes JSON files; only those files
+reach the hub, never a key. Their sources share these rules
+(`importers/api_export.py`):
+
+- every record is a machine-extracted claim, so it lands as an inbox
+  capture (`[entity]`/title: the first line, cut at 80 characters; `[raw]`:
+  the whole text plus the lines named below); `--as note` writes notes
+  under `imported/<source>/<owner>/` instead;
+- the record's id in its system is `import.source_key`, so a re-run finds
+  it again whatever file or position it comes from, and a record that
+  several files carry is imported once;
+- a record the system replaced or marked as no longer current is skipped
+  as superseded, one whose validity ended before the export day (the day
+  of `--exported-at`, else the file's time) as expired; `--option
+  superseded=include` and `--option expired=include` bring them, with a
+  line that says so. Any other value of these options is reported and the
+  default kept. The dashboard takes no options.
+
+## Zep → v3
+
+Source name `zep`. Zep keeps each user's memory as a temporal knowledge
+graph behind its API. Format from **zep-cloud 4.2.0** (getzep/zep-python
+commit `eb82880`, 2026-11-24: `src/zep_cloud/types/edge.py`, `node.py`,
+`observation.py`, `thread_summary.py`, `episode.py`; the listings
+`client.graph.{edge,node,observation,thread_summary,episode}.list` page
+with an opaque cursor, and iterating the pager reads every page). The
+fixture `import-zep` is built from those types (synthetic: a real export
+needs a Zep account).
+
+**Getting the export.** On the computer that holds `ZEP_API_KEY`, with
+`pip install zep-cloud`, one file per user:
+
+```python
+import json
+from pathlib import Path
+
+from zep_cloud import Zep
+
+client = Zep()  # reads ZEP_API_KEY
+Path("zep-export").mkdir(exist_ok=True)
+for user_id in ["alice"]:  # every Zep user to bring
+    graph = client.user.lookup(user_id=user_id).graph_uuid
+    export = {"zep_export": 1, "user_id": user_id, "graph_uuid": graph}
+    for kind, lister in {
+        "edges": client.graph.edge.list,
+        "nodes": client.graph.node.list,
+        "observations": client.graph.observation.list,
+        "thread_summaries": client.graph.thread_summary.list,
+        "episodes": client.graph.episode.list,
+    }.items():
+        export[kind] = [item.dict() for item in lister(graph, page_size=100)]
+    with open(f"zep-export/{user_id}.json", "w", encoding="utf-8") as f:
+        json.dump(export, f, ensure_ascii=False, indent=2)
+```
+
+For a graph that belongs to no user, set `graph` to the graph's UUID and
+`user_id` to a name for it. Then `palaia import zep zep-export --vault
+<root> --dry-run`.
+
+| Zep record | v3 | Notes |
+|---|---|---|
+| edge (`fact`) | one capture; `--as note`: `imported/zep/<user>/facts/` | `[raw]` adds `<source> → <RELATION> → <target>` and the validity window ("Holds from … until …"). Tag: the relation, slugified. |
+| edge `expired_at` set | skipped as superseded | Zep set it when a newer fact replaced the edge. |
+| edge `invalid_at` before the export day | skipped as expired | The fact stopped being true. |
+| node, observation with a `summary` | one capture of the summary, titled by `name`; `--as note`: `entities/` | Tags: the labels without `Entity`. A node without a summary is counted in one report line, not imported: its facts name it. |
+| thread summary | one capture, "Summary of thread …"; `--as note`: `summaries/` | `last_summarized_at` is its last change. |
+| episode | counted in one report line, not imported | The conversations and documents the graph was built from. `--option episodes=include` imports each as a note under `episodes/` (with `--as note` or without). |
+| `uuid` | `import.source_key` | |
+| `created_at` | `created`; `modified`: `expired_at`, `last_summarized_at`, else `created_at` | |
+| `user_id`, `graph_uuid`, relation, both node uuids and names, `valid_at`, `invalid_at`, `expired_at`, `episode_uuids`, `attributes`, `labels` | `import.*` | `score`, `relevance` (search-only values) are not kept. |
+
+**Lost:** hyperedges and document summaries (not listed by the script),
+node `degree`.
+
+## Graphiti → v3
+
+Source name `graphiti`. Graphiti is the open-source engine under Zep, a
+library over the user's own graph database (Neo4j, FalkorDB, Neptune); it
+has no export command. Its read route is the `graphiti.edges` and
+`graphiti.nodes` namespaces, whose `get_by_group_ids(group_ids, limit=,
+uuid_cursor=)` page a group's records by uuid, newest uuid first. Format
+from **graphiti-core 0.32.1** (tag `v0.32.1`, commit `b22ae9e`:
+`graphiti_core/edges.py` `EntityEdge`, `graphiti_core/nodes.py`,
+`graphiti_core/namespaces/`). The fixtures `import-graphiti*` were written
+by graphiti-core 0.32.1 itself (see their README).
+
+**Getting the export.** Where the app runs, with the same connection and
+environment the app uses, one file per `group_id`:
+
+```python
+import asyncio
+import json
+from pathlib import Path
+
+from graphiti_core import Graphiti
+
+
+async def main() -> None:
+    graphiti = Graphiti("bolt://localhost:7687", "neo4j", "password")  # connect as your app does
+    Path("graphiti-export").mkdir(exist_ok=True)
+    for group in ["alice"]:  # every group_id to bring
+        export = {"graphiti_export": 1, "group_id": group}
+        for kind, namespace in {
+            "entity_edges": graphiti.edges.entity,
+            "entity_nodes": graphiti.nodes.entity,
+            "episodes": graphiti.nodes.episode,
+            "communities": graphiti.nodes.community,
+        }.items():
+            records, cursor = [], None
+            while True:
+                page = await namespace.get_by_group_ids([group], limit=100, uuid_cursor=cursor)
+                records += page
+                if len(page) < 100:
+                    break
+                cursor = page[-1].uuid
+            export[kind] = [
+                record.model_dump(mode="json", exclude={"name_embedding", "fact_embedding"})
+                for record in records
+            ]
+        with open(f"graphiti-export/{group}.json", "w", encoding="utf-8") as f:
+            json.dump(export, f, ensure_ascii=False, indent=2)
+    await graphiti.close()
+
+
+asyncio.run(main())
+```
+
+Then `palaia import graphiti graphiti-export --vault <root> --dry-run`.
+
+The mapping is Zep's (same rules, `imported/graphiti/<group_id>/`): an
+entity edge is a fact (`expired_at` — "when Graphiti marked the edge as
+invalidated" — skips it as superseded, `invalid_at` before the export day
+as expired), an entity node or community with a summary is a capture of
+that summary, episodic nodes are counted and imported only with
+`episodes=include`. Edge names (`source_node_name`) are not part of a
+Graphiti edge, so the names come from the file's `entity_nodes`.
+`group_id`, `episodes`, `attributes`, `reference_time` are kept under
+`import.*`.
+
+**Lost:** saga nodes, embeddings (left out by the script).
+
+## Supermemory → v3
+
+Source name `supermemory`. Supermemory keeps memories behind its API. Its
+v3/v4 API is deprecated and **shuts down on 2026-12-31** (Supermemory's own
+docs, `apps/docs/api-reference/memories.mdx` at commit `a5026ae`,
+2026-12-11), so the export reads the **v5** API only: `POST
+/ns/{namespace}/list/memories` (OpenAPI `https://api.supermemory.ai/v5/openapi`,
+version 5.0.0, fetched 2026-12-11). Each page is `{"documents": [],
+"chunks": [], "memories": [...], "pagination": {..., "nextCursor"}}`. The
+fixture is built from that schema (synthetic: a real page needs an
+account).
+
+**Getting the export.** On the computer that holds `SUPERMEMORY_API_KEY`,
+with Python 3 only, one file per page:
+
+```python
+import json
+import os
+import urllib.parse
+import urllib.request
+
+key = os.environ["SUPERMEMORY_API_KEY"]
+os.makedirs("supermemory-export", exist_ok=True)
+for namespace in ["user_alex"]:  # every namespace (container tag) to bring
+    cursor, page = None, 1
+    while True:
+        query = urllib.parse.urlencode({"limit": 100, **({"cursor": cursor} if cursor else {})})
+        request = urllib.request.Request(
+            f"https://api.supermemory.ai/ns/{namespace}/list/memories?{query}",
+            data=b"{}",
+            headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(request) as response:
+            result = json.load(response)
+        with open(f"supermemory-export/{namespace}-{page:03d}.json", "w", encoding="utf-8") as f:
+            json.dump({"namespace": namespace, **result}, f, ensure_ascii=False, indent=2)
+        cursor = result["pagination"].get("nextCursor")
+        if not cursor:
+            break
+        page += 1
+```
+
+The script adds `namespace` to each page (the answer does not name it).
+To bring forgotten and expired memories too, send
+`data=b'{"include": {"forgotten": true}}'` and import with `--option
+expired=include`. Then `palaia import supermemory supermemory-export
+--vault <root> --dry-run`.
+
+| Supermemory memory | v3 | Notes |
+|---|---|---|
+| one memory (`id`, `memory`) | one capture; `--as note`: `imported/supermemory/<namespace>/` | |
+| `isLatest: false` | skipped as superseded | An older version of a memory chain; the newest version comes in. |
+| `isForgotten: true` | skipped as expired | Listed only when the export asked for it. |
+| `isInference: true` | imported, with "Supermemory inferred this memory; it was not stated." | |
+| `isStatic: true` | tag `profile` | The stable profile section. |
+| `system.createdAt`, `system.updatedAt` | `created`, `modified` | |
+| `namespace`, `metadata`, `isStatic`, `isInference`, `isLatest`, `isForgotten`, `version` | `import.*` (snake case) | |
+
+**Not imported:** documents and chunks (the sources the memories were
+extracted from); the script lists memories only.
+
+## Honcho → v3
+
+Source name `honcho`. Honcho (Plastic Labs; hosted or self-hosted) is a
+Hermes Agent memory provider. What it knows about a peer are its
+*conclusions* and a *peer card*. Read routes: `POST
+/v3/workspaces/{workspace_id}/conclusions/list?page=&size=` (at most 100 a
+page) and `GET /v3/workspaces/{workspace_id}/peers/{peer_id}/card?target=`.
+Format from Honcho's OpenAPI `docs/v3/openapi.json` (API 3.8.0) at commit
+`c67c1eb` (2026-12-11). `honcho conclusion list --json` (honcho-cli 0.7.0)
+reads one page only, so the export is a short script. The fixture
+`import-honcho` is built from the schema (synthetic). `import-openclaw-honcho`
+is real: a self-hosted Honcho (`ghcr.io/plastic-labs/honcho:latest` pulled
+2026-12-11, its compose file and settings from the repository at `50cc834`;
+Postgres with pgvector, its deriver on a local model through Ollama, no paid
+key) filled by OpenClaw's Honcho plugin, exported with the script below. A
+peer card Honcho has not written yet exports as `"peer_card": null` and is
+reported.
+
+**Getting the export.** Where the key is (cloud), or with the URL of the
+self-hosted server; for Hermes, workspace and peers are in `honcho.json`
+(`workspace`, `aiPeer`, `peerName`):
+
+```python
+import json
+import os
+import urllib.request
+
+base = os.environ.get("HONCHO_URL", "https://api.honcho.dev")  # self-hosted: its URL
+key = os.environ.get("HONCHO_API_KEY")  # not needed by a self-hosted Honcho without auth
+workspace = "hermes"
+cards = [("hermes", "alex")]  # (observer peer, observed peer) for each peer card to bring
+
+
+def call(method, path, body=None):
+    request = urllib.request.Request(
+        base + path,
+        method=method,
+        data=None if body is None else json.dumps(body).encode(),
+        headers={
+            "Content-Type": "application/json",
+            **({"Authorization": f"Bearer {key}"} if key else {}),
+        },
+    )
+    with urllib.request.urlopen(request) as response:
+        return json.load(response)
+
+
+os.makedirs(f"honcho-export/{workspace}", exist_ok=True)
+page = 1
+while True:
+    result = call("POST", f"/v3/workspaces/{workspace}/conclusions/list?page={page}&size=100", {})
+    with open(f"honcho-export/{workspace}/conclusions-{page:03d}.json", "w", encoding="utf-8") as f:
+        json.dump({"workspace": workspace, **result}, f, ensure_ascii=False, indent=2)
+    if page >= result.get("pages", 1):
+        break
+    page += 1
+for observer, target in cards:
+    card = call("GET", f"/v3/workspaces/{workspace}/peers/{observer}/card?target={target}")
+    with open(
+        f"honcho-export/{workspace}/card-{observer}-{target}.json", "w", encoding="utf-8"
+    ) as f:
+        json.dump(
+            {"workspace": workspace, "observer": observer, "target": target, **card},
+            f,
+            ensure_ascii=False,
+            indent=2,
+        )
+```
+
+The script adds `workspace` (and for a card `observer`, `target`) to each
+answer. Then `palaia import honcho honcho-export --vault <root> --dry-run`.
+
+| Honcho record | v3 | Notes |
+|---|---|---|
+| conclusion (`id`, `content`) | one capture; `--as note`: `imported/honcho/<workspace>/<observed peer>/` | Tag: its `level` (`explicit`, `deductive`, `inductive`, `contradiction`). |
+| `created_at` | `created`, `modified` | |
+| `observer_id`, `observed_id`, `session_id`, `level`, `source_ids`, `source_message_ids`, `times_derived` | `import.*`, observer and observed named in `[why]` | |
+| peer card (`peer_card` lines) | one capture "Peer card: <target> (as <observer> sees them)", one line per card line | Key: workspace, observer and target. Times: the file's. |
+
+Honcho deletes the conclusions it drops, so nothing is skipped as
+superseded. **Not imported:** messages, sessions, session summaries and
+the representation (Honcho composes it from the conclusions).
+
+## Hindsight → v3
+
+Source name `hindsight`. Hindsight (vectorize-io; cloud, or a local
+server, also the one Hermes embeds) is a Hermes Agent memory provider that
+keeps memory units in a bank. Read route: `GET
+/v1/default/banks/{bank_id}/memories/list?limit=&offset=` (`limit` trimmed
+to 1000), printed by `hindsight memory list <bank> -o json -l <limit> -s
+<offset>` (hindsight-cli 1.3.2). Format from
+`hindsight-clients/go/api/openapi.yaml` (API 1.3.2) at commit `fe2a6dd`
+(2026-12-11): `ListMemoryUnitsResponse` (`items`, `total`, `limit`,
+`offset`) of `MemoryUnitListItem`. The fixture is built from that schema
+(synthetic: retaining memories needs a model key).
+
+**Getting the export.** With the Hindsight CLI pointed at the bank's
+server (`hindsight configure`; for Hermes, the bank is `bank_id` in
+`$HERMES_HOME/hindsight/config.json`, `hermes` by default):
+
+```bash
+bank=hermes
+mkdir -p "hindsight-export/$bank"
+offset=0
+while :; do
+  file="hindsight-export/$bank/memories-$offset.json"
+  hindsight memory list "$bank" -o json -l 1000 -s "$offset" > "$file"
+  python3 -c 'import json, sys; sys.exit(len(json.load(open(sys.argv[1]))["items"]) < 1000)' "$file" || break
+  offset=$((offset + 1000))
+done
+```
+
+The answer does not name the bank: the folder `hindsight-export/<bank>/`
+does, so keep it. Then `palaia import hindsight hindsight-export --vault
+<root> --dry-run`.
+
+| Hindsight memory unit | v3 | Notes |
+|---|---|---|
+| one unit (`id`, `text`) | one capture; `--as note`: `imported/hindsight/<bank>/` | `[raw]` adds `Context: …` and "Happened from … until …" when known. Tags: `fact_type` (`world`, `experience`, `observation`) and `tags`, slugified. |
+| `state: invalidated` | skipped as superseded | With its `invalidation_reason`. |
+| `mentioned_at`, else `date` | `created` | |
+| `updated_at` | `modified` | |
+| `entities`, `context`, `date`, `occurred_start`, `occurred_end`, `document_id`, `chunk_id`, `proof_count`, `metadata`, `state`, `invalidation_reason`, `invalidated_at`, `source_memory_ids` | `import.*` | `consolidated_at`, `edited_at` are not kept. |
+
+**Not imported:** documents, chunks, mental models and directives.
+
+## Letta agent files (`.af`) → v3
+
+Source name `letta-af`. An agent file is Letta's JSON export of one or more
+agents (letta-ai/agent-file, commit `78212eb`, 2026-03-24). Current Letta
+keeps memory as files (source `letta`); `.af` is the older route and the
+way agents are shared. Exported in Letta's ADE (Export) or with the SDK's
+`client.agents.export_file(agent_id=…)`. Two schemas are read:
+`AgentFileSchema` (`agents` with `block_ids`, top-level `blocks`, every
+example since agent-file `6b406bf`, 2025-10-31; block ids are local to the
+file and blocks carry no times) and the older `AgentSchema` (`core_memory`
+blocks with `created_at`/`updated_at`, agent-file `11b649a`). A file that
+holds the JSON as a JSON string (as some published ones do) is read
+through. The fixture `import-letta-af` holds two real files from
+agent-file.
+
+| Agent file | v3 | Notes |
+|---|---|---|
+| memory block (`label`, `value`) | one note `imported/letta-af/<agent>/<label>.md`, titled `<agent>: <label>`; `--as capture`: an inbox capture | `human` is a `person` note, `persona` a `rule`, others `note` (as for `letta`). |
+| agent `name` + block `label` | `import.source_key` | Block ids change with every export, so they are not the identity. |
+| block `created_at`/`updated_at` (old schema); else the file's `created_at` | `created`, `modified` | |
+| `description`, `limit`, `read_only`, `metadata` | `import.*` | |
+| a block no agent lists | under the agent "shared blocks" | |
+| messages | one report line per agent, not imported | Chat history is not memory. |
+
+**Not imported:** system prompt, tools, tool rules, model settings,
+sources and files.
+
+## OpenViking → v3
+
+Source name `openviking`. OpenViking (volcengine; AGPL-3.0, self-hosted) is
+a context database and a Hermes Agent memory provider. It keeps the
+memories it extracts as Markdown files under
+`viking://user/<user>/memories/`: `profile.md`, `preferences/<user>/<topic>.md`,
+`entities/<category>/<name>.md`, `events/<y>/<m>/<d>/<event>.md`, `cases/`,
+`experiences/`, `trajectories/`, `tools/`, `skills/`; a peer's under
+`viking://user/<user>/peers/<peer>/memories/`
+(`docs/en/api/16-memory.md` and the templates in
+`openviking/system_assets/memory/memory_templates/builtin/`). Each file ends
+in a `<!-- MEMORY_FIELDS {json} -->` comment holding its fields
+(`openviking/session/memory/utils/memory_fields.py`,
+`memory_file_utils.py`). The way out is an OVPack v3 package: a zip with one
+root folder, `files/` (the files under their paths, plus generated
+`.abstract.md`/`.overview.md` per folder) and `_ovpack/` (`manifest.json`
+with `kind: openviking.ovpack` and `root.uri`, `index_records.jsonl`)
+(`docs/en/guides/09-ovpack.md`). All read at commit `435740b` (2026-12-11);
+no OpenViking code is used. The fixture `import-openviking` is built from
+these (synthetic: extracting memories needs OpenViking's extraction and
+embedding models).
+
+**Getting the export.** With the `ov` CLI pointed at the server (for
+Hermes, the OpenViking the provider uses), one package per user:
+
+```bash
+ov export viking://user/alice/memories ./alice-memories.ovpack
+```
+
+Then `palaia import openviking alice-memories.ovpack --vault <root>
+--dry-run` (the CLI reads the zip as it is; the dashboard takes it renamed
+to `.zip`, the import tools its unzipped files).
+
+| OpenViking | v3 | Notes |
+|---|---|---|
+| one memory file | one capture; `--as note`: `imported/openviking/<user>/<folders>/` | Text: the file without its fields comment. |
+| `profile.md` | "Profile of <user>" | |
+| preference (`user`, `topic`) | "Preference of <user>: <topic>" | |
+| entity (`category`, `name`) | titled by `name` | |
+| event (`event_name`, `summary`) | titled by `summary`, else `event_name` | The body keeps its `ChatLog` lines. `created`: the day in its path. |
+| other types (`cases`, `experiences`, ...) | titled by `name`, else the file name | |
+| link to another memory file (`[text](<path relative to the file>)` or `[text](viking://…)`, as OpenViking writes it) | `[[<permalink>\|text]]` | Points at the item that file becomes, capture or note. A link to anything the import does not bring (`soul.md`, another user's memories) and a link in code stay as written. |
+| file URI (`root.uri` + path) | `import.source_key`, `import.uri` | |
+| fields (`version`, `links`, `ranges`, ...) | `import.*` | |
+| `created_at`, `updated_at` fields, if present | `created`, `modified` | Otherwise the file's time in the zip: a package carries no other. |
+
+**Not imported:** the generated folder summaries (counted in one report
+line), `soul.md` and `identity.md` (the agent's instructions), content
+outside `memories/` (sessions, resources), the package metadata,
+embeddings. **Lost:** creation and change times, which the package does
+not carry.
+
+## Holographic → v3
+
+Source name `holographic`. Holographic (itpartypattaya/hermes-plugin-holographic,
+MIT) is a Hermes Agent memory provider: a local SQLite fact store,
+`$HERMES_HOME/memory_store.db` for a profile, with versions, trust scores
+and the names a fact links. Its read-only way out is the memory map
+(`docs/memory-map.md` and `memory_map.py` at commit `0516b88`, 2026-12-11,
+plugin 0.50.2; the doc marks it experimental, `schema_version` 1). The
+fixture `import-holographic` is the map of a store the plugin itself wrote
+(see its README).
+
+**Getting the export.** Where Hermes runs, with Hermes' own Python, one
+file per profile (the map names the store only as `memory_store.db`, so
+the file name says whose it is):
+
+```bash
+mkdir -p holographic-export
+python "$HERMES_HOME/plugins/holographic/memory_map.py" --store "$HERMES_HOME/memory_store.db" --max-facts 0 --max-entities 0 --json > holographic-export/default.json
+```
+
+For another profile, its `memory_store.db` under `~/.hermes/profiles/<name>/`
+into `holographic-export/<name>.json`. Then `palaia import holographic
+holographic-export --vault <root> --dry-run`.
+
+| Holographic memory map | v3 | Notes |
+|---|---|---|
+| fact (`FACTS[]`: `id`, `text`) | one capture; `--as note`: `imported/holographic/<file name>/` | `[raw]` adds its days ("Holds from … until …"), the names it links (`ents` resolved through `ENT`), "inferred" when `origin` says so, and the facts Holographic sees it contradict (`CONFLICTS`). Tag: `cat`. |
+| file name + `id` | `import.source_key` (`<file name>/<id>`) | |
+| `first`, `rec` | `created`, `modified` | Days only. |
+| `status: ended`, `to` before the export day | skipped as expired | `expired=include` brings it. |
+| a `changed` version's text | skipped as superseded | `superseded=include` brings it as its own entry (`<file name>/<id>/v<seq>`). |
+| `cat`, `origin`, `trust`, `trust_level`, `from`, `to`, `via`, `chat`, `by`, `conf`, `recalls`, `helpful`, `weak`, merged ids | `import.*` | |
+
+**Not imported:** names (`ENT`) on their own, corrected versions (they never
+held and have no text), forgotten facts (`TOMBS`: number and day only) and
+facts its screen keeps out of answers (`HIDDEN`: no text), each reported;
+pending questions, the week's feed and the nightly review's files. A map
+cut by the default size limit (`SNAP.limits`) is reported with the fix.
+
+## OpenClaw LanceDB memory → v3
+
+Source name `openclaw-lancedb`. OpenClaw's `memory-lancedb` plugin (npm
+`@openclaw/memory-lancedb`; source `extensions/memory-lancedb` in
+openclaw/openclaw at `87c4681`, release 2026.12.8) keeps memories in one
+LanceDB table `memories` under `~/.openclaw/memory/lancedb` (the state
+directory's `memory/lancedb`, or the plugin's `dbPath`, which may be S3
+storage), one row per memory with `id`, `text`, `vector`, `importance`,
+`category`, `createdAt` (epoch milliseconds) and the owning `agentId`. The
+table is binary and needs the plugin to read; the export runs on the
+user's machine with OpenClaw's own CLI, so neither the store nor an
+embedding key reaches the hub. The fixture `import-openclaw-lancedb` is the
+real output of OpenClaw 2026.12.8 (its README says how it was made).
+
+**Getting the export.** `openclaw config get plugins.slots.memory` says
+`memory-lancedb` when the plugin is the active memory (its rows stay after
+a switch back, and `openclaw ltm` works as long as the plugin is
+installed). `openclaw agents list --json` lists the agents; then, for each
+agent id:
+
+```bash
+mkdir -p openclaw-ltm
+openclaw ltm list --agent main > openclaw-ltm/main.json
+```
+
+`ltm list` without `--limit` prints every memory of that agent as a JSON
+array on stdout (logs go to stderr). The file name is the agent: the
+listing does not repeat it. `--agent` is required as soon as several agents
+are configured; without it, or when the store cannot be opened, the CLI
+prints `{"ok": false, "error": {…}}`, which the import reports with its
+message. An agent id OpenClaw does not know lists `[]`.
+
+Then `palaia import openclaw-lancedb openclaw-ltm --vault <root> --dry-run`,
+and without `--dry-run` once the counts look right.
+
+| LanceDB row | v3 | Notes |
+|---|---|---|
+| one memory (`id`, `text`) | one inbox capture (default); `--as note`: a note under `imported/openclaw-lancedb/agents/<agentId>/` | The plugin captures memories automatically or on the agent's `memory_store`, so they wait for the curator. Title: the first line (cut at 80 characters); `[raw]` the whole text. |
+| `id` | `import.source_key` | The identity: a re-run, a renamed file or the same row in two files finds it again. |
+| `createdAt` | `created`, `modified` | Epoch milliseconds; the plugin never changes a row, so there is no other time. |
+| `category` | `import.category`, and a tag | `preference`, `fact`, `decision`, `entity`, `other`. |
+| `importance` | `import.importance` | 0–1, as stored. |
+| the agent | `import.agent`, named in `[why]`/`[source]` | From the file name; `--option agent=<id>` sets it when the name does not. |
+| `vector` | — | Not exported; palaia embeds the text itself. |
+
+**Reported, not imported:** a CLI error (with its message); an empty
+listing; a row without `id` or `text`, or with empty text; a file that is
+no `ltm list` output. Rows from before per-agent ownership are listed only
+after `openclaw doctor --fix` assigned them to the default agent (the
+plugin refuses to read them before). Old rows the plugin's doctor flags as
+holding chat envelope text (`memory-lancedb-legacy-envelope-rows`) import
+as they are; `openclaw doctor --fix` removes them first if wanted.
+
+### OpenClaw memory plugins
+
+Checked against openclaw/openclaw at `87c4681` and the plugins' docs
+(docs.openclaw.ai/concepts/memory, /plugins/*), 2026-12-11:
+
+| Plugin | Where its content is | Route |
+|---|---|---|
+| `memory-core` (default) | Workspace Markdown; SQLite holds only the search index and dreaming state derived from it | `openclaw` |
+| `memory-wiki` (bundled) | A Markdown vault, `~/.openclaw/wiki/…` | `openclaw` |
+| `knowledge` (bundled) | A Markdown vault per store, `~/.openclaw/knowledge/stores/<vaultId>/vault/`; journal and history in `state.sqlite` | `openclaw` (active records; history stays) |
+| `memory-lancedb` (npm) | LanceDB table | `openclaw-lancedb` |
+| Honcho (npm `@honcho-ai/openclaw-honcho`, 1.8.0) | A Honcho server (hosted or self-hosted): workspace `workspaceId` (default `openclaw`), the owner peer `peerName` (default `owner`), one peer per agent, `agent-<agentId>` (an older install's default agent: `openclaw`), mapped in the workspace metadata `agentPeerMap` | `honcho` (see [Honcho](#honcho--v3)) with those values; `openclaw honcho status` names the workspace and each agent's peer. Run end to end on 2026-12-11: OpenClaw 2026.12.8 uploaded `USER.md` and `MEMORY.md` with `openclaw honcho setup` to a self-hosted Honcho (`ghcr.io/plastic-labs/honcho:latest` as pulled that day) whose deriver ran on a local model, and the Honcho export script with workspace `openclaw` and card `("agent-main", "owner")` gave the fixture `import-openclaw-honcho`. |
+| Standing intents (core) | The agent's `openclaw-agent.sqlite`, table `standing_intents`; no CLI command, the owner-only `intent` tool lists them | `openclaw-intents` (see [OpenClaw standing intents](#openclaw-standing-intents--v3)) |
+| `active-memory` | Nothing of its own (a recall sub-agent) | — |
+| `logbook` | Screen frames and a timeline in SQLite (a work journal, not memory) | Not imported. |
+
+## OpenClaw standing intents → v3
+
+Source name `openclaw-intents`. A standing intent is an event-conditioned
+instruction ("when someone mentions the launch checklist, remind me to
+confirm the rollback owner"). OpenClaw's bundled `memory-core` keeps them in
+each agent's `agents/<agentId>/agent/openclaw-agent.sqlite`, table
+`standing_intents`, and nowhere else: no Markdown, no sidecar file
+(docs.openclaw.ai/concepts/standing-intents; openclaw/openclaw
+`extensions/memory-core/src/standing-intents*.ts` at `6347a17`, 2026-12-11).
+There is no CLI command for them. The owner-only `intent` tool lists them,
+and the Gateway's documented Tools invoke API
+(docs.openclaw.ai/gateway/tools-invoke-http-api) runs it without a model.
+Shared-secret auth admits the caller as the owner; `openclaw gateway call
+tools.invoke` does not (it answered "Tool not available: intent" in the
+test), so the export uses HTTP on the user's machine, once per agent:
+
+```bash
+mkdir -p openclaw-intents
+token="${OPENCLAW_GATEWAY_TOKEN:-$(node -p 'require(require("os").homedir() + "/.openclaw/openclaw.json").gateway?.auth?.token ?? ""')}"
+for agent in main; do
+  curl -sS -X POST "http://127.0.0.1:${OPENCLAW_GATEWAY_PORT:-18789}/tools/invoke" \
+    -H "Authorization: Bearer $token" -H "Content-Type: application/json" \
+    -d "{\"tool\": \"intent\", \"args\": {\"action\": \"list\"}, \"agentId\": \"$agent\"}" \
+    > "openclaw-intents/$agent.json"
+done
+```
+
+The answer is `{"ok": true, "result": {"content": [{"type": "text", "text":
+"<the listing as JSON>"}], "details": {"intents": [...]}}}`. Errors come as
+`{"ok": false, "error": {"type": "invalid_request", "message": "Unknown agent
+id \"…\""}}` or `{"error": {"message": "Unauthorized", …}}` and are
+reported with their message. The fixture `import-openclaw-intents` is that
+answer from OpenClaw 2026.12.8 for two agents; its intents were created
+through the plugin's own `intent` tool executor with a channel and sender
+identity (creating one needs an authenticated channel turn, which needs a
+model and a messaging account).
+
+| Intent field | v3 | Notes |
+|---|---|---|
+| one intent with status `pending`, `armed` or `fired` | one inbox capture (default); `--as note`: a note under `imported/openclaw-intents/agents/<agentId>/` | Title: the description's first line. Body: the description, "When: …" (the trigger keywords), "Where: …" (its channel, one conversation, or anywhere), "Limits: …" (fire budget and count, cooldown, expiry). Tag `standing-intent`. |
+| `id` | `import.source_key` | The identity: a re-run or a renamed file finds it again. |
+| `createdAt` | `created`, `modified` | Epoch milliseconds. |
+| `triggerKeywords` | `import.triggers` | As listed. |
+| `status`, `scope`, `expiresAt` | `import.status`, `import.scope`, `import.expires` | |
+| the agent | `import.agent` | From the file name; `--option agent=<id>` sets it. |
+| `channelScope`, `senderScope`, `creatorSender`, `sourceSessionId`, `lastFiredAt`, `triggerEmbedding` | — | Channel and sender identities of the user's messaging accounts: they mean nothing outside that OpenClaw. |
+
+**Reported, not imported:** an intent that is `done`, `cancelled` or
+`expired` (it no longer acts); one without `id` or description; a Gateway
+error (with its message); an empty listing; a file that is no such answer.
+palaia does not fire intents: they arrive as entries for the curator, who
+files them where the user keeps such rules.
 
 ## Chat apps: claude.ai, ChatGPT, Gemini app → v3
 
@@ -894,11 +1558,13 @@ never fetched.
 
 **Unmappable** (reported with a reason): a file that is not well-formed
 XML or has no `<en-export>` root; a file with a refused declaration; a
-file without notes; every attachment. A file over the per-file limit
-(16 MB in the CLI, 8 MB in a dashboard upload, 1 MB per MCP file) is
-reported by the loader and not read: attachments are stored inside the
-`.enex`, so a notebook with many attachments can be larger. Export it in
-smaller selections (Evernote exports up to 100 selected notes at once).
+file without notes; every attachment. The CLI and the dashboard read an
+`.enex` as a stream (issue #782), one `<note>` at a time with the same
+parser settings, so an export of several GB imports with bounded memory:
+a first pass reads only each note's title and creation time (for the
+duplicate titles), the second maps note by note; an attachment's data is
+reduced to its size and MD5 on the way and never held whole. An `.enex`
+is taken up to 4 GB (`max_stream_bytes`); an MCP file is limited to 1 MB.
 
 ## Roam Research (JSON) → v3
 
@@ -964,28 +1630,137 @@ read, and the database's own page with it (2026 layout), which is not
 written without its rows. Notion's own database views, formulas and
 rollups are exported as their values only.
 
-## Other note apps
+## Joplin JEX and RAW → v3
 
-Bear and Apple Notes have no importer of their own (issue #743: on
-demand); their Markdown exports go through the Markdown importer
-(`markdown`, issue #740). Logseq and Joplin have their own importers
-(`logseq` and `joplin`, above); what to export from them:
+Source: a JEX file (Joplin's "Joplin Export File", a tar archive) unpacked
+into a folder, `mkdir notes && tar -xf notes.jex -C notes`, or Joplin's RAW
+export, which writes the same files into a folder (desktop: File → Export
+all → RAW - Joplin Export Directory; terminal app: `export --format raw
+<folder>`). The import core opens zips only, so a JEX is unpacked first
+(zip the folder for the dashboard). Source: `joplin-jex`, module
+`importers/joplin_jex_source.py`; format rules from Joplin's own source
+(`BaseItem.serialize`/`unserialize`, the RAW and JEX exporters; commit in
+the module docstring). The golden fixture is a real export of the Joplin
+terminal app 3.7.1.
 
-- **Logseq DB graphs**: in Logseq, the three-dots menu → **Export graph** →
-  **Export as standard Markdown (no block properties)** (Logseq docs,
-  `db-version.md`, "Graph Export"), then import that folder. Logseq says
-  this export carries no timestamps and not all properties; the EDN export
-  is the lossless one, which palaia does not read. A file graph is imported
-  as it is, with `logseq`.
-- **Bear**: export the notes as `.md` (Bear FAQ, "Export Notes in
-  Different Formats"; available in the free version).
-- **Joplin**: export as Markdown or Markdown + Front Matter (`export
-  --format md` / `md_frontmatter` in the terminal app, Joplin's
-  `readme/apps/terminal.md`) and import it with `joplin`, not as JEX: JEX
-  is a tar archive in Joplin's own format, which palaia does not read.
-- **Apple Notes**: macOS 26 / iOS 26 and later export a note as Markdown
-  (Apple's Notes User Guide, "Import, export, and print notes on Mac");
-  earlier versions have no Markdown export.
+| Joplin item | v3 destination | Notes |
+|---|---|---|
+| `<id>.md`, `type_: 1` (note) | one note in `imported/joplin-jex/<notebook path>/` | Identity: the Joplin id, so a note renamed or moved to another notebook keeps its palaia note. Title from the first line, body from the third. |
+| `type_: 2` (notebook) | folders | Nested notebooks by `parent_id`. |
+| `type_: 5` (tag) + `type_: 6` (note–tag link) | `tags` | Lower-cased, spaces become `-`. |
+| `user_created_time` / `user_updated_time` | `created` / `modified` | The times the user sees in Joplin (`created_time`/`updated_time` are sync times, the fallback). |
+| `[text](:/<id>)` to another exported note | `[[permalink\|text]]` | Also `:/<id>#anchor`. A link to an item outside the export stays as written; one inside code too. |
+| `![name](:/<id>)` / `[name](:/<id>)` to a resource (`type_: 4`) | a line `(attachment not imported: name, type, size)` where the note shows it | The file in `resources/` is reported as not imported. |
+| `markup_language: 2` (HTML note, the web clipper's) | body converted to Markdown | With the ENML converter's HTML rules (below). |
+| `source_url`, `author`, to-do state (`is_todo`, `todo_due`, `todo_completed`), location | `joplin.*` frontmatter | Kept as text, times as ISO 8601. |
+
+**Unmappable** (reported with a reason): notes encrypted with Joplin's
+end-to-end encryption (`encryption_applied: 1`; export from an app that
+holds the master password), notes in the trash (`deleted_time`), conflict
+copies (`is_conflict: 1`), item files without a `type_` line, other item
+types, every attachment. Notebooks, tags and note–tag links are read into
+the notes and not listed on their own.
+
+## Bear (backup) → v3
+
+Source: Bear's backup (Bear FAQ, "Backup and Restore Your Notes in Bear":
+on a Mac File → Backup Notes…, on iPhone or iPad the sidebar's more menu →
+Backup all notes): one `.bear2bk` file, a zip with one TextBundle per note
+(`<title>.textbundle/text.md`, `info.json`, `assets/`). The CLI takes the
+file as it is (it reads any zip); the dashboard takes it renamed to `.zip`;
+its unzipped folder works everywhere. Source: `bear`, module
+`importers/bear_source.py`. The shape follows the TextBundle spec and the
+real backups in the Obsidian importer's tests (sources in the module
+docstring); the golden fixture is synthetic, built in that shape. A Bear
+Markdown export imports with `markdown`, but without Bear's dates.
+
+| Bear | v3 destination | Notes |
+|---|---|---|
+| a TextBundle | one note in `imported/bear/` (archived notes in `imported/bear/archive/`) | Identity: `uniqueIdentifier`, so a renamed note keeps its palaia note. |
+| the first `# ` heading | `title` | An empty heading: the first line of text, as Bear lists the note. The heading stays in the body. |
+| `creationDate`, `modificationDate` | `created` / `modified` | ISO 8601 UTC. The file's own time is the backup time, never used. |
+| inline `#tag`, `#nested/tag`, `#multi word tag#` | `tags` | Outside code; a tag ends at punctuation; `#2024`, a hex colour and `\#` are no tags. Lower-cased, spaces become `-`; the body keeps them as written. |
+| `[[Title]]`, `[text](bear://x-callback-url/open-note?id=…)` | `[[permalink\|text]]` | A link to a note the backup does not hold stays as written. |
+| `![](assets/<file>)` | a line `(attachment not imported: <file>)` | Bear's size comment after it is dropped; the file is reported as not imported. |
+| `archived`, `pinned` | `bear.archived`, `bear.pinned` | — |
+
+**Unmappable** (reported with a reason): locked notes (`encrypted: 1`; the
+backup holds only their ciphertext), notes in Bear's trash, bundles
+without a text file, `tags.json` and `backup.json` (Bear's lists, read
+from the notes instead), attachments. An iPhone/iPad "Application Data"
+export (a SQLite database) is not read: make a backup instead.
+
+## Apple Notes → v3
+
+Apple Notes exports one note at a time (macOS 26 / iOS 26: Markdown or PDF;
+Apple's "Export or print notes on iPhone"), without folders or dates. The
+route is palaia's export script, which the user (or their agent) runs on
+the Mac; it reads every note through Notes' scripting interface (JavaScript
+for Automation), changes nothing in Notes, and writes a folder the hub
+imports. Source: `apple-notes`, module `importers/apple_notes_source.py`.
+
+```bash
+curl -fsSLo apple-notes-export.js https://raw.githubusercontent.com/byte5ai/palaia/main/v3/clients/apple-notes/apple-notes-export.js
+osascript -l JavaScript apple-notes-export.js apple-notes-export
+```
+
+The script is [`clients/apple-notes/apple-notes-export.js`](../clients/apple-notes/apple-notes-export.js),
+fetched from this repository's `main`; each file it writes names its format
+version, and a hub older than the script reports a newer version instead of
+misreading it.
+
+The folder holds `notes/<account>/<folder>/…/<title> <key>.json` (one per
+note: `format: palaia-apple-notes`, `version: 1`, `id`, `title`, `account`,
+`folder`, `created`, `modified`, `locked`, `shared`, `html`,
+`attachments`), the pictures as `attachments/<key>/image-<n>.<ext>`, and
+`palaia-apple-notes.json` (the export date and counts). The golden fixture
+is the script's own output, run once under Node with a stand-in for Notes'
+scripting objects: it shows what the script writes, not what Notes hands
+out. **UNVERIFIED on a Mac**: the scripting terms (`notes`, `id`, `name`,
+`body`, `creationDate`, `modificationDate`, `passwordProtected`, `shared`,
+`container`, `attachments`) follow published JXA readers of Notes; whether
+`body` carries pictures as `data:` URLs, how checklists and other
+attachments (scans, PDFs, drawings) appear, and whether "Recently Deleted"
+is listed are not yet checked on a real library.
+
+| Apple Notes | v3 destination | Notes |
+|---|---|---|
+| a note | one note in `imported/apple-notes/<account>/<folders>/` | Identity: the Notes id (`x-coredata://…/ICNote/p…`), so a note renamed or moved keeps its palaia note. |
+| `body` (HTML) | body, converted to Markdown | The ENML converter's HTML rules (headings, lists, tables, links, bold/italic). |
+| `creationDate`, `modificationDate` | `created` / `modified` | — |
+| pictures in the body | saved as files by the script; a line `(attachment not imported: image-<n>.<ext>)` in the note | The files are reported as not imported. |
+| other attachments | a list `(attachment not imported: <name>)` at the end of the note | Only their names come along. |
+| account, folders, shared | `apple_notes.*` frontmatter | — |
+
+**Unmappable** (reported with a reason): locked notes (Notes does not hand
+out their text; remove the lock and export again), files of a newer export
+version, files that are not the script's, the summary file, attachments.
+
+## Logseq DB graphs (Markdown Mirror) → v3
+
+Logseq 2.x DB graphs keep pages in a database. The desktop app's Markdown
+Mirror (from Beta 2.0.3; Settings → Markdown Mirror, then "Regenerate full
+mirror", which writes every page) keeps a Markdown copy in the graph's
+`mirror/markdown/` folder (`~/logseq/graphs/<graph>/mirror/markdown/`);
+import that folder, or the graph folder holding it, with `logseq` (Logseq
+ADR 0016 and `docs/logseq-markdown-syntax.md`; commit in the module
+docstring). The golden fixture is synthetic, built from that syntax
+document.
+
+| Mirror | v3 destination | Notes |
+|---|---|---|
+| `pages/<title>.md`, `journals/<yyyy_MM_dd>.md` | one note per page in `imported/logseq/pages/` / `journals/` | Identity: the page id from the file's first line `id:: <uuid>` (removed from the body), so a page renamed in Logseq keeps its note. |
+| `* key:: value` before the first block (page properties) | frontmatter; `tags`, `alias`, `title` as for file graphs | An open value written as blocks under an empty `* key::` stays in the body. |
+| blocks (`-`, two spaces per level), `* key:: value` under a block | body as written | — |
+| `[[Page]]`, `#tag`, `#[[multi word]]` | as for file graphs | The mirror writes node values as `[[title]]`; two pages of one title are ambiguous there too. |
+| `.index.edn` | not imported | Logseq's own index of the mirror. |
+
+The title is the mirror's file name, which Logseq normalises (`/` and
+other unsafe characters replaced, a second page of one title gets ` (2)`);
+built-in and property pages are not mirrored. The EDN export remains the
+only lossless export; palaia does not read it. Logseq's "Export as
+standard Markdown" also works with `markdown`, without page ids,
+timestamps or properties.
 
 ## Embedding after an import
 

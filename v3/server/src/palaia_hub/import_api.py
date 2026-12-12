@@ -1,91 +1,73 @@
-"""The dashboard's import: a zip of another tool's memory, into one memory (issue #739).
+"""The dashboard's import: another tool's export, into one memory, as a job
+(issue #739, #782).
 
-Three routes, mounted with the dashboard router (opt-in on the hub's vault
+An import is an :class:`~palaia_hub.importers.jobs.ImportJobManager` job:
+the hub's own work, independent of the browser. The browser uploads the
+export file (a zip, or one export file such as an Evernote ``.enex``) in
+chunks to the hub's data volume, then asks for a preview, then starts the
+apply. Closing the browser, a dropped connection or a hub restart stop
+none of it: the upload resumes from where it stands, the apply continues
+after the last batch it wrote, and the job's progress and report are there
+when the dashboard is opened again. The end is reported in the
+notification center.
+
+Routes (all under the dashboard router, opt-in on the hub's vault
 registry, :func:`palaia_hub.app.create_app`):
 
-* ``GET /api/vaults/import-sources`` — the sources an upload can name (plus
-  ``auto``) and the upload size cap, so the screen can say "too big" before
-  sending anything.
-* ``POST /api/vaults/{vault}/import/preview`` — the zip itself as the
-  request body (``Content-Type: application/zip``), the choices as query
-  parameters: ``source`` (a name or ``auto``), ``exported_at``,
-  ``destination``, ``filename``. Writes nothing and answers the import
-  core's report, the same JSON the CLI prints with ``--json`` and the MCP
-  tools return (:class:`~palaia_hub.gateway.vault_protocol.ImportReportResult`).
-* ``POST /api/vaults/{vault}/import/apply`` — the same request, for real.
-  It answers a stream of JSON lines (``application/x-ndjson``):
-  ``{"done": 3, "total": 120}`` after each item, then ``{"report": {...}}``
-  (or ``{"error": "..."}`` if the hub failed half-way). Every item is its own
-  commit, which takes a while for a large export, and a stream that keeps
-  talking is not cut off by a proxy's read timeout the way one long silent
-  request is (the packaged nginx waits 300 s). A browser that goes away
-  does not stop the import: it finishes on the hub, and a new preview shows
-  what was imported.
+* ``GET /api/vaults/import-sources`` — the sources (plus ``auto``), the
+  largest import and the chunk size.
+* ``POST /api/vaults/{vault}/import/jobs`` — a new job for an upload:
+  ``{source, exported_at, destination, filename, size}``. Checks the size
+  against the cap and the free disk space first (413 over the cap, 507
+  without the space).
+* ``GET /api/vaults/{vault}/import/jobs`` — the memory's jobs, newest first.
+* ``PUT /api/import/jobs/{id}/upload?offset=N`` — one chunk of the file
+  (``application/octet-stream``, at most 8 MB). A chunk that does not start
+  where the upload stands is answered 409 with the job, whose
+  ``upload_received`` says where to go on.
+* ``GET /api/import/jobs/{id}`` — the job: state, upload, progress, counts.
+* ``POST /api/import/jobs/{id}/preview`` / ``/start`` — the dry run and the
+  apply, both in the background; poll the job. ``?source=`` changes the
+  source first (the user's pick after a preview found several candidates).
+* ``GET /api/import/jobs/{id}/report?kind=preview|apply`` — the full
+  report, the same JSON the CLI prints with ``--json`` and the MCP tools
+  return (:class:`~palaia_hub.gateway.vault_protocol.ImportReportResult`).
+* ``DELETE /api/import/jobs/{id}`` — cancel a job that is not running and
+  drop its staged files.
 
-Everything past reading the upload is the import core's
-(:class:`~palaia_hub.importers.ImportService`): source choice, mapping,
-caps and the writes are the same for every transport. This module only
-reads the body under :data:`MAX_UPLOAD_BYTES` and turns the core's input
-errors into HTTP answers, before anything is written: 413 over the cap, 409
-when the files match several sources equally well (``candidates`` names
-them, so the screen can ask), 400 for every other input problem, 404 for an
-unknown memory.
-
-The zip is the untrusted input here. :func:`~palaia_hub.importers.
-items_from_zip` refuses absolute and ``..`` paths, never follows symbolic
-links, caps every file and the uncompressed total
-(:data:`~palaia_hub.importers.UPLOAD_LIMITS`), and reads each entry with a
-cap so a lying size header cannot inflate past it. The runner writes only
-under ``imported/<source>/`` and ``inbox/`` and never changes an existing
-note.
-
-The body is sent as the file itself, not as JSON with the bytes inside, so
-a 16 MB upload costs 16 MB and not a base64 copy plus a parsed string. The
-cross-site rule (:mod:`palaia_hub.security.cross_site`) accepts
-``application/zip`` for that reason: a browser cannot send it across sites
-without a CORS preflight either, which this hub never grants.
+The upload is the untrusted input here. A zip is unpacked by
+:func:`~palaia_hub.importers.items.extract_zip` under the same rules as
+every other import (no absolute or ``..`` paths, no links, every entry and
+the whole capped, read a piece at a time), and the runner writes only under
+``imported/<source>/`` and ``inbox/`` and never changes an existing note.
 """
 
 from __future__ import annotations
 
-import asyncio
-import json
 import logging
-from collections.abc import AsyncIterator, Awaitable, Callable
-from functools import partial
 from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import JSONResponse, StreamingResponse
-from pydantic import BaseModel
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
 
 from .gateway.vault_protocol import ImportReportResult
-from .importers import (
-    AUTO,
-    IMPORT_INPUT_ERRORS,
-    UPLOAD_LIMITS,
-    AmbiguousSourceError,
-    ImportOptions,
-    ImportReport,
-    ImportService,
-    LoaderFilter,
-    get_source,
-    items_from_zip,
-    sources,
+from .importers import IMPORT_INPUT_ERRORS, sources
+from .importers.items import ImportLimitError
+from .importers.jobs import (
+    MAX_CHUNK_BYTES,
+    ImportJob,
+    ImportJobError,
+    ImportJobManager,
+    InsufficientDiskError,
+    UnknownImportJobError,
 )
-from .vault import VaultEngine, VaultNotFoundError, VaultRegistry
+from .vault import VaultNotFoundError
 
 logger = logging.getLogger("palaia_hub.import_api")
 
-#: The largest zip the dashboard may upload. Matches ``client_max_body_size``
-#: of the packaged image's nginx (``deploy/nginx.conf.template``), so a bigger
-#: upload is answered by the hub with a way out, not by nginx with a bare 413
-#: page (``tests/test_import_api.py`` keeps the two in step). The uncompressed
-#: content is capped separately (:data:`~palaia_hub.importers.UPLOAD_LIMITS`).
-MAX_UPLOAD_BYTES = 16 * 1024 * 1024
-
 #: The name an upload is reported under when the screen sends none.
-DEFAULT_UPLOAD_NAME = "uploaded zip"
+DEFAULT_UPLOAD_NAME = "uploaded file"
 
 
 class ImportSourceOut(BaseModel):
@@ -94,96 +76,78 @@ class ImportSourceOut(BaseModel):
 
 
 class ImportSourcesOut(BaseModel):
-    """What the import screen offers: every source by name and label, and
-    the upload cap in bytes. ``auto`` is always accepted on top."""
+    """What the import screen offers: every source by name and label, the
+    largest import in bytes (the free disk space is checked on top) and the
+    chunk size of the upload. ``auto`` is always accepted on top."""
 
     sources: list[ImportSourceOut]
     max_upload_bytes: int
+    chunk_bytes: int
 
 
-def _too_big(size_note: str) -> HTTPException:
-    megabytes = MAX_UPLOAD_BYTES // (1024 * 1024)
-    return HTTPException(
-        status_code=413,
-        detail=(
-            f"The zip is {size_note}, over the upload limit of {megabytes} MB. Fix: zip only "
-            "the files to import (for palaia v2 the hot, warm and cold folders), or split "
-            "it into several zips — files imported before are skipped — or run "
-            "`palaia import` on the server."
-        ),
-    )
+class ImportJobIn(BaseModel):
+    source: str = "auto"
+    exported_at: str = ""
+    destination: Literal["note", "capture"] | None = None
+    filename: str = ""
+    size: int = Field(ge=0)
 
 
-async def _read_upload(request: Request) -> bytes:
-    """The request body, refused with 413 as soon as it passes the cap."""
-    declared = request.headers.get("content-length", "")
-    if declared.isdigit() and int(declared) > MAX_UPLOAD_BYTES:
-        raise _too_big(f"{int(declared) / (1024 * 1024):.0f} MB")
-    body = bytearray()
-    async for chunk in request.stream():
-        body += chunk
-        if len(body) > MAX_UPLOAD_BYTES:
-            raise _too_big("larger than that")
-    return bytes(body)
+class ImportJobOut(BaseModel):
+    """One import job as the screen shows it (:class:`ImportJob`)."""
+
+    id: str
+    vault: str
+    source: str
+    transport: str
+    origin: str
+    state: str
+    exported_at: str | None
+    destination: str | None
+    consolidation: str | None
+    created_at: str
+    updated_at: str
+    upload_name: str
+    upload_size: int
+    upload_received: int
+    staged: bool
+    staged_files: int
+    staged_bytes: int
+    done: int
+    total: int
+    detected_source: str | None
+    preview_counts: dict[str, int] | None
+    counts: dict[str, int] | None
+    error: str | None
+    candidates: list[dict[str, str]] | None = None
+    resumed: int
+    started_at: str | None
+    finished_at: str | None
+
+    @classmethod
+    def of(cls, job: ImportJob) -> ImportJobOut:
+        return cls.model_validate(job.to_json())
 
 
-def _ambiguous(exc: AmbiguousSourceError) -> JSONResponse:
-    return JSONResponse(
-        status_code=409,
-        content={
-            "detail": str(exc),
-            "candidates": [
-                {"name": candidate.name, "label": candidate.label} for candidate in exc.candidates
-            ],
-        },
-    )
-
-
-def _line(payload: dict[str, Any]) -> bytes:
-    return json.dumps(payload).encode("utf-8") + b"\n"
-
-
-def build_import_router(registry: VaultRegistry) -> APIRouter:
-    """The import routes, bound to the hub's vault registry."""
+def build_import_router(jobs: ImportJobManager) -> APIRouter:
+    """The import routes, bound to the hub's import jobs."""
     router = APIRouter(tags=["dashboard"])
-    #: Applies whose browser went away, kept referenced until they finish.
-    running: set[asyncio.Task[None]] = set()
 
-    async def engine_for(name: str) -> VaultEngine:
-        try:
-            return await registry.get(name)
-        except VaultNotFoundError as exc:
-            raise HTTPException(status_code=404, detail=str(exc)) from exc
+    def http_error(exc: Exception) -> HTTPException:
+        if isinstance(exc, UnknownImportJobError | VaultNotFoundError):
+            return HTTPException(status_code=404, detail=str(exc))
+        if isinstance(exc, InsufficientDiskError):
+            return HTTPException(status_code=507, detail=str(exc))
+        if isinstance(exc, ImportLimitError):
+            return HTTPException(status_code=413, detail=str(exc))
+        return HTTPException(status_code=400, detail=str(exc))
 
-    async def start(
-        vault_key: str,
-        request: Request,
-        *,
-        source: str,
-        exported_at: str,
-        destination: Literal["note", "capture"] | None,
-        filename: str,
-    ) -> Callable[..., Awaitable[ImportReport]]:
-        """Read and load the upload: the import, ready to run as a preview
-        or an apply, or the HTTP error."""
-        # The memory first: an unknown one is refused before the upload is read.
-        await engine_for(vault_key)
-        body = await _read_upload(request)
-        try:
-            wants = None if source == AUTO else LoaderFilter(get_source(source))
-            load = await asyncio.to_thread(items_from_zip, body, limits=UPLOAD_LIMITS, wants=wants)
-            if wants is not None:
-                wants.add_left_out(load)
-        except IMPORT_INPUT_ERRORS as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        return partial(
-            ImportService(engine_for, limits=UPLOAD_LIMITS).run,
-            load,
-            source=source,
-            vault=vault_key,
-            options=ImportOptions(exported_at=exported_at.strip() or None, destination=destination),
-            origin=filename.strip() or DEFAULT_UPLOAD_NAME,
-        )
+    caller_errors: tuple[type[Exception], ...] = (
+        ImportJobError,
+        UnknownImportJobError,
+        VaultNotFoundError,
+        *IMPORT_INPUT_ERRORS,
+    )
 
     @router.get("/api/vaults/import-sources", response_model=ImportSourcesOut)
     async def import_sources() -> ImportSourcesOut:
@@ -192,126 +156,117 @@ def build_import_router(registry: VaultRegistry) -> APIRouter:
                 ImportSourceOut(name=source.name, label=source.label)
                 for source in sources().values()
             ],
-            max_upload_bytes=MAX_UPLOAD_BYTES,
+            max_upload_bytes=jobs.limits.max_total_bytes,
+            chunk_bytes=MAX_CHUNK_BYTES,
         )
 
     @router.post(
-        "/api/vaults/{vault_key}/import/preview",
-        response_model=ImportReportResult,
+        "/api/vaults/{vault_key}/import/jobs",
+        response_model=ImportJobOut,
+        status_code=201,
         responses={
-            409: {"description": "the files match several sources equally well"},
-            413: {"description": "the zip is over the upload cap"},
+            413: {"description": "over the largest import"},
+            507: {"description": "not enough free disk space"},
         },
     )
-    async def preview_import(
-        vault_key: str,
-        request: Request,
-        source: str = AUTO,
-        exported_at: str = "",
-        destination: Literal["note", "capture"] | None = None,
-        filename: str = "",
-    ) -> ImportReportResult | JSONResponse:
-        run = await start(
-            vault_key,
-            request,
-            source=source,
-            exported_at=exported_at,
-            destination=destination,
-            filename=filename,
-        )
+    async def create_job(vault_key: str, body: ImportJobIn) -> ImportJobOut:
         try:
-            report = await run(dry_run=True)
-        except AmbiguousSourceError as exc:
-            return _ambiguous(exc)
-        except IMPORT_INPUT_ERRORS as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        return ImportReportResult.model_validate(report.to_json())
+            job = await jobs.create(
+                vault=vault_key,
+                source=body.source.strip() or "auto",
+                transport="upload",
+                origin=body.filename.strip() or DEFAULT_UPLOAD_NAME,
+                exported_at=body.exported_at.strip() or None,
+                destination=body.destination,
+                upload_name=body.filename.strip(),
+                upload_size=body.size,
+            )
+        except caller_errors as exc:
+            raise http_error(exc) from exc
+        return ImportJobOut.of(job)
+
+    @router.get("/api/vaults/{vault_key}/import/jobs", response_model=list[ImportJobOut])
+    async def list_jobs(vault_key: str) -> list[ImportJobOut]:
+        return [ImportJobOut.of(job) for job in jobs.list(vault_key)]
+
+    @router.get("/api/import/jobs/{job_id}", response_model=ImportJobOut)
+    async def get_job(job_id: str) -> ImportJobOut:
+        try:
+            return ImportJobOut.of(jobs.get(job_id))
+        except UnknownImportJobError as exc:
+            raise http_error(exc) from exc
+
+    @router.put("/api/import/jobs/{job_id}/upload", response_model=ImportJobOut)
+    async def upload_chunk(job_id: str, request: Request, offset: int = 0) -> Any:
+        body = bytearray()
+        async for chunk in request.stream():
+            body += chunk
+            if len(body) > MAX_CHUNK_BYTES:
+                raise HTTPException(
+                    status_code=413,
+                    detail=f"a chunk may hold at most {MAX_CHUNK_BYTES // (1024 * 1024)} MB",
+                )
+        try:
+            job = await jobs.receive_chunk(job_id, offset, bytes(body))
+        except (UnknownImportJobError, InsufficientDiskError) as exc:
+            # A full disk is a 507, never the 409 a browser answers by
+            # sending from where the upload stands again.
+            raise http_error(exc) from exc
+        except ImportJobError as exc:
+            current = jobs.get(job_id)
+            return JSONResponse(
+                status_code=409,
+                content={"detail": str(exc), "job": ImportJobOut.of(current).model_dump()},
+            )
+        return ImportJobOut.of(job)
+
+    @router.post("/api/import/jobs/{job_id}/preview", response_model=ImportJobOut)
+    async def preview_job(job_id: str, source: str = "") -> ImportJobOut:
+        try:
+            return ImportJobOut.of(await jobs.preview(job_id, source=source.strip() or None))
+        except caller_errors as exc:
+            raise http_error(exc) from exc
 
     @router.post(
-        "/api/vaults/{vault_key}/import/apply",
-        response_class=StreamingResponse,
-        response_model=None,
-        responses={
-            200: {
-                "content": {"application/x-ndjson": {}},
-                "description": "progress lines, then the report",
-            },
-            409: {"description": "the files match several sources equally well"},
-            413: {"description": "the zip is over the upload cap"},
-        },
+        "/api/import/jobs/{job_id}/start",
+        response_model=ImportJobOut,
+        responses={507: {"description": "not enough free disk space"}},
     )
-    async def apply_import(
-        vault_key: str,
-        request: Request,
-        source: str = AUTO,
-        exported_at: str = "",
-        destination: Literal["note", "capture"] | None = None,
-        filename: str = "",
-    ) -> StreamingResponse | JSONResponse:
-        run = await start(
-            vault_key,
-            request,
-            source=source,
-            exported_at=exported_at,
-            destination=destination,
-            filename=filename,
-        )
-        lines: asyncio.Queue[tuple[str, Any]] = asyncio.Queue()
-        listening = True
+    async def start_job(job_id: str, source: str = "") -> ImportJobOut:
+        try:
+            return ImportJobOut.of(await jobs.start_apply(job_id, source=source.strip() or None))
+        except caller_errors as exc:
+            raise http_error(exc) from exc
 
-        async def progress(done: int, total: int) -> None:
-            if listening:
-                await lines.put(("progress", {"done": done, "total": total}))
+    @router.get("/api/import/jobs/{job_id}/report", response_model=ImportReportResult)
+    async def job_report(
+        job_id: str, kind: Literal["preview", "apply"] = "apply"
+    ) -> ImportReportResult:
+        try:
+            report = jobs.report(job_id, kind)
+        except UnknownImportJobError as exc:
+            raise http_error(exc) from exc
+        if report is None:
+            raise HTTPException(
+                status_code=404,
+                detail=f"import job {job_id} has no {kind} report yet",
+            )
+        return ImportReportResult.model_validate(report)
 
-        async def work() -> None:
-            try:
-                report = await run(dry_run=False, progress=progress)
-            except Exception as exc:  # noqa: BLE001 - handed to the request, or logged
-                await lines.put(("error", exc))
-                return
-            await lines.put(("report", report))
-
-        task = asyncio.create_task(work())
-        running.add(task)
-        task.add_done_callback(running.discard)
-        # The source choice and the caps are checked before the first item is
-        # written, so their errors still get a status of their own.
-        kind, first = await lines.get()
-        if kind == "error":
-            if isinstance(first, AmbiguousSourceError):
-                return _ambiguous(first)
-            if isinstance(first, IMPORT_INPUT_ERRORS):
-                raise HTTPException(status_code=400, detail=str(first)) from first
-            raise first
-
-        async def stream() -> AsyncIterator[bytes]:
-            nonlocal listening
-            message: tuple[str, Any] = (kind, first)
-            try:
-                while True:
-                    what, value = message
-                    if what == "progress":
-                        yield _line(value)
-                    elif what == "report":
-                        yield _line({"report": value.to_json()})
-                        return
-                    else:
-                        logger.error("import into %r failed half-way", vault_key, exc_info=value)
-                        yield _line({"error": f"the import stopped half-way: {value}"})
-                        return
-                    message = await lines.get()
-            finally:
-                # A browser that went away stops listening, not the import.
-                listening = False
-
-        return StreamingResponse(stream(), media_type="application/x-ndjson")
+    @router.delete("/api/import/jobs/{job_id}", response_model=ImportJobOut)
+    async def cancel_job(job_id: str) -> ImportJobOut:
+        try:
+            return ImportJobOut.of(await jobs.cancel(job_id))
+        except caller_errors as exc:
+            raise http_error(exc) from exc
 
     return router
 
 
 __all__ = [
     "DEFAULT_UPLOAD_NAME",
-    "MAX_UPLOAD_BYTES",
+    "ImportJobIn",
+    "ImportJobOut",
     "ImportSourceOut",
     "ImportSourcesOut",
     "build_import_router",
