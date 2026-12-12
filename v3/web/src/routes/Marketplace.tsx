@@ -45,6 +45,7 @@ import { configDefaults, missingRequiredFields } from "../lib/configSchema";
 import type {
   GatewayProfile,
   InstalledAddon,
+  MarketConfigSchema,
   MarketEntry,
   MarketEntryKind,
   PlanPreview,
@@ -347,6 +348,40 @@ function EntryCard({
   );
 }
 
+interface SettingsChange {
+  kept: string[];
+  dropped: string[];
+  added: string[];
+  changed: string[];
+}
+
+/** What an update does with the settings an add-on was installed with
+ * (rc16 review H4.2) — the rule the hub applies: a setting the new version
+ * declares and keeps the same way carries over; one it no longer declares
+ * is deleted; one it keeps differently needs a reinstall. */
+function compareSettings(
+  installed: Record<string, "plain" | "secret">,
+  schema: MarketConfigSchema | null,
+): SettingsChange {
+  const declared = new Map<string, "plain" | "secret" | "path">();
+  for (const [name, prop] of Object.entries(schema?.properties ?? {})) {
+    const kind = prop.type === "secret" ? "secret" : prop.format === "path" ? "path" : "plain";
+    declared.set(name.toUpperCase(), kind);
+  }
+  const change: SettingsChange = { kept: [], dropped: [], added: [], changed: [] };
+  for (const [name, kind] of Object.entries(installed)) {
+    const now = declared.get(name);
+    if (now === undefined) change.dropped.push(name);
+    else if (now === kind) change.kept.push(name);
+    else change.changed.push(name);
+  }
+  for (const name of declared.keys()) {
+    if (!(name in installed)) change.added.push(name);
+  }
+  for (const list of Object.values(change)) list.sort();
+  return change;
+}
+
 function InstalledRow({ addon, onChanged }: { addon: InstalledAddon; onChanged: () => void }) {
   const t = useMessages(marketplaceMessages);
   const toast = useToast();
@@ -357,6 +392,7 @@ function InstalledRow({ addon, onChanged }: { addon: InstalledAddon; onChanged: 
     token: string;
     image: string;
     permissions: string[];
+    settings: SettingsChange;
   } | null>(null);
 
   async function reviewUpdate() {
@@ -367,6 +403,7 @@ function InstalledRow({ addon, onChanged }: { addon: InstalledAddon; onChanged: 
         token: consent.token,
         image: consent.preview.image ?? "",
         permissions: consent.preview.permissions,
+        settings: compareSettings(addon.settings, consent.preview.config_schema),
       });
     } catch (err) {
       toast.show(describeApiError(err));
@@ -448,6 +485,7 @@ function InstalledRow({ addon, onChanged }: { addon: InstalledAddon; onChanged: 
         title={t.updateTitle(addon.name)}
         confirmLabel={t.updateConfirm}
         busy={busy === "update"}
+        confirmDisabled={(pendingUpdate?.settings.changed.length ?? 0) > 0}
       >
         <p>
           {t.updateText} <code>{pendingUpdate?.image}</code>
@@ -458,6 +496,22 @@ function InstalledRow({ addon, onChanged }: { addon: InstalledAddon; onChanged: 
               ? t.needsNothing
               : t.needsAccess(pendingUpdate.permissions.join(", "))}
           </p>
+        ) : null}
+        {pendingUpdate ? (
+          <div data-testid="update-settings">
+            {pendingUpdate.settings.kept.length > 0 ? (
+              <p>{t.updateKeeps(pendingUpdate.settings.kept.join(", "))}</p>
+            ) : null}
+            {pendingUpdate.settings.dropped.length > 0 ? (
+              <p>{t.updateDrops(pendingUpdate.settings.dropped.join(", "))}</p>
+            ) : null}
+            {pendingUpdate.settings.added.length > 0 ? (
+              <p>{t.updateAdds(pendingUpdate.settings.added.join(", "))}</p>
+            ) : null}
+            {pendingUpdate.settings.changed.length > 0 ? (
+              <p role="alert">{t.updateChanged(pendingUpdate.settings.changed.join(", "))}</p>
+            ) : null}
+          </div>
         ) : null}
       </ConfirmDialog>
       <ConfirmDialog

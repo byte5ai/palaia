@@ -1003,6 +1003,43 @@ def _describe_plan(plan: dict[str, Any]) -> str:
     return f"{what} (plan_hash {plan.get('plan_hash')})"
 
 
+def _describe_settings_change(installed: Any, plan: dict[str, Any]) -> str:
+    """What an update does with the add-on's settings (rc16 review H4.2).
+
+    The hub carries over only a setting the new version declares and keeps
+    the same way; it deletes one the new version no longer declares and
+    refuses the update when one is kept differently. The dashboard's update
+    dialog says the same.
+    """
+    properties = (plan.get("config_schema") or {}).get("properties") or {}
+    declared: dict[str, str] = {}
+    for name, prop in properties.items():
+        kind = "plain"
+        if isinstance(prop, dict) and prop.get("type") == "secret":
+            kind = "secret"
+        elif isinstance(prop, dict) and prop.get("format") == "path":
+            kind = "path"
+        declared[str(name).upper()] = kind
+    settings = installed if isinstance(installed, dict) else {}
+    kept = sorted(n for n, k in settings.items() if declared.get(n) == k)
+    dropped = sorted(n for n in settings if n not in declared)
+    changed = sorted(n for n, k in settings.items() if n in declared and declared[n] != k)
+    added = sorted(n for n in declared if n not in settings)
+    parts = []
+    if kept:
+        parts.append(f"It keeps the settings {', '.join(kept)}.")
+    if dropped:
+        parts.append(f"The new version no longer uses {', '.join(dropped)}; palaia deletes them.")
+    if added:
+        parts.append(f"It asks for new settings that stay empty: {', '.join(added)}.")
+    if changed:
+        parts.append(
+            f"It keeps {', '.join(changed)} differently, so palaia refuses this update: "
+            "remove the add-on and install it again to enter them."
+        )
+    return " ".join(parts)
+
+
 async def _consent_matching(context: CallContext, entry_id: str, plan_hash: Any) -> str:
     """A consent token for ``entry_id``, when its plan is still the previewed one."""
     if not plan_hash:
@@ -1059,7 +1096,8 @@ def addons_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
         return (
             f"update the add-on {_quoted(addon.get('name'))} from {addon.get('installed_ref')} "
             f"to what the marketplace lists now: palaia would {_describe_plan(plan)}. It "
-            f"restarts. Pass plan_hash {plan.get('plan_hash')} with confirm."
+            f"restarts. {_describe_settings_change(addon.get('settings'), plan)} "
+            f"Pass plan_hash {plan.get('plan_hash')} with confirm."
         )
 
     async def update(context: CallContext, arguments: dict[str, Any]) -> Any:

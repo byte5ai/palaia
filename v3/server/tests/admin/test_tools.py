@@ -321,3 +321,45 @@ async def test_the_add_on_tools_refuse_the_mcp_registry_in_plain_words(
     assert "no source 'registry'" in str(searched.content)
     assert ("POST", "/api/market/entry/{entry_id:path}/install") not in calls
     assert (await toolkit.invoker.call("GET", "/api/market/installed")).body == []
+
+
+async def test_the_add_on_update_preview_says_which_settings_carry_over(
+    production: ProductionApp,
+    as_caller: Callable[[AccessToken | None], None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """rc16 review H4.2: the update preview an AI relays names the settings
+    the new version keeps, the ones palaia deletes and the ones that block
+    the update, as the dashboard's update dialog does."""
+    toolkit = _toolkit(production)
+    as_caller(_admin(production))
+    installed = {
+        "upstream_key": "acme-tool",
+        "entry_id": "acme.tool",
+        "name": "Addon Tool",
+        "installed_ref": "ghcr.io/acme/addon-tool:1.0.0",
+        "settings": {"REGION": "plain", "API_KEY": "secret", "TOKEN": "secret"},
+    }
+    plan = {
+        "kind": "container",
+        "image": "ghcr.io/acme/addon-tool:2.0.0@sha256:" + "2" * 64,
+        "permissions": [],
+        "config_schema": {
+            "type": "object",
+            "properties": {"region": {"type": "string"}, "token": {"type": "string"}},
+        },
+        "plan_hash": "h",
+    }
+
+    async def canned(method: str, template: str, **kwargs: Any) -> RouteResponse:
+        body: Any = [installed] if template == "/api/market/installed" else plan
+        return RouteResponse(status=200, body=body, content_type="application/json")
+
+    monkeypatch.setattr(toolkit.invoker, "call", canned)
+    result = await toolkit.run_tool(
+        toolkit.specs["palaia_addon_update"], {"upstream_key": "acme-tool"}
+    )
+    text = str(result.content)
+    assert "It keeps the settings REGION." in text
+    assert "no longer uses API_KEY; palaia deletes them" in text
+    assert "keeps TOKEN differently, so palaia refuses this update" in text
