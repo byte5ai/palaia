@@ -69,10 +69,12 @@ from __future__ import annotations
 import asyncio
 import json
 import sqlite3
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from pathlib import Path
 from secrets import compare_digest
 from typing import TYPE_CHECKING, Any
+
+from fastapi import Depends, HTTPException, Request
 
 from .oauth.keys import OAUTH_DIR_NAME
 from .oauth.login import CSRF_COOKIE, CSRF_HEADER, SESSION_COOKIE
@@ -107,6 +109,24 @@ GUARDED_PREFIX = "/api/"
 #: answer the sign-in page itself reads. Nothing else — in particular not
 #: ``/api/events``, which streams vault activity.
 SIGN_IN_FREE_PATHS: frozenset[str] = frozenset({"/api/health", "/api/info"})
+
+#: The ASGI scope key this gate sets to the signed-in owner's name, once it
+#: has resolved a live session (and, for a change, checked the CSRF token).
+#: Set by server code only — a client cannot put a key into the scope — and
+#: absent whenever the gate let a request through *without* a session: when
+#: it is not mounted at all (``locked`` without ``dashboard.require_sign_in``)
+#: and while the first-start window is open (no owner account and no
+#: provider yet). Routes that must never run in either case read it through
+#: :func:`require_owner_session` (SPEC-705 "Safety").
+OWNER_SCOPE_KEY = "palaia.owner"
+
+#: What an in-process admin tool call (:class:`palaia_hub.admin.invoker.
+#: RouteInvoker`) carries under :data:`OWNER_SCOPE_KEY`: the connection was
+#: already admitted by :class:`palaia_hub.admin.guard.AdminGuard` — a
+#: verified access token the owner granted ``hub:admin`` — which is the MCP
+#: side's equivalent of an owner session. Routes no admin tool may reach are
+#: kept out by the catalog (``ROUTE_EXCEPTIONS``), not by this value.
+ADMIN_TOOL_OWNER = "admin-tool"
 
 #: Where the "sign in first" answer points a browser when the hub has no
 #: identity provider configured (the local password form, SPEC-203).
@@ -273,6 +293,8 @@ class AdminSessionMiddleware:
                 # before the handshake completes.
                 await send({"type": "websocket.close", "code": 4401})
                 return
+            if username is not None:
+                scope[OWNER_SCOPE_KEY] = username
             await self._app(scope, receive, send)
             return
         if scope_type != "http" or not guarded:
@@ -313,6 +335,7 @@ class AdminSessionMiddleware:
             )
             return
 
+        scope[OWNER_SCOPE_KEY] = username
         await self._app(scope, receive, send)
 
     async def _deny(self, send: Send, *, status: int, detail: str) -> None:
@@ -342,6 +365,39 @@ def _csrf_ok(scope: Scope, cookies: dict[str, str]) -> bool:
     if not header or not cookie:
         return False
     return compare_digest(header, cookie)
+
+
+def session_owner(scope: Mapping[str, Any]) -> str | None:
+    """The owner this request was admitted for, or ``None`` (:data:`OWNER_SCOPE_KEY`)."""
+    owner = scope.get(OWNER_SCOPE_KEY)
+    return owner if isinstance(owner, str) and owner else None
+
+
+def require_owner_session(detail: str) -> Any:
+    """A route dependency: refuse with 403 and ``detail`` unless an owner is signed in.
+
+    For the routes that hand out or change what decides who may act as the
+    owner's hub elsewhere — approving a device, a credential's value, where
+    it may go, who may use it, its rules and pausing, the backup password
+    (SPEC-705 "Safety"). Those need a real owner session in every mode: the
+    ``locked`` posture "everyone on the private network may use the
+    dashboard" stops short of them, and so does the first-start window, in
+    which the gate lets every caller through because no account exists yet.
+
+    Runs as a dependency, so it answers before FastAPI reads the body: an
+    anonymous caller learns nothing about what a valid request looks like.
+    ``detail`` says why, in the dashboard's words, and how to turn sign-in on.
+    """
+
+    def _owner(request: Request) -> str:
+        owner = session_owner(request.scope)
+        if owner is None:
+            raise HTTPException(
+                status_code=403, detail=detail, headers={"cache-control": "no-store"}
+            )
+        return owner
+
+    return Depends(_owner)
 
 
 def sign_in_url_for(oauth_server: AuthorizationServer) -> str:
@@ -383,15 +439,19 @@ def build_admin_session_middleware_kwargs(
 
 
 __all__ = [
+    "ADMIN_TOOL_OWNER",
     "CSRF_HEADER",
     "GUARDED_PREFIX",
     "IDP_SIGN_IN_PATH",
+    "OWNER_SCOPE_KEY",
     "PASSWORD_SIGN_IN_PATH",
     "SAFE_METHODS",
     "SIGN_IN_FREE_PATHS",
     "AdminSessionMiddleware",
     "build_admin_session_middleware_kwargs",
     "owner_account_exists",
+    "require_owner_session",
+    "session_owner",
     "sign_in_available",
     "sign_in_configured",
     "sign_in_url_for",

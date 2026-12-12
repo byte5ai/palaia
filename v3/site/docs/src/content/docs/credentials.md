@@ -42,13 +42,18 @@ history now and then. A computer you no longer trust: remove it under
 
 ## Add a credential
 
-1. Open **Settings › Credentials** in the dashboard. If palaia asks for a
-   backup password first, set it under **Settings › Backups** and come back.
+1. Open **Settings › Credentials** in the dashboard. Credentials and
+   devices need dashboard sign-in, so that nobody else on your network can
+   decide who may use your keys: if it is off, the screen offers to turn it
+   on. If palaia asks for a backup password first, set it under
+   **Settings › Backups** and come back.
 2. Click **Add a credential** and pick the kind:
    - **Bearer token** — most services: the key is sent as
      `Authorization: Bearer …`.
    - **Key in a header** — the service names its own header, like
      `X-Api-Key`.
+   - **Key in the URL** — the service takes the key only as a parameter in
+     the address, like `?api_key=…`; enter the parameter's name.
    - **Higgsfield API** — Higgsfield's key ID and key secret.
 3. Give it a name (for example `github`), say what it is for (your AI apps
    read this), and enter where it may be sent: the exact address of the

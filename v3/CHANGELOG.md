@@ -48,6 +48,11 @@ capability a user would notice.
   tool; it changes the folder you restore into only once the whole backup
   has been checked and unpacked, so a damaged backup leaves your data as it
   was. Without a backup password, backups stay as they were. (#920, #950)
+- **Starting fresh keeps your backup password.** With a backup password
+  set, the backup the installer makes before `PALAIA_FRESH=1` deletes
+  palaia's data is encrypted too; it used to be a plain copy that held your
+  credentials. If the installed palaia cannot write an encrypted backup,
+  nothing is deleted and no plain copy is kept.
 
 ### Credentials
 
@@ -63,6 +68,20 @@ capability a user would notice.
   palaia asks for a backup password, so a copied backup gives nothing away.
   With cloud access on, your computers can use their keys from anywhere.
   (#919)
+
+- **Credentials, devices and the backup password need dashboard sign-in.**
+  Who may use your keys, which computers are approved and the backup
+  password can now only be changed by the signed-in owner, also when
+  palaia runs only on your own network. Without sign-in these screens say
+  so and offer to turn it on (or to create the owner account first). An AI
+  app connection that connects without an access key gets no credential
+  tools, a deleted connection's or signed-out computer's permissions are
+  removed with it, and an error never repeats a key you typed.
+
+- **Keys that go into the address.** Some services take their key only as
+  a parameter in the URL (`?api_key=…`). Pick "Key in the URL" when you add
+  a credential and name the parameter; palaia puts the key there on the
+  way out.
 
 ### Add-ons
 

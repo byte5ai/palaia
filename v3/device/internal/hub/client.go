@@ -38,15 +38,25 @@ func New(rawURL, key string) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Client{Base: base, Key: key, HTTP: newHTTPClient()}, nil
+	return &Client{Base: base, Key: key, HTTP: newHTTPClient(strings.HasPrefix(base, "http://"))}, nil
 }
 
-func newHTTPClient() *http.Client {
+func newHTTPClient(plain bool) *http.Client {
 	t := http.DefaultTransport.(*http.Transport).Clone()
 	t.ResponseHeaderTimeout = 0 // forwarded calls may take long; the caller's context bounds them
 	// Pass bodies through exactly as they are: no added Accept-Encoding,
 	// no transparent decompression of a forwarded response.
 	t.DisableCompression = true
+	if plain {
+		// Plain http carries the device key in clear text, so it goes only
+		// to an address inside the private network: never through a proxy
+		// (one from HTTP_PROXY sits outside what palaia checked), and only
+		// to an address checked private at the moment of connecting (a
+		// name resolved once for the check and again by the dialer could
+		// meanwhile point elsewhere).
+		t.Proxy = nil
+		t.DialContext = dialPrivate
+	}
 	return &http.Client{
 		Transport: t,
 		// Redirects are never followed: a forwarded request's redirect
@@ -106,7 +116,8 @@ func privateIP(ip net.IP) bool {
 }
 
 // privateHost is true when every address the name has is loopback or
-// private (RFC 1918, CGNAT/tailnet, link-local, ULA).
+// private (RFC 1918, CGNAT/tailnet, link-local, ULA). It gives an early,
+// clear answer at sign-in; dialPrivate checks again on every connection.
 func privateHost(host string) bool {
 	if ip := net.ParseIP(host); ip != nil {
 		return privateIP(ip)
@@ -126,6 +137,45 @@ func privateHost(host string) bool {
 		}
 	}
 	return true
+}
+
+// dialPrivate resolves the hub's name, refuses unless every address is
+// loopback or private, and connects to exactly those checked addresses.
+func dialPrivate(ctx context.Context, network, addr string) (net.Conn, error) {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, err
+	}
+	var ips []net.IP
+	if ip := net.ParseIP(host); ip != nil {
+		ips = []net.IP{ip}
+	} else {
+		addrs, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+		if err != nil {
+			return nil, err
+		}
+		for _, a := range addrs {
+			ips = append(ips, a.IP)
+		}
+	}
+	if len(ips) == 0 {
+		return nil, fmt.Errorf("%s has no address", host)
+	}
+	for _, ip := range ips {
+		if !privateIP(ip) {
+			return nil, fmt.Errorf("%s now points to %s, which is not a private address; palaia sends the device key over plain http only inside a private network (use https)", host, ip)
+		}
+	}
+	d := &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}
+	var errs []error
+	for _, ip := range ips {
+		c, err := d.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
+		if err == nil {
+			return c, nil
+		}
+		errs = append(errs, err)
+	}
+	return nil, errors.Join(errs...)
 }
 
 // APIError is a non-success answer of the hub.

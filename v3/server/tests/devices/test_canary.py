@@ -32,7 +32,7 @@ def test_a_device_key_leaves_the_hub_only_in_its_one_token_answer(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     caplog.set_level(logging.DEBUG)
-    hub = build_device_hub(tmp_path / "home")
+    hub = build_device_hub(tmp_path / "home", as_owner=True)
     every_event: list[Envelope] = []
     hub.app.state.event_bus.on(every_event.append)
 

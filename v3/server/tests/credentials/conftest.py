@@ -31,6 +31,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 from fastapi import FastAPI
+from signed_in_owner import SignedInOwner
 
 from palaia_hub.credentials import CredentialService, DeviceRef, TestSeam
 from palaia_hub.credentials.api import build_credentials_router
@@ -456,7 +457,7 @@ async def hub(tmp_path: Path, fake_api: FakeApi, test_ca: TlsFiles) -> AsyncIter
     app = FastAPI()
     app.include_router(build_credentials_router(service))
     app.include_router(build_gateway_router(service))
-    transport = httpx.ASGITransport(app=app)
+    transport = httpx.ASGITransport(app=SignedInOwner(app))
     async with httpx.AsyncClient(transport=transport, base_url="http://hub.test") as client:
         yield Hub(
             service=service,

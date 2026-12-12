@@ -30,9 +30,13 @@ device key is a 401, which the limiter's ``gateway-device`` bucket counts
 on its own.
 
 **For the dashboard** (:func:`build_devices_dashboard_router`), under
-``/api/devices`` — owner-only like everything under ``/api/`` (the admin
-session gate and its cross-site check cover these routes with no code of
-their own):
+``/api/devices`` — only for a signed-in owner, in every mode (SPEC-705
+"Safety"): the router requires the owner session the admin session gate
+resolved (:func:`palaia_hub.admin_session.require_owner_session`), so in
+Locked mode without dashboard sign-in, and during the first-start window,
+nobody on the private network can approve a device or sign one out. Without
+sign-in the routes answer 403 and the dashboard offers to turn it on. The
+cross-site check still covers every change:
 
 * ``GET /api/devices`` — signed-in devices (name, platform, signed in,
   last use), sign-ins waiting for the owner, and the two "Add a device"
@@ -40,6 +44,9 @@ their own):
 * ``DELETE /api/devices/{id}`` — revoke, effective with the next request.
 * ``GET /api/devices/sign-ins/{user_code}`` and ``POST …/approve`` /
   ``POST …/deny`` — the confirm page behind ``verification_uri``.
+
+A device signed out — by the owner or by itself — loses its credential grants
+(``on_revoked``), so the dashboard never lists a grant it cannot show.
 
 Events: ``device.signed_in`` when a device picks up its key,
 ``device.revoked`` when the owner or the device itself signs it out. Their
@@ -61,10 +68,12 @@ from fastapi.responses import JSONResponse, PlainTextResponse
 from starlette.concurrency import run_in_threadpool
 
 from .. import __version__
+from ..admin_session import require_owner_session
 from ..config import HubConfig
 from ..events import EventBus, publish_event
 from ..modes.cloud_entry import is_cloud_entry
 from ..modes.rate_limit import FAILED_ATTEMPT_HEADER
+from ..security.quiet_validation import QuietValidationRoute
 from .install import render_install_ps1, render_install_sh, unix_line, windows_line
 from .keys import format_user_code, normalize_user_code
 from .registry import DeviceRegistry, SignInRequest, TooManySignIns
@@ -81,6 +90,17 @@ MAX_BODY_BYTES = 4096
 NAME_MAX = 64
 _PLATFORM_RE = re.compile(r"^[a-z0-9]{1,16}-[a-z0-9_]{1,16}$")
 _CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
+
+#: The 403 the dashboard's device routes answer without an owner session.
+OWNER_ONLY_DETAIL = (
+    "Only a signed-in owner can approve devices or sign them out, and nobody is signed "
+    "in to this dashboard: without sign-in, anyone on your network could let a computer "
+    "use your saved keys. Fix: turn on sign-in in Settings › Access & sign-in, then "
+    "sign in."
+)
+
+#: Called with a device's id once it is signed out (its grants go with it).
+OnRevoked = Callable[[str], object]
 
 
 def request_base(request: Request) -> str:
@@ -150,6 +170,7 @@ def build_device_gateway_router(
     *,
     event_bus: EventBus | None = None,
     mark_failures: bool = True,
+    on_revoked: OnRevoked | None = None,
 ) -> APIRouter:
     """The device program's routes (module docstring).
 
@@ -158,8 +179,9 @@ def build_device_gateway_router(
         mark_failures: tag a refused unknown device code for the SPEC-205
             limiter. ``create_app`` turns it off where no limiter is mounted
             (Locked mode), so the marker never reaches a client.
+        on_revoked: called with a device's id after it signed itself out.
     """
-    router = APIRouter()
+    router = APIRouter(route_class=QuietValidationRoute)
 
     def _publish(event: str, data: dict[str, Any]) -> None:
         if event_bus is not None:
@@ -251,6 +273,8 @@ def build_device_gateway_router(
                 "unauthenticated",
                 "This device is not signed in to this palaia hub.",
             )
+        if on_revoked is not None:
+            on_revoked(identity.id)
         _publish(
             "device.revoked",
             {
@@ -293,9 +317,13 @@ def build_devices_dashboard_router(
     config: HubConfig,
     *,
     event_bus: EventBus | None = None,
+    on_revoked: OnRevoked | None = None,
 ) -> APIRouter:
     """The dashboard's Devices screen and confirm page (module docstring)."""
-    router = APIRouter()
+    router = APIRouter(
+        dependencies=[require_owner_session(OWNER_ONLY_DETAIL)],
+        route_class=QuietValidationRoute,
+    )
 
     def _publish(event: str, data: dict[str, Any]) -> None:
         if event_bus is not None:
@@ -339,6 +367,8 @@ def build_devices_dashboard_router(
         identity = registry().revoke(device_id)
         if identity is None:
             raise HTTPException(status_code=404, detail="This device is not signed in.")
+        if on_revoked is not None:
+            on_revoked(identity.id)
         _publish(
             "device.revoked",
             {
@@ -391,6 +421,7 @@ def build_devices_routers(
     event_bus: EventBus | None = None,
     mark_failures: bool = True,
     registry_factory: Callable[[Path], DeviceRegistry] | None = None,
+    on_revoked: OnRevoked | None = None,
 ) -> list[APIRouter]:
     """Both routers for the hub whose home is ``home``."""
     from .registry import registry_for
@@ -403,15 +434,22 @@ def build_devices_routers(
 
     return [
         build_device_gateway_router(
-            registry, config, event_bus=event_bus, mark_failures=mark_failures
+            registry,
+            config,
+            event_bus=event_bus,
+            mark_failures=mark_failures,
+            on_revoked=on_revoked,
         ),
-        build_devices_dashboard_router(registry, config, event_bus=event_bus),
+        build_devices_dashboard_router(
+            registry, config, event_bus=event_bus, on_revoked=on_revoked
+        ),
     ]
 
 
 __all__ = [
     "CONFIRM_PATH",
     "DEVICE_HEADER",
+    "OWNER_ONLY_DETAIL",
     "build_device_gateway_router",
     "build_devices_dashboard_router",
     "build_devices_routers",
