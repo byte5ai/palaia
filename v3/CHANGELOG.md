@@ -62,7 +62,7 @@ capability a user would notice.
   it stopped. If palaia stops three times in a row at the same point of an
   import (for example because the server ran out of memory), it no longer
   starts that import again by itself: the import shows as stopped until you
-  continue it.
+  continue it. (#911)
 - **Your AI can import a whole note library.** An import session takes
   any number of batches as one import, so links between notes, Notion
   databases with their pages and Logseq or Letta libraries come out as if
