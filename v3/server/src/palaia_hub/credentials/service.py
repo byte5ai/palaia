@@ -16,7 +16,6 @@ the backup-password screen.
 from __future__ import annotations
 
 import hashlib
-import importlib
 import json
 import logging
 import time
@@ -24,6 +23,7 @@ from collections.abc import Awaitable, Callable, Iterable
 from pathlib import Path
 from typing import Any
 
+from .. import backup_crypto
 from ..upstream.secrets import SecretStore
 from .devices import DeviceDirectory, DeviceRef
 from .engine import Caller, GatewayEngine, Publish, TestSeam
@@ -44,8 +44,7 @@ ProfilesChanged = Callable[[set[str]], Awaitable[None]]
 
 def _hub_password_is_set(home: Path) -> Callable[[], bool]:
     def check() -> bool:
-        backup_crypto = importlib.import_module("palaia_hub.backup_crypto")
-        return bool(backup_crypto.password_is_set(home))
+        return backup_crypto.password_is_set(home)
 
     return check
 

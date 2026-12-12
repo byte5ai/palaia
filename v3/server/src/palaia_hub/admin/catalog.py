@@ -79,6 +79,20 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 #: Mutating routes no admin tool stands for, each with the reason. SPEC-703:
 #: "browser-only flows such as OAuth callbacks, setup-page-only steps".
 ROUTE_EXCEPTIONS: dict[tuple[str, str], str] = {
+    # SPEC-705: the backup password is never accepted or returned by any MCP
+    # tool; MCP only reports whether one is set (palaia_status).
+    ("PUT", "/api/backup/password"): (
+        "Sets the backup password; SPEC-705 keeps every backup password out of MCP, "
+        "so only the owner types it, in the dashboard or on the server."
+    ),
+    ("POST", "/api/backup/password/change"): (
+        "Changes the backup password; SPEC-705 keeps every backup password out of MCP, "
+        "so only the owner types it, in the dashboard or on the server."
+    ),
+    ("POST", "/api/backup/password/replace"): (
+        "Replaces a lost backup password with a new key; SPEC-705 keeps every backup "
+        "password out of MCP, so only the owner types it."
+    ),
     ("DELETE", "/api/import/jobs/{job_id}"): (
         "Cancels an import job the dashboard prepared but did not start; "
         "palaia_memory_import starts its job in the same call, so it leaves none to cancel."
@@ -256,6 +270,9 @@ def status_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
                 {"target": t.get("name"), "last_run": t.get("last_run")}
                 for t in backups.get("targets", [])
             ],
+            # SPEC-705: whether archives are encrypted; the password itself
+            # never passes through any MCP tool.
+            "backup_password_set": None if backups is None else backups.get("password_set"),
             "restart_required": setup.get("restart_required"),
             "problems": setup.get("problems", []),
         }

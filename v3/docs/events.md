@@ -241,6 +241,7 @@ or a `systemd` timer around it reads.
 | `backup.target.failed` | `target`, `kind`, `destination`, `reason`, `trigger` | The run did not complete — an unmounted share, a full disk, a destination refused by the secret-safety rule. `reason` is the same plain-language message the CLI prints and the REST route returns. |
 | `backup.vault_remote.pushed` | `vault`, `url`, `branch`, `commit`, `trigger` | A vault was pushed to the git repository the owner configured (issue #438). `commit` is the vault's HEAD that is now on that branch. |
 | `backup.vault_remote.failed` | `vault`, `url`, `branch`, `reason`, `trigger` | The push did not happen: the repository refused the token, has commits the vault does not have, or could not be reached. `reason` is scrubbed of the token; the token is never on the bus. |
+| `backup.password_set` | `change` (`set`, `changed` or `replaced`) | The backup password was set, changed with the current one, or replaced by a new key pair after it was lost (SPEC-705). Never the password, never a key. |
 
 ### 3.10 Telegram connector events (issue #411, additive)
 

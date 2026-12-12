@@ -993,6 +993,15 @@ export interface BackupTargetsResponse {
   targets: BackupTargetInfo[];
   /** `null` when `backup.interval_hours` is not set. */
   schedule: BackupSchedule | null;
+  /** SPEC-705: whether a backup password is set (archives are encrypted). */
+  password_set?: boolean;
+}
+
+/** SPEC-705: what the hub says about the backup password — whether one is
+ * set and since when, never the password or a key. */
+export interface BackupPasswordStatus {
+  set: boolean;
+  set_at: string | null;
 }
 
 /** Issue 438: a vault pushed to a git repository the owner names. Mirrors
@@ -1606,6 +1615,22 @@ export const api = {
    * written; 500 with the reason when the folder could not take it. */
   runBackupTarget: (name: string) =>
     postJson<BackupRunResult>(`/api/backup/targets/${seg(name)}/run`, {}),
+  /** SPEC-705: whether a backup password is set. */
+  backupPassword: () => getJson<BackupPasswordStatus>("/api/backup/password"),
+  /** SPEC-705: the first backup password. 409 when one is set. */
+  setBackupPassword: (password: string) =>
+    putJson<BackupPasswordStatus>("/api/backup/password", { password }),
+  /** SPEC-705: a new password for the same key; 400 when the current one is wrong. */
+  changeBackupPassword: (currentPassword: string, newPassword: string) =>
+    postJson<BackupPasswordStatus>("/api/backup/password/change", {
+      current_password: currentPassword,
+      new_password: newPassword,
+    }),
+  /** SPEC-705: a lost password, replaced by a new key for new backups only. */
+  replaceBackupPassword: (newPassword: string) =>
+    postJson<BackupPasswordStatus>("/api/backup/password/replace", {
+      new_password: newPassword,
+    }),
   /** Issue 438: every vault and the git repository it is pushed to, if any.
    * 404 on a hub without a secret store (nowhere to keep the token). */
   listVaultRemotes: () =>

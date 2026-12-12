@@ -255,3 +255,25 @@ async def test_granting_a_profile_asks_for_its_rebuild(hub: Hub) -> None:
     await hub.service.set_grants("hf", [Grant(kind="device", id="dev_laptop")])
     assert rebuilt == [{"default"}, {"default"}]
     assert isinstance(hub.service, CredentialService)
+
+
+async def test_the_real_backup_password_check_gates_the_first_credential(tmp_path: Path) -> None:
+    """W1's ``backup_crypto.password_is_set``, not a stand-in."""
+    from palaia_hub import backup_crypto
+
+    from .conftest import FakeDevices
+
+    secrets = SecretStore(tmp_path)
+    service = CredentialService(tmp_path, secrets, devices=FakeDevices())
+    try:
+        assert service.backup_password_ready() is False
+        with pytest.raises(Exception, match="backup password"):
+            service.create(name="github", preset="bearer", hosts=["api.github.com"])
+        backup_crypto.set_password(tmp_path, "a long backup password 42")
+        assert service.backup_password_ready() is True
+        service.create(name="github", preset="bearer", hosts=["api.github.com"])
+        service.set_values("github", {"token": CANARY_SECRET})
+        assert service.store.require("github").value_set_at is not None
+    finally:
+        await service.aclose()
+        secrets.close()

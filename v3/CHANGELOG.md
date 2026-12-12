@@ -23,6 +23,19 @@ capability a user would notice.
   out takes effect at once. This is the first part of using credentials
   you keep in palaia from scripts on your computers. (#918)
 
+### Backups
+
+- **Encrypt your backups with a password.** Settings › Backups has a new
+  **Backup password**: type one twice and from then on every backup is
+  encrypted with it, whether you download it, palaia writes it into a
+  folder by itself, or you run `palaia backup` on the server. A copy of
+  such a file is useless without the password, and palaia does not keep
+  the password either: if you lose it, those backups cannot be opened. You
+  can change it (earlier backups keep needing the old one) or replace a
+  lost one (new backups only). An encrypted backup is a `.zip`;
+  `palaia restore` opens it with the password, and so does the free `age`
+  tool. Without a backup password, backups stay as they were. (#920)
+
 ### Credentials
 
 - **Enter an API key once; your AI apps and scripts use it without seeing
@@ -36,6 +49,7 @@ capability a user would notice.
   `palaia run`. Higgsfield's API is ready to pick. Before the first key,
   palaia asks for a backup password, so a copied backup gives nothing away.
   With cloud access on, your computers can use their keys from anywhere.
+  (#919)
 
 ### Add-ons
 
