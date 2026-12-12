@@ -395,6 +395,13 @@ func TestDeviceProgram(t *testing.T) {
 			if err != nil || created {
 				t.Fatalf("device CA: created=%v err=%v", created, err)
 			}
+			// The forger publishes a revocation list too, so a client that
+			// checks revocation (Schannel) can refuse only for the name.
+			crlBase := serveCRL(t, func() ([]byte, error) {
+				der, _, err := ca.CRL(devca.CRLPath(0), time.Now())
+				return der, err
+			})
+			ca.CRLBase = crlBase
 			forgedLeaf, err := ca.Sign(forgedHost, time.Now())
 			if err != nil {
 				t.Fatal(err)
