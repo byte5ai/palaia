@@ -428,7 +428,10 @@ func TestDeviceProgram(t *testing.T) {
 						t.Fatalf("the forged certificate was accepted: exit %d\n%s\n%s", r.code, r.stdout, r.stderr)
 					}
 					why := firstLine(r.stdout, "ERROR", "ANSWER")
-					if !regexp.MustCompile(`(?i)subtree|constraint|not permitted`).MatchString(why) {
+					// Schannel (curl on Windows) names only the chain's trust
+				// status bits: 0x00004000 CERT_TRUST_HAS_NOT_PERMITTED_NAME_CONSTRAINT,
+				// 0x00008000 CERT_TRUST_HAS_EXCLUDED_NAME_CONSTRAINT (wincrypt.h).
+				if !regexp.MustCompile(`(?i)subtree|constraint|not permitted|schannel: error 0x0000[48]000\b`).MatchString(why) {
 						t.Errorf("refused, but not for the name constraint: %s", why)
 					}
 					t.Logf("refused as expected: %s", why)
