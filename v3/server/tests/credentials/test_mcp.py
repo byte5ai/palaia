@@ -21,6 +21,7 @@ from fastmcp.exceptions import ToolError
 
 import palaia_hub.credentials.service as service_module
 from palaia_hub.config import load_config
+from palaia_hub.credentials import engine as gateway_engine
 from palaia_hub.credentials.models import Grant
 from palaia_hub.serve import ProductionApp, build_production_app
 from palaia_hub.vault import VaultRegistry
@@ -52,14 +53,15 @@ async def production(
     (tmp_path / "config.yaml").write_text(
         "mode: locked\n"
         "gateway:\n  profiles:\n    - path: default\n      vaults: [work]\n"
-        "    - path: other\n      vaults: [work]\n"
-        "credential_gateway_test:\n"
-        f"  host_overrides:\n    {API_HOST}: 127.0.0.1:{fake_api.port}\n"
-        f"  extra_ca_file: {test_ca.ca_file}\n",
+        "    - path: other\n      vaults: [work]\n",
         encoding="utf-8",
     )
     config = load_config(home=tmp_path, create_if_missing=False)
-    built = await build_production_app(config, home=tmp_path)
+    # The seam goes in as code, as the test entry point (seam_hub.py) does.
+    seam = gateway_engine.TestSeam(
+        host_overrides={API_HOST: f"127.0.0.1:{fake_api.port}"}, extra_ca_file=test_ca.ca_file
+    )
+    built = await build_production_app(config, home=tmp_path, credential_test_seam=seam)
     try:
         async with built.app.router.lifespan_context(built.app):
             yield built

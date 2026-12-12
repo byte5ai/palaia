@@ -17,9 +17,11 @@ import (
 	"time"
 )
 
-// realHub is the hub from this checkout (`palaia serve` through uv), in a
-// throwaway PALAIA_HOME, with the credential gateway's test-only seam
-// pointing the bound host at the fake API. Locked mode on loopback and no
+// realHub is the hub from this checkout, in a throwaway PALAIA_HOME, started
+// through the hub's test entry point (server/tests/credentials/seam_hub.py):
+// the production app as `palaia serve` builds it, with the credential
+// gateway's test-only seam pointing the bound host at the fake API. The seam
+// is never configuration; `palaia serve` refuses a config.yaml naming it. Locked mode on loopback and no
 // owner account yet, so the dashboard API is open (the first-run gate) and
 // the test acts as the owner without a sign-in.
 type realHub struct {
@@ -99,11 +101,7 @@ func startRealHub(t *testing.T, apiAddr string, caPEM []byte) hubUnderTest {
 	config := fmt.Sprintf(`mode: locked
 host: 127.0.0.1
 port: %d
-credential_gateway_test:
-  host_overrides:
-    %s: %q
-  extra_ca_file: %q
-`, port, boundHost, apiAddr, caFile)
+`, port)
 	if err := os.WriteFile(filepath.Join(home, "config.yaml"), []byte(config), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +121,9 @@ credential_gateway_test:
 	if err != nil {
 		t.Fatal(err)
 	}
-	serve := exec.Command(uv, append(uvRun, "palaia", "serve")...)
+	serve := exec.Command(uv, append(uvRun, "python",
+		filepath.Join(v3, "server", "tests", "credentials", "seam_hub.py"),
+		"--override", boundHost+"="+apiAddr, "--extra-ca", caFile)...)
 	serve.Env, serve.Dir = env, v3
 	serve.Stdout, serve.Stderr = logFile, logFile
 	if err := serve.Start(); err != nil {
