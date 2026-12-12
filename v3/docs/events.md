@@ -56,7 +56,7 @@ write.
 | `ts` | number | Unix timestamp (seconds, float) when the envelope was built. |
 | `vault` | string \| null | The vault this event concerns, when there is one. |
 | `permalink` | string \| null | The entry this event concerns, when there is one. |
-| `origin` | string | Which subsystem published it: `vault`, `hub`, `auth`, `inbox`, `index`, `doctor`, `gateway`, `curator`, `stash`, `market`, `directory`, `messenger`, `telegram`, `admin`. New subsystems add new values here — a consumer must not treat this as a closed set. |
+| `origin` | string | Which subsystem published it: `vault`, `hub`, `auth`, `inbox`, `index`, `doctor`, `gateway`, `curator`, `stash`, `market`, `directory`, `messenger`, `telegram`, `admin`, `credentials`. New subsystems add new values here — a consumer must not treat this as a closed set. |
 | `data` | object | Event-specific payload (§3). May also repeat `vault`/`permalink` for a consumer reading only `data`. |
 | `id` | string | Stable idempotency key for this occurrence — unchanged across webhook retries of the same delivery. |
 | `schema_version` | integer | Currently `1`. See §5. |
@@ -241,6 +241,7 @@ or a `systemd` timer around it reads.
 | `backup.target.failed` | `target`, `kind`, `destination`, `reason`, `trigger` | The run did not complete — an unmounted share, a full disk, a destination refused by the secret-safety rule. `reason` is the same plain-language message the CLI prints and the REST route returns. |
 | `backup.vault_remote.pushed` | `vault`, `url`, `branch`, `commit`, `trigger` | A vault was pushed to the git repository the owner configured (issue #438). `commit` is the vault's HEAD that is now on that branch. |
 | `backup.vault_remote.failed` | `vault`, `url`, `branch`, `reason`, `trigger` | The push did not happen: the repository refused the token, has commits the vault does not have, or could not be reached. `reason` is scrubbed of the token; the token is never on the bus. |
+| `backup.password_set` | `change` (`set`, `changed` or `replaced`) | The backup password was set, changed with the current one, or replaced by a new key pair after it was lost (SPEC-705). Never the password, never a key. |
 
 ### 3.10 Telegram connector events (issue #411, additive)
 
@@ -283,6 +284,32 @@ Settings › Activity), so the event and the journal always agree.
 | Event | `origin` | `data` keys | Fires when |
 |---|---|---|---|
 | `admin.action` | `admin` | `id`, `at`, `tool`, `connection` (`kind`, `id`, `name`, `profile`, `via_cloud_entry`), `arguments` (secrets, and an outside server's plain headers and environment values, replaced by `[hidden]`), `outcome` (`done`, `preview` or `failed`), `message` | An admin tool call finished: it changed something (`done`), only described what it would do because `confirm: true` was missing (`preview`), or was refused or failed (`failed`). A call from a connection without `hub:admin` never reaches a tool, so it fires nothing |
+
+### 3.12 Device events (SPEC-705, additive)
+
+A device (a computer that runs `palaia run`) signs in to the credential
+gateway once, after the owner confirms it in the dashboard, and can be
+signed out again at any time.
+
+| Event | `origin` | `data` keys | Fires when |
+|---|---|---|---|
+| `device.signed_in` | `devices` | `device` (its id, `dev_…`), `name`, `platform` | The device picked up its key after the owner approved its sign-in. A denied or expired sign-in fires nothing |
+| `device.revoked` | `devices` | `device`, `name`, `platform`, `by` (`owner` or `device`) | The owner signed the device out on the dashboard's Devices screen, or the device ran `palaia signout`. Its key is refused from the next request on |
+
+Neither event ever carries a device key or a sign-in code.
+
+### 3.13 Credential gateway events (SPEC-705, additive)
+
+Emitted by `palaia_hub.credentials.engine.GatewayEngine`, one per request
+the gateway handled. **Metadata only, never a value**: no credential value,
+no header, no body and no query string — the same fields as the journal
+entry on the dashboard's Credentials screen. Automations can notify on
+refusals or unusual volume.
+
+| Event | Origin | Data | Fired when |
+|---|---|---|---|
+| `credential.used` | `credentials` | `credential`, `caller_kind` (`device` or `profile`), `caller_id`, `caller_name`, `method`, `host`, `path`, `status`, `outcome` (`used`, or `failed` when the response broke off), `reason`, `bytes_sent`, `bytes_received`, `via` (`device` or `mcp`) | A request went out with the credential and its response ended (written when the response body is done, so the sizes are final) |
+| `credential.refused` | `credentials` | the same, with `status: null`, `outcome` `refused` (or `failed` for `upstream_unreachable`/`upstream_tls`) and the refusal code in `reason`; for a request without a valid device key only `credential` (empty), `reason: unauthenticated`, `method`, `host` | The gateway refused or could not complete a request — see the codes in [credential-gateway.md](credential-gateway.md) |
 
 ## 4. Outbound webhooks
 

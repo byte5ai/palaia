@@ -459,22 +459,22 @@ async def test_the_whole_check_has_one_deadline() -> None:
 # --------------------------------------------- the real hub behind the real rule
 
 
-def _cloud_entry_regex() -> re.Pattern[str]:
-    """The cloud server block's location regex, as written in the template."""
+def _cloud_entry_regexes() -> list[re.Pattern[str]]:
+    """The cloud server block's location regexes, as written in the template."""
     text = TEMPLATE.read_text(encoding="utf-8")
     block = text[text.index("listen ${CLOUD_LISTEN};") :]
-    match = re.search(r"location ~ (\S+) \{", block)
-    assert match, "the cloud entry's location regex is gone from nginx.conf.template"
-    return re.compile(match.group(1).replace("\\\\", "\\"))
+    found = re.findall(r"location ~ (\S+) \{", block)
+    assert found, "the cloud entry's location regex is gone from nginx.conf.template"
+    return [re.compile(pattern.replace("\\\\", "\\")) for pattern in found]
 
 
 def _behind_the_cloud_entry(app: object) -> httpx.AsyncBaseTransport:
     inner = httpx.ASGITransport(app=app)  # type: ignore[arg-type]
-    allowed = _cloud_entry_regex()
+    allowed = _cloud_entry_regexes()
 
     class CloudEntry(httpx.AsyncBaseTransport):
         async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
-            if not allowed.match(request.url.path):
+            if not any(pattern.match(request.url.path) for pattern in allowed):
                 return httpx.Response(404, text="Not found.")
             request.headers["x-palaia-entry"] = "cloud"
             request.headers["x-forwarded-proto"] = "https"
@@ -540,3 +540,78 @@ async def test_the_real_cloud_entry_is_closed_until_cloud_access_is_on(tmp_path:
     assert result.reachable is False
     assert "cloud access is off" in result.error
     assert result.error_code == "cloud_access_off"
+
+
+# --------------------------------------------- the credential gateway (SPEC-705)
+
+
+def _with_gateway(request: httpx.Request) -> httpx.Response:
+    if request.url.path == "/gateway/v1/config":
+        return httpx.Response(
+            401,
+            headers={"x-palaia-gateway": "refused"},
+            json={"error": "unauthenticated", "message": "Sign in."},
+        )
+    return _healthy(request)
+
+
+@pytest.mark.anyio
+async def test_the_gateway_check_passes_on_the_gateways_own_refusal() -> None:
+    result = await _run(_with_gateway, gateway=True)
+    assert result.reachable is True, result
+    gateway = next(check for check in result.checks if check.id == "gateway")
+    assert gateway.passed and gateway.code == "gateway_answers"
+
+
+@pytest.mark.anyio
+async def test_a_tunnel_that_does_not_pass_the_gateway_fails_the_check() -> None:
+    result = await _run(_healthy, gateway=True)
+    assert result.reachable is False
+    gateway = next(check for check in result.checks if check.id == "gateway")
+    assert not gateway.passed
+    assert gateway.code == "gateway_not_answering"
+    assert gateway.params["status"] == "404"
+
+
+@pytest.mark.anyio
+async def test_the_real_cloud_entry_lets_devices_reach_the_gateway(tmp_path: Path) -> None:
+    from palaia_hub.credentials import CredentialService
+    from palaia_hub.upstream.secrets import SecretStore
+
+    class NoDevices:
+        async def verify(self, presented: str) -> None:
+            return None
+
+        def list_devices(self) -> list[object]:
+            return []
+
+        async def touch(self, device_id: str) -> None:
+            return None
+
+    config = HubConfig(
+        mode="cloud",
+        host="127.0.0.1",
+        oauth={"enabled": True, "issuer": ISSUER},  # type: ignore[arg-type]
+    )
+    server = AuthorizationServer.build(config, {"default": ["vault:work:read"]}, home=tmp_path)
+    secrets = SecretStore(tmp_path)
+    service = CredentialService(
+        tmp_path,
+        secrets,
+        devices=NoDevices(),
+        password_is_set=lambda: True,  # type: ignore[arg-type]
+    )
+    app = create_app(config, home=tmp_path, oauth_server=server, credential_service=service)
+    try:
+        async with httpx.AsyncClient(
+            transport=_behind_the_cloud_entry(app), base_url=ISSUER
+        ) as client:
+            result = await check_public_url(
+                ISSUER, issuer=ISSUER, profile=None, client=client, resolve=_public, gateway=True
+            )
+    finally:
+        await service.aclose()
+        secrets.close()
+        server.store.close()
+    assert result.reachable is True, result
+    assert "gateway" in {check.id for check in result.checks}

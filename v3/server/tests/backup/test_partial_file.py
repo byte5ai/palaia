@@ -52,7 +52,7 @@ def _watch_partial_files(
     the archive stream: before its first chunk, between chunks, after its
     last. With ``fail``, the stream breaks after its first chunk."""
     modes: list[int] = []
-    real = backup.iter_archive_bytes
+    real = backup._iter_plain_archive_bytes
 
     def look() -> None:
         modes.extend(stat.S_IMODE(p.stat().st_mode) for p in folder.glob(f"*{PARTIAL_SUFFIX}"))
@@ -65,7 +65,7 @@ def _watch_partial_files(
             if fail:
                 raise OSError("No space left on device")
 
-    monkeypatch.setattr(backup, "iter_archive_bytes", watching)
+    monkeypatch.setattr(backup, "_iter_plain_archive_bytes", watching)
     return modes
 
 

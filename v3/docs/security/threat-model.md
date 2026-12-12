@@ -22,15 +22,18 @@
 | **OAuth grants, codes and login sessions** | `<home>/oauth/oauth.sqlite3` | A live session is the admin dashboard; a refresh grant is a long-lived MCP client |
 | **The token signing key** | `<home>/oauth/signing-key.pem` (ES256 private key) | Mint access tokens for any profile, forever |
 | **Upstream credentials** | `<home>/secrets.sqlite3`, encrypted under `<home>/secrets.key` | The user's API keys for *other* services connected through the gateway |
+| **Credentials** (SPEC-705) | Values in `<home>/secrets.sqlite3` under the reserved names `palaia.credential.*`, encrypted under `<home>/secrets.key`; shape, grants, rules and the use journal in `<home>/credentials.sqlite3` (no value) | The user's API keys for other services, usable by every device and AI app the owner granted them to. Whoever has a value calls that service as the user, without palaia's rules or journal |
 | **Identity-provider client secret** | `config.yaml`, plain text | Impersonate the hub to the user's identity provider |
 | **Session-directory secrets** | `<home>/directory.db`, hashed | Speak as another agent: send messages, claim work |
 | **Messenger envelopes** | `<home>/messenger.db`, plain text bodies | What the user's agents said to each other |
 | **Stash entries** | `<home>/stash.db` | Hand-off payloads between agents — often the most recent, most specific working context |
 | **The owner password hash** | `<home>/oauth/oauth.sqlite3`, argon2id | Offline cracking → the whole hub |
 | **A browser add-on's profile** (issue #493) | The add-on's own Docker volume `palaia-addon-<key>-data`, at `/data/profile` inside it — outside the hub home, so never in a backup; removed with the add-on | The owner's signed-in sessions on other websites, often stronger than an API token: whoever holds the profile, or the screen, acts as the owner on those sites |
-| **A device key** (`pld_…`, SPEC-705) | On each signed-in device: the OS keychain, else `<config>/palaia/device-key` (`0600`); on the hub only as an argon2id hash | Use the credentials granted to that device, through the gateway, until it is revoked. Never a credential value itself |
+| **Device keys** (`pld_…`, SPEC-705) | Only on the device (OS keychain or a `0600` file); the hub keeps an argon2id digest in `<home>/devices.sqlite3` | Use the credential gateway with that device's grants, until the owner revokes it. Nothing else: no memory, no tools, no admin |
 | **A device CA key** (SPEC-705) | `<config>/palaia/ca-key.pem` (`0600`) on each device | Sign TLS certificates that programs started through `palaia run` on that device accept — but only for the hosts in the CA's name constraints, and only in those programs |
-| **A downloaded backup archive** | Wherever the owner saved it after `GET /api/backup` (SPEC-604) — outside the hub's control from that point on | Everything in every row above, in one file. Restoring it onto another host impersonates this hub completely |
+| **A backup archive** | Wherever the owner saved it after `GET /api/backup` (SPEC-604), or a backup target's folder — outside the hub's control from that point on | Everything in every row above, in one file. Restoring it onto another host impersonates this hub completely. With a backup password set (SPEC-705, §7.7) it is encrypted and worth nothing without that password |
+| **The backup key pair** (SPEC-705) | `<home>/backup-key.json`: the public key, and the private key encrypted with the backup password (age scrypt); the same encrypted private key travels as `key.age` inside every encrypted archive | The private key opens every archive written under it. Locked by the password, so the file alone is an offline guessing target, not a key |
+| **The backup password** (SPEC-705) | Nowhere: typed into the dashboard or `palaia backup-password`, used once to lock the private key, then forgotten | Opens every archive written under it, wherever copies of those went |
 
 The first two rows are the reason the product exists; the rest are the doors
 to them.
@@ -72,7 +75,7 @@ that door in every mode, and in `locked` mode every cloud-entry request is
 refused (403), so a tunnel prepared by the installer leads nowhere until the
 owner turns on Cloud mode.
 
-Seven boundaries, and what each one is:
+Nine boundaries, and what each one is:
 
 | # | Boundary | Who is on the far side | What crosses it |
 |---|---|---|---|
@@ -82,6 +85,8 @@ Seven boundaries, and what each one is:
 | B4 | **Upstreams** | Someone else's MCP server, reached over http or spawned as a `stdio` child | The hub's own credentials go out; that server's tool results come back |
 | B5 | **Marketplace installs** | A container image from a registry | Code that runs on the user's machine |
 | B6 | **The curator** | A model with a narrowed tool profile | Vault content out, proposed vault edits back in |
+| B8 | **The device gateway** (`/gateway/*`, SPEC-705) | A computer that runs `palaia run`, or anyone who can reach the private door or (in Cloud/Open mode) the cloud entry | **In:** sign-in requests with no credential yet, polled device codes, installer downloads, requests carrying a device key. **Out:** one device key per approved sign-in, exactly once; the installers (§7.6) |
+| B9 | **The credential gateway** (SPEC-705, §7.3b) | **In:** a signed-in device (`/gateway/v1/*`, on the cloud entry in Cloud/Open mode) or an AI app (`palaia_api_request`) asking to call an API. **Out:** the bound service on the internet | A credential's value goes out, only inside a request to a host it is bound to; that service's answer comes back to the caller |
 | B7 | **The Telegram connector** (issue #411) | Telegram's servers, and through them anyone who can write into a chat a configured bot is in | **In:** third-party text aimed at an agent, plus (in webhook mode) unauthenticated HTTP from the internet. **Out:** whatever an agent sends to a person's phone, under the hub's bot identity |
 
 The **modes table** (MASTERPLAN §5.5) decides how much of B1–B3 is reachable
@@ -90,7 +95,7 @@ from where. It is the single most load-bearing control in this document:
 | Mode | Bind | MCP surface | Dashboard / `/api/*` | Sign-in required |
 |---|---|---|---|---|
 | `locked` | private address, enforced at config load | LAN only | LAN only | Off by default, opt-in |
-| `cloud` | private address, enforced at config load; a tunnel forwards `/mcp`, `/oauth`, `/.well-known` only — plus `/telegram/webhook` once a Telegram webhook bot is configured (§7.3a) | public via the tunnel | private network only | On by default |
+| `cloud` | private address, enforced at config load; a tunnel forwards `/mcp`, `/oauth`, `/.well-known` only — plus `/telegram/webhook` once a Telegram webhook bot is configured (§7.3a) and `/gateway` for devices (§7.3b) | public via the tunnel | private network only | On by default |
 | `open` | any | public | public | **Mandatory, and the config is refused without a way to sign in** |
 
 *Enforced by* `server/src/palaia_hub/config.py` (private-bind rule, and the
@@ -170,6 +175,7 @@ See [§8](#8-accepted-risks-and-open-gaps).
 | `/api/exposure` | tunnel guidance, the public-URL self-test, the hardening checklist | the self-test fetches a caller-supplied address, so it fetches only `https` whose host resolves to public (or Tailscale) addresses — never loopback, private, link-local or metadata ones — connects to the address it checked, reads at most 64 KiB per answer and stops after 20 s in all (`modes/selftest.py`) |
 | `/api/gateway` | tool profiles: which vaults and tools a client sees | |
 | `/api/secrets` | upstream credentials — **write-only**, no read path exists | |
+| `/api/devices` | the Devices screen (SPEC-705): signed-in devices (name, platform, signed in, last use), revoking one, and the confirm page a device's sign-in link opens (approve / deny a pending sign-in by its user code) | gated and CSRF-protected like everything else, so approving a device needs the owner's session; no route returns a device key or a device code (§7.6) |
 | `/api/market` | the marketplace and its install/uninstall flows; the screen of a container add-on that has one (`/api/market/installed/{key}/screen`, a WebSocket, issue #493) | runs containers; the screen is the owner's signed-in browser |
 | `/api/ws-tickets` | one-time tickets that open a WebSocket under `/api/*` (issue #493) | a ticket opens one path once within 30 s; issuing one is a JSON `POST`, gated and held to the cross-site rule like every change |
 | `/api/stash` | the stash mirror | |
@@ -448,6 +454,76 @@ it lands and that it arrives labelled as another party's words; they do not
 make it safe to follow. That is the same posture B1 takes toward tool
 arguments, and it belongs in §8 rather than being claimed as closed here.
 
+### 7.3b The credential gateway (B9, SPEC-705)
+
+The owner enters an API credential once, in the dashboard; devices and AI
+apps they grant it to call that API through the hub, which puts the value
+into each request on the way out. The principle is **use, never reveal**: a
+value leaves the hub only inside a request to a host it is bound to.
+
+Controls, in the order a request meets them:
+
+1. **The device endpoint refuses before it matches.** `/gateway/v1/*` needs
+   a valid device key in `X-Palaia-Device` (argon2id-hashed, revocable at
+   once — `palaia_hub.devices`); without one every request is `401
+   unauthenticated` before any credential is looked at, nothing is
+   journaled, and on the cloud entry the `401`s count in the failure
+   limiter's `gateway-device` bucket. Locked mode refuses the cloud entry
+   entirely (§2). A device key opens the gateway and nothing else: no
+   memory, no tools, no admin.
+2. **Grants are explicit and default-deny.** A new credential is granted to
+   nobody. Devices and AI-app connections (profiles) are picked in the
+   dashboard; an AI app gets the two credential tools only on a granted
+   profile, never on the curator's.
+3. **Binding.** A value is sent only over HTTPS with certificate check, port
+   443, to an exact bound host name (no wildcard, no address literal), under
+   a bound path prefix. Dot segments, encoded slashes and userinfo are
+   refused, so an upstream that normalizes paths cannot be walked out of the
+   binding or past a rule.
+4. **Insertion replaces, never appends.** Every incoming copy of the
+   credential's headers is removed and the real value inserted; hop-by-hop
+   headers, `Host` and `X-Palaia-*` are dropped.
+5. **Redirects are never followed** with the value; a redirect goes back to
+   the caller, and its target gets nothing unless it is bound.
+6. **Echoes are masked** — the exact values, the rendered header values and
+   their base64 and URL-encoded forms, in response headers and body, across
+   chunk boundaries (`Accept-Encoding: identity` is requested so a
+   compressed body cannot hide one).
+7. **Rules and the journal** — block, allow up to N per day, pause; every use
+   and refusal journaled and published (`credential.used`,
+   `credential.refused`), metadata only.
+8. **No tool takes or returns a value.** Values are typed only into the
+   dashboard's write-only form (`PUT /api/credentials/{name}/value`, behind
+   the admin session); the routes that set a value, binding, grants, rules
+   or pausing have no admin tool, so even a `hub:admin` connection cannot
+   widen its own access — it can only prepare a credential's shape
+   (`palaia_credential_prepare`). Values sit under the secret store's
+   reserved names, which `palaia_secret_set`, `/api/secrets`, outside
+   servers' auth, bots and `git push` cannot list, read, write or delete.
+9. **Nothing logs a value.** The gateway's errors are fixed sentences (an
+   HTTP library's exception text can quote the URL); the HTTP library's own
+   request logging (the URL at INFO, response headers at DEBUG) is muted
+   for gateway traffic.
+10. **Backups.** Once a credential exists, every backup archive is encrypted
+    with the owner's backup password; no credential can be saved before one
+    is set (SPEC-705 "Backup encryption").
+
+*Proven by* `server/tests/credentials/` — every step against a local fake
+HTTPS API (the real value reaches it, the caller never sees it; a redirect
+carries nothing; blocked path, N+1st request, paused, no grant, revoked
+device all refused), a canary scan of every response, log line, journal
+entry, event, error and the hub's files, the MCP catalog test, and the
+cloud-entry route tests; `server/tests/deploy/test_nginx_template.py` keeps
+nginx's and the hub's route lists equal.
+
+**Residual risk, stated:** prompt injection cannot extract a credential, but
+it can **use** one — within its grants, binding and rules — through an AI app
+or a device it controls. Rules (block what an agent never needs, limit
+volume) and the journal are the answer, and the docs page says so in plain
+words. A device that is compromised can use its credentials until the owner
+revokes its key. A bound service that echoes a value in a form not listed
+above (another encoding, a substring) is not masked.
+
 ### 7.4 Everything on disk (A3)
 
 One rule, one implementation: **`0600` files inside `0700` directories, for
@@ -467,7 +543,77 @@ siblings were created under the process umask (world-readable) next to
 fuzzed with hypothesis, seeded from the golden conformance corpus, inside a
 stated time budget: `server/tests/security/test_parser_fuzz.py`.
 
-### 7.6 The device program and its helper (SPEC-705)
+### 7.6 Device sign-in and device keys (B8)
+
+A device signs in once with the RFC 8628 device-authorization flow
+(`server/src/palaia_hub/devices/`): `POST /gateway/v1/device/authorize`
+opens a sign-in for ten minutes, the owner approves or denies it on the
+dashboard's confirm page (`/api/devices/sign-ins/{code}`, owner session and
+CSRF token required), and the device's polls of `POST
+/gateway/v1/device/token` get the key in exactly one answer.
+
+| Threat | Control | Enforced by / proven by |
+|---|---|---|
+| A stranger signs a device in | Only the owner's dashboard session approves; the user code shown on the device and on the confirm page lets the owner compare | `devices/api.py`; `server/tests/devices/test_api.py` (confirm page needs the session and CSRF) |
+| A device code is guessed or replayed | 256-bit random, stored as SHA-256 only, single use, ten minutes; an unknown or used code is a counted failure in the SPEC-205 `gateway-device` bucket | `devices/registry.py`, `modes/rate_limit.py`; `test_registry.py`, `test_api.py` |
+| A device key is guessed | 256-bit random; a refused key is a 401 the `gateway-device` bucket counts, for every route under `/gateway/` | `modes/rate_limit.py`; `test_api.py` |
+| Timing tells which keys exist or were revoked | Every presented value costs one argon2id run: malformed, unknown, revoked or valid (deterministic digest under a per-hub salt is the lookup key, `auth/hashing.py::lookup_hash`); argon2 runs off the event loop on a bounded pool | `devices/registry.py`; `test_registry.py::test_every_kind_of_miss_costs_one_argon2_run` |
+| A stolen hub disk or backup yields device keys | Only the salted argon2id digest is stored | `test_registry.py::test_only_a_digest_of_the_key_is_stored` |
+| A revoked device keeps working | The device row is read on every request, also when the key was remembered as verified; revocation clears the digest | `test_registry.py`, `test_api.py::test_the_owner_revokes_a_device_and_its_key_is_refused_at_once` |
+| The key leaks into logs, events or other responses | It appears only in the one token answer (`Cache-Control: no-store`); events carry the device id, name and platform only | `server/tests/devices/test_canary.py` |
+| Anonymous sign-in requests fill the hub | At most 20 sign-ins wait at once; bodies over 4 KiB are refused | `test_api.py` |
+| A tampered installer download | The installers pin the hub's version, download from that GitHub release (or `PALAIA_DEVICE_DOWNLOAD`), check SHA-256 against the release's checksum list and install nothing on a mismatch; user-level install, no administrator rights; the hub address is quoted so it cannot break out of its string | `devices/install.py`, `devices/scripts/`; `test_install_scripts.py` (sh, dash), `install_ps1_check.ps1` (PowerShell 5.1 and 7, CI) |
+
+Accepted: the checksum list comes from the same release as the file it
+checks, so it proves the download is intact and is the published file, not
+who published it; the trust anchor is the HTTPS connection to GitHub (and
+to the hub the installer line is fetched from). The confirm link a device
+shows points at the address the owner last opened the Devices screen at,
+because the hub cannot know its private address otherwise; the screen also
+lists waiting sign-ins, so the owner can approve there without the link.
+
+### 7.7 Backup encryption (SPEC-705)
+
+**Boundary:** an archive leaves the hub (download, a target folder on a
+share, a copy someone makes of either). From that point the hub controls
+nothing, so the archive has to protect itself.
+
+- **Without a password**, an archive is SPEC-604's plain `tar.gz`: the
+  secret store and its key in one file. Unchanged, and the reason SPEC-705
+  makes the first credential wait for a backup password.
+- **With one**, every path (`GET /api/backup`, every backup target, the
+  schedule, `palaia backup`, `palaia_backup_run`) goes through
+  `palaia_hub.backup.ArchivePlan` and writes an age-encrypted archive to the
+  public key. A key file that exists but cannot be read refuses the archive;
+  it never falls back to plain.
+- **The hub cannot read its own archives.** It keeps the private key only
+  under the password (scrypt), and never stores the password; a stolen hub
+  home therefore does not open old archives copied elsewhere either, short
+  of guessing the password. Minimum length 12, as for the owner password.
+- **The password never reaches MCP, a log or an event.** The three routes
+  that take it are admin-session only (403 on a hub without sign-in), read
+  their bodies by hand so no error echoes it, and have no admin tool
+  (`ROUTE_EXCEPTIONS`, kept by the parity test). MCP sees only
+  `backup_password_set`. `backup.password_set` carries `{change}` only.
+- **Restore checks the password before it touches anything** (`palaia
+  restore`): a wrong password exits without creating or clearing the target
+  folder. age authenticates every chunk, so a changed payload fails.
+- **Not protected:** an attacker who has the archive and the password; and
+  an attacker with control of the running hub, who can write later archives
+  to a key of their own (they already hold everything such an archive
+  would). age has no sender authentication: anyone with the public key could
+  build an archive that restores; restoring a file of unknown origin is the
+  owner's decision.
+
+*Enforced by* `server/src/palaia_hub/backup_crypto.py`,
+`server/src/palaia_hub/backup.py` (`ArchivePlan`),
+`server/src/palaia_hub/backup_api.py`, `server/src/palaia_hub/restore.py`.
+*Proven by* `server/tests/backup/test_encrypted_backups.py` (every path,
+restore with and without the password, the real `age` command, MCP) and
+`server/tests/backup/test_backup_password.py` (change, forgot, damaged key
+file, routes, the password never echoed or logged).
+
+### 7.8 The device program and its helper (SPEC-705)
 
 `palaia` on a device (`v3/device/`, ADR-009) holds a device key and runs a
 local helper for the program `palaia run` starts. Its boundaries:

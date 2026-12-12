@@ -113,6 +113,19 @@ class _Package:
     uri: str
 
 
+@dataclass(frozen=True, slots=True)
+class _Memory:
+    """A memory file the import brings, planned without its text."""
+
+    item: SourceItem
+    uri: str
+    match: re.Match[str]
+
+    def record(self) -> Record:
+        """The memory's record, its file read now."""
+        return _record(self.item, self.uri, self.match)
+
+
 def _manifest(document: Any) -> str | None:
     """The package's root URI, when ``document`` is an OVPack manifest."""
     if not isinstance(document, dict) or document.get("kind") != "openviking.ovpack":
@@ -151,10 +164,12 @@ class OpenVikingSource:
         yield from option_problems(options)
         packages = self._packages(items)
         summaries: dict[str, int] = {}
-        # Every memory's record first, so that a link can point at where its
+        # Every memory planned first, so that a link can point at where its
         # target lands: a record's permalink comes from its key and title,
-        # never from its text.
-        planned: list[SkippedItem | tuple[SourceItem, Record]] = []
+        # never from its text. The plan keeps no text (an export may be far
+        # larger than the hub's memory, rc16 review #914): a memory's record
+        # is built once for the link index and again when it is written.
+        planned: list[SkippedItem | _Memory] = []
         for item in items:
             if not self.wants(item.path):
                 continue
@@ -180,19 +195,19 @@ class OpenVikingSource:
             if match["path"] in _INSTRUCTIONS:
                 planned.append(SkippedItem(item.path, INSTRUCTIONS_REASON))
                 continue
-            planned.append((item, _record(item, uri, match)))
+            planned.append(_Memory(item, uri, match))
         index = self._link_index(planned, options)
         seen: set[str] = set()
         for entry in planned:
             if isinstance(entry, SkippedItem):
                 yield entry
                 continue
-            item, record = entry
+            record = entry.record()
             text = _linked(record.text, record.key, index)
             yield from map_records(
                 NAME,
                 label=LABEL,
-                item=item,
+                item=entry.item,
                 records=[replace(record, text=text)],
                 options=options,
                 seen=seen,
@@ -205,18 +220,16 @@ class OpenVikingSource:
             )
 
     @staticmethod
-    def _link_index(
-        planned: Sequence[SkippedItem | tuple[SourceItem, Record]], options: ImportOptions
-    ) -> LinkIndex:
+    def _link_index(planned: Sequence[SkippedItem | _Memory], options: ImportOptions) -> LinkIndex:
         """Where each memory this import brings lands, by its URI."""
         index = LinkIndex()
         seen: set[str] = set()
         for entry in planned:
             if isinstance(entry, SkippedItem):
                 continue
-            item, record = entry
+            record = entry.record()
             for out in map_records(
-                NAME, label=LABEL, item=item, records=[record], options=options, seen=seen
+                NAME, label=LABEL, item=entry.item, records=[record], options=options, seen=seen
             ):
                 if isinstance(out, MappedNote):
                     index.add(_link_path(record.key), out.permalink)

@@ -12,7 +12,16 @@ capability a user would notice.
 
 ## Unreleased
 
-### Credentials
+### Devices
+
+- **Sign your computers in to palaia.** Settings › Devices shows one line
+  to paste into a computer's terminal, for Mac and Linux or for Windows.
+  It installs the palaia command of your hub's version, checks that the
+  download is the published file, and signs the computer in once you
+  approve it in the dashboard, where you compare the code it shows. The
+  screen lists your computers with when they were last used; signing one
+  out takes effect at once. This is the first part of using credentials
+  you keep in palaia from scripts on your computers. (#918)
 
 - **Use your hub's credentials from programs on your own machines.** The
   new `palaia` command for macOS, Linux and Windows signs a machine in to
@@ -24,6 +33,34 @@ capability a user would notice.
   directly, as before. The command is a single download with nothing to
   install first; its key is kept in the system's keychain where there is
   one. (#917)
+
+### Backups
+
+- **Encrypt your backups with a password.** Settings › Backups has a new
+  **Backup password**: type one twice and from then on every backup is
+  encrypted with it, whether you download it, palaia writes it into a
+  folder by itself, or you run `palaia backup` on the server. A copy of
+  such a file is useless without the password, and palaia does not keep
+  the password either: if you lose it, those backups cannot be opened. You
+  can change it (earlier backups keep needing the old one) or replace a
+  lost one (new backups only). An encrypted backup is a `.zip`;
+  `palaia restore` opens it with the password, and so does the free `age`
+  tool. Without a backup password, backups stay as they were. (#920)
+
+### Credentials
+
+- **Enter an API key once; your AI apps and scripts use it without seeing
+  it.** Settings › Credentials keeps the keys your agents need. You enter a
+  key once, choose which computers and AI app connections may use it, and
+  where it may be sent; palaia adds it to each request on the way out, so
+  no agent, script, file or chat ever holds it. Rules block requests or
+  allow only so many a day, a key can be paused, and the screen lists every
+  use and refusal. A connected AI app gets two tools to list its keys and
+  call a service with one; scripts on your computers use it through
+  `palaia run`. Higgsfield's API is ready to pick. Before the first key,
+  palaia asks for a backup password, so a copied backup gives nothing away.
+  With cloud access on, your computers can use their keys from anywhere.
+  (#919)
 
 ### Add-ons
 
@@ -77,6 +114,9 @@ capability a user would notice.
   import (for example because the server ran out of memory), it no longer
   starts that import again by itself: the import shows as stopped until you
   continue it. (#911)
+- **Large OpenViking packages stay within the server's memory.**
+  Importing one no longer holds the whole package in memory while the
+  links between its memories are worked out. (#914)
 - **Your AI can import a whole note library.** An import session takes
   any number of batches as one import, so links between notes, Notion
   databases with their pages and Logseq or Letta libraries come out as if

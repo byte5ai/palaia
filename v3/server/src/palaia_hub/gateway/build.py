@@ -46,6 +46,8 @@ from fastmcp.utilities.lifespan import combine_lifespans
 from starlette.types import ASGIApp
 
 from ..auth.usage import ClientUsageStore, UsageMiddleware, memory_tool_actions
+from ..credentials.service import CredentialService
+from ..credentials.tools import build_credentials_server
 from ..directory.service import DirectoryService
 from ..messenger.service import MessengerService
 from ..stash.service import StashService
@@ -164,8 +166,11 @@ class ToolServers:
         directory_service: DirectoryService | None = None,
         messenger_service: MessengerService | None = None,
         telegram_service: TelegramService | None = None,
+        credential_service: CredentialService | None = None,
     ) -> None:
         self._stash_service = stash_service
+        self._credential_service = credential_service
+        self._credentials: dict[str, FastMCP] = {}
         self._directory_service = directory_service
         self._messenger_service = messenger_service
         self._telegram_service = telegram_service
@@ -198,9 +203,26 @@ class ToolServers:
             self._telegram[profile_path] = server
         return server
 
+    def credentials(self, profile_path: str) -> FastMCP | None:
+        """The credential tools (SPEC-705) for a profile granted a credential.
+
+        ``None`` while no credential is granted to the profile: the owner
+        chooses which AI-app connections get the tools by granting them a
+        credential, and a grant change rebuilds the profile.
+        """
+        service = self._credential_service
+        if service is None or profile_path not in service.profiles_with_grants():
+            return None
+        server = self._credentials.get(profile_path)
+        if server is None:
+            server = build_credentials_server(service, profile=profile_path)
+            self._credentials[profile_path] = server
+        return server
+
     def forget_profile(self, profile_path: str) -> None:
         """Drop what was built for a profile path that no longer exists."""
         self._telegram.pop(profile_path, None)
+        self._credentials.pop(profile_path, None)
 
 
 def _build_vault_servers(
@@ -351,6 +373,14 @@ def _build_profile_server(
     # send as itself.
     if profile.telegram and (telegram_server := tools.telegram(profile.path)) is not None:
         server.mount(telegram_server)
+    # SPEC-705: the credential tools, on every profile the owner granted a
+    # credential to — never on the curator's, whose unattended session must
+    # not reach the outside world.
+    if (
+        profile.path != CURATOR_PROFILE_PATH
+        and (credentials_server := tools.credentials(profile.path)) is not None
+    ):
+        server.mount(credentials_server)
     # SPEC-302: external servers, namespaced and renamable exactly like a
     # vault's tool family. `tool_names` values are pre-namespace (FINDINGS
     # Q4) — the one composition rule `gateway.naming` owns, applied here

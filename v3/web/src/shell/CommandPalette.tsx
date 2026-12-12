@@ -60,6 +60,7 @@ const SETTINGS_KEYWORDS: Record<string, string> = {
   "/settings": "preferences general appearance theme",
   "/settings/access": "password login public private cloud address",
   "/settings/backups": "backup download restore export",
+  "/settings/credentials": "api key token secret password vault",
   "/settings/telegram": "bot chat",
   "/settings/advanced": "tool sets memory use restart",
   "/settings/updates": "version update upgrade release channel beta test",

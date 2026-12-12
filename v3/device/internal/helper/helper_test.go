@@ -250,8 +250,8 @@ func TestARefusalReachesTheProgramAndThePerson(t *testing.T) {
 	if resp.StatusCode != 403 || resp.Header.Get("X-Palaia-Gateway") != "refused" || !strings.Contains(string(body), "no_binding") {
 		t.Errorf("%d %v %s", resp.StatusCode, resp.Header, body)
 	}
-	if !strings.Contains(e.notice.String(), "refused") {
-		t.Errorf("no notice: %q", e.notice.String())
+	if !strings.Contains(e.notice.String(), "No credential is bound to this host. [no_binding]") {
+		t.Errorf("notice: %q", e.notice.String())
 	}
 }
 
@@ -321,5 +321,18 @@ func TestLeavesNameARevocationListTheHelperServes(t *testing.T) {
 	r.Body.Close()
 	if r.StatusCode != http.StatusProxyAuthRequired {
 		t.Errorf("unauthenticated GET /other: %d", r.StatusCode)
+	}
+}
+
+func TestGatewayMessages(t *testing.T) {
+	cases := map[string]string{
+		`{"error":"no_value","message":""}`: "the credential has no value yet; enter it in your dashboard [no_value]",
+		`{"error":"daily_limit","message":"Today's 100 requests are used up.","dashboard_url":"https://hub/x"}`: "Today's 100 requests are used up. https://hub/x [daily_limit]",
+		`not json`: "your hub answered 409 (refused)",
+	}
+	for raw, want := range cases {
+		if got := GatewayMessage("refused", 409, []byte(raw)); got != want {
+			t.Errorf("%s: %q, want %q", raw, got, want)
+		}
 	}
 }

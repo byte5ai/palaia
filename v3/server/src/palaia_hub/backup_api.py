@@ -1,6 +1,6 @@
 """``/api/backup`` — the archive, out of this hub (SPEC-604, issue #297).
 
-Three routes, one posture:
+The routes, one posture:
 
 * ``GET /api/backup`` downloads the whole hub home as one ``tar.gz``
   (SPEC-604 deliverable #1).
@@ -11,6 +11,12 @@ Three routes, one posture:
   bytes go from the hub to the operator's directory, never through the
   client that asked for it. A target already being written (by the
   schedule, issue #438, or an earlier click) answers 409.
+* ``GET``/``PUT /api/backup/password``, ``POST /api/backup/password/change``
+  and ``POST /api/backup/password/replace`` (SPEC-705): whether a backup
+  password is set; set the first one; change it with the current one; or
+  replace a lost one with a new key pair. Bodies are read by hand so no
+  error ever echoes a password, and no MCP tool maps to them
+  (:mod:`palaia_hub.admin.catalog`).
 
 Always mounted, the same posture as ``/api/health``/``/api/info``/the funnel
 router (:mod:`palaia_hub.app`): every hub has a home directory from the
@@ -42,15 +48,17 @@ hub and the browser is tempted to keep a copy either.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import StreamingResponse
 
-from .backup import ARCHIVE_MEDIA_TYPE, archive_filename, iter_archive_bytes
+from . import backup_crypto
+from .backup import ArchivePlan, BackupError
 from .backup_schedule import (
     MANUAL_TRIGGER,
     BackupLedger,
@@ -63,6 +71,16 @@ from .events.schema import HubEventHook
 BACKUP_PATH = "/api/backup"
 BACKUP_TARGETS_PATH = "/api/backup/targets"
 BACKUP_TARGET_RUN_PATH = "/api/backup/targets/{name}/run"
+BACKUP_PASSWORD_PATH = "/api/backup/password"
+BACKUP_PASSWORD_CHANGE_PATH = "/api/backup/password/change"
+BACKUP_PASSWORD_REPLACE_PATH = "/api/backup/password/replace"
+
+#: The 403 an ungated hub answers on the password routes (SPEC-705).
+UNGATED_PASSWORD_DETAIL = (
+    "Only a signed-in owner can set the backup password, and this palaia has no "
+    "dashboard sign-in. Fix: turn on sign-in in Settings › Access & sign-in, or run "
+    "`palaia backup-password` on the server palaia runs on."
+)
 
 
 #: The 403 an ungated hub answers (issue #317). Plain language, and it names
@@ -112,7 +130,9 @@ def build_backup_router(
         publish: the event hook every run reports its outcome on (issue
             #297: failures are never silent). Omitted, runs still happen
             and still return their result; nothing lands on the bus.
-            Ignored when ``ledger`` is given — the ledger carries its own.
+            For runs it is ignored when ``ledger`` is given (the ledger
+            carries its own); the backup password routes always publish
+            ``backup.password_set`` on it (SPEC-705).
         ledger: the :class:`~palaia_hub.backup_schedule.BackupLedger` every
             run goes through (issue #438) — shared with ``scheduler`` so a
             click and a scheduled run of one target never overlap, and the
@@ -127,14 +147,110 @@ def build_backup_router(
     runs = ledger if ledger is not None else BackupLedger(home, targets or {}, publish=publish)
     configured: Mapping[str, BackupTarget] = runs.targets
 
+    def _announce_password(change: str) -> None:
+        """``backup.password_set`` on the bus — what changed, never a value."""
+        if publish is None:
+            return
+        try:
+            publish(backup_crypto.PASSWORD_SET_EVENT, {"change": change})
+        except Exception:  # noqa: BLE001 - a broken bus never fails the change itself
+            logging.getLogger("palaia_hub.backup_api").exception(
+                "could not publish %s", backup_crypto.PASSWORD_SET_EVENT
+            )
+
+    async def _password_body(request: Request, *fields: str) -> dict[str, object]:
+        """The JSON body, read by hand: a validation error must never echo a
+        password back (FastAPI's 422 carries the offending input)."""
+        try:
+            body = await request.json()
+        except ValueError:
+            body = None
+        if not isinstance(body, dict):
+            raise HTTPException(status_code=400, detail="Send a JSON object.")
+        missing = [name for name in fields if not isinstance(body.get(name), str)]
+        if missing:
+            raise HTTPException(
+                status_code=400, detail=f"Missing field: {', '.join(missing)} (text)."
+            )
+        return {name: body[name] for name in fields}
+
+    def _refuse(exc: Exception) -> HTTPException:
+        if isinstance(exc, backup_crypto.WrongBackupPasswordError):
+            return HTTPException(status_code=400, detail="That is not the current backup password.")
+        if isinstance(
+            exc,
+            backup_crypto.BackupPasswordAlreadySetError | backup_crypto.BackupPasswordNotSetError,
+        ):
+            return HTTPException(status_code=409, detail=str(exc))
+        if isinstance(exc, backup_crypto.BackupKeyFileError):
+            return HTTPException(status_code=500, detail=str(exc))
+        return HTTPException(status_code=400, detail=str(exc))
+
+    @router.get(BACKUP_PASSWORD_PATH)
+    async def backup_password_status() -> dict[str, Any]:
+        """Whether a backup password is set, and since when. Never more."""
+        if not session_gated:
+            raise HTTPException(status_code=403, detail=UNGATED_PASSWORD_DETAIL)
+        return backup_crypto.status(home)
+
+    @router.put(BACKUP_PASSWORD_PATH)
+    async def set_backup_password(request: Request) -> dict[str, Any]:
+        """The first backup password (SPEC-705). 409 when one is set."""
+        if not session_gated:
+            raise HTTPException(status_code=403, detail=UNGATED_PASSWORD_DETAIL)
+        body = await _password_body(request, "password")
+        try:
+            # scrypt takes about a second: off the event loop.
+            await run_in_threadpool(backup_crypto.set_password, home, body["password"])
+        except (backup_crypto.BackupPasswordError, backup_crypto.BackupKeyFileError) as exc:
+            raise _refuse(exc) from None
+        _announce_password("set")
+        return backup_crypto.status(home)
+
+    @router.post(BACKUP_PASSWORD_CHANGE_PATH)
+    async def change_backup_password(request: Request) -> dict[str, Any]:
+        """A new password for the same key (needs the current one)."""
+        if not session_gated:
+            raise HTTPException(status_code=403, detail=UNGATED_PASSWORD_DETAIL)
+        body = await _password_body(request, "current_password", "new_password")
+        try:
+            await run_in_threadpool(
+                backup_crypto.change_password,
+                home,
+                body["current_password"],
+                body["new_password"],
+            )
+        except (backup_crypto.BackupPasswordError, backup_crypto.BackupKeyFileError) as exc:
+            raise _refuse(exc) from None
+        _announce_password("changed")
+        return backup_crypto.status(home)
+
+    @router.post(BACKUP_PASSWORD_REPLACE_PATH)
+    async def replace_backup_password(request: Request) -> dict[str, Any]:
+        """A lost password: a new key pair, for new archives only."""
+        if not session_gated:
+            raise HTTPException(status_code=403, detail=UNGATED_PASSWORD_DETAIL)
+        body = await _password_body(request, "new_password")
+        try:
+            await run_in_threadpool(backup_crypto.replace_password, home, body["new_password"])
+        except (backup_crypto.BackupPasswordError, backup_crypto.BackupKeyFileError) as exc:
+            raise _refuse(exc) from None
+        _announce_password("replaced")
+        return backup_crypto.status(home)
+
     @router.get(BACKUP_PATH)
     async def download_backup() -> StreamingResponse:
         if not session_gated:
             raise HTTPException(status_code=403, detail=UNGATED_DETAIL)
-        filename = archive_filename()
+        # SPEC-705: encrypted from the moment a backup password is set.
+        try:
+            plan = ArchivePlan(home)
+        except BackupError as exc:
+            raise HTTPException(status_code=500, detail=str(exc)) from exc
+        filename = plan.filename()
         return StreamingResponse(
-            iter_archive_bytes(home),
-            media_type=ARCHIVE_MEDIA_TYPE,
+            plan.iter_bytes(),
+            media_type=plan.media_type,
             headers={
                 "Content-Disposition": f'attachment; filename="{filename}"',
                 "Cache-Control": "no-store",
@@ -161,6 +277,8 @@ def build_backup_router(
         return {
             "targets": listed,
             "schedule": None if scheduler is None else scheduler.status(),
+            # SPEC-705: whether archives are encrypted. Only this, never more.
+            "password_set": backup_crypto.password_is_set(home),
         }
 
     @router.post(BACKUP_TARGET_RUN_PATH)
@@ -204,10 +322,14 @@ def build_backup_router(
 
 
 __all__ = [
+    "BACKUP_PASSWORD_CHANGE_PATH",
+    "BACKUP_PASSWORD_PATH",
+    "BACKUP_PASSWORD_REPLACE_PATH",
     "BACKUP_PATH",
     "BACKUP_TARGETS_PATH",
     "BACKUP_TARGET_RUN_PATH",
     "UNGATED_DETAIL",
+    "UNGATED_PASSWORD_DETAIL",
     "UNGATED_TARGETS_DETAIL",
     "build_backup_router",
 ]

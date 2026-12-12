@@ -9,10 +9,12 @@ package helper
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/subtle"
 	"crypto/tls"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -354,8 +356,13 @@ func (h *Helper) forward(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer resp.Body.Close()
+	var body io.Reader = resp.Body
 	if g := resp.Header.Get(hub.GatewayHeader); g != "" {
-		h.notice("palaia: %s %s was %s by your hub (%d)", r.Method, target, g, resp.StatusCode)
+		// The hub's own answer (refused / error): small JSON. Read it to tell
+		// the person why, then pass the same bytes on to the program.
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+		h.notice("palaia: %s %s: %s", r.Method, target, GatewayMessage(g, resp.StatusCode, raw))
+		body = io.MultiReader(bytes.NewReader(raw), resp.Body)
 	}
 	CleanHeaders(resp.Header, false)
 	for k, v := range resp.Header {
@@ -368,7 +375,7 @@ func (h *Helper) forward(w http.ResponseWriter, r *http.Request) {
 	flusher, _ := w.(http.Flusher)
 	buf := make([]byte, 32*1024)
 	for {
-		n, rerr := resp.Body.Read(buf)
+		n, rerr := body.Read(buf)
 		if n > 0 {
 			if _, werr := w.Write(buf[:n]); werr != nil {
 				return
@@ -387,4 +394,45 @@ func (h *Helper) notice(format string, args ...any) {
 	if h.Log != nil {
 		h.Log.Printf(format, args...)
 	}
+}
+
+// fallbackMessages say what each gateway code means when the hub's answer
+// carries no message (codes: v3/docs/credential-gateway.md).
+var fallbackMessages = map[string]string{
+	"unauthenticated":      "your hub does not accept this device's key any more; run `palaia signin`",
+	"not_granted":          "this device may not use the credential for this address; choose the device on the credential in your dashboard",
+	"no_binding":           "no credential may be sent to this address",
+	"ambiguous":            "several credentials fit this address; give them their own paths in your dashboard",
+	"rule_blocked":         "a rule on the credential blocks this request",
+	"daily_limit":          "today's requests under the credential's limit are used up",
+	"paused":               "the credential is paused in your dashboard",
+	"no_value":             "the credential has no value yet; enter it in your dashboard",
+	"too_large":            "the request is larger than the credential's size limit",
+	"upstream_unreachable": "your hub could not reach the service",
+	"upstream_tls":         "the service's certificate was not valid, so your hub sent nothing",
+}
+
+// GatewayMessage turns a refusal or error the hub wrote itself into one
+// plain line for the person running the program.
+func GatewayMessage(kind string, status int, raw []byte) string {
+	var e struct {
+		Error        string `json:"error"`
+		Message      string `json:"message"`
+		DashboardURL string `json:"dashboard_url"`
+	}
+	_ = json.Unmarshal(raw, &e)
+	msg := strings.TrimSpace(e.Message)
+	if msg == "" {
+		msg = fallbackMessages[e.Error]
+	}
+	if msg == "" {
+		msg = fmt.Sprintf("your hub answered %d (%s)", status, kind)
+	}
+	if e.DashboardURL != "" {
+		msg += " " + e.DashboardURL
+	}
+	if e.Error != "" {
+		msg += " [" + e.Error + "]"
+	}
+	return msg
 }

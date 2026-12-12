@@ -80,7 +80,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 
 from fastmcp import FastMCP
 from fastmcp.server.auth import TokenVerifier
@@ -91,6 +91,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from ..auth.policy import AuthPolicyError, check_gateway_auth_policy
 from ..auth.usage import ClientUsageStore
+from ..credentials.service import CredentialService
 from ..directory.service import DirectoryService
 from ..messenger.service import MessengerService
 from ..stash.service import StashService
@@ -271,6 +272,7 @@ class DynamicGateway:
         telegram_service: TelegramService | None = None,
         client_usage: ClientUsageStore | None = None,
         admin_server: FastMCP | None = None,
+        credential_service: CredentialService | None = None,
     ) -> None:
         self._config = config
         self._upstream_service = upstream_service
@@ -288,6 +290,7 @@ class DynamicGateway:
             directory_service=directory_service,
             messenger_service=messenger_service,
             telegram_service=telegram_service,
+            credential_service=credential_service,
         )
         #: Issue #524: memory lookups/saves per client, counted on every
         #: profile this gateway builds (and rebuilds).
@@ -587,6 +590,20 @@ class DynamicGateway:
             semantic_routing=current.semantic_routing,
             upstreams=list(upstreams),
         )
+
+    async def rebuild_profiles(self, paths: Iterable[str]) -> None:
+        """Rebuild existing profiles whose tool set changed outside their config.
+
+        SPEC-705: granting a credential to an AI-app connection (or taking
+        the last grant away) adds or removes its credential tools; the
+        profile's own configuration is unchanged. Unknown paths are skipped.
+        """
+        async with self._lock:
+            by_path = {p.path: p for p in self._config.profiles}
+            for path in sorted(set(paths)):
+                profile = by_path.get(path)
+                if profile is not None:
+                    await self._request_mount(profile)
 
     async def update_vault_identity(self, vault: VaultMountConfig) -> None:
         """Replace one already-mounted vault's identity (SPEC-305

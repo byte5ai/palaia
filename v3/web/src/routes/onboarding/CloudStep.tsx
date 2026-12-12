@@ -47,6 +47,7 @@ function checkLabels(t: Texts): Record<string, string> {
   return {
     discovery: t.checkDiscovery,
     mcp: t.checkMcp,
+    gateway: t.checkGateway,
     admin_private: t.checkAdminPrivate,
     dashboard_private: t.checkDashboardPrivate,
   };
@@ -73,6 +74,10 @@ function resultText(
       return t.signinFound(value("issuer"));
     case "ai_connection_answers":
       return t.aiConnectionAnswers;
+    case "gateway_answers":
+      return t.gatewayAnswers;
+    case "gateway_not_answering":
+      return t.gatewayNotAnswering(value("url"), value("status"));
     case "stays_private":
       return t.staysPrivate(what);
     case "redirected":
