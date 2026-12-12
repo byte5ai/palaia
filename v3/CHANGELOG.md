@@ -12,6 +12,17 @@ capability a user would notice.
 
 ## Unreleased
 
+### Devices
+
+- **Sign your computers in to palaia.** Settings › Devices shows one line
+  to paste into a computer's terminal, for Mac and Linux or for Windows.
+  It installs the palaia command of your hub's version, checks that the
+  download is the published file, and signs the computer in once you
+  approve it in the dashboard, where you compare the code it shows. The
+  screen lists your computers with when they were last used; signing one
+  out takes effect at once. This is the first part of using credentials
+  you keep in palaia from scripts on your computers. (#PRNUM)
+
 ### Add-ons
 
 - **A second official add-on: Finance.** Add-ons › Browse offers it. It

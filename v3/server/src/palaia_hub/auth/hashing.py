@@ -21,8 +21,9 @@ from __future__ import annotations
 import contextlib
 import secrets
 
-from argon2 import PasswordHasher
+from argon2 import PasswordHasher, Type
 from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
+from argon2.low_level import hash_secret_raw
 
 _hasher = PasswordHasher()
 
@@ -55,6 +56,30 @@ def verify_secret(secret: str, stored_hash: str) -> bool:
     return True
 
 
+def lookup_hash(secret: str, salt: bytes) -> str:
+    """Return a deterministic argon2id digest of ``secret`` under ``salt``, hex.
+
+    For a credential that has no public id half to look its record up by
+    (a SPEC-705 device key is 32 random bytes and nothing else): the same
+    secret and salt always give the same digest, so the digest itself is
+    the lookup key and a store holds only it. Same cost parameters as
+    :func:`hash_secret`, so every presented value costs one argon2 run
+    whether or not a record matches; the salt is one random value per
+    store, which keeps a copied store from being matched against digests
+    computed for another hub.
+    """
+    raw = hash_secret_raw(
+        secret.encode("utf-8"),
+        salt,
+        time_cost=_hasher.time_cost,
+        memory_cost=_hasher.memory_cost,
+        parallelism=_hasher.parallelism,
+        hash_len=_hasher.hash_len,
+        type=Type.ID,
+    )
+    return raw.hex()
+
+
 def spend_constant_time_miss() -> None:
     """Burn one argon2 verify's worth of time on a fixed dummy hash.
 
@@ -65,4 +90,4 @@ def spend_constant_time_miss() -> None:
         _hasher.verify(_DUMMY_HASH, secrets.token_urlsafe(32))
 
 
-__all__ = ["hash_secret", "spend_constant_time_miss", "verify_secret"]
+__all__ = ["hash_secret", "lookup_hash", "spend_constant_time_miss", "verify_secret"]
