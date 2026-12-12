@@ -60,6 +60,7 @@ from .directory.store import DirectoryStore
 from .events import EventBus, publish_from_hook
 from .events.schema import HubEventHook
 from .gateway import DynamicGateway, VaultService
+from .gateway.api import revoke_ended_connection
 from .gateway.config import DEFAULT_GATEWAY_PROFILE, GatewayConfig, VaultMountConfig
 from .gateway.generations import ProfileGenerations
 from .gateway.settings_bridge import (
@@ -83,7 +84,12 @@ from .messenger.store import MessengerStore
 from .notifications import NotificationStore
 from .notifications.store import NOTIFICATIONS_RELATIVE_PATH
 from .oauth import AuthorizationServer, ResourceRegistry
-from .oauth.verifier import build_hub_auth, build_profile_auth, oauth_client_connected_hook
+from .oauth.verifier import (
+    HubAuth,
+    build_hub_auth,
+    build_profile_auth,
+    oauth_client_connected_hook,
+)
 from .stash.service import StashService
 from .stash.store import StashStore
 from .telegram.api import BotApi, HttpBotApi
@@ -573,6 +579,20 @@ async def build_production_app(
         credential_service=credential_service,
         profile_generations=ProfileGenerations(stash_home),
     )
+    # SPEC-705: everything issued for a profile carries the generation it
+    # was issued to — access keys, OAuth codes, grants and access tokens —
+    # and counts only while that generation is current, on the profile and
+    # on the hub-wide mounts alike. A connection whose generation ended
+    # (deleted, or gone from config.yaml) loses what was issued to it; run
+    # at every start, this also finishes a revocation an earlier run could
+    # not complete.
+    token_store.generation_of = dynamic_gateway.generation
+    if oauth_server is not None:
+        oauth_server.profile_generation = dynamic_gateway.generation
+        if isinstance(hub_auth, HubAuth):
+            hub_auth.bind_generations(dynamic_gateway.generation, oauth_server.resources)
+    for ended_path in dynamic_gateway.ended_generations():
+        revoke_ended_connection(ended_path, token_store=token_store, oauth_server=oauth_server)
     upstream_monitor = UpstreamHealthMonitor(
         upstream_service, on_change=dynamic_gateway.refresh_upstreams
     )
