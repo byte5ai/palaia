@@ -490,7 +490,8 @@ Controls, each with its test (`v3/device/…`):
 2. **Only the child can use the helper (D1).** The proxy URL carries a
    random per-run password; a request without it gets `407` and never
    reaches the hub (`internal/helper/helper_test.go`,
-   `TestTheHelperServesOnlyWithTheRunToken`). A process running as the
+   `TestTheHelperServesOnlyWithTheRunToken`). The one exception is
+   `GET /palaia-ca.crl` (control 8). A process running as the
    same user can read the child's environment and the device key anyway;
    that user is trusted, as with an SSH key.
 3. **The program cannot speak for the device or pick the target.** Every
@@ -516,6 +517,24 @@ Controls, each with its test (`v3/device/…`):
 7. **Redirects are not followed** by the helper's hub client; the program
    gets the redirect as the upstream sent it
    (`TestRedirectsAreReturnedNotFollowed`).
+8. **The empty revocation list.** Windows' Schannel, as `curl.exe` drives it
+   with a CA file, refuses a leaf whose revocation status it cannot learn
+   (curl `lib/vtls/schannel_verify.c`). So every leaf the helper issues
+   names one CRL distribution point, `http://127.0.0.1:<helper port>/palaia-ca.crl`,
+   and the helper answers it, without the proxy password, with an empty
+   CRL signed by the device CA (next update in 7 days). It exists only
+   while the helper runs, on loopback, and holds nothing secret: no entry,
+   only the CA's signature. If it is unreachable (the run ended, a local
+   firewall), Schannel cannot confirm the status and curl refuses the
+   connection: it fails closed and nothing is sent. Clients that do not
+   check revocation by default (OpenSSL in Python, Node and Linux/macOS
+   curl, Go, rustls) ignore the distribution point. A leaf is never
+   revoked because it lives for one run; revoking access is the hub's job
+   (device revocation, rules). The CRL is signed with the same key as the
+   leaves, so it adds no trust the CA did not already have
+   (`TestLeavesNameARevocationListTheHelperServes`). On Windows the same run
+   sets `CURL_HOME` to its per-run folder, whose `.curlrc` names the trust
+   bundle and repeats the person's own curlrc; it is removed with the run.
 
 Accepted on the device side:
 
