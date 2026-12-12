@@ -303,8 +303,9 @@ def build_backup_router(
             raise HTTPException(
                 status_code=404,
                 detail=(
-                    f"No backup target named {name!r}. Fix: add it under `backup.targets` "
-                    f"in config.yaml and restart the hub (configured targets: {known})."
+                    "There is no backup target with this name. Fix: add it under "
+                    "`backup.targets` in config.yaml and restart the hub (configured "
+                    f"targets: {known})."
                 ),
             )
         try:
