@@ -895,7 +895,7 @@ export interface components {
              * Code
              * @enum {string}
              */
-            code: "signin_found" | "ai_connection_answers" | "stays_private" | "redirected" | "cloud_access_off" | "wrong_status" | "not_signin_details" | "other_issuer" | "no_sign_in_request" | "exposed" | "not_refused" | "not_refused_redirect" | "not_refused_sign_in" | "no_answer" | "too_slow" | "connect_failed" | "not_https" | "bad_port" | "not_resolving" | "not_public" | "nothing_to_check";
+            code: "signin_found" | "ai_connection_answers" | "gateway_answers" | "gateway_not_answering" | "stays_private" | "redirected" | "cloud_access_off" | "wrong_status" | "not_signin_details" | "other_issuer" | "no_sign_in_request" | "exposed" | "not_refused" | "not_refused_redirect" | "not_refused_sign_in" | "no_answer" | "too_slow" | "connect_failed" | "not_https" | "bad_port" | "not_resolving" | "not_public" | "nothing_to_check";
             /** Params */
             params: {
                 [key: string]: string;
@@ -914,7 +914,7 @@ export interface components {
             /** Error */
             error: string;
             /** Error Code */
-            error_code: ("signin_found" | "ai_connection_answers" | "stays_private" | "redirected" | "cloud_access_off" | "wrong_status" | "not_signin_details" | "other_issuer" | "no_sign_in_request" | "exposed" | "not_refused" | "not_refused_redirect" | "not_refused_sign_in" | "no_answer" | "too_slow" | "connect_failed" | "not_https" | "bad_port" | "not_resolving" | "not_public" | "nothing_to_check") | null;
+            error_code: ("signin_found" | "ai_connection_answers" | "gateway_answers" | "gateway_not_answering" | "stays_private" | "redirected" | "cloud_access_off" | "wrong_status" | "not_signin_details" | "other_issuer" | "no_sign_in_request" | "exposed" | "not_refused" | "not_refused_redirect" | "not_refused_sign_in" | "no_answer" | "too_slow" | "connect_failed" | "not_https" | "bad_port" | "not_resolving" | "not_public" | "nothing_to_check") | null;
             /** Error Params */
             error_params: {
                 [key: string]: string;

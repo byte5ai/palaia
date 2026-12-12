@@ -53,6 +53,9 @@ export const Model = lazy(() =>
 export const Onboarding = lazy(() =>
   import("./onboarding/Onboarding").then((m) => ({ default: m.Onboarding })),
 );
+export const Credentials = lazy(() =>
+  import("./Credentials").then((m) => ({ default: m.Credentials })),
+);
 export const ReviewQueue = lazy(() =>
   import("./ReviewQueue").then((m) => ({ default: m.ReviewQueue })),
 );

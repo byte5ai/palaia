@@ -2076,6 +2076,8 @@
             "enum": [
               "signin_found",
               "ai_connection_answers",
+              "gateway_answers",
+              "gateway_not_answering",
               "stays_private",
               "redirected",
               "cloud_access_off",
@@ -2160,6 +2162,8 @@
                 "enum": [
                   "signin_found",
                   "ai_connection_answers",
+                  "gateway_answers",
+                  "gateway_not_answering",
                   "stays_private",
                   "redirected",
                   "cloud_access_off",
