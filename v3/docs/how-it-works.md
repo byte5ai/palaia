@@ -52,19 +52,26 @@ ships in `3.0.0-rc16` unless it says it is planned; the full list is in
 - **Bring the memory you already have.** Tell any connected AI "bring my old memory
   into palaia" (German: "Hol mein altes Gedächtnis nach palaia"): it asks which tools
   held it, shows a preview and imports on your go; setup asks about it once at its
-  end. 25 sources: memory files of AI tools (Claude Code, Codex, Gemini CLI, Cline,
-  Cursor, OpenClaw, Hermes Agent, Letta), memory tools (palaia v2, basic-memory,
-  MemPalace, Mem0), what claude.ai, ChatGPT and Gemini remember (through a prompt
-  you paste there), note apps (Obsidian, Logseq, Foam, Dendron, Joplin, Evernote,
-  Roam Research, Notion) and any Markdown folder. The same import runs through the
-  AI's own tools, the dashboard (Memories › Import) and `palaia import`. It only
-  adds, and running it again brings only what is new: an item that keeps its own id
-  in the tool (a Notion page, a Mem0 memory) is recognised after you renamed or moved
-  it, and one whose text changed is listed with the note to update, never written
-  twice. When the files could come from more than one tool, it asks which one you
+  end. 38 sources: memory files of AI tools (Claude Code, Codex, Gemini CLI, Cline,
+  Cursor, OpenClaw with its memory-wiki and Knowledge vaults, Hermes Agent, Letta),
+  memory tools and services (palaia v2, basic-memory, MemPalace, Mem0, Zep, Graphiti,
+  Supermemory, Honcho, Hindsight, OpenViking, Holographic, Letta agent files,
+  OpenClaw's LanceDB memory and standing intents; where a service needs a key, a
+  short export script runs on your own computer, so the key stays there), what
+  claude.ai, ChatGPT and Gemini remember (through a prompt you paste there), note
+  apps (Obsidian, Logseq, Foam, Dendron, Joplin, Evernote, Roam Research, Notion,
+  Bear, Apple Notes) and any Markdown folder. The same import runs through the AI's
+  own tools (an import session takes a whole library in batches), the dashboard
+  (Memories › Import, exports of several GB uploaded in pieces) and `palaia import`.
+  An import from the dashboard or an import session is a job of the hub: it goes on
+  with the chat or browser closed and after a restart picks up where it stopped,
+  without importing anything twice. It only adds, and running it again brings only
+  what is new: an item that keeps its own id in the tool (a Notion page, a Mem0
+  memory) is recognised after you renamed or moved it, and one whose text changed is
+  listed with the note to update, never written twice. When the files could come from more than one tool, it asks which one you
   mean; the report lists every file it did not read. Attachments are not imported
-  yet. Machine-extracted memories (chat apps, MemPalace facts, Mem0) land in the
-  inbox for the curator
+  yet. Machine-extracted memories (chat apps, MemPalace facts, memory services such
+  as Mem0 and Zep) land in the inbox for the curator
   ([bring your existing memory](../site/docs/src/content/docs/bring-your-memory.md),
   [mappings](import-mappings.md)).
 - **Skills that teach your tools to save and look things up on their own**, so you

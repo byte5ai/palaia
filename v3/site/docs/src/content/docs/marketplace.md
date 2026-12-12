@@ -124,8 +124,7 @@ something up, fill in a form or read a page behind your login. Find it under
 [byte5ai/palaia-finance](https://github.com/byte5ai/palaia-finance#readme).
 It gives your AI apps prices, history and indicators for stocks, ETFs,
 currencies and crypto, and keeps your portfolio and watchlists. Find it
-under **Add-ons › Browse** (also under **Reviewed**) and install it like any
-other add-on.
+under **Add-ons › Browse** and install it like any other add-on.
 
 - **Market data services.** The install form lists the services the add-on
   asks, in order. The default needs no key: exchange rates from the ECB,

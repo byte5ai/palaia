@@ -51,18 +51,22 @@ Think Home Assistant, for your AI tools.
   others know it too. Your memory is a folder of plain Markdown notes you can open in
   any editor (Obsidian opens it as-is), search, and back up like any other files.
 - **Bring the memory you already have.** Tell any connected AI "bring my old memory
-  into palaia". It brings notes and memories over from about 25 tools and apps, such as
-  Claude Code, ChatGPT, Obsidian, Notion, Evernote and Mem0, and shows you what it
-  would import before it does ([how](v3/site/docs/src/content/docs/bring-your-memory.md)).
+  into palaia". It brings notes and memories over from close to 40 tools, apps and
+  memory services, such as Claude Code, ChatGPT, OpenClaw, Obsidian, Notion, Evernote,
+  Apple Notes, Mem0 and Zep, and shows you what it would import before it does. Large
+  imports run on your palaia server until they are done, also with the chat or browser
+  closed ([how](v3/site/docs/src/content/docs/bring-your-memory.md)).
 - **Filed by the AI you already pay for.** palaia files and tidies your memory with
   Claude Code, Codex, Antigravity or Grok Build signed in on your palaia server with
   your own plan, or with an API key and a monthly limit. It never sees those sign-ins
   ([how](v3/site/docs/src/content/docs/ai-tools.md)).
 - **Set up a tool once, use it everywhere.** Install an add-on in palaia and every
   connected AI can use it. No more pasting the same configuration into five apps.
-  palaia's own browser add-on gives them a real browser, signed in to your websites,
-  which you watch and use on its screen in the dashboard
-  ([how](v3/site/docs/src/content/docs/marketplace.md#the-browser)).
+  palaia's own add-ons give them a real browser, signed in to your websites, which you
+  watch and use on its screen in the dashboard, and Finance: prices and history for
+  stocks, ETFs, currencies and crypto, with your portfolio kept on your server. Any
+  other MCP server you add by hand
+  ([how](v3/site/docs/src/content/docs/marketplace.md)).
 - **Your AI can run palaia for you.** Allow an AI app to manage palaia, and it checks
   for and installs updates, changes settings and runs backups over the connection it
   already has; before a risky change it tells you what would happen

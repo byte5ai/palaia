@@ -39,10 +39,7 @@ FASTMCP_SSRF_TRUST_PROXY=1
 
 Only set this if you actually run behind a proxy you trust — it tells the
 safety check to trust the one already configured in your environment,
-rather than turning the check off generally. The same setting lets palaia
-reach an add-on's server from the public registry through that proxy when
-you open it under **Add-ons › Browse**; without it, behind such a proxy,
-every one of them shows as unreachable.
+rather than turning the check off generally.
 
 ## "ChatGPT can look things up but won't save anything"
 
