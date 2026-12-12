@@ -22,8 +22,10 @@ request it does the seven steps of the SPEC:
    body are streamed, within the credential's size limit.
 5. **Redirects** are never followed: a redirect goes back to the caller as it
    came, so the credential never travels to the host it points at.
-6. **Echoes** of the credential's exact values — and their base64 and
-   URL-encoded forms — in a response are masked, in headers and body.
+6. **Echoes** of the credential's values — and their base64 forms and every
+   percent-escape of them — in a response are masked, in header values and
+   body; a header whose name carries one is dropped. A response in an
+   encoding the hub cannot undo is refused, since a mask cannot see into it.
 7. **Journal and events.** Every use and refusal is journaled (time,
    credential, caller, method, host, path, status, size — never a body, a
    header or a query) and published as ``credential.used`` /
@@ -38,8 +40,11 @@ exception text can quote the URL, which in a query form holds the value).
 from __future__ import annotations
 
 import base64
+import bisect
 import contextvars
+import http.cookiejar
 import logging
+import re
 import ssl
 import time
 import urllib.parse
@@ -72,11 +77,12 @@ REFUSAL_STATUS: dict[str, int] = {
     "too_large": 413,
     "upstream_unreachable": 502,
     "upstream_tls": 502,
+    "upstream_encoding": 502,
     "not_found": 404,
     "no_value": 409,
 }
 #: Codes that mean "the gateway failed", not "the gateway refused".
-ERROR_CODES = frozenset({"upstream_unreachable", "upstream_tls"})
+ERROR_CODES = frozenset({"upstream_unreachable", "upstream_tls", "upstream_encoding"})
 
 #: Hop-by-hop headers (RFC 9110 §7.6.1) and the ones the transport owns.
 HOP_BY_HOP = frozenset(
@@ -101,10 +107,13 @@ HOP_BY_HOP = frozenset(
         "x-real-ip",
     }
 )
-#: Values shorter than this are not masked in responses: masking every
-#: occurrence of two characters would corrupt the body, and a value that
-#: short is not a secret anyone could rely on.
-MIN_MASK_LENGTH = 4
+#: Content encodings the hub undoes itself (``httpx`` decodes them with the
+#: standard library), so a mask sees the plain bytes. Anything else is
+#: refused: its bytes would pass unmasked, and dropping the header would
+#: hand the caller bytes it cannot read.
+DECODABLE_ENCODINGS = frozenset({"identity", "gzip", "x-gzip", "deflate"})
+#: Statuses whose response has no body, whatever its ``Content-Length`` says.
+_NO_BODY_STATUSES = frozenset({204, 304})
 _MB = 1024 * 1024
 
 #: Set while the gateway's HTTP client works on a request. The HTTP library
@@ -199,39 +208,24 @@ class Caller:
 
 @dataclass(frozen=True, slots=True)
 class TestSeam:
-    """Test-only upstream redirection (off by default, refused in Cloud/Open).
+    """Test-only upstream redirection; never read from configuration.
 
     ``host_overrides`` maps a bound host to the ``address:port`` the gateway
     connects to instead, keeping the host name for TLS (SNI and certificate
     check) and the ``Host`` header. ``extra_ca_file`` is trusted next to the
     system's CAs. Together they let end-to-end tests run against a local fake
     API with a real certificate, without DNS or the internet.
+
+    Only code passes one in: the tests, and the test entry point
+    ``server/tests/credentials/seam_hub.py`` through
+    ``build_production_app(credential_test_seam=...)``. ``palaia serve``
+    never does, and refuses to start when ``config.yaml`` names one
+    (``HubConfig``), so a test target copied into a real hub's configuration
+    can never receive a credential.
     """
 
     host_overrides: Mapping[str, str] = field(default_factory=dict)
     extra_ca_file: Path | None = None
-
-
-def credential_test_seam(config: Any) -> TestSeam | None:
-    """The test-only seam from ``HubConfig.credential_gateway_test``, if set.
-
-    ``HubConfig`` already refuses it in Cloud and Open mode; refused here too,
-    so a seam can never be active on a hub reachable from the internet.
-    """
-    settings = getattr(config, "credential_gateway_test", None)
-    if settings is None:
-        return None
-    if getattr(config, "mode", "locked") in ("cloud", "open"):
-        raise ValueError("credential_gateway_test is refused in cloud and open mode")
-    logger.warning(
-        "the credential gateway's TEST seam is on: bound hosts are redirected (%s). "
-        "Never use this outside automated tests.",
-        ", ".join(sorted(settings.host_overrides)) or "no hosts",
-    )
-    return TestSeam(
-        host_overrides=dict(settings.host_overrides),
-        extra_ca_file=Path(settings.extra_ca_file) if settings.extra_ca_file else None,
-    )
 
 
 @dataclass(slots=True)
@@ -272,7 +266,7 @@ def parse_target(target: str) -> _Target:
             "no_binding",
             "Credentials are only sent over https:// to the exact host they are bound to.",
         )
-    path = parts.path or "/"
+    path = canonical_path(parts.path or "/")
     if not _clean_path(path):
         raise Refusal(
             "no_binding",
@@ -280,6 +274,28 @@ def parse_target(target: str) -> _Target:
             "credentials only to plain paths.",
         )
     return _Target(host=parts.hostname.lower().rstrip("."), port=port, path=path, query=parts.query)
+
+
+#: RFC 3986 §2.3: percent-encoded, these mean the same as themselves.
+_UNRESERVED = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+_ESCAPE = re.compile(r"%([0-9A-Fa-f]{2})")
+
+
+def canonical_path(path: str) -> str:
+    """The one spelling of ``path`` (RFC 3986 §6.2.2.1–2).
+
+    An escaped unreserved character is decoded (``%61`` → ``a``, ``%7E`` →
+    ``~``); every other escape gets upper-case hex (``%2b`` → ``%2B``). A
+    provider reads ``/v1/%61dmin`` as ``/v1/admin``, so binding, rules and
+    daily limits must see it so too, and the provider gets exactly the path
+    that was checked.
+    """
+
+    def one(match: re.Match[str]) -> str:
+        char = chr(int(match.group(1), 16))
+        return char if char in _UNRESERVED else "%" + match.group(1).upper()
+
+    return _ESCAPE.sub(one, path)
 
 
 def _clean_path(path: str) -> bool:
@@ -296,7 +312,12 @@ def _clean_path(path: str) -> bool:
 
 
 def path_matches(path: str, prefix: str) -> bool:
-    """Whether ``path`` is ``prefix`` or below it (``/v1`` matches ``/v1/x``, not ``/v1x``)."""
+    """Whether ``path`` is ``prefix`` or below it (``/v1`` matches ``/v1/x``, not ``/v1x``).
+
+    ``path`` is canonical (:func:`parse_target`); ``prefix`` is made so here,
+    so a prefix the owner wrote with an escape means what it says.
+    """
+    prefix = canonical_path(prefix)
     if prefix == "/" or path == prefix:
         return True
     return path.startswith(prefix if prefix.endswith("/") else prefix + "/")
@@ -331,59 +352,155 @@ def choose_rule(rules: Iterable[Rule], method: str, path: str) -> Rule | None:
     return chosen
 
 
-def mask_needles(credential: Credential, values: Mapping[str, str]) -> list[bytes]:
+#: A percent-escape, in either hex case.
+_ANY_ESCAPE = re.compile(rb"%[0-9A-Fa-f]{2}")
+#: Up to this many spaces, every ``+``/space spelling of a value is a plain
+#: needle; beyond it, a pattern with ``[ +]`` for each space.
+_MAX_SPACE_VARIANTS = 3
+
+
+def _space_spellings(data: bytes) -> set[bytes]:
+    """``data`` with each space as itself or ``+`` (form encoding), every combination."""
+    pieces = data.split(b" ")
+    spellings = {pieces[0]}
+    for piece in pieces[1:]:
+        spellings = {s + sep + piece for s in spellings for sep in (b" ", b"+")}
+    return spellings
+
+
+class Masker:
+    """Finds every form of a credential's values in response bytes.
+
+    The forms: each value and each rendered header or query value, and
+    their base64 forms — as themselves, with any of their bytes
+    percent-escaped in either hex case (``%3a``, ``%3A`` and ``:`` are one
+    character to a URL parser, and so are ``%68`` and ``h``), and with a
+    space as ``+``. Every accepted value is masked, however short: a short
+    secret echoed back is still the secret.
+
+    Fast on bodies of any size: the forms are plain byte needles
+    (``bytes.find``). Where the bytes hold escapes, they are searched once
+    more in the unescaped bytes, and each hit is mapped back to the bytes it
+    came from.
+    """
+
+    def __init__(self, texts: Iterable[str]) -> None:
+        forms: set[bytes] = set()
+        for text in {t for t in texts if t}:
+            data = text.encode("utf-8")
+            forms.update(
+                {
+                    data,
+                    base64.b64encode(data),
+                    base64.b64encode(data).rstrip(b"="),
+                    base64.urlsafe_b64encode(data).rstrip(b"="),
+                }
+            )
+        needles: set[bytes] = set()
+        spaced: list[re.Pattern[bytes]] = []
+        for form in forms:
+            if form.count(b" ") <= _MAX_SPACE_VARIANTS:
+                needles.update(_space_spellings(form))
+            else:
+                spaced.append(re.compile(re.escape(form).replace(b"\\ ", b"[ +]")))
+        self._needles = sorted((n for n in needles if n), key=len, reverse=True)
+        self._spaced = spaced
+        #: The longest match any form can have: every byte escaped.
+        self.longest = 3 * max((len(f) for f in forms), default=0)
+
+    def _find(self, data: bytes, *, fold: bool = False) -> list[tuple[int, int]]:
+        hits: list[tuple[int, int]] = []
+        for needle in self._needles:
+            if fold:
+                needle = needle.lower()
+            position = data.find(needle)
+            while position != -1:
+                hits.append((position, position + len(needle)))
+                position = data.find(needle, position + 1)
+        for pattern in self._spaced:
+            if fold:
+                pattern = re.compile(pattern.pattern, re.IGNORECASE)
+            position = 0
+            while (found := pattern.search(data, position)) is not None:
+                hits.append(found.span())
+                position = found.start() + 1
+        return hits
+
+    def _spans(self, data: bytes, *, fold: bool = False) -> list[tuple[int, int]]:
+        """Where in ``data`` a form lies, escaped or not."""
+        hits = self._find(data, fold=fold)
+        starts = [m.start() for m in _ANY_ESCAPE.finditer(data)]
+        if not starts:
+            return hits
+        # Decodes exactly the escapes ``_ANY_ESCAPE`` finds, either hex case.
+        plain = urllib.parse.unquote_to_bytes(data)
+        if fold:
+            plain = plain.lower()
+        # Where each escape landed in ``plain``: every earlier one took 2 bytes less.
+        marks = [start - 2 * index for index, start in enumerate(starts)]
+        for begin, end in self._find(plain, fold=fold):
+            before = bisect.bisect_left(marks, begin)
+            last = end - 1
+            through = bisect.bisect_left(marks, last)
+            tail = 3 if through < len(marks) and marks[through] == last else 1
+            hits.append((begin + 2 * before, last + 2 * through + tail))
+        return hits
+
+    def mask(self, data: bytes) -> bytes:
+        """``data`` with every byte inside a match replaced by ``*``, length kept."""
+        hits = self._spans(data)
+        if not hits:
+            return data
+        out = bytearray(data)
+        for begin, end in hits:
+            out[begin:end] = b"*" * (end - begin)
+        return bytes(out)
+
+    def in_name(self, name: str) -> bool:
+        """Whether a header name carries a value (names have no case)."""
+        return bool(self._spans(name.encode("latin-1", "replace").lower(), fold=True))
+
+
+def masker_for(credential: Credential, values: Mapping[str, str]) -> Masker:
     """Every form of the credential's values a response must not echo."""
-    raw: set[str] = {v for v in values.values() if len(v) >= MIN_MASK_LENGTH}
+    raw: set[str] = {v for v in values.values() if v}
     templates = [h.template for h in credential.binding.headers]
     if credential.binding.query is not None:
         templates.append(credential.binding.query.template)
     for template in templates:
+        if not template_fields(template):
+            continue
         rendered = render(template, values)
         for piece in (rendered, *rendered.split(" ", 1)[1:]):
-            if len(piece) >= MIN_MASK_LENGTH and template_fields(template):
+            if piece:
                 raw.add(piece)
-    needles: set[bytes] = set()
-    for text in raw:
-        data = text.encode("utf-8")
-        needles.add(data)
-        needles.add(base64.b64encode(data))
-        needles.add(base64.b64encode(data).rstrip(b"="))
-        needles.add(base64.urlsafe_b64encode(data).rstrip(b"="))
-        needles.add(urllib.parse.quote(text, safe="").encode())
-        needles.add(urllib.parse.quote_plus(text).encode())
-    return sorted((n for n in needles if len(n) >= MIN_MASK_LENGTH), key=len, reverse=True)
-
-
-def mask(data: bytes, needles: list[bytes]) -> bytes:
-    for needle in needles:
-        if needle in data:
-            data = data.replace(needle, b"*" * len(needle))
-    return data
+    return Masker(raw)
 
 
 async def masked_stream(
-    chunks: AsyncIterator[bytes], needles: list[bytes], limit: int | None = None
+    chunks: AsyncIterator[bytes], masker: Masker, limit: int | None = None
 ) -> AsyncIterator[bytes]:
-    """Mask needles across chunk boundaries, keeping the stream's length.
+    """Mask across chunk boundaries, keeping the stream's length.
 
-    A tail as long as the longest needle minus one is held back until the
-    next chunk shows whether a needle continues there. ``limit`` stops the
-    stream (with :class:`Refusal` ``too_large``) once more bytes came.
+    A tail as long as the longest possible match minus one is held back
+    until the next chunk shows whether a match continues there. ``limit``
+    stops the stream (with :class:`Refusal` ``too_large``) once more bytes
+    came.
     """
-    keep = max((len(n) for n in needles), default=1) - 1
+    keep = max(masker.longest - 1, 0)
     pending = b""
     seen = 0
     async for chunk in chunks:
         seen += len(chunk)
         if limit is not None and seen > limit:
             raise Refusal("too_large", "The response is larger than this credential allows.")
-        pending = mask(pending + chunk, needles)
+        pending = masker.mask(pending + chunk)
         if len(pending) > keep:
             cut = len(pending) - keep
             yield pending[:cut]
             pending = pending[cut:]
     if pending:
-        yield mask(pending, needles)
+        yield masker.mask(pending)
 
 
 def render(template: str, values: Mapping[str, str]) -> str:
@@ -418,6 +535,10 @@ class GatewayEngine:
             verify = context
         self._client = httpx.AsyncClient(
             verify=verify,
+            # One client serves every caller and credential: a provider's
+            # Set-Cookie kept here would ride along on the next caller's
+            # request. Cookies stay between a caller and the provider.
+            cookies=_no_cookie_jar(),
             follow_redirects=False,
             trust_env=test_seam is None,
             timeout=httpx.Timeout(timeout, connect=15.0),
@@ -592,23 +713,75 @@ class GatewayEngine:
                 refusal.credential = chosen.name
             self._record_refusal(caller, method, target, refusal, started)
             raise
-        needles = mask_needles(chosen, values)
-        encoded = response.headers.get("content-encoding", "identity").lower() != "identity"
+        try:
+            encoded = await self._check_response(chosen, method, response, limit)
+        except Refusal as refusal:
+            self._record_refusal(caller, method, target, refusal, started)
+            raise
+        masker = masker_for(chosen, values)
         back = [
-            (name, mask(value.encode("latin-1"), needles).decode("latin-1"))
+            (name, masker.mask(value.encode("latin-1")).decode("latin-1"))
             for name, value in response.headers.multi_items()
             if name.lower() not in HOP_BY_HOP - {"content-length"}
             and not (encoded and name.lower() in ("content-encoding", "content-length"))
+            and not masker.in_name(name)
         ]
         chunks = response.aiter_bytes() if encoded else response.aiter_raw()
         return GatewayResponse(
             status=response.status_code,
             headers=back,
             body=self._finish(
-                caller, method, target, chosen, response, chunks, needles, limit, sent, started
+                caller, method, target, chosen, response, chunks, masker, limit, sent, started
             ),
             credential=chosen.name,
         )
+
+    async def _check_response(
+        self, credential: Credential, method: str, response: httpx.Response, limit: int
+    ) -> bool:
+        """Before any header goes back: refuse what cannot be passed on safely.
+
+        Returns whether the body is in an encoding the hub undoes. Refused,
+        the upstream response is closed and the caller gets the gateway's
+        own answer, never a ``200`` that breaks off later.
+        """
+        codings = [
+            c.strip().lower()
+            for c in response.headers.get("content-encoding", "").split(",")
+            if c.strip()
+        ]
+        refusal: Refusal | None = None
+        if any(c not in DECODABLE_ENCODINGS for c in codings):
+            refusal = Refusal(
+                "upstream_encoding",
+                "The service answered in an encoding palaia cannot read, so it could not check "
+                "the answer for the credential's value and did not pass it on.",
+                credential=credential.name,
+            )
+        encoded = any(c != "identity" for c in codings)
+        length = response.headers.get("content-length", "")
+        has_body = method != "HEAD" and response.status_code not in _NO_BODY_STATUSES
+        if (
+            refusal is None
+            and has_body
+            and not encoded
+            and length.isdigit()
+            and int(length) > limit
+        ):
+            refusal = Refusal(
+                "too_large",
+                f"The response is larger than the credential {credential.name!r} allows "
+                f"({credential.size_limit_mb} MB).",
+                credential=credential.name,
+            )
+        if refusal is not None:
+            token = _GATEWAY_TRAFFIC.set(True)
+            try:
+                await response.aclose()
+            finally:
+                _GATEWAY_TRAFFIC.reset(token)
+            raise refusal
+        return encoded
 
     async def _send(
         self,
@@ -677,7 +850,7 @@ class GatewayEngine:
         credential: Credential,
         response: httpx.Response,
         chunks: AsyncIterator[bytes],
-        needles: list[bytes],
+        masker: Masker,
         limit: int,
         sent: list[int],
         started: float,
@@ -685,7 +858,7 @@ class GatewayEngine:
         received = 0
         outcome, reason = "used", ""
         try:
-            async for piece in masked_stream(_quietly(chunks), needles, limit):
+            async for piece in masked_stream(_quietly(chunks), masker, limit):
                 received += len(piece)
                 yield piece
         except Refusal as refusal:
@@ -775,6 +948,19 @@ class GatewayEngine:
         self._publish(event, data)
 
 
+class _RefuseAllCookies(http.cookiejar.DefaultCookiePolicy):
+    def set_ok(self, cookie: http.cookiejar.Cookie, request: Any) -> bool:
+        return False
+
+    def return_ok(self, cookie: http.cookiejar.Cookie, request: Any) -> bool:
+        return False
+
+
+def _no_cookie_jar() -> http.cookiejar.CookieJar:
+    """A jar that never keeps a cookie and never sends one."""
+    return http.cookiejar.CookieJar(policy=_RefuseAllCookies())
+
+
 async def _counted(
     body: AsyncIterator[bytes], limit: int, sent: list[int], name: str
 ) -> AsyncIterator[bytes]:
@@ -843,12 +1029,12 @@ __all__ = [
     "GatewayEngine",
     "GatewayResponse",
     "Refusal",
+    "Masker",
     "TestSeam",
+    "canonical_path",
     "choose_rule",
-    "credential_test_seam",
-    "mask",
-    "mask_needles",
     "masked_stream",
+    "masker_for",
     "parse_target",
     "path_matches",
 ]

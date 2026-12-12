@@ -1127,24 +1127,6 @@ class BackupSettings(BaseModel):
         return self
 
 
-class CredentialGatewayTestSettings(BaseModel):
-    """**Test-only** redirection of the credential gateway (SPEC-705).
-
-    Lets end-to-end tests run the gateway against a local fake API with a
-    real certificate, without DNS or the internet: ``host_overrides`` maps a
-    bound host name to the ``address:port`` the gateway connects to instead
-    (the host name still goes into TLS and the ``Host`` header), and
-    ``extra_ca_file`` is trusted next to the system's CAs. Off unless set,
-    and refused in ``cloud`` and ``open`` mode — a hub reachable from the
-    internet must send credentials to the real hosts only.
-    """
-
-    model_config = ConfigDict(extra="forbid")
-
-    host_overrides: dict[str, str] = Field(default_factory=dict)
-    extra_ca_file: str | None = None
-
-
 class HubConfig(BaseModel):
     """Validated hub configuration, merged from defaults/file/env."""
 
@@ -1215,18 +1197,25 @@ class HubConfig(BaseModel):
     #: its token, exactly as an upstream does. See
     #: :class:`palaia_hub.telegram.models.TelegramSettings`.
     telegram: TelegramSettings | None = None
-    #: Test-only (SPEC-705): see :class:`CredentialGatewayTestSettings`.
-    credential_gateway_test: CredentialGatewayTestSettings | None = None
 
-    @model_validator(mode="after")
-    def _check_credential_gateway_test(self) -> HubConfig:
-        if self.credential_gateway_test is not None and self.mode in ("cloud", "open"):
+    @model_validator(mode="before")
+    @classmethod
+    def _refuse_credential_gateway_test(cls, data: Any) -> Any:
+        """SPEC-705: the gateway's test seam is never configuration.
+
+        It redirects bound hosts to other addresses and trusts an extra CA,
+        so a test target copied into a real hub's config.yaml would receive
+        real credentials. Only the test entry point
+        (``server/tests/credentials/seam_hub.py``) injects it, in code; a
+        config naming it is refused in every mode.
+        """
+        if isinstance(data, dict) and "credential_gateway_test" in data:
             raise ValueError(
-                "credential_gateway_test is for automated tests only and would send "
-                f"credentials to other addresses; it is refused in mode '{self.mode}'. "
+                "credential_gateway_test is not a setting: it would send credentials to "
+                "other addresses, and palaia's automated tests set it in code. "
                 "Fix: remove credential_gateway_test from config.yaml."
             )
-        return self
+        return data
 
     @model_validator(mode="after")
     def _check_telegram_references(self) -> HubConfig:
