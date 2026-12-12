@@ -252,6 +252,13 @@ func TestDeviceProgram(t *testing.T) {
 			before := apiSeen.count()
 			r := dev.run(t, c.dir, nil, c.api("https://"+boundHost+"/v1/motions")...)
 			noCanary(t, "the program's output", r.stdout+r.stderr)
+			if c.failsSafely {
+				if r.code == 0 || strings.Contains(r.stdout, apiMarker) || apiSeen.count() != before {
+					t.Fatalf("expected a refused TLS connection and no request upstream: exit %d\n%s", r.code, r.stdout)
+				}
+				t.Logf("fails safely: %s", firstLine(r.stdout, "ANSWER", "ERROR"))
+				return
+			}
 			if r.code != 0 {
 				t.Fatalf("exit %d\nstdout:\n%s\nstderr:\n%s", r.code, r.stdout, r.stderr)
 			}

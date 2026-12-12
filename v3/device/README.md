@@ -50,6 +50,18 @@ otherwise the OS bundle (Linux: the same files Go's `crypto/x509` reads;
 macOS: `/etc/ssl/cert.pem`, else the system root keychain; Windows: the
 `ROOT` certificate store).
 
+## Programs that need one more step
+
+Most HTTP clients take their trust from the variables above. Two kinds do
+not, and fail without ever sending the real value:
+
+- **Windows' own `curl.exe`** uses Schannel, and curl deliberately ignores
+  `CURL_CA_BUNDLE` and `SSL_CERT_FILE` with Schannel (curl's
+  `src/tool_operate.c`, `cacertpaths`). Name the bundle:
+  `palaia run -- powershell -Command "curl.exe --cacert $env:CURL_CA_BUNDLE https://…"`.
+- **Go programs built with Go older than 1.27** on macOS and Windows use the
+  OS verifier and ignore `SSL_CERT_FILE` (Go 1.27 reads it there too).
+
 ## Where the device key is kept
 
 The OS keychain where one is usable: the macOS Keychain (through

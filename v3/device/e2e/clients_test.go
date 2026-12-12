@@ -33,6 +33,9 @@ type client struct {
 	// header names the form the fake API must receive the real value in.
 	header string
 	dir    string
+	// failsSafely: this client cannot trust the helper's CA from the
+	// environment alone; it must fail without the real value going anywhere.
+	failsSafely bool
 }
 
 func exe(name string) string {
@@ -154,18 +157,27 @@ func curlClient(t *testing.T) []client {
 	if err != nil {
 		missing(t, "curl")
 	}
-	var c func(url string) []string
 	if runtime.GOOS == "windows" {
-		// The header is built from the environment inside PowerShell, so
-		// curl gets the placeholder from where programs read it.
-		c = func(url string) []string {
-			return []string{"powershell", "-NoProfile", "-Command",
-				"Write-Output ('ENV HF_KEY=' + $env:HF_KEY); $a = & '" + curl + "' -sS -H ('Authorization: Key ' + $env:HF_KEY) '" + url + "' 2>&1; Write-Output ('ANSWER ' + ($a -join ' ')); exit $LASTEXITCODE"}
+		// Windows' own curl.exe uses Schannel, and curl deliberately ignores
+		// CURL_CA_BUNDLE and SSL_CERT_FILE with Schannel (src/tool_operate.c,
+		// cacertpaths): only --cacert sets its trust. So on Windows the
+		// command names the bundle palaia provides; the test below shows
+		// that without it the request fails safely.
+		ps := func(extra string) func(url string) []string {
+			return func(url string) []string {
+				return []string{"powershell", "-NoProfile", "-Command",
+					"Write-Output ('ENV HF_KEY=' + $env:HF_KEY); $a = & '" + curl + "' -sS " + extra +
+						"-H ('Authorization: Key ' + $env:HF_KEY) '" + url + "' 2>&1; Write-Output ('ANSWER ' + ($a -join ' ')); exit $LASTEXITCODE"}
+			}
 		}
-	} else {
-		c = func(url string) []string {
-			return []string{"sh", "-c", `echo "ENV HF_KEY=$HF_KEY"; out=$("$0" -sS -H "Authorization: Key $HF_KEY" "$1" 2>&1); rc=$?; echo "ANSWER $out"; exit $rc`, curl, url}
+		withCA := ps("--cacert $env:CURL_CA_BUNDLE ")
+		return []client{
+			{name: "curl", api: withCA, get: withCA, trustsBundle: true, header: "authorization"},
+			{name: "curl-schannel-env-only", api: ps(""), header: "authorization", failsSafely: true},
 		}
+	}
+	c := func(url string) []string {
+		return []string{"sh", "-c", `echo "ENV HF_KEY=$HF_KEY"; out=$("$0" -sS -H "Authorization: Key $HF_KEY" "$1" 2>&1); rc=$?; echo "ANSWER $out"; exit $rc`, curl, url}
 	}
 	return []client{{name: "curl", api: c, get: c, trustsBundle: true, header: "authorization"}}
 }
