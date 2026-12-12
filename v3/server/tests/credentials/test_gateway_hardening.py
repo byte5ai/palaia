@@ -19,10 +19,12 @@ import urllib.parse
 from collections.abc import AsyncIterator
 
 import httpx
+from httpx import _decoders as httpx_decoders
 import pytest
 import uvicorn
 
 from palaia_hub.credentials.models import Binding, Credential, Grant, HeaderForm, Rule, ValueField
+from palaia_hub.credentials.paths import canonical_path, path_matches, prefix_rank
 
 from .conftest import (
     API_HOST,
@@ -81,6 +83,79 @@ async def test_an_escaped_binding_prefix_is_matched_by_its_meaning(hub: Hub) -> 
     await hub.higgsfield(path_prefixes=["/v1/%7Euser/"])
     assert (await hub.forward(f"{URL}/v1/~user/x")).status_code == 200
     _refused(await hub.forward(f"{URL}/v1/other/x"), "no_binding")
+
+
+# ------------------------------------------------------------ last round B5: what httpx sends
+
+
+#: One path, spelled every way a caller or the owner can write it. The HTTP
+#: client sends every one of them as the same bytes.
+_SPELLINGS_OF_A_UMLAUT = ["/v1/\u00e4/x", "/v1/%C3%A4/x", "/v1/%c3%a4/x", "/v1/%c3%A4/x"]
+
+
+@pytest.mark.parametrize("spelling", _SPELLINGS_OF_A_UMLAUT)
+def test_the_canonical_path_is_exactly_what_httpx_sends(spelling: str) -> None:
+    canonical = canonical_path(spelling)
+    assert canonical == "/v1/%C3%A4/x"
+    assert httpx.URL(f"https://{API_HOST}{canonical}").raw_path.decode() == canonical
+    assert canonical_path(canonical) == canonical
+
+
+@pytest.mark.parametrize(
+    ("raw", "escaped"),
+    [("/v1/\u00e4", "/v1/%C3%A4"), ("/v1/a b", "/v1/a%20b"), ("/v1/{id}", "/v1/%7Bid%7D")],
+)
+def test_a_prefix_ranks_by_its_sent_spelling(raw: str, escaped: str) -> None:
+    """``/v1/ä`` written raw is as specific as written escaped, and both
+    outrank ``/v1/``, whichever way each was typed."""
+    assert prefix_rank(raw) == prefix_rank(escaped) == len(escaped)
+    assert path_matches(canonical_path(escaped + "/deeper"), raw)
+
+
+async def test_an_international_block_rule_holds_in_every_spelling(hub: Hub) -> None:
+    await hub.higgsfield(
+        rules=[Rule(id="r1", method="*", path_prefix="/v1/\u00e4", action="block")]
+    )
+    for spelling in ("/v1/%C3%A4/keys", "/v1/%c3%a4/keys"):
+        _refused(await hub.forward(f"{URL}{spelling}"), "rule_blocked")
+    assert hub.api.seen == []
+
+
+async def test_the_more_specific_allowing_rule_wins_however_it_was_written(hub: Hub) -> None:
+    """Two allowing rules: the general one written escaped (10 characters),
+    the specific one with the umlaut raw (7 characters, 12 once sent). The
+    specific one decides, so its path is not held to the general daily limit.
+    """
+    await hub.higgsfield(
+        rules=[
+            Rule(id="r1", method="*", path_prefix="/v1/%C3%A4", action="limit", per_day=1),
+            Rule(id="r2", method="*", path_prefix="/v1/\u00e4/x", action="allow"),
+        ]
+    )
+    for _ in range(3):
+        response = await hub.forward(f"{URL}/v1/%c3%a4/x")
+        assert response.status_code == 200, response.text
+    # The general rule still limits what only it covers.
+    assert (await hub.forward(f"{URL}/v1/%C3%A4/y")).status_code == 200
+    _refused(await hub.forward(f"{URL}/v1/%C3%A4/y"), "daily_limit")
+
+
+async def test_an_international_binding_prefix_binds_the_path_that_is_sent(hub: Hub) -> None:
+    await hub.higgsfield(path_prefixes=["/v1/\u00e4/"])
+    response = await hub.forward(f"{URL}/v1/%c3%a4/x")
+    assert response.status_code == 200, response.text
+    assert hub.api.last().path == "/v1/%C3%A4/x"
+    _refused(await hub.forward(f"{URL}/v1/%C3%B6/x"), "no_binding")
+
+
+def test_a_prefix_that_could_never_be_sent_is_refused_when_saved() -> None:
+    with pytest.raises(ValueError):
+        Rule(id="r1", path_prefix="/v1/a?b")
+    with pytest.raises(ValueError):
+        Binding(hosts=[API_HOST], path_prefixes=["/v1/#x"], headers=[_HEADER])
+
+
+_HEADER = HeaderForm(name="Authorization", template="Bearer {token}")
 
 
 # ------------------------------------------------------------ B6: no shared cookies
@@ -160,6 +235,40 @@ async def test_an_encoding_the_hub_cannot_undo_is_refused(hub: Hub) -> None:
     assert response.headers["x-palaia-gateway"] == "error"
     entry = hub.service.store.journal()[0]
     assert entry.outcome == "failed" and entry.reason == "upstream_encoding"
+
+
+#: Content codings httpx 0.28.1 has no decoder for, aliases of ones it has
+#: included: it passes their bytes through undecoded, so a mask cannot see
+#: into them.
+_UNDECODED = sorted(
+    {"x-gzip", "x-deflate", "compress", "x-compress", "br", "zstd"}
+    - set(httpx_decoders.SUPPORTED_DECODERS)
+)
+
+
+@pytest.mark.parametrize("coding", _UNDECODED)
+async def test_a_coding_httpx_does_not_decode_is_refused(hub: Hub, coding: str) -> None:
+    await hub.higgsfield()
+    response = await hub.forward(
+        f"{URL}/encoded/{coding}", headers={"hf-api-key": "palaia-hf", "hf-secret": "palaia"}
+    )
+    _refused(response, "upstream_encoding")
+    assert_no_canary(response.text, f"a {coding} answer")
+
+
+@pytest.mark.parametrize(
+    "coding", sorted({*httpx_decoders.SUPPORTED_DECODERS, "GZIP", " Deflate "})
+)
+async def test_every_coding_httpx_decodes_is_masked(hub: Hub, coding: str) -> None:
+    await hub.higgsfield()
+    response = await hub.forward(
+        f"{URL}/encoded/{urllib.parse.quote(coding.strip())}",
+        headers={"hf-api-key": "palaia-hf", "hf-secret": "palaia"},
+    )
+    assert response.status_code == 200, response.text
+    assert "content-encoding" not in response.headers or coding.strip() == "identity"
+    assert set(response.json()["echo"]) == {"*"}, response.text
+    assert_no_canary(response.text, f"a {coding} answer")
 
 
 # ------------------------------------------------------------ B17: size and breaks

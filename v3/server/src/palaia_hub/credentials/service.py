@@ -27,7 +27,17 @@ from .. import backup_crypto
 from ..upstream.secrets import SecretStore
 from .devices import DeviceDirectory, DeviceRef
 from .engine import Caller, GatewayEngine, Publish, TestSeam
-from .models import DEFAULT_SIZE_LIMIT_MB, Credential, EnvVar, Grant, Rule
+from .models import (
+    DEFAULT_SIZE_LIMIT_MB,
+    Binding,
+    Credential,
+    EnvVar,
+    Grant,
+    HeaderForm,
+    QueryForm,
+    Rule,
+    ValueField,
+)
 from .presets import PRESETS, preset_binding, preset_env, single_placeholder
 from .store import CredentialError, CredentialStore
 
@@ -142,7 +152,7 @@ class CredentialService:
         chosen = PRESETS.get(preset)
         if chosen is None:
             raise CredentialError(
-                "invalid", f"There is no preset {preset!r}. Use one of: {', '.join(PRESETS)}."
+                "invalid", f"'preset': there is no such preset. Use one of: {', '.join(PRESETS)}."
             )
         try:
             credential = Credential(
@@ -238,7 +248,7 @@ class CredentialService:
         unknown = [g.id for g in unique if g.kind == "device" and g.id not in known]
         if unknown:
             raise CredentialError(
-                "invalid", f"There is no signed-in device {', '.join(map(repr, unknown))}."
+                "invalid", "'grants': one of the devices is not signed in. Reload the page."
             )
         before = {g.id for g in current.grants if g.kind == "profile"}
         verified = self.profile_verified
@@ -253,7 +263,7 @@ class CredentialService:
         if unverified:
             raise CredentialError(
                 "invalid",
-                f"The AI app connection {unverified[0]!r} lets apps connect without an access "
+                "'grants': one of the AI app connections lets apps connect without an access "
                 "key, so palaia cannot tell who is calling and cannot give it a credential. "
                 "Fix: let it connect only with an access key or palaia sign-in.",
             )
@@ -382,15 +392,46 @@ def _config_version(credentials: list[dict[str, Any]]) -> str:
 
 
 def plain_error(exc: ValueError) -> str:
-    """A validation error as one plain sentence (pydantic's own text is noisy)."""
+    """A validation error as plain sentences that never quote what was sent.
+
+    Each sentence names the field by the name the credential model declares
+    for it, and says what is wrong in a fixed sentence: the model's own
+    validators state the rule (never the value, :mod:`.models`), and every
+    other kind of mismatch gets one fixed sentence. A key the caller made up,
+    or a value pasted into the wrong field, never reaches the answer — it
+    would land in the browser, a proxy log or a screenshot (SPEC-705 B8).
+    """
     errors = getattr(exc, "errors", None)
-    if callable(errors):
-        try:
-            messages = [str(e.get("msg", "")).removeprefix("Value error, ") for e in errors()]
-            return " ".join(m.rstrip(".") + "." for m in messages if m)
-        except Exception:  # noqa: BLE001 - fall back to the plain text
-            pass
-    return str(exc)
+    if not callable(errors):
+        return INVALID_DETAIL
+    sentences: list[str] = []
+    try:
+        for error in errors():
+            loc = [part for part in error.get("loc", ()) if isinstance(part, str)]
+            field = next((part for part in reversed(loc) if part in _MODEL_FIELDS), None)
+            if error.get("type") == "value_error":
+                what = str(error.get("msg", "")).removeprefix("Value error, ").rstrip(".")
+            else:
+                what = "does not have the expected form"
+            sentence = (f"'{field}': {what}." if field else f"{what[:1].upper()}{what[1:]}.")
+            if sentence not in sentences:
+                sentences.append(sentence)
+    except Exception:  # noqa: BLE001 - never fall back to the library's text
+        return INVALID_DETAIL
+    return " ".join(sentences) or INVALID_DETAIL
+
+
+#: Said when a request does not fit and nothing more can be said without
+#: quoting it.
+INVALID_DETAIL = "The request does not have the form palaia expects. Nothing was changed."
+
+#: Every field name the credential models declare: the only names an error
+#: may quote.
+_MODEL_FIELDS = frozenset(
+    name
+    for model in (Credential, Binding, HeaderForm, QueryForm, EnvVar, Rule, ValueField, Grant)
+    for name in model.model_fields
+)
 
 
 __all__ = [

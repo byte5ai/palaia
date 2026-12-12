@@ -38,7 +38,7 @@ from ..security.quiet_validation import QuietValidationRoute
 from .models import MAX_SIZE_LIMIT_MB, Credential, Grant, GrantKind, Rule
 from .presets import PRESETS
 from .service import CredentialService, plain_error
-from .store import CredentialError, JournalEntry
+from .store import NOT_FOUND_DETAIL, CredentialError, JournalEntry
 
 #: The 403 every route here answers without an owner session.
 OWNER_ONLY_DETAIL = (
@@ -420,7 +420,7 @@ def build_credentials_router(service: CredentialService) -> APIRouter:
     @router.delete("/api/credentials/{name}", status_code=204)
     async def delete_credential(name: str) -> Response:
         if not await service.delete(name):
-            raise HTTPException(status_code=404, detail=f"There is no credential called {name!r}.")
+            raise HTTPException(status_code=404, detail=NOT_FOUND_DETAIL)
         return Response(status_code=204)
 
     @router.get("/api/credentials/{name}/journal", response_model=list[JournalEntryOut])

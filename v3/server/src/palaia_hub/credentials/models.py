@@ -25,6 +25,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from .paths import canonical_path
+
 #: The largest size limit a credential can have, in MB. The cloud entry's body
 #: limit for ``/gateway`` (``deploy/nginx.conf.template``) is exactly this, so
 #: nginx never refuses what the hub would accept; a test keeps both equal.
@@ -88,7 +90,7 @@ class ValueField(BaseModel):
     def _check_key(cls, value: str) -> str:
         if not FIELD_RE.match(value):
             raise ValueError(
-                f"{value!r} is not a usable field name: use lowercase letters, digits and _"
+                "this is not a usable field name: use lowercase letters, digits and _"
             )
         return value
 
@@ -105,7 +107,7 @@ class HeaderForm(BaseModel):
     @classmethod
     def _check_name(cls, value: str) -> str:
         if not HEADER_RE.match(value) or value.lower() in FORBIDDEN_FORM_HEADERS:
-            raise ValueError(f"{value!r} cannot carry a credential")
+            raise ValueError("this header cannot carry a credential")
         if value.lower().startswith("x-palaia-"):
             raise ValueError("X-Palaia-* headers belong to palaia itself")
         return value
@@ -118,6 +120,21 @@ class QueryForm(BaseModel):
 
     param: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_.-]+$")
     template: str = Field(min_length=1, max_length=512)
+
+
+def _sendable_path(path: str) -> bool:
+    """Whether ``path`` starts with ``/`` and can be sent as one (SPEC-705).
+
+    A prefix the gateway could never send (a raw ``?``, ``#`` or space) is
+    refused when it is saved, not silently never matched.
+    """
+    if not path.startswith("/") or any(c in path for c in "?# "):
+        return False
+    try:
+        canonical_path(path)
+    except ValueError:
+        return False
+    return True
 
 
 class Binding(BaseModel):
@@ -145,8 +162,8 @@ class Binding(BaseModel):
             host = raw.strip().lower().rstrip(".")
             if not HOST_RE.match(host) or host.rsplit(".", 1)[-1].isdigit():
                 raise ValueError(
-                    f"{raw!r} is not a host name. Enter the exact name, like api.example.com "
-                    "(no https://, no path, no *)."
+                    "every entry must be a host name. Enter the exact name, like "
+                    "api.example.com (no https://, no path, no *)"
                 )
             if host not in hosts:
                 hosts.append(host)
@@ -158,8 +175,8 @@ class Binding(BaseModel):
         paths: list[str] = []
         for raw in value or ["/"]:
             path = raw.strip()
-            if not path.startswith("/") or any(c in path for c in "?#\\ ") or ".." in path:
-                raise ValueError(f"{raw!r} is not a path. A path starts with /, like /v1/.")
+            if not _sendable_path(path) or "\\" in path or ".." in path:
+                raise ValueError("every entry must be a path. A path starts with /, like /v1/")
             if path not in paths:
                 paths.append(path)
         return paths or ["/"]
@@ -191,9 +208,9 @@ class EnvVar(BaseModel):
     @classmethod
     def _check_name(cls, value: str) -> str:
         if not ENV_RE.match(value):
-            raise ValueError(f"{value!r} is not an environment variable name")
+            raise ValueError("this is not an environment variable name")
         if value.upper() in {"PATH", "HOME", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY"}:
-            raise ValueError(f"{value!r} is needed for something else")
+            raise ValueError("this environment variable is needed for something else")
         return value
 
 
@@ -220,14 +237,14 @@ class Rule(BaseModel):
     def _check_method(cls, value: str) -> str:
         method = value.strip().upper() or "*"
         if method != "*" and not re.match(r"^[A-Z]{1,16}$", method):
-            raise ValueError(f"{value!r} is not an HTTP method")
+            raise ValueError("this is not an HTTP method")
         return method
 
     @field_validator("path_prefix")
     @classmethod
     def _check_path(cls, value: str) -> str:
-        if not value.startswith("/") or any(c in value for c in "?# "):
-            raise ValueError(f"{value!r} is not a path. A path starts with /.")
+        if not _sendable_path(value):
+            raise ValueError("this is not a path. A path starts with /")
         return value
 
     @model_validator(mode="after")
@@ -273,7 +290,7 @@ class Credential(BaseModel):
     def _check_name(cls, value: str) -> str:
         if not NAME_RE.match(value):
             raise ValueError(
-                f"{value!r} is not a usable name: use lowercase letters, digits and -, "
+                "this is not a usable name: use lowercase letters, digits and -, "
                 "starting with a letter or digit (at most 63 characters)"
             )
         return value
@@ -289,7 +306,7 @@ class Credential(BaseModel):
         for template in templates:
             for used in template_fields(template):
                 if used not in keys:
-                    raise ValueError(f"the form uses {{{used}}}, which is not one of the values")
+                    raise ValueError("the form uses a placeholder that is not one of the values")
         env_names = [e.name for e in self.env]
         if len(set(env_names)) != len(env_names):
             raise ValueError("each environment variable may appear only once")

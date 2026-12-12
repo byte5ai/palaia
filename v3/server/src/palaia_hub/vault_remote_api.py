@@ -13,8 +13,12 @@ vault into a git repository the owner names (:mod:`palaia_hub.vault_remote`):
   vault is already being pushed.
 
 Same posture as the rest of ``/api/backup`` (:mod:`palaia_hub.backup_api`):
-only a signed-in owner reaches it, and on a hub without dashboard sign-in
-every route refuses with 403. The token entered here can write to the
+only a signed-in owner reaches it. Every route asks per request whether the
+admin session gate admitted a signed-in owner
+(:func:`palaia_hub.admin_session.require_owner_session`) and refuses with 403
+otherwise — never trusting how the hub started: the gate can be mounted and
+still let every caller through, in the first-start window before an owner
+account exists (SPEC-705 B1). The token entered here can write to the
 owner's repository; handing that form to anyone who can reach the hub would
 be the same mistake as handing out the archive.
 
@@ -31,7 +35,9 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
+from .admin_session import require_owner_session
 from .backup_schedule import MANUAL_TRIGGER
+from .security.quiet_validation import QuietValidationRoute
 from .upstream.secrets import SecretStoreError
 from .vault_remote import VaultRemoteBusyError, VaultRemoteError, VaultRemotes
 
@@ -40,9 +46,9 @@ VAULT_REMOTE_PATH = "/api/backup/vault-remotes/{vault}"
 VAULT_REMOTE_PUSH_PATH = "/api/backup/vault-remotes/{vault}/push"
 
 UNGATED_VAULT_REMOTES_DETAIL = (
-    "Only a signed-in owner can copy memories to a git repository, and this "
-    "palaia has no dashboard sign-in: the access token entered here can write to "
-    "your repository. Fix: turn on sign-in in Settings › Access & sign-in."
+    "Only a signed-in owner can copy memories to a git repository: the access "
+    "token entered here can write to your repository. Fix: sign in to the "
+    "dashboard, or turn on sign-in in Settings › Access & sign-in."
 )
 
 
@@ -58,35 +64,30 @@ class VaultRemoteIn(BaseModel):
     token: str | None = Field(default=None, max_length=4096)
 
 
-def build_vault_remote_router(remotes: VaultRemotes, *, session_gated: bool = True) -> APIRouter:
+def build_vault_remote_router(remotes: VaultRemotes) -> APIRouter:
     """Build the ``/api/backup/vault-remotes`` router.
 
     Args:
         remotes: the hub's configured vault pushes.
-        session_gated: whether the admin session gate wraps this router.
-            ``False`` makes every route refuse with 403 (see the module
-            docstring).
     """
-    router = APIRouter(tags=["backup"])
-
-    def _gate() -> None:
-        if not session_gated:
-            raise HTTPException(status_code=403, detail=UNGATED_VAULT_REMOTES_DETAIL)
+    router = APIRouter(
+        tags=["backup"],
+        dependencies=[require_owner_session(UNGATED_VAULT_REMOTES_DETAIL)],
+        route_class=QuietValidationRoute,
+    )
 
     def _one(vault: str) -> dict[str, Any]:
         for entry in remotes.describe():
             if entry["vault"] == vault:
                 return entry
-        raise HTTPException(status_code=404, detail=f"No vault named {vault!r} on this hub.")
+        raise HTTPException(status_code=404, detail="There is no vault with this name on this hub.")
 
     @router.get(VAULT_REMOTES_PATH)
     async def list_vault_remotes() -> dict[str, Any]:
-        _gate()
         return {"vaults": remotes.describe()}
 
     @router.put(VAULT_REMOTE_PATH)
     async def configure_vault_remote(vault: str, body: VaultRemoteIn) -> dict[str, Any]:
-        _gate()
         try:
             await run_in_threadpool(
                 remotes.configure,
@@ -102,22 +103,20 @@ def build_vault_remote_router(remotes: VaultRemotes, *, session_gated: bool = Tr
 
     @router.delete(VAULT_REMOTE_PATH)
     async def remove_vault_remote(vault: str) -> dict[str, Any]:
-        _gate()
         if not await run_in_threadpool(remotes.remove, vault):
             raise HTTPException(
-                status_code=404, detail=f"Vault {vault!r} is not pushed to a git repository."
+                status_code=404, detail="This vault is not pushed to a git repository."
             )
         return {"removed": vault}
 
     @router.post(VAULT_REMOTE_PUSH_PATH)
     async def push_vault(vault: str) -> dict[str, Any]:
         """Push one vault now, on a worker thread (a push is network I/O)."""
-        _gate()
         if remotes.get(vault) is None:
             raise HTTPException(
                 status_code=404,
                 detail=(
-                    f"Vault {vault!r} is not pushed to a git repository. Fix: set one up "
+                    "This vault is not pushed to a git repository. Fix: set one up "
                     "on the Backups screen first."
                 ),
             )

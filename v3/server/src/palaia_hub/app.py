@@ -1032,9 +1032,10 @@ def create_app(
         )
     )
     if vault_remotes is not None:
-        app.include_router(
-            build_vault_remote_router(vault_remotes, session_gated=admin_session_enforced)
-        )
+        # Issue #438, SPEC-705 B1: a signed-in owner per request, like the
+        # backup router above — never the start-time `admin_session_enforced`,
+        # which is true in the first-start window too.
+        app.include_router(build_vault_remote_router(vault_remotes))
 
     if token_store is not None:
         app.include_router(

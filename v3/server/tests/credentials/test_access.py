@@ -30,6 +30,8 @@ from palaia_hub.credentials.models import Grant
 from palaia_hub.devices.registry import close_registries, registry_for
 from palaia_hub.oauth import AuthorizationServer, set_owner_password
 from palaia_hub.oauth.login import CSRF_COOKIE, CSRF_HEADER, SESSION_COOKIE
+from palaia_hub.upstream.secrets import SecretStore
+from palaia_hub.vault.registry import VaultRegistry
 
 from .conftest import (
     API_HOST,
@@ -79,8 +81,16 @@ async def ungated(hub: Hub, request: pytest.FixtureRequest) -> AsyncIterator[htt
             config, {"default": ["vault:work:read"]}, home=hub.service.home
         )
         assert server.store.get_owner() is None
+    home = hub.service.home
+    secrets = SecretStore(home)
+    vaults = VaultRegistry(home / "vaults")
     app = create_app(
-        config, credential_service=hub.service, home=hub.service.home, oauth_server=server
+        config,
+        credential_service=hub.service,
+        home=home,
+        oauth_server=server,
+        vault_registry=vaults,
+        secret_store=secrets,
     )
     transport = httpx.ASGITransport(app=app)
     try:
@@ -89,6 +99,7 @@ async def ungated(hub: Hub, request: pytest.FixtureRequest) -> AsyncIterator[htt
     finally:
         if server is not None:
             server.store.close()
+        secrets.close()
         close_registries()
 
 
@@ -106,6 +117,71 @@ async def test_without_an_owner_session_nobody_changes_a_credential(
     assert after == before
     assert [c.name for c in hub.service.store.all()] == ["hf"]
     assert hub.service.store.values(after) == {"key_id": CANARY_ID, "secret": CANARY_SECRET}
+
+
+#: The hub's owner-only surfaces (SPEC-705 "Safety", issue #317, #438): what
+#: decides who may act as the owner's hub elsewhere — credentials, devices,
+#: the backup archive, its password, its destinations and the git pushes of
+#: the vaults with their write tokens. Every route under these prefixes must
+#: refuse a caller without an owner session, whatever the hub started with.
+OWNER_ONLY_PREFIXES = ("/api/credentials", "/api/devices", "/api/backup")
+
+
+def _owner_only_requests(app: Any) -> list[tuple[str, str]]:
+    """Every (method, path) the app serves under :data:`OWNER_ONLY_PREFIXES`.
+
+    Taken from the app itself, so a route added later is covered without
+    touching this test. Path parameters get a plausible value.
+    """
+    from palaia_hub.admin.invoker import walk_routes
+
+    found: list[tuple[str, str]] = []
+    for route in walk_routes(app.routes):
+        if not route.path.startswith(OWNER_ONLY_PREFIXES):
+            continue
+        path = (
+            route.path.replace("{name}", "hf")
+            .replace("{vault}", "work")
+            .replace("{device_id}", "dev_laptop")
+            .replace("{user_code}", "ABCD-EFGH")
+            .replace("{target}", "nightly")
+        )
+        assert "{" not in path, f"give {route.path} a sample value"
+        for method in sorted(route.methods or ()):
+            if method != "HEAD":
+                found.append((method, path))
+    return found
+
+
+@pytest.mark.parametrize("ungated", ["locked without sign-in", "first start"], indirect=True)
+async def test_without_an_owner_session_every_owner_only_route_refuses(
+    hub: Hub, ungated: httpx.AsyncClient, request: pytest.FixtureRequest
+) -> None:
+    """B1 as a class: no owner-only route trusts how the hub started.
+
+    In the first-start window the admin session gate is mounted and lets
+    everyone through; a route that asked "is the gate mounted?" instead of
+    "did it admit an owner?" was open there (the vault git pushes were).
+    """
+    requests = _owner_only_requests(ungated._transport.app)  # type: ignore[attr-defined]
+    prefixes = {path for _, path in requests}
+    # The app under test mounts all of them, or this test proves nothing.
+    for expected in (
+        "/api/credentials",
+        "/api/devices",
+        "/api/backup/password",
+        "/api/backup/vault-remotes",
+        "/api/backup/vault-remotes/work",
+    ):
+        assert expected in prefixes, expected
+    bodies: dict[str, Any] = {
+        "PUT": {"url": "https://git.example/you/notes.git", "token": "t", "password": "x" * 16},
+        "POST": {"password": "x" * 16, "current": "y" * 16},
+        "PATCH": {"purpose": "x"},
+    }
+    for method, path in requests:
+        response = await ungated.request(method, path, json=bodies.get(method))
+        assert response.status_code == 403, (method, path, response.status_code, response.text)
 
 
 async def test_a_signed_in_owner_changes_grants_on_a_hub_with_sign_in(hub: Hub) -> None:

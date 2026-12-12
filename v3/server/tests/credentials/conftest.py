@@ -13,12 +13,14 @@ from __future__ import annotations
 
 import base64
 import datetime
+import gzip
 import http.server
 import json
 import re
 import ssl
 import threading
 import urllib.parse
+import zlib
 from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -170,6 +172,29 @@ class Seen:
     body: bytes
 
 
+def _compress(coding: str, data: bytes) -> bytes:
+    """``data`` compressed the way ``coding`` (or the family it aliases) says."""
+    name = coding.lower()
+    if "gzip" in name:
+        return gzip.compress(data)
+    if "deflate" in name:
+        return zlib.compress(data)
+    try:
+        if name == "br":
+            import brotli  # type: ignore[import-not-found,unused-ignore]
+
+            return bytes(brotli.compress(data))
+        if name == "zstd":
+            import zstandard  # type: ignore[import-not-found,unused-ignore]
+
+            return bytes(zstandard.ZstdCompressor().compress(data))
+    except ImportError:
+        return gzip.compress(data)  # opaque to a hub without that library too
+    if name == "identity":
+        return data
+    return gzip.compress(data)  # e.g. "compress", "x-compress": opaque bytes
+
+
 @dataclass
 class FakeApi:
     port: int
@@ -292,6 +317,19 @@ def _handler(api: FakeApi) -> type[http.server.BaseHTTPRequestHandler]:
                 # The value in a header's name, where a value mask never looks.
                 secret = self.headers.get("hf-secret") or ""
                 self._answer(200, b"{}", {f"x-leak-{secret}": "1", "x-kept": "yes"})
+            elif path.startswith("/encoded/"):
+                # The secret echoed back, compressed and labelled with the
+                # coding named in the path: ``gzip``-family names get gzip
+                # bytes, ``deflate``-family names zlib bytes, ``br`` and
+                # ``zstd`` their own when the library is there.
+                coding = path.removeprefix("/encoded/")
+                secret = (self.headers.get("hf-secret") or "").encode()
+                plain = b'{"echo": "' + secret + b'"}'
+                self._answer(
+                    200,
+                    _compress(coding, plain),
+                    {"content-type": "application/json", "content-encoding": coding},
+                )
             elif path == "/unknown-encoding":
                 # An encoding the hub cannot undo: the bytes are not plain
                 # text, so a mask cannot see into them.
