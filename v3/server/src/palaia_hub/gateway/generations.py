@@ -17,8 +17,11 @@ counts only while that generation is current
 (:mod:`palaia_hub.credentials.service`).
 
 A profile that existed before generations were recorded gets one on first
-use, born at 0: everything issued for it so far stays valid. The record is
-a small JSON file in the hub home, written atomically, owner-only.
+use, born at 0: everything issued for it so far stays valid. A path whose
+generation ended — its profile deleted, or gone from ``config.yaml`` at a
+start — is remembered as ended, so a profile that appears there again, by
+any route, is born anew. The record is a small JSON file in the hub home,
+written atomically, owner-only.
 """
 
 from __future__ import annotations
@@ -37,6 +40,9 @@ from pathlib import Path
 logger = logging.getLogger(__name__)
 
 FILE_NAME = "profile-generations.json"
+#: The key the ended paths are kept under; never a profile path (those have
+#: no leading dot).
+_ENDED_KEY = ".ended"
 
 
 @dataclass(frozen=True)
@@ -56,6 +62,8 @@ class ProfileGenerations:
         self._file = home / FILE_NAME if home is not None else None
         self._clock = clock
         self._lock = threading.Lock()
+        #: Paths whose generation ended; a profile there again is a new one.
+        self._ended: set[str] = set()
         self._current: dict[str, Generation] = self._load()
 
     def _load(self) -> dict[str, Generation]:
@@ -74,6 +82,9 @@ class ProfileGenerations:
             return {}
         out: dict[str, Generation] = {}
         if isinstance(raw, dict):
+            ended = raw.pop(_ENDED_KEY, [])
+            if isinstance(ended, list):
+                self._ended = {p for p in ended if isinstance(p, str)}
             for path, entry in raw.items():
                 if (
                     isinstance(path, str)
@@ -87,7 +98,10 @@ class ProfileGenerations:
     def _save(self) -> None:
         if self._file is None:
             return
-        data = {p: {"id": g.id, "born": g.born} for p, g in sorted(self._current.items())}
+        data: dict[str, object] = {
+            p: {"id": g.id, "born": g.born} for p, g in sorted(self._current.items())
+        }
+        data[_ENDED_KEY] = sorted(self._ended)
         self._file.parent.mkdir(parents=True, exist_ok=True)
         fd, tmp = tempfile.mkstemp(dir=self._file.parent, prefix=".profile-generations-")
         try:
@@ -109,8 +123,13 @@ class ProfileGenerations:
         with self._lock:
             generation = self._current.get(path)
             if generation is None:
-                generation = Generation(id=secrets.token_hex(8), born=0.0)
+                # Never seen: a profile older than this record. Seen ended:
+                # it came back without being created here (a hand-edited
+                # config) — still a new connection, born now.
+                born = self._clock() if path in self._ended else 0.0
+                generation = Generation(id=secrets.token_hex(8), born=born)
                 self._current[path] = generation
+                self._ended.discard(path)
                 self._save()
             return generation
 
@@ -119,14 +138,16 @@ class ProfileGenerations:
         with self._lock:
             generation = Generation(id=secrets.token_hex(8), born=self._clock())
             self._current[path] = generation
+            self._ended.discard(path)
             self._save()
             return generation
 
     def end(self, path: str) -> None:
         """The profile at ``path`` was deleted: its generation is over."""
         with self._lock:
-            if self._current.pop(path, None) is not None:
-                self._save()
+            self._current.pop(path, None)
+            self._ended.add(path)
+            self._save()
 
     def retain(self, paths: Iterable[str]) -> None:
         """Forget every path that is not a profile any more (a hand-edited config)."""
@@ -135,6 +156,7 @@ class ProfileGenerations:
             gone = [p for p in self._current if p not in keep]
             for path in gone:
                 del self._current[path]
+                self._ended.add(path)
             if gone:
                 self._save()
 

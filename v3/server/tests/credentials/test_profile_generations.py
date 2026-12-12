@@ -277,8 +277,13 @@ def test_generations_are_kept_owner_only_and_survive_a_restart(tmp_path: Path) -
     clock[0] = 200.0
     reborn = ProfileGenerations(tmp_path, clock=lambda: clock[0]).begin("other")
     assert reborn.id != created.id and reborn.born == 200.0
+    # Gone from the config at a start, then back by hand: a new connection.
+    clock[0] = 300.0
     ProfileGenerations(tmp_path).retain(["default"])
-    assert "other" not in (tmp_path / FILE_NAME).read_text()
+    back = ProfileGenerations(tmp_path, clock=lambda: clock[0]).current("other")
+    assert back.id != reborn.id and back.born == 300.0
+    # A path never seen is a profile older than the record.
+    assert ProfileGenerations(tmp_path).current("legacy").born == 0.0
 
 
 def test_deleting_a_connection_revokes_its_oauth_sign_ins(tmp_path: Path) -> None:
