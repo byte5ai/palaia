@@ -23,7 +23,7 @@ capability a user would notice.
   into each request on its way out. Calls to every other address go out
   directly, as before. The command is a single download with nothing to
   install first; its key is kept in the system's keychain where there is
-  one. (#PR_DEVICE)
+  one. (#917)
 
 ### Add-ons
 
