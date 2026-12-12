@@ -12,6 +12,20 @@ capability a user would notice.
 
 ## Unreleased
 
+### Credentials
+
+- **Enter an API key once; your AI apps and scripts use it without seeing
+  it.** Settings › Credentials keeps the keys your agents need. You enter a
+  key once, choose which computers and AI app connections may use it, and
+  where it may be sent; palaia adds it to each request on the way out, so
+  no agent, script, file or chat ever holds it. Rules block requests or
+  allow only so many a day, a key can be paused, and the screen lists every
+  use and refusal. A connected AI app gets two tools to list its keys and
+  call a service with one; scripts on your computers use it through
+  `palaia run`. Higgsfield's API is ready to pick. Before the first key,
+  palaia asks for a backup password, so a copied backup gives nothing away.
+  With cloud access on, your computers can use their keys from anywhere.
+
 ### Add-ons
 
 - **A second official add-on: Finance.** Add-ons › Browse offers it. It
