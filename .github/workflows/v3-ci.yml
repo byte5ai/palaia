@@ -57,6 +57,7 @@ jobs:
       docs_site: ${{ steps.filter.outputs.docs_site }}
       mcpb: ${{ steps.filter.outputs.mcpb }}
       sdk: ${{ steps.filter.outputs.sdk }}
+      device: ${{ steps.filter.outputs.device }}
       device_install: ${{ steps.filter.outputs.device_install }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -89,6 +90,12 @@ jobs:
             sdk:
               - 'v3/sdk/**'
               - '.github/workflows/v3-*.yml'
+            # SPEC-705: the `palaia` device program (Go) and the hub code its
+            # end-to-end run talks to.
+            device:
+              - 'v3/device/**'
+              - 'v3/server/src/palaia_hub/credentials/**'
+              - 'v3/server/src/palaia_hub/devices/**'
             device_install:
               - 'v3/server/src/palaia_hub/devices/scripts/**'
               - 'v3/server/tests/devices/install_ps1_check.ps1'
@@ -306,6 +313,113 @@ jobs:
       # deliverable #3) scans the committed Markdown directly, so it runs in
       # the `python` lane above, via server/tests/docs_site/.
 
+  device:
+    # SPEC-705: the `palaia` device program's own tests on every OS it ships
+    # for. On macOS and Windows the real keychain round trip runs too.
+    needs: changes
+    if: ${{ needs.changes.outputs.device == 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macrunner, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: v3/device
+    env:
+      PALAIA_TEST_OS_KEYCHAIN: ${{ matrix.os != 'ubuntu-24.04' && '1' || '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: v3/device/go.mod
+          cache-dependency-path: v3/device/go.sum
+
+      - name: gofmt
+        if: runner.os == 'Linux'
+        run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: go test
+        # The race detector needs cgo, which the Windows runner lacks.
+        run: go test ${{ runner.os != 'Windows' && '-race' || '' }} -count=1 ./...
+
+      - name: the release build works for every OS and CPU
+        if: runner.os == 'Linux'
+        run: ./build-release.sh 0.0.0-ci "${RUNNER_TEMP}/palaia-release"
+
+  device-e2e:
+    # SPEC-705 acceptance criteria for programs on a device: the built
+    # `palaia` binary, the real hub and real HTTP clients (Python SDK and requests,
+    # Node SDK and fetch, curl, Go; Rust on Linux), the unbound host
+    # that bypasses the hub and the forged certificate the clients refuse.
+    # Runs only when the device program or the hub code it talks to changed.
+    needs: changes
+    if: ${{ needs.changes.outputs.device == 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            clients: all
+            hub: real
+          - os: macrunner
+            clients: curl,python,node,go
+            hub: real
+          # The hub is a Linux/macOS server (its image runs Linux) and does
+          # not start natively on Windows (it uses os.getuid), so this lane
+          # tests the device side against the contract's fake hub
+          # (e2e/fakehub); the hub side is the same code the other two
+          # lanes run for real.
+          - os: windows-2025
+            clients: curl,python,node,go
+            hub: fake
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: v3/device/go.mod
+          cache-dependency-path: v3/device/go.sum
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        with:
+          version: "0.8.x"
+          enable-cache: true
+          cache-dependency-glob: "v3/uv.lock"
+
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '26'
+
+      - name: e2e (clients ${{ matrix.clients }}, ${{ matrix.hub }} hub)
+        working-directory: v3/device
+        env:
+          # The hub from this checkout (`palaia serve` through uv), with the
+          # credential gateway's test-only seam; see e2e/realhub_test.go.
+          PALAIA_E2E_HUB: ${{ matrix.hub }}
+          PALAIA_E2E_CLIENTS: ${{ matrix.clients }}
+          PALAIA_E2E_STRICT: '1'
+          PALAIA_E2E_CACHE: ${{ runner.temp }}/palaia-e2e
+        run: go test -tags e2e -count=1 -v ./e2e/
+
+      - name: what Gatekeeper does with a downloaded binary (macOS)
+        # SPEC-705 ships the macOS binaries unsigned and not notarized. This
+        # step downloads one the way the install script does (curl) and
+        # records what macOS does with it, so the PR's claim stays checked.
+        if: runner.os == 'macOS'
+        working-directory: v3/device
+        run: ./gatekeeper-check.sh "${RUNNER_TEMP}/gatekeeper"
   # SPEC-705: the Windows installer behind the dashboard's "Add a device"
   # line, run for real (`irm … | iex`) under Windows PowerShell 5.1 and
   # PowerShell 7 against a fake download server. The hub's rendering of it
@@ -334,7 +448,7 @@ jobs:
   # test_release_workflow.py checks that.
   required:
     name: v3-ci-required
-    needs: [changes, python, sdk, mcpb, web, docs-site, device-install-windows]
+    needs: [changes, python, sdk, mcpb, web, docs-site, device-install-windows, device, device-e2e]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
