@@ -89,6 +89,9 @@ const TELEGRAM_EVENTS = [
   "telegram.config.updated",
 ] as const;
 
+/** SPEC-705: a credential was used or refused (metadata only). */
+const CREDENTIAL_EVENTS = ["credential.used", "credential.refused"] as const;
+
 export type ConnectionState = "connecting" | "open" | "reconnecting" | "closed";
 
 export interface EventStreamState {
@@ -115,6 +118,10 @@ export interface EventStreamState {
    * the Telegram screen's refetch signal. Optional so a stream literal
    * written before it existed still type-checks; absent reads as 0. */
   telegramActivityCount?: number;
+  /** Running count of `CREDENTIAL_EVENTS` (SPEC-705) — the Credentials
+   * screen's refetch signal for its journal and daily counts. Optional for
+   * the same reason as `telegramActivityCount`. */
+  credentialActivityCount?: number;
 }
 
 const INITIAL_STATE: EventStreamState = {
@@ -126,6 +133,7 @@ const INITIAL_STATE: EventStreamState = {
   recentChanges: [],
   agentActivityCount: 0,
   telegramActivityCount: 0,
+  credentialActivityCount: 0,
 };
 
 /** Build an `EventSource` unless a test/story has already provided one via
@@ -217,6 +225,17 @@ export function useEventStream(
     };
     for (const eventName of TELEGRAM_EVENTS) {
       source.addEventListener(eventName, onTelegramEvent);
+    }
+
+    const onCredentialEvent = () => {
+      setState((prev) => ({
+        ...prev,
+        connection: "open",
+        credentialActivityCount: (prev.credentialActivityCount ?? 0) + 1,
+      }));
+    };
+    for (const eventName of CREDENTIAL_EVENTS) {
+      source.addEventListener(eventName, onCredentialEvent);
     }
 
     return () => {

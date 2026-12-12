@@ -22,6 +22,7 @@
 | **OAuth grants, codes and login sessions** | `<home>/oauth/oauth.sqlite3` | A live session is the admin dashboard; a refresh grant is a long-lived MCP client |
 | **The token signing key** | `<home>/oauth/signing-key.pem` (ES256 private key) | Mint access tokens for any profile, forever |
 | **Upstream credentials** | `<home>/secrets.sqlite3`, encrypted under `<home>/secrets.key` | The user's API keys for *other* services connected through the gateway |
+| **Credentials** (SPEC-705) | Values in `<home>/secrets.sqlite3` under the reserved names `palaia.credential.*`, encrypted under `<home>/secrets.key`; shape, grants, rules and the use journal in `<home>/credentials.sqlite3` (no value) | The user's API keys for other services, usable by every device and AI app the owner granted them to. Whoever has a value calls that service as the user, without palaia's rules or journal |
 | **Identity-provider client secret** | `config.yaml`, plain text | Impersonate the hub to the user's identity provider |
 | **Session-directory secrets** | `<home>/directory.db`, hashed | Speak as another agent: send messages, claim work |
 | **Messenger envelopes** | `<home>/messenger.db`, plain text bodies | What the user's agents said to each other |
@@ -73,7 +74,7 @@ that door in every mode, and in `locked` mode every cloud-entry request is
 refused (403), so a tunnel prepared by the installer leads nowhere until the
 owner turns on Cloud mode.
 
-Eight boundaries, and what each one is:
+Nine boundaries, and what each one is:
 
 | # | Boundary | Who is on the far side | What crosses it |
 |---|---|---|---|
@@ -84,6 +85,7 @@ Eight boundaries, and what each one is:
 | B5 | **Marketplace installs** | A container image from a registry | Code that runs on the user's machine |
 | B6 | **The curator** | A model with a narrowed tool profile | Vault content out, proposed vault edits back in |
 | B8 | **The device gateway** (`/gateway/*`, SPEC-705) | A computer that runs `palaia run`, or anyone who can reach the private door or (in Cloud/Open mode) the cloud entry | **In:** sign-in requests with no credential yet, polled device codes, installer downloads, requests carrying a device key. **Out:** one device key per approved sign-in, exactly once; the installers (§7.6) |
+| B9 | **The credential gateway** (SPEC-705, §7.3b) | **In:** a signed-in device (`/gateway/v1/*`, on the cloud entry in Cloud/Open mode) or an AI app (`palaia_api_request`) asking to call an API. **Out:** the bound service on the internet | A credential's value goes out, only inside a request to a host it is bound to; that service's answer comes back to the caller |
 | B7 | **The Telegram connector** (issue #411) | Telegram's servers, and through them anyone who can write into a chat a configured bot is in | **In:** third-party text aimed at an agent, plus (in webhook mode) unauthenticated HTTP from the internet. **Out:** whatever an agent sends to a person's phone, under the hub's bot identity |
 
 The **modes table** (MASTERPLAN §5.5) decides how much of B1–B3 is reachable
@@ -92,7 +94,7 @@ from where. It is the single most load-bearing control in this document:
 | Mode | Bind | MCP surface | Dashboard / `/api/*` | Sign-in required |
 |---|---|---|---|---|
 | `locked` | private address, enforced at config load | LAN only | LAN only | Off by default, opt-in |
-| `cloud` | private address, enforced at config load; a tunnel forwards `/mcp`, `/oauth`, `/.well-known` only — plus `/telegram/webhook` once a Telegram webhook bot is configured (§7.3a) | public via the tunnel | private network only | On by default |
+| `cloud` | private address, enforced at config load; a tunnel forwards `/mcp`, `/oauth`, `/.well-known` only — plus `/telegram/webhook` once a Telegram webhook bot is configured (§7.3a) and `/gateway` for devices (§7.3b) | public via the tunnel | private network only | On by default |
 | `open` | any | public | public | **Mandatory, and the config is refused without a way to sign in** |
 
 *Enforced by* `server/src/palaia_hub/config.py` (private-bind rule, and the
@@ -450,6 +452,76 @@ is untrusted text that a model will read.** The controls above decide *where*
 it lands and that it arrives labelled as another party's words; they do not
 make it safe to follow. That is the same posture B1 takes toward tool
 arguments, and it belongs in §8 rather than being claimed as closed here.
+
+### 7.3b The credential gateway (B9, SPEC-705)
+
+The owner enters an API credential once, in the dashboard; devices and AI
+apps they grant it to call that API through the hub, which puts the value
+into each request on the way out. The principle is **use, never reveal**: a
+value leaves the hub only inside a request to a host it is bound to.
+
+Controls, in the order a request meets them:
+
+1. **The device endpoint refuses before it matches.** `/gateway/v1/*` needs
+   a valid device key in `X-Palaia-Device` (argon2id-hashed, revocable at
+   once — `palaia_hub.devices`); without one every request is `401
+   unauthenticated` before any credential is looked at, nothing is
+   journaled, and on the cloud entry the `401`s count in the failure
+   limiter's `gateway-device` bucket. Locked mode refuses the cloud entry
+   entirely (§2). A device key opens the gateway and nothing else: no
+   memory, no tools, no admin.
+2. **Grants are explicit and default-deny.** A new credential is granted to
+   nobody. Devices and AI-app connections (profiles) are picked in the
+   dashboard; an AI app gets the two credential tools only on a granted
+   profile, never on the curator's.
+3. **Binding.** A value is sent only over HTTPS with certificate check, port
+   443, to an exact bound host name (no wildcard, no address literal), under
+   a bound path prefix. Dot segments, encoded slashes and userinfo are
+   refused, so an upstream that normalizes paths cannot be walked out of the
+   binding or past a rule.
+4. **Insertion replaces, never appends.** Every incoming copy of the
+   credential's headers is removed and the real value inserted; hop-by-hop
+   headers, `Host` and `X-Palaia-*` are dropped.
+5. **Redirects are never followed** with the value; a redirect goes back to
+   the caller, and its target gets nothing unless it is bound.
+6. **Echoes are masked** — the exact values, the rendered header values and
+   their base64 and URL-encoded forms, in response headers and body, across
+   chunk boundaries (`Accept-Encoding: identity` is requested so a
+   compressed body cannot hide one).
+7. **Rules and the journal** — block, allow up to N per day, pause; every use
+   and refusal journaled and published (`credential.used`,
+   `credential.refused`), metadata only.
+8. **No tool takes or returns a value.** Values are typed only into the
+   dashboard's write-only form (`PUT /api/credentials/{name}/value`, behind
+   the admin session); the routes that set a value, binding, grants, rules
+   or pausing have no admin tool, so even a `hub:admin` connection cannot
+   widen its own access — it can only prepare a credential's shape
+   (`palaia_credential_prepare`). Values sit under the secret store's
+   reserved names, which `palaia_secret_set`, `/api/secrets`, outside
+   servers' auth, bots and `git push` cannot list, read, write or delete.
+9. **Nothing logs a value.** The gateway's errors are fixed sentences (an
+   HTTP library's exception text can quote the URL); the HTTP library's own
+   request logging (the URL at INFO, response headers at DEBUG) is muted
+   for gateway traffic.
+10. **Backups.** Once a credential exists, every backup archive is encrypted
+    with the owner's backup password; no credential can be saved before one
+    is set (SPEC-705 "Backup encryption").
+
+*Proven by* `server/tests/credentials/` — every step against a local fake
+HTTPS API (the real value reaches it, the caller never sees it; a redirect
+carries nothing; blocked path, N+1st request, paused, no grant, revoked
+device all refused), a canary scan of every response, log line, journal
+entry, event, error and the hub's files, the MCP catalog test, and the
+cloud-entry route tests; `server/tests/deploy/test_nginx_template.py` keeps
+nginx's and the hub's route lists equal.
+
+**Residual risk, stated:** prompt injection cannot extract a credential, but
+it can **use** one — within its grants, binding and rules — through an AI app
+or a device it controls. Rules (block what an agent never needs, limit
+volume) and the journal are the answer, and the docs page says so in plain
+words. A device that is compromised can use its credentials until the owner
+revokes its key. A bound service that echoes a value in a form not listed
+above (another encoding, a substring) is not masked.
 
 ### 7.4 Everything on disk (A3)
 

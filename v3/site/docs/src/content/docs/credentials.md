@@ -1,0 +1,123 @@
+---
+title: Credentials
+description: Enter an API key once in palaia. Your AI apps and your scripts can use it from then on, without ever seeing it.
+---
+
+Agents keep asking for the same API keys, and a key must not sit in a
+`.env` file or a chat. With **Credentials** you enter a key once, in the
+palaia dashboard. From then on every AI app and every computer you allow
+can call that service. None of them ever holds the key: palaia adds it to
+each request on the way out. To change the key, you replace it once in the
+dashboard, and it changes everywhere at once.
+
+This is about calling a service's API with your key. A service's own
+connector for AI apps is a different offer with its own sign-in; you do
+not need this page for it.
+
+## What palaia promises
+
+- **Your key never leaves palaia except to its service.** It goes out only
+  inside a request to the exact addresses you entered, over a secure
+  connection. No answer palaia gives, no log, no history entry and no
+  error message contains it. If the service sends the key back in an
+  answer, palaia blanks it out.
+- **Nobody can use a new key until you choose.** You pick the computers and
+  AI app connections that may use each one.
+- **You decide what it may be used for.** Rules block requests your agents
+  never need, or allow only so many a day. You can pause a key at any time.
+- **You see every use.** The Credentials screen lists who used which key,
+  for what, and what was refused; never what was sent or received.
+- **A copied backup gives nothing away.** Before the first key, palaia asks
+  you for a backup password, and from then on every backup is encrypted
+  with it.
+
+## What it cannot prevent
+
+An agent that is tricked by text it reads, a web page or a document, cannot
+get your key out of palaia. But it can still **use** the key, within what you
+allowed. That is why the rules and the history are there: allow only the
+addresses and requests the agent needs, set a daily limit, and look at the
+history now and then. A computer you no longer trust: remove it under
+**Devices**, and it can no longer use anything.
+
+## Add a credential
+
+1. Open **Settings › Credentials** in the dashboard. If palaia asks for a
+   backup password first, set it under **Settings › Backups** and come back.
+2. Click **Add a credential** and pick the kind:
+   - **Bearer token** — most services: the key is sent as
+     `Authorization: Bearer …`.
+   - **Key in a header** — the service names its own header, like
+     `X-Api-Key`.
+   - **Higgsfield API** — Higgsfield's key ID and key secret.
+3. Give it a name (for example `github`), say what it is for (your AI apps
+   read this), and enter where it may be sent: the exact address of the
+   service, like `api.github.com`.
+4. Paste the key. It is stored encrypted and never shown again; to change
+   it, you enter a new one.
+5. Under **Who may use it**, tick the computers and AI app connections that
+   may use it.
+
+An AI app with permission to manage palaia can prepare a credential for
+you. It then gives you the link to this screen, where you type the key
+yourself. No AI app can enter, read or change a key, or give itself access.
+
+## Use it from an AI app
+
+Grant the credential to the AI app's connection (see
+[Profiles & access](/access/)). That connection then has two more tools:
+one that lists the credentials it may use, and one that calls the service
+with one of them. Ask your assistant to use it, for example: "Use my
+`github` credential to list my open issues."
+
+## Use it from your scripts
+
+Programs on your computer use the key through the small `palaia` command.
+
+1. In the dashboard, open **Devices** and click **Add a device**. Paste the
+   one line it shows into the computer's terminal. It installs `palaia` and
+   signs the computer in; you confirm it in the dashboard.
+2. Grant the credential to that computer.
+3. Start your program through palaia:
+
+   ```sh
+   palaia run -- python make_video.py
+   ```
+
+Your program sees a stand-in value where it looks for the key (for example
+`HF_KEY`), and its requests to the service go through palaia, which puts the
+real key in. Requests to any other address go out directly, untouched. A
+program that bypasses palaia sends only the stand-in, which the service
+refuses, so nothing leaks.
+
+Outside your home network, this works through your cloud access (see
+[Profiles & access](/access/)) once it is turned on.
+
+## Walkthrough: Higgsfield
+
+1. **Settings › Credentials › Add a credential**, kind **Higgsfield API**.
+   The address `api.higgsfield.ai` is filled in; keep the name
+   `higgsfield-api`.
+2. Paste your **Key ID** and **Key secret** from Higgsfield's API settings.
+3. Tick the computer you make videos on, and, if you like, your AI app's
+   connection.
+4. Optional: add a rule **POST to /** with a daily limit, so a runaway
+   script cannot spend your credits.
+5. On the computer: `palaia run -- python make_video.py`. Higgsfield's
+   Python and JavaScript libraries find the stand-in values in `HF_KEY`,
+   `HF_CREDENTIALS`, `HF_API_KEY` and `HF_API_SECRET` on their own; you change
+   nothing in your script.
+
+## When a request is refused
+
+Your program or AI app gets a short answer saying why, and the Credentials
+screen shows it in the history:
+
+| Answer | What to do |
+|---|---|
+| not allowed for this caller | Tick the computer or AI app under **Who may use it** |
+| not an address it may be sent to | Add the address, or the path, under **Where it goes** |
+| blocked by a rule / today's limit is used up | Change the rule, or wait for tomorrow |
+| paused | Switch **Paused** off |
+| no value entered yet | Paste the key |
+| the device is not signed in | Run `palaia signin` on that computer |

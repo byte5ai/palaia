@@ -33,9 +33,18 @@ ENTRY_HEADER = b"x-palaia-entry"
 CLOUD_ENTRY = b"cloud"
 
 #: What a cloud AI app needs: the MCP endpoints, their sign-in pages, the
-#: discovery documents, and the Telegram webhook. Kept identical to the
-#: cloud server block in ``deploy/nginx.conf.template`` (a test checks both).
-CLOUD_ENTRY_PREFIXES: tuple[str, ...] = ("/mcp", "/oauth", "/.well-known", "/telegram/webhook")
+#: discovery documents, and the Telegram webhook; and what a device outside
+#: the owner's network needs to use its credentials (SPEC-705): the gateway,
+#: which refuses every request without a valid device key. Kept identical to
+#: the cloud server block in ``deploy/nginx.conf.template`` (a test checks
+#: both).
+CLOUD_ENTRY_PREFIXES: tuple[str, ...] = (
+    "/mcp",
+    "/oauth",
+    "/.well-known",
+    "/telegram/webhook",
+    "/gateway",
+)
 
 
 def is_cloud_entry(scope: Scope) -> bool:

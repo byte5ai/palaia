@@ -13,6 +13,7 @@ import {
   Automations,
   Backups,
   Clients,
+  Credentials,
   DeviceConfirm,
   Devices,
   Explorer,
@@ -152,6 +153,12 @@ export const routes: RouteObject[] = [
                 path: "telegram",
                 element: <Telegram />,
                 ...page("Telegram"),
+              },
+              {
+                // SPEC-705: API keys agents use without seeing them.
+                path: "credentials",
+                element: <Credentials />,
+                ...page("Credentials"),
               },
               {
                 path: "ai-tools",

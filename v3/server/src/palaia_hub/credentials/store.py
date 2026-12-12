@@ -1,0 +1,331 @@
+"""Where credentials live (SPEC-705).
+
+* **Values** — in the hub's secret store (:mod:`palaia_hub.upstream.secrets`,
+  SPEC-302: Fernet-encrypted, ``0600``), under the reserved names
+  ``palaia.credential.<name>.<field>`` that no other reader in the hub can
+  list, read, write or delete.
+* **Shape** — name, purpose, binding, env, rules, grants, paused, size limit —
+  in ``<home>/credentials.sqlite3`` beside it, as JSON per credential. No
+  value is ever written there.
+* **Journal** — one row per use or refusal: time, credential, caller, method,
+  host, path, status, size. Never a body, a header or a query string.
+* **Daily counters** — per credential, rule and day, for "allow up to N per
+  day".
+
+Both files sit in the hub home, so a backup carries them (SPEC-604); once a
+credential exists every archive is encrypted (SPEC-705 "Backup encryption").
+"""
+
+from __future__ import annotations
+
+import sqlite3
+import threading
+import time
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Any
+
+from ..security.files import harden_directory, harden_sqlite_database
+from ..upstream.secrets import RESERVED_PREFIX, SecretStore
+from .models import Credential
+
+DB_NAME = "credentials.sqlite3"
+#: Journal rows kept; the oldest are dropped beyond this.
+JOURNAL_KEEP = 20_000
+
+
+class CredentialError(RuntimeError):
+    """A credential could not be created or changed.
+
+    ``code`` is stable (``not_found``, ``exists``, ``invalid``,
+    ``backup_password_missing``); the message is a plain sentence that never
+    contains a value.
+    """
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+
+
+def value_secret_name(credential: str, field: str) -> str:
+    """The secret store's name for one value of one credential."""
+    return f"{RESERVED_PREFIX}{credential}.{field}"
+
+
+@dataclass(frozen=True, slots=True)
+class JournalEntry:
+    """One use or refusal of a credential. Never a body, header or query."""
+
+    ts: float
+    credential: str
+    caller_kind: str
+    caller_id: str
+    caller_name: str
+    method: str
+    host: str
+    path: str
+    status: int | None
+    outcome: str  # "used" | "refused" | "failed"
+    reason: str  # the refusal or failure code; "" when used
+    bytes_sent: int
+    bytes_received: int
+    via: str  # "device" | "mcp"
+
+    def as_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+class CredentialStore:
+    """The credentials' shapes, journal and counters, plus their values."""
+
+    def __init__(self, home: Path, secrets: SecretStore) -> None:
+        self._home = Path(home)
+        self._secrets = secrets
+        self._path = self._home / DB_NAME
+        self._lock = threading.Lock()
+        self._conn = sqlite3.connect(self._path, check_same_thread=False)
+        self._conn.execute("PRAGMA journal_mode=WAL")
+        with self._conn:
+            self._conn.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS credentials (
+                    name        TEXT PRIMARY KEY,
+                    spec        TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS journal (
+                    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+                    ts              REAL NOT NULL,
+                    credential      TEXT NOT NULL,
+                    caller_kind     TEXT NOT NULL,
+                    caller_id       TEXT NOT NULL,
+                    caller_name     TEXT NOT NULL,
+                    method          TEXT NOT NULL,
+                    host            TEXT NOT NULL,
+                    path            TEXT NOT NULL,
+                    status          INTEGER,
+                    outcome         TEXT NOT NULL,
+                    reason          TEXT NOT NULL,
+                    bytes_sent      INTEGER NOT NULL,
+                    bytes_received  INTEGER NOT NULL,
+                    via             TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS journal_credential ON journal (credential, id);
+                CREATE TABLE IF NOT EXISTS counters (
+                    credential  TEXT NOT NULL,
+                    rule        TEXT NOT NULL,
+                    day         TEXT NOT NULL,
+                    count       INTEGER NOT NULL,
+                    PRIMARY KEY (credential, rule, day)
+                );
+                """
+            )
+        harden_sqlite_database(self._path)
+        harden_directory(self._home)
+
+    # ------------------------------------------------------------ shapes
+
+    def all(self) -> list[Credential]:
+        with self._lock:
+            rows = self._conn.execute("SELECT spec FROM credentials ORDER BY name").fetchall()
+        return [Credential.model_validate_json(row[0]) for row in rows]
+
+    def get(self, name: str) -> Credential | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT spec FROM credentials WHERE name = ?", (name,)
+            ).fetchone()
+        return Credential.model_validate_json(row[0]) if row else None
+
+    def require(self, name: str) -> Credential:
+        credential = self.get(name)
+        if credential is None:
+            raise CredentialError("not_found", f"There is no credential called {name!r}.")
+        return credential
+
+    def create(self, credential: Credential) -> Credential:
+        now = time.time()
+        stored = credential.model_copy(
+            update={"created_at": now, "updated_at": now, "value_set_at": None}
+        )
+        with self._lock, self._conn:
+            exists = self._conn.execute(
+                "SELECT 1 FROM credentials WHERE name = ?", (stored.name,)
+            ).fetchone()
+            if exists:
+                raise CredentialError(
+                    "exists", f"A credential called {stored.name!r} exists already."
+                )
+            self._conn.execute(
+                "INSERT INTO credentials (name, spec) VALUES (?, ?)",
+                (stored.name, stored.model_dump_json()),
+            )
+        return stored
+
+    def save(self, credential: Credential) -> Credential:
+        """Replace a credential's shape (never its values)."""
+        stored = credential.model_copy(update={"updated_at": time.time()})
+        stored = Credential.model_validate(stored.model_dump())
+        with self._lock, self._conn:
+            cursor = self._conn.execute(
+                "UPDATE credentials SET spec = ? WHERE name = ?",
+                (stored.model_dump_json(), stored.name),
+            )
+        if cursor.rowcount == 0:
+            raise CredentialError("not_found", f"There is no credential called {stored.name!r}.")
+        return stored
+
+    def delete(self, name: str) -> bool:
+        credential = self.get(name)
+        if credential is None:
+            return False
+        for field in credential.fields:
+            self._secrets.delete_reserved(value_secret_name(name, field.key))
+        with self._lock, self._conn:
+            self._conn.execute("DELETE FROM credentials WHERE name = ?", (name,))
+            self._conn.execute("DELETE FROM counters WHERE credential = ?", (name,))
+        return True
+
+    # ------------------------------------------------------------ values
+
+    def set_values(self, name: str, values: dict[str, str]) -> Credential:
+        """Store a credential's values, replacing the old ones.
+
+        Every field must be given and non-empty: a half-replaced key pair
+        would send one new and one old half.
+        """
+        credential = self.require(name)
+        keys = [f.key for f in credential.fields]
+        missing = [k for k in keys if not values.get(k)]
+        if missing:
+            labels = ", ".join(f.label for f in credential.fields if f.key in missing)
+            raise CredentialError("invalid", f"Enter every value of {name!r}: {labels}.")
+        unknown = sorted(set(values) - set(keys))
+        if unknown:
+            raise CredentialError(
+                "invalid", f"{name!r} has no value called {', '.join(map(repr, unknown))}."
+            )
+        for key in keys:
+            value = values[key]
+            if any(c in value for c in "\r\n\0"):
+                raise CredentialError(
+                    "invalid", "A value cannot contain line breaks. Paste it on one line."
+                )
+            self._secrets.put_reserved(value_secret_name(name, key), value)
+        return self.save(credential.model_copy(update={"value_set_at": time.time()}))
+
+    def values(self, credential: Credential) -> dict[str, str] | None:
+        """The credential's values, decrypted, or ``None`` if one is missing.
+
+        **For the gateway's one request only** (:mod:`palaia_hub.credentials.
+        engine`): it puts them into a request to a bound host and nowhere else.
+        """
+        result: dict[str, str] = {}
+        for field in credential.fields:
+            value = self._secrets.get_reserved(value_secret_name(credential.name, field.key))
+            if not value:
+                return None
+            result[field.key] = value
+        return result
+
+    def has_values(self, credential: Credential) -> bool:
+        return all(
+            self._secrets.reserved_info(value_secret_name(credential.name, f.key)) is not None
+            for f in credential.fields
+        )
+
+    # ------------------------------------------------------------ counters
+
+    def count_and_add(self, credential: str, rule: str, day: str, limit: int) -> bool:
+        """Count one request against a daily limit; ``False`` if it is used up."""
+        with self._lock, self._conn:
+            row = self._conn.execute(
+                "SELECT count FROM counters WHERE credential = ? AND rule = ? AND day = ?",
+                (credential, rule, day),
+            ).fetchone()
+            count = row[0] if row else 0
+            if count >= limit:
+                return False
+            self._conn.execute(
+                """
+                INSERT INTO counters (credential, rule, day, count) VALUES (?, ?, ?, 1)
+                ON CONFLICT(credential, rule, day) DO UPDATE SET count = count + 1
+                """,
+                (credential, rule, day),
+            )
+            self._conn.execute("DELETE FROM counters WHERE day < ?", (_days_before(day, 7),))
+        return True
+
+    def counts(self, credential: str, day: str) -> dict[str, int]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT rule, count FROM counters WHERE credential = ? AND day = ?",
+                (credential, day),
+            ).fetchall()
+        return {row[0]: row[1] for row in rows}
+
+    # ------------------------------------------------------------ journal
+
+    def journal_add(self, entry: JournalEntry) -> None:
+        with self._lock, self._conn:
+            self._conn.execute(
+                """
+                INSERT INTO journal (ts, credential, caller_kind, caller_id, caller_name,
+                    method, host, path, status, outcome, reason, bytes_sent,
+                    bytes_received, via)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    entry.ts,
+                    entry.credential,
+                    entry.caller_kind,
+                    entry.caller_id,
+                    entry.caller_name,
+                    entry.method,
+                    entry.host,
+                    entry.path,
+                    entry.status,
+                    entry.outcome,
+                    entry.reason,
+                    entry.bytes_sent,
+                    entry.bytes_received,
+                    entry.via,
+                ),
+            )
+            self._conn.execute(
+                "DELETE FROM journal WHERE id <= (SELECT MAX(id) FROM journal) - ?",
+                (JOURNAL_KEEP,),
+            )
+
+    def journal(self, *, credential: str | None = None, limit: int = 200) -> list[JournalEntry]:
+        query = (
+            "SELECT ts, credential, caller_kind, caller_id, caller_name, method, host, path, "
+            "status, outcome, reason, bytes_sent, bytes_received, via FROM journal"
+        )
+        args: list[Any] = []
+        if credential is not None:
+            query += " WHERE credential = ?"
+            args.append(credential)
+        query += " ORDER BY id DESC LIMIT ?"
+        args.append(max(1, min(limit, 1000)))
+        with self._lock:
+            rows = self._conn.execute(query, args).fetchall()
+        return [JournalEntry(*row) for row in rows]
+
+    def close(self) -> None:
+        with self._lock:
+            self._conn.close()
+        harden_sqlite_database(self._path)
+
+
+def _days_before(day: str, days: int) -> str:
+    stamp = time.mktime(time.strptime(day, "%Y-%m-%d")) - days * 86400
+    return time.strftime("%Y-%m-%d", time.localtime(stamp))
+
+
+__all__ = [
+    "DB_NAME",
+    "CredentialError",
+    "CredentialStore",
+    "JournalEntry",
+    "value_secret_name",
+]

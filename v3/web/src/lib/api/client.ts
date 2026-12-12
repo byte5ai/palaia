@@ -1438,6 +1438,110 @@ function queryString(
  * stale. */
 let infoInFlight: Promise<InfoResponse> | null = null;
 
+/** SPEC-705: `/api/credentials` (`palaia_hub.credentials.api`). Hand-written
+ * like the Telegram types: the schema generator's hub has no credential
+ * service. No field here can carry a credential's value: the one place a
+ * value travels is `setCredentialValue`'s request body, and nothing returns
+ * it. */
+export interface CredentialField {
+  key: string;
+  label: string;
+}
+
+export interface CredentialRule {
+  id: string;
+  method: string;
+  path_prefix: string;
+  action: "allow" | "block" | "limit";
+  per_day: number | null;
+  used_today: number;
+}
+
+export type CredentialRuleInput = Omit<CredentialRule, "used_today" | "id"> & { id?: string };
+
+export interface CredentialGrant {
+  kind: "device" | "profile";
+  id: string;
+}
+
+export interface Credential {
+  name: string;
+  purpose: string;
+  preset: string;
+  fields: CredentialField[];
+  hosts: string[];
+  path_prefixes: string[];
+  headers: { name: string; template: string }[];
+  query_param: string | null;
+  env: { name: string; placeholder: string }[];
+  rules: CredentialRule[];
+  grants: CredentialGrant[];
+  paused: boolean;
+  size_limit_mb: number;
+  has_value: boolean;
+  value_set_at: number | null;
+  created_at: number;
+  updated_at: number;
+  dashboard_url: string;
+}
+
+export interface CredentialPreset {
+  id: string;
+  label: string;
+  description: string;
+  fields: CredentialField[];
+  hosts: string[] | null;
+  header: string;
+  editable_header: boolean;
+  editable_env: boolean;
+  env: string[];
+}
+
+export interface CredentialDevice {
+  id: string;
+  name: string;
+  platform: string;
+}
+
+export interface CredentialsOverview {
+  credentials: Credential[];
+  presets: CredentialPreset[];
+  devices: CredentialDevice[];
+  backup_password_set: boolean;
+  backup_password_url: string;
+  max_size_limit_mb: number;
+}
+
+export interface CreateCredentialRequest {
+  name: string;
+  preset: string;
+  purpose?: string;
+  hosts?: string[];
+  path_prefixes?: string[];
+  header_name?: string;
+  env?: string[];
+  size_limit_mb?: number;
+}
+
+export type UpdateCredentialRequest = Partial<Omit<CreateCredentialRequest, "name" | "preset">>;
+
+export interface CredentialJournalEntry {
+  ts: number;
+  credential: string;
+  caller_kind: string;
+  caller_id: string;
+  caller_name: string;
+  method: string;
+  host: string;
+  path: string;
+  status: number | null;
+  outcome: "used" | "refused" | "failed";
+  reason: string;
+  bytes_sent: number;
+  bytes_received: number;
+  via: "device" | "mcp";
+}
+
 export const api = {
   health: () => getJson<HealthResponse>("/api/health"),
   info: (): Promise<InfoResponse> => {
@@ -1941,6 +2045,23 @@ export const api = {
    * can refetch it on every `telegram.*` event. 404 only from a hub older
    * than issue 463, which mounted the panel only with a `telegram:`
    * section. */
+  // SPEC-705: credentials. Values go in through `setCredentialValue` only.
+  credentials: () => getJson<CredentialsOverview>("/api/credentials"),
+  createCredential: (body: CreateCredentialRequest) =>
+    postJson<Credential>("/api/credentials", body),
+  updateCredential: (name: string, body: UpdateCredentialRequest) =>
+    patchJson<Credential>(`/api/credentials/${seg(name)}`, body),
+  setCredentialValue: (name: string, values: Record<string, string>) =>
+    putJson<Credential>(`/api/credentials/${seg(name)}/value`, { values }),
+  setCredentialGrants: (name: string, grants: CredentialGrant[]) =>
+    putJson<Credential>(`/api/credentials/${seg(name)}/grants`, { grants }),
+  setCredentialRules: (name: string, rules: CredentialRuleInput[]) =>
+    putJson<Credential>(`/api/credentials/${seg(name)}/rules`, { rules }),
+  setCredentialPaused: (name: string, paused: boolean) =>
+    putJson<Credential>(`/api/credentials/${seg(name)}/paused`, { paused }),
+  deleteCredential: (name: string) => deleteRequest(`/api/credentials/${seg(name)}`),
+  credentialJournal: (limit = 100) =>
+    getJson<CredentialJournalEntry[]>(`/api/credentials/journal?limit=${limit}`),
   telegramStatus: () => getJson<TelegramStatus>("/api/telegram/status"),
   /** The panel's one outbound call: ask Telegram whether this bot's token
    * works. A refused token is a 200 with `last_check.ok === false`. */

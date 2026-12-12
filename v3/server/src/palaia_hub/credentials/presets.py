@@ -1,0 +1,166 @@
+"""Presets and placeholders (SPEC-705 "The credential").
+
+A placeholder is the fixed, non-secret stand-in a program sees in an
+environment variable instead of the credential. Its shape follows the
+service's own format, so the service's SDK accepts it and sends it — and the
+gateway puts the real value in its place on the way out.
+
+* One value: ``palaia:<name>``.
+* Higgsfield's ``id:secret`` pair: ``HF_KEY`` and ``HF_CREDENTIALS`` get
+  ``palaia-<name>:palaia`` — exactly one colon, because the JavaScript SDK
+  (``@higgsfield/client`` 0.2.6, ``auth.js``) splits the value at ``:`` and
+  ignores it unless it has exactly two parts. ``HF_API_KEY`` gets
+  ``palaia-<name>`` and ``HF_API_SECRET`` gets ``palaia``. The Python SDK
+  (``higgsfield-client`` 0.2.0, ``auth.py``) sends ``Authorization: Key
+  <HF_KEY>`` unsplit, or ``<HF_API_KEY>:<HF_API_SECRET>``; the JavaScript SDK
+  sends the halves as ``hf-api-key`` and ``hf-secret``.
+
+A preset fills a credential's value fields, binding and environment
+variables. The owner can still change hosts, paths and variable names.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from .models import Binding, EnvVar, HeaderForm, ValueField
+
+
+def single_placeholder(name: str) -> str:
+    """The placeholder of a credential with one value."""
+    return f"palaia:{name}"
+
+
+def pair_placeholders(name: str) -> tuple[str, str]:
+    """The two halves of an ``id:secret`` placeholder: ``palaia-<name>``, ``palaia``."""
+    return f"palaia-{name}", "palaia"
+
+
+def placeholder_markers(name: str) -> tuple[str, ...]:
+    """Strings that, found in a request, show it was meant for ``name``.
+
+    Used to choose between two credentials bound to the same host and path.
+    """
+    first, _ = pair_placeholders(name)
+    return (single_placeholder(name), f"{first}:")
+
+
+@dataclass(frozen=True, slots=True)
+class Preset:
+    """A starting shape for a credential."""
+
+    id: str
+    label: str
+    description: str
+    fields: tuple[ValueField, ...]
+    #: ``None``: the owner enters the hosts.
+    hosts: tuple[str, ...] | None
+    headers: tuple[HeaderForm, ...]
+    #: Environment variable name → placeholder, given the credential's name.
+    env: Callable[[str], list[EnvVar]]
+    #: Default environment variable names the owner may change (custom presets).
+    editable_env: bool
+    #: Whether the owner chooses the header name (custom header).
+    editable_header: bool
+
+
+def _single_env(names: tuple[str, ...]) -> Callable[[str], list[EnvVar]]:
+    def build(name: str) -> list[EnvVar]:
+        return [EnvVar(name=env, placeholder=single_placeholder(name)) for env in names]
+
+    return build
+
+
+def _higgsfield_env(name: str) -> list[EnvVar]:
+    key, secret = pair_placeholders(name)
+    pair = f"{key}:{secret}"
+    return [
+        EnvVar(name="HF_KEY", placeholder=pair),
+        EnvVar(name="HF_CREDENTIALS", placeholder=pair),
+        EnvVar(name="HF_API_KEY", placeholder=key),
+        EnvVar(name="HF_API_SECRET", placeholder=secret),
+    ]
+
+
+PRESETS: dict[str, Preset] = {
+    "bearer": Preset(
+        id="bearer",
+        label="Bearer token",
+        description="A token sent as 'Authorization: Bearer <token>'. Most APIs use this.",
+        fields=(ValueField(key="token", label="Token"),),
+        hosts=None,
+        headers=(HeaderForm(name="Authorization", template="Bearer {token}"),),
+        env=_single_env(()),
+        editable_env=True,
+        editable_header=False,
+    ),
+    "header": Preset(
+        id="header",
+        label="Key in a header",
+        description="A key sent in a header the service names, like 'X-Api-Key'.",
+        fields=(ValueField(key="key", label="Key"),),
+        hosts=None,
+        headers=(HeaderForm(name="X-Api-Key", template="{key}"),),
+        env=_single_env(()),
+        editable_env=True,
+        editable_header=True,
+    ),
+    "higgsfield": Preset(
+        id="higgsfield",
+        label="Higgsfield API",
+        description=(
+            "Higgsfield's API key: a key ID and a key secret, used by Higgsfield's Python "
+            "and JavaScript SDKs."
+        ),
+        fields=(
+            ValueField(key="key_id", label="Key ID"),
+            ValueField(key="secret", label="Key secret"),
+        ),
+        hosts=("api.higgsfield.ai",),
+        headers=(
+            HeaderForm(name="Authorization", template="Key {key_id}:{secret}"),
+            HeaderForm(name="hf-api-key", template="{key_id}"),
+            HeaderForm(name="hf-secret", template="{secret}"),
+        ),
+        env=_higgsfield_env,
+        editable_env=False,
+        editable_header=False,
+    ),
+}
+
+
+def preset_binding(
+    preset: Preset,
+    *,
+    hosts: list[str] | None,
+    path_prefixes: list[str] | None,
+    header_name: str | None,
+) -> Binding:
+    """The binding a preset gives, with the owner's hosts, paths and header."""
+    headers = list(preset.headers)
+    if preset.editable_header and header_name:
+        headers = [HeaderForm(name=header_name, template=headers[0].template)]
+    return Binding(
+        hosts=list(hosts) if hosts else list(preset.hosts or ()),
+        path_prefixes=list(path_prefixes) if path_prefixes else ["/"],
+        headers=headers,
+    )
+
+
+def preset_env(preset: Preset, name: str, env_names: list[str] | None) -> list[EnvVar]:
+    """A preset's environment variables for the credential called ``name``."""
+    if preset.editable_env:
+        return [EnvVar(name=env, placeholder=single_placeholder(name)) for env in (env_names or [])]
+    return preset.env(name)
+
+
+__all__ = [
+    "PRESETS",
+    "Preset",
+    "pair_placeholders",
+    "placeholder_markers",
+    "preset_binding",
+    "preset_env",
+    "single_placeholder",
+]
