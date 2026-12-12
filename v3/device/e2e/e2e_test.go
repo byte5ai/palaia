@@ -311,11 +311,10 @@ func TestDeviceProgram(t *testing.T) {
 		if curl == nil {
 			t.Skip("curl not selected")
 		}
-		name := ".curlrc"
-		if runtime.GOOS == "windows" {
-			name = "_curlrc"
-		}
-		own := filepath.Join(dev.home, name)
+		// The test device sets XDG_CONFIG_HOME; with it set, curl looks for
+		// ".curlrc" (never "_curlrc") in HOME (src/tool_findfile.c), and so
+		// does palaia's lookup (unit-tested in internal/run).
+		own := filepath.Join(dev.home, ".curlrc")
 		if err := os.WriteFile(own, []byte("header = \"X-Own-Curlrc: applied\"\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
