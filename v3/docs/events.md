@@ -284,6 +284,19 @@ Settings › Activity), so the event and the journal always agree.
 |---|---|---|---|
 | `admin.action` | `admin` | `id`, `at`, `tool`, `connection` (`kind`, `id`, `name`, `profile`, `via_cloud_entry`), `arguments` (secrets, and an outside server's plain headers and environment values, replaced by `[hidden]`), `outcome` (`done`, `preview` or `failed`), `message` | An admin tool call finished: it changed something (`done`), only described what it would do because `confirm: true` was missing (`preview`), or was refused or failed (`failed`). A call from a connection without `hub:admin` never reaches a tool, so it fires nothing |
 
+### 3.12 Device events (SPEC-705, additive)
+
+A device (a computer that runs `palaia run`) signs in to the credential
+gateway once, after the owner confirms it in the dashboard, and can be
+signed out again at any time.
+
+| Event | `origin` | `data` keys | Fires when |
+|---|---|---|---|
+| `device.signed_in` | `devices` | `device` (its id, `dev_…`), `name`, `platform` | The device picked up its key after the owner approved its sign-in. A denied or expired sign-in fires nothing |
+| `device.revoked` | `devices` | `device`, `name`, `platform`, `by` (`owner` or `device`) | The owner signed the device out on the dashboard's Devices screen, or the device ran `palaia signout`. Its key is refused from the next request on |
+
+Neither event ever carries a device key or a sign-in code.
+
 ## 4. Outbound webhooks
 
 Configured per hook: a target `url`, an event-name filter (`["*"]` for

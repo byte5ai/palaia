@@ -108,6 +108,28 @@ ROUTE_EXCEPTIONS: dict[tuple[str, str], str] = {
         "app has no screen to open. An app signs an AI tool in with "
         "palaia_ai_tool_sign_in, which answers with the link and the code."
     ),
+    ("POST", "/api/devices/sign-ins/{user_code}/approve"): (
+        "The owner's answer when a computer asks to use the saved credentials; like the "
+        "browser consent page, an app must never let a device in."
+    ),
+    ("POST", "/api/devices/sign-ins/{user_code}/deny"): (
+        "The owner's answer when a computer asks to use the saved credentials, on the same "
+        "page as approving it."
+    ),
+    ("DELETE", "/api/devices/{device_id}"): (
+        "Signs a computer out of the saved credentials. Device access is managed only on the "
+        "dashboard's Devices screen (SPEC-705), where devices are also approved."
+    ),
+    ("POST", "/gateway/v1/device/authorize"): (
+        "The palaia command on a computer starts its own sign-in; not a dashboard action."
+    ),
+    ("POST", "/gateway/v1/device/token"): (
+        "The palaia command on a computer collects its sign-in once the owner approved it; "
+        "not a dashboard action."
+    ),
+    ("POST", "/gateway/v1/device/signout"): (
+        "The palaia command on a computer signs itself out; not a dashboard action."
+    ),
     ("POST", "/telegram/webhook/{bot}"): (
         "Telegram's own delivery address for incoming messages, checked by Telegram's "
         "secret header; not a dashboard action."

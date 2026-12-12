@@ -57,6 +57,7 @@ jobs:
       docs_site: ${{ steps.filter.outputs.docs_site }}
       mcpb: ${{ steps.filter.outputs.mcpb }}
       sdk: ${{ steps.filter.outputs.sdk }}
+      device_install: ${{ steps.filter.outputs.device_install }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -87,6 +88,10 @@ jobs:
               - '.github/workflows/v3-*.yml'
             sdk:
               - 'v3/sdk/**'
+              - '.github/workflows/v3-*.yml'
+            device_install:
+              - 'v3/server/src/palaia_hub/devices/scripts/**'
+              - 'v3/server/tests/devices/install_ps1_check.ps1'
               - '.github/workflows/v3-*.yml'
 
   python:
@@ -286,6 +291,23 @@ jobs:
       # deliverable #3) scans the committed Markdown directly, so it runs in
       # the `python` lane above, via server/tests/docs_site/.
 
+  # SPEC-705: the Windows installer behind the dashboard's "Add a device"
+  # line, run for real (`irm … | iex`) under Windows PowerShell 5.1 and
+  # PowerShell 7 against a fake download server. The hub's rendering of it
+  # and the POSIX installer are tested in the `python` lane
+  # (server/tests/devices/test_install_scripts.py).
+  device-install-windows:
+    needs: changes
+    if: ${{ needs.changes.outputs.device_install == 'true' }}
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: install.ps1 under PowerShell 5.1 and 7
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File v3/server/tests/devices/install_ps1_check.ps1
+
   # Issue #487: the required check on `main`. It always reports, whatever
   # the paths: it fails if any lane failed or was cancelled, and passes when
   # every lane passed or was skipped because its area was untouched.
@@ -297,7 +319,7 @@ jobs:
   # test_release_workflow.py checks that.
   required:
     name: v3-ci-required
-    needs: [changes, python, sdk, mcpb, web, docs-site]
+    needs: [changes, python, sdk, mcpb, web, docs-site, device-install-windows]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

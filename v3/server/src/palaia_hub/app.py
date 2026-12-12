@@ -50,6 +50,7 @@ from .config import HubConfig, config_file_path, load_config, palaia_home
 from .curator import CuratorScheduler
 from .curator.wiring import CuratorWiring
 from .dashboard_api import build_dashboard_router
+from .devices.api import build_devices_routers
 from .directory.service import DirectoryService
 from .directory_api import build_directory_router
 from .events import (
@@ -1202,6 +1203,18 @@ def create_app(
 
     # Routers the caller assembled itself (SPEC-701's AI tools and model
     # surface, built in `palaia_hub.serve` next to the curator it steers).
+    # SPEC-705: device sign-in, the installers and the Devices screen.
+    # Always mounted, like the modes router: the registry file is opened
+    # only on the first request that needs it. The sign-in's failure marker
+    # is set only where the SPEC-205 limiter is mounted to remove it.
+    for router in build_devices_routers(
+        config,
+        hub_home,
+        event_bus=event_bus,
+        mark_failures=config.mode in ("cloud", "open"),
+    ):
+        app.include_router(router)
+
     # Before the dashboard mount, like every backend route.
     for router in extra_routers:
         app.include_router(router)
