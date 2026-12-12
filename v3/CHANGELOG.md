@@ -114,6 +114,16 @@ capability a user would notice.
   have a field for it; the key is stored encrypted and not shown again.
   (#902)
 
+- **Add-on installs and updates do only what you agreed to.** An install
+  whose listing changed after you confirmed it stores nothing, not even
+  the key you typed; an install that fails puts back what it changed.
+  The update dialog lists which settings the new version keeps, which it
+  no longer uses (palaia deletes them) and which it would keep
+  differently, in which case you reinstall instead. If an update does
+  not start, the previous version runs again with exactly the rights and
+  ports you approved for it. Removing an add-on also deletes the keys you
+  entered for it.
+
 ### Import
 
 - **Bring your memory from OpenViking and Holographic.** OpenViking's

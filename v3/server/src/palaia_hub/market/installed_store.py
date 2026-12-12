@@ -33,6 +33,46 @@ INSTALLED_RELATIVE_PATH = "market_installed.json"
 
 
 @dataclass(frozen=True, slots=True)
+class ApprovedContainer:
+    """How the owner approved a container add-on to run, apart from its
+    image and settings (rc16 review H4.3): the ports it listens on, the
+    path of its MCP server and the rights it was given. A failed update
+    starts the previous version again from exactly this, never from what
+    the listing says by then."""
+
+    port: int
+    web_port: int | None
+    path: str
+    network: bool
+    writable_root: bool
+
+    def to_json(self) -> dict[str, Any]:
+        return {
+            "port": self.port,
+            "web_port": self.web_port,
+            "path": self.path,
+            "network": self.network,
+            "writable_root": self.writable_root,
+        }
+
+    @classmethod
+    def from_json(cls, data: Any) -> ApprovedContainer | None:
+        if not isinstance(data, dict):
+            return None
+        try:
+            web_port = data.get("web_port")
+            return cls(
+                port=int(data["port"]),
+                web_port=None if web_port is None else int(web_port),
+                path=str(data["path"]),
+                network=bool(data["network"]),
+                writable_root=bool(data["writable_root"]),
+            )
+        except (KeyError, TypeError, ValueError):
+            return None
+
+
+@dataclass(frozen=True, slots=True)
 class InstalledAddonRecord:
     """One installed marketplace entry."""
 
@@ -55,9 +95,14 @@ class InstalledAddonRecord:
     #: The key the add-on supervisor knows a container add-on by (ADR-008).
     addon_key: str | None = None
     #: A container add-on's plain settings and ``{ENV NAME: secret name}``
-    #: (issue #344): an update starts the new image with the same settings.
+    #: (issue #344): an update starts the new image with the settings the
+    #: new version still declares. A remote add-on records its secret names
+    #: here too, so uninstall can delete them.
     plain_env: dict[str, str] = field(default_factory=dict)
     secret_env: dict[str, str] = field(default_factory=dict)
+    #: The rest of a container add-on's approved runtime; ``None`` in a
+    #: record written before rc16 (read off the running container instead).
+    approved: ApprovedContainer | None = None
 
     def to_json(self) -> dict[str, Any]:
         return {
@@ -73,6 +118,7 @@ class InstalledAddonRecord:
             "addon_key": self.addon_key,
             "plain_env": dict(self.plain_env),
             "secret_env": dict(self.secret_env),
+            "approved": None if self.approved is None else self.approved.to_json(),
         }
 
     @classmethod
@@ -90,6 +136,7 @@ class InstalledAddonRecord:
             addon_key=data.get("addon_key"),
             plain_env={str(k): str(v) for k, v in (data.get("plain_env") or {}).items()},
             secret_env={str(k): str(v) for k, v in (data.get("secret_env") or {}).items()},
+            approved=ApprovedContainer.from_json(data.get("approved")),
         )
 
 
@@ -141,4 +188,9 @@ class InstalledAddonStore:
         return True
 
 
-__all__ = ["INSTALLED_RELATIVE_PATH", "InstalledAddonRecord", "InstalledAddonStore"]
+__all__ = [
+    "INSTALLED_RELATIVE_PATH",
+    "ApprovedContainer",
+    "InstalledAddonRecord",
+    "InstalledAddonStore",
+]
