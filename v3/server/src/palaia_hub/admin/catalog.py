@@ -43,6 +43,7 @@ from ..hooks.routes import CreateHookRequest
 from ..hooks.routes import SetEnabledRequest as HookEnabledRequest
 from ..import_api import ImportJobIn
 from ..importers.jobs import MAX_CHUNK_BYTES
+from ..market.api import SOURCES as MARKET_SOURCES
 from ..market.install import InstallRequest
 from ..market.models import ManualEntryCreate
 from ..messenger_api import SendAsOwnerRequest
@@ -904,17 +905,8 @@ ADDON_UPDATE = RouteRef("POST", "/api/market/installed/{upstream_key}/update")
 
 
 def _describe_plan(plan: dict[str, Any]) -> str:
-    kind = plan.get("kind")
-    if kind == "container":
+    if plan.get("kind") == "container":
         what = f"run the container image {plan.get('image')} on this server"
-    elif kind == "stdio":
-        what = f"run the program {plan.get('command')} {' '.join(plan.get('args') or [])}"
-        env = plan.get("env") or {}
-        if env:
-            # rc16 review: the listing's environment values are part of
-            # what the user consents to, so the preview names them.
-            settings = ", ".join(f"{name}={value}" for name, value in sorted(env.items()))
-            what = f"{what} with the settings its listing sets: {settings}"
     else:
         what = f"connect to {plan.get('url')}"
     return f"{what} (plan_hash {plan.get('plan_hash')})"
@@ -1019,11 +1011,23 @@ def addons_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
         AdminToolSpec(
             name="palaia_addon_search",
             family="add-ons",
-            description="Search palaia's marketplace for add-ons.",
+            description=(
+                "Search palaia's marketplace for add-ons: palaia's official add-ons, the "
+                "reviewed list this server follows if it has one, and servers added by hand. "
+                "It does not list servers from the public MCP registry; add one of those by "
+                "hand with palaia_marketplace_add_entry."
+            ),
             parameters=object_schema(
                 {
                     "query": string_param("What to look for."),
-                    "source": string_param("Optional: only this source (registry, curated…)."),
+                    "source": {
+                        "type": "string",
+                        "enum": list(MARKET_SOURCES),
+                        "description": (
+                            "Optional: only this source — curated (palaia's official "
+                            "add-ons and the reviewed list) or manual (added by hand)."
+                        ),
+                    },
                 }
             ),
             handler=search,
@@ -1104,7 +1108,10 @@ def addons_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
         route_tool(
             "palaia_marketplace_add_entry",
             "add-ons",
-            "Add your own entry to the marketplace (an MCP server palaia does not list).",
+            "Add an MCP server by hand, one the marketplace does not list (such as a "
+            "server from the public MCP registry): kind remote with its address as a url "
+            "source, or kind container with its image. Then install it with "
+            "palaia_addon_install.",
             "POST",
             "/api/market/manual",
             body=ManualEntryCreate,

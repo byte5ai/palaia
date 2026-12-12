@@ -76,9 +76,9 @@ servers and AI clients — the multiple-setup problem disappears.
 
 ### P3 — Marketplace (the app store)
 Browse, install, update and configure MCP tools and agent skills from the dashboard —
-one click, no shell. Sources: the official MCP registry, a curated palaia add-on
-store, and manual custom entries. Like Home Assistant's add-on store, this is what
-turns a tool into a platform.
+one click, no shell. Sources: a curated palaia add-on store and manual custom
+entries (the official MCP registry is no source since 2026-12-12, see §5.3). Like
+Home Assistant's add-on store, this is what turns a tool into a platform.
 
 ### P4 — Agent Directory & Messenger
 Sessions become visible: what each agent is working on, where it runs, which model,
@@ -183,14 +183,12 @@ flowchart LR
     subgraph Upstream
         ADD[Managed add-ons<br/>local MCP servers]
         EXT[External remote<br/>MCP servers]
-        REG[[MCP Registry]]
     end
 
     Clients -->|one MCP connection each| GW
     GW --> AUTH
     GW --> MEM & MSG & STASH
     GW --> ADD & EXT
-    STORE --> REG
     STORE --> ADD
     MEM --> VAULT & IDX
     MEM & MSG & STASH & STORE --> EVT
@@ -332,12 +330,16 @@ flowchart LR
 
 ### 5.3 Marketplace & add-ons
 
-- **Three install sources:** (1) the official MCP registry
-  (registry.modelcontextprotocol.io — API-frozen v0.1, built for exactly this kind of
-  consumption), browsable in the dashboard with one-click connect; (2) the palaia
-  add-on store — curated, containerized local MCP servers with a declarative manifest
-  (config schema → auto-generated settings UI, permission declarations, health
-  checks, update channel); (3) manual entries for anything else.
+- **Two install sources:** (1) the palaia add-on store — curated, containerized
+  local MCP servers with a declarative manifest (config schema → auto-generated
+  settings UI, permission declarations, health checks, update channel); its
+  official add-ons ship with the release; (2) manual entries for anything else.
+  The official MCP registry (registry.modelcontextprotocol.io) was a third source
+  until 3.0.0-rc16; owner decision 2026-12-12: it is no marketplace source, because
+  its tens of thousands of listings are far too many to find anything in and
+  almost all are junk (and its unverified listings could steer what a package
+  runner loads). A palaia marketplace with a curated, agent-tested community
+  index is a parked feature (#903).
 - **Curation is the product:** the official registry is *minimally moderated by
   design* and delegates trust to subregistries — palaia's store is that trust layer.
 - **All artifact types:** remote MCP servers, containerized add-ons, **MCPB bundles**
@@ -609,7 +611,7 @@ use. Detailed specs + ADRs are written per phase, not upfront.
 | **0** | Foundation | Masterplan sign-off; stack + license decided (ADRs); UX north-star mockups; v3 scaffolding + CI lane; two spikes: (a) FastMCP gateway aggregating 2 servers behind one authed endpoint, (b) vault+index engine round-trip | Spikes prove the two riskiest assumptions |
 | **1** | Memory core (MVP) | Hub daemon; vault engine (git, watch, reindex); recall/search; MCP endpoint (HTTP, token auth); dashboard v0 (wizard, explorer, connect page); Claude Desktop + Claude Code + Codex connected; v2 + basic-memory importers; doctor v0 | **Two different providers share one memory on day one**, installed without shell beyond one docker command |
 | **2** | Remote & identity | OAuth 2.1 server (CIMD, resource metadata); GitHub/Google/OIDC sign-in; claude.ai + ChatGPT + mobile connectors; exposure wizard + tunnel add-ons; stash; event bus + hooks v1; auto-capture skills; first MCP Apps (review queue, recall explorer, hub status — §5.7) | **Phone Claude remembers what desktop Codex learned** |
-| **3** | The hub | Gateway aggregation (external servers + registry browse); per-client tool profiles; marketplace v1 (curated index, one-click install, config UIs) incl. marketplace MCP App; MCPB/one-click client bundles; automations editor | **Install a tool once, every AI has it** |
+| **3** | The hub | Gateway aggregation (external servers; registry browse withdrawn 2026-12-12, §5.3); per-client tool profiles; marketplace v1 (curated index, one-click install, config UIs) incl. marketplace MCP App; MCPB/one-click client bundles; automations editor | **Install a tool once, every AI has it** |
 | **4** | The team | Session directory + messenger; structured-messaging skills; message observability incl. session-monitor MCP App; add-on SDK + community submissions | **Two agents on different providers hand off work through palaia** |
 | **5** | 3.0 launch | App-store/appliance distribution; hardening; docs site + onboarding page; v2 sunset messaging | **A non-developer completes install → first shared memory unaided** |
 

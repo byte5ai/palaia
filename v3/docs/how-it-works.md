@@ -102,11 +102,13 @@ ships in `3.0.0-rc15` unless it says it is planned; the full list is in
 ### A marketplace, and automations
 
 - **Install a tool once; every connected AI has it.** A one-click marketplace in
-  the dashboard that lists servers from the official MCP registry (leaving out what
-  palaia can tell it cannot run) and add-ons you add by hand,
+  the dashboard that lists palaia's official add-ons and the ones you add by hand,
   plus support for any [external MCP server](external-servers.md) with its
   credentials in an encrypted store: entered once, never again in a client config
-  file. A curated add-on index from palaia is planned
+  file. It does not list servers from the public MCP registry (owner decision
+  2026-12-12: tens of thousands of entries nobody can find their way through,
+  most of them not worth installing); one of those can still be added by hand.
+  A curated add-on index from palaia is planned
   ([#409](https://github.com/byte5ai/palaia/issues/409)), and so are more of
   palaia's own add-ons ([#512](https://github.com/byte5ai/palaia/issues/512)).
 - **A browser for your AI.** palaia's first own add-on, in the bundled catalog: a

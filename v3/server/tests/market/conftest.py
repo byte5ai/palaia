@@ -14,7 +14,6 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from palaia_hub.market.curated import canonical_bytes
-from palaia_hub.market.reachability import ReachResult
 
 #: The same fixture MCP server ``tests/upstream`` uses — referenced by
 #: path rather than by importing that package's own ``conftest.py``
@@ -24,18 +23,6 @@ from palaia_hub.market.reachability import ReachResult
 _UPSTREAM_HTTP_SERVER = (
     Path(__file__).resolve().parent.parent / "upstream" / "fixture_http_server.py"
 )
-
-
-class AllReachable:
-    """A sign-in check that finds every address usable and records what it
-    was asked, so tests never contact the network (issue #735)."""
-
-    def __init__(self) -> None:
-        self.checked: list[str] = []
-
-    async def check(self, url: str) -> ReachResult:
-        self.checked.append(url)
-        return ReachResult(usable=True)
 
 
 @pytest.fixture

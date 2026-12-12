@@ -8,10 +8,11 @@ phase: everything below happens as a pull request.
 
 ## What "the curated index" is
 
-The marketplace a palaia hub browses is built from three sources: the
-official MCP registry, manual entries someone typed in by hand, and the
-**curated index** — a small, signed list of add-ons palaia itself
-vouches for. Getting your add-on into the curated index is what this
+The marketplace a palaia hub browses is built from two sources: manual
+entries someone added by hand, and the **curated index** — a small,
+signed list of add-ons palaia itself vouches for. (The official MCP
+registry is no source: the owner decided on 2026-12-12 that its tens of
+thousands of mostly unusable listings are no marketplace.) Getting your add-on into the curated index is what this
 page is about. It is a plain JSON file with one entry per add-on, signed
 by the index maintainer's private key so a hub can tell a real update
 from a tampered one.

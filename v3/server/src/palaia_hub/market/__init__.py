@@ -1,8 +1,9 @@
-"""palaia's marketplace data layer (SPEC-303): the official MCP registry,
-the curated palaia add-on index, and manual entries, merged into one read
-model (:class:`~palaia_hub.market.service.MarketService`) and one REST
-surface (:mod:`palaia_hub.market.api`). See MASTERPLAN §5.3. SPEC-304
-builds the dashboard UI and install/lifecycle flows on top of this.
+"""palaia's marketplace data layer (SPEC-303): the curated palaia add-on
+index (the official add-ons bundled with the release, or a signed index an
+operator configured) and manual entries, merged into one read model
+(:class:`~palaia_hub.market.service.MarketService`) and one REST surface
+(:mod:`palaia_hub.market.api`). See MASTERPLAN §5.3. SPEC-304 builds the
+dashboard UI and install/lifecycle flows on top of this.
 """
 
 from __future__ import annotations
@@ -26,7 +27,6 @@ from .install import (
 from .installed_store import InstalledAddonRecord, InstalledAddonStore
 from .manual import ManualEntryError, ManualEntryStore
 from .models import EntryKind, ManualEntryCreate, MarketEntry, Provenance, SourceLocator
-from .reachability import ReachResult, RemoteReachability
 from .service import MarketSearchResult, MarketService
 
 __all__ = [
@@ -49,8 +49,6 @@ __all__ = [
     "MarketSearchResult",
     "MarketService",
     "Provenance",
-    "ReachResult",
-    "RemoteReachability",
     "SourceLocator",
     "build_market_install_router",
     "build_market_router",

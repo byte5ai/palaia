@@ -29,13 +29,7 @@ from palaia_hub.gateway.apps.market_app import (
 from palaia_hub.market.curated import CuratedIndexClient
 from palaia_hub.market.manual import ManualEntryStore
 from palaia_hub.market.models import ManualEntryCreate, SourceLocator
-from palaia_hub.market.reachability import RemoteReachability
 from palaia_hub.market.service import MarketService
-from palaia_hub.registry.client import RegistryClient
-
-
-def _empty_registry_handler(request: httpx.Request) -> httpx.Response:
-    return httpx.Response(200, json={"servers": []})
 
 
 def _offline_curated_handler(request: httpx.Request) -> httpx.Response:
@@ -43,10 +37,6 @@ def _offline_curated_handler(request: httpx.Request) -> httpx.Response:
 
 
 def _market_service(tmp_path: Path) -> MarketService:
-    registry_client = RegistryClient(
-        client=httpx.AsyncClient(transport=httpx.MockTransport(_empty_registry_handler)),
-        cache_dir=tmp_path / "registry_cache",
-    )
     curated_client = CuratedIndexClient(
         client=httpx.AsyncClient(transport=httpx.MockTransport(_offline_curated_handler)),
         last_good_path=tmp_path / "last_good.json",
@@ -68,13 +58,7 @@ def _market_service(tmp_path: Path) -> MarketService:
                 maintainer="example",
             )
         )
-    return MarketService(
-        registry_client=registry_client,
-        curated_client=curated_client,
-        manual_store=manual_store,
-        # The registry here is empty, so no address is ever checked.
-        reachability=RemoteReachability(cache_dir=tmp_path / "reachability"),
-    )
+    return MarketService(curated_client=curated_client, manual_store=manual_store)
 
 
 @pytest.mark.anyio

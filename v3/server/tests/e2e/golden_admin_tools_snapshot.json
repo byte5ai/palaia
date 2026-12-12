@@ -91,7 +91,7 @@
       "readOnlyHint": true,
       "title": null
     },
-    "description": "Search palaia's marketplace for add-ons.",
+    "description": "Search palaia's marketplace for add-ons: palaia's official add-ons, the reviewed list this server follows if it has one, and servers added by hand. It does not list servers from the public MCP registry; add one of those by hand with palaia_marketplace_add_entry.",
     "input_schema": {
       "additionalProperties": false,
       "properties": {
@@ -100,7 +100,11 @@
           "type": "string"
         },
         "source": {
-          "description": "Optional: only this source (registry, curated\u2026).",
+          "description": "Optional: only this source \u2014 curated (palaia's official add-ons and the reviewed list) or manual (added by hand).",
+          "enum": [
+            "curated",
+            "manual"
+          ],
           "type": "string"
         }
       },
@@ -950,7 +954,7 @@
       "readOnlyHint": false,
       "title": null
     },
-    "description": "Add your own entry to the marketplace (an MCP server palaia does not list).",
+    "description": "Add an MCP server by hand, one the marketplace does not list (such as a server from the public MCP registry): kind remote with its address as a url source, or kind container with its image. Then install it with palaia_addon_install.",
     "input_schema": {
       "additionalProperties": false,
       "properties": {
@@ -1053,7 +1057,6 @@
           "properties": {
             "type": {
               "enum": [
-                "registry_ref",
                 "image",
                 "url"
               ],
