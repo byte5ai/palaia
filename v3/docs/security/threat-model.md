@@ -110,7 +110,7 @@ scoping). *Proven by* `server/tests/modes/test_policy.py`,
 | Profile | Reaches | Realistic goal |
 |---|---|---|
 | **A1 — the internet at large** | Whatever the mode exposes | Credential stuffing, scanning, spraying the OAuth endpoints |
-| **A2 — another device on the LAN** | Everything under `/api/*` in `locked` mode except the backup archive; `/mcp/*` only with a token | Read the vault of a hub that assumed the LAN was safe; mint a client token on it. The one thing it cannot fetch is `GET /api/backup` — the signing key, the secret-store key and the password hash — which refuses without a signed-in owner in every mode (issue #317) |
+| **A2 — another device on the LAN** | Everything under `/api/*` in `locked` mode except the backup routes and the SPEC-705 owner-only routes; `/mcp/*` only with a token | Read the vault of a hub that assumed the LAN was safe; mint a client token on it. What it cannot reach: `GET /api/backup` — the signing key, the secret-store key and the password hash — which refuses without a signed-in owner in every mode (issue #317), and, the same way, the backup password, credentials and their grants, and approving or signing out devices (SPEC-705 "Safety" 6) — also during the first-start window, in which the session gate lets every caller through |
 | **A3 — another local account** on the same machine | The filesystem | Read `secrets.key`, the signing key, the databases |
 | **A4 — a connected AI client** with a valid token | Its profile's tools | Reach a vault it was not scoped to; escalate through a tool argument |
 | **A5 — a hostile upstream** the user installed | Tool results the hub relays | Prompt-inject the user's assistant; exfiltrate through a tool result |
@@ -175,7 +175,7 @@ See [§8](#8-accepted-risks-and-open-gaps).
 | `/api/exposure` | tunnel guidance, the public-URL self-test, the hardening checklist | the self-test fetches a caller-supplied address, so it fetches only `https` whose host resolves to public (or Tailscale) addresses — never loopback, private, link-local or metadata ones — connects to the address it checked, reads at most 64 KiB per answer and stops after 20 s in all (`modes/selftest.py`) |
 | `/api/gateway` | tool profiles: which vaults and tools a client sees | |
 | `/api/secrets` | upstream credentials — **write-only**, no read path exists | |
-| `/api/devices` | the Devices screen (SPEC-705): signed-in devices (name, platform, signed in, last use), revoking one, and the confirm page a device's sign-in link opens (approve / deny a pending sign-in by its user code) | gated and CSRF-protected like everything else, so approving a device needs the owner's session; no route returns a device key or a device code (§7.6) |
+| `/api/devices` | the Devices screen (SPEC-705): signed-in devices (name, platform, signed in, last use), revoking one, and the confirm page a device's sign-in link opens (approve / deny a pending sign-in by its user code) | **only for a signed-in owner, in every mode** (SPEC-705 "Safety" 6; `admin_session.require_owner_session`), also in `locked` mode without dashboard sign-in and during the first-start window; CSRF-protected like every change; no route returns a device key or a device code (§7.6) |
 | `/api/market` | the marketplace and its install/uninstall flows; the screen of a container add-on that has one (`/api/market/installed/{key}/screen`, a WebSocket, issue #493) | runs containers; the screen is the owner's signed-in browser |
 | `/api/ws-tickets` | one-time tickets that open a WebSocket under `/api/*` (issue #493) | a ticket opens one path once within 30 s; issuing one is a JSON `POST`, gated and held to the cross-site rule like every change |
 | `/api/stash` | the stash mirror | |
@@ -473,8 +473,14 @@ Controls, in the order a request meets them:
    memory, no tools, no admin.
 2. **Grants are explicit and default-deny.** A new credential is granted to
    nobody. Devices and AI-app connections (profiles) are picked in the
-   dashboard; an AI app gets the two credential tools only on a granted
-   profile, never on the curator's.
+   dashboard by a signed-in owner — the credential routes need that session
+   in every mode, `locked` without sign-in included (SPEC-705 "Safety" 6).
+   An AI app gets the two credential tools only on a granted profile that
+   verifies access tokens, never on the curator's, and each call needs a
+   verified token (a token is valid for one profile only); a profile
+   without a token check cannot be granted a credential. Grants follow
+   who they name: deleting a profile or signing a device out removes its
+   grants, so a profile re-created under the same path inherits nothing.
 3. **Binding.** A value is sent only over HTTPS with certificate check, port
    443, to an exact bound host name (no wildcard, no address literal), under
    a bound path prefix. Dot segments, encoded slashes and userinfo are
@@ -493,8 +499,9 @@ Controls, in the order a request meets them:
    and refusal journaled and published (`credential.used`,
    `credential.refused`), metadata only.
 8. **No tool takes or returns a value.** Values are typed only into the
-   dashboard's write-only form (`PUT /api/credentials/{name}/value`, behind
-   the admin session); the routes that set a value, binding, grants, rules
+   dashboard's write-only form (`PUT /api/credentials/{name}/value`, only
+   for a signed-in owner; a body that does not fit is refused without
+   quoting it, `security.quiet_validation`); the routes that set a value, binding, grants, rules
    or pausing have no admin tool, so even a `hub:admin` connection cannot
    widen its own access — it can only prepare a credential's shape
    (`palaia_credential_prepare`). Values sit under the secret store's
