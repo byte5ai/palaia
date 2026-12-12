@@ -116,6 +116,18 @@ def test_joplin_note_links_resolve_and_code_stays_as_written() -> None:
     assert f"[gone](:/{C})" in first.body
 
 
+def test_joplin_html_pictures_name_their_resource() -> None:
+    html = f'<p>Chart: <img alt="c" src=":/{C}"> and <img src="https://example.org/x.png"></p>'
+    notes, _ = _map(
+        JEX,
+        [
+            _joplin(A, "Page", html, markup_language="2"),
+            _joplin(C, "chart.png", "", type_="4", mime="image/png"),
+        ],
+    )
+    assert "(attachment not imported: chart.png, image/png)" in notes[0].body
+
+
 def test_a_joplin_note_moved_to_another_notebook_keeps_its_identity() -> None:
     before, _ = _map(JEX, [_folder(F1, "Inbox"), _joplin(A, "Plan", "x", parent_id=F1)])
     after, _ = _map(JEX, [_folder(F2, "Projects"), _joplin(A, "Plan renamed", "x", parent_id=F2)])
@@ -187,7 +199,13 @@ def test_bear_detection_needs_bears_metadata() -> None:
 
 def test_bear_links_by_id_and_title_resolve() -> None:
     items = [
-        _bear_item("One", "text.md", "# One\nSee [two](bear://x-callback-url/open-note?id=ID-2)"),
+        _bear_item(
+            "One",
+            "text.md",
+            "# One\nSee [two](bear://x-callback-url/open-note?id=ID-2), "
+            "[again](bear://x-callback-url/open-note?title=Two&id=ID-2&new_window=yes)\n"
+            '![](assets/a.png)  <!-- {"width":200} -->',
+        ),
         _bear_item("One", "info.json", _bear_info("ID-1")),
         _bear_item("Two", "text.md", "# Two\nBack to [[One]]"),
         _bear_item("Two", "info.json", _bear_info("ID-2")),
@@ -196,6 +214,8 @@ def test_bear_links_by_id_and_title_resolve() -> None:
     one = next(note for note in notes if note.title == "One")
     two = next(note for note in notes if note.title == "Two")
     assert f"[[{two.permalink}|two]]" in one.body
+    assert f"[[{two.permalink}|again]]" in one.body
+    assert "(attachment not imported: a.png)\n" in one.body
     assert f"[[{one.permalink}|One]]" in two.body
 
 

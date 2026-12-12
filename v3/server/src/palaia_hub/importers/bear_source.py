@@ -39,7 +39,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import replace
 from typing import Any
 
@@ -66,16 +66,24 @@ BEAR_KEY = "net.shinyfrog.bear"
 #: Bear's own marker: only Bear writes ``net.shinyfrog.bear`` metadata.
 SCORE = 100
 
-_BUNDLE_RE = re.compile(r"(?:^|/)(?P<bundle>[^/]+\.textbundle)/(?P<rest>.+)$")
+_BUNDLE_SUFFIX = ".textbundle"
 _TEXT_RE = re.compile(r"^text\.[^/]+$")
-#: Bear note links: ``bear://x-callback-url/open-note?id=<id>`` (any extra
-#: query parameters after the id).
+# The patterns below run over a note's text, which can be anything: none of
+# them may scan the same text again from every later start position, which
+# is quadratic in the text (rc16 review).
+#: Bear note links: ``bear://x-callback-url/open-note?<query>`` with an
+#: ``id`` parameter (:func:`_note_id`). The query is URL-encoded, so it holds
+#: no ``[``: a link that never closes ends where the next one starts.
 _BEAR_LINK_RE = re.compile(
-    r"\[(?P<text>[^\[\]\n]*)\]\(bear://x-callback-url/open-note\?(?:[^)\s]*&)?id=(?P<id>[A-Za-z0-9-]+)[^)\s]*\)"
+    r"\[(?P<text>[^\[\]\n]*)\]\(bear://x-callback-url/open-note\?(?P<query>[^)\s\[]*)\)"
 )
+_NOTE_ID_RE = re.compile(r"[A-Za-z0-9-]+")
+#: A link to a file of the bundle; one line, ending in ``)``
+#: (:func:`_closed_links`).
 _ASSET_LINK_RE = re.compile(r"!?\[(?P<alt>[^\[\]\n]*)\]\((?P<href>assets/[^)\n]+)\)")
-#: Bear's size hint after an image: ``<!-- {"width":200} -->``.
-_IMAGE_SIZE_RE = re.compile(r"[ \t]*<!--\s*\{[^}]*\}\s*-->")
+#: Bear's size hint after an image: ``<!-- {"width":200} -->``. The spaces
+#: before it go with it (:func:`_without_size_hints`).
+_IMAGE_SIZE_RE = re.compile(r"<!--\s*\{[^}<]*\}\s*-->")
 #: Characters that end a tag (whitespace aside): ASCII punctuation except
 #: ``/``, ``-`` and ``_``, and the CJK full-width punctuation.
 _STOP = r"""!"$%&'()*+,.:;<=>?@\[\\\]^`{|}~，。、；：！？「」『』（）"""
@@ -100,6 +108,58 @@ UNREADABLE_INFO_REASON = (
 )
 SIDE_FILE_REASON = "Bear's {what}; read from the notes themselves, not imported"
 _SIDE_FILES = {"tags.json": "tag list", "backup.json": "backup summary"}
+
+
+def _in_bundle(path: str) -> tuple[str, str] | None:
+    """The first ``<name>.textbundle`` folder on ``path`` and the path
+    inside it, or ``None`` when ``path`` is in no bundle."""
+    end = -1
+    for part in path.split("/")[:-1]:
+        end += len(part) + 1
+        if len(part) > len(_BUNDLE_SUFFIX) and part.endswith(_BUNDLE_SUFFIX):
+            inside = path[end + 1 :]
+            return (path[:end], inside) if inside else None
+    return None
+
+
+def _note_id(query: str) -> str | None:
+    """The note id a Bear link's query names (its last ``id`` parameter)."""
+    found = None
+    for parameter in query.split("&"):
+        if parameter.startswith("id="):
+            match = _NOTE_ID_RE.match(parameter, 3)
+            if match:
+                found = match.group(0)
+    return found
+
+
+def _closed_links(
+    pattern: re.Pattern[str], replace_link: Callable[[re.Match[str]], str], text: str
+) -> str:
+    """``pattern.sub(replace_link, text)`` for a pattern whose matches lie in
+    one line and end in ``)``.
+
+    Each line is searched only up to its last ``)``: there, every link
+    destination that starts runs to a ``)`` and closes, so no part of the
+    line is scanned again from a later start position.
+    """
+    lines = text.split("\n")
+    for number, line in enumerate(lines):
+        cut = line.rfind(")") + 1
+        if cut:
+            lines[number] = pattern.sub(replace_link, line[:cut]) + line[cut:]
+    return "\n".join(lines)
+
+
+def _without_size_hints(text: str) -> str:
+    """``text`` without Bear's image size hints and the spaces before them."""
+    pieces: list[str] = []
+    cursor = 0
+    for match in _IMAGE_SIZE_RE.finditer(text):
+        pieces.append(text[cursor : match.start()].rstrip(" \t"))
+        cursor = match.end()
+    pieces.append(text[cursor:])
+    return "".join(pieces)
 
 
 def bear_tags(body: str) -> list[str]:
@@ -161,8 +221,8 @@ class BearSource(MarkdownSource):
 
     def detect(self, items: Sequence[SourceItem]) -> int:
         for item in items:
-            match = _BUNDLE_RE.search(item.path)
-            if match and match.group("rest") == "info.json" and BEAR_KEY in item.text:
+            found = _in_bundle(item.path)
+            if found and found[1] == "info.json" and BEAR_KEY in item.text:
                 return SCORE
         return 0
 
@@ -172,8 +232,8 @@ class BearSource(MarkdownSource):
         bundles: dict[str, dict[str, SourceItem]] = {}
         order: list[str] = []
         for item in items:
-            match = _BUNDLE_RE.search(item.path)
-            if match is None:
+            found = _in_bundle(item.path)
+            if found is None:
                 what = _SIDE_FILES.get(item.name)
                 reason = (
                     SIDE_FILE_REASON.format(what=what)
@@ -182,11 +242,11 @@ class BearSource(MarkdownSource):
                 )
                 yield SkippedItem(item.path, reason)
                 continue
-            bundle = item.path[: match.end("bundle")]
+            bundle, inside = found
             if bundle not in bundles:
                 bundles[bundle] = {}
                 order.append(bundle)
-            bundles[bundle][match.group("rest")] = item
+            bundles[bundle][inside] = item
         for bundle in order:
             parts = bundles[bundle]
             yield from self._note(bundle, parts)
@@ -250,7 +310,8 @@ class BearSource(MarkdownSource):
 
     def link_body(self, doc: Doc, body: str, index: LinkIndex) -> str:
         def bear_link(match: re.Match[str]) -> str:
-            found = index.wiki(_id_name(match.group("id")), doc.path)
+            note_id = _note_id(match.group("query"))
+            found = index.wiki(_id_name(note_id), doc.path) if note_id else None
             text = " ".join(match.group("text").replace("|", "-").split())
             if found is None or not text:
                 return match.group(0)
@@ -262,8 +323,8 @@ class BearSource(MarkdownSource):
 
         def rewrite(text: str) -> str:
             text = _BEAR_LINK_RE.sub(bear_link, text)
-            text = _ASSET_LINK_RE.sub(asset, text)
-            return _IMAGE_SIZE_RE.sub("", text) if "(attachment not imported:" in text else text
+            text = _closed_links(_ASSET_LINK_RE, asset, text)
+            return _without_size_hints(text) if "(attachment not imported:" in text else text
 
         body = outside_code(body, rewrite)
         return rewrite_links(

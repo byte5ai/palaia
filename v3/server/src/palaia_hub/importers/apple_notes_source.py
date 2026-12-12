@@ -64,7 +64,11 @@ SUMMARY = "palaia-apple-notes.json"
 #: A marker only palaia's export script writes.
 SCORE = 100
 
-_ATTACHMENT_IMAGE_RE = re.compile(r"!\[(?P<alt>[^\[\]\n]*)\]\((?P<src>attachments/[^)\s]+)\)")
+#: A picture the export script saved (``attachments/<key>/image-<n>.<ext>``,
+#: no ``[`` in it): a path that never closes ends where the next picture
+#: starts, instead of every later one scanning on to the end of the text,
+#: which is quadratic in it (rc16 review).
+_ATTACHMENT_IMAGE_RE = re.compile(r"!\[(?P<alt>[^\[\]\n]*)\]\((?P<src>attachments/[^)\s\[]+)\)")
 
 LOCKED_REASON = (
     "a locked Apple note; Notes does not hand out a locked note's text. Unlock it in "

@@ -36,6 +36,7 @@ from palaia_hub.importers.openviking_source import (
     OUTSIDE_REASON,
 )
 from palaia_hub.vault.engine import VaultEngine
+from palaia_hub.vault.links import iter_links
 
 pytestmark = pytest.mark.anyio
 
@@ -163,6 +164,83 @@ async def test_a_reexport_with_another_file_name_is_found_again(tmp_path: Path) 
     again = await service.apply(renamed, source="openviking", vault="work")
     assert len(_created(first)) == 5
     assert [item.outcome for item in again.items] == ["already-imported"] * 5
+
+
+def _linked_package() -> LoadResult:
+    """Memories linking each other as OpenViking writes it: a path relative to
+    the linking file, percent-encoded (``%``, ``#``, space, parentheses), or
+    the target's ``viking://`` URI when no relative path reaches it."""
+    profile = (
+        "# alex\n"
+        "- Works at [Acme](entities/organization/acme.md)\n"
+        "- Moved: [the move](events/2026/03/02/moved_to_lisbon.md#when)\n"
+        "- Plans [the big plan](entities/project/big%20plan%20%281%29.md)\n"
+        "- Agent: [soul](soul.md), peer [Bob](viking://user/bob/memories/profile.md)\n"
+        "- Team: [ops](entities/organization/___.md)\n"
+        "- As code: `[Acme](entities/organization/acme.md)`\n"
+        "\n"
+        "```\n"
+        "[Acme](entities/organization/acme.md)\n"
+        "```"
+    )
+    acme = (
+        "Acme employs [Alex](../../profile.md); see "
+        "[the move](viking://user/alex/memories/events/2026/03/02/moved_to_lisbon.md)."
+    )
+    move = 'Alex moved and joined [Acme](<../../../../entities/organization/acme.md> "Acme").'
+    return _items(
+        ("_ovpack/manifest.json", _manifest("viking://user/alex/memories")),
+        ("files/profile.md", _memory(profile, memory_type="profile")),
+        ("files/entities/organization/acme.md", _memory(acme, name="Acme")),
+        ("files/entities/project/big plan (1).md", _memory("The big plan.", name="Big plan")),
+        # No name a title can come from but the first line, which holds a link.
+        ("files/entities/organization/___.md", _memory("[Acme](acme.md) runs the ops team.")),
+        (
+            "files/events/2026/03/02/moved_to_lisbon.md",
+            _memory(move, event_name="moved_to_lisbon", summary="Alex moved to Lisbon"),
+        ),
+        ("files/soul.md", "# Soul\nBe concise."),
+    )
+
+
+@pytest.mark.parametrize("destination", ["capture", "note"])
+async def test_links_between_memories_point_at_the_imported_items(destination: str) -> None:
+    root = "viking://user/alex/memories"
+    mapped = _mapped("openviking", _linked_package(), ImportOptions(destination=destination))
+    profile, acme, plan, move = (
+        mapped[f"{root}/{path}"]
+        for path in (
+            "profile.md",
+            "entities/organization/acme.md",
+            "entities/project/big plan (1).md",
+            "events/2026/03/02/moved_to_lisbon.md",
+        )
+    )
+    assert f"[[{acme.permalink}|Acme]]" in profile.body
+    assert f"[[{move.permalink}#when|the move]]" in profile.body
+    assert f"[[{plan.permalink}|the big plan]]" in profile.body
+    assert f"[[{profile.permalink}|Alex]]" in acme.body
+    assert f"[[{move.permalink}|the move]]" in acme.body
+    assert f"[[{acme.permalink}|Acme]]" in move.body
+    # Not imported (the agent's instructions, another user): as written.
+    assert "[soul](soul.md)" in profile.body
+    assert "[Bob](viking://user/bob/memories/profile.md)" in profile.body
+    # Code is never touched.
+    assert "`[Acme](entities/organization/acme.md)`" in profile.body
+    assert "\n[Acme](entities/organization/acme.md)\n" in profile.body.replace("\n  ", "\n")
+
+
+async def test_imported_links_resolve_in_the_vault(tmp_path: Path) -> None:
+    service = await _service(tmp_path)
+    report = await service.apply(_linked_package(), source="openviking", vault="work")
+    created = set(_created(report))
+    assert len(created) == 5
+    targets = {
+        link.target
+        for permalink in created
+        for link in iter_links((tmp_path / "vault" / f"{permalink}.md").read_text("utf-8"))
+    }
+    assert targets and targets <= created
 
 
 async def test_files_without_a_manifest_are_no_ovpack() -> None:

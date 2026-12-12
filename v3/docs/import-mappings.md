@@ -1152,6 +1152,7 @@ to `.zip`, the import tools its unzipped files).
 | entity (`category`, `name`) | titled by `name` | |
 | event (`event_name`, `summary`) | titled by `summary`, else `event_name` | The body keeps its `ChatLog` lines. `created`: the day in its path. |
 | other types (`cases`, `experiences`, ...) | titled by `name`, else the file name | |
+| link to another memory file (`[text](<path relative to the file>)` or `[text](viking://…)`, as OpenViking writes it) | `[[<permalink>\|text]]` | Points at the item that file becomes, capture or note. A link to anything the import does not bring (`soul.md`, another user's memories) and a link in code stay as written. |
 | file URI (`root.uri` + path) | `import.source_key`, `import.uri` | |
 | fields (`version`, `links`, `ranges`, ...) | `import.*` | |
 | `created_at`, `updated_at` fields, if present | `created`, `modified` | Otherwise the file's time in the zip: a package carries no other. |
