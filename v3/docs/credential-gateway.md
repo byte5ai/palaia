@@ -134,7 +134,7 @@ body streamed.
 7. **Journal and events.** Every use and refusal is journaled — time,
    credential, caller, method, host, path, status, sizes; never a body, a
    header or a query — and published as `credential.used` /
-   `credential.refused` ([events.md](events.md) §3.12).
+   `credential.refused` ([events.md](events.md) §3.13).
 
 Bodies in both directions are limited per credential (default 100 MB, at
 most 1024 MB). A request whose `Content-Length` is over the limit is refused

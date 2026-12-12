@@ -32,6 +32,12 @@ export const Backups = lazy(() =>
 export const Clients = lazy(() =>
   import("./Clients").then((m) => ({ default: m.Clients })),
 );
+export const Devices = lazy(() =>
+  import("./settings/Devices").then((m) => ({ default: m.Devices })),
+);
+export const DeviceConfirm = lazy(() =>
+  import("./settings/Devices").then((m) => ({ default: m.DeviceConfirm })),
+);
 export const Explorer = lazy(() =>
   import("./Explorer").then((m) => ({ default: m.Explorer })),
 );

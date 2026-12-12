@@ -12,6 +12,17 @@ capability a user would notice.
 
 ## Unreleased
 
+### Devices
+
+- **Sign your computers in to palaia.** Settings › Devices shows one line
+  to paste into a computer's terminal, for Mac and Linux or for Windows.
+  It installs the palaia command of your hub's version, checks that the
+  download is the published file, and signs the computer in once you
+  approve it in the dashboard, where you compare the code it shows. The
+  screen lists your computers with when they were last used; signing one
+  out takes effect at once. This is the first part of using credentials
+  you keep in palaia from scripts on your computers. (#918)
+
 ### Credentials
 
 - **Enter an API key once; your AI apps and scripts use it without seeing
@@ -78,6 +89,9 @@ capability a user would notice.
   import (for example because the server ran out of memory), it no longer
   starts that import again by itself: the import shows as stopped until you
   continue it. (#911)
+- **Large OpenViking packages stay within the server's memory.**
+  Importing one no longer holds the whole package in memory while the
+  links between its memories are worked out. (#914)
 - **Your AI can import a whole note library.** An import session takes
   any number of batches as one import, so links between notes, Notion
   databases with their pages and Logseq or Letta libraries come out as if

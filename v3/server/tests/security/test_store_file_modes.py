@@ -34,6 +34,7 @@ from palaia_hub.automations.models import NotificationAction
 from palaia_hub.automations.outbox import AutomationOutbox
 from palaia_hub.automations.store import AutomationStore
 from palaia_hub.config import config_file_path, load_config
+from palaia_hub.devices.registry import DeviceRegistry
 from palaia_hub.directory.store import DirectoryStore
 from palaia_hub.hooks.outbox import HookOutbox
 from palaia_hub.hooks.store import HookStore
@@ -113,6 +114,11 @@ def _exercise_every_store(home: Path) -> None:
     # SPEC-403 messenger
     messenger = MessengerStore(home / "messenger.db")
     messenger.close()
+
+    # SPEC-705 device registry (signed-in devices and pending sign-ins)
+    devices = DeviceRegistry(home / "devices.sqlite3")
+    devices.start_sign_in("laptop", "linux-amd64")
+    devices.close()
 
     # SPEC-307 notification centre
     notifications = NotificationStore(home / "notifications.sqlite3")

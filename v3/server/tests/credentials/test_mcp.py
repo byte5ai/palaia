@@ -302,3 +302,47 @@ async def test_prepare_without_a_backup_password_points_to_it(
     assert result.is_error
     assert "backup password" in _text(result) and "/settings/backups" in _text(result)
     assert service.store.get("github") is None
+
+
+# ------------------------------------------------------------ the real device registry
+
+
+async def test_a_device_signed_in_through_the_registry_uses_its_credential(
+    production: ProductionApp, fake_api: FakeApi, tmp_path: Path
+) -> None:
+    """W3's registry end to end: sign-in, approve, key → forward; revoke → 401."""
+    import httpx
+
+    from palaia_hub.devices import registry_for
+    from palaia_hub.devices.registry import close_registries
+
+    try:
+        registry = registry_for(tmp_path)
+        started = registry.start_sign_in("laptop", "linux-amd64")
+        registry.decide(started.user_code, approve=True)
+        outcome = registry.poll(started.device_code)
+        assert outcome.device_key is not None and outcome.device is not None
+        service = production.credential_service
+        assert service is not None
+        service.create(name="hf", preset="higgsfield", hosts=[API_HOST])
+        service.set_values("hf", {"key_id": CANARY_ID, "secret": CANARY_SECRET})
+        assert [d.id for d in service.devices.list_devices()] == [outcome.device.id]
+        await service.set_grants("hf", [Grant(kind="device", id=outcome.device.id)])
+        headers = {
+            "X-Palaia-Device": outcome.device_key,
+            "X-Palaia-Target": f"https://{API_HOST}/v1/jobs",
+        }
+        transport = httpx.ASGITransport(app=production.app)
+        async with httpx.AsyncClient(transport=transport, base_url=BASE_URL) as client:
+            used = await client.get("/gateway/v1/forward", headers=headers)
+            assert used.status_code == 200, used.text
+            assert fake_api.last().headers["authorization"] == f"Key {CANARY_ID}:{CANARY_SECRET}"
+            assert_no_canary(used.text, "the forwarded answer")
+            assert registry.list()[0].last_used_at is not None
+            registry.revoke(outcome.device.id)
+            refused = await client.get("/gateway/v1/forward", headers=headers)
+            assert refused.status_code == 401
+            assert refused.json()["error"] == "unauthenticated"
+        assert len(fake_api.seen) == 1
+    finally:
+        close_registries()

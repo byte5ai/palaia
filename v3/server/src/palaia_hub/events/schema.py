@@ -188,6 +188,13 @@ EventName = Literal[
     # never a value, a header, a body or a query string.
     "credential.used",
     "credential.refused",
+    # SPEC-705 (devices): a device picked up its key after the owner
+    # approved its sign-in, and a device was signed out (by the owner in the
+    # dashboard, or by the device itself). `data` is `{device, name,
+    # platform}` plus `by` (`owner`/`device`) on a revocation; never a
+    # device key or a sign-in code.
+    "device.signed_in",
+    "device.revoked",
     "health",
 ]
 

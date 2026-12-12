@@ -16,7 +16,7 @@
  * daily counts.
  */
 import { useEffect, useId, useMemo, useState } from "react";
-import { useOutletContext, useSearchParams } from "react-router-dom";
+import { Link, useOutletContext, useSearchParams } from "react-router-dom";
 
 import type { Column } from "../components";
 import {
@@ -332,7 +332,9 @@ function GrantsForm({
       <Field label="Devices" hint="Computers you signed in to palaia, for scripts and command-line tools.">
         <div className="stack stack--2">
           {overview.devices.length === 0 ? (
-            <InlineEmpty>No device is signed in yet. Add one on the Devices screen.</InlineEmpty>
+            <InlineEmpty>
+              No device is signed in yet. <Link to="/settings/devices">Add a device</Link>.
+            </InlineEmpty>
           ) : (
             choices(
               "device",

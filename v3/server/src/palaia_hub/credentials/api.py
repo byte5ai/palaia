@@ -21,7 +21,6 @@ from typing import Any, Literal
 from fastapi import APIRouter, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from .devices import DeviceRef
 from .models import MAX_SIZE_LIMIT_MB, Credential, Grant, GrantKind, Rule
 from .presets import PRESETS
 from .service import CredentialService, plain_error
@@ -255,14 +254,6 @@ def _journal_out(entry: JournalEntry) -> JournalEntryOut:
     return JournalEntryOut(**entry.as_dict())
 
 
-def _devices(service: CredentialService) -> list[DeviceRef]:
-    try:
-        return service.devices.list_devices()
-    except ImportError:
-        # The device registry is not part of this hub build yet.
-        return []
-
-
 def _rules(rules: list[RuleIn]) -> list[Rule]:
     try:
         return [
@@ -301,7 +292,8 @@ def build_credentials_router(service: CredentialService) -> APIRouter:
                 for p in PRESETS.values()
             ],
             devices=[
-                DeviceOut(id=d.id, name=d.name, platform=d.platform) for d in _devices(service)
+                DeviceOut(id=d.id, name=d.name, platform=d.platform)
+                for d in service.devices.list_devices()
             ],
             backup_password_set=service.backup_password_ready(),
             backup_password_url=service.backup_password_link(),

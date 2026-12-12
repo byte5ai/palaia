@@ -70,11 +70,7 @@ async def _device(service: CredentialService, request: Request) -> DeviceRef | N
     presented = request.headers.get(DEVICE_HEADER, "").strip()
     if not presented:
         return None
-    try:
-        return await service.devices.verify(presented)
-    except ImportError:
-        # No device registry in this hub build: nothing can be verified.
-        return None
+    return await service.devices.verify(presented)
 
 
 def build_gateway_router(service: CredentialService) -> APIRouter:
