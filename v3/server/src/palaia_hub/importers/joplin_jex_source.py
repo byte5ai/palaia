@@ -76,10 +76,16 @@ _ID_FILE_RE = re.compile(r"(?:^|/)(?P<id>[0-9a-fA-F]{32})\.md$")
 _ID_RE = re.compile(r"^[0-9a-fA-F]{32}$")
 _PROPERTY_RE = re.compile(r"^(?P<key>[A-Za-z_][A-Za-z0-9_]*):(?P<value>.*)$")
 _TYPE_LINE_RE = re.compile(r"(?:^|\n)type_: ?\d+\s*$")
-#: ``[text](:/id)`` / ``![alt](:/id)``, optionally ``:/id#anchor``.
+#: ``[text](:/id)`` / ``![alt](:/id)``, optionally ``:/id#anchor``. An
+#: anchor (a heading's slug) holds no ``[``: one that never closes ends where
+#: the next link starts, instead of every later link scanning on to the end
+#: of the text, which is quadratic in it (rc16 review).
 _ITEM_LINK_RE = re.compile(
-    r"(?P<bang>!?)\[(?P<text>[^\[\]\n]*)\]\(:/(?P<id>[0-9a-fA-F]{32})(?P<anchor>#[^)\s]*)?\)"
+    r"(?P<bang>!?)\[(?P<text>[^\[\]\n]*)\]\(:/(?P<id>[0-9a-fA-F]{32})(?P<anchor>#[^)\s\[]*)?\)"
 )
+#: An HTML image tag, and the item it shows (``src=":/id"``).
+_IMG_TAG_RE = re.compile(r"<img\b[^>]*>", re.IGNORECASE)
+_IMG_ITEM_RE = re.compile(r"\bsrc=[\"']:/([0-9a-fA-F]{32})[\"']", re.IGNORECASE)
 
 ENCRYPTED_REASON = (
     "encrypted with Joplin's end-to-end encryption; export again from a Joplin app "
@@ -330,13 +336,25 @@ def _html_body(note: JoplinItem, export: _Export, plans: dict[str, _Planned]) ->
 
     # Joplin's HTML notes link items as src=":/id" / href=":/id": make them
     # Markdown links first, so the shared rewrite below resolves them.
-    html = re.sub(
-        r"<img\b[^>]*?\bsrc=[\"']:/([0-9a-fA-F]{32})[\"'][^>]*>",
-        lambda m: f"[image](:/{m.group(1)})",
-        note.body,
-        flags=re.IGNORECASE,
-    )
-    return enml_to_markdown(html, Hooks(media=media, note_link=note_link, task_group=task_group))
+    hooks = Hooks(media=media, note_link=note_link, task_group=task_group)
+    return enml_to_markdown(_item_images(note.body), hooks)
+
+
+def _item_images(html: str) -> str:
+    """``html`` with each ``<img src=":/id">`` as ``[image](:/id)``.
+
+    Only the text up to its last ``>`` is searched: there, every tag that
+    starts runs to a ``>`` and closes, so no part of it is scanned again
+    from a later ``<img`` (an unclosed tag scanned to the end of the text
+    from each one is quadratic in it, rc16 review).
+    """
+
+    def image(match: re.Match[str]) -> str:
+        item = _IMG_ITEM_RE.search(match.group(0))
+        return f"[image](:/{item.group(1)})" if item else match.group(0)
+
+    cut = html.rfind(">") + 1
+    return _IMG_TAG_RE.sub(image, html[:cut]) + html[cut:]
 
 
 def _map_note(
