@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 
 	"github.com/byte5ai/palaia/v3/device/internal/devca"
 	"github.com/byte5ai/palaia/v3/device/internal/helper"
@@ -88,6 +89,17 @@ func (r *Runner) Run(ctx context.Context, args []string) (int, error) {
 		return ExitSetupFailed, &SetupError{err}
 	}
 
+	if runtime.GOOS == "windows" {
+		files.CurlHome = dir
+		exeDir := ""
+		if p, err := exec.LookPath("curl"); err == nil {
+			exeDir = filepath.Dir(p)
+		}
+		finder := curlrcFinder{getenv: os.Getenv, exists: fileExists, exeDir: exeDir, windows: true}
+		if err := writeCurlHome(dir, files.Bundle, finder); err != nil {
+			return ExitSetupFailed, &SetupError{fmt.Errorf("cannot prepare curl's settings for this run: %w", err)}
+		}
+	}
 	env := ChildEnv(os.Environ(), h.URL(), files, cfg.Credentials)
 	if r.BeforeStart != nil {
 		r.BeforeStart(env, files)
@@ -116,6 +128,15 @@ func (r *Runner) Run(ctx context.Context, args []string) (int, error) {
 	started(cmd)
 	err = cmd.Wait()
 	return exitCode(cmd, err), nil
+}
+
+func fileExists(p string) bool {
+	f, err := os.Open(p)
+	if err != nil {
+		return false
+	}
+	_ = f.Close()
+	return true
 }
 
 // lookPath finds the command on the child's PATH.

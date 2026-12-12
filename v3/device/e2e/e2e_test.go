@@ -238,8 +238,15 @@ func TestDeviceProgram(t *testing.T) {
 		if env["NODE_EXTRA_CA_CERTS"] == "" || env["NODE_EXTRA_CA_CERTS"] == bundle {
 			t.Errorf("NODE_EXTRA_CA_CERTS=%q", env["NODE_EXTRA_CA_CERTS"])
 		}
+		// Windows only: curl.exe gets the bundle through CURL_HOME's .curlrc.
+		if (runtime.GOOS == "windows") != (env["CURL_HOME"] != "") {
+			t.Errorf("CURL_HOME=%q on %s", env["CURL_HOME"], runtime.GOOS)
+		}
 		// The trust files exist only while the run lasts.
-		for _, f := range []string{bundle, env["NODE_EXTRA_CA_CERTS"]} {
+		for _, f := range []string{bundle, env["NODE_EXTRA_CA_CERTS"], env["CURL_HOME"]} {
+			if f == "" {
+				continue
+			}
 			if _, err := os.Stat(f); !os.IsNotExist(err) {
 				t.Errorf("%s still exists after the run (%v)", f, err)
 			}
@@ -293,6 +300,36 @@ func TestDeviceProgram(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("a curlrc of the person still applies", func(t *testing.T) {
+		var curl *client
+		for i := range clients {
+			if clients[i].name == "curl" {
+				curl = &clients[i]
+			}
+		}
+		if curl == nil {
+			t.Skip("curl not selected")
+		}
+		name := ".curlrc"
+		if runtime.GOOS == "windows" {
+			name = "_curlrc"
+		}
+		own := filepath.Join(dev.home, name)
+		if err := os.WriteFile(own, []byte("header = \"X-Own-Curlrc: applied\"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		defer os.Remove(own)
+		before := apiSeen.count()
+		r := dev.run(t, "", nil, curl.api("https://"+boundHost+"/v1/motions")...)
+		if r.code != 0 || !strings.Contains(r.stdout, apiMarker) {
+			t.Fatalf("exit %d\n%s\n%s", r.code, r.stdout, r.stderr)
+		}
+		got := apiSeen.all()[before:]
+		if len(got) != 1 || got[0].Header.Get("X-Own-Curlrc") != "applied" {
+			t.Errorf("the own curlrc did not apply: %+v", got)
+		}
+	})
 
 	// The two Linux criteria need host names that resolve to this machine
 	// without touching /etc/hosts; *.localhost does (RFC 6761).

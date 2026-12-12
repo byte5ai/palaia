@@ -16,6 +16,9 @@ import (
 type Files struct {
 	Bundle string // system roots + device CA
 	CA     string // device CA only
+	// CurlHome, Windows only: the per-run CURL_HOME whose .curlrc names
+	// Bundle (see curlrc.go). Empty elsewhere.
+	CurlHome string
 }
 
 // ChildEnv returns base with exactly these set (and nothing else changed):
@@ -36,6 +39,9 @@ func childEnv(base []string, proxyURL string, f Files, creds []hub.Credential, f
 		"CURL_CA_BUNDLE":      f.Bundle,
 		"NODE_EXTRA_CA_CERTS": f.CA,
 		"NODE_USE_ENV_PROXY":  "1",
+	}
+	if f.CurlHome != "" {
+		set["CURL_HOME"] = f.CurlHome
 	}
 	for _, c := range creds {
 		for name, placeholder := range c.Env {

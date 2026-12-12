@@ -158,22 +158,25 @@ func curlClient(t *testing.T) []client {
 		missing(t, "curl")
 	}
 	if runtime.GOOS == "windows" {
-		// Windows' own curl.exe uses Schannel, and curl deliberately ignores
-		// CURL_CA_BUNDLE and SSL_CERT_FILE with Schannel (src/tool_operate.c,
-		// cacertpaths): only --cacert sets its trust. So on Windows the
-		// command names the bundle palaia provides; the test below shows
-		// that without it the request fails safely.
-		ps := func(extra string) func(url string) []string {
+		// Windows' own curl.exe uses Schannel and ignores CURL_CA_BUNDLE;
+		// palaia run hands it the bundle through CURL_HOME's .curlrc
+		// (internal/run/curlrc.go). The header is built from the
+		// environment inside PowerShell, so curl gets the placeholder from
+		// where programs read it. `-q` first skips every curlrc: then the
+		// request must fail without anything reaching the API.
+		if out, err := exec.Command(curl, "--version").Output(); err == nil {
+			t.Logf("%s", strings.SplitN(string(out), "\n", 2)[0])
+		}
+		ps := func(first string) func(url string) []string {
 			return func(url string) []string {
 				return []string{"powershell", "-NoProfile", "-Command",
-					"Write-Output ('ENV HF_KEY=' + $env:HF_KEY); $a = & '" + curl + "' -sS " + extra +
+					"Write-Output ('ENV HF_KEY=' + $env:HF_KEY); $a = & '" + curl + "' " + first + "-sS " +
 						"-H ('Authorization: Key ' + $env:HF_KEY) '" + url + "' 2>&1; Write-Output ('ANSWER ' + ($a -join ' ')); exit $LASTEXITCODE"}
 			}
 		}
-		withCA := ps("--cacert $env:CURL_CA_BUNDLE ")
 		return []client{
-			{name: "curl", api: withCA, get: withCA, trustsBundle: true, header: "authorization"},
-			{name: "curl-schannel-env-only", api: ps(""), header: "authorization", failsSafely: true},
+			{name: "curl", api: ps(""), get: ps(""), trustsBundle: true, header: "authorization"},
+			{name: "curl-without-curlrc", api: ps("-q "), header: "authorization", failsSafely: true},
 		}
 	}
 	c := func(url string) []string {

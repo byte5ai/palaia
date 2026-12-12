@@ -37,7 +37,7 @@ palaia version
    `HTTPS_PROXY`, `https_proxy`, `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`,
    `CURL_CA_BUNDLE` (roots + CA), `NODE_EXTRA_CA_CERTS` (CA),
    `NODE_USE_ENV_PROXY=1`, and each granted credential's `env` names with
-   their placeholders.
+   their placeholders. On Windows also `CURL_HOME` (next section).
 6. Passes `SIGINT`, `SIGTERM`, `SIGHUP`, `SIGQUIT`, `SIGUSR1`, `SIGUSR2` on
    to the child (a Ctrl+C typed at the terminal already reaches it, so it is
    not sent twice); on Windows the console delivers Ctrl+C to both. Exits
@@ -50,17 +50,24 @@ otherwise the OS bundle (Linux: the same files Go's `crypto/x509` reads;
 macOS: `/etc/ssl/cert.pem`, else the system root keychain; Windows: the
 `ROOT` certificate store).
 
-## Programs that need one more step
+## curl on Windows
 
-Most HTTP clients take their trust from the variables above. Two kinds do
-not, and fail without ever sending the real value:
+Windows' own `curl.exe` uses Schannel, and curl deliberately ignores
+`CURL_CA_BUNDLE` and `SSL_CERT_FILE` with Schannel (curl's
+`src/tool_operate.c`, `cacertpaths`). It does read `cacert` from its config
+file, the same as `--cacert`, and looks for that file in `CURL_HOME` first
+(`src/tool_findfile.c`). So on Windows `palaia run` sets `CURL_HOME` to the
+per-run folder, whose `.curlrc` names the per-run bundle and then repeats
+your own curlrc word for word (found in curl's own order), so your settings
+still apply; a `cacert` of your own wins. `.netrc` does not depend on
+`CURL_HOME` (`lib/netrc.c`). `curl -q` skips every curlrc, and then the
+request fails without anything reaching the service.
 
-- **Windows' own `curl.exe`** uses Schannel, and curl deliberately ignores
-  `CURL_CA_BUNDLE` and `SSL_CERT_FILE` with Schannel (curl's
-  `src/tool_operate.c`, `cacertpaths`). Name the bundle:
-  `palaia run -- powershell -Command "curl.exe --cacert $env:CURL_CA_BUNDLE https://…"`.
-- **Go programs built with Go older than 1.27** on macOS and Windows use the
-  OS verifier and ignore `SSL_CERT_FILE` (Go 1.27 reads it there too).
+## Go programs built with an older Go
+
+Go programs built with Go older than 1.27 use the OS verifier on macOS and
+Windows and ignore `SSL_CERT_FILE` (Go 1.27 reads it there too). They fail
+without sending the real value.
 
 ## Where the device key is kept
 

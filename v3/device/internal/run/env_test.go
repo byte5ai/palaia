@@ -55,7 +55,7 @@ func TestChildEnvSetsExactlyTheSpecVariables(t *testing.T) {
 func TestChildEnvOnWindowsTreatsNamesWithoutCase(t *testing.T) {
 	base := []string{"Path=C:\\Windows", "hf_key=old", "Https_Proxy=http://corp"}
 	creds := []hub.Credential{{Env: map[string]string{"HF_KEY": "palaia:x"}}}
-	env := childEnv(base, "http://p", Files{"b", "c"}, creds, true)
+	env := childEnv(base, "http://p", Files{Bundle: "b", CA: "c", CurlHome: `C:\run`}, creds, true)
 	count := func(name string) int {
 		n := 0
 		for _, kv := range env {
@@ -71,7 +71,8 @@ func TestChildEnvOnWindowsTreatsNamesWithoutCase(t *testing.T) {
 			t.Errorf("%s appears %d times: %v", name, count(name), env)
 		}
 	}
-	if !slices.Contains(env, "HF_KEY=palaia:x") || !slices.Contains(env, "HTTPS_PROXY=http://p") {
+	if !slices.Contains(env, "HF_KEY=palaia:x") || !slices.Contains(env, "HTTPS_PROXY=http://p") ||
+		!slices.Contains(env, `CURL_HOME=C:\run`) {
 		t.Errorf("values not set: %v", env)
 	}
 }
