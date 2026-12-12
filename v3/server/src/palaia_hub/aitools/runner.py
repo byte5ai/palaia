@@ -14,9 +14,12 @@ order:
    (:class:`HelperSessionRunner`); ``api`` runs the provider API with the
    key from the secret store (:class:`~palaia_hub.aitools.api_runner.
    ApiSessionRunner`).
-3. **The old default** — ``curator.enabled: true`` with no model chosen:
-   ``claude -p`` on the machine the hub runs on (source installs).
-4. Otherwise **idle**: no session at all (:meth:`ModelSessionRunner.active`
+3. **"No model"** saved in Settings > Model (``choice: none`` in
+   ``config.yaml``): **idle**, whatever ``curator.enabled`` says.
+4. **The old default** — ``curator.enabled: true`` and no model ever chosen
+   (no ``model.choice`` in ``config.yaml``): ``claude -p`` on the machine
+   the hub runs on (source installs).
+5. Otherwise **idle**: no session at all (:meth:`ModelSessionRunner.active`
    is what the curator's scheduler asks before every pass).
 
 The choice is read live from a :class:`ModelSelection`, the one object
@@ -206,7 +209,8 @@ class ModelSessionRunner:
         command: runs the configured command (override or old default).
         override: :func:`runner_override` for this hub's config.
         default_enabled: ``curator.enabled`` — whether, with no model
-            chosen, the old default command runs (else: idle).
+            ever chosen, the old default command runs (else: idle). A saved
+            "No model" (:attr:`ModelSettings.declined`) stays idle.
         tokens: where short-lived session tokens are minted. ``None`` keeps
             the request's own token (see the module docstring).
         scopes: the scopes a session token carries, asked per session (the
@@ -254,9 +258,11 @@ class ModelSessionRunner:
     def resolve(self) -> Resolution:
         if self.override:
             return "override"
-        choice = self.selection.current.choice
-        if choice in ("tool", "api"):
-            return choice
+        current = self.selection.current
+        if current.choice in ("tool", "api"):
+            return current.choice
+        if current.declined:
+            return "idle"
         if self.default_enabled:
             return "default"
         return "idle"

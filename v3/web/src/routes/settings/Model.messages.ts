@@ -27,6 +27,8 @@ export const modelMessages = defineMessages("model", {
     toolSignedIn: "Signed in",
     toolNotInstalled: "Not installed",
     toolSignedOut: "Installed, not signed in",
+    toolSignInUnknown:
+      "Installed. Couldn't check the sign-in just now: choose Check again",
     toolChecking: "Being checked: making sure it can be kept to palaia's own tools",
     toolCannotConfine: (reason: string) => `Can't be used: ${reason}`,
     toolCannotConfineNoReason: "Can't be used: palaia can't keep it from running other programs",
@@ -57,6 +59,9 @@ export const modelMessages = defineMessages("model", {
     limitReachedTitle: "Spending limit reached",
     limitReachedText:
       "No runs until next month, unless you raise the limit.",
+    usageUnreadableTitle: "Spending so far can't be read",
+    usageUnreadableText:
+      "palaia can't read what the API key has cost this month, so it makes no runs with the API key until it can. You can choose an AI tool or no model in the meantime.",
     noneTitle: "No model – don't tidy up",
     noneText: "palaia keeps your memories as they are. You can choose a model later in Settings.",
     save: "Save",
@@ -89,6 +94,8 @@ export const modelMessages = defineMessages("model", {
     toolSignedIn: "Angemeldet",
     toolNotInstalled: "Nicht installiert",
     toolSignedOut: "Installiert, nicht angemeldet",
+    toolSignInUnknown:
+      "Installiert. Die Anmeldung ließ sich gerade nicht prüfen: wähle „Erneut prüfen“",
     toolChecking: "Wird geprüft: ob es sich auf palaias eigene Werkzeuge beschränken lässt",
     toolCannotConfine: (reason: string) => `Nicht nutzbar: ${reason}`,
     toolCannotConfineNoReason: "Nicht nutzbar: palaia kann es nicht davon abhalten, andere Programme zu starten",
@@ -119,6 +126,9 @@ export const modelMessages = defineMessages("model", {
       `${month}: ${cost} von ${limit} verbraucht, ${runs} ${runs === 1 ? "Lauf" : "Läufe"}.`,
     limitReachedTitle: "Ausgabenlimit erreicht",
     limitReachedText: "Bis zum nächsten Monat keine Läufe mehr, außer du erhöhst das Limit.",
+    usageUnreadableTitle: "Bisherige Ausgaben nicht lesbar",
+    usageUnreadableText:
+      "palaia kann nicht lesen, was der API-Schlüssel diesen Monat gekostet hat. Bis das wieder geht, macht es keine Läufe mit dem Schlüssel. Du kannst solange ein KI-Werkzeug oder kein Modell wählen.",
     noneTitle: "Kein Modell – nicht aufräumen",
     noneText:
       "palaia lässt deine Erinnerungen, wie sie sind. Ein Modell kannst du später in den Einstellungen wählen.",

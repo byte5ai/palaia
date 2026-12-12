@@ -24,7 +24,7 @@ files = ["server/src"]
 # embedding backend and the KNN extension loader). Their surfaces are used
 # behind our own typed wrappers in palaia_hub.index.
 [[tool.mypy.overrides]]
-module = ["sqlite_vec.*", "fastembed.*"]
+module = ["sqlite_vec.*", "fastembed.*", "pyrage.*"]
 ignore_missing_imports = true
 
 [tool.uv]

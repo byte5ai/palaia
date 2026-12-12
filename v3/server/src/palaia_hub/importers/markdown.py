@@ -61,9 +61,16 @@ MARKDOWN_SUFFIXES = frozenset({".md", ".markdown"})
 
 NOT_A_NOTE_REASON = "not a Markdown note; this import takes Markdown notes only"
 EMPTY_REASON = "empty file; nothing to import"
-MALFORMED_REASON = "frontmatter fence present but unparseable; fix the source YAML and re-run"
+MALFORMED_REASON = (
+    f"frontmatter fence present but unparseable ({fm.UNREADABLE_CAUSES}); "
+    f"fix the source YAML and re-run"
+)
 
-_FENCE_RE = re.compile(r"^\s{0,3}(`{3,}|~{3,})")
+_FENCE_RE = re.compile(r"(`{3,}|~{3,})(.*)$")
+#: A list-item marker (``-``, ``+``, ``*``, ``1.``, ``1)``) and the spaces
+#: after it, at the start of a line's remaining text.
+_LIST_MARKER_RE = re.compile(r"( *)([-+*]|\d{1,9}[.)])( +|$)")
+_THEMATIC_BREAK_RE = re.compile(r" {0,3}([-*_])(?: *\1){2,} *$")
 _INLINE_CODE_RE = re.compile(r"`[^`\n]*`")
 _HEADING_RE = re.compile(r"^#\s+(.+?)\s*#*\s*$")
 # Obsidian's tag rule (help.obsidian.md "Tags"): letters, digits, `_`, `-`,
@@ -152,6 +159,22 @@ def stem(path: str) -> str:
 
 def folder(path: str) -> str:
     return path.rsplit("/", 1)[0] if "/" in path else ""
+
+
+#: The first folder of an AI tool's file from outside the home folder: the
+#: migration guide has ``/srv/app/CLAUDE.md`` sent as
+#: ``@root/srv/app/CLAUDE.md``, so it never shares a path, and with it an
+#: identity, with ``~/srv/app/CLAUDE.md`` (sent as ``srv/app/CLAUDE.md``).
+OUTSIDE_HOME = "@root"
+
+
+def shown_folder(path: str) -> str:
+    """:func:`folder` as a person reads it: a folder outside the home folder
+    as its full path (``@root/srv/app`` is ``/srv/app``)."""
+    where = folder(path)
+    if where == OUTSIDE_HOME or where.startswith(f"{OUTSIDE_HOME}/"):
+        return "/" + where[len(OUTSIDE_HOME) + 1 :]
+    return where
 
 
 def in_hidden_folder(path: str) -> bool:
@@ -355,19 +378,101 @@ def markdown_doc(
 # ---------------------------------------------------------------- body text
 
 
+class _FenceTracker:
+    """Which lines are fenced code, following CommonMark's container rules.
+
+    A fence may open a list item (``- ```python``, how Logseq writes every
+    code block, also nested and in ordered lists) and is closed by a fence
+    indented under the item. Text outside a fence is not code: an indented
+    line, or one inside a list item whose content column it does not reach,
+    is not a fence.
+    """
+
+    def __init__(self) -> None:
+        #: Content column of each open list item, outermost first.
+        self._items: list[int] = []
+        #: The open fence: (marker, container column), or ``None``.
+        self._fence: tuple[str, int] | None = None
+        self._paragraph = False
+
+    def in_code(self, line: str) -> bool:
+        """Whether ``line`` is a fence line or inside a fenced block."""
+        text = line.expandtabs(4)
+        blank = not text.strip()
+        if self._fence is not None:
+            marker, column = self._fence
+            indent = len(text) - len(text.lstrip(" "))
+            if blank or indent >= column:
+                if not blank and indent - column <= 3:
+                    close = _FENCE_RE.match(text.lstrip(" "))
+                    if (
+                        close
+                        and close.group(1)[0] == marker[0]
+                        and len(close.group(1)) >= len(marker)
+                        and not close.group(2).strip()
+                    ):
+                        self._fence = None
+                return True
+            # The item holding the fence ended: the fence ends with it.
+            self._fence = None
+        if blank:
+            self._paragraph = False
+            return False
+        indent = len(text) - len(text.lstrip(" "))
+        items = list(self._items)
+        while items and indent < items[-1]:
+            items.pop()
+        column = items[-1] if items else 0
+        rest, opened = self._markers(text, column, items)
+        # Past a list marker the remaining text is measured from the item's
+        # content; otherwise from the enclosing item's content column.
+        lead = len(rest) - len(rest.lstrip(" ")) - (0 if opened else column)
+        fence = _FENCE_RE.match(rest.lstrip(" ")) if lead <= 3 else None
+        if fence and fence.group(1)[0] == "`" and "`" in fence.group(2):
+            fence = None  # an inline code span, not a fence
+        if opened or fence:
+            self._items = items
+            self._paragraph = False
+        elif not self._paragraph:
+            self._items = items
+        # else: a lazy continuation line keeps its list items open
+        if fence:
+            self._fence = (fence.group(1), self._items[-1] if self._items else 0)
+            return True
+        self._paragraph = bool(rest.strip())
+        return False
+
+    @staticmethod
+    def _markers(text: str, column: int, items: list[int]) -> tuple[str, bool]:
+        """Open the list items ``text`` starts; return the rest and whether any."""
+        opened = False
+        rest = text
+        offset = 0
+        while True:
+            if _THEMATIC_BREAK_RE.match(rest):
+                break
+            marker = _LIST_MARKER_RE.match(rest)
+            if not marker or len(marker.group(1)) + offset - column > 3:
+                break
+            spaces = len(marker.group(3))
+            width = len(marker.group(1)) + len(marker.group(2))
+            gap = spaces if 1 <= spaces <= 4 else 1
+            offset += width + gap
+            column = offset
+            items.append(column)
+            opened = True
+            rest = rest[width + spaces :] if spaces <= 4 else rest[width + 1 :]
+            if not rest.strip():
+                break
+        return rest, opened
+
+
 def code_free_lines(text: str) -> Iterator[str]:
     """The lines of ``text`` outside fenced code blocks."""
-    fence: str | None = None
+    tracker = _FenceTracker()
     for line in text.split("\n"):
-        match = _FENCE_RE.match(line)
-        if fence is not None:
-            if match and match.group(1)[0] == fence[0] and len(match.group(1)) >= len(fence):
-                fence = None
-            continue
-        if match:
-            fence = match.group(1)
-            continue
-        yield line
+        if not tracker.in_code(line):
+            yield line
 
 
 def _mask_code(line: str) -> str:
@@ -450,7 +555,10 @@ class LinkIndex:
             return self.relative(name, from_path)
         name = name.lstrip("/")
         key = _strip_suffix(name).lower()
-        exact = self._paths.get(key)
+        # The written path first: with an extension it names one file
+        # (``a.markdown`` next to ``a.md``); the extension-less key is the
+        # fallback for ``[[a]]``.
+        exact = self._paths.get(name.lower()) or self._paths.get(key)
         if exact is not None:
             return exact
         relative = self.relative(name, from_path)
@@ -468,7 +576,7 @@ class LinkIndex:
         joined = posixpath.normpath(posixpath.join(folder(from_path), href))
         if joined.startswith("../") or joined == "..":
             return None
-        return self._paths.get(_strip_suffix(joined).lower()) or self._paths.get(joined.lower())
+        return self._paths.get(joined.lower()) or self._paths.get(_strip_suffix(joined).lower())
 
     def markdown(self, href: str, from_path: str) -> tuple[LinkTarget, str | None] | None:
         """The note a Markdown link destination names, plus its ``#anchor``."""
@@ -522,19 +630,11 @@ def rewrite_links(
     grammar has no ``\\|``).
     """
     out: list[str] = []
-    fence: str | None = None
+    tracker = _FenceTracker()
     for line in body.split("\n"):
-        match = _FENCE_RE.match(line)
-        if fence is not None:
-            if match and match.group(1)[0] == fence[0] and len(match.group(1)) >= len(fence):
-                fence = None
-            out.append(line)
-            continue
-        if match:
-            fence = match.group(1)
-            out.append(line)
-            continue
-        out.append(_rewrite_line(line, wiki, markdown, alias_left))
+        out.append(
+            line if tracker.in_code(line) else _rewrite_line(line, wiki, markdown, alias_left)
+        )
     return "\n".join(out)
 
 
@@ -649,25 +749,27 @@ class MarkdownSource:
     def map(
         self, items: Sequence[SourceItem], options: ImportOptions
     ) -> Iterator[MappedNote | SkippedItem]:
+        """Two passes over the notes, so memory never holds them all (an
+        export may be gigabytes; rc16 review): the first learns where each
+        note lands and the names links use, the second reads the notes
+        again and yields them with their links rewritten, one at a time.
+        ``collect`` is a pure function of the items, so both passes see the
+        same notes in the same order."""
         ordered = sorted(items, key=lambda item: path_sort_key(item.path))
-        entries = list(self.collect(ordered, options))
-        built: list[tuple[Doc, MappedNote] | SkippedItem] = []
         index = LinkIndex()
-        for entry in entries:
+        for entry in self.collect(ordered, options):
             if isinstance(entry, SkippedItem):
-                built.append(entry)
                 continue
             note = self._build(entry, options)
-            built.append((entry, note))
             if entry.linkable and note.destination == "note":
                 index.add(entry.path, note.permalink, entry.link_names)
                 index.add_blocks(entry.path, entry.blocks)
-        for result in built:
-            if isinstance(result, SkippedItem):
-                yield result
+        for entry in self.collect(ordered, options):
+            if isinstance(entry, SkippedItem):
+                yield entry
                 continue
-            doc, note = result
-            body = self.link_body(doc, note.body, index)
+            note = self._build(entry, options)
+            body = self.link_body(entry, note.body, index)
             yield note if body == note.body else dataclasses.replace(note, body=body)
 
     def _build(self, doc: Doc, options: ImportOptions) -> MappedNote:
@@ -702,6 +804,7 @@ __all__ = [
     "EMPTY_REASON",
     "MALFORMED_REASON",
     "NOT_A_NOTE_REASON",
+    "OUTSIDE_HOME",
     "SEMANTIC_KEYS",
     "TAXONOMY_TYPES",
     "Absorbed",
@@ -725,6 +828,7 @@ __all__ = [
     "read_note",
     "rewrite_links",
     "short_hash",
+    "shown_folder",
     "stem",
     "unique",
 ]

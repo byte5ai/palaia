@@ -78,6 +78,21 @@ jobs:
       - name: mypy
         run: uv run mypy server/src
 
+      - name: Install age (backup encryption test)
+        # SPEC-705: server/tests/backup/test_encrypted_backups.py decrypts an
+        # archive with the real `age` command and fails in CI without it.
+        # Pinned release, checked against its SHA-256 before use.
+        env:
+          AGE_VERSION: v1.3.2
+          AGE_SHA256: cbe24006683f8eb669266162894b9a522a1af52f2665fbc63a4bb032ed26ac10
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/age.tar.gz" \
+            "https://github.com/FiloSottile/age/releases/download/${AGE_VERSION}/age-${AGE_VERSION}-linux-amd64.tar.gz"
+          echo "${AGE_SHA256}  $RUNNER_TEMP/age.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/age.tar.gz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/age" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/age/age" --version
+
       - name: pytest (full suite)
         # Every server test, the `integration` ones included — the PR lane
         # in v3-ci.yml leaves those out. SPEC-113's e2e scenarios have their
@@ -372,3 +387,18 @@ jobs:
         run: |
           npm ci
           bash ../../../.github/scripts/report-audit.sh "npm audit (mcpb tooling)" npm audit
+
+      # SPEC-701: the AI tools' official installers (the host helper's table,
+      # which the dashboard's Install button runs) still answer with a shell
+      # script. The regular check of the vendors, here instead of on a
+      # schedule (CI standard, cost rule 7, issue #841); v3-ai-tools-probe.yml
+      # runs the same probe on every pull request that changes the table.
+      # Reported like the advisories above, never gating: a vendor being down
+      # must not hold up a release.
+      - name: AI tools installer URLs (SPEC-701)
+        continue-on-error: true
+        run: |
+          if ! python3 -I v3/tools/check_ai_tool_installers.py; then
+            echo "::warning title=AI tools installers::an installer URL no longer answers with a shell script, see this step's log"
+            exit 1
+          fi

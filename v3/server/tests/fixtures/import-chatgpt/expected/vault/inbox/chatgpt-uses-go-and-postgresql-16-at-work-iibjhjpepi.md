@@ -8,7 +8,7 @@ modified: '2025-06-20T00:00:00Z'
 origin: {client: palaia-import}
 status: uncurated
 capture_id: cap-7711be255d
-import: {source: chatgpt, source_path: chatgpt-memory.md, source_key: 'memory:81593c0538b4f4d5de54', created_original: '2025-06-20', updated_original: '2025-06-20', line: 17, category: Tools and languages}
+import: {source: chatgpt, source_path: chatgpt-memory.md, source_key: 'memory:81593c0538b4f4d5de54', created_original: '2025-06-20', updated_original: '2025-06-20', line: 17, category: Tools and languages, content_digest: 35bf5baf57b598e2}
 ---
 
 Uses Go and PostgreSQL 16 at work.

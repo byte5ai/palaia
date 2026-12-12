@@ -1,9 +1,9 @@
 """Issue #353: outbound response caps are enforced while the body is read.
 
-The registry client, the curated index and the update check all cap the
-size of what they fetch — but each read the whole body first and compared
-its length afterwards, so a hostile or broken host could make the hub
-buffer gigabytes before rejecting them. :func:`get_bounded` refuses a
+The curated index and the update check both cap the size of what they
+fetch — but each read the whole body first and compared its length
+afterwards, so a hostile or broken host could make the hub buffer
+gigabytes before rejecting them. :func:`get_bounded` refuses a
 ``Content-Length`` over the cap before reading a byte, and abandons a
 stream the moment the received count crosses it.
 """
@@ -18,7 +18,6 @@ import httpx
 import pytest
 
 from palaia_hub.market.curated import CuratedIndexClient, _FetchFailure
-from palaia_hub.registry.client import RegistryClient, RegistryOfflineError
 from palaia_hub.security.bounded_fetch import ResponseTooLargeError, get_bounded
 from palaia_hub.update import _CheckFailed, _get_registry_json
 
@@ -97,20 +96,7 @@ async def test_an_error_status_is_returned_without_reading_its_body() -> None:
     assert stream.served == 0
 
 
-# ------------------------------------------------- the three callers use it
-
-
-async def test_the_registry_client_stops_reading_an_oversized_page(tmp_path: Path) -> None:
-    stream = _EndlessStream(chunks=1000)
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, stream=stream)
-
-    async with _client(httpx.MockTransport(handler)) as http:
-        client = RegistryClient(client=http, cache_dir=tmp_path, max_bytes=4096)
-        with pytest.raises(RegistryOfflineError, match="too large"):
-            await client.search("anything")
-    assert stream.served <= 5 * 1024
+# --------------------------------------------------- the callers use it
 
 
 async def test_the_curated_index_stops_reading_an_oversized_document(tmp_path: Path) -> None:

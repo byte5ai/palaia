@@ -1,12 +1,23 @@
 #!/usr/bin/env python3
-"""Does a final release also move the `beta` tag? (SPEC-501 amendment 2026-12-09)
+"""The channel tags `beta` and `stable` move only forward (SPEC-501 amendment 2026-12-09)
 
-`v3-release.yml` publishes a final release under `stable`. A hub on the beta
-channel already offers the newer of `stable` and `beta`, but a plain
-`docker pull ghcr.io/byte5ai/palaia:beta` reads `beta` alone — so a final
-release also moves `beta` when it is newer than the version `beta` carries
-now. This script is the two halves of that decision, standard library only
-(the release runner has no project environment):
+`v3-release.yml` publishes a final release under `stable`, and every release
+under `beta`: a hub on the beta channel already offers the newer of `stable`
+and `beta`, but a plain `docker pull ghcr.io/byte5ai/palaia:beta` reads
+`beta` alone, so `beta` is "the newest of both". A channel tag moves to a
+release only when that release is newer than what the tag carries right
+then: release builds that run side by side never move a channel back
+(issue #805). Standard library only (the release runner has no project
+environment):
+
+    python3 v3/tools/beta_follows_release.py promote --image ghcr.io/byte5ai/palaia \
+        --channel beta --version 3.1.0 --source ghcr.io/byte5ai/palaia@sha256:<digest>
+
+reads the channel's version now, and when `--version` is newer, points the
+channel at `--source` (the release's own image index, copied as it is with
+`docker buildx imagetools create`) and reads it back. The workflow runs it
+in one concurrency group, so no other promotion moves the tag between the
+read and the push. Exit 2 on any failure.
 
     python3 v3/tools/beta_follows_release.py read --image ghcr.io/byte5ai/palaia --tag beta
 
@@ -16,12 +27,9 @@ annotation, else the first linux platform child's), or nothing when the tag
 is not published (HTTP 404). Exit 2 on any other failure: a release must not
 guess.
 
-    python3 v3/tools/beta_follows_release.py newer <release> <current beta>
-
-exits 0 when `<release>` is newer than `<current beta>` by SemVer precedence
-— or `<current beta>` is empty (no `beta` yet) — and 1 otherwise. The
-ordering is the hub's own (`palaia_hub.update._parse_version`);
-`server/tests/test_release_workflow.py` checks the two agree.
+"Newer" is SemVer precedence, the hub's own ordering
+(`palaia_hub.update._parse_version`); `server/tests/test_release_workflow.py`
+checks the two agree.
 """
 
 from __future__ import annotations
@@ -29,6 +37,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import subprocess
 import sys
 import urllib.error
 import urllib.parse
@@ -60,6 +69,18 @@ Fetch = Callable[[str, dict[str, str]], tuple[int, bytes]]
 
 class ReadError(Exception):
     """The tag's version could not be read (anything but "not published")."""
+
+
+class PromoteError(Exception):
+    """A channel tag could not be moved, or reads back another version."""
+
+
+#: ``push(target, source)`` — points the tag ``target`` at ``source``; the
+#: seam the tests replace.
+Push = Callable[[str, str], None]
+
+_CHANNELS = ("beta", "stable")
+_DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 
 
 def parse_version(text: str) -> VersionKey | None:
@@ -188,16 +209,73 @@ def read_tag_version(image: str, tag: str, fetch: Fetch = _http_fetch) -> str | 
     return version
 
 
+def _imagetools_create(target: str, source: str) -> None:
+    """``docker buildx imagetools create`` with one index as its source makes
+    a copy of it under ``target``: the same digest, annotations included."""
+    try:
+        result = subprocess.run(
+            ["docker", "buildx", "imagetools", "create", "--tag", target, source],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=600,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise PromoteError(f"could not run docker buildx imagetools: {exc}") from exc
+    if result.returncode != 0:
+        raise PromoteError(f"moving {target} failed: {result.stderr.strip()}")
+
+
+def promote(
+    image: str,
+    channel: str,
+    version: str,
+    source: str,
+    *,
+    fetch: Fetch = _http_fetch,
+    push: Push = _imagetools_create,
+) -> str:
+    """Moves ``image:channel`` to ``source`` (the release ``version``) when
+    that is newer than what the channel carries now; returns what happened,
+    in one line. Raises ReadError/PromoteError instead of guessing."""
+    if channel not in _CHANNELS:
+        raise PromoteError(f"{channel!r} is not a channel ({', '.join(_CHANNELS)})")
+    repository, _, digest = source.partition("@")
+    if repository != image or not _DIGEST_RE.match(digest):
+        raise PromoteError(f"{source!r} is not {image}@sha256:<digest>")
+    if parse_version(version) is None:
+        raise PromoteError(f"{version!r} is not a release version")
+    current = read_tag_version(image, channel, fetch) or ""
+    if not is_newer(version, current):
+        return f"{image}:{channel} stays on {current}: {version} is not newer"
+    push(f"{image}:{channel}", source)
+    now = read_tag_version(image, channel, fetch)
+    if now != version:
+        raise PromoteError(f"{image}:{channel} reads {now!r} after the move, not {version!r}")
+    return f"{image}:{channel} moved from {current or 'nothing'} to {version}"
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n", 1)[0])
     commands = parser.add_subparsers(dest="command", required=True)
     read = commands.add_parser("read", help="print a tag's version annotation")
     read.add_argument("--image", required=True, help="e.g. ghcr.io/byte5ai/palaia")
     read.add_argument("--tag", required=True)
-    newer = commands.add_parser("newer", help="exit 0 when RELEASE is newer than CURRENT")
-    newer.add_argument("release")
-    newer.add_argument("current")
+    move = commands.add_parser("promote", help="move a channel tag forward to a release")
+    move.add_argument("--image", required=True, help="e.g. ghcr.io/byte5ai/palaia")
+    move.add_argument("--channel", required=True, choices=_CHANNELS)
+    move.add_argument("--version", required=True, help="the release's version")
+    move.add_argument("--source", required=True, help="IMAGE@sha256:<the release's index>")
     args = parser.parse_args(argv)
+
+    if args.command == "promote":
+        try:
+            print(promote(args.image, args.channel, args.version, args.source))
+        except (ReadError, PromoteError) as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        return 0
 
     if args.command == "read":
         try:
@@ -207,7 +285,7 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         print(version or "")
         return 0
-    return 0 if is_newer(args.release, args.current) else 1
+    raise AssertionError(args.command)
 
 
 if __name__ == "__main__":

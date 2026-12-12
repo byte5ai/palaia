@@ -5,7 +5,9 @@
 > `server/src/palaia_hub/backup_api.py`), the dashboard's "Back up" action
 > (`web/src/routes/Home.tsx`), and the offline restore path documented here
 > — plus the first of issue #297's **backup targets**
-> (`server/src/palaia_hub/backup_targets.py`), §5 below.
+> (`server/src/palaia_hub/backup_targets.py`), §5 below, and SPEC-705's
+> **backup encryption** (`server/src/palaia_hub/backup_crypto.py`,
+> `server/src/palaia_hub/restore.py`), §6 below.
 > The user-facing version of this page (no repository-internal terms) is
 > [Back up & restore](../site/docs/src/content/docs/backup-restore.md) on
 > the docs site.
@@ -90,6 +92,11 @@ see `docs/security/threat-model.md` §8, item 9.
 
 ## 3. Restore — offline, by design
 
+An encrypted archive (§6) is restored with `palaia restore`, which asks for
+the backup password; §6.4 has the commands. What follows is the plain
+`tar.gz` of a hub without a backup password (or the `backup.tar.gz` that
+`age` decrypts out of an encrypted one).
+
 A dashboard *upload*-restore endpoint is explicitly out of scope for this
 pass (SPEC-604 non-goal: "too much risk surface for this pass" — accepting
 an arbitrary uploaded archive that gets unpacked over a running hub's own
@@ -144,6 +151,7 @@ docker rm -f palaia          # stop, if it exists
 # (unpack step above)
 docker run -d --name palaia \
   --network host -e PALAIA_CLOUD_BIND=127.0.0.1 \
+  -e PALAIA_INSTALL=docker \
   -v palaia_home:/data -v palaia_addons_control:/run/palaia-addons \
   --restart unless-stopped \
   --security-opt no-new-privileges:true --cap-drop ALL \
@@ -387,7 +395,140 @@ of the notes, with their history, off this machine.
 `server/src/palaia_hub/vault_remote.py`, `vault_remote_api.py`, tests in
 `server/tests/backup/test_vault_remote.py`.
 
-## 6. Verifying this yourself
+## 6. Backup encryption (SPEC-705)
+
+SPEC-705 §"Backup encryption": once credentials exist, a copied archive must
+grant nothing. palaia writes archives without a person present (§5), so it
+encrypts without knowing the password.
+
+### 6.1 The key pair
+
+Setting the backup password (dashboard **Settings › Backups › Backup
+password**, `PUT /api/backup/password`, or `palaia backup-password` on the
+host) makes an age X25519 key pair. `backup-key.json` in the hub home
+(`0600`) keeps:
+
+- `recipient` — the public key (`age1…`);
+- `key_file` — the private key as a standard age identity file, encrypted
+  with the password in age's passphrase format (scrypt), base64;
+- `set_at`.
+
+The password itself is never stored. `palaia_hub.backup_crypto.
+password_is_set(home)` is true as soon as the file exists; SPEC-705's
+credential store refuses the first credential while it is false.
+
+Setting the first password and writing a plain archive exclude each other
+through `backup-key.lock` beside the key file (`flock`, so also between the
+hub and a `palaia backup` or `palaia backup-password` in another process):
+a plain archive holds a shared lock from the moment it starts reading the
+home until its last file is read, and checks under it that no password is
+set and no credential stored; setting the first password takes the lock
+exclusively. The password is therefore set only after every plain archive
+already running is complete (it waits up to 30 seconds, then says a backup
+without a password is being written), and nothing written after it, a
+credential above all, ever lands in a plain archive. The lock file is empty
+and never archived.
+
+| Action | Route | Effect |
+|---|---|---|
+| set | `PUT /api/backup/password` `{password}` | new key pair; 409 when one is set |
+| change | `POST /api/backup/password/change` `{current_password, new_password}` | the same private key, re-encrypted; 400 for a wrong current password. Archives written before carry the old encrypted key and keep needing the old password |
+| forgot | `POST /api/backup/password/replace` `{new_password}` | a new key pair; protects new archives only |
+| status | `GET /api/backup/password` | `{set, set_at}` — never more |
+
+Passwords: at least 12 characters (the owner password's minimum), at most
+1024. Every route sits behind the admin session gate and answers 403 on a
+hub without dashboard sign-in, naming `palaia backup-password`. The bodies
+are read by hand, so no validation error echoes a password. Each change
+publishes `backup.password_set` with `data: {change: "set" | "changed" |
+"replaced"}` ([`events.md` §3.9](events.md)).
+
+**MCP never sees the password.** None of these routes has an admin tool;
+they are on `ROUTE_EXCEPTIONS` (`admin/catalog.py`) with the reason, and the
+parity test keeps it so. `palaia_status` reports `backup_password_set`
+(a boolean) and `palaia_backup_list` the targets listing's `password_set`.
+
+### 6.2 The archive
+
+From the moment the key file exists, `palaia_hub.backup.ArchivePlan` makes
+every path — `GET /api/backup`, every backup target (dashboard click,
+schedule, `palaia_backup_run`), `palaia backup` — write the encrypted
+archive instead of the plain one: `palaia-backup-<UTC stamp>.zip`,
+`application/zip`, stored (not compressed), with
+
+| member | what |
+|---|---|
+| `README.txt` | how to restore, in plain words |
+| `key.age` | the password-encrypted private key (a passphrase-protected age identity file) |
+| `backup.tar.gz.age` | §1's `tar.gz`, encrypted to the public key (age-encryption.org/v1, one X25519 recipient) |
+
+Zip and not tar on the outside because the archive streams: a tar header
+states its member's size before the data, a zip member written to a stream
+carries it after (a data descriptor, zip64 for large archives). The
+`tar.gz` is encrypted as it is built, on one more worker thread behind the
+same bounded queue as §1, so nothing is buffered whole and nothing touches
+disk. A key file that exists but cannot be read makes every path refuse
+with a message; it never falls back to a plain archive. Neither does a key
+file that is gone while the hub stores credentials: whether an archive
+must be encrypted is read from the credential store too
+(`backup_crypto.credentials_stored`: a shape in `credentials.sqlite3` or a
+value in the secret store; an unreadable file counts as one), and every
+path refuses until the password is set again (archives written before keep
+needing the old one).
+
+A hub without a backup password writes §1's plain `tar.gz`, unchanged.
+Retention (§5.2) counts both `palaia-backup-*.tar.gz` and
+`palaia-backup-*.zip`, ordered by the timestamp in the name.
+
+### 6.3 Library
+
+[pyrage](https://github.com/woodruffw/pyrage) 1.4 (MIT): Python bindings to
+rage, the Rust implementation of age. It does key generation, X25519 and
+passphrase encryption and decryption, and streams (`encrypt_io` /
+`decrypt_io`). palaia has no cryptography of its own here. Chosen because
+it writes standard age files (checked: the `age` 1.3.2 command decrypts
+them, `server/tests/backup/test_encrypted_backups.py`), is MIT licensed,
+maintained (1.4.0, 2026-08), and ships wheels for every platform the hub
+image is built for (manylinux x86_64 and aarch64). The pure-Python `age`
+package on PyPI was last released in 2023.
+
+### 6.4 Restore
+
+```bash
+docker run --rm -it -v palaia_home:/data -v "$PWD":/backup \
+  --entrypoint palaia ghcr.io/byte5ai/palaia:stable \
+  restore /backup/palaia-backup-YYYYMMDDTHHMMSSZ.zip --into /data --replace
+```
+
+`palaia restore ARCHIVE --into DIR [--replace] [--password-stdin]` takes
+both kinds of archive. For an encrypted one it decrypts `key.age` with the
+password first: a wrong password exits 1 and leaves `DIR` untouched.
+`DIR` must be empty unless `--replace` is given. The archive is decrypted,
+authenticated and unpacked completely into a new private (`0700`) folder
+`DIR/.palaia-restore-…` first, with tar's `data` filter (no absolute paths,
+nothing outside it, no device files), and read to its very end, so age's
+authentication of the last chunk and gzip's checksum are checked too. Only
+then are `DIR`'s old contents moved aside, the restored ones moved in, and
+the old ones deleted; a move that fails is undone. A damaged or changed
+archive, a full disk or a wrong password therefore leaves `DIR` exactly as
+it was, with `--replace` too. The private folder sits inside `DIR`, not
+next to it, because `DIR` is often a mounted volume (`/data` above) and a
+move between file systems would be a copy; the restore needs room for a
+second copy of the hub until it is done. Files belong to the user running
+the command — `palaia` (uid 1000) in the image, so no `chown` is needed.
+
+Without palaia, the standard `age` command:
+
+```bash
+unzip palaia-backup-YYYYMMDDTHHMMSSZ.zip
+age -d -i key.age -o backup.tar.gz backup.tar.gz.age   # asks for the backup password
+```
+
+age decrypts a passphrase-protected identity file given to `-i` after
+asking for its passphrase on the terminal (age README, "Passphrase-protected
+identity files"). `backup.tar.gz` then restores as in §3.
+
+## 7. Verifying this yourself
 
 ```bash
 cd v3

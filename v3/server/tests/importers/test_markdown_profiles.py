@@ -44,7 +44,7 @@ from palaia_hub.importers.hermes_source import split_entries
 from palaia_hub.importers.items import make_item
 from palaia_hub.importers.markdown import MALFORMED_REASON, LinkIndex, rewrite_links
 from palaia_hub.importers.models import Destination, MappedNote, SkippedItem
-from palaia_hub.importers.registry import detect_source
+from palaia_hub.importers.registry import HIDDEN_FOLDER_REASON, LEFT_OUT_REASON, detect_source
 from palaia_hub.vault.engine import VaultEngine
 from palaia_hub.vault.errors import NoteNotFoundError
 
@@ -263,6 +263,76 @@ def test_files_two_ai_tools_write_ask_which_one(files: dict[str, str]) -> None:
     assert {source.name for source in caught.value.candidates} == {"claude-code", "gemini-cli"}
 
 
+TYPED_MEMORY = {
+    "MEMORY.md": "- [Orion](Orion.md)\n",
+    "Orion.md": "---\ntype: project\n---\nOrion\n",
+}
+GEMINI_MEMORIES = {
+    "GEMINI.md": "# Project\n\n## Gemini Added Memories\n- Deploys run on Fridays.\n",
+}
+
+
+@pytest.mark.parametrize(
+    ("files", "tool"),
+    [
+        # Claude Code's index with a typed memory file, Gemini CLI's saved
+        # memories: each scores above Obsidian, but reads only its own files.
+        pytest.param(
+            {**OBSIDIAN_CONFIG, **TYPED_MEMORY, "notes/a.md": "# A\n"},
+            "claude-code",
+            id="claude-memory-index-in-an-obsidian-vault",
+        ),
+        pytest.param(
+            {**OBSIDIAN_CONFIG, **NOTES, **GEMINI_MEMORIES},
+            "gemini-cli",
+            id="gemini-saved-memories-in-an-obsidian-vault",
+        ),
+    ],
+)
+def test_a_vault_that_also_holds_an_ai_tools_memory_asks_which_one(
+    files: dict[str, str], tool: str
+) -> None:
+    # Taking the AI tool would leave the vault's other notes out.
+    with pytest.raises(AmbiguousSourceError) as caught:
+        detect_source(_items(files))
+    assert [source.name for source in caught.value.candidates] == [tool, "obsidian"]
+    assert "the vault's notes would be left out" in str(caught.value)
+
+
+def test_a_memory_folder_opened_in_obsidian_is_the_ai_tools() -> None:
+    # Every note is a file the AI tool reads: nothing of the vault is left out.
+    assert detect_source(_items({**OBSIDIAN_CONFIG, **TYPED_MEMORY})).name == "claude-code"
+
+
+async def test_files_the_source_does_not_read_are_listed_in_the_report(tmp_path: Path) -> None:
+    engine = VaultEngine(tmp_path / "vault", "t")
+    await engine.open()
+
+    async def engine_for(_name: str) -> VaultEngine:
+        return engine
+
+    load = LoadResult()
+    load.items.extend(
+        _items(
+            {
+                **OBSIDIAN_CONFIG,
+                ".obsidian/workspace.json": "{}\n",
+                **TYPED_MEMORY,
+                "notes/a.md": "# A\n",
+            }
+        )
+    )
+    report = await ImportService(engine_for, limits=CLI_LIMITS).preview(
+        load, source="claude-code", vault="t"
+    )
+    assert [item.source_path for item in report.items] == ["MEMORY.md", "Orion.md"]
+    label = get_source("claude-code").label
+    assert report.skipped == [
+        SkippedItem(".obsidian/", HIDDEN_FOLDER_REASON.format(count=2, plural="s")),
+        SkippedItem("notes/a.md", LEFT_OUT_REASON.format(label=label)),
+    ]
+
+
 async def test_auto_imports_a_vault_with_a_project_note_whole(tmp_path: Path) -> None:
     # A typed note at the top of a vault once made `auto` pick Claude Code,
     # which skipped that note and left out every other one: nothing landed.
@@ -355,6 +425,27 @@ def test_a_name_two_notes_share_links_to_the_one_next_to_the_link() -> None:
     ) == ("See [[imported/x/work/b|Plan]] and [[imported/x/home/a|the home plan]].\n")
 
 
+@pytest.mark.parametrize("first", ["a.markdown", "a.md"])
+def test_a_link_with_an_extension_reaches_that_file_next_to_a_namesake(first: str) -> None:
+    # `a.md` and `a.markdown` in one folder: the extension decides; without
+    # one the file indexed first answers, as before.
+    permalinks = {"a.markdown": "imported/x/a-markdown", "a.md": "imported/x/a-md"}
+    index = LinkIndex()
+    for path in sorted(permalinks, key=lambda path: path != first):
+        index.add(path, permalinks[path])
+    index.add("index.md", "imported/x/index")
+    body = "[Ziel](a.markdown) [[a.markdown]] [Other](a.md) [[a.md]] [[a]]\n"
+    assert rewrite_links(
+        body,
+        wiki=lambda target: index.wiki(target, "index.md"),
+        markdown=lambda href: index.markdown(href, "index.md"),
+    ) == (
+        "[[imported/x/a-markdown|Ziel]] [[imported/x/a-markdown|a.markdown]] "
+        "[[imported/x/a-md|Other]] [[imported/x/a-md|a.md]] "
+        f"[[{permalinks[first]}|a]]\n"
+    )
+
+
 def test_links_in_code_and_unknown_targets_stay_as_written() -> None:
     index = LinkIndex()
     index.add("Orion.md", "imported/x/orion-a", ["Orion"])
@@ -375,6 +466,53 @@ def test_links_in_code_and_unknown_targets_stay_as_written() -> None:
         # palaia's link grammar has no `\|`: in a table the display text goes.
         "| [[imported/x/orion-a]] | x |\n"
     )
+
+
+def _rewritten(body: str) -> str:
+    index = LinkIndex()
+    index.add("Other.md", "imported/x/other", ["Other"])
+    return rewrite_links(body, wiki=lambda target: index.wiki(target, "a.md"), markdown=None)
+
+
+@pytest.mark.parametrize(
+    ("body", "fenced"),
+    [
+        # Logseq writes every code block as a list item that opens the fence.
+        ("- ```python\n  x = [[Other]]\n  ```\n", "  x = [[Other]]"),
+        ("- ~~~\n  [[Other]]\n  ~~~\n", "  [[Other]]"),
+        ("1. ```\n   [[Other]]\n   ```\n", "   [[Other]]"),
+        ("- a\n  - ```\n    [[Other]]\n    ```\n", "    [[Other]]"),
+        ("- - ```\n    [[Other]]\n    ```\n", "    [[Other]]"),
+        ("- a\n  ```\n  [[Other]]\n  ```\n", "  [[Other]]"),
+        # A fence indented under a list item to the deeper content column.
+        ("- a\n  - b\n\n      ```\n      [[Other]]\n      ```\n", "      [[Other]]"),
+    ],
+)
+def test_links_inside_a_fence_that_opens_a_list_item_stay_as_written(
+    body: str, fenced: str
+) -> None:
+    after = "- after [[Other]]\n"
+    rewritten = _rewritten(f"{body}{after}")
+    assert fenced in rewritten  # the link in the code is untouched
+    assert rewritten.endswith("- after [[imported/x/other|Other]]\n")  # the fence closed
+
+
+def test_text_that_only_looks_like_a_fence_is_not_code() -> None:
+    # Inline code written with three backticks opens no block: the item
+    # after it is rewritten.
+    body = "- ```[[Other]]``` inline\n- b [[Other]]\n"
+    assert _rewritten(body) == "- ```[[Other]]``` inline\n- b [[imported/x/other|Other]]\n"
+    body = "```\nx\n``` more\n[[Other]]\n```\n[[Other]]\n"
+    assert _rewritten(body) == (  # the "``` more" line does not close the fence
+        "```\nx\n``` more\n[[Other]]\n```\n[[imported/x/other|Other]]\n"
+    )
+    body = "- ```\n  x\n- [[Other]]\n"
+    assert _rewritten(body) == "- ```\n  x\n- [[imported/x/other|Other]]\n"  # item ended
+
+
+def test_a_fence_that_ends_with_its_list_item_does_not_swallow_the_rest() -> None:
+    body = "- a\n  ```\n  x\n- b [[Other]]\n"
+    assert _rewritten(body) == "- a\n  ```\n  x\n- b [[imported/x/other|Other]]\n"
 
 
 # ------------------------------------------------------------ the dialects
@@ -442,6 +580,27 @@ def test_claude_code_instruction_files_become_rules() -> None:
     assert first.body == "# House rules\n\nSee @docs/style.md.\n"  # imports stay as written
 
 
+def test_claude_code_memory_keeps_its_modified_date_after_a_copy() -> None:
+    """Issue #764: a memory file states ``metadata.modified`` and no creation
+    date, and copying it gave it a later mtime. The copy date must not
+    become the note's last change."""
+    memory = (
+        "---\nname: Deploy window\ndescription: When deploys may run\n"
+        "metadata:\n  type: project\n  modified: 2026-11-20T10:15:00Z\n---\n\n"
+        "Deploys run Tuesdays only.\n"
+    )
+    item = SourceItem(
+        path=".claude/projects/-code-app/memory/deploy-window.md",
+        content=memory.encode(),
+        mtime=datetime(2026, 12, 8, 9, 0, tzinfo=UTC),
+    )
+    source = get_source("claude-code")
+    [note] = list(source.map([item], ImportOptions()))
+    assert isinstance(note, MappedNote)
+    assert note.updated is not None and note.updated.value == "2026-11-20T10:15:00Z"
+    assert note.created is not None and note.created.value == "2026-11-20T10:15:00Z"
+
+
 def test_openclaw_instructions_are_reported_not_imported() -> None:
     mapped = _map(
         "openclaw",
@@ -454,6 +613,93 @@ def test_openclaw_instructions_are_reported_not_imported() -> None:
     assert isinstance(mapped["AGENTS.md"], SkippedItem)
     assert mapped["AGENTS.md"].reason == "OpenClaw operating instructions, not memory"
     assert isinstance(mapped["MEMORY.md"], MappedNote)
+
+
+def test_a_logseq_block_reference_in_code_stays_as_written() -> None:
+    uuid = "6571a3c2-0d1e-4f00-8a3b-2c9d4e5f6a7b"
+    page = (
+        "- Ship on Friday\n"
+        f"  id:: {uuid}\n"
+        f"- See (({uuid})) here\n"
+        f"- Inline `(({uuid}))` stays\n"
+        "- ```\n"
+        f"  (({uuid}))\n"
+        "  ```\n"
+        "\t- Nested:\n"
+        "\t  ```text\n"
+        f"\t  (({uuid}))\n"
+        "\t  ```\n"
+        f"- After the code: (({uuid}))\n"
+    )
+    mapped = _map("logseq", {"logseq/config.edn": "{:meta/version 1}\n", "pages/Plan.md": page})
+    note = mapped["pages/Plan.md"]
+    assert isinstance(note, MappedNote)
+    link = f"[[{note.permalink}#^{uuid.replace('-', '')}|Ship on Friday]]"
+    assert note.body == (
+        f"- Ship on Friday ^{uuid.replace('-', '')}\n"
+        f"- See {link} here\n"
+        f"- Inline `(({uuid}))` stays\n"
+        "- ```\n"
+        f"  (({uuid}))\n"
+        "  ```\n"
+        "\t- Nested:\n"
+        "\t  ```text\n"
+        f"\t  (({uuid}))\n"
+        "\t  ```\n"
+        f"- After the code: {link}\n"
+    )
+
+
+DENDRON_NOTE = (
+    "---\nid: n1\ntitle: Note\n---\n"
+    "A [[dendron://vaultB/root]], C [[dendron://vaultC/root]], [[root]].\n"
+)
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        pytest.param(
+            {
+                "dendron.yml": (
+                    "version: 5\nworkspace:\n  vaults:\n    - fsPath: vaultA\n"
+                    "    - fsPath: vaults/second\n      name: vaultB\n"
+                ),
+                "vaultA/root.md": "Root A\n",
+                "vaultA/note.md": DENDRON_NOTE,
+                "vaults/second/root.md": "Root B\n",
+            },
+            id="vault-named-in-dendron-yml",
+        ),
+        pytest.param(
+            {
+                "vaultA/root.md": "Root A\n",
+                "vaultA/note.md": DENDRON_NOTE,
+                "vaultB/root.md": "Root B\n",
+            },
+            id="vault-folders-without-dendron-yml",
+        ),
+    ],
+)
+def test_a_dendron_cross_vault_link_resolves_in_the_vault_it_names(
+    files: dict[str, str],
+) -> None:
+    mapped = _map("dendron", files)
+    note = mapped["vaultA/note.md"]
+    root_a = mapped["vaultA/root.md"]
+    root_b = next(
+        entry for path, entry in mapped.items() if path.endswith("/root.md") and entry is not root_a
+    )
+    assert isinstance(note, MappedNote)
+    assert isinstance(root_a, MappedNote)
+    assert isinstance(root_b, MappedNote)
+    assert note.body == (
+        f"A [[{root_b.permalink}|dendron://vaultB/root]], C [[dendron://vaultC/root]], "
+        f"[[{root_a.permalink}|root]].\n"
+    )
+    if "dendron.yml" in files:
+        config = mapped["dendron.yml"]
+        assert isinstance(config, SkippedItem)
 
 
 def test_frontmatter_whose_yaml_aliases_multiply_is_reported_not_expanded() -> None:
@@ -566,6 +812,31 @@ def test_gemini_cli_global_file_from_the_home_folder_is_the_users() -> None:
     assert titles == ["Gemini CLI instructions", "Gemini added memories"]
 
 
+def test_gemini_cli_keeps_a_saved_memory_over_several_lines_and_the_rest() -> None:
+    text = (
+        "# Mine\n\n"
+        "## Gemini Added Memories\n"
+        "- Use the staging cluster\n"
+        "  for all production services.\n"
+        "- The standup is at 09:30\n"
+        "Berlin time.\n"
+        "- Third fact.\n\n"
+        "Written by hand below the facts.\n"
+    )
+    notes = [
+        entry
+        for entry in get_source("gemini-cli").map(_items({"GEMINI.md": text}), ImportOptions())
+        if isinstance(entry, MappedNote)
+    ]
+    assert [note.title for note in notes] == ["Gemini CLI instructions", "Gemini added memories"]
+    assert notes[0].body == "# Mine\n\nWritten by hand below the facts.\n"
+    assert notes[1].body == (
+        "- [memory] Use the staging cluster for all production services.\n"
+        "- [memory] The standup is at 09:30 Berlin time.\n"
+        "- [memory] Third fact.\n"
+    )
+
+
 def test_cli_imports_a_profile_by_name_and_by_detection(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -575,7 +846,12 @@ def test_cli_imports_a_profile_by_name_and_by_detection(
     vault = tmp_path / "vault"
     main(["import", "obsidian", str(fixture), "--vault", str(vault), "--dry-run", "--json"])
     dry = json.loads(capsys.readouterr().out)
-    assert (dry["source"], dry["created"], dry["unmappable"]) == ("obsidian", 4, 3)
+    assert (dry["source"], dry["created"], dry["unmappable"]) == ("obsidian", 4, 4)
+    # The settings folder the profile does not read is listed, as one line.
+    assert {
+        "source_path": ".obsidian/",
+        "reason": HIDDEN_FOLDER_REASON.format(count=1, plural=""),
+    } in dry["skipped"]
 
     main(["import", "auto", str(fixture), "--vault", str(vault), "--json"])
     applied = json.loads(capsys.readouterr().out)

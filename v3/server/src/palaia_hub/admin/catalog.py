@@ -16,8 +16,10 @@ neither.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import binascii
+import dataclasses
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
@@ -25,12 +27,14 @@ from ..aitools.agent_sign_in import screen_text
 from ..aitools.api import ModelUpdate, SignInCodeIn
 from ..aitools.model_settings import api_key_secret_name
 from ..auth.routes import CreateTokenRequest, HubAdminRequest
+from ..auth.scopes import HUB_ADMIN_SCOPE
 from ..automations.routes import (
     CreateAutomationRequest,
     TestFireRequest,
     UpdateAutomationRequest,
 )
 from ..automations.routes import SetEnabledRequest as AutomationEnabledRequest
+from ..credentials.api import CreateCredentialRequest
 from ..dashboard_api import CreateVaultRequest, PromoteRequest, ReviewDecisionRequest
 from ..gateway.api import (
     CreateGatewayProfileRequest,
@@ -39,6 +43,9 @@ from ..gateway.api import (
 )
 from ..hooks.routes import CreateHookRequest
 from ..hooks.routes import SetEnabledRequest as HookEnabledRequest
+from ..import_api import ImportJobIn
+from ..importers.jobs import MAX_CHUNK_BYTES
+from ..market.api import SOURCES as MARKET_SOURCES
 from ..market.install import InstallRequest
 from ..market.models import ManualEntryCreate
 from ..messenger_api import SendAsOwnerRequest
@@ -47,6 +54,7 @@ from ..oauth.sign_ins_api import SignInAdminRequest, SignOutRequest
 from ..stash_api import SetBody
 from ..telegram.dashboard_api import BotCreate, BotUpdate, GrantUpdate
 from ..telegram.models import TelegramRoute
+from ..update import UPDATE_DOCS_URL
 from ..update_api import UpdateInstallIn
 from ..upstream.api import ConnectUpstreamRequest, SecretPutRequest, UpdateUpstreamRequest
 from ..vault_remote_api import VaultRemoteIn
@@ -71,6 +79,24 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 #: Mutating routes no admin tool stands for, each with the reason. SPEC-703:
 #: "browser-only flows such as OAuth callbacks, setup-page-only steps".
 ROUTE_EXCEPTIONS: dict[tuple[str, str], str] = {
+    # SPEC-705: the backup password is never accepted or returned by any MCP
+    # tool; MCP only reports whether one is set (palaia_status).
+    ("PUT", "/api/backup/password"): (
+        "Sets the backup password; SPEC-705 keeps every backup password out of MCP, "
+        "so only the owner types it, in the dashboard or on the server."
+    ),
+    ("POST", "/api/backup/password/change"): (
+        "Changes the backup password; SPEC-705 keeps every backup password out of MCP, "
+        "so only the owner types it, in the dashboard or on the server."
+    ),
+    ("POST", "/api/backup/password/replace"): (
+        "Replaces a lost backup password with a new key; SPEC-705 keeps every backup "
+        "password out of MCP, so only the owner types it."
+    ),
+    ("DELETE", "/api/import/jobs/{job_id}"): (
+        "Cancels an import job the dashboard prepared but did not start; "
+        "palaia_memory_import starts its job in the same call, so it leaves none to cancel."
+    ),
     ("POST", "/api/auth/owner"): (
         "Creates the owner account during first-run setup and signs that browser in; "
         "only the setup page, in the owner's browser, does that."
@@ -97,6 +123,68 @@ ROUTE_EXCEPTIONS: dict[tuple[str, str], str] = {
         "(an add-on's screen, an AI tool's sign-in terminal); it changes nothing, and an "
         "app has no screen to open. An app signs an AI tool in with "
         "palaia_ai_tool_sign_in, which answers with the link and the code."
+    ),
+    ("PUT", "/api/credentials/{name}/value"): (
+        "SPEC-705: a credential's value is typed only into the dashboard's form; no MCP tool "
+        "accepts or returns one. palaia_credential_prepare answers with the link to that form."
+    ),
+    ("PATCH", "/api/credentials/{name}"): (
+        "SPEC-705: a credential's value, where it may be sent, who may use it, its rules "
+        "and pausing are set only in the dashboard, so no AI app, even one with admin "
+        "rights, can widen what it may use. palaia_credential_prepare creates the shape."
+    ),
+    ("PUT", "/api/credentials/{name}/grants"): (
+        "SPEC-705: a credential's value, where it may be sent, who may use it, its rules "
+        "and pausing are set only in the dashboard, so no AI app, even one with admin "
+        "rights, can widen what it may use. palaia_credential_prepare creates the shape."
+    ),
+    ("PUT", "/api/credentials/{name}/rules"): (
+        "SPEC-705: a credential's value, where it may be sent, who may use it, its rules "
+        "and pausing are set only in the dashboard, so no AI app, even one with admin "
+        "rights, can widen what it may use. palaia_credential_prepare creates the shape."
+    ),
+    ("PUT", "/api/credentials/{name}/paused"): (
+        "SPEC-705: a credential's value, where it may be sent, who may use it, its rules "
+        "and pausing are set only in the dashboard, so no AI app, even one with admin "
+        "rights, can widen what it may use. palaia_credential_prepare creates the shape."
+    ),
+    ("DELETE", "/api/credentials/{name}"): (
+        "SPEC-705: a credential's value, where it may be sent, who may use it, its rules "
+        "and pausing are set only in the dashboard, so no AI app, even one with admin "
+        "rights, can widen what it may use. palaia_credential_prepare creates the shape."
+    ),
+    ("POST", "/gateway/v1/forward"): (
+        "SPEC-705: the device protocol (a signed-in device's key, not an admin session); "
+        "an AI app calls an API with palaia_api_request."
+    ),
+    ("PUT", "/gateway/v1/forward"): "SPEC-705: the device protocol, as POST /gateway/v1/forward.",
+    ("PATCH", "/gateway/v1/forward"): (
+        "SPEC-705: the device protocol, as POST /gateway/v1/forward."
+    ),
+    ("DELETE", "/gateway/v1/forward"): (
+        "SPEC-705: the device protocol, as POST /gateway/v1/forward."
+    ),
+    ("POST", "/api/devices/sign-ins/{user_code}/approve"): (
+        "The owner's answer when a computer asks to use the saved credentials; like the "
+        "browser consent page, an app must never let a device in."
+    ),
+    ("POST", "/api/devices/sign-ins/{user_code}/deny"): (
+        "The owner's answer when a computer asks to use the saved credentials, on the same "
+        "page as approving it."
+    ),
+    ("DELETE", "/api/devices/{device_id}"): (
+        "Signs a computer out of the saved credentials. Device access is managed only on the "
+        "dashboard's Devices screen (SPEC-705), where devices are also approved."
+    ),
+    ("POST", "/gateway/v1/device/authorize"): (
+        "The palaia command on a computer starts its own sign-in; not a dashboard action."
+    ),
+    ("POST", "/gateway/v1/device/token"): (
+        "The palaia command on a computer collects its sign-in once the owner approved it; "
+        "not a dashboard action."
+    ),
+    ("POST", "/gateway/v1/device/signout"): (
+        "The palaia command on a computer signs itself out; not a dashboard action."
     ),
     ("POST", "/telegram/webhook/{bot}"): (
         "Telegram's own delivery address for incoming messages, checked by Telegram's "
@@ -182,6 +270,9 @@ def status_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
                 {"target": t.get("name"), "last_run": t.get("last_run")}
                 for t in backups.get("targets", [])
             ],
+            # SPEC-705: whether archives are encrypted; the password itself
+            # never passes through any MCP tool.
+            "backup_password_set": None if backups is None else backups.get("password_set"),
             "restart_required": setup.get("restart_required"),
             "problems": setup.get("problems", []),
         }
@@ -313,6 +404,22 @@ def settings_family(toolkit: AdminToolkit, settings: Sequence[Setting]) -> list[
 UPDATE_INSTALL = RouteRef("POST", "/api/update/install")
 
 
+def no_updater_message(check: dict[str, Any]) -> str:
+    """What an app hears when this palaia cannot update itself (issue #822):
+    the same plain words and command Settings › Updates shows, never the
+    words alone."""
+    raw = check.get("guidance")
+    guidance = raw if isinstance(raw, dict) else {}
+    commands = [c for c in guidance.get("commands") or [] if isinstance(c, str)]
+    parts = [
+        "palaia can't install this update by itself here.",
+        str(guidance.get("message") or ""),
+        "\n".join(commands),
+        f"Update guide: {guidance.get('docs_url') or UPDATE_DOCS_URL}",
+    ]
+    return "\n\n".join(part for part in parts if part)
+
+
 def updates_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
     """SPEC-501 amendment: check, install and follow updates, through the
     dashboard's own ``/api/update/*`` routes (one ``UpdateService``)."""
@@ -330,10 +437,7 @@ def updates_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
                 + "."
             )
         if not check.get("updater_present"):
-            raise AdminToolError(
-                "This palaia cannot update itself: its server has no updater. "
-                + str((check.get("guidance") or {}).get("message") or "")
-            )
+            raise AdminToolError(no_updater_message(check))
         return str(wanted), check
 
     async def preview_install(context: CallContext, arguments: dict[str, Any]) -> str:
@@ -490,8 +594,15 @@ def backups_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
 # -------------------------------------------------------------------- memories
 
 
-IMPORT_PREVIEW = RouteRef("POST", "/api/vaults/{vault_key}/import/preview")
-IMPORT_APPLY = RouteRef("POST", "/api/vaults/{vault_key}/import/apply")
+# Issue #782: an import is a job of the hub (``import_api.py``).
+IMPORT_CREATE = RouteRef("POST", "/api/vaults/{vault_key}/import/jobs")
+IMPORT_UPLOAD = RouteRef("PUT", "/api/import/jobs/{job_id}/upload")
+IMPORT_PREVIEW = RouteRef("POST", "/api/import/jobs/{job_id}/preview")
+IMPORT_START = RouteRef("POST", "/api/import/jobs/{job_id}/start")
+IMPORT_JOB = RouteRef("GET", "/api/import/jobs/{job_id}")
+#: How long the tool waits for a preview or an import before it answers
+#: with the job as it stands (the import itself goes on in the hub).
+IMPORT_WAIT_SECONDS = 50.0
 
 
 def memories_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
@@ -509,43 +620,78 @@ def memories_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
             json_body={"confirm": key},
         )
 
-    import_query = ("source", "exported_at", "destination", "filename")
-
     def zip_bytes(arguments: dict[str, Any]) -> bytes:
         try:
             return base64.b64decode(str(arguments["zip_base64"]), validate=True)
         except (binascii.Error, ValueError) as exc:
             raise AdminToolError("zip_base64 is not valid base64.") from exc
 
-    async def run_import(context: CallContext, arguments: dict[str, Any], ref: RouteRef) -> Any:
-        return await context.route(
-            ref.method,
-            ref.path,
+    async def uploaded_job(context: CallContext, arguments: dict[str, Any]) -> str:
+        """Create the import job and upload the zip into it; its id."""
+        data = zip_bytes(arguments)
+        job = await context.route(
+            IMPORT_CREATE.method,
+            IMPORT_CREATE.path,
             path_params={"vault_key": arguments["vault_key"]},
-            query={q: arguments.get(q) for q in import_query},
-            raw_body=zip_bytes(arguments),
-            content_type="application/zip",
+            json_body=ImportJobIn(
+                source=arguments.get("source") or "auto",
+                exported_at=arguments.get("exported_at") or "",
+                destination=arguments.get("destination"),
+                filename=arguments.get("filename") or "import.zip",
+                size=len(data),
+            ).model_dump(),
         )
+        job_id = str(job["id"])
+        for offset in range(0, len(data), MAX_CHUNK_BYTES):
+            await context.route(
+                IMPORT_UPLOAD.method,
+                IMPORT_UPLOAD.path,
+                path_params={"job_id": job_id},
+                query={"offset": offset},
+                raw_body=data[offset : offset + MAX_CHUNK_BYTES],
+                content_type="application/octet-stream",
+            )
+        return job_id
+
+    async def settled(context: CallContext, job_id: str) -> dict[str, Any]:
+        """The job once its preview or import rests, or as it stands after
+        :data:`IMPORT_WAIT_SECONDS`."""
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + IMPORT_WAIT_SECONDS
+        while True:
+            job: dict[str, Any] = await context.route(
+                IMPORT_JOB.method, IMPORT_JOB.path, path_params={"job_id": job_id}
+            )
+            if job["state"] not in ("previewing", "queued", "running"):
+                return job
+            if loop.time() >= deadline:
+                return job
+            await asyncio.sleep(0.25)
 
     async def import_apply(context: CallContext, arguments: dict[str, Any]) -> Any:
-        lines = await run_import(context, arguments, IMPORT_APPLY)
-        if isinstance(lines, list) and lines:
-            final = lines[-1]
-            if isinstance(final, dict) and final.get("error"):
-                raise AdminToolError(str(final.get("error")))
-            return final
-        return lines
+        job_id = await uploaded_job(context, arguments)
+        await context.route(
+            IMPORT_START.method, IMPORT_START.path, path_params={"job_id": job_id}, json_body={}
+        )
+        job = await settled(context, job_id)
+        if job["state"] == "failed":
+            raise AdminToolError(str(job.get("error") or "the import stopped"))
+        return job
 
     async def import_preview(context: CallContext, arguments: dict[str, Any]) -> str:
-        report = await run_import(context, arguments, IMPORT_PREVIEW)
-        summary = {
-            k: v
-            for k, v in (report or {}).items()
-            if not isinstance(v, list | dict) or k in ("counts", "totals")
-        }
+        job_id = await uploaded_job(context, arguments)
+        await context.route(
+            IMPORT_PREVIEW.method,
+            IMPORT_PREVIEW.path,
+            path_params={"job_id": job_id},
+            json_body={},
+        )
+        job = await settled(context, job_id)
+        if job.get("error"):
+            raise AdminToolError(str(job["error"]))
         return (
             f"import into memory {_quoted(arguments['vault_key'])} what this zip holds. "
-            f"The dry run found: {summary}"
+            f"The dry run found: {job.get('preview_counts')}"
         )
 
     import_parameters = object_schema(
@@ -640,7 +786,7 @@ def memories_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
             ),
             parameters=import_parameters,
             handler=import_apply,
-            routes=(IMPORT_PREVIEW, IMPORT_APPLY),
+            routes=(IMPORT_CREATE, IMPORT_UPLOAD, IMPORT_PREVIEW, IMPORT_START, IMPORT_JOB),
             confirm="always",
             preview=import_preview,
             secret_args=frozenset({"zip_base64"}),
@@ -678,6 +824,15 @@ def connections_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
 
     create_ref = RouteRef("POST", "/api/auth/tokens")
     fields, required, defs = body_schema(CreateTokenRequest)
+
+    def creates_admin_key(arguments: dict[str, Any]) -> bool:
+        """Would the new key manage palaia? The route grants ``hub:admin`` for
+        ``manage_palaia`` and for the scope named outright (issue #806): both
+        need the confirm."""
+        scopes = arguments.get("scopes")
+        return bool(arguments.get("manage_palaia")) or (
+            isinstance(scopes, list) and HUB_ADMIN_SCOPE in scopes
+        )
 
     async def create_token(context: CallContext, arguments: dict[str, Any]) -> Any:
         created = await context.route(create_ref.method, create_ref.path, json_body=arguments)
@@ -758,14 +913,15 @@ def connections_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
             family="connections",
             description=(
                 "Create an access key for an AI app. The key is returned once. "
-                "manage_palaia: true lets that app manage palaia too (needs confirm)."
+                "manage_palaia: true lets that app manage palaia too; that, or hub:admin "
+                "among the scopes, needs confirm."
             ),
             parameters=object_schema({**fields, CONFIRM_ARG: CONFIRM_SCHEMA}, required, defs),
             handler=create_token,
             routes=(create_ref,),
             body_models=((create_ref, CreateTokenRequest),),
             confirm="when",
-            needs_confirm=lambda arguments: bool(arguments.get("manage_palaia")),
+            needs_confirm=creates_admin_key,
             preview=preview_create,
         ),
         route_tool(
@@ -830,13 +986,20 @@ ADDON_UPDATE = RouteRef("POST", "/api/market/installed/{upstream_key}/update")
 
 
 def _describe_plan(plan: dict[str, Any]) -> str:
-    kind = plan.get("kind")
-    if kind == "container":
+    if plan.get("kind") == "container":
         what = f"run the container image {plan.get('image')} on this server"
-    elif kind == "stdio":
-        what = f"run the program {plan.get('command')} {' '.join(plan.get('args') or [])}"
     else:
         what = f"connect to {plan.get('url')}"
+    permissions = plan.get("permissions") or []
+    if permissions:
+        what += f", with access to: {', '.join(str(p) for p in permissions)}"
+    secrets = sorted(
+        name
+        for name, prop in ((plan.get("config_schema") or {}).get("properties") or {}).items()
+        if isinstance(prop, dict) and prop.get("type") == "secret"
+    )
+    if secrets:
+        what += f", keeping {', '.join(secrets)} as a secret"
     return f"{what} (plan_hash {plan.get('plan_hash')})"
 
 
@@ -939,11 +1102,23 @@ def addons_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
         AdminToolSpec(
             name="palaia_addon_search",
             family="add-ons",
-            description="Search palaia's marketplace for add-ons.",
+            description=(
+                "Search palaia's marketplace for add-ons: palaia's official add-ons, the "
+                "reviewed list this server follows if it has one, and servers added by hand. "
+                "It does not list servers from the public MCP registry; add one of those by "
+                "hand with palaia_marketplace_add_entry."
+            ),
             parameters=object_schema(
                 {
                     "query": string_param("What to look for."),
-                    "source": string_param("Optional: only this source (registry, curated…)."),
+                    "source": {
+                        "type": "string",
+                        "enum": list(MARKET_SOURCES),
+                        "description": (
+                            "Optional: only this source — curated (palaia's official "
+                            "add-ons and the reviewed list) or manual (added by hand)."
+                        ),
+                    },
                 }
             ),
             handler=search,
@@ -1024,7 +1199,10 @@ def addons_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
         route_tool(
             "palaia_marketplace_add_entry",
             "add-ons",
-            "Add your own entry to the marketplace (an MCP server palaia does not list).",
+            "Add an MCP server by hand, one the marketplace does not list (such as a "
+            "server from the public MCP registry): kind remote with its address as a url "
+            "source, or kind container with its image. Then install it with "
+            "palaia_addon_install.",
             "POST",
             "/api/market/manual",
             body=ManualEntryCreate,
@@ -1132,10 +1310,18 @@ def gateway_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
             "palaia_server_connect",
             "gateway",
             "Connect an outside MCP server and offer its tools in tool sets. "
-            "Apps connected to an affected tool set reconnect afterwards.",
+            "Apps connected to an affected tool set reconnect afterwards. "
+            "A token or API key never goes into headers or env: store it with "
+            "palaia_secret_set, then name that secret in upstream.auth (a server palaia "
+            "reaches by address) or upstream.env_secrets (a program palaia starts). "
+            "Header and environment values are kept out of the activity log.",
             "POST",
             "/api/gateway/upstreams",
             body=ConnectUpstreamRequest,
+            # Issue #806: plain headers and environment values are meant to be
+            # non-secret, but nothing stops a caller from putting a credential
+            # there; the journal and the admin.action event never carry them.
+            secret_args=("headers", "env"),
         ),
         route_tool(
             "palaia_server_update",
@@ -1444,10 +1630,17 @@ def telegram_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
         route_tool(
             "palaia_telegram_route_replace",
             "telegram",
-            "Change where a Telegram chat's messages go.",
+            "Change a Telegram rule: where its chat's messages go, and its bot or chat too. "
+            "old_bot and old_chat name the rule as it is now; bot, chat and destination are "
+            "the rule afterwards.",
             "PUT",
             "/api/telegram/routes/{bot}/{chat}",
             body=TelegramRoute,
+            params={
+                "bot": "The bot of the rule to change, as it is now (palaia_telegram_status).",
+                "chat": "The chat of the rule to change, as it is now (palaia_telegram_status).",
+            },
+            path_args={"bot": "old_bot", "chat": "old_chat"},
         ),
         route_tool(
             "palaia_telegram_route_remove",
@@ -1747,6 +1940,37 @@ def ai_tools_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
     ]
 
 
+def credentials_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
+    """SPEC-705: create a credential's shape; the owner types its value."""
+    prepare = route_tool(
+        "palaia_credential_prepare",
+        "credentials",
+        "Prepare a credential (an API key or token) for the owner to enter: its name, purpose, "
+        "preset (bearer, header, higgsfield), the hosts it may be sent to, optional paths and "
+        "environment variable names. Returns the dashboard link where the owner types the "
+        "value; this tool never takes a value, and the new credential is granted to no one "
+        "until the owner chooses.",
+        "POST",
+        "/api/credentials",
+        body=CreateCredentialRequest,
+    )
+    route_handler = prepare.handler
+
+    async def handler(context: CallContext, arguments: dict[str, Any]) -> Any:
+        created = await route_handler(context, arguments)
+        link = created.get("dashboard_url", "") if isinstance(created, dict) else ""
+        return {
+            "credential": created,
+            "dashboard_url": link,
+            "next_step": (
+                "Ask the owner to open this link, type the value and choose which devices and "
+                f"AI apps may use it: {link}"
+            ),
+        }
+
+    return [dataclasses.replace(prepare, handler=handler)]
+
+
 def build_catalog(
     toolkit: AdminToolkit, extra_settings: Sequence[Setting] = ()
 ) -> list[AdminToolSpec]:
@@ -1767,6 +1991,7 @@ def build_catalog(
         *telegram_family(toolkit),
         *automations_family(toolkit),
         *ai_tools_family(toolkit),
+        *credentials_family(toolkit),
     ]
 
 

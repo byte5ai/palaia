@@ -49,7 +49,11 @@ def _wait_for_health(port: int, timeout: float = _STARTUP_TIMEOUT) -> None:
 
 
 def _spawn_hub(
-    tmp_path: Path, port: int, *, slow_seconds: float | None = None
+    tmp_path: Path,
+    port: int,
+    *,
+    slow_seconds: float | None = None,
+    slow_started_file: Path | None = None,
 ) -> subprocess.Popen[str]:
     env = dict(os.environ)
     env["PALAIA_HOME"] = str(tmp_path)
@@ -57,6 +61,8 @@ def _spawn_hub(
     env["PALAIA_PORT"] = str(port)
     if slow_seconds is not None:
         env["PALAIA_TEST_SLOW_ENDPOINT_SECONDS"] = str(slow_seconds)
+    if slow_started_file is not None:
+        env["PALAIA_TEST_SLOW_ENDPOINT_STARTED_FILE"] = str(slow_started_file)
     return subprocess.Popen(
         [sys.executable, "-m", "palaia_hub", "serve"],
         env=env,
@@ -82,7 +88,8 @@ def test_serve_starts_with_zero_config_and_health_is_green(tmp_path: Path) -> No
 
 def test_sigterm_lets_inflight_request_finish_then_exits(tmp_path: Path) -> None:
     port = _free_port()
-    proc = _spawn_hub(tmp_path, port, slow_seconds=1.5)
+    started = tmp_path / "slow-started"
+    proc = _spawn_hub(tmp_path, port, slow_seconds=1.5, slow_started_file=started)
     try:
         _wait_for_health(port)
 
@@ -99,7 +106,13 @@ def test_sigterm_lets_inflight_request_finish_then_exits(tmp_path: Path) -> None
 
         thread = threading.Thread(target=_call_slow)
         thread.start()
-        time.sleep(0.3)  # let the slow request actually start before SIGTERM
+        # SIGTERM only once the server is really inside the slow handler; a
+        # fixed sleep races a loaded host, where the request may not have
+        # reached the server yet (then SIGTERM finds nothing in flight).
+        deadline = time.monotonic() + _STARTUP_TIMEOUT
+        while not started.exists() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert started.exists(), f"slow request never reached the server: {result}"
 
         proc.send_signal(signal.SIGTERM)
         thread.join(timeout=_SHUTDOWN_TIMEOUT)

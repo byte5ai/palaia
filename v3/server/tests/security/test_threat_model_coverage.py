@@ -238,6 +238,26 @@ def test_every_path_the_threat_model_cites_exists(threat_model: str) -> None:
     assert _dead_citations(threat_model) == []
 
 
+def test_the_ai_tools_terminal_row_describes_the_socket_as_built(threat_model: str) -> None:
+    """The sign-in terminal's row names the route the hub serves, the ticket
+    endpoint and lifetime it uses, and no Origin/Host check it does not make
+    (issue #808)."""
+    from palaia_hub.aitools import api as aitools_api
+    from palaia_hub.security import ws_tickets
+
+    row = next(line for line in threat_model.splitlines() if line.startswith("| `/api/ai-tools` |"))
+    routes = re.findall(
+        r'@router\.websocket\("([^"]+)"\)', Path(aitools_api.__file__).read_text("utf-8")
+    )
+    assert routes == ["/api/ai-tools/{tool}/terminal"]
+    assert f"`WS {routes[0]}`" in row
+    tickets = re.findall(r'@router\.post\("([^"]+)"', Path(ws_tickets.__file__).read_text("utf-8"))
+    assert tickets == ["/api/ws-tickets"]
+    assert f"`POST {tickets[0]}`" in row
+    assert f"valid {ws_tickets.TICKET_TTL_SECONDS:g} s" in row
+    assert "with no `Origin`/`Host` comparison" in row
+
+
 def test_the_security_policy_exists_and_says_how_to_report() -> None:
     assert SECURITY_POLICY.is_file(), f"{SECURITY_POLICY} is missing"
     text = SECURITY_POLICY.read_text(encoding="utf-8")

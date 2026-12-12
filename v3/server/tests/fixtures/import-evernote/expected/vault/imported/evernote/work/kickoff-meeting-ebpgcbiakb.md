@@ -7,7 +7,7 @@ created: '2025-11-03T09:00:00Z'
 modified: '2025-11-04T10:15:00Z'
 origin: {client: palaia-import}
 evernote: {notebook: Work, author: Team A, source-url: 'https://example.org/pilot'}
-import: {source: evernote, source_path: Work.enex, source_key: Work.enex#20251103T090000Z#Kickoff meeting}
+import: {source: evernote, source_path: Work.enex, source_key: Work.enex#20251103T090000Z#Kickoff meeting, content_digest: d827ea5211c611cd}
 ---
 
 # Kickoff

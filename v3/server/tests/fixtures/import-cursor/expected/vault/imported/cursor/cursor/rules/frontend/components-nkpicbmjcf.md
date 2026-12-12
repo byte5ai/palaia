@@ -8,7 +8,7 @@ origin: {client: palaia-import}
 alwaysApply: false
 description: Conventions for React components
 globs: src/components/**/*.tsx, src/pages/**/*.tsx
-import: {source: cursor, source_path: .cursor/rules/frontend/components.mdc, created_from: mtime, updated_from: mtime}
+import: {source: cursor, source_path: .cursor/rules/frontend/components.mdc, created_from: mtime, updated_from: mtime, content_digest: 435a6d3284e39ab0}
 ---
 
 - One component per file.

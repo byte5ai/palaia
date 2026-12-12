@@ -8,7 +8,7 @@ modified: '2025-02-11T00:00:00Z'
 origin: {client: palaia-import}
 status: uncurated
 capture_id: cap-bb57efdbbd
-import: {source: chatgpt, source_path: chatgpt-memory.md, source_key: 'memory:043b2acb4950ba456fcb', created_original: '2025-02-11', updated_original: '2025-02-11', line: 6, category: Instructions}
+import: {source: chatgpt, source_path: chatgpt-memory.md, source_key: 'memory:043b2acb4950ba456fcb', created_original: '2025-02-11', updated_original: '2025-02-11', line: 6, category: Instructions, content_digest: 37ba8acaf9bb7ffd}
 ---
 
 Always answer in German unless I write in English.

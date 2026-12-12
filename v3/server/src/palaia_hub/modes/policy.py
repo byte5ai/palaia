@@ -19,7 +19,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from ..config import ConfigError, HubConfig
+from ..config import ConfigError, HubConfig, config_input
 from .errors import ModeChangeError
 
 
@@ -52,7 +52,7 @@ def build_candidate_config(current: HubConfig, overrides: dict[str, Any]) -> Hub
             or one of this module's wizard-level checks below. The message
             always names the fix, same as ``ConfigError``.
     """
-    merged = _deep_merge(current.model_dump(mode="json"), overrides)
+    merged = _deep_merge(config_input(current), overrides)
     try:
         candidate = HubConfig.model_validate(merged)
     except ValidationError as exc:

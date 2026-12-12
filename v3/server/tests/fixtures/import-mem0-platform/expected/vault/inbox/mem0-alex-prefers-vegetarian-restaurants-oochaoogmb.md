@@ -8,7 +8,7 @@ modified: '2024-07-05T15:30:00Z'
 origin: {client: palaia-import}
 status: uncurated
 capture_id: cap-4613a11e14
-import: {source: mem0, source_path: page-1.json, source_key: a2b8c3d4-5e6f-7g8h-9i0j-1k2l3m4n5o6p}
+import: {source: mem0, source_path: page-1.json, source_key: a2b8c3d4-5e6f-7g8h-9i0j-1k2l3m4n5o6p, content_digest: d0a1f557456bfb61}
 ---
 
 Alex prefers vegetarian restaurants.

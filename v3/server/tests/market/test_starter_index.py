@@ -75,3 +75,23 @@ def test_the_browser_entry_installs_the_browser_add_on() -> None:
     assert set(properties) == {"site_access", "allowed_sites"}
     assert properties["site_access"]["enum"] == ["all", "listed"]
     assert properties["site_access"]["default"] == "all"
+
+
+def test_the_finance_entry_installs_the_finance_add_on() -> None:
+    """The finance entry names the image its own repository publishes, and
+    its API keys are secrets, never plain settings (#902).
+
+    Whether the port, the tools and the settings match what the add-on
+    itself uses is checked in that repository (byte5ai/palaia-finance),
+    against this file on palaia's main.
+    """
+    (entry,) = [e for e in load_starter_index()["entries"] if e["id"] == "palaia.finance"]
+    assert entry["source"]["value"].startswith("ghcr.io/byte5ai/palaia-finance:")
+    assert entry["container"]["port"] == 8940
+    assert entry["container"]["path"] == "/mcp"
+    assert entry["permissions"] == ["network"]
+    properties = entry["config_schema"]["properties"]
+    key_fields = {name for name in properties if name.endswith(("_api_key", "_api_secret"))}
+    assert key_fields >= {"eodhd_api_key", "massive_api_key", "cointracking_api_secret"}
+    assert all(properties[name]["type"] == "secret" for name in key_fields)
+    assert {"market_data_tools", "portfolio_tools", "watchlist_tools"} <= set(properties)

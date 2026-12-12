@@ -44,7 +44,7 @@ from .aitools.runner import (
     runner_override,
 )
 from .aitools.spending import SpendingLedger
-from .app import create_app
+from .app import create_app, dashboard_link_base
 from .auth import TokenStore
 from .auth.attribution import client_attribution
 from .auth.scopes import vault_scope
@@ -52,6 +52,8 @@ from .auth.usage import ClientUsageStore
 from .automations import AutomationOutbox, AutomationStore
 from .automations.outbox import OUTBOX_RELATIVE_PATH as AUTOMATIONS_OUTBOX_RELATIVE_PATH
 from .config import HubConfig, config_file_path, palaia_home
+from .credentials import CredentialService, HubDevices
+from .credentials.engine import credential_test_seam
 from .curator.wiring import STASH_FILENAME, CuratorWiring, build_curator
 from .directory.service import DirectoryService
 from .directory.store import DirectoryStore
@@ -66,13 +68,13 @@ from .gateway.settings_bridge import (
 )
 from .gateway.wiring import EngineVaultService
 from .hooks import HookStore
+from .importers.jobs import IMPORT_JOBS_RELATIVE_PATH, ImportJobManager
 from .index import VaultIndex
 from .market import (
     CuratedIndexClient,
     InstallService,
     ManualEntryStore,
     MarketService,
-    RemoteReachability,
 )
 from .messenger.refs import build_vault_ref_validator
 from .messenger.service import MessengerService
@@ -81,7 +83,6 @@ from .notifications import NotificationStore
 from .notifications.store import NOTIFICATIONS_RELATIVE_PATH
 from .oauth import AuthorizationServer, ResourceRegistry
 from .oauth.verifier import build_hub_auth, build_profile_auth, oauth_client_connected_hook
-from .registry import RegistryClient
 from .stash.service import StashService
 from .stash.store import StashStore
 from .telegram.api import BotApi, HttpBotApi
@@ -170,6 +171,9 @@ class ProductionApp:
     #: 2026-12-09) — the one instance the dashboard routes use, also on
     #: ``app.state.update_service`` for the admin tools over MCP (SPEC-703).
     update_service: UpdateService | None = None
+    #: Credentials and the credential gateway (SPEC-705). Closed by the
+    #: app's own lifespan, before the secret store it reads values from.
+    credential_service: CredentialService | None = None
 
 
 def _index_event_hook(event_bus: EventBus, vault_key: str) -> HubEventHook:
@@ -259,26 +263,28 @@ async def build_production_app(
     client_usage = ClientUsageStore(home or palaia_home())
     event_bus = EventBus()
 
-    # SPEC-303: the marketplace — official registry + curated index +
-    # manual entries. Always assembled (like `hook_store` above); it costs
-    # nothing until a client actually calls `/api/market/*`, unlike the
-    # curator, which runs a model.
+    # SPEC-303: the marketplace — curated index (the bundled official
+    # add-ons unless an operator configured one) + manual entries. Always
+    # assembled (like `hook_store` above); it costs nothing until a client
+    # actually calls `/api/market/*`, unlike the curator, which runs a model.
     # Both None by default (issue #409): no curated index, bundled entries.
     market_kwargs: dict[str, Any] = {
         "index_url": config.market.index_url,
         "public_key_b64": config.market.public_key,
     }
     market_service = MarketService(
-        registry_client=RegistryClient(cache_dir=home / "registry_cache" if home else None),
         curated_client=CuratedIndexClient(
             last_good_path=home / "market_curated_index.json" if home else None, **market_kwargs
         ),
         manual_store=ManualEntryStore(home / "market_manual.sqlite3" if home else None),
-        # Issue #735: registry listings are shown only when their server
-        # answers without a sign-in; results are cached next to the
-        # registry cache.
-        reachability=RemoteReachability(
-            cache_dir=(home or palaia_home()) / "registry_cache" / "reachability"
+    )
+    # Issue #782: imports run as the hub's own jobs, shared by the dashboard
+    # and every memory's MCP import-session tools; `create_app` resumes them.
+    import_jobs = ImportJobManager(
+        (home or palaia_home()) / IMPORT_JOBS_RELATIVE_PATH,
+        registry.get,
+        notify=lambda title, body: notification_store.create(
+            title=title, body=body, source="import"
         ),
     )
     indexes: dict[str, VaultIndex] = {}
@@ -310,6 +316,7 @@ async def build_production_app(
             index,
             similar_note_threshold=config.nudges.effective_similar_note_threshold,
             attribution=client_attribution(token_store),
+            import_jobs=import_jobs,
         )
         mounts.append(
             VaultMountConfig(
@@ -528,6 +535,21 @@ async def build_production_app(
         oauth_server=oauth_server,
         secret_store=secret_store,
     )
+
+    # SPEC-705: credentials and the gateway, on the same secret store. The
+    # values live there under names no other reader can use; the test-only
+    # seam (`credential_gateway_test`) is refused by HubConfig in cloud/open.
+    def _publish_credential_event(event: str, data: dict[str, Any]) -> None:
+        publish_from_hook(event_bus, event, data, origin="credentials")
+
+    credential_service = CredentialService(
+        stash_home,
+        secret_store,
+        devices=HubDevices(stash_home),
+        publish=_publish_credential_event,
+        dashboard_base=dashboard_link_base(config),
+        test_seam=credential_test_seam(config),
+    )
     dynamic_gateway = DynamicGateway(
         gateway_config,
         vault_services,
@@ -542,6 +564,7 @@ async def build_production_app(
         telegram_service=telegram_runtime.service,
         client_usage=client_usage,
         admin_server=admin_toolkit.server,
+        credential_service=credential_service,
     )
     upstream_monitor = UpstreamHealthMonitor(
         upstream_service, on_change=dynamic_gateway.refresh_upstreams
@@ -599,6 +622,7 @@ async def build_production_app(
         automation_store=automation_store,
         automation_outbox=automation_outbox,
         notification_store=notification_store,
+        import_jobs=import_jobs,
         client_usage=client_usage,
         curator_wiring=curator,
         upstream_service=upstream_service,
@@ -609,6 +633,7 @@ async def build_production_app(
         home=home,
         admin_toolkit=admin_toolkit,
         update_service=update_service,
+        credential_service=credential_service,
     )
     return ProductionApp(
         app=app,
@@ -631,6 +656,7 @@ async def build_production_app(
         helper_client=helper_client,
         admin_toolkit=admin_toolkit,
         update_service=update_service,
+        credential_service=credential_service,
     )
 
 

@@ -1,25 +1,34 @@
 """``hub:admin`` is granted only by an explicit choice (SPEC-703 principle 2).
 
 For access keys: not by default, not with write scopes, not by any profile's
-default set — only ``manage_palaia: true`` at creation, or the owner's
-"manage palaia" switch later (``POST /api/auth/tokens/{id}/admin``), which
-also takes it back. (The OAuth side: ``test_oauth_admin.py``; the
-``.mcpb`` download's minted key: ``tests/mcpb/test_routes.py`` pins its
+default set — only ``manage_palaia: true`` (or the scope named outright) at
+creation, or the owner's "manage palaia" switch later
+(``POST /api/auth/tokens/{id}/admin``), which also takes it back. An AI app
+that manages palaia creates such a key only after ``confirm``, however it
+asks for the scope (issue #806). (The OAuth side: ``test_oauth_admin.py``;
+the ``.mcpb`` download's minted key: ``tests/mcpb/test_routes.py`` pins its
 scopes to the vault's own.)
 """
 
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import pytest
+from auth._asgi_mcp_client import mcp_client_transport
 from fastapi.testclient import TestClient
+from fastmcp import Client
 
 from palaia_hub.app import create_app
 from palaia_hub.auth.store import TokenError, TokenRevokedError, TokenStore
 from palaia_hub.config import HubConfig
+from palaia_hub.serve import ProductionApp
+
+from .conftest import VAULT_SCOPES
 
 ADMIN = "hub:admin"
+PROFILE_URL = "https://testserver/mcp/default/"
 
 
 def _client(tmp_path: Path) -> tuple[TestClient, TokenStore]:
@@ -107,3 +116,49 @@ def test_the_switch_survives_a_restart(tmp_path: Path) -> None:
     store.set_hub_admin(created.info.id, True)
     reopened = TokenStore(home=tmp_path)
     assert ADMIN in reopened.get(created.info.id).scopes
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "asks",
+    [
+        {"manage_palaia": True},
+        {"scopes": ["vault:work:read", ADMIN]},
+        {"scopes": [ADMIN], "manage_palaia": False},
+    ],
+)
+async def test_over_mcp_a_key_that_manages_palaia_waits_for_confirm(
+    production: ProductionApp, asks: dict[str, Any]
+) -> None:
+    """Issue #806: naming ``hub:admin`` among the scopes grants what
+    ``manage_palaia`` grants, so it gets the same preview first."""
+    admin = production.token_store.create("ops", "default", [*VAULT_SCOPES, ADMIN])
+    arguments = {"name": "helper", "profile": "default", **asks}
+    transport = mcp_client_transport(production.app, PROFILE_URL, token=admin.token)
+    async with Client(transport) as client:
+        preview = await client.call_tool("palaia_token_create", arguments)
+        assert preview.structured_content is not None
+        assert preview.structured_content["done"] is False
+        assert "manage palaia" in preview.structured_content["preview"]
+        assert "helper" not in {t.name for t in production.token_store.list_tokens()}
+
+        created = await client.call_tool("palaia_token_create", {**arguments, "confirm": True})
+    assert created.structured_content is not None
+    info = created.structured_content["result"]["info"]
+    assert ADMIN in info["scopes"]
+    assert ADMIN in production.token_store.get(info["id"]).scopes
+
+
+@pytest.mark.anyio
+async def test_over_mcp_a_key_that_cannot_manage_palaia_is_created_at_once(
+    production: ProductionApp,
+) -> None:
+    admin = production.token_store.create("ops", "default", [*VAULT_SCOPES, ADMIN])
+    transport = mcp_client_transport(production.app, PROFILE_URL, token=admin.token)
+    async with Client(transport) as client:
+        created = await client.call_tool(
+            "palaia_token_create",
+            {"name": "reader", "profile": "default", "scopes": ["vault:work:read"]},
+        )
+    assert created.structured_content is not None
+    assert created.structured_content["result"]["info"]["scopes"] == ["vault:work:read"]

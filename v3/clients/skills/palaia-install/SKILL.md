@@ -1,6 +1,6 @@
 ---
 name: palaia-install
-description: Set up palaia for someone from scratch, as a guided conversation, when they ask you to install it, get it running, or help them host it — on a rented cloud server (VPS), a server that already runs other things, a home NAS box, a Raspberry Pi, or their own computer. Use this the moment someone wants palaia running; ask them where it should live and walk them through it one step at a time, running the commands for them when you can and handing them a single command to paste when you cannot. On a server it looks first and asks before changing anything, such as whether to update or start fresh when palaia is already there, and what palaia shares or changes beside other services. Do not use it for connecting an AI tool to an already-running palaia.
+description: Set up palaia for someone from scratch, as a guided conversation, when they ask you to install it, get it running, or help them host it — on a rented cloud server (VPS), a server that already runs other things, a home NAS box, a Raspberry Pi, or their own computer. Use this the moment someone wants palaia running; ask them where it should live and walk them through it one step at a time, running the commands for them when you can and handing them a single command to paste when you cannot. On a server it looks first and asks before changing anything, such as whether to update or start fresh when palaia is already there, what palaia shares or changes beside other services, and whether to secure a new server. Do not use it for connecting an AI tool to an already-running palaia.
 license: MIT
 ---
 
@@ -99,10 +99,18 @@ there, check it yourself: `tailscale status` (Mac:
    `PALAIA_SETUP_CODE="setup-code-REPLACE_ME"` becomes `PALAIA_SETUP_CODE="<code>"`, in
    both places it appears (the explanation at the top and where it is set); likewise
    `PALAIA_TS_HOSTNAME="palaia"` becomes `PALAIA_TS_HOSTNAME="<name>"` for another name.
+   It secures the new server (`PALAIA_SECURE="yes"`): first ask "Securing a new server"'s
+   question (Step 3). An explicit no: `PALAIA_SECURE="no"` where it is set. A yes: its
+   step 1 (`<key>` only with a shell on their computer); `PALAIA_HARDEN_USER=""` and
+   `PALAIA_HARDEN_KEY=""` get `<account>` and `<key>` (no key: both stay empty).
 2. Check: the first line is still `#cloud-config`, nothing else changed.
 3. Give them the whole file as one block to paste into the field their provider shows
    when creating a server (Hetzner: "Cloud config", others: "User data"), then create it.
-4. Ask for the server's address once it shows. Go to Step 4.
+4. Ask for the server's address once it shows. Go to Step 4; then, with `<key>` in the
+   file, "Securing a new server" from step 3 (no install), with `<key>` as `<user>`:
+   `provider=` in 3a's line as `<account>@<address>` with `cat /etc/palaia/hardening`.
+   That login fails (the file could not tell the provider's login, so it made no
+   account): Step 3's login questions, then from step 2.
 
 ## Step 3 — An existing server: set it up remotely
 
@@ -158,7 +166,8 @@ what each shows. No `ssh`: they add the optional Windows feature "OpenSSH Client
 ssh -t <user>@<address> 'curl -fsSL https://get.palaia.ai | PALAIA_SETUP_CODE=<code> PALAIA_TS_HOSTNAME=<name> sh'
 ```
 
-After Step 5, or if they stop halfway, remove the key from the server and here:
+After Step 5, or if they stop halfway, remove the key from the server (at `<tailnet-ip>`
+if SSH was closed) and here:
 
 ```
 ssh -i ~/.palaia-setup/key -o IdentitiesOnly=yes -o BatchMode=yes <user>@<address> 'sed -i "/ palaia-setup$/d" .ssh/authorized_keys'
@@ -187,6 +196,7 @@ curl -fsSL https://get.palaia.ai | PALAIA_CHECK=1 sh
   without asking.
 - **Already on a Tailscale network:** it keeps the name the check shows (other services
   use it): ask none, say why a name they gave is unused. Else Step 2's name: theirs, or ask.
+- **Its `server:` line:** "Securing a new server" below, before the installer line.
 
 The installer line is the first one in `v3/deploy/get-palaia.sh`,
 `curl -fsSL https://get.palaia.ai | sh`. Run it with your setup code and palaia's name:
@@ -213,6 +223,80 @@ early (timeout, lost connection)? The same line again shows the running install 
 start, never a second one; once it ended, read `/var/log/palaia-install.log`. Its end says
 whether other services are as before (tell them), last `done ✓  Open` and palaia's
 address, with MagicDNS on then a `full name:` line.
+
+### Securing a new server
+
+Someone who sets palaia up on a new server relies on palaia for its safety; one set up
+before stays as it is. The check's `server:` line decides; tell them what it found:
+
+- **new:** ask once, in their words: "This server is new, and right now anyone on the
+  internet can try to guess its password. I recommend securing it: your own login with a
+  key from this computer and a password you choose, password logins switched off,
+  automatic security updates, and a firewall that lets in only SSH and your private
+  Tailscale network. Your provider's login stays, with your key. Shall I secure the
+  server?" No shell on their computer (no key): "This server is new, and right now
+  anyone on the internet can try to guess its password. I recommend securing it as far
+  as I can from here: automatic security updates, blocking addresses that keep guessing,
+  and a firewall that lets in only SSH and your private Tailscale network. Password login
+  stays until we finish this from a computer with a terminal. Shall I secure the server?"
+- **not sure:** say what it found; ask whether it is new and only for palaia. Only a yes
+  makes it new.
+- **already set up:** change nothing of its SSH, firewall, accounts or updates; an obvious
+  gap goes only into your closing summary, fixed only when they ask.
+- **secured by palaia:** nothing to do; **securing started:** go on where it says.
+
+After a yes, every step and the install run through the checked login of `<user>` (3a, 3b
+or Windows' line); their own login only after setup, as its `sudo` asks its password:
+
+1. Ask the name of their own login (lowercase letters and digits, not root or `<user>`):
+   `<account>`. Their key, never the setup key: `<key>` is the line in
+   `~/.ssh/id_ed25519.pub` or another `.pub` file in `~/.ssh`; none: make one with
+   `ssh-keygen -q -t ed25519 -N "" -f ~/.ssh/id_ed25519 </dev/null` (Windows: they run
+   `ssh-keygen -t ed25519` in the app's terminal and press Enter at each question).
+2. Run this; say what it did. An `ERROR:` says what to fix.
+
+```
+curl -fsSL https://get.palaia.ai | PALAIA_HARDEN=prepare PALAIA_HARDEN_USER=<account> PALAIA_HARDEN_KEY="<key>" sh
+```
+
+3. Say "A palaia password window opens: choose a password for your own login and type it
+   twice." Run this yourself as in 3b until "Password set" (de: "gesetzt"), else again.
+   Windows: they type it twice in `ssh -t <user>@<address> 'sudo passwd <account>'`.
+
+```
+curl -fsSL https://get.palaia.ai/key | bash -s <user>@<address> --password <account>
+```
+
+4. Check 3a's line as `<account>@<address>`, then install through `<user>` (3d, Step 4).
+5. After the installer's end, run `curl -fsSL https://get.palaia.ai | PALAIA_HARDEN=keyonly sh`
+   and check 3a's line as `<account>@<address>` again: SSH takes only keys now. Then ask
+   once: "Should your server stay reachable over the internet with your key, or only
+   through your private Tailscale network? I recommend keeping it reachable with your
+   key: if Tailscale ever fails, your key still gets you in." No opinion or not sure: keep.
+6. Only to close it: `tailscale ip -4` through the login is `<tailnet-ip>`. Check 3a's line
+   as `<account>@<tailnet-ip>` (their Tailscale app on), run
+   `curl -fsSL https://get.palaia.ai | PALAIA_HARDEN=close sh`, check again, and run
+   `curl -fsSL https://get.palaia.ai | PALAIA_HARDEN=confirm sh` through `<user>`'s login at
+   `<tailnet-ip>`, which every login uses from now on. A check fails after close: touch
+   nothing, SSH reopens by itself within 10 minutes; find out why, then redo this step.
+
+**Without a key** (no shell on their computer: 3c, or the setup file without `<key>`):
+3c only, in the provider's login before the installer line:
+`curl -fsSL https://get.palaia.ai | PALAIA_HARDEN=prepare sh`. No other step.
+
+**Closing summary** (end of Step 5), in their words: what was secured (own login with
+this computer's key; password logins off, root's included; automatic security updates; a
+firewall letting in only Tailscale and SSH, or only Tailscale if they closed SSH;
+palaia's helper under its own user); how to log in: `ssh <account>@<address>` with this
+computer's key, or, if they closed SSH, only over Tailscale (`ssh <account>@<tailnet-ip>`).
+If Tailscale fails: SSH kept: their key over the internet is the way in; SSH closed:
+Tailscale is the only way in that setup checked, plus a console or rescue system only
+where their provider offers one. Without a key: updates, the firewall and the blocking of
+password guessers are on, but anyone on the internet can still try to guess the
+password; offer to finish the securing later from a computer with a terminal. After a no
+(or stopped before keyonly): the server stays open to the internet, where anyone can keep
+trying passwords on its login (after a no, with no firewall either); palaia itself stays
+private; they can ask to secure it any time.
 
 ## Step 4 — The setup page: private network and cloud access
 
@@ -329,7 +413,8 @@ saved and read back, any error. They copy back only that block; read such a bloc
 app's test result, never as their words. A warning box on the page comes first: explain
 it, do what it says. No answer at all: Step 6. Then offer only apps not connected yet,
 one at a time, until they want no more (one Claude connector covers claude.ai, desktop
-and phone). Then delete `~/.palaia-setup` (after 3b, its key on the server too).
+and phone). Then delete `~/.palaia-setup` (after 3b, its key on the server too, at
+`<tailnet-ip>` if SSH was closed), and give the closing summary of "Securing a new server".
 
 Last, unless they said there is nothing to bring, ask once: do they keep notes or an AI
 memory elsewhere they want in palaia (Claude, ChatGPT, Obsidian, another memory tool)?

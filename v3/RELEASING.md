@@ -71,11 +71,15 @@ no dates filled in before the release.
       beyond the version bump itself, say so in one line rather than
       duplicating the `rc1` section.
 - [ ] Write `v3/docs/release-notes/3.0.0.md`, saying plainly that the
-      marketplace lists the official MCP registry and manually added
-      entries, and bundles no add-ons of its own, unless an operator
-      configures a published index (`market.index_url` +
-      `market.public_key`) — palaia publishes none for 3.0.0 (issue #409;
-      the owner steps to change that are in `v3/tools/README.md`). Its first line is
+      marketplace lists manually added entries and the add-ons bundled
+      with the release (palaia's official add-ons, such as the managed
+      Browser, `ghcr.io/byte5ai/palaia-browser`, issues #803 and #818, and
+      Finance, `ghcr.io/byte5ai/palaia-finance`, issue #902),
+      not the official MCP registry (owner decision 2026-12-12), and no
+      others unless an operator configures a published index
+      (`market.index_url` + `market.public_key`) — palaia publishes none
+      for 3.0.0 (issue #409; the owner steps to change that are in
+      `v3/tools/README.md`). Its first line is
       `# <release title>`; the cut workflow publishes the rest as the
       GitHub release body (§3 below), and fails without the file.
       `server/tests/test_version_drift.py` fails first, on the checkout,
@@ -126,10 +130,14 @@ no dates filled in before the release.
       tag-parsing strips exactly `refs/tags/v3.` and keeps the rest, so
       the tag really is `v3.` + `v3/VERSION`'s content), publishes the
       GitHub release from `v3/docs/release-notes/<version>.md` (which must
-      exist — write it first), and dispatches both image builds on the tag:
-      `v3-release.yml` (the hub container image) and `v3-pi-image.yml` (the
+      exist — write it first), and dispatches three builds on the tag:
+      `v3-release.yml` (the hub container image), `v3-pi-image.yml` (the
       Raspberry Pi appliance image, attached to the release as
-      `.img.xz` + `.sha256`). Neither would run on its own — a tag created
+      `.img.xz` + `.sha256`) and `v3-device-release.yml` (the `palaia`
+      device program, SPEC-705: `palaia_<version>_<os>_<arch>[.exe]` for
+      linux/darwin/windows × amd64/arm64 plus `palaia_<version>_checksums.txt`,
+      attached to the release; the hub's device install scripts download
+      exactly these). None would run on its own — a tag created
       by the workflow's token does not fire their `push: tags:` triggers.
       This is the step that actually publishes — nothing before it does.
       (A plain `git tag v3.3.0.0 && git push origin v3.3.0.0` by someone
@@ -137,16 +145,27 @@ no dates filled in before the release.
       release and its notes are manual — the workflow exists because
       agent sessions cannot push tags.)
 - [ ] Watch `v3-release.yml`'s run: it builds and pushes
-      `ghcr.io/byte5ai/palaia:v3.3.0.0` and `:stable` (never `:beta`
-      for a non-`rc`/non-`beta` version — the workflow's own branch logic;
+      `ghcr.io/byte5ai/palaia:v3.3.0.0` (the workflow's own branch logic;
       `server/tests/test_version_drift.py`'s
       `test_release_workflow_tag_derived_version_would_round_trip_this_rc`
       pins the same arithmetic and re-checks itself against whatever
       `VERSION` currently is, so it stays meaningful after this bump
       rather than only proving the `rc1` case), runs the arm64 QEMU
       health smoke, checks the 400MB image budget, and scans for
-      secrets. **[OWNER]**: if any of these fail, this is not a "release
-      anyway" situation — fix and re-tag.
+      secrets. Then its `promote` job moves `:stable` and `:beta` to the
+      release (each only when the release is newer than what it carries:
+      one promotion at a time, read again right before the move, so a
+      release built at the same time never moves a channel back; issue
+      #805). Its log says for each channel "moved from … to …" or
+      "stays on …". **[OWNER]**: if any of these fail, this is not a
+      "release anyway" situation — fix and re-tag; a failed `promote`
+      job alone is safe to re-run, since it only ever moves a channel
+      forward.
+- [ ] Watch `v3-device-release.yml`'s run: when it is green, the release
+      carries the six `palaia_<version>_*` binaries and the checksum file.
+      Without them, "Add a device" in the dashboard cannot install anything
+      for this version. A failed run is safe to re-run on the tag
+      (`workflow_dispatch`, ref = the tag); it replaces the files.
 - [ ] Watch `v3-pi-image.yml`'s run too (it takes longer — a real OS image
       is built twice for the reproducibility check): when it is green, the
       release carries `palaia-appliance-*.img.xz` and its `.sha256`, which

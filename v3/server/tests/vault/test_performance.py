@@ -105,18 +105,20 @@ def seed_notes(engine: VaultEngine, count: int, *, start: int = 0) -> None:
         path.write_text(note_text(index), encoding="utf-8")
 
 
+async def timed_write(engine: VaultEngine, index: int, *, prefix: str) -> float:
+    """Write one note through the engine; return how long it took, in ms."""
+    started = time.perf_counter()
+    await engine.write_note(
+        shard(f"measured-{prefix}", index),
+        title=f"Measured {prefix} {index}",
+        body=note_body(index),
+        attribution=TEST_ATTRIBUTION,
+    )
+    return (time.perf_counter() - started) * 1000
+
+
 async def measure_writes(engine: VaultEngine, count: int, *, prefix: str) -> list[float]:
-    timings: list[float] = []
-    for index in range(count):
-        started = time.perf_counter()
-        await engine.write_note(
-            shard(f"measured-{prefix}", index),
-            title=f"Measured {prefix} {index}",
-            body=note_body(index),
-            attribution=TEST_ATTRIBUTION,
-        )
-        timings.append((time.perf_counter() - started) * 1000)
-    return timings
+    return [await timed_write(engine, index, prefix=prefix) for index in range(count)]
 
 
 def measure_raw_git_baseline(engine: VaultEngine, count: int, *, prefix: str) -> float:
@@ -139,31 +141,58 @@ def measure_raw_git_baseline(engine: VaultEngine, count: int, *, prefix: str) ->
     return statistics.median(timings)
 
 
+#: Writes measured in each vault of the latency test, in pairs.
+LATENCY_PAIRS = 15
+
+
+async def seeded_engine(make_engine: EngineFactory, name: str, notes: int) -> VaultEngine:
+    engine = await make_engine(name)
+    seed_notes(engine, notes)
+    await engine.commit_external_changes()
+    await engine.refresh()
+    return engine
+
+
 async def test_commit_latency_stays_flat_as_the_vault_grows(
     make_engine: EngineFactory, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    engine = await make_engine("work")
-    seed_notes(engine, 40)
-    await engine.commit_external_changes()
-    await engine.refresh()
-    small = await measure_writes(engine, 12, prefix="small")
+    """A write into a vault of 840 notes costs about what it costs at 40.
 
-    seed_notes(engine, 800, start=40)
-    await engine.commit_external_changes()
-    await engine.refresh()
-    assert len(engine.catalog) > 800
-    large = await measure_writes(engine, 12, prefix="large")
+    The two vaults are written to in turns, one write each, so a machine that
+    gets busier during the run slows both alike. Measuring all writes at 40
+    notes first and all at 840 seconds later failed on a loaded host with no
+    change in palaia: another job starting in between made only the second
+    set slower (issue #851). Each pair's two writes run back to back; the
+    median of their ratios is what is checked, so a burst of load on a single
+    write does not decide it either.
+    """
+    small_engine = await seeded_engine(make_engine, "small", 40)
+    large_engine = await seeded_engine(make_engine, "large", 840)
+    assert len(large_engine.catalog) > 800
 
-    small_p50 = statistics.median(small)
-    large_p50 = statistics.median(large)
+    small: list[float] = []
+    large: list[float] = []
+    for index in range(LATENCY_PAIRS):
+        # Each vault goes first in every other pair, so neither always gets
+        # the slot right after the other's write.
+        if index % 2:
+            large.append(await timed_write(large_engine, index, prefix="large"))
+            small.append(await timed_write(small_engine, index, prefix="small"))
+        else:
+            small.append(await timed_write(small_engine, index, prefix="small"))
+            large.append(await timed_write(large_engine, index, prefix="large"))
+
+    ratio = statistics.median(big / little for little, big in zip(small, large, strict=True))
     with capsys.disabled():
         print(
-            f"\nwrite p50: {small_p50:.1f} ms at 40 notes, {large_p50:.1f} ms at 840 notes "
-            f"(ratio {large_p50 / small_p50:.2f})"
+            f"\nwrite p50: {statistics.median(small):.1f} ms at 40 notes, "
+            f"{statistics.median(large):.1f} ms at 840 notes (median pair ratio {ratio:.2f})"
         )
     # A 21x bigger vault must not cost materially more per write. The bound is
-    # loose enough for CI noise but far below the growth add-all would show.
-    assert large_p50 < small_p50 * 2.5
+    # loose enough for noise, and far below what work over the whole vault on
+    # every write costs: rebuilding the catalog on each write made this ratio
+    # about 8 when checked for #851.
+    assert ratio < 2.5
 
 
 async def test_repo_size_stays_bounded_under_sustained_writes(

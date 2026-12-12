@@ -1,0 +1,16 @@
+{
+  "format": "palaia-apple-notes",
+  "version": 1,
+  "id": "x-coredata://6C1E3F7A-2B4D-4E8F-9A10-3D5C7B9E1F20/ICNote/p101",
+  "title": "Grocery list",
+  "account": "iCloud",
+  "folder": [
+    "Notes"
+  ],
+  "created": "2025-04-02T07:30:00.000Z",
+  "modified": "2026-11-28T18:05:12.000Z",
+  "locked": false,
+  "shared": false,
+  "html": "<div><h1>Grocery list</h1></div>\n<div><br></div>\n<ul>\n<li>milk</li>\n<li>eggs &amp; bread</li>\n</ul>\n<div><br></div>\n<div>Ask <b>Sam</b> about the <a href=\"https://example.org/market\">market</a>.</div>\n",
+  "attachments": []
+}

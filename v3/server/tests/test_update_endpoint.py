@@ -22,7 +22,7 @@ from palaia_hub.app import create_app
 from palaia_hub.config import DEFAULT_CONFIG_TEMPLATE, HubConfig, OAuthSettings, load_config
 from palaia_hub.oauth import AuthorizationServer, set_owner_password
 from palaia_hub.oauth.login import CSRF_COOKIE, SESSION_COOKIE
-from palaia_hub.update import UpdateCheckResult, UpdateGuidance, update_guidance
+from palaia_hub.update import UpdateCheckResult, update_guidance
 from palaia_hub.update_service import REQUEST_FILE, STATUS_FILE, TAKEN_FILE, UPDATER_FILE
 
 
@@ -62,11 +62,7 @@ def test_update_available_reaches_the_rest_response(
     monkeypatch: pytest.MonkeyPatch, home: Path
 ) -> None:
     seen: list[str] = []
-    guidance = UpdateGuidance(
-        kind="command",
-        message="Run the update helper, then restart:",
-        commands=("palaia update", "docker compose pull", "docker compose up -d"),
-    )
+    guidance = update_guidance("compose", version="0.2.0", tag="stable")
     monkeypatch.setattr(
         service_module,
         "check_for_update",
@@ -90,11 +86,12 @@ def test_update_available_reaches_the_rest_response(
     assert body["latest_tag"] == "stable"
     assert body["image_channel"] == "stable"
     assert body["updater_present"] is False
-    assert body["guidance"]["commands"] == [
-        "palaia update",
-        "docker compose pull",
-        "docker compose up -d",
-    ]
+    assert body["guidance"] == {
+        "kind": "command",
+        "message": guidance.message,
+        "commands": ["docker compose pull && docker compose up -d"],
+        "docs_url": "https://palaia.byte5.ai/docs/install/#later-updating",
+    }
     assert seen == ["stable"]
 
 

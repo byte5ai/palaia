@@ -93,3 +93,12 @@ services:
       - ALL
     cap_add:
       - CHOWN
+    # Its own health check, as in v3/deploy/docker-compose.yml: the image's
+    # checks the hub over HTTP, which a container without a network never
+    # passes.
+    healthcheck:
+      test: ["CMD", "grep", "-qF", "/run/palaia-addons/supervisor.sock", "/proc/net/unix"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3

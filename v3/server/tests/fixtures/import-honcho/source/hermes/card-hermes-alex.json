@@ -1,0 +1,11 @@
+{
+  "workspace": "hermes",
+  "observer": "hermes",
+  "target": "alex",
+  "peer_card": [
+    "Name: Alex",
+    "Lives in Lisbon",
+    "Backend developer (Go)",
+    "Wants short answers without preamble"
+  ]
+}

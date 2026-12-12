@@ -15,11 +15,13 @@ contract (SPEC-111 "Import core") without restating it.
 from __future__ import annotations
 
 import hashlib
+import re
 from collections.abc import Mapping, Sequence
 from pathlib import PurePosixPath
 from typing import Any
 
 from palaia_hub.vault import permalink as pl
+from palaia_hub.vault.links import iter_links
 
 from .models import Destination, ImportOptions, MappedNote
 from .timestamps import SourceTimes
@@ -40,9 +42,16 @@ DIGEST_LENGTH = 10
 #: Longest slug kept from a file name or capture subject.
 SLUG_LIMIT = 60
 
+#: Length of ``import.content_digest``, the digest of what an item says.
+CONTENT_DIGEST_LENGTH = 16
+
 #: The digest alphabet: letters only, so a digest can never complete a
 #: date or version token next to a slug that ends in digits (§4.1).
 _DIGEST_LETTERS = str.maketrans("0123456789abcdef", "abcdefghijklmnop")
+#: An import permalink: under ``imported/`` or ``inbox/``, ending in the digest.
+_IMPORT_PERMALINK_RE = re.compile(
+    rf"^(?:{IMPORTED_ROOT}/|{INBOX_ROOT}/).*-(?P<identity>[a-p]{{{DIGEST_LENGTH}}})$"
+)
 
 DEFAULT_CAPTURE_WHY = (
     "Imported from {label}; unreviewed. A curator should file this properly, "
@@ -59,6 +68,36 @@ def identity_digest(source: str, key: str) -> str:
     """A short, stable, letters-only digest of ``(source, key)``."""
     digest = hashlib.sha256(f"{source}\n{key}".encode()).hexdigest()
     return digest[:DIGEST_LENGTH].translate(_DIGEST_LETTERS)
+
+
+def permalink_identity(permalink: str) -> str | None:
+    """The identity digest at the end of an import permalink, else ``None``."""
+    match = _IMPORT_PERMALINK_RE.match(permalink)
+    return match.group("identity") if match else None
+
+
+def content_digest(text: str) -> str:
+    """A digest of what an item says, to tell an item imported again from one
+    that changed in the source since (issue #769).
+
+    Line ends and trailing spaces do not count, and a link to another
+    imported item counts by that item's identity only: renaming or moving
+    the linked item in the source changes its permalink and the link's text,
+    not what this item says.
+    """
+    lines = [line.rstrip() for line in text.replace("\r\n", "\n").strip().split("\n")]
+    normalized = "\n".join(lines)
+    parts: list[str] = []
+    cursor = 0
+    for link in iter_links(normalized):
+        identity = permalink_identity(link.target)
+        if identity is None:
+            continue
+        anchor = f"#{link.anchor}" if link.anchor else ""
+        parts.extend((normalized[cursor : link.start], f"[[{identity}{anchor}]]"))
+        cursor = link.end
+    parts.append(normalized[cursor:])
+    return hashlib.sha256("".join(parts).encode()).hexdigest()[:CONTENT_DIGEST_LENGTH]
 
 
 def clean_slug(text: str, *, limit: int = SLUG_LIMIT) -> str:
@@ -145,6 +184,7 @@ def build_item(
     display_path: str | None = None,
     why: str | None = None,
     source_line: str | None = None,
+    content: str | None = None,
 ) -> MappedNote:
     """Map one source item to a :class:`MappedNote` with every guarantee.
 
@@ -157,9 +197,13 @@ def build_item(
       the ``[source]`` text.
 
     Both carry ``import`` provenance (source, original path, export date,
-    plus ``provenance``) and the original times from ``times``. ``key`` is
-    the item's identity (default ``path``); ``display_path`` the readable
-    path for the permalink when it differs from ``path``.
+    plus ``provenance``, and ``content_digest``, a digest of what the item
+    says) and the original times from ``times``. ``key`` is the item's
+    identity (default ``path``); ``display_path`` the readable path for the
+    permalink when it differs from ``path``. ``content`` is what counts for
+    the content digest (default ``body``): a source whose key is made from
+    the item's normalised wording passes that, so a respelling it treats
+    as the same item never counts as a change.
     """
     clashing = ENGINE_OWNED_KEYS.intersection(frontmatter or {})
     if clashing:
@@ -176,6 +220,7 @@ def build_item(
     if times is not None:
         meta.update(times.provenance())
     meta.update(provenance or {})
+    meta["content_digest"] = content_digest(body if content is None else content)
 
     created = times.created if times is not None else None
     updated = times.updated if times is not None else None
@@ -201,6 +246,7 @@ def build_item(
             destination="capture",
             created=created,
             updated=updated,
+            identity=digest,
         )
 
     permalink = import_permalink(source, display_path or path, key=identity)
@@ -224,6 +270,7 @@ def build_item(
         destination="note",
         created=created,
         updated=updated,
+        identity=digest,
     )
 
 
@@ -264,6 +311,7 @@ def _stem(name: str) -> str:
 
 
 __all__ = [
+    "CONTENT_DIGEST_LENGTH",
     "DEFAULT_CAPTURE_WHY",
     "ENGINE_OWNED_KEYS",
     "IMPORTED_ROOT",
@@ -271,8 +319,10 @@ __all__ = [
     "build_item",
     "capture_permalink",
     "clean_slug",
+    "content_digest",
     "identity_digest",
     "import_folder",
     "import_permalink",
+    "permalink_identity",
     "safe_title",
 ]

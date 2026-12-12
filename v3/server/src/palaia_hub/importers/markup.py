@@ -10,7 +10,11 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 
-_FENCE_RE = re.compile(r"^[ \t]*(`{3,}|~{3,})")
+#: A code fence, also as the first thing in a list item (Logseq writes a
+#: code block as ``- ```lang`` or indented below its bullet); a backtick
+#: fence's info string holds no backtick (CommonMark), so ``- ```x``` y``
+#: is inline code, not a fence.
+_FENCE_RE = re.compile(r"^[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?(`{3,}(?!.*`)|~{3,})")
 #: An inline code span: a run of backticks, content, the same run again.
 _CODE_SPAN_RE = re.compile(r"(`+)(?!`).*?(?<!`)\1(?!`)", re.DOTALL)
 
@@ -18,9 +22,10 @@ _CODE_SPAN_RE = re.compile(r"(`+)(?!`).*?(?<!`)\1(?!`)", re.DOTALL)
 def outside_code(text: str, transform: Callable[[str], str]) -> str:
     """``text`` with ``transform`` applied to everything outside code.
 
-    Fenced blocks (```` ``` ```` / ``~~~``, closed by a fence of the same
-    character at least as long) and inline code spans pass through
-    unchanged; an unclosed fence runs to the end of the text.
+    Fenced blocks (```` ``` ```` / ``~~~``, also opened right after a list
+    marker, closed by a fence of the same character at least as long) and
+    inline code spans pass through unchanged; an unclosed fence runs to
+    the end of the text.
     """
     out: list[str] = []
     segment: list[str] = []

@@ -8,7 +8,7 @@ modified: '2026-01-01T00:00:00Z'
 origin: {client: palaia-import}
 status: uncurated
 capture_id: cap-1e157ff287
-import: {source: claude-ai, source_path: claude-memory.txt, source_key: 'memory:885f17f644d19dff29f7', exported: '2026-12-07T18:30:00Z', created_from: mtime, updated_from: mtime, line: 8, category: Writing preferences}
+import: {source: claude-ai, source_path: claude-memory.txt, source_key: 'memory:885f17f644d19dff29f7', exported: '2026-12-07T18:30:00Z', created_from: mtime, updated_from: mtime, line: 8, category: Writing preferences, content_digest: 78cd99ddc47b5e76}
 ---
 
 Wants plain, short sentences and no marketing language.

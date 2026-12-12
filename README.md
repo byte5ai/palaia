@@ -86,6 +86,7 @@ prerequisite list.
 ```bash
 docker run -d --name palaia \
   --network host -e PALAIA_CLOUD_BIND=127.0.0.1 \
+  -e PALAIA_INSTALL=docker \
   -v palaia_home:/data -v palaia_addons_control:/run/palaia-addons \
   --restart unless-stopped \
   --security-opt no-new-privileges:true --cap-drop ALL \
@@ -95,6 +96,8 @@ docker run -d --name palaia-addons --entrypoint palaia --workdir / --user 0:0 --
   -v /var/run/docker.sock:/var/run/docker.sock \
   -v palaia_addons_control:/run/palaia-addons \
   -e PALAIA_HUB_CONTAINER=palaia \
+  --health-cmd "grep -qF /run/palaia-addons/supervisor.sock /proc/net/unix" \
+  --health-interval 30s --health-timeout 5s --health-start-period 10s --health-retries 3 \
   --restart unless-stopped \
   --security-opt no-new-privileges:true --cap-drop ALL --cap-add CHOWN \
   --read-only --tmpfs /tmp \
@@ -112,8 +115,8 @@ palaia's setup opens by itself and takes it from there: your first memory, your
 account, cloud access if you want it, your first AI app. No config files, and no
 more commands after these two.
 
-Once `3.0.0` is final, use `:stable` instead of `:beta`. Updating later is one click
-in the dashboard.
+Once `3.0.0` is final, use `:stable` instead of `:beta`. When an update is out, the
+dashboard shows the commands that install it, ready to copy.
 
 **Other ways to install**
 
@@ -181,7 +184,7 @@ Everything is managed from a dashboard in your browser:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="v3/docs/assets/readme/dashboard-add-ons-dark.png">
-  <img src="v3/docs/assets/readme/dashboard-add-ons-light.png" alt="Add-ons: tools from the public MCP registry, installed once for every AI app">
+  <img src="v3/docs/assets/readme/dashboard-add-ons-light.png" alt="Add-ons: palaia's official add-ons and tools you add yourself, installed once for every AI app">
 </picture>
 
 <p align="center"><b>Add-ons</b></p>

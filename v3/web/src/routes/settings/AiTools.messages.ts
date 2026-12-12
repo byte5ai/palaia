@@ -18,13 +18,20 @@ export const aiToolsMessages = defineMessages("aiTools", {
       "That needs a small extra service on the server, which the palaia installer sets up when you agree to it. " +
       "Installs with Docker Compose or from an app store don't have it. You can use an API key instead.",
     toModel: "Choose a model",
+    movedTitle: "Sign in to your AI tools again",
+    movedText: (fromUser: string, user: string, tools: string) =>
+      `Since this server was secured, palaia runs the AI tools as its own user ${user}, no longer as ${fromUser}. ` +
+      `Their sign-ins stayed with ${fromUser}, and palaia doesn't use them. Install or sign in again below: ${tools}.`,
     stateNotInstalled: "Not installed",
     stateSignedOut: "Not signed in",
+    stateSignInUnknown: "Sign-in not checked",
     stateSignedIn: "Signed in",
     stateChecking: "Checking",
     stateCannotConfine: "Can't be used",
     textNotInstalled: "Not on this server yet.",
     textSignedOut: "Installed. Sign in with your own account to use it.",
+    textSignInUnknown:
+      "Installed. palaia couldn't check the sign-in just now, so it may well be signed in. Choose Check again.",
     textSignedIn: "Signed in.",
     plan: (plan: string) => `Signed in · plan: ${plan}`,
     textChecking: "Making sure it can be kept to palaia's own tools. This takes a moment.",
@@ -75,13 +82,20 @@ export const aiToolsMessages = defineMessages("aiTools", {
       "Dafür braucht es einen kleinen Zusatzdienst auf dem Server, den der palaia-Installer einrichtet, wenn du zustimmst. " +
       "Installationen mit Docker Compose oder aus einem App-Store haben ihn nicht. Du kannst stattdessen einen API-Schlüssel nutzen.",
     toModel: "Modell wählen",
+    movedTitle: "Melde dich erneut bei deinen KI-Werkzeugen an",
+    movedText: (fromUser: string, user: string, tools: string) =>
+      `Seit dieser Server abgesichert ist, startet palaia die KI-Werkzeuge als eigenen Benutzer ${user}, nicht mehr als ${fromUser}. ` +
+      `Ihre Anmeldungen sind bei ${fromUser} geblieben, und palaia nutzt sie nicht. Installiere sie oder melde dich unten erneut an: ${tools}.`,
     stateNotInstalled: "Nicht installiert",
     stateSignedOut: "Nicht angemeldet",
+    stateSignInUnknown: "Anmeldung nicht geprüft",
     stateSignedIn: "Angemeldet",
     stateChecking: "Wird geprüft",
     stateCannotConfine: "Nicht nutzbar",
     textNotInstalled: "Noch nicht auf diesem Server.",
     textSignedOut: "Installiert. Melde dich mit deinem eigenen Konto an, um es zu nutzen.",
+    textSignInUnknown:
+      "Installiert. palaia konnte die Anmeldung gerade nicht prüfen, vielleicht bist du angemeldet. Wähle „Erneut prüfen“.",
     textSignedIn: "Angemeldet.",
     plan: (plan: string) => `Angemeldet · Tarif: ${plan}`,
     textChecking:
@@ -179,6 +193,8 @@ export const aiToolErrorMessages = defineMessages("aiToolErrors", {
     not_found: "This tool is not installed on the server.",
     unsupported: "This tool has no sign-out command; sign out inside the tool itself.",
     start_failed: "The tool could not be started on the server.",
+    output_limit:
+      "The sign-in printed far more than a sign-in does, so palaia stopped it. Start the sign-in again.",
     internal: "The helper on the server ran into an error. Check again in a moment.",
     no_helper:
       "This palaia can't use AI tools on its server: the small extra service for them isn't set up.",
@@ -194,6 +210,8 @@ export const aiToolErrorMessages = defineMessages("aiToolErrors", {
     unsupported:
       "Dieses Werkzeug hat keinen Befehl zum Abmelden; melde dich im Werkzeug selbst ab.",
     start_failed: "Das Werkzeug konnte auf dem Server nicht gestartet werden.",
+    output_limit:
+      "Die Anmeldung hat weit mehr ausgegeben, als eine Anmeldung braucht, deshalb hat palaia sie gestoppt. Starte die Anmeldung noch einmal.",
     internal:
       "Der Hilfsdienst auf dem Server ist auf einen Fehler gestoßen. Prüf es gleich noch einmal.",
     no_helper:

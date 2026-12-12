@@ -1,4 +1,4 @@
-"""Issue #397: marketplace edge cases the rc1 review found by reading."""
+"""Marketplace edge cases the rc1 review found by reading (issue #397)."""
 
 from __future__ import annotations
 
@@ -14,20 +14,6 @@ from palaia_hub.market.install import (
     MarketInstallError,
     _upstream_config,
 )
-from palaia_hub.market.service import _market_entry_from_registry
-from palaia_hub.registry.models import RegistryServer
-
-
-def test_a_registry_entry_with_a_null_repository_still_maps() -> None:
-    server = RegistryServer(
-        id="x",
-        name="io.example/x",
-        description="d",
-        version=None,
-        raw={"server": {"repository": None, "remotes": [{"url": "https://x.example/mcp"}]}},
-    )
-    entry = _market_entry_from_registry(server)
-    assert entry.maintainer == "unknown"
 
 
 def test_consent_tokens_are_pruned_once_expired_or_used() -> None:

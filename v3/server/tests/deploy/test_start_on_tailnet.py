@@ -48,8 +48,10 @@ def _script() -> str:
 
 def _unit() -> str:
     """The unit text exactly as the installer's printf produces it."""
+    # The last `[Unit]` printf before that tee: the installer writes other
+    # units earlier in the file (the undo timer of #823).
     match = re.search(
-        r"(printf '%s\\n' '\[Unit\]'.*?)\s*\|\s*"
+        r"(printf '%s\\n' '\[Unit\]'(?:(?!printf '%s\\n' '\[Unit\]').)*?)\s*\|\s*"
         r"\$SUDO tee /etc/systemd/system/palaia-start-on-tailnet@\.service",
         _installer(),
         re.S,
@@ -126,7 +128,11 @@ class Lab:
             self.bin,
             "ip",
             f'D="{tmp_path}"\n'
-            'n=$(( $(cat "$D/ip_calls") + 1 )); echo "$n" > "$D/ip_calls"\n'
+            'n=$(( $(cat "$D/ip_calls") + 1 ))\n'
+            # Atomic update: the test reads the counter while this stand-in may still be
+            # running (the timeout kills only the script's shell), and a plain `>` would
+            # show it empty between truncating and writing.
+            'echo "$n" > "$D/ip_calls.tmp" && mv "$D/ip_calls.tmp" "$D/ip_calls"\n'
             f"printf '%s' '{OTHER_LINES}'\n"
             f'[ -n "{appear}" ] && [ "$n" -ge "{appear or 0}" ] && echo \'{ADDR_LINE}\'\n'
             "exit 0\n",

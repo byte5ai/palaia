@@ -199,6 +199,15 @@ def _key_line(box: Sandbox) -> str:
     return (box.home / ".palaia-setup" / "key.pub").read_text(encoding="utf-8").strip()
 
 
+def _append_command(line: str) -> str:
+    """What ssh runs on the server: the setup key's line goes to the end of
+    authorized_keys, after a line break when the last line lacks one (#827)."""
+    return (
+        "umask 077; mkdir -p .ssh && if tail -c 1 .ssh/authorized_keys 2>/dev/null | grep -q .; "
+        f"then echo >> .ssh/authorized_keys; fi && echo '{line}' >> .ssh/authorized_keys"
+    )
+
+
 def _assert_the_password_went_to_ssh_only(box: Sandbox, password: str, output: str) -> None:
     """ssh got the password once, through its askpass helper, and the setup
     key's line in its command; the password is in no command line, no output,
@@ -210,10 +219,7 @@ def _assert_the_password_went_to_ssh_only(box: Sandbox, password: str, output: s
     assert re.fullmatch(r"ssh-ed25519 [A-Za-z0-9+/]+=* palaia-setup", line), line
     args = box.started("ssh")
     assert args is not None
-    assert args[-2:] == [
-        TARGET,
-        f"umask 077; mkdir -p .ssh && echo '{line}' >> .ssh/authorized_keys",
-    ]
+    assert args[-2:] == [TARGET, _append_command(line)]
     assert "PreferredAuthentications=password,keyboard-interactive" in args
     # The key is in the command, so ssh's stdin (which its helper inherits)
     # carries nothing.
@@ -337,6 +343,57 @@ def test_a_failed_login_says_so_and_fails(tmp_path: Path) -> None:
     assert result.returncode == 1
     assert result.stdout == EN_NOT_ADDED + "\n"
     assert not [p for p in box.home.rglob("*") if p.is_file() and b"wrong-one" in p.read_bytes()]
+
+
+#: A key the provider put on the server, before the setup key comes.
+PROVIDER_KEY = (
+    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIProviderOwnKeyProviderOwnKeyProvide provider@console"
+)
+
+
+@needs_pwsh
+@pytest.mark.parametrize(
+    "before",
+    [PROVIDER_KEY.encode(), (PROVIDER_KEY + "\n").encode(), b"", None],
+    ids=["no-final-line-break", "final-line-break", "empty", "no-file"],
+)
+def test_the_setup_key_gets_a_line_of_its_own_and_every_key_before_stays_whole(
+    tmp_path: Path, before: bytes | None
+) -> None:
+    """A last line without its line break is valid for sshd; appending to it
+    would glue the setup key onto the provider's key, and sshd would read
+    neither (#827). The command ssh got runs here as the server's login shell
+    would run it; anything else in the file stays byte for byte."""
+    box = _sandbox(tmp_path)
+    box.window(f"en:ok:{_encoded('pw')}")
+    result = _run(box)
+    assert result.returncode == 0, result.stdout + result.stderr
+    args = box.started("ssh")
+    assert args is not None
+    line = _key_line(box)
+    home = tmp_path / "server-home"
+    home.mkdir()
+    keys = home / ".ssh" / "authorized_keys"
+    if before is not None:
+        keys.parent.mkdir()
+        keys.write_bytes(before)
+
+    subprocess.run(
+        [shutil.which("sh") or "sh", "-c", args[-1]],
+        cwd=home,
+        env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(home)},
+        capture_output=True,
+        timeout=30,
+        check=True,
+    )
+
+    after = keys.read_bytes()
+    if before:
+        kept = before if before.endswith(b"\n") else before + b"\n"
+        assert after == kept + (line + "\n").encode()
+        assert after.decode().splitlines() == [PROVIDER_KEY, line]
+    else:
+        assert after == (line + "\n").encode()
 
 
 @needs_pwsh

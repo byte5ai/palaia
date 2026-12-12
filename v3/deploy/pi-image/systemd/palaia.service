@@ -42,12 +42,16 @@ Type=simple
 # PALAIA_IMAGE, the image tagged with that version, into
 # /etc/palaia/palaia.env, which overrides the default, and restarts this
 # service.
+#
+# PALAIA_INSTALL=pi (issue #822): should the update button be missing, the
+# dashboard shows the one command that does the updater's steps by hand.
 Environment=PALAIA_IMAGE=ghcr.io/byte5ai/palaia:@PALAIA_CHANNEL@
 EnvironmentFile=-/etc/palaia/palaia.env
 ExecStartPre=-/usr/bin/docker rm -f palaia
 ExecStart=/usr/bin/docker run --rm --name palaia \
     --network host \
     -e PALAIA_CLOUD_BIND=127.0.0.1 \
+    -e PALAIA_INSTALL=pi \
     -v palaia_home:/data \
     -v /var/lib/palaia-tools:/palaia-tools:ro \
     -e PALAIA_TOOLS_SOCKET=/palaia-tools/helper.sock \

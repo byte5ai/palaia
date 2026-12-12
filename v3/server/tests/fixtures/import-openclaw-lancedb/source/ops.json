@@ -1,0 +1,16 @@
+[
+  {
+    "id": "737f90c0-0e75-495a-949a-3ed97c404fda",
+    "text": "Staging database restarts every Sunday at 03:00 UTC; alerts in that window are expected.",
+    "importance": 0.7,
+    "category": "fact",
+    "createdAt": 1797016135397
+  },
+  {
+    "id": "f8619c21-c0f7-4df4-9504-7a2798089ebe",
+    "text": "Pager rotation:\n- week A: Sam\n- week B: Lee",
+    "importance": 0.5,
+    "category": "other",
+    "createdAt": 1797016136516
+  }
+]

@@ -41,6 +41,12 @@ class MappedNote:
     (:func:`~.timestamps.source_times`); the runner writes them as the
     note's ``created`` / ``modified``. ``None`` leaves both to the engine
     (import time), as the v2 and basic-memory mappings always have.
+
+    ``identity`` is the digest of the item's stable key in its source (the
+    one at the end of the permalink, :func:`~.compose.identity_digest`).
+    The runner recognises an earlier import by it, so an item renamed or
+    moved in the source is not imported twice (issue #769); ``None`` for a
+    source whose permalinks are not built that way (they match exactly).
     """
 
     source_path: str
@@ -53,6 +59,7 @@ class MappedNote:
     destination: Destination = "note"
     created: SourceTime | None = None
     updated: SourceTime | None = None
+    identity: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

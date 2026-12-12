@@ -805,6 +805,10 @@ def test_the_setup_unit_waits_for_palaia_and_is_enabled_by_wanted_by() -> None:
     unit = SYSTEMD_DIR / "palaia-updater-setup.service"
     assert _values(unit, "Type") == ["oneshot"]
     assert "palaia.service" in " ".join(_values(unit, "After")).split()
+    # The marker turns the button on only while the watcher runs (#805):
+    # setup checks that, so it starts once the watcher has.
+    assert "palaia-updater.path" in " ".join(_values(unit, "After")).split()
+    assert "palaia-updater.path" in " ".join(_values(unit, "Wants")).split()
     [exec_start] = _values(unit, "ExecStart")
     assert exec_start.startswith(
         "/usr/bin/python3 -I /usr/local/lib/palaia/palaia-updater setup --wait "

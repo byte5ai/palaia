@@ -49,6 +49,7 @@ from palaia_hub.vault import frontmatter as fm
 from palaia_hub.vault import permalink as pl
 
 from .items import SourceItem, path_sort_key
+from .markdown import MALFORMED_REASON
 from .models import ImportOptions, MappedNote, SkippedItem
 
 IMPORT_FOLDER = "imported/basic-memory"
@@ -86,40 +87,33 @@ def wants_path(path: str) -> bool:
     return not any(part in IGNORED_FOLDERS for part in path.split("/")[:-1])
 
 
-def entries_from_items(items: Sequence[SourceItem]) -> list[BMSourceEntry]:
-    """Every wanted item as a raw entry, sorted by path (folder by folder)."""
-    entries: list[BMSourceEntry] = []
+def entries_from_items(items: Sequence[SourceItem]) -> Iterator[BMSourceEntry]:
+    """Every wanted item as a raw entry, sorted by path (folder by folder),
+    read one at a time (a vault of any size never sits in memory whole)."""
     for item in sorted(items, key=lambda item: path_sort_key(item.path)):
         if not wants_path(item.path):
             continue
         if item.suffix != ".md":
-            entries.append(
-                BMSourceEntry(source_path=item.path, is_markdown=False, frontmatter={}, body="")
-            )
+            yield BMSourceEntry(source_path=item.path, is_markdown=False, frontmatter={}, body="")
             continue
         try:
             text = item.text
         except UnicodeDecodeError:
-            entries.append(
-                BMSourceEntry(
-                    source_path=item.path,
-                    is_markdown=True,
-                    frontmatter={"__undecodable__": True},
-                    body="",
-                )
+            yield BMSourceEntry(
+                source_path=item.path,
+                is_markdown=True,
+                frontmatter={"__undecodable__": True},
+                body="",
             )
             continue
         parsed = fm.parse(text)
-        entries.append(
-            BMSourceEntry(
-                source_path=item.path,
-                is_markdown=True,
-                frontmatter=parsed.frontmatter,
-                body=parsed.body,
-                malformed_frontmatter=parsed.malformed,
-            )
+        yield BMSourceEntry(
+            source_path=item.path,
+            is_markdown=True,
+            frontmatter=parsed.frontmatter,
+            body=parsed.body,
+            malformed_frontmatter=parsed.malformed,
         )
-    return entries
 
 
 def map_bm_entry(entry: BMSourceEntry) -> MappedNote | SkippedItem:
@@ -134,7 +128,7 @@ def map_bm_entry(entry: BMSourceEntry) -> MappedNote | SkippedItem:
     if entry.malformed_frontmatter:
         return SkippedItem(
             entry.source_path,
-            "frontmatter fence present but unparseable; fix the source YAML and re-run",
+            MALFORMED_REASON,
         )
 
     old_permalink_raw = entry.frontmatter.get("permalink")
@@ -250,6 +244,8 @@ class BasicMemorySource:
 
     name = "basic-memory"
     label = "basic-memory"
+    #: A note app: the whole folder is its notes (registry: ``note_vault``).
+    note_vault = True
 
     def wants(self, path: str) -> bool:
         return wants_path(path)

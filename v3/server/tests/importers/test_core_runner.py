@@ -16,6 +16,7 @@ Acceptance criteria covered here:
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Iterator, Sequence
 from pathlib import Path
 
@@ -41,6 +42,8 @@ from palaia_hub.importers import (
     registry,
 )
 from palaia_hub.importers.compose import build_item
+from palaia_hub.importers.markdown import MALFORMED_REASON
+from palaia_hub.importers.registry import LEFT_OUT_REASON
 from palaia_hub.importers.timestamps import source_times
 from palaia_hub.vault import parse as vparse
 from palaia_hub.vault.engine import VaultEngine
@@ -163,14 +166,13 @@ async def test_note_and_capture_are_written_with_the_contract(
     assert "- [why] " in capture.body
     assert vparse.parse_note(capture.text, capture.path).warnings == ()
 
-    # One attributed commit per written item.
+    # One attributed commit per batch (issue #782), carrying every item's permalink.
     assert all(item.commit for item in report.items)
-    assert len({item.commit for item in report.items}) == 3
-    log = engine.git.log(None, limit=10)
-    newest_first = [str(item.commit) for item in reversed(report.items)]
-    assert [commit.sha[: len(short)] for commit, short in zip(log, newest_first, strict=False)] == (
-        newest_first
-    )
+    assert len({item.commit for item in report.items}) == 1
+    (newest, *_) = engine.git.log(None, limit=1)
+    assert newest.sha.startswith(str(report.items[0].commit))
+    message = engine.git._run(["log", "-1", "--format=%B"]).stdout
+    assert all(f"Palaia-Permalink: {item.permalink}" in message for item in report.items)
 
 
 async def test_progress_counts_every_item_once_the_files_are_mapped(
@@ -192,10 +194,13 @@ async def test_progress_counts_every_item_once_the_files_are_mapped(
         origin="",
         dry_run=False,
         progress=progress,
+        batch_size=1,
     )
 
+    # Told after every batch (issue #782): one item per batch here.
     assert heard == [(1, 3), (2, 3), (3, 3)]
     assert report.created_count == 3
+    assert len({item.commit for item in report.items}) == 3
 
 
 async def test_rerun_is_a_no_op_for_both_destinations(tmp_path: Path, fake: FakeSource) -> None:
@@ -275,6 +280,36 @@ async def test_same_permalink_twice_in_one_run_keeps_the_first(tmp_path: Path) -
         report = await ImportRunner(engine).run("fake", "x", [note, twin], dry_run=dry_run)
         assert [item.outcome for item in report.items][1] == "skipped"
         assert "same permalink as 'a.md'" in report.items[1].detail
+
+
+async def test_links_to_a_second_copy_of_one_item_reach_the_copy_written(tmp_path: Path) -> None:
+    """Any source: one item under two paths (the same key) is written once,
+    and a link to the copy left out points at the one written."""
+    engine = await _engine(tmp_path)
+
+    def item(path: str, body: str, key: str | None = None) -> MappedNote:
+        title = path.rsplit("/", 1)[-1].removesuffix(".md").title()
+        return build_item(
+            "fake",
+            label="Fake",
+            path=path,
+            key=key,
+            title=title,
+            body=body,
+            options=ImportOptions(),
+        )
+
+    first = item("a/page.md", "Text.\n", key="page-1")
+    copy = item("b/page.md", "Text.\n", key="page-1")
+    index = item("index.md", f"See [[{copy.permalink}|the page]].\n")
+    assert first.permalink != copy.permalink
+
+    report = await ImportRunner(engine).run("fake", "x", [first, copy, index], dry_run=False)
+
+    assert [entry.outcome for entry in report.items] == ["created", "skipped", "created"]
+    path = engine.path_for_permalink(index.permalink)
+    assert path is not None
+    assert engine.read_note_at(path).body.startswith(f"See [[{first.permalink}|the page]].")
 
 
 def _fields(note: MappedNote) -> dict[str, object]:
@@ -379,10 +414,75 @@ async def test_a_read_only_memory_is_refused_by_the_preview_too(
     assert ReadOnlyVaultError in IMPORT_INPUT_ERRORS
 
 
+def _on_event_loop() -> bool:
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return False
+    return True
+
+
+class _ThreadProbe(FakeSource):
+    """Records whether detection and mapping ran on the event loop."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.on_loop: dict[str, bool] = {}
+
+    def detect(self, items: Sequence[SourceItem]) -> int:
+        self.on_loop["detect"] = _on_event_loop()
+        return super().detect(items)
+
+    def map(
+        self, items: Sequence[SourceItem], options: ImportOptions
+    ) -> Iterator[MappedNote | SkippedItem]:
+        # Like Notion's: work done as soon as map() is called, then per item.
+        self.on_loop["map call"] = _on_event_loop()
+
+        def mapped() -> Iterator[MappedNote | SkippedItem]:
+            self.on_loop["mapping"] = _on_event_loop()
+            yield from FakeSource.map(self, items, options)
+
+        return mapped()
+
+
+async def test_detection_and_mapping_run_off_the_event_loop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Issue #777: parsing a large import (frontmatter, XML) on the event loop
+    stalled every other request of the hub while it ran."""
+    probe = _ThreadProbe()
+    monkeypatch.setattr(registry, "sources", lambda: {probe.name: probe})
+    engine = await _engine(tmp_path)
+
+    report = await _service(engine).apply(_items(*SAMPLE), source="auto", vault="work")
+
+    assert report.created_count == 3
+    assert probe.on_loop == {"detect": False, "map call": False, "mapping": False}
+
+
+async def test_deeply_nested_frontmatter_is_reported_not_raised(tmp_path: Path) -> None:
+    """Issue #777: the importer reports such a file as broken frontmatter."""
+    engine = await _engine(tmp_path)
+    deep = "---\nkey: " + "[" * 2000 + "]" * 2000 + "\n---\n\nText.\n"
+    load = _items(("deep.md", deep), ("fine.md", "# Fine\n\nText.\n"))
+
+    report = await _service(engine).apply(load, source="markdown", vault="work")
+
+    assert [item.source_path for item in report.items] == ["fine.md"]
+    assert [(skip.source_path, skip.reason) for skip in report.skipped] == [
+        ("deep.md", MALFORMED_REASON)
+    ]
+
+
 async def test_loader_skips_reach_the_report(tmp_path: Path, fake: FakeSource) -> None:
     engine = await _engine(tmp_path)
     load = _items(SAMPLE[0])
     load.skipped.append(SkippedItem("img.md", "cannot decode file as UTF-8 text"))
     load.skipped.append(SkippedItem("ignored.bin", "not wanted by the source"))
     report = await _service(engine).preview(load, source="fake", vault="work")
-    assert [skip.source_path for skip in report.skipped] == ["img.md"]
+    # A file the source does not read is listed as not imported (#766).
+    assert [(skip.source_path, skip.reason) for skip in report.skipped] == [
+        ("img.md", "cannot decode file as UTF-8 text"),
+        ("ignored.bin", LEFT_OUT_REASON.format(label=fake.label)),
+    ]

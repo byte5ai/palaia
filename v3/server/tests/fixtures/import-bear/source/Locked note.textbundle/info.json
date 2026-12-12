@@ -1,0 +1,23 @@
+{
+  "net.shinyfrog.bear": {
+    "title": "Locked note",
+    "archivedDate": null,
+    "creationDate": "2023-10-11T08:08:05Z",
+    "trashedDate": null,
+    "encrypted": 1,
+    "encryptedData": "AAEBQAwAAAAQAAAAGQAAAKyAqVCHYtE4FcfrTiVtpBRk",
+    "encryptionUniqueIdentifier": "9AD3904E-D2ED-440E-B4B4-3DAA5D2F03F8",
+    "uniqueIdentifier": "F6634A1B-9505-4A89-8245-25A7FFC47295",
+    "archived": 0,
+    "trashed": 0,
+    "pinnedDate": null,
+    "modificationDate": "2023-10-11T08:09:27Z",
+    "tags": [],
+    "lastEditingDevice": "Test Mac",
+    "pinned": 0
+  },
+  "transient": false,
+  "type": "net.daringfireball.markdown",
+  "creatorIdentifier": "net.shinyfrog.bear",
+  "version": 2
+}

@@ -9,7 +9,11 @@ never from a request) with local scripts, fetched by the same
 from __future__ import annotations
 
 import base64
+import subprocess
+import time
 from typing import TYPE_CHECKING, Any
+
+from _helper_harness import HELPER_PATH, HELPER_PYTHON, wait_dead
 
 if TYPE_CHECKING:
     from _helper_harness import HelperClient, HelperEnv
@@ -69,3 +73,54 @@ def test_install_drops_the_cached_status(helper: HelperClient, henv: HelperEnv) 
     (henv.installers / "agy.sh").write_text("echo already installed\n")
     _install(helper, "agy")
     assert helper.detect()["agy"]["signed_in"] is True
+
+
+# ``install TOOL`` on the command line (issue #826): what the installer runs
+# as palaia-tools when securing a server moves the helper to that user.
+
+
+def _install_command(henv: HelperEnv, *args: str) -> subprocess.CompletedProcess[bytes]:
+    return subprocess.run(
+        [HELPER_PYTHON, str(HELPER_PATH), "install", *args],
+        env=henv.helper_env(),
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        timeout=60,
+        check=False,
+    )
+
+
+def test_install_on_the_command_line_runs_the_same_installer(henv: HelperEnv) -> None:
+    (henv.installers / "codex.sh").write_text(
+        "echo installing fake codex\n"
+        'echo "noninteractive=$CODEX_NON_INTERACTIVE"\n'
+        'mkdir -p "$HOME/.local/bin"\n'
+        f'ln -sf {henv.fake_dir / "codex"} "$HOME/.local/bin/codex"\n'
+        "echo done >&2\n"
+    )
+    finished = _install_command(henv, "codex")
+    assert finished.returncode == 0
+    assert b"installing fake codex" in finished.stdout
+    assert b"noninteractive=1" in finished.stdout
+    assert b"done" in finished.stdout
+    assert (henv.home / ".local" / "bin" / "codex").resolve() == henv.fake_dir / "codex"
+
+
+def test_install_on_the_command_line_fails_with_the_installer(henv: HelperEnv) -> None:
+    (henv.installers / "claude.sh").write_text("echo boom\nexit 3\n")
+    finished = _install_command(henv, "claude")
+    assert finished.returncode == 3
+    assert b"boom" in finished.stdout
+    # No grok.sh: the download fails, and so does the command.
+    assert _install_command(henv, "grok").returncode != 0
+
+
+def test_install_on_the_command_line_stops_an_installer_past_its_limit(henv: HelperEnv) -> None:
+    pid_file = henv.root / "installer.pid"
+    (henv.installers / "agy.sh").write_text(f'echo $$ > "{pid_file}"\nsleep 60\n')
+    started = time.monotonic()
+    finished = _install_command(henv, "--limit", "1", "agy")
+    assert time.monotonic() - started < 30
+    assert finished.returncode == 1
+    assert b"did not finish within 1 seconds" in finished.stderr
+    assert wait_dead(int(pid_file.read_text()))

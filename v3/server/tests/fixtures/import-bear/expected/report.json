@@ -1,0 +1,63 @@
+{
+  "source": "bear",
+  "source_path": "fixture",
+  "vault": "golden",
+  "detected": false,
+  "dry_run": false,
+  "created": 4,
+  "already_imported": 0,
+  "unmappable": 4,
+  "total": 8,
+  "items": [
+    {
+      "source_path": "2023-10-11T081102Z.textbundle/text.md",
+      "permalink": "imported/bear/has-no-title-heading-only-text-in-the-body-acoccbhcek",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Bear backup (.bear2bk) note -> imported/bear/has-no-title-heading-only-text-in-the-body-acoccbhcek",
+      "commit": true
+    },
+    {
+      "source_path": "Project Orion.textbundle/text.md",
+      "permalink": "imported/bear/archive/project-orion-lloigkpjoa",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Bear backup (.bear2bk) note -> imported/bear/archive/project-orion-lloigkpjoa",
+      "commit": true
+    },
+    {
+      "source_path": "Tag forms.textbundle/text.md",
+      "permalink": "imported/bear/tag-forms-picpdghkic",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Bear backup (.bear2bk) note -> imported/bear/tag-forms-picpdghkic",
+      "commit": true
+    },
+    {
+      "source_path": "Weekly review.textbundle/text.md",
+      "permalink": "imported/bear/weekly-review-defanofgfm",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Bear backup (.bear2bk) note -> imported/bear/weekly-review-defanofgfm",
+      "commit": true
+    }
+  ],
+  "skipped": [
+    {
+      "source_path": "Weekly review.textbundle/assets/chart.png",
+      "reason": "non-markdown attachment; v3 import does not ingest attachments yet"
+    },
+    {
+      "source_path": "tags.json",
+      "reason": "Bear's tag list; read from the notes themselves, not imported"
+    },
+    {
+      "source_path": "Locked note.textbundle",
+      "reason": "a locked (encrypted) Bear note; the backup holds only its ciphertext. Remove the note's encryption in Bear and back up again to import it"
+    },
+    {
+      "source_path": "Trashed idea.textbundle",
+      "reason": "in Bear's trash; restore it in Bear and back up again to import it"
+    }
+  ]
+}

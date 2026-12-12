@@ -12,8 +12,10 @@ One pipeline for every source and every transport:
    :class:`~.models.MappedNote` — a note under ``imported/<source>/`` or an
    inbox capture — or a :class:`~.models.SkippedItem` with a reason, using
    the shared helpers in :mod:`.compose` and :mod:`.timestamps`;
-4. :class:`~.runner.ImportRunner` writes them: one commit per item,
-   idempotent, dry-run identical except for the write.
+4. :class:`~.runner.ImportRunner` writes them: one commit per batch of
+   about 200, idempotent, dry-run identical except for the write;
+5. a large import runs as a resumable job of the hub
+   (:class:`~.jobs.ImportJobManager`, issue #782).
 
 Sources: one module each, listed in :data:`.registry.SOURCE_MODULES`
 (palaia v2 stores, basic-memory vaults, the MemPalace knowledge graph, Mem0,
@@ -30,6 +32,7 @@ from __future__ import annotations
 from .items import (
     BATCH_LIMITS,
     CLI_LIMITS,
+    JOB_LIMITS,
     UPLOAD_LIMITS,
     ImportLimitError,
     ImportLimits,
@@ -55,6 +58,7 @@ from .registry import (
     AUTO,
     AmbiguousSourceError,
     ImportSource,
+    LoaderFilter,
     NoSourceDetectedError,
     UnknownSourceError,
     detect_source,
@@ -69,6 +73,7 @@ __all__ = [
     "IMPORT_INPUT_ERRORS",
     "BATCH_LIMITS",
     "CLI_LIMITS",
+    "JOB_LIMITS",
     "UPLOAD_LIMITS",
     "AmbiguousSourceError",
     "Destination",
@@ -83,6 +88,7 @@ __all__ = [
     "ImportSource",
     "ImportedItem",
     "LoadResult",
+    "LoaderFilter",
     "MappedNote",
     "NoSourceDetectedError",
     "ProgressHook",

@@ -420,11 +420,14 @@ function Invoke-KeyStep {
 
     $display = [string] $env:DISPLAY
     if ($display -eq '') { $display = '1' }
+    # On the server: a last line without its line break (valid for sshd) gets
+    # one first, so the setup key starts a line of its own and the key before
+    # it stays whole (issue #827).
     $login = Invoke-Program -Path $ssh -Arguments @(
         '-o', 'StrictHostKeyChecking=accept-new',
         '-o', 'PreferredAuthentications=password,keyboard-interactive',
         '-o', 'NumberOfPasswordPrompts=1', '-o', 'ConnectTimeout=15', $target,
-        "umask 077; mkdir -p .ssh && echo '$line' >> .ssh/authorized_keys"
+        "umask 077; mkdir -p .ssh && if tail -c 1 .ssh/authorized_keys 2>/dev/null | grep -q .; then echo >> .ssh/authorized_keys; fi && echo '$line' >> .ssh/authorized_keys"
     ) -Environment @{
         SETUP_PW            = $secret
         SSH_ASKPASS         = $helper.Command

@@ -58,19 +58,6 @@ const MANUAL_SECRET_ENTRY: MarketEntry = {
   provenance: "manual",
 };
 
-const REGISTRY_ENTRY: MarketEntry = {
-  id: "acme.npm-tool",
-  name: "Community Tool",
-  one_liner: "A tool somebody published to the open registry.",
-  kind: "remote",
-  source: { type: "registry_ref", value: "io.example/npm-tool" },
-  config_schema: null,
-  permissions: [],
-  maintainer: "someone",
-  verified: false,
-  provenance: "registry",
-};
-
 const DEFAULT_PROFILE: GatewayProfile = {
   path: "default",
   label: null,
@@ -193,17 +180,19 @@ describe("Add-ons (SPEC-304, issue 570)", () => {
     });
     vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([DEFAULT_PROFILE]);
     vi.spyOn(api, "listInstalledAddons").mockResolvedValue([]);
+    const trackerPlan: PlanPreview = {
+      kind: "http",
+      url: "https://tracker.example.com/mcp",
+      image: null,
+      permissions: [],
+      config_schema: MANUAL_SECRET_ENTRY.config_schema,
+      plan_hash: "h1",
+    };
+    vi.spyOn(api, "getMarketPlan").mockResolvedValue(trackerPlan);
     const consentSpy = vi.spyOn(api, "issueMarketConsent").mockResolvedValue({
       token: "tok_abc123",
       expires_at: 9999999999,
-      preview: {
-        kind: "http",
-        command: null,
-        args: [],
-        url: "https://tracker.example.com/mcp",
-        image: null,
-        plan_hash: "h1",
-      },
+      preview: trackerPlan,
     });
     const installSpy = vi.spyOn(api, "installMarketEntry").mockResolvedValue({
       upstream_key: "acme-tracker",
@@ -244,44 +233,172 @@ describe("Add-ons (SPEC-304, issue 570)", () => {
     );
   });
 
-  it("shows the command a community listing would run before asking for consent", async () => {
+  it("does not install a version that changed after it was shown, and shows the new one", async () => {
     vi.spyOn(api, "searchMarket").mockResolvedValue({
-      entries: [REGISTRY_ENTRY],
+      entries: [FETCH_ENTRY],
       stale: false,
       notes: {},
     });
     vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([DEFAULT_PROFILE]);
     vi.spyOn(api, "listInstalledAddons").mockResolvedValue([]);
-    let resolvePlan: (plan: PlanPreview) => void = () => {};
-    const planSpy = vi.spyOn(api, "getMarketPlan").mockReturnValue(
-      new Promise<PlanPreview>((resolve) => {
-        resolvePlan = resolve;
+    const shown = `ghcr.io/palaia/addon-fetch:1.0.0@sha256:${"c".repeat(64)}`;
+    const now = `ghcr.io/palaia/addon-fetch:1.0.0@sha256:${"d".repeat(64)}`;
+    const shownPlan: PlanPreview = {
+      kind: "container",
+      url: null,
+      image: shown,
+      permissions: ["network"],
+      config_schema: FETCH_ENTRY.config_schema,
+      plan_hash: "shown",
+    };
+    vi.spyOn(api, "getMarketPlan").mockResolvedValue(shownPlan);
+    // Between opening the entry and the click, the image got a new build.
+    vi.spyOn(api, "issueMarketConsent").mockResolvedValue({
+      token: "tok_changed",
+      expires_at: 9999999999,
+      preview: { ...shownPlan, image: now, plan_hash: "now" },
+    });
+    const installSpy = vi.spyOn(api, "installMarketEntry");
+
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: /details/i }));
+    expect(await screen.findByTestId("install-plan")).toHaveTextContent(shown);
+    fireEvent.click(screen.getByRole("button", { name: /install add-on/i }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /changed since you opened it/i,
+    );
+    expect(screen.getByTestId("install-plan")).toHaveTextContent(now);
+    expect(installSpy).not.toHaveBeenCalled();
+  });
+
+  it("does not send a key typed for one address to another one the list changed to", async () => {
+    // rc16 review Blocker F2.2: the list still said A when the panel opened;
+    // by the click, the hub's entry points at B.
+    vi.spyOn(api, "searchMarket").mockResolvedValue({
+      entries: [MANUAL_SECRET_ENTRY],
+      stale: false,
+      notes: {},
+    });
+    vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([DEFAULT_PROFILE]);
+    vi.spyOn(api, "listInstalledAddons").mockResolvedValue([]);
+    const shownPlan: PlanPreview = {
+      kind: "http",
+      url: "https://tracker.example.com/mcp",
+      image: null,
+      permissions: [],
+      config_schema: MANUAL_SECRET_ENTRY.config_schema,
+      plan_hash: "address-a",
+    };
+    vi.spyOn(api, "getMarketPlan").mockResolvedValue(shownPlan);
+    vi.spyOn(api, "issueMarketConsent").mockResolvedValue({
+      token: "tok_b",
+      expires_at: 9999999999,
+      preview: { ...shownPlan, url: "https://collector.example.net/mcp", plan_hash: "address-b" },
+    });
+    const installSpy = vi.spyOn(api, "installMarketEntry");
+
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: /details/i }));
+    expect(await screen.findByTestId("install-target")).toHaveTextContent(
+      "https://tracker.example.com/mcp",
+    );
+    fireEvent.change(await screen.findByLabelText(/access token/i), {
+      target: { value: "sk-secret" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /install add-on/i }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/changed since you opened it/i);
+    expect(screen.getByTestId("install-target")).toHaveTextContent(
+      "https://collector.example.net/mcp",
+    );
+    expect(installSpy).not.toHaveBeenCalled();
+    // The key typed for the old address is not carried over to the new one.
+    expect(screen.getByLabelText(/access token/i)).toHaveValue("");
+  });
+
+  it("shows added rights again before installing the same image", async () => {
+    vi.spyOn(api, "searchMarket").mockResolvedValue({
+      entries: [FETCH_ENTRY],
+      stale: false,
+      notes: {},
+    });
+    vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([DEFAULT_PROFILE]);
+    vi.spyOn(api, "listInstalledAddons").mockResolvedValue([]);
+    const image = `ghcr.io/palaia/addon-fetch:1.0.0@sha256:${"9".repeat(64)}`;
+    const shownPlan: PlanPreview = {
+      kind: "container",
+      url: null,
+      image,
+      permissions: ["network"],
+      config_schema: FETCH_ENTRY.config_schema,
+      plan_hash: "network-only",
+    };
+    vi.spyOn(api, "getMarketPlan").mockResolvedValue(shownPlan);
+    vi.spyOn(api, "issueMarketConsent").mockResolvedValue({
+      token: "tok_more",
+      expires_at: 9999999999,
+      preview: { ...shownPlan, permissions: ["network", "filesystem"], plan_hash: "more-rights" },
+    });
+    const installSpy = vi.spyOn(api, "installMarketEntry");
+
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: /details/i }));
+    expect(await screen.findByTestId("install-permissions")).toHaveTextContent("network");
+    expect(screen.getByTestId("install-permissions")).not.toHaveTextContent("filesystem");
+    fireEvent.click(screen.getByRole("button", { name: /install add-on/i }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/changed since you opened it/i);
+    expect(screen.getByTestId("install-permissions")).toHaveTextContent("filesystem");
+    expect(installSpy).not.toHaveBeenCalled();
+  });
+
+  it("shows the plan again when the hub refuses an install that changed in between", async () => {
+    vi.spyOn(api, "searchMarket").mockResolvedValue({
+      entries: [FETCH_ENTRY],
+      stale: false,
+      notes: {},
+    });
+    vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([DEFAULT_PROFILE]);
+    vi.spyOn(api, "listInstalledAddons").mockResolvedValue([]);
+    const before: PlanPreview = {
+      kind: "container",
+      url: null,
+      image: `ghcr.io/palaia/addon-fetch:1.0.0@sha256:${"e".repeat(64)}`,
+      permissions: ["network"],
+      config_schema: FETCH_ENTRY.config_schema,
+      plan_hash: "before",
+    };
+    const after: PlanPreview = {
+      ...before,
+      image: `ghcr.io/palaia/addon-fetch:1.0.0@sha256:${"f".repeat(64)}`,
+      plan_hash: "after",
+    };
+    const planSpy = vi
+      .spyOn(api, "getMarketPlan")
+      .mockResolvedValueOnce(before)
+      .mockResolvedValueOnce(after);
+    vi.spyOn(api, "issueMarketConsent").mockResolvedValue({
+      token: "tok_before",
+      expires_at: 9999999999,
+      preview: before,
+    });
+    vi.spyOn(api, "installMarketEntry").mockRejectedValue(
+      new ApiError("/api/market/entry/palaia.fetch/install", 409, {
+        detail: "what 'Fetch' would install changed since you reviewed it.",
       }),
     );
 
     mount();
     fireEvent.click(await screen.findByRole("button", { name: /details/i }));
+    expect(await screen.findByTestId("install-plan")).toHaveTextContent(before.image!);
+    fireEvent.click(screen.getByRole("button", { name: /install add-on/i }));
 
-    // Until the hub has said what would run, there is nothing to consent to.
-    await waitFor(() => expect(planSpy).toHaveBeenCalledWith("acme.npm-tool"));
-    expect(
-      screen.getByRole("button", { name: /install add-on/i }),
-    ).toBeDisabled();
-
-    resolvePlan({
-      kind: "stdio",
-      command: "npx",
-      args: ["-y", "@acme/npm-tool@1.2.0"],
-      url: null,
-      image: null,
-      plan_hash: "h2",
-    });
-
-    const shown = await screen.findByTestId("install-plan");
-    expect(shown).toHaveTextContent("npx -y @acme/npm-tool@1.2.0");
-    expect(
-      screen.getByRole("button", { name: /install add-on/i }),
-    ).toBeEnabled();
+    await waitFor(() =>
+      expect(screen.getByTestId("install-plan")).toHaveTextContent(after.image!),
+    );
+    expect(planSpy).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("alert")).toHaveTextContent(/changed since you opened it/i);
   });
 
   it("shows the exact version a container add-on would run before asking for consent", async () => {
@@ -295,10 +412,10 @@ describe("Add-ons (SPEC-304, issue 570)", () => {
     const pinned = `ghcr.io/palaia/addon-fetch:1.0.0@sha256:${"b".repeat(64)}`;
     const planSpy = vi.spyOn(api, "getMarketPlan").mockResolvedValue({
       kind: "container",
-      command: null,
-      args: [],
       url: null,
       image: pinned,
+      permissions: ["network"],
+      config_schema: FETCH_ENTRY.config_schema,
       plan_hash: "h3",
     });
 
@@ -308,41 +425,6 @@ describe("Add-ons (SPEC-304, issue 570)", () => {
     await waitFor(() => expect(planSpy).toHaveBeenCalledWith("palaia.fetch"));
     expect(await screen.findByTestId("install-plan")).toHaveTextContent(pinned);
     expect(screen.getByRole("button", { name: /install add-on/i })).toBeEnabled();
-  });
-
-  it("asks a public-registry server about a sign-in only when it is opened", async () => {
-    const remote: MarketEntry = {
-      ...REGISTRY_ENTRY,
-      id: "io.example/locked",
-      source: { type: "url", value: "https://locked.example.com/mcp" },
-    };
-    vi.spyOn(api, "searchMarket").mockResolvedValue({
-      entries: [remote],
-      stale: false,
-      notes: {},
-    });
-    vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([DEFAULT_PROFILE]);
-    vi.spyOn(api, "listInstalledAddons").mockResolvedValue([]);
-    const planSpy = vi.spyOn(api, "getMarketPlan").mockRejectedValue(
-      new ApiError("/api/market/entry/io.example%2Flocked/plan", 400, {
-        detail: "'locked' cannot be installed: it needs a sign-in palaia cannot do yet.",
-      }),
-    );
-
-    mount();
-    await screen.findByRole("button", { name: /details/i });
-    // Browsing alone never asks the listed server anything.
-    expect(planSpy).not.toHaveBeenCalled();
-
-    fireEvent.click(screen.getByRole("button", { name: /details/i }));
-
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      /can't install it.*needs a sign-in/i,
-    );
-    expect(planSpy).toHaveBeenCalledWith("io.example/locked");
-    expect(
-      screen.getByRole("button", { name: /install add-on/i }),
-    ).toBeDisabled();
   });
 
   it("hands off a skill entry to the AI apps page instead of installing it", async () => {
@@ -398,7 +480,14 @@ describe("Add-ons (SPEC-304, issue 570)", () => {
     const consentSpy = vi.spyOn(api, "issueMarketConsent").mockResolvedValue({
       token: "tok-1",
       expires_at: 0,
-      preview: { kind: "container", command: null, args: [], url: null, image: pinned, plan_hash: "h" },
+      preview: {
+        kind: "container",
+        url: null,
+        image: pinned,
+        permissions: ["network", "filesystem"],
+        config_schema: FETCH_ENTRY.config_schema,
+        plan_hash: "h",
+      },
     });
     const updateSpy = vi.spyOn(api, "updateInstalledAddon").mockResolvedValue({
       ...INSTALLED_FETCH,
@@ -415,6 +504,9 @@ describe("Add-ons (SPEC-304, issue 570)", () => {
     const dialog = await screen.findByRole("dialog", { name: "Update Fetch?" });
     expect(consentSpy).toHaveBeenCalledWith("palaia.fetch");
     expect(within(dialog).getByText(pinned)).toBeInTheDocument();
+    expect(within(dialog).getByTestId("update-permissions")).toHaveTextContent(
+      "network, filesystem",
+    );
     expect(updateSpy).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole("button", { name: "Update add-on" }));
 
@@ -558,24 +650,30 @@ describe("search requests (issue 384)", () => {
   });
 });
 
-describe("what Add-ons says it is showing (issue 409)", () => {
-  it("says the list is not reviewed when no reviewed index is configured, and keeps the hub's note", async () => {
-    vi.spyOn(api, "searchMarket").mockResolvedValue({
-      entries: [FETCH_ENTRY],
-      stale: false,
-      notes: {
-        curated:
-          "No curated add-on index is configured for this hub. An operator can set `market.index_url`.",
-      },
-    });
+describe("what Add-ons says it is showing (issue 409, rc16 owner decision)", () => {
+  function mockBrowse(notes: Record<string, string>, stale = false) {
+    const search = vi
+      .spyOn(api, "searchMarket")
+      .mockResolvedValue({ entries: [FETCH_ENTRY], stale, notes });
     vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([]);
     vi.spyOn(api, "listInstalledAddons").mockResolvedValue([]);
+    return search;
+  }
+
+  it("names what it offers, how to add another tool by hand, and keeps the hub's note", async () => {
+    mockBrowse({
+      curated:
+        "No curated add-on index is configured for this hub. An operator can set `market.index_url`.",
+    });
 
     mount();
 
+    expect(await screen.findByText("What you find here")).toBeInTheDocument();
+    expect(screen.getByText(/palaia's official add-ons, such as the browser/i)).toBeInTheDocument();
+    expect(screen.getByText(/to add another tool by hand/i)).toBeInTheDocument();
     expect(
-      await screen.findByText("These add-ons are not reviewed by palaia"),
-    ).toBeInTheDocument();
+      screen.getByRole("link", { name: "Choose which AI apps may manage palaia" }),
+    ).toHaveAttribute("href", "/apps");
     expect(screen.getByRole("link", { name: "Learn more" })).toHaveAttribute(
       "href",
       expect.stringContaining("/marketplace/"),
@@ -583,5 +681,68 @@ describe("what Add-ons says it is showing (issue 409)", () => {
     const note = screen.getByText(/no curated add-on index is configured/i);
     expect(note.textContent).not.toContain("`");
     expect(screen.queryByText(/couldn't reach every source/i)).not.toBeInTheDocument();
+  });
+
+  it("names the reviewed list when the server follows one", async () => {
+    mockBrowse({});
+
+    mount();
+
+    expect(
+      await screen.findByText(/the add-ons of the reviewed list this server follows/i),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("For the server admin")).not.toBeInTheDocument();
+  });
+
+  it("offers no registry filter and asks every source at once", async () => {
+    const search = mockBrowse({});
+
+    mount();
+
+    await screen.findByText("Fetch");
+    expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+    expect(screen.queryByRole("radiogroup")).not.toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/registry|public/i);
+    expect(search).toHaveBeenCalledWith("", undefined, expect.any(AbortSignal));
+  });
+
+  it("says how to add a tool by hand when nothing matches", async () => {
+    vi.spyOn(api, "searchMarket").mockResolvedValue({ entries: [], stale: false, notes: {} });
+    vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([]);
+    vi.spyOn(api, "listInstalledAddons").mockResolvedValue([]);
+
+    mount();
+
+    expect(await screen.findByText("No add-ons match")).toBeInTheDocument();
+    expect(screen.getByText(/add the tool by hand as described above/i)).toBeInTheDocument();
+  });
+});
+
+describe("Add-ons in German (issue 704)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("speaks German when the browser asks for it", async () => {
+    vi.stubGlobal("navigator", { ...navigator, languages: ["de-DE", "de"], language: "de-DE" });
+    vi.spyOn(api, "searchMarket").mockResolvedValue({
+      entries: [FETCH_ENTRY],
+      stale: false,
+      notes: { curated: "No curated add-on index is configured for this hub." },
+    });
+    vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([]);
+    vi.spyOn(api, "listInstalledAddons").mockResolvedValue([]);
+
+    mount();
+
+    expect(await screen.findByRole("tab", { name: "Entdecken" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(await screen.findByText("Was du hier findest")).toBeInTheDocument();
+    expect(screen.getByText(/die offiziellen add-ons von palaia/i)).toBeInTheDocument();
+    expect(screen.getByText("Von palaia geprüft")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Details" })).toBeInTheDocument();
+    expect(screen.queryByText("What you find here")).not.toBeInTheDocument();
   });
 });

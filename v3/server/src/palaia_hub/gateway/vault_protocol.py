@@ -74,7 +74,18 @@ APP_TOOL_ACTIONS: tuple[str, ...] = ("review_queue", "review_decide", "recall_pi
 # Issue #744's `import_guide` (the migration guide an agent follows to get
 # there) is on READ_ACTIONS: it reads nothing from the vault, and its
 # dashboard route works for a connection that may not import.
-IMPORT_TOOL_ACTIONS: tuple[str, ...] = ("import_guide", "import_preview", "import_apply")
+# Issue #782's import session (open, add batches, preview, apply — one
+# import) and job status: write scope, like the one-shot tools above.
+IMPORT_TOOL_ACTIONS: tuple[str, ...] = (
+    "import_guide",
+    "import_preview",
+    "import_apply",
+    "import_session_open",
+    "import_session_add",
+    "import_session_preview",
+    "import_session_apply",
+    "import_status",
+)
 
 
 class NoteSummary(BaseModel):
@@ -378,6 +389,57 @@ class ImportReportResult(BaseModel):
     skipped: list[ImportSkip] = Field(default_factory=list)
 
 
+class ImportJobInfo(BaseModel):
+    """One import job (issue #782): an import session of an agent or a
+    dashboard upload, run by the hub independent of the chat or browser."""
+
+    #: The job's id; an import session's id is its job's.
+    id: str
+    #: ``open`` (takes files), ``previewing``, ``queued``, ``running``,
+    #: ``done``, ``failed`` (start it again to continue) or ``cancelled``.
+    state: str
+    #: ``session`` (an agent's batches) or ``upload`` (the dashboard).
+    transport: str
+    #: The source as chosen (a name or ``auto``) and as used.
+    source: str
+    detected_source: str | None = None
+    origin: str = ""
+    staged_files: int = 0
+    staged_bytes: int = 0
+    #: Progress of the running preview or apply: items decided of total.
+    done: int = 0
+    total: int = 0
+    #: Counts of the last preview and of the apply: ``created``,
+    #: ``already_imported``, ``not_written``, ``unmappable``, ``total``.
+    preview_counts: dict[str, int] | None = None
+    counts: dict[str, int] | None = None
+    error: str | None = None
+    #: How often the hub resumed the apply after a restart.
+    resumed: int = 0
+    created_at: str = ""
+    finished_at: str | None = None
+
+
+class ImportSessionResult(BaseModel):
+    """An import session's job, plus the preview's report once it is there:
+    its counts, every file it cannot take and the items it would not write
+    (at most :data:`IMPORT_SESSION_REPORT_LINES` of each; the dashboard
+    shows the whole report)."""
+
+    job: ImportJobInfo
+    report: ImportReportResult | None = None
+
+
+class ImportStatusResult(BaseModel):
+    """The import jobs of this memory, newest first (or the one asked for)."""
+
+    jobs: list[ImportJobInfo]
+
+
+#: Report lines an import session's preview returns at most, per list.
+IMPORT_SESSION_REPORT_LINES = 200
+
+
 class VaultServiceError(RuntimeError):
     """Raised by a :class:`VaultService` implementation for a caller-facing failure.
 
@@ -586,4 +648,37 @@ class VaultService(Protocol):
         undetectable or ambiguous source — always before anything is
         written; the message says what to do.
         """
+        ...
+
+    async def import_session_open(
+        self,
+        *,
+        source: str,
+        exported_at: str | None = None,
+        destination: Literal["note", "capture"] | None = None,
+        options: Mapping[str, str] | None = None,
+    ) -> ImportSessionResult:
+        """Open an import session into this vault (issue #782): files sent
+        to it in any number of batches are ONE import."""
+        ...
+
+    async def import_session_add(
+        self, session: str, files: Sequence[ImportFile]
+    ) -> ImportSessionResult:
+        """Stage one batch of files in an open session; nothing is written."""
+        ...
+
+    async def import_session_preview(
+        self, session: str, *, wait_seconds: float
+    ) -> ImportSessionResult:
+        """Preview the whole session; waits up to ``wait_seconds`` for the
+        report (a large session keeps going in the background)."""
+        ...
+
+    async def import_session_apply(self, session: str) -> ImportSessionResult:
+        """Start the session's import as a hub job; returns at once."""
+        ...
+
+    async def import_status(self, job: str = "") -> ImportStatusResult:
+        """One import job of this vault, or all of them (``job`` empty)."""
         ...

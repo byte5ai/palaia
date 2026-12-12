@@ -1,0 +1,43 @@
+{
+  "source": "openclaw-intents",
+  "source_path": "fixture",
+  "vault": "golden",
+  "detected": false,
+  "dry_run": false,
+  "created": 3,
+  "already_imported": 0,
+  "unmappable": 1,
+  "total": 4,
+  "items": [
+    {
+      "source_path": "main.json",
+      "permalink": "inbox/openclaw-intents-remind-me-to-confirm-the-rollback-owner-bjjpcpkmff",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "OpenClaw standing intents capture -> inbox/openclaw-intents-remind-me-to-confirm-the-rollback-owner-bjjpcpkmff",
+      "commit": true
+    },
+    {
+      "source_path": "main.json",
+      "permalink": "inbox/openclaw-intents-ask-whether-the-lisbon-offsite-budget-ebbgelcdfl",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "OpenClaw standing intents capture -> inbox/openclaw-intents-ask-whether-the-lisbon-offsite-budget-ebbgelcdfl",
+      "commit": true
+    },
+    {
+      "source_path": "ops.json",
+      "permalink": "inbox/openclaw-intents-when-staging-is-mentioned-check-that-amplofpmlk",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "OpenClaw standing intents capture -> inbox/openclaw-intents-when-staging-is-mentioned-check-that-amplofpmlk",
+      "commit": true
+    }
+  ],
+  "skipped": [
+    {
+      "source_path": "main.json#faa2d006-b4dd-4856-819b-c4fde95c632c",
+      "reason": "OpenClaw standing intent faa2d006-b4dd-4856-819b-c4fde95c632c is cancelled: it no longer acts, so it is not imported"
+    }
+  ]
+}

@@ -105,10 +105,12 @@ def _report_json(report: Any) -> str:
     return json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
 
 
-async def _run(fixture: Path, tmp_path: Path) -> tuple[dict[str, bytes], str, Any, Any]:
+async def _run(
+    fixture: Path, tmp_path: Path, *, lazy: bool = False
+) -> tuple[dict[str, bytes], str, Any, Any]:
     settings = _settings(fixture)
     source = get_source(settings["source"])
-    load = _pinned(items_from_directory(fixture / "source", wants=source.wants))
+    load = _pinned(items_from_directory(fixture / "source", wants=source.wants, lazy=lazy))
     engine = VaultEngine(tmp_path / "vault", "golden")
     await engine.open()
 
@@ -131,15 +133,18 @@ async def _run(fixture: Path, tmp_path: Path) -> tuple[dict[str, bytes], str, An
     return _vault_files(tmp_path / "vault"), _report_json(report), report, rerun
 
 
+@pytest.mark.parametrize("lazy", [False, True], ids=["in-memory", "on-disk"])
 @pytest.mark.parametrize("fixture", _fixtures(), ids=lambda path: path.name)
 async def test_golden_fixture_round_trips_byte_stable(
-    fixture: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    fixture: Path, lazy: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Each fixture imports to the same bytes whether its files are held in
+    memory (the CLI) or read from disk only when needed (an import job)."""
     monkeypatch.setattr(fm, "utc_now_iso", lambda: FROZEN_NOW)
-    files, report_text, report, rerun = await _run(fixture, tmp_path)
+    files, report_text, report, rerun = await _run(fixture, tmp_path, lazy=lazy)
     expected = fixture / "expected"
 
-    if UPDATE:
+    if UPDATE and not lazy:
         if expected.exists():
             shutil.rmtree(expected)
         for relative, data in files.items():

@@ -8,7 +8,7 @@ modified: '2024-11-03T00:00:00Z'
 origin: {client: palaia-import}
 status: uncurated
 capture_id: cap-edf247a74c
-import: {source: chatgpt, source_path: chatgpt-memory.md, source_key: 'memory:c2a62011c6e4bf52f577', created_original: '2024-11-03', updated_original: '2024-11-03', line: 11, category: Personal details}
+import: {source: chatgpt, source_path: chatgpt-memory.md, source_key: 'memory:c2a62011c6e4bf52f577', created_original: '2024-11-03', updated_original: '2024-11-03', line: 11, category: Personal details, content_digest: 4a89316700551d48}
 ---
 
 Works as a backend developer at a logistics startup.

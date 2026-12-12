@@ -61,8 +61,15 @@ _PAGE_EMBED_RE = re.compile(r"\{\{\[{0,2}embed\]{0,2}:\s*\[\[([^\[\]]+)\]\]\s*\}
 _ALIASED_BLOCK_RE = re.compile(r"\[([^\[\]]+)\]\(\(\(([^()\s]+)\)\)\)")
 _ALIASED_PAGE_RE = re.compile(r"\[([^\[\]]+)\]\(\[\[([^\[\]]+)\]\]\)")
 _BLOCK_REF_RE = re.compile(r"\(\(([^()\s]+)\)\)")
-_TAG_PAGE_RE = re.compile(r"#\[\[([^\[\]]+)\]\]")
-_PAGE_REF_RE = re.compile(r"\[\[([^\[\]]+)\]\]")
+#: ``#[[Page]]``, ``[[Page]]`` or a bare ``#Page``: Roam's page references.
+#: A bare tag follows a space or starts the text and runs to the next space
+#: or punctuation (the Obsidian importer's ``bareTagRe``; ``#123`` is no tag
+#: and ``#.rm-hide`` a CSS class, not a page).
+_PAGE_LINK_RE = re.compile(
+    r"#\[\[(?P<tagged>[^\[\]]+)\]\]"
+    r"|\[\[(?P<page>[^\[\]]+)\]\]"
+    r"|(?<!\S)#(?P<bare>[^\u2000-\u206F\u2E00-\u2E7F'!\"#$%&()*+,.:;<=>?@^`{|}~\[\]\\\s]+)"
+)
 _ITALIC_RE = re.compile(r"(?<![A-Za-z0-9_/:])__(\S(?:.*?\S)?)__(?![A-Za-z0-9_/])")
 _HIGHLIGHT_RE = re.compile(r"\^\^(\S(?:.*?\S)?)\^\^")
 _ATTRIBUTE_RE = re.compile(r"^(?P<name>[^:\n`\[\]]{1,64})::[ \t]*(?P<value>.*)$")
@@ -296,17 +303,19 @@ class _GraphMapper:
                 continue
             first, *rest = text.split("\n")
             uid = block.get("uid")
+            anchor = ""
             if isinstance(uid, str) and uid in self.referenced and not rest:
-                first = f"{first} ^{_anchor(uid)}"
+                # The anchor ends the line (format spec §5.4), after any markup.
+                anchor = f" ^{_anchor(uid)}"
             heading = block.get("heading")
             if depth == 0 and heading in (1, 2, 3):
-                lines.extend(["", f"{'#' * int(heading)} {first}", *rest, ""])
+                lines.extend(["", f"{'#' * int(heading)} {first}{anchor}", *rest, ""])
                 stack.append((iter(child_list), 0))
                 continue
             if heading in (1, 2, 3) and not first.startswith("**"):
                 first = f"**{first}**"
             indent = "  " * depth
-            lines.append(f"{indent}- {first}")
+            lines.append(f"{indent}- {first}{anchor}")
             lines.extend(f"{indent}  {line}" if line else "" for line in rest)
             stack.append((iter(child_list), depth + 1))
         return lines
@@ -331,10 +340,15 @@ class _GraphMapper:
         text = _ALIASED_BLOCK_RE.sub(self._aliased_block, text)
         text = _ALIASED_PAGE_RE.sub(self._aliased_page, text)
         text = _BLOCK_REF_RE.sub(self._block_ref, text)
-        text = _TAG_PAGE_RE.sub(lambda match: self._page_link(match.group(1)), text)
-        text = _PAGE_REF_RE.sub(lambda match: self._page_link(match.group(1)), text)
+        text = _PAGE_LINK_RE.sub(self._page_reference, text)
         text = _ITALIC_RE.sub(r"*\1*", text)
         return _HIGHLIGHT_RE.sub(r"==\1==", text)
+
+    def _page_reference(self, match: re.Match[str]) -> str:
+        bare = match.group("bare")
+        if bare is not None and bare.isdigit():
+            return match.group(0)
+        return self._page_link(match.group("tagged") or match.group("page") or bare)
 
     def _page_link(self, title: str, alias: str | None = None) -> str:
         page = self.by_title.get(title)

@@ -128,8 +128,9 @@ never reads them.
 | Antigravity | probe run | `agy` remote sign-in flow (prints a link, asks for the code) | `curl -fsSL https://antigravity.google/cli/install.sh \| bash` |
 
 The helper keeps this table (installer URLs and commands are checked
-against the vendors' docs in a scheduled CI probe, so a changed URL shows
-up as a failing check, not as a broken button).
+against the vendors' docs by a CI probe, in every CI batch before a release
+and on every pull request that changes the table, so a changed URL shows up
+as a failing check, not as a broken button).
 
 Settings › AI tools (and the model step of the setup) shows one row per
 tool:
@@ -176,6 +177,30 @@ Subscription runs draw from the same limits as the user's own use of the
 tool (all four providers). The setup text says so; the default schedule is
 at night; a run that hits a limit stops cleanly and tries again at the next
 scheduled time.
+
+## Amendment 2026-12-10: the helper's user on a secured server (issue #823)
+
+Owner, issue #823 item 3: palaia's own services do not run as the
+provider's account; they get a system user of their own. On a server whose
+securing palaia started (SPEC-605 amendment 2026-12-10, `/etc/palaia/hardening`
+has a stage), the installer runs the helper as the system user
+`palaia-tools` on that run and every later one, whoever ran it, and moves a
+helper an earlier run gave another user. Tools are installed and signed in
+from the dashboard into that user's home. Elsewhere "The host helper" point 1
+stands: the user who installed palaia, or `palaia-tools` when only root did.
+
+Moving a helper that already ran (issue #826): the tools' sign-ins stay in
+the earlier user's home, which palaia never reads or copies, so they do not
+come along. The installer installs every tool it finds in that home
+(`~/.local/bin`, `~/.grok/bin`) again for `palaia-tools`, with the same
+official installer as the dashboard's Install (`palaia-tools-helper.py
+install <tool>`, at most 5 minutes each); a tool in a system folder is found
+by both users. It leaves `/var/lib/palaia-tools/moved` (`from=<user>`,
+`tools=<names>`), names the tools to sign in to again at the end of its run,
+and the dashboard says the same: Settings › AI tools lists the tools of that
+note not yet installed or signed in, and the Overview links there until the
+person dismisses it. A later run that gives the helper a person's account
+again removes the note.
 
 ## Deliverables
 1. Host helper (small, no network, systemd unit), installer and Pi image

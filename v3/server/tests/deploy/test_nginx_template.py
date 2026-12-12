@@ -259,11 +259,65 @@ def test_the_cloud_entry_marks_its_requests_and_the_private_door_clears_the_mark
     assert 'proxy_set_header X-Palaia-Entry "";' in private
 
 
+def _cloud_patterns() -> list[re.Pattern[str]]:
+    """Every proxied location of the cloud entry (the AI connection, the gateway)."""
+    return [re.compile(p) for p in re.findall(r"location ~ (\S+) \{", _cloud_block())]
+
+
 def test_the_cloud_entry_and_the_hub_agree_on_the_routes() -> None:
     from palaia_hub.modes.cloud_entry import CLOUD_ENTRY_PREFIXES
 
-    alternatives = _cloud_pattern().pattern.split("(", 1)[1].split(")", 1)[0].split("|")
-    assert {"/" + alt.replace("\\.", ".") for alt in alternatives} == set(CLOUD_ENTRY_PREFIXES)
+    routed: set[str] = set()
+    for pattern in _cloud_patterns():
+        alternatives = pattern.pattern.split("(", 1)[1].split(")", 1)[0].split("|")
+        routed |= {"/" + alt.replace("\\.", ".") for alt in alternatives}
+    assert routed == set(CLOUD_ENTRY_PREFIXES)
+
+
+# ------------------------------------------- the credential gateway (SPEC-705)
+
+
+def _gateway_location(block: str) -> str:
+    match = re.search(r"location ~ \^/\(?gateway\)?\(/\|\$\) \{(.*?)\n        \}", block, re.S)
+    assert match, "no /gateway location"
+    return match.group(1)
+
+
+def _private_block() -> str:
+    text = TEMPLATE.read_text(encoding="utf-8")
+    return text[: text.index("listen ${CLOUD_LISTEN};")]
+
+
+@pytest.mark.parametrize("path", ["/gateway/v1/forward", "/gateway/v1/config", "/gateway"])
+def test_both_doors_send_the_gateway_to_the_hub(path: str) -> None:
+    private = [
+        re.compile(p)
+        for p in re.findall(r"location ~ (\S+) \{", _private_block())
+        if "gateway" in p
+    ]
+    assert any(p.match(path) for p in private), path
+    assert any(p.match(path) for p in _cloud_patterns()), path
+
+
+@pytest.mark.parametrize("path", ["/gatewayx", "/api/gateway", "/gateways/v1"])
+def test_the_gateway_location_takes_only_the_gateway(path: str) -> None:
+    for pattern in _cloud_patterns():
+        if "gateway" in pattern.pattern:
+            assert not pattern.match(path), path
+
+
+@pytest.mark.parametrize("door", ["private", "cloud"])
+def test_the_gateway_streams_and_allows_the_largest_credential_limit(door: str) -> None:
+    from palaia_hub.credentials.models import MAX_SIZE_LIMIT_MB
+
+    body = _gateway_location(_private_block() if door == "private" else _cloud_block())
+    assert f"client_max_body_size {MAX_SIZE_LIMIT_MB}m;" in body
+    assert "proxy_request_buffering off;" in body
+    assert "proxy_buffering off;" in body
+    if door == "cloud":
+        assert "proxy_set_header X-Palaia-Entry cloud;" in body
+    else:
+        assert 'proxy_set_header X-Palaia-Entry "";' in body
 
 
 def test_the_cloud_entry_tells_the_hub_who_is_calling() -> None:

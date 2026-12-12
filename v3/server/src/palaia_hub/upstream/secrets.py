@@ -10,9 +10,9 @@ a log line or a REST response.
 - ``<home>/secrets.sqlite3`` — one table, ``secrets(name, ciphertext,
   created_at, updated_at)``. Created ``0600`` inside the ``0700`` hub home.
 - ``<home>/secrets.key`` — a single Fernet key (``cryptography``, already a
-  dependency), created ``0600`` with ``O_CREAT | O_EXCL`` so the material is
-  never briefly world-readable between ``open`` and ``chmod``, and never
-  overwrites an existing key.
+  dependency), created ``0600`` and never briefly world-readable, never
+  overwriting an existing key, and on disk before the hub uses it
+  (:func:`palaia_hub.vault.atomic.atomic_create_bytes`; issue #829).
 
 Both are re-narrowed on every load via
 :func:`palaia_hub.security.files.enforce_private_mode` — the pattern
@@ -36,15 +36,33 @@ module logs a value, an exception message containing one, or a ciphertext.
 Errors name the *secret's name* only. A test asserts all three halves of
 that (``tests/upstream/test_secrets.py``,
 ``tests/upstream/test_secret_never_leaks.py``).
+
+**Credential values (SPEC-705) are a separate table.** A credential's values
+live in the same file under the same key, but in their own table,
+``credential_values(credential, field, ciphertext, created_at,
+updated_at)``, which the ordinary API (:meth:`SecretStore.put`,
+:meth:`~SecretStore.get`, :meth:`~SecretStore.delete`,
+:meth:`~SecretStore.names`) never touches, so no other reader in the hub (an
+outside server's auth header, a bot, a ``git push``, ``PUT /api/secrets``,
+``palaia_secret_set``) can read, overwrite, list or delete one. They are
+not a name prefix in the ``secrets`` table on purpose: every name
+:func:`validate_secret_name` allows was a legal secret name before
+credentials existed, so a prefix would take an existing secret away from
+the server that references it and hand it to the credential of the same
+name. A credential's values are written in one transaction and read in one
+statement (:meth:`SecretStore.put_credential_values`,
+:meth:`~SecretStore.credential_values`), so a rotation of a key pair is
+never seen half done.
 """
 
 from __future__ import annotations
 
 import logging
-import os
 import re
 import sqlite3
+import threading
 import time
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -57,6 +75,7 @@ from ..security.files import (
     harden_directory,
     harden_sqlite_database,
 )
+from ..vault.atomic import atomic_create_bytes, atomic_write_bytes, is_blank
 
 logger = logging.getLogger("palaia_hub.upstream.secrets")
 
@@ -71,6 +90,9 @@ SECRETS_KEY_NAME = "secrets.key"
 #: silently sanitized (the same posture ``gateway/config.py`` takes for
 #: vault keys and profile paths).
 _NAME_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$")
+
+#: The table credential values live in (SPEC-705; see the module docstring).
+CREDENTIAL_VALUES_TABLE = "credential_values"
 
 
 class SecretStoreError(RuntimeError):
@@ -109,8 +131,13 @@ def load_or_create_key(home: Path) -> bytes:
     """Load ``<home>/secrets.key``, generating it if absent.
 
     The home directory is created ``0700`` if missing and re-narrowed if it
-    was widened; the key file is created with ``O_CREAT | O_EXCL`` and an
-    explicit ``0600`` mode, then re-narrowed on every load.
+    was widened; the key file is created ``0600``, complete and on disk before
+    it is used, then re-narrowed on every load.
+
+    A key file that holds nothing (issue #829: a power cut right after the
+    first start, before the key reached the disk) is replaced by a new key,
+    but only while the store holds no secret: nothing was ever encrypted
+    with it, so nothing is lost. With secrets stored it stays an error.
     """
     directory = Path(home)
     directory.mkdir(parents=True, exist_ok=True)
@@ -118,7 +145,19 @@ def load_or_create_key(home: Path) -> bytes:
     path = directory / SECRETS_KEY_NAME
     if path.exists():
         enforce_private_mode(path, FILE_MODE)
-        material = path.read_bytes().strip()
+        material = path.read_bytes()
+        if is_blank(material) and not _store_holds_secrets(directory):
+            material = Fernet.generate_key()
+            atomic_write_bytes(path, material)
+            enforce_private_mode(path, FILE_MODE)
+            logger.warning(
+                "%s was empty: a start was cut off (a power cut or a crash) before "
+                "the key reached the disk. No secret was stored with it, so palaia "
+                "made a new key.",
+                path,
+            )
+            return material
+        material = material.strip()
         try:
             Fernet(material)
         except (ValueError, TypeError) as exc:
@@ -130,14 +169,71 @@ def load_or_create_key(home: Path) -> bytes:
             ) from exc
         return material
     material = Fernet.generate_key()
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, FILE_MODE)
-    try:
-        os.write(fd, material)
-    finally:
-        os.close(fd)
+    if not atomic_create_bytes(path, material):
+        # Another start created it a moment ago: use that key, not this one.
+        return load_or_create_key(home)
     enforce_private_mode(path, FILE_MODE)
     logger.info("generated a new secret-store encryption key at %s", path)
     return material
+
+
+def _store_holds_secrets(home: Path) -> bool:
+    """Whether ``<home>/secrets.sqlite3`` holds at least one secret.
+
+    Anything that cannot be read counts as holding secrets, so a key is
+    never replaced on a guess.
+    """
+    path = home / SECRETS_DB_NAME
+    if not path.exists():
+        return False
+    try:
+        conn = sqlite3.connect(path)
+        try:
+            return any(
+                _table_holds_rows(conn, table) for table in ("secrets", CREDENTIAL_VALUES_TABLE)
+            )
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return True
+    finally:
+        harden_sqlite_database(path)
+
+
+def _table_holds_rows(conn: sqlite3.Connection, table: str) -> bool:
+    """Whether ``table`` holds a row; a table that does not exist holds none
+    (a database created but never given its tables, or one from before the
+    table was added)."""
+    try:
+        return conn.execute(f"SELECT 1 FROM {table} LIMIT 1").fetchone() is not None  # noqa: S608 - fixed names
+    except sqlite3.OperationalError as exc:
+        if "no such table" in str(exc):
+            return False
+        raise
+
+
+def holds_credential_values(home: Path) -> bool:
+    """Whether ``<home>/secrets.sqlite3`` holds a credential's value, read
+    without opening the store for writing. Anything that cannot be read
+    counts as holding one (a caller deciding whether a backup must be
+    encrypted fails closed)."""
+    path = Path(home) / SECRETS_DB_NAME
+    if not path.exists():
+        return False
+    try:
+        # Not ``mode=ro``: a WAL database whose ``-shm`` is gone cannot be
+        # opened read-only, and that would read as "holds one" on every hub.
+        # Reading writes nothing; the siblings SQLite may create are
+        # narrowed below, as everywhere else.
+        conn = sqlite3.connect(path)
+        try:
+            return _table_holds_rows(conn, CREDENTIAL_VALUES_TABLE)
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return True
+    finally:
+        harden_sqlite_database(path)
 
 
 class SecretStore:
@@ -148,7 +244,12 @@ class SecretStore:
             ``<home>/secrets.key`` are created there, both ``0600``.
 
     The API is deliberately tiny and matches the SPEC exactly:
-    :meth:`put`, :meth:`get`, :meth:`delete`, :meth:`names`.
+    :meth:`put`, :meth:`get`, :meth:`delete`, :meth:`names`; credential
+    values (SPEC-705) have their own methods and table.
+
+    One connection is shared by the hub's threads, so every use of it holds
+    :attr:`_lock`: a transaction of one thread is never committed, or read
+    half done, by another.
     """
 
     def __init__(self, home: Path) -> None:
@@ -156,6 +257,7 @@ class SecretStore:
         self._key = load_or_create_key(self._home)
         self._fernet = Fernet(self._key)
         self._path = self._home / SECRETS_DB_NAME
+        self._lock = threading.RLock()
         self._conn = sqlite3.connect(self._path, check_same_thread=False)
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.execute(
@@ -165,6 +267,18 @@ class SecretStore:
                 ciphertext  BLOB NOT NULL,
                 created_at  REAL NOT NULL,
                 updated_at  REAL NOT NULL
+            )
+            """
+        )
+        self._conn.execute(
+            f"""
+            CREATE TABLE IF NOT EXISTS {CREDENTIAL_VALUES_TABLE} (
+                credential  TEXT NOT NULL,
+                field       TEXT NOT NULL,
+                ciphertext  BLOB NOT NULL,
+                created_at  REAL NOT NULL,
+                updated_at  REAL NOT NULL,
+                PRIMARY KEY (credential, field)
             )
             """
         )
@@ -194,7 +308,7 @@ class SecretStore:
             )
         now = time.time()
         ciphertext = self._fernet.encrypt(value.encode("utf-8"))
-        with self._conn:
+        with self._lock, self._conn:
             self._conn.execute(
                 """
                 INSERT INTO secrets (name, ciphertext, created_at, updated_at)
@@ -220,24 +334,30 @@ class SecretStore:
         :mod:`palaia_hub.telegram.service` (a bot token for the duration of
         one Bot API call, a webhook secret for one comparison) and
         :mod:`palaia_hub.vault_remote` (an access token for one ``git push``).
+        A credential's values are not secrets in this sense and never read
+        here (:meth:`credential_values`).
         """
-        row = self._conn.execute(
-            "SELECT ciphertext FROM secrets WHERE name = ?", (name,)
-        ).fetchone()
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT ciphertext FROM secrets WHERE name = ?", (name,)
+            ).fetchone()
         if row is None:
             return None
+        return self._decrypt(row[0], f"secret {name!r}")
+
+    def _decrypt(self, ciphertext: bytes, what: str) -> str:
         try:
-            return self._fernet.decrypt(row[0]).decode("utf-8")
+            return self._fernet.decrypt(ciphertext).decode("utf-8")
         except InvalidToken as exc:
             raise SecretStoreError(
-                f"secret {name!r} cannot be decrypted with the current "
+                f"{what} cannot be decrypted with the current "
                 f"{SECRETS_KEY_NAME}. Fix: re-enter it (the key changed, or the "
                 "database was copied without its key)."
             ) from exc
 
     def delete(self, name: str) -> bool:
         """Remove the secret called ``name``. ``True`` if it existed."""
-        with self._conn:
+        with self._lock, self._conn:
             cursor = self._conn.execute("DELETE FROM secrets WHERE name = ?", (name,))
         deleted = cursor.rowcount > 0
         if deleted:
@@ -245,17 +365,22 @@ class SecretStore:
         return deleted
 
     def names(self) -> list[SecretInfo]:
-        """Every stored secret's name and timestamps, sorted by name."""
-        rows = self._conn.execute(
-            "SELECT name, created_at, updated_at FROM secrets ORDER BY name"
-        ).fetchall()
+        """Every stored secret's name and timestamps, sorted by name.
+
+        Credential values are not secrets in this sense and not listed.
+        """
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT name, created_at, updated_at FROM secrets ORDER BY name"
+            ).fetchall()
         return [SecretInfo(name=r[0], created_at=r[1], updated_at=r[2]) for r in rows]
 
     def info(self, name: str) -> SecretInfo | None:
         """One secret's metadata, or ``None`` — never its value."""
-        row = self._conn.execute(
-            "SELECT name, created_at, updated_at FROM secrets WHERE name = ?", (name,)
-        ).fetchone()
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT name, created_at, updated_at FROM secrets WHERE name = ?", (name,)
+            ).fetchone()
         if row is None:
             return None
         return SecretInfo(name=row[0], created_at=row[1], updated_at=row[2])
@@ -264,6 +389,84 @@ class SecretStore:
         """Whether a secret called ``name`` exists."""
         return self.info(name) is not None
 
+    # ------------------------------------------------- credential values
+
+    def put_credential_values(self, credential: str, values: Mapping[str, str]) -> None:
+        """Replace every value of ``credential`` (SPEC-705) at once.
+
+        For :mod:`palaia_hub.credentials` only. Every value is checked and
+        encrypted before anything is written, and the old set is replaced
+        by the new one in one transaction: a key pair is either all old or
+        all new, never one new and one old half.
+        """
+        if not credential:
+            raise SecretStoreError("a credential's values need its name.")
+        if not values:
+            raise SecretStoreError(f"credential {credential!r} would have no value.")
+        encrypted: list[tuple[str, bytes]] = []
+        for field, value in values.items():
+            if not isinstance(value, str) or not value:
+                raise SecretStoreError(
+                    f"value {field!r} of credential {credential!r} would be empty."
+                )
+            encrypted.append((field, self._fernet.encrypt(value.encode("utf-8"))))
+        now = time.time()
+        with self._lock, self._conn:
+            self._conn.execute(
+                f"DELETE FROM {CREDENTIAL_VALUES_TABLE} WHERE credential = ?",  # noqa: S608
+                (credential,),
+            )
+            self._conn.executemany(
+                f"""
+                INSERT INTO {CREDENTIAL_VALUES_TABLE}
+                    (credential, field, ciphertext, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?)
+                """,  # noqa: S608 - fixed table name
+                [(credential, field, ct, now, now) for field, ct in encrypted],
+            )
+        logger.info("stored the %d values of credential %r", len(encrypted), credential)
+
+    def credential_values(self, credential: str, fields: Sequence[str]) -> dict[str, str] | None:
+        """``credential``'s values for ``fields``, decrypted, or ``None`` if
+        one is missing. For the gateway's one request only.
+
+        All of them come from one statement, so a rotation running at the
+        same time is seen either entirely or not at all.
+        """
+        with self._lock:
+            rows = self._conn.execute(
+                f"SELECT field, ciphertext FROM {CREDENTIAL_VALUES_TABLE} "  # noqa: S608
+                "WHERE credential = ?",
+                (credential,),
+            ).fetchall()
+        stored = {row[0]: row[1] for row in rows}
+        if not fields or any(field not in stored for field in fields):
+            return None
+        return {
+            field: self._decrypt(stored[field], f"value {field!r} of credential {credential!r}")
+            for field in fields
+        }
+
+    def credential_value_fields(self, credential: str) -> set[str]:
+        """Which of ``credential``'s values are stored — never a value."""
+        with self._lock:
+            rows = self._conn.execute(
+                f"SELECT field FROM {CREDENTIAL_VALUES_TABLE} WHERE credential = ?",  # noqa: S608
+                (credential,),
+            ).fetchall()
+        return {row[0] for row in rows}
+
+    def delete_credential_values(self, credential: str) -> int:
+        """Remove every value of ``credential``; how many there were."""
+        with self._lock, self._conn:
+            cursor = self._conn.execute(
+                f"DELETE FROM {CREDENTIAL_VALUES_TABLE} WHERE credential = ?",  # noqa: S608
+                (credential,),
+            )
+        if cursor.rowcount:
+            logger.info("deleted the values of credential %r", credential)
+        return cursor.rowcount
+
     def _harden(self) -> None:
         """Re-narrow the database, its write-ahead siblings and the home."""
         harden_sqlite_database(self._path)
@@ -271,7 +474,8 @@ class SecretStore:
 
     def close(self) -> None:
         """Close the SQLite handle."""
-        self._conn.close()
+        with self._lock:
+            self._conn.close()
         # Closing checkpoints and removes the ``-wal``/``-shm`` pair; a
         # rollback ``-journal`` can appear in its place on some platforms,
         # so the whole set is narrowed again here rather than assumed gone.
@@ -279,11 +483,13 @@ class SecretStore:
 
 
 __all__ = [
+    "CREDENTIAL_VALUES_TABLE",
     "SECRETS_DB_NAME",
     "SECRETS_KEY_NAME",
     "SecretInfo",
     "SecretStore",
     "SecretStoreError",
+    "holds_credential_values",
     "load_or_create_key",
     "validate_secret_name",
 ]

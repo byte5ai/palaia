@@ -77,7 +77,7 @@ _DOCKERFILE = _REPO_ROOT / "v3" / "deploy" / "Dockerfile"
 # A registry image reference in `FROM`/`COPY --from=` — as opposed to a
 # build-stage alias like `hub-build`, which carries no tag, registry or digest.
 _STAGE_ALIAS = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
-_IMAGE_REF = re.compile(r"^(?:FROM\s+(\S+)|COPY\s+--from=(\S+))", re.MULTILINE)
+_IMAGE_REF = re.compile(r"^(?:FROM\s+(?:--\S+\s+)*(\S+)|COPY\s+--from=(\S+))", re.MULTILINE)
 
 
 def test_dockerfile_base_images_are_pinned_by_digest() -> None:

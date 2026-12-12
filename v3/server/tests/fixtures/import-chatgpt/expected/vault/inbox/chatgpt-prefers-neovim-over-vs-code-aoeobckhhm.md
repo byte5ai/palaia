@@ -8,7 +8,7 @@ modified: '2025-03-14T00:00:00Z'
 origin: {client: palaia-import}
 status: uncurated
 capture_id: cap-11a6f1c71f
-import: {source: chatgpt, source_path: chatgpt-memory.md, source_key: 'memory:bc54af90ec0929e062aa', created_original: '2025-03-14', updated_original: '2025-03-14', line: 18, category: Tools and languages}
+import: {source: chatgpt, source_path: chatgpt-memory.md, source_key: 'memory:bc54af90ec0929e062aa', created_original: '2025-03-14', updated_original: '2025-03-14', line: 18, category: Tools and languages, content_digest: 86ecfc5adc39dedf}
 ---
 
 Prefers Neovim over VS Code.

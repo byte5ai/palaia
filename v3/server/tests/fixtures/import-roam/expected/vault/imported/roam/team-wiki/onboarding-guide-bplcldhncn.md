@@ -5,7 +5,7 @@ type: note
 created: '2025-12-01T11:00:00Z'
 modified: '2025-12-01T11:01:00Z'
 origin: {client: palaia-import}
-import: {source: roam, source_path: team-wiki.json, source_key: team-wiki#pOnbGuide}
+import: {source: roam, source_path: team-wiki.json, source_key: team-wiki#pOnbGuide, content_digest: 70cde959b4201708}
 ---
 
 - [owner] [[Platform Team]]

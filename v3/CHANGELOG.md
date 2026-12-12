@@ -10,6 +10,455 @@ ADRs, phase-gate records, SPEC index docs, CI and release plumbing) are left
 out on purpose; they moved the project forward but nothing in them is a
 capability a user would notice.
 
+## Unreleased
+
+### Devices
+
+- **Sign your computers in to palaia.** Settings › Devices shows one line
+  to paste into a computer's terminal, for Mac and Linux or for Windows.
+  It installs the palaia command of your hub's version, checks that the
+  download is the published file, and signs the computer in once you
+  approve it in the dashboard, where you compare the code it shows. The
+  screen lists your computers with when they were last used; signing one
+  out takes effect at once. This is the first part of using credentials
+  you keep in palaia from scripts on your computers. (#918)
+
+- **Use your hub's credentials from programs on your own machines.** The
+  new `palaia` command for macOS, Linux and Windows signs a machine in to
+  your hub once (approve it in the dashboard, in the browser or with a
+  short code). After that, `palaia run -- <command>` starts any script or
+  tool so that it can call the services your hub keeps credentials for:
+  the program sees only a stand-in value, and your hub puts the real key
+  into each request on its way out. Calls to every other address go out
+  directly, as before. The command is a single download with nothing to
+  install first; its key is kept in the system's keychain where there is
+  one. (#917)
+
+### Backups
+
+- **Encrypt your backups with a password.** Settings › Backups has a new
+  **Backup password**: type one twice and from then on every backup is
+  encrypted with it, whether you download it, palaia writes it into a
+  folder by itself, or you run `palaia backup` on the server. A copy of
+  such a file is useless without the password, and palaia does not keep
+  the password either: if you lose it, those backups cannot be opened. You
+  can change it (earlier backups keep needing the old one) or replace a
+  lost one (new backups only). An encrypted backup is a `.zip`;
+  `palaia restore` opens it with the password, and so does the free `age`
+  tool; it changes the folder you restore into only once the whole backup
+  has been checked and unpacked, so a damaged backup leaves your data as it
+  was. Without a backup password, backups stay as they were. (#920, #950)
+
+### Credentials
+
+- **Enter an API key once; your AI apps and scripts use it without seeing
+  it.** Settings › Credentials keeps the keys your agents need. You enter a
+  key once, choose which computers and AI app connections may use it, and
+  where it may be sent; palaia adds it to each request on the way out, so
+  no agent, script, file or chat ever holds it. Rules block requests or
+  allow only so many a day, a key can be paused, and the screen lists every
+  use and refusal. A connected AI app gets two tools to list its keys and
+  call a service with one; scripts on your computers use it through
+  `palaia run`. Higgsfield's API is ready to pick. Before the first key,
+  palaia asks for a backup password, so a copied backup gives nothing away.
+  With cloud access on, your computers can use their keys from anywhere.
+  (#919)
+
+### Add-ons
+
+- **A second official add-on: Finance.** Add-ons › Browse offers it. It
+  gives your AI apps prices, history and indicators for stocks, ETFs,
+  currencies and crypto from market data services you choose, and keeps your
+  portfolio and watchlists on your server. Services that need an account key
+  have a field for it; the key is stored encrypted and not shown again.
+  (#902)
+
+### Import
+
+- **Bring your memory from OpenViking and Holographic.** OpenViking's
+  `ov export` package and Holographic's memory map now import like the
+  other Hermes memory providers: each memory or fact lands as an entry to
+  file, with its id and days kept, and a link between OpenViking memories
+  points at the entry its target became; ended facts and earlier texts are
+  left out unless you ask for them. (#742)
+- **Bring your memory from Zep, Graphiti, Supermemory, Honcho, Hindsight
+  and Letta agent files.** Where a service needs a key, a short export
+  script runs on your own computer, so the key stays there, and palaia
+  imports the files it writes. Facts, summaries and memories land as
+  entries to file, with their ids, dates and validity kept; replaced,
+  expired, forgotten and invalidated ones are left out unless you ask for
+  them, and so are the conversations a graph was built from. A Letta `.af`
+  file brings each agent's memory blocks as notes, not its chat history.
+  Supermemory is read through its v5 API, since v3 and v4 shut down on
+  2026-12-31. (#742)
+- **Your AI gets each source's export steps when it needs them.** The
+  migration guide your AI reads now gives the general steps first; for a
+  source with its own export script or chat-app prompt, the AI asks the
+  guide for that source and gets exactly those steps. The `palaia-migrate`
+  skill stays one short page. (#742)
+- **Large imports finish, also with the browser or chat closed.** An
+  import is now a job of your hub: the dashboard uploads the export in
+  pieces (an interrupted upload continues where it stopped), checks the
+  free disk space instead of a 16 MB limit, and the hub imports on its own.
+  Close the page and open it again later: progress and result are there,
+  and a notification says when it is done. A restart or update of palaia in
+  the middle goes on where it stopped, without importing anything twice; one
+  file that cannot be imported never stops the rest. Imports write one
+  commit per batch of 200 notes, about three times faster. (#782)
+- **Large imports stay within the server's memory and disk.** An import
+  job keeps the export's files on disk and reads each one only when it
+  needs it, so a large export no longer fills the hub's memory. A zip is
+  checked against the free disk space by the size it unpacks to, before
+  and while it is unpacked, and imports running at the same time keep their
+  space from each other. When the disk runs full, the import stops and
+  says how much space it needs; after you free some, Continue goes on where
+  it stopped. If palaia stops three times in a row at the same point of an
+  import (for example because the server ran out of memory), it no longer
+  starts that import again by itself: the import shows as stopped until you
+  continue it. (#911)
+- **Large OpenViking packages stay within the server's memory.**
+  Importing one no longer holds the whole package in memory while the
+  links between its memories are worked out. (#914)
+- **Your AI can import a whole note library.** An import session takes
+  any number of batches as one import, so links between notes, Notion
+  databases with their pages and Logseq or Letta libraries come out as if
+  imported in one go; no detour through the dashboard or the command line.
+  (#782)
+- **Evernote exports of several GB.** An `.enex` file is read one note at a
+  time, through the command line and the dashboard, with little memory.
+  (#760)
+- **Bear, Joplin JEX, Apple Notes and Logseq DB graphs come along with
+  their dates.** A Bear backup (`.bear2bk`) imports with its tags, dates,
+  and archived and pinned notes; an unpacked Joplin JEX or RAW export with
+  notebooks, tags, times, links between notes and web-clipped HTML notes;
+  Apple Notes through a short export script your AI hands you to run on
+  your Mac, with folders and dates; a Logseq DB graph through its Markdown
+  Mirror. A note renamed or moved in the app stays one note when you import
+  again. Locked, encrypted and trashed notes are listed with the reason
+  instead of imported; attachments are named, not imported. (#743)
+- **All of OpenClaw comes along, every agent kept apart.** One import of
+  `~/.openclaw` brings every agent's workspace (each note says which
+  workspace and, where OpenClaw's folder name tells, which agent), the
+  personal `users/<profile>/USER.md` files, the memory-wiki vaults and the
+  Knowledge vaults; generated reports, wiki copies of memory files,
+  unfilled templates and no longer active Knowledge records are listed as
+  left out. Memories of OpenClaw's LanceDB plugin come in through the new
+  source `openclaw-lancedb`, from what `openclaw ltm list` prints on your
+  computer, as entries for review. The migration guide walks an AI through
+  it on the machine that runs OpenClaw. (#742)
+- **OpenClaw's standing intents come along too.** The reminders an
+  OpenClaw agent keeps for when something comes up ("when the launch is
+  mentioned, ask about rollback") come in through the new source
+  `openclaw-intents`, from a listing your AI makes with OpenClaw's own
+  running Gateway on your computer, as entries for review; done, cancelled
+  and expired ones are listed as left out. OpenClaw's Honcho memory is now
+  tested end to end with a self-hosted Honcho. (#742)
+
+### Releases
+
+- **The release build no longer hangs on the dashboard.** The dashboard is
+  now built once, on the build machine, instead of a second time under
+  arm64 emulation, where one release build stopped for an hour. The image
+  build also fails after 30 minutes instead of running on. (#821)
+
+### Install and update
+
+- **Every update notice comes with what to do.** Where palaia has its
+  updater, the notice at the top of the dashboard has its own **Update now**
+  button, the same as Settings › Updates. Everywhere else the notice and
+  Settings › Updates show the one command that installs the update on your
+  kind of install, with a copy button: the `get.palaia.ai` line for a
+  server set up with it, the right line for the Raspberry Pi, the
+  `docker run` commands for a palaia started with them, the compose line,
+  or the app store that updates it. Where palaia can't tell how it was
+  installed, it links the update guide. No more "pull the new image and
+  recreate the container". (#822)
+- **A new server is secured, after you agree.** Since 3.0.0-rc5 the setup
+  left a new server with its firewall off and SSH open to the internet with
+  password login. Now the setup checks first whether the server is new. If
+  it is, the guide asks once and then gives you your own login with a key
+  from your computer and a password you choose, switches password logins
+  off, turns on automatic security updates and protection against password
+  guessing, and switches on a firewall that lets in only SSH and your
+  private Tailscale network. Your provider's login stays, with your key.
+  SSH stays reachable from the internet with your key unless you choose to
+  close it; the guide asks once and recommends keeping it, so your key
+  still gets you in if Tailscale fails. If you close it, the setup first
+  checks that your login works over Tailscale; if that check does not come
+  within 10 minutes, the server opens SSH again by itself (key only).
+  Without a terminal on your computer there is no key: you get the
+  updates, the protection and the firewall, password login stays, and the
+  guide offers to finish the securing later from a computer with a
+  terminal. No provider web console is assumed. A server you set up
+  yourself before keeps its SSH, firewall, accounts and updates exactly as
+  they are. The cloud setup file does the same by default and tries the
+  securing again at the next start if it did not finish. (#823)
+
+### Let your AI manage palaia
+
+- **An access key that may manage palaia always asks first.** An AI app
+  creating such a key now gets the plain description to check with you
+  first, also when it asks for the permission by its technical name
+  instead of the "manage palaia" choice. (#806)
+- **Outside servers' headers and settings stay out of Activity.** When an
+  AI app connects an outside server, the values of its extra headers and
+  environment settings are shown as `[hidden]` in Settings › Activity and
+  in the `admin.action` event your webhooks receive, in case a key was put
+  there. The app is told to keep keys in palaia's secret store. (#806)
+- **A Telegram rule can move to another bot or chat.** An AI app can now
+  change a rule's bot and chat too, as the dashboard can, instead of
+  failing to find the rule. (#806)
+
+### Add-ons
+
+- **The marketplace offers palaia's own add-ons and the tools you add, no
+  longer the public MCP registry.** Browse lists palaia's official
+  add-ons, such as the managed browser, and the tools you added by hand; a
+  server set up to follow a reviewed add-on list shows that list instead.
+  The public MCP registry holds tens of thousands of entries that nobody
+  can find their way through, and most are not worth installing, so palaia
+  no longer lists or installs servers from it, neither in the dashboard nor
+  when an AI app asks. Such a server can still be added by hand: give its
+  address to an AI app you allowed to manage palaia. Browse says what it
+  offers and how to add a tool by hand.
+- **The Add-ons page speaks German** when your browser asks for German,
+  like the other pages that already do.
+- **A tool you added from the public MCP registry under rc15 no longer
+  breaks the Add-ons page.** Browse and search show everything else again;
+  that one entry is answered like any add-on palaia does not offer, and you
+  can add the server again by its address under the same name. A reviewed
+  add-on list this server follows is taken over only once all its entries
+  can be read; until then the last list that worked stays.
+- **Installing shows you again what changed before it goes ahead.** If an
+  add-on's address, version, access or which of its settings are kept
+  secret changed while its install panel was open, palaia installs
+  nothing, shows the new details and asks you to type keys in again. An
+  update shows the access the new version gets.
+
+### Fixed
+
+- **Securing a server no longer leaves your AI tools unusable without a
+  word.** On a secured server the AI tools run under palaia's own user. A
+  server set up before that ran them under your account, so after securing
+  they were missing or signed out and nothing said why. Now the installer
+  installs the tools from your account's home again for palaia's user, and
+  the end of the install, the Overview and Settings › AI tools name the
+  tools to sign in to again (and any it could not install). Your account's
+  own sign-ins can't come along: palaia never reads or copies them. (#826)
+- **Adding your key no longer breaks your provider's key.** When the
+  server's list of SSH keys had no line break at its end, your key was
+  joined onto the last key in it, often your provider's, and that key
+  stopped working. The installer and the key helpers for Mac, Linux and
+  Windows now start your key on a line of its own. (#827)
+- **A restart during the setup page no longer leaves port 8420 open.**
+  The firewall opening for the setup page stayed for good when the server
+  restarted while the page was open. The installer's next run now takes it
+  out (unless a setup page is open right then), and the server check names
+  it while it is there. A rule of your own for that port stays. (#828)
+- **A Tailscale login can no longer join the server after the setup page
+  closed.** A login started on the page and finished after the page had
+  closed still added the server to that Tailscale network. Closing the page
+  now ends a login that is still waiting at Tailscale. (#751)
+- **Links inside code blocks of a list stay as written when you import
+  notes.** A code block that opens a list item (Logseq writes every code
+  block that way) was not recognised as code, so a link in it was rewritten
+  and the links after it were left unchanged. (#847)
+- **The question "Which tool does this come from?" no longer says the files
+  fit "equally well".** It now says the files could come from more than one
+  tool, which is true also when a notes folder holds files another tool
+  writes. (#848)
+- **Links to a page that is twice in an export lead to the imported note.**
+  When an export holds the same page twice (a Notion page under two
+  paths), palaia imports it once. A link to the other copy pointed at a
+  note that does not exist; now it leads to the note that was imported.
+
+- **The setup-key password window on KDE closes by itself after five minutes**
+  on computers that have neither `zenity` nor `timeout`, and where it cannot be
+  limited the password is asked in the terminal instead. (#768)
+- **The check and securing name what someone added to palaia's firewall.**
+  On a server palaia secured, `PALAIA_CHECK=1` and `PALAIA_HARDEN=prepare` run
+  again said the firewall lets in only Tailscale and SSH, even when someone
+  had added a rule of their own. Both now name such a rule, a default that
+  lets in what no rule turns away, and rule files changed from how ufw ships
+  them; palaia leaves all of it as it is. (#858)
+- **An AI tool whose sign-in couldn't be checked no longer shows as "not
+  signed in".** When the check of a tool's sign-in times out or fails, Settings
+  › AI tools and the model choice now say palaia couldn't check it just now and
+  point to **Check again**, instead of suggesting you sign in again. (#835)
+- **The dashboard import imports only the zip you checked.** Picking
+  another zip or memory while a check was still running could show the old
+  check and then import the new zip unchecked; now only a check of what is
+  chosen counts. And when the connection drops during an import, the page
+  says palaia may still be importing and to check again, instead of "can't
+  reach palaia". (#765)
+- **Settings › Model opens even when palaia can't read what the API key
+  has spent.** It used to show an empty page then. Now it says that palaia
+  makes no runs with the API key until it can read that again, and you can
+  still choose an AI tool or no model. (#808)
+- **"No model" switches tidying up off.** On a palaia whose config turned
+  the curator on, choosing "No model – don't tidy up" now stops it, instead
+  of palaia going on trying a command that isn't there. (#808)
+- **Tidying up stops only when you choose "No model".** On a palaia whose
+  config turns the curator on and where no model was ever chosen, the
+  curator keeps running as in 3.0.0-rc15. Test builds since then stopped it
+  on every palaia started from the palaia image (the installer, the
+  Raspberry Pi, compose and the app stores), as if "No model" had been
+  chosen.
+- **A sign-in on the palaia server can't fill its memory.** If an AI tool's
+  sign-in prints faster than your browser shows it, palaia now waits for the
+  browser instead of holding everything in memory, and stops a sign-in that
+  prints far more than any sign-in does, with a message to start it again.
+  (#808)
+- **Grok counts as signed out only when Grok says so.** A network problem or
+  a check that took too long no longer reads as an expired Grok sign-in, so
+  tidying up no longer stops for the wrong reason, and a run that really
+  failed counts as failed. (#808)
+- **palaia starts again after a power cut right after it was set up.** The
+  keys and settings palaia writes once (the key that encrypts your saved
+  passwords, the sign-in key, the default settings, the list of installed
+  add-ons) are now on the disk before palaia uses them, and the installer
+  writes everything it changed to the disk before it says it is done. A key
+  file an earlier version left empty after such a power cut no longer keeps
+  palaia from starting: palaia makes a new one, as long as nothing was saved
+  with the old one. (#829)
+- **An update counts only when palaia's add-ons run too.** When the new
+  version starts but the container that runs palaia's add-ons does not,
+  the update through the dashboard now goes back to the version before
+  instead of reporting success, on a server set up with `get.palaia.ai` and
+  on the Raspberry Pi. That container also has its own health check now:
+  Docker shows it healthy only while it really takes requests, instead of
+  unhealthy all the time, or healthy because of a file an earlier version
+  left behind. (#805)
+- **No update button that nobody answers.** When the helper behind the
+  dashboard's **Update now** button does not start, the installer leaves
+  the button off and says so, instead of offering updates that would wait
+  forever. (#805)
+- **An update cut off at its very start still says so.** A power loss or a
+  stopped helper right after you asked for an update now leaves the result
+  "didn't work" in Settings › Updates, instead of the result of the update
+  before. (#805)
+- **Following an update survives an early restart.** When palaia restarts
+  right after you click **Update now**, Settings › Updates and the
+  dashboard notice keep following the update instead of saying it couldn't
+  be started. After an update that didn't work, they name the version that
+  actually runs now. (#805)
+- **Your own containers are safe from the installer.** A container named
+  like palaia's add-on container that palaia did not start is never
+  removed: the installer stops before changing anything and gives the one
+  command that solves it, and the setup counts it as another service when
+  it checks whether the server is new. A rerun or update also no longer
+  warns that palaia's own add-on container changed. (#805, #816)
+- **Who installed palaia stays who installed it.** `PALAIA_INSTALLED_BY`
+  given to the installer is kept, and when that person's account is gone
+  or renamed, the helper for the AI tools runs as the system user for now
+  without forgetting them; the installer gives the command that moves it to
+  the renamed account. (#805)
+- **`PALAIA_CLOUD=0` says what it does.** It sets up no cloud access and
+  turns none off that was set up before; the installer now says so and
+  points to **Private** in the dashboard, which keeps AI apps on the
+  internet out. (#805)
+- **A renamed, moved or edited item is not imported twice.** Importing a
+  newer export recognises what came in before by the item's own id in the
+  tool (a Notion page, a Mem0 memory) or its path, not by its name: a page
+  you renamed or moved is reported as already imported, and links to it
+  lead to the note it already has. An item whose text changed since, or a
+  different file sent under a path imported before, is listed with the note
+  to update instead of becoming a second note or inbox entry, also when the
+  inbox entry was filed away already. A project's `CLAUDE.md` from outside
+  your home folder now goes in under its own path (`@root/…`), so it no
+  longer collides with one inside it. (#769)
+- **An imported note keeps its real last-change date.** When a file states
+  only when it was last changed, the time it was copied or zipped no longer
+  replaces that date. (#764)
+- **A large or broken import no longer holds palaia up.** Every file in an
+  uploaded zip counts against the import's limits as it is read, also the
+  ones that are skipped, and pictures, documents and other attachments are
+  skipped by name without unpacking them, so a zip of thousands of tiny or
+  broken files is refused in seconds. Reading and sorting the files runs
+  beside palaia's other work instead of stopping it until the import is
+  done. A note whose frontmatter nests very deep or is larger than 256 KB is
+  reported as broken frontmatter instead of ending the import with an
+  error. (#777)
+- **A power cut right after a backup no longer costs you your backups.** A
+  backup into a folder, by schedule or by `palaia backup`, is now fully on
+  the disk before palaia deletes older backups to keep the number you set.
+  Before, a power cut shortly after a backup could bring the new backup back
+  empty while the older ones were already deleted. `palaia update
+  --channel` also writes your compose file to the disk in one step, so a
+  power cut can no longer leave it cut off. (#840)
+- **A Notion export imports to the same notes however it was unzipped.**
+  Notion puts every page into a folder `Export-<id>`; unzipped into a folder
+  of the zip's name, or zipped again, the notes landed under that folder
+  and got new addresses with each export. That folder is now left out, and
+  its table of contents too. (#759)
+- **An import that would leave your notes out asks first.** An Obsidian
+  vault (or another note app's) that also holds Claude Code's `MEMORY.md`
+  with its memory files, or a `GEMINI.md` with saved memories, was imported
+  as that AI tool, which took only its own files and silently dropped the
+  vault's notes. Now `auto` asks which one you mean. (#766)
+- **The import report lists every file it did not read.** Files a source
+  does not take (another tool's files, settings, session logs) are listed as
+  not imported instead of being left out silently; a hidden folder such as
+  `.obsidian/` is one line. (#766)
+- **A Markdown link with a file extension reaches that file.**
+  `[Goal](a.markdown)` next to `a.md` linked to `a.md`; it now links to
+  `a.markdown`. (#766)
+- **A Dendron link to another vault reaches that vault.**
+  `[[dendron://vaultB/root]]` in vault A linked to vault A's `root`; it now
+  resolves in vault B, and a vault the import does not have leaves the link
+  as written. (#766)
+- **A Gemini CLI memory over several lines comes in whole.** A saved memory
+  whose text went on in an indented line lost that line without a word;
+  now the line belongs to the memory. (#766)
+- **A Logseq block reference in code stays as written.** `((id))` inside
+  inline code or a code block was rewritten into a link. (#766)
+- **Two chat memories that start alike are both imported.** In a pasted
+  ChatGPT, Claude or Gemini memory, "Lives in / Leipzig" and "Lives in /
+  Dresden" over two lines each counted as one memory, and "Dresden." came
+  in on its own. Memories are now compared whole. (#767)
+- **A Notion database page is not written without its rows.** When the
+  database's CSV could not be read, its page came in as "0 rows" and a
+  later import with a readable CSV skipped it; now both are reported and
+  nothing is written. (#767)
+- **A MemPalace note waits for every one of its facts.** With `--as note`, a
+  listing with an unreadable entry still wrote the notes it might belong to,
+  incomplete for good; those notes are now held back with the reason. (#767)
+- **Roam `#tags` link to their page.** A plain `#Page` stayed as written
+  although the import promised a link like `#[[Page]]`. (#767)
+- **A reference to a Roam heading below the top level works.** The anchor
+  sat inside the bold heading text (`**Section ^id**`), so the reference
+  did not find the block. (#767)
+- **A block reference to the same page shows the block.** A Roam block
+  referring to a block of its own page, the usual case, showed "cycle"
+  instead of the block when read through recall; any note that embeds one
+  of its own blocks or sections now shows it. (#767)
+- **Evernote text that looks like markup stays text.** A note showing
+  `<em>` as text came in as an HTML tag; `*`, `[`, `_` and the like are now
+  escaped where Markdown would read them, as the Obsidian importer does. (#767)
+- **Evernote keeps the space before a styled word.** `Hello` followed by a
+  styled ` world`, or `see` before a link starting with a space, lost that
+  space. (#767)
+- **Nobody else can read a backup while it is written.** A backup into a
+  folder, by schedule or by `palaia backup`, holds every key of your palaia
+  and is now readable only by you from its first byte. Before, other users
+  on the machine could open it until it was complete. (#862)
+- **Starting fresh keeps its backup through a power cut.** With
+  `PALAIA_FRESH=1` the installer now puts the backup on the disk before it
+  deletes palaia's data, and deletes nothing if that fails. Before, a power
+  cut right after could leave neither palaia's data nor its backup. (#861)
+- **A container of yours named `palaia` is safe from the installer.** The
+  installer replaces only palaia's own container. When a container of that
+  name is one palaia did not start, the check says so, and the install
+  stops before changing anything and gives the one command that installs
+  palaia under another name. (#838)
+- **palaia no longer uses more memory after every change to a tool set.**
+  Each time a tool set was set up again (when you change it in the
+  dashboard, install an add-on, or an outside server you connected goes
+  offline or comes back), palaia kept the old copy of its tools in memory,
+  and with **Search for tools instead of listing them** switched on, the
+  whole old tool set. A palaia that runs for weeks no longer grows from
+  this. (#850)
+
 ## 3.0.0-rc15 — 2026-12-09 (release candidate)
 
 Choose between releases and test versions and update palaia with one click

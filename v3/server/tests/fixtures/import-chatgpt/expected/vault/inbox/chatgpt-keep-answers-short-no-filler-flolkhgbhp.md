@@ -8,7 +8,7 @@ modified: '2025-02-11T00:00:00Z'
 origin: {client: palaia-import}
 status: uncurated
 capture_id: cap-dd0594dfe1
-import: {source: chatgpt, source_path: chatgpt-memory.md, source_key: 'memory:30652caaf43958105082', created_original: '2025-02-11', updated_original: '2025-02-11', line: 7, category: Instructions}
+import: {source: chatgpt, source_path: chatgpt-memory.md, source_key: 'memory:30652caaf43958105082', created_original: '2025-02-11', updated_original: '2025-02-11', line: 7, category: Instructions, content_digest: 258d39a41f8e9110}
 ---
 
 Keep answers short; no filler.

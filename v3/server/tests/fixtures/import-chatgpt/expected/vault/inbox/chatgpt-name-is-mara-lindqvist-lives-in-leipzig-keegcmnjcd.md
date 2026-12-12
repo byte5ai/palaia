@@ -8,7 +8,7 @@ modified: '2024-11-03T00:00:00Z'
 origin: {client: palaia-import}
 status: uncurated
 capture_id: cap-b5476dbfd9
-import: {source: chatgpt, source_path: chatgpt-memory.md, source_key: 'memory:ea04fc50754e1c865feb', created_original: '2024-11-03', updated_original: '2024-11-03', line: 10, category: Personal details}
+import: {source: chatgpt, source_path: chatgpt-memory.md, source_key: 'memory:ea04fc50754e1c865feb', created_original: '2024-11-03', updated_original: '2024-11-03', line: 10, category: Personal details, content_digest: ba93e301692f50ee}
 ---
 
 Name is Mara Lindqvist, lives in Leipzig.

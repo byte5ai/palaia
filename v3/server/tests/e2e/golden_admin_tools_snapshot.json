@@ -91,7 +91,7 @@
       "readOnlyHint": true,
       "title": null
     },
-    "description": "Search palaia's marketplace for add-ons.",
+    "description": "Search palaia's marketplace for add-ons: palaia's official add-ons, the reviewed list this server follows if it has one, and servers added by hand. It does not list servers from the public MCP registry; add one of those by hand with palaia_marketplace_add_entry.",
     "input_schema": {
       "additionalProperties": false,
       "properties": {
@@ -100,7 +100,11 @@
           "type": "string"
         },
         "source": {
-          "description": "Optional: only this source (registry, curated\u2026).",
+          "description": "Optional: only this source \u2014 curated (palaia's official add-ons and the reviewed list) or manual (added by hand).",
+          "enum": [
+            "curated",
+            "manual"
+          ],
           "type": "string"
         }
       },
@@ -950,7 +954,7 @@
       "readOnlyHint": false,
       "title": null
     },
-    "description": "Add your own entry to the marketplace (an MCP server palaia does not list).",
+    "description": "Add an MCP server by hand, one the marketplace does not list (such as a server from the public MCP registry): kind remote with its address as a url source, or kind container with its image. Then install it with palaia_addon_install.",
     "input_schema": {
       "additionalProperties": false,
       "properties": {
@@ -1053,7 +1057,6 @@
           "properties": {
             "type": {
               "enum": [
-                "registry_ref",
                 "image",
                 "url"
               ],
@@ -1989,7 +1992,7 @@
       "readOnlyHint": false,
       "title": null
     },
-    "description": "Connect an outside MCP server and offer its tools in tool sets. Apps connected to an affected tool set reconnect afterwards.",
+    "description": "Connect an outside MCP server and offer its tools in tool sets. Apps connected to an affected tool set reconnect afterwards. A token or API key never goes into headers or env: store it with palaia_secret_set, then name that secret in upstream.auth (a server palaia reaches by address) or upstream.env_secrets (a program palaia starts). Header and environment values are kept out of the activity log.",
     "input_schema": {
       "additionalProperties": false,
       "properties": {
@@ -3088,7 +3091,7 @@
       "readOnlyHint": false,
       "title": null
     },
-    "description": "Change where a Telegram chat's messages go.",
+    "description": "Change a Telegram rule: where its chat's messages go, and its bot or chat too. old_bot and old_chat name the rule as it is now; bot, chat and destination are the rule afterwards.",
     "input_schema": {
       "additionalProperties": false,
       "properties": {
@@ -3178,11 +3181,20 @@
           ],
           "title": "TelegramDestination",
           "type": "object"
+        },
+        "old_bot": {
+          "description": "The bot of the rule to change, as it is now (palaia_telegram_status).",
+          "type": "string"
+        },
+        "old_chat": {
+          "description": "The chat of the rule to change, as it is now (palaia_telegram_status).",
+          "type": "string"
         }
       },
       "required": [
+        "old_bot",
+        "old_chat",
         "bot",
-        "chat",
         "destination"
       ],
       "type": "object"
@@ -3211,7 +3223,7 @@
       "readOnlyHint": false,
       "title": null
     },
-    "description": "Create an access key for an AI app. The key is returned once. manage_palaia: true lets that app manage palaia too (needs confirm).",
+    "description": "Create an access key for an AI app. The key is returned once. manage_palaia: true lets that app manage palaia too; that, or hub:admin among the scopes, needs confirm.",
     "input_schema": {
       "additionalProperties": false,
       "properties": {

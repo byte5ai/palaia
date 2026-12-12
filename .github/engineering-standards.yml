@@ -1,0 +1,10 @@
+# Engineering-Standards-Status dieses Repos.
+# Single source of truth, gilt host- und agent-übergreifend.
+# Schema: siehe <org>/engineering-standards (byte5ai, iret77, high5-ventures).
+
+status: applied          # applied | exempt
+tier: team               # team | solo — fehlt das Feld, gilt team (Details: repo-setup reference/tiers.md)
+source: byte5ai/engineering-standards
+decided_on: 2026-12-09
+reviewed_on: 2026-12-09
+reason: ""               # optional

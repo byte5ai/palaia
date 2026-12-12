@@ -316,10 +316,16 @@
       "readOnlyHint": true,
       "title": null
     },
-    "description": "A palaia memory vault.\n\nHow to bring the user's existing memory from another tool or app into palaia (Claude Code, ChatGPT, claude.ai, Obsidian, Notion, Mem0, a palaia v2 store and more): what to ask first, where each tool keeps its data and how to get it out, which way to import it, what gets lost, and the export prompts for chat apps. Call it before the first import, whenever the user wants to move, import or bring along an old memory or notes. Writes nothing.",
+    "description": "A palaia memory vault.\n\nHow to bring the user's existing memory from another tool or app into palaia (Claude Code, ChatGPT, claude.ai, Obsidian, Notion, Mem0, a palaia v2 store and more): what to ask first, where each tool keeps its data and how to get it out, which way to import it and what gets lost. Call it before the first import, whenever the user wants to move, import or bring along an old memory or notes; call it again with `source` for a source's own export steps, script or chat-app prompt. Writes nothing.",
     "input_schema": {
       "additionalProperties": false,
-      "properties": {},
+      "properties": {
+        "source": {
+          "default": "",
+          "description": "The source's name from the guide's table (such as `mem0`, `chatgpt`, `zep`) to get its own export steps, script or prompt as well. Leave empty for the guide itself.",
+          "type": "string"
+        }
+      },
       "type": "object"
     }
   },
@@ -434,6 +440,208 @@
       "required": [
         "files"
       ],
+      "type": "object"
+    }
+  },
+  "import_session_add": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "A palaia memory vault.\n\nAdd one batch of an export's files to an open import session (at most 200 files and 4 MB per call). Writes nothing to the memory: the files wait on the palaia server until the session is applied. Sending a file again replaces it.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "files": {
+          "description": "This batch's files, at most 200 files and 4 MB per call.",
+          "items": {
+            "additionalProperties": false,
+            "description": "One file of an import batch.",
+            "properties": {
+              "base64": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "The file's bytes, base64-encoded, when it is not plain UTF-8 text."
+              },
+              "modified": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "When the file was last changed, ISO 8601 with time zone (e.g. '2026-03-01T09:30:00Z'). Used only when the file names no date itself."
+              },
+              "path": {
+                "description": "The file's path inside the exported folder, relative and '/'-separated, exactly as the tool stores it (e.g. 'hot/1f3c.md', 'notes/api.md'). It identifies the file: sent again, it is reported as already imported.",
+                "type": "string"
+              },
+              "text": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "The file's content as text. Give text or base64, not both."
+              }
+            },
+            "required": [
+              "path"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "session": {
+          "description": "The import session's id, as import_session_open returned it.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "session",
+        "files"
+      ],
+      "type": "object"
+    }
+  },
+  "import_session_apply": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "A palaia memory vault.\n\nImport an import session's files into this memory, after the user saw the preview and agreed. The palaia server runs it as a job: it goes on when this chat ends, and continues after a restart without importing anything twice. Returns at once; work_memory_import_status shows progress and the result, and the user is notified when it ends.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "session": {
+          "description": "The import session's id, as import_session_open returned it.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "session"
+      ],
+      "type": "object"
+    }
+  },
+  "import_session_open": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "A palaia memory vault.\n\nOpen an import session into this memory, for an export too large for one call or one that must be read as a whole (a Notion export with its databases, a large Obsidian or Logseq vault, a Letta export, an Evernote export of several notebooks). Send its files with work_memory_import_session_add in any number of batches (at most 200 files and 4 MB per call each), then work_memory_import_session_preview and, with the user's go, work_memory_import_session_apply. All batches are ONE import: links between files of different batches resolve. Nothing is written until the apply.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "destination": {
+          "anyOf": [
+            {
+              "enum": [
+                "note",
+                "capture"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Override where the items land, for sources that offer the choice: 'note' (filed under imported/<source>/) or 'capture' (the inbox, for the curator to review). Omit to keep the source's default."
+        },
+        "exported_at": {
+          "default": "",
+          "description": "When the user made the export, ISO 8601 (e.g. '2026-12-01'); recorded with every imported note. Empty if unknown.",
+          "type": "string"
+        },
+        "options": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Source-specific options; each source documents the keys it reads."
+        },
+        "source": {
+          "default": "auto",
+          "description": "The tool the files come from, as an import source name (e.g. 'v2', 'basic-memory'), or 'auto' to detect it from the files. An unknown name is answered with the list of known ones.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    }
+  },
+  "import_session_preview": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": null
+    },
+    "description": "A palaia memory vault.\n\nPreview an import session as a whole: how many notes and inbox captures it would create, how many were imported before, and every file it cannot take, with the reason. Writes nothing. A large session may still be previewing when this returns; then call work_memory_import_status until it is open again and preview once more for the report. Show the user the preview and apply only with their go.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "session": {
+          "description": "The import session's id, as import_session_open returned it.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "session"
+      ],
+      "type": "object"
+    }
+  },
+  "import_status": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": null
+    },
+    "description": "A palaia memory vault.\n\nThe import jobs of this memory, newest first, or the one named: its state, progress and, once it ended, how many notes it created and how many it could not import. Covers import sessions and uploads from the dashboard. Writes nothing.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "job": {
+          "default": "",
+          "description": "An import job's or session's id; empty for all of them.",
+          "type": "string"
+        }
+      },
       "type": "object"
     }
   },

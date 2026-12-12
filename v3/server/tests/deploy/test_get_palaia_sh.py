@@ -7,6 +7,7 @@ run them against stand-ins, so the logic itself is checked, not its text.
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import shutil
@@ -15,6 +16,7 @@ import stat
 import subprocess
 import sys
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
@@ -287,9 +289,49 @@ HUB_ENV = {
 }
 
 
+def test_the_hub_learns_how_it_was_installed_and_how_to_run_that_again(tmp_path: Path) -> None:
+    """#822: without an update button the dashboard shows the one line that
+    updates this install, so the hub is told it came from this installer and
+    with which options a re-run finds it again (never a key or code; the
+    data it finds by itself). PALAIA_INSTALL, never PALAIA_DEPLOYMENT: this
+    installer also starts palaia 3.0.0-rc15 and older, which refuse a
+    deployment value they don't know."""
+    _stub(tmp_path, "docker", f'for a in "$@"; do echo "$a"; done >> "{tmp_path / "docker.log"}"\n')
+    result = _run(
+        HELPERS + _function("rerun_options") + _function("run_hub") + "run_hub\n",
+        {
+            **HUB_ENV,
+            "HTTP_PUBLISH": "",
+            "CONTAINER_NAME": "hub",
+            "PALAIA_NO_TAILSCALE": "1",
+            "PALAIA_TS_HOSTNAME": "mcp",
+            "PALAIA_VOLUME": "/srv/my data",
+            "PALAIA_TSKEY": "tskey-auth-secret",
+            "PALAIA_SETUP_CODE": "ABCD-EFGH-IJKL",
+        },
+        tmp_path,
+    )
+    assert result.returncode == 0, result.stderr
+    args = (tmp_path / "docker.log").read_text(encoding="utf-8").splitlines()
+    assert args[args.index("PALAIA_INSTALL=installer") - 1] == "-e"
+    options = "PALAIA_INSTALL_OPTIONS=PALAIA_CONTAINER_NAME=hub PALAIA_NO_TAILSCALE=1 "
+    options += "PALAIA_TS_HOSTNAME=mcp "
+    assert args[args.index(options) - 1] == "-e"
+    assert not any("PALAIA_DEPLOYMENT" in arg for arg in args)
+    assert not any("tskey" in arg or "ABCD" in arg or "my data" in arg for arg in args)
+
+
+def test_the_update_helper_and_the_hub_share_one_list_of_rerun_options() -> None:
+    text = SCRIPT.read_text(encoding="utf-8")
+    assert text.count('echo "PALAIA_NO_TAILSCALE=1"') == 1
+    assert text.count("$(rerun_options)\n") == 1
+    assert "rerun_options | grep -v '^PALAIA_VOLUME='" in _function("run_hub")
+
+
 def _start_hub(tmp_path: Path, http_publish: str) -> subprocess.CompletedProcess[str]:
     return _run(
         HELPERS
+        + _function("rerun_options")
         + _function("run_hub")
         + _function("start_hub")
         + 'start_hub\nstatus=$?\necho "port80=$PORT80 publish=$HTTP_PUBLISH"\nexit $status\n',
@@ -668,8 +710,24 @@ def _launch_env(tmp_path: Path, payload: Path, *, systemd_run: bool) -> dict[str
             encoding="utf-8",
         )
         _stub(tmp_path, "systemd-run", f'exec "{sys.executable}" "{runner}" "$@"\n')
-    (tmp_path / "bin").mkdir(exist_ok=True)
+    # Stands in for sync (#829): notes what the status file held when the
+    # runner flushed the disks, instead of flushing this machine's.
+    _stub(
+        tmp_path,
+        "sync",
+        f'printf "sync, status=%s\\n" "$(cat "{_status_file(tmp_path)}" 2>/dev/null || echo none)"'
+        f' >> "{_order_log(tmp_path)}"\n',
+    )
     return {"PATH": f"{tmp_path / 'bin'}{os.pathsep}{tools}", "PAYLOAD": str(payload)}
+
+
+def _status_file(tmp_path: Path) -> Path:
+    return tmp_path / "run" / "palaia-install.status"
+
+
+def _order_log(tmp_path: Path) -> Path:
+    """What the runner's stubbed sync and rm saw, in the order they ran."""
+    return tmp_path / "order.log"
 
 
 def _payload(tmp_path: Path, body: str, name: str = "payload.sh", *, complete: bool = True) -> Path:
@@ -696,17 +754,41 @@ def _wait_for(path: Path, seconds: float = 20) -> None:
         time.sleep(0.05)
 
 
+def _wait_until_gone(path: Path, seconds: float = 20) -> None:
+    deadline = time.monotonic() + seconds
+    while path.exists():
+        assert time.monotonic() < deadline, f"{path} never went away"
+        time.sleep(0.05)
+
+
 @pytest.mark.parametrize("systemd_run", [False, True])
 def test_the_install_finishes_after_the_session_that_started_it_is_gone(
     tmp_path: Path, systemd_run: bool
 ) -> None:
     """#646: `ssh server 'curl … | sh'` ends (timeout, dropped connection):
     its output pipe closes. The install goes on to its end, its log has every
-    line, and its status is kept for whoever looks next."""
+    line, and its status is kept for whoever looks next.
+
+    #750: the runner writes the status, then removes its pid file; whoever
+    waits for the end waits for the pid file to go. A slow `rm` (1 s here)
+    turned that gap into a flaky check. #829: before the status, `sync`."""
     if systemd_run and not Path("/run/systemd/system").is_dir():
         pytest.skip("the systemd-run path is taken only where systemd runs")
     payload = _payload(tmp_path, TICKING)
     env = {**_launch_env(tmp_path, payload, systemd_run=systemd_run)}
+    status = _status_file(tmp_path)
+    pidfile = tmp_path / "run" / "palaia-install.pid"
+    real_rm = shutil.which("rm")
+    _stub(
+        tmp_path,
+        "rm",
+        'for a in "$@"; do case "$a" in */palaia-install.pid)\n'
+        f'  printf "pid file goes, status=%s\\n" "$(cat "{status}" 2>/dev/null || echo none)"'
+        f' >> "{_order_log(tmp_path)}"\n'
+        "  sleep 1 ;;\n"
+        "esac; done\n"
+        f'exec "{real_rm}" "$@"\n',
+    )
     env["PALAIA_SETUP_CODE"] = "ABCD-EFGH-JKLM"
     proc = subprocess.Popen(
         ["sh", "-c", _launcher(tmp_path)],
@@ -725,16 +807,20 @@ def test_the_install_finishes_after_the_session_that_started_it_is_gone(
     proc.stdout.close()  # the session is gone
     proc.wait(timeout=30)
 
-    status = tmp_path / "run" / "palaia-install.status"
     _wait_for(status)
+    _wait_until_gone(pidfile)  # the runner is done once its pid file is gone
     assert status.read_text(encoding="utf-8").strip() == "0"
+    # Flushed while no status existed; the pid file went once it was complete.
+    assert _order_log(tmp_path).read_text(encoding="utf-8").splitlines() == [
+        "sync, status=none",
+        "pid file goes, status=0",
+    ]
     log = (tmp_path / "install.log").read_text(encoding="utf-8")
     assert "install started, code=ABCD-EFGH-JKLM" in log
     assert "step 39" in log
     assert "palaia: done ✓  Open http://palaia/" in log
     assert stat.S_IMODE((tmp_path / "install.log").stat().st_mode) == 0o600
-    # Nothing is left running, and the options file is gone.
-    assert not (tmp_path / "run" / "palaia-install.pid").exists()
+    # The options file is gone.
     assert not (tmp_path / "run" / "palaia-install.env").exists()
     if systemd_run:
         call = (tmp_path / "systemd-run.log").read_text(encoding="utf-8")
@@ -906,7 +992,13 @@ def test_every_option_the_install_reads_is_passed_on() -> None:
     read = set(re.findall(r"\$\{(PALAIA_[A-Z_]+)", _strip_heredocs(install.group(1))))
     variables = re.search(r'^INSTALL_VARS="(.*?)"$', text, re.S | re.M)
     assert variables
-    assert read == set(variables.group(1).split())
+    # The securing steps (#823) run the same text with their own options.
+    harden = re.search(r'^HARDEN_VARS="(.*?)"$', text, re.S | re.M)
+    assert harden
+    assert read == set(variables.group(1).split()) | set(harden.group(1).split())
+    assert {name for name in read if name.startswith("PALAIA_HARDEN")} <= set(
+        harden.group(1).split()
+    )
 
 
 def test_the_install_text_ends_with_the_line_the_command_checks() -> None:
@@ -1264,6 +1356,49 @@ def test_palaia_cloud_1_turns_on_what_was_kept_off(tmp_path: Path) -> None:
     assert _cloud_for_a_rerun(tmp_path) == "1"
 
 
+def _cloud_note(tmp_path: Path, cloud: str, *, funnel_on: bool) -> subprocess.CompletedProcess[str]:
+    url = "https://palaia.tail1234.ts.net" if funnel_on else ""
+    _stub(
+        tmp_path,
+        "python3",
+        f'echo "$*" >> "{tmp_path}/check.log"\necho "cloud_url={url}"\n'
+        f"exit {0 if funnel_on else 3}\n",
+    )
+    return _choices(
+        tmp_path,
+        _function("note_cloud_left_on") + f"CLOUD={cloud}\nnote_cloud_left_on\n",
+        CLOUD_TARGET="http://127.0.0.1:8422",
+    )
+
+
+def test_cloud_access_kept_private_says_what_still_runs_and_what_keeps_it_out(
+    tmp_path: Path,
+) -> None:
+    """PALAIA_CLOUD=0 sets up no cloud access and turns none off: the
+    dashboard's Private setting is what keeps AI apps out (#805)."""
+    result = _cloud_note(tmp_path, "0", funnel_on=True)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == (
+        "palaia: cloud access: kept private as chosen for this server, so palaia sets none "
+        "up; the one set up before stays as it is: https://palaia.tail1234.ts.net\n"
+        "palaia:   To keep AI apps on the internet out, choose Private in palaia's dashboard "
+        "under Settings › Access & sign-in.\n"
+    )
+    assert _checked(tmp_path) == [
+        "/opt/palaia/setup-page.py cloud --target http://127.0.0.1:8422 --check-only"
+    ]
+    text = SCRIPT.read_text(encoding="utf-8")
+    call = text.index("    adopt_cloud_state\n    note_cloud_left_on\n")
+    assert call < text.index('    if [ "$CLOUD" != "0" ]; then\n', call)
+
+
+def test_no_word_on_cloud_access_when_none_is_on_or_it_is_wanted(tmp_path: Path) -> None:
+    assert _cloud_note(tmp_path, "0", funnel_on=False).stdout == ""
+    (tmp_path / "check.log").unlink()
+    assert _cloud_note(tmp_path, "1", funnel_on=True).stdout == ""
+    assert _checked(tmp_path) == []
+
+
 def test_keeping_one_choice_keeps_the_others(tmp_path: Path) -> None:
     result = _choices(
         tmp_path,
@@ -1332,6 +1467,11 @@ WHAT_RUNS = (
     "has_line",
     "listeners",
     "other_containers",
+    "hub_owner",
+    "hub_name_clash",
+    "free_container_name",
+    "addons_owner",
+    "addons_name_clash",
     "port_users",
     "one_line",
     "free_port_from",
@@ -1347,20 +1487,62 @@ WHAT_RUNS = (
     "tag_version",
     "version_newer",
     "resolve_image",
+    # The `server:` line (#823): new, already set up or not sure.
+    "plain_user_name",
+    "harden_get",
+    "harden_provider",
+    "harden_undo_time",
+    "ssh_ports",
+    "system_listener",
+    "local_address",
+    "other_listeners",
+    "person_accounts",
+    "server_reasons",
+    "server_line",
+    # The setup page's port in the firewall line (#828), and what palaia's
+    # own firewall holds beyond palaia's rules (#858).
+    "setup_rules",
+    "setup_page_open",
+    "check_firewall",
+    "same_file",
+    "harden_ufw_mode",
+    "harden_ufw_rules",
+    "harden_ufw_others",
+    "harden_ufw_others_note",
 )
 
 #: A stand-in for `docker`, driven by files in $FAKE: ps.txt (the `ps -a`
 #: lines), bindings.txt, mounts.txt and state.txt (what `inspect` says about
-#: palaia's container; no state.txt: there is none), volume-<name> (a volume
-#: that exists; its content is the mountpoint). Every call that changes
-#: something is logged to calls.log, and `rm`/`volume rm` make it so.
+#: the container named palaia; no state.txt: there is none), hub.txt (what
+#: `inspect` says about its entrypoint and /data mount; without it, those of
+#: palaia's own hub), addons-<name>.txt (a
+#: container <name>-addons exists; its content is what `inspect` says about
+#: its entrypoint, command and control volume), container-<name> (another
+#: container palaia2..palaia9 exists), volume-<name> (a volume that exists;
+#: its content is the mountpoint). Every call that changes something is
+#: logged to calls.log, and `rm`/`volume rm` make it so.
 FAKE_DOCKER = """\
 log() { echo "docker $*" >> "$FAKE/calls.log"; }
+last="$(eval echo "\\${$#}")"
 case "$1" in
-  ps) cat "$FAKE/ps.txt" 2>/dev/null; exit 0 ;;
+  ps)
+    case "$*" in
+      *"{{.Names}}") cut -d'|' -f1 "$FAKE/ps.txt" 2>/dev/null ;;
+      *) cat "$FAKE/ps.txt" 2>/dev/null ;;
+    esac
+    exit 0 ;;
   inspect)
+    case "$last" in
+      *-addons)
+        [ -f "$FAKE/addons-$last.txt" ] || exit 1
+        case "$*" in *Config.Entrypoint*) cat "$FAKE/addons-$last.txt" ;; esac
+        exit 0 ;;
+      palaia[2-9]) [ -f "$FAKE/container-$last" ]; exit ;;
+    esac
     [ -f "$FAKE/state.txt" ] || exit 1
     case "$3" in
+      *Config.Entrypoint*)
+        cat "$FAKE/hub.txt" 2>/dev/null || echo '["/opt/palaia/entrypoint.sh"]|/data' ;;
       *PortBindings*) cat "$FAKE/bindings.txt" 2>/dev/null ;;
       *Mounts*) cat "$FAKE/mounts.txt" 2>/dev/null ;;
       *State.Status*) cat "$FAKE/state.txt" ;;
@@ -1372,8 +1554,14 @@ case "$1" in
     [ -f "$FAKE/volume-$name" ] || exit 1
     case "$*" in *Mountpoint*) cat "$FAKE/volume-$name" ;; esac
     exit 0 ;;
-  rm) log "$@"; rm -f "$FAKE/state.txt"; exit 0 ;;
-  stop|start) log "$@"; exit 0 ;;
+  rm)
+    log "$@"
+    case "$last" in
+      *-addons) rm -f "$FAKE/addons-$last.txt" ;;
+      *) rm -f "$FAKE/state.txt" ;;
+    esac
+    exit 0 ;;
+  stop|start|run) log "$@"; exit 0 ;;
 esac
 exit 0
 """
@@ -1419,7 +1607,53 @@ def _server(
     _stub(tmp_path, "curl", "exit 7\n")
     answer = f"echo {tailscale_ip}\nexit 0\n" if tailscale_ip else "exit 1\n"
     _stub(tmp_path, "tailscale", f'[ "$1" = ip ] && {{ {answer} }}\nexit 0\n')
+    _new_server_system(tmp_path)
     return fake
+
+
+#: The provider's image as it ships, for the `server:` line (#823): SSH on 22
+#: with the system's own settings and the cloud image's drop-in, accounts
+#: root and the provider's ubuntu, no firewall service, nothing enabled.
+_SHIPPED_SSHD = "Include /etc/ssh/sshd_config.d/*.conf\nKbdInteractiveAuthentication no\n"
+_PASSWD = (
+    "root:x:0:0:root:/root:/bin/bash\n"
+    "daemon:x:1:1:daemon:/usr/sbin:/usr/sbin/nologin\n"
+    "ubuntu:x:1000:1000:Ubuntu:/home/ubuntu:/bin/bash\n"
+    "nobody:x:65534:65534:nobody:/nonexistent:/usr/sbin/nologin\n"
+)
+
+
+def _new_server_system(tmp_path: Path) -> None:
+    """Stand-ins for what the `server:` line reads besides listeners,
+    containers and ufw: sshd's settings, the accounts, systemd's units."""
+    etc = tmp_path / "etc"
+    (etc / "sshd_config.d").mkdir(parents=True, exist_ok=True)
+    (etc / "sshd_config").write_text(_SHIPPED_SSHD, encoding="utf-8")
+    (etc / "sshd_config.shipped").write_text(_SHIPPED_SSHD, encoding="utf-8")
+    (etc / "sshd_config.d" / "50-cloud-init.conf").write_text(
+        "PasswordAuthentication yes\n", encoding="utf-8"
+    )
+    (etc / "login.defs").write_text("UID_MIN 1000\nUID_MAX 60000\n", encoding="utf-8")
+    (etc / "passwd").write_text(_PASSWD, encoding="utf-8")
+    _stub(tmp_path, "getent", f'[ "$1" = passwd ] || exit 2\ncat "{etc / "passwd"}"\n')
+    _stub(tmp_path, "sshd", '[ "$1" = -T ] && echo "port 22"\nexit 0\n')
+    # Nothing is active or enabled (systemctl's "inactive"/"disabled": 1-3).
+    _stub(tmp_path, "systemctl", "exit 3\n")
+
+
+def _server_paths(tmp_path: Path) -> dict[str, str]:
+    """The installer's paths for the `server:` line, in the test's folder."""
+    etc = tmp_path / "etc"
+    return {
+        "HARDEN_STATE": str(tmp_path / "state" / "hardening"),
+        "HARDEN_DROPIN": str(etc / "sshd_config.d" / "00-palaia-hardening.conf"),
+        "HARDEN_UNDO_SECONDS": "600",
+        "SSHD_CONFIG": str(etc / "sshd_config"),
+        "SSHD_DROPINS": str(etc / "sshd_config.d"),
+        "SSHD_SHIPPED": str(etc / "sshd_config.shipped"),
+        "LOGIN_DEFS": str(etc / "login.defs"),
+        "TAILSCALE_UDP_PORT": "41641",
+    }
 
 
 def _look(look: str) -> str:
@@ -1442,6 +1676,11 @@ def _sh(tmp_path: Path, body: str, look: str = "", **env: str) -> subprocess.Com
         "REGISTRY_API": "https://ghcr.io",
         "UPDATER_UNITS": str(tmp_path / "no-systemd"),
         "FAKE": str(tmp_path / "fake"),
+        "ADDONS_CONTAINER": "palaia-addons",
+        "CONTROL_VOLUME": "palaia_addons_control",
+        "PALAIA_INSTALLED_BY": "ubuntu",
+        "SETUP_RULE_NOTE": SETUP_RULE_NOTE,
+        **_server_paths(tmp_path),
     }
     return _run(
         "set -eu\n" + HELPERS + _what_runs_functions() + _look(look) + body,
@@ -1481,6 +1720,7 @@ def test_palaias_own_container_never_holds_its_port(tmp_path: Path) -> None:
         tmp_path,
         listeners=("100.64.0.7:8420 docker-proxy", "127.0.0.1:8420 docker-proxy"),
         containers=("palaia|running|ghcr.io/byte5ai/palaia:beta|100.64.0.7:8420->8420/tcp",),
+        palaia={"state": "running ghcr.io/byte5ai/palaia:beta\n"},
     )
     result = _sh(tmp_path, "port_users 8420\n")
     assert result.returncode == 0, result.stderr
@@ -1564,9 +1804,13 @@ def test_the_check_says_what_runs_and_what_palaia_would_change(tmp_path: Path) -
     assert "http://agents:8430/" not in out  # port 80 is free on the tailnet address
     assert "palaia opens as http://agents/" in out
     assert "https://agents.tail1234.ts.net:8443 — port 443 is used by another" in out
-    assert "firewall (ufw): on; palaia adds only rules of its own" in out
+    assert "firewall (ufw): on; palaia changes none of its rules" in out
     assert "other programs listening: agentd on 0.0.0.0:8420; sshd on 0.0.0.0:22" in out
     assert "tailscaled" not in out
+    # #823: a server that runs other things is not palaia's to secure.
+    assert out.splitlines()[-2].startswith("palaia check: server: already set up — ")
+    assert "agentd on 0.0.0.0:8420 is reachable from outside" in out.splitlines()[-2]
+    assert "palaia leaves its SSH, firewall, accounts and updates as they are" in out
     assert out.splitlines()[-1] == "palaia check: options: PALAIA_INSTALL_PORT=8430"
 
 
@@ -1725,6 +1969,242 @@ def test_a_changed_service_is_named_after_the_install(tmp_path: Path) -> None:
     assert "listening sshd" not in out
 
 
+# --- palaia's add-on supervisor (ADR-008): its own, never another's ------------
+# (#816: a rerun reports no change for it; #805: a container of that name
+# palaia did not start is never removed.)
+
+#: What `inspect` says about palaia's own supervisor: `palaia supervisor`
+#: with its control volume (run_addons, install.sh).
+OURS = '["palaia"]|["supervisor"]|palaia_addons_control\n'
+#: Someone's own container that happens to have the name.
+FOREIGN = '["/docker-entrypoint.sh"]|["nginx","-g","daemon off;"]|\n'
+
+
+def _supervisor(fake: Path, inspect: str, name: str = "palaia-addons") -> None:
+    (fake / f"addons-{name}.txt").write_text(inspect, encoding="utf-8")
+
+
+def test_a_rerun_reports_no_change_for_palaias_own_supervisor(tmp_path: Path) -> None:
+    """The update replaces palaia-addons with the new image; that is palaia's
+    own change, not another service's (#816)."""
+
+    def server(version: str) -> None:
+        fake = _server(
+            tmp_path,
+            containers=(
+                f"palaia|running|ghcr.io/byte5ai/palaia:{version}|100.64.0.7:8420->8420/tcp",
+                f"palaia-addons|running|ghcr.io/byte5ai/palaia:{version}|",
+                "agents|running|example/agents:2|",
+            ),
+            palaia={"state": f"running ghcr.io/byte5ai/palaia:{version}\n"},
+        )
+        _supervisor(fake, OURS)
+
+    server("3.3.0-rc15")
+    before = _sh(tmp_path, "others_snapshot\n")
+    assert before.returncode == 0, before.stderr
+    assert "container agents|running|example/agents:2|" in before.stdout
+    assert "palaia-addons" not in before.stdout
+    server("3.3.0-rc16")
+    after = _sh(tmp_path, "report_others\n", OTHERS_BEFORE=before.stdout)
+    assert after.returncode == 0, after.stderr
+    assert "other services: as before ✓" in after.stdout
+    assert "WARNING" not in after.stdout
+    check = _sh(tmp_path, "check_report\n").stdout
+    assert "container 'agents'" in check
+    assert "palaia-addons" not in check
+
+
+def test_a_container_of_that_name_palaia_did_not_start_is_another_service(
+    tmp_path: Path,
+) -> None:
+    fake = _server(tmp_path, containers=("palaia-addons|running|nginx:1|0.0.0.0:80->80/tcp",))
+    _supervisor(fake, FOREIGN)
+    out = _sh(tmp_path, "others_snapshot\n").stdout
+    assert "container palaia-addons|running|nginx:1|0.0.0.0:80->80/tcp" in out
+    # Mounted the control volume, but not started as `palaia supervisor`.
+    _supervisor(fake, '["palaia"]|["serve"]|palaia_addons_control\n')
+    assert "container palaia-addons|" in _sh(tmp_path, "others_snapshot\n").stdout
+
+
+def test_the_check_says_the_install_would_stop_on_that_name(tmp_path: Path) -> None:
+    """With palaia installed: rename the other container. Without: install
+    palaia under a name that is free, which leaves that container alone."""
+    fake = _server(
+        tmp_path,
+        containers=("palaia-addons|running|nginx:1|",),
+        palaia={"state": "running ghcr.io/byte5ai/palaia:beta\n"},
+    )
+    _supervisor(fake, FOREIGN)
+    out = _sh(tmp_path, "check_report\n").stdout
+    assert (
+        "palaia check: the install would stop before changing anything: a container named "
+        "'palaia-addons' is here that palaia did not start, and palaia needs that name for "
+        "the container that runs its add-ons. palaia leaves that container as it is.\n"
+        "palaia check:   Give that container another name, then run this again: "
+        "docker rename palaia-addons palaia-addons-other\n"
+    ) in out
+    (fake / "state.txt").unlink()
+    (fake / "container-palaia2").touch()
+    _supervisor(fake, FOREIGN, "palaia3-addons")
+    out = _sh(tmp_path, "check_report\n").stdout
+    assert (
+        "palaia check:   To install palaia beside it under another name, run: "
+        "curl -fsSL https://get.palaia.ai | PALAIA_CONTAINER_NAME=palaia4 sh\n"
+    ) in out
+    # palaia's own supervisor, or none, is no reason to stop.
+    _supervisor(fake, OURS)
+    assert "would stop" not in _sh(tmp_path, "check_report\n").stdout
+    (fake / "addons-palaia-addons.txt").unlink()
+    assert "would stop" not in _sh(tmp_path, "check_report\n").stdout
+
+
+def _early_stop() -> str:
+    """The install's stop on that name, as the install text has it."""
+    text = SCRIPT.read_text(encoding="utf-8")
+    match = re.search(r'^clash="\$\(addons_name_clash </dev/null\)"\n.*?\n', text, re.M)
+    assert match, "the install no longer stops on a foreign add-on container"
+    # Before anything changes: before Docker is installed or a container is
+    # started, but after the other services were noted.
+    assert text.index("OTHERS_BEFORE=") < match.start() < text.index("# --- Docker ---")
+    return match.group(0)
+
+
+def test_the_install_stops_before_any_change_on_that_name(tmp_path: Path) -> None:
+    fake = _server(tmp_path, containers=("palaia-addons|running|nginx:1|",))
+    _supervisor(fake, FOREIGN)
+    result = _sh(tmp_path, _early_stop() + "echo went-on\n", DOCKER="docker")
+    assert result.returncode == 1
+    assert "went-on" not in result.stdout
+    assert result.stderr == (
+        "palaia: ERROR: a container named 'palaia-addons' is here that palaia did not "
+        "start, and palaia needs that name for the container that runs its add-ons. palaia "
+        "leaves that container as it is. Nothing was changed. To install palaia beside it "
+        "under another name, run: curl -fsSL https://get.palaia.ai | PALAIA_CONTAINER_NAME="
+        "palaia2 sh\n"
+    )
+    assert _docker_calls(tmp_path) == []
+    _supervisor(fake, OURS)
+    ours = _sh(tmp_path, _early_stop() + "echo went-on\n", DOCKER="docker")
+    assert ours.returncode == 0, ours.stderr
+    assert ours.stdout == "went-on\n"
+
+
+def _run_addons(tmp_path: Path) -> subprocess.CompletedProcess[str]:
+    return _sh(
+        tmp_path,
+        _function("run_addons") + "run_addons\n",
+        DOCKER="docker",
+        IMAGE="ghcr.io/byte5ai/palaia:beta",
+    )
+
+
+SUPERVISOR_HEALTH = (
+    "--health-cmd grep -qF /run/palaia-addons/supervisor.sock /proc/net/unix --health-interval 30s "
+    "--health-timeout 5s --health-start-period 10s --health-retries 3"
+)
+
+
+def test_starting_the_supervisor_replaces_only_palaias_own(tmp_path: Path) -> None:
+    fake = _server(tmp_path)
+    _supervisor(fake, OURS)
+    result = _run_addons(tmp_path)
+    assert result.returncode == 0, result.stderr
+    rm, run = _docker_calls(tmp_path)
+    assert rm == "docker rm -f palaia-addons"
+    assert run.startswith("docker run -d --name palaia-addons --entrypoint palaia ")
+    assert run.endswith(" ghcr.io/byte5ai/palaia:beta supervisor")
+    # Its own health check: the image's checks the hub over HTTP.
+    assert SUPERVISOR_HEALTH in run
+    (fake / "calls.log").unlink()
+    assert _run_addons(tmp_path).returncode == 0  # none there: just started
+    assert [call.split()[1] for call in _docker_calls(tmp_path)] == ["run"]
+
+
+def test_a_container_of_that_name_palaia_did_not_start_is_never_removed(
+    tmp_path: Path,
+) -> None:
+    fake = _server(tmp_path, palaia={"state": "running x\n"})
+    _supervisor(fake, FOREIGN)
+    result = _run_addons(tmp_path)
+    assert result.returncode == 1
+    assert "a container named 'palaia-addons' is here that palaia did not start" in result.stderr
+    assert _docker_calls(tmp_path) == []
+    assert (fake / "addons-palaia-addons.txt").exists()
+
+
+def _addons_ready(tmp_path: Path, states: list[str], **env: str) -> int:
+    """addons_ready against a supervisor that reports ``states`` (status,
+    restart count, health) one per check; an empty line: no such container."""
+    answers = tmp_path / "states.txt"
+    answers.write_text("".join(f"{state}\n" for state in states), encoding="utf-8")
+    _stub(
+        tmp_path,
+        "docker",
+        f'line="$(head -n1 "{answers}")"\n'
+        f'tail -n +2 "{answers}" > "{answers}.next"; mv "{answers}.next" "{answers}"\n'
+        '[ -n "$line" ] || exit 1\n'
+        'echo "$line"\n',
+    )
+    _stub(tmp_path, "sleep", "exit 0\n")
+    result = _run(
+        _function("addons_ready") + "addons_ready\n",
+        {"DOCKER": "docker", "ADDONS_CONTAINER": "palaia-addons", **env},
+        tmp_path,
+    )
+    return result.returncode
+
+
+@pytest.mark.parametrize(
+    ("states", "ready"),
+    [
+        (["running 0 starting", "running 0 starting", "running 0 healthy"], True),
+        (["running 0 healthy"], True),
+        (["running 0 starting", "exited 0 none"], False),  # it stopped
+        (["running 0 starting", "restarting 1 starting"], False),  # it crashed
+        (["running 1 healthy"], False),  # it crashed and came back
+        (["running 0 unhealthy"], False),  # no control socket
+        ([""], False),  # never started
+        (["running 0 none"] * 4, False),  # no health check: never counts as ready
+    ],
+)
+def test_the_install_waits_until_the_supervisor_is_healthy(
+    tmp_path: Path, states: list[str], ready: bool
+) -> None:
+    assert (_addons_ready(tmp_path, states, ADDONS_WAIT="3") == 0) is ready
+
+
+def test_a_supervisor_that_does_not_get_ready_fails_the_install(tmp_path: Path) -> None:
+    """…after the hub answers and before the closing report, so an update
+    through the dashboard goes back to the version before (#805)."""
+    text = SCRIPT.read_text(encoding="utf-8")
+    block = re.search(r'^log "waiting for \$\{ADDONS_CONTAINER\}.*?^fi\n', text, re.S | re.M)
+    assert block
+    assert text.index("# --- Readiness") < block.start() < text.index("\nreport_others\n")
+    _stub(
+        tmp_path,
+        "docker",
+        'case "$1" in\n'
+        '  inspect) echo "exited 0 none" ;;\n'
+        '  logs) echo "Error: permission denied on /var/run/docker.sock" ;;\n'
+        "esac\n",
+    )
+    _stub(tmp_path, "sleep", "exit 0\n")
+    result = _run(
+        HELPERS + _function("addons_ready") + block.group(0) + "echo went-on\n",
+        {"DOCKER": "docker", "ADDONS_CONTAINER": "palaia-addons"},
+        tmp_path,
+    )
+    assert result.returncode == 1
+    assert "went-on" not in result.stdout
+    assert result.stderr == (
+        "palaia: ERROR: palaia-addons, which runs palaia's add-ons, did not start. "
+        "Its last log lines:\n"
+        "    Error: permission denied on /var/run/docker.sock\n"
+        "palaia: ERROR: Fix what they name and run this again; your data is kept.\n"
+    )
+
+
 def _firewall(tmp_path: Path, status: str, **env: str) -> list[str]:
     calls = tmp_path / "ufw-calls.log"
     _stub(
@@ -1740,16 +2220,21 @@ def _firewall(tmp_path: Path, status: str, **env: str) -> list[str]:
         tmp_path,
     )
     assert result.returncode == 0, result.stderr
+    (tmp_path / "firewall.out").write_text(result.stdout, encoding="utf-8")
     return calls.read_text(encoding="utf-8").splitlines() if calls.exists() else []
 
 
-def test_an_active_firewall_gets_palaias_own_rule_and_nothing_else(tmp_path: Path) -> None:
-    """#706: an active ufw is someone's choice. Adding "allow OpenSSH" to it
-    would open SSH to everyone on a server that allowed it from one address."""
+def test_an_active_firewall_is_left_exactly_as_it_is(tmp_path: Path) -> None:
+    """#706, #823: an active ufw is someone's choice, and on a server that was
+    set up before, palaia changes nothing of its firewall. Adding "allow
+    OpenSSH" would open SSH to everyone on a server that allowed it from one
+    address; palaia's hub needs no rule (Docker forwards its ports to the
+    tailnet address before ufw sees them)."""
     calls = _firewall(tmp_path, "Status: active\\n", PALAIA_FIREWALL="on")
-    assert calls == [
-        "ufw allow in on tailscale0 to any port 8420 proto tcp comment palaia hub, tailnet only"
-    ]
+    assert calls == []
+    assert "ufw: on; palaia changed none of its rules." in (tmp_path / "firewall.out").read_text(
+        encoding="utf-8"
+    )
 
 
 def test_an_inactive_firewall_is_switched_on_only_when_asked(tmp_path: Path) -> None:
@@ -1771,7 +2256,138 @@ def test_a_server_on_a_tailnet_keeps_its_name(tmp_path: Path) -> None:
     assert same.stdout == ""
 
 
-def _fresh(tmp_path: Path, *, tar_ok: bool = True) -> tuple[subprocess.CompletedProcess[str], Path]:
+# --- palaia's hub container: its own, never another's (#838) -----------------
+
+#: What `inspect` says about palaia's own hub: palaia's entrypoint, and its
+#: data at /data (this installer, install.sh, the compose files).
+OURS_HUB = '["/opt/palaia/entrypoint.sh"]|/data\n'
+#: What `inspect` says about a container named palaia that someone else
+#: started: their image's entrypoint, and no palaia data at /data.
+FOREIGN_HUB = '["/docker-entrypoint.sh"]|\n'
+
+
+def _foreign_hub(tmp_path: Path) -> Path:
+    """Someone's own web server, named palaia and on palaia's port."""
+    return _server(
+        tmp_path,
+        containers=("palaia|running|nginx:1|0.0.0.0:8420->80/tcp",),
+        listeners=("0.0.0.0:8420 docker-proxy",),
+        palaia={
+            "state": "running nginx:1\n",
+            "mounts": "their_data\n",
+            "bindings": "80/tcp * 8420\n",
+            "hub": FOREIGN_HUB,
+        },
+    )
+
+
+@pytest.mark.parametrize(
+    ("inspect", "owner"),
+    [
+        (OURS_HUB, "ours"),
+        # palaia's image, but not started as its hub.
+        ('["/opt/palaia/entrypoint.sh"]|\n', "foreign"),
+        ('["palaia"]|/data\n', "foreign"),
+        (FOREIGN_HUB, "foreign"),
+    ],
+)
+def test_only_a_hub_palaia_started_counts_as_palaias(
+    tmp_path: Path, inspect: str, owner: str
+) -> None:
+    _server(tmp_path, palaia={"state": "running x\n", "hub": inspect})
+    assert _sh(tmp_path, "hub_owner\n").stdout == f"{owner}\n"
+    (tmp_path / "fake" / "state.txt").unlink()
+    assert _sh(tmp_path, "hub_owner\n").stdout == "none\n"
+
+
+def test_a_container_of_palaias_name_palaia_did_not_start_is_another_service(
+    tmp_path: Path,
+) -> None:
+    """Its ports, its data and its name are not palaia's."""
+    _foreign_hub(tmp_path)
+    out = _sh(tmp_path, "others_snapshot\n").stdout
+    assert "container palaia|running|nginx:1|0.0.0.0:8420->80/tcp" in out
+    assert _sh(tmp_path, "port_users 8420\n").stdout == "container 'palaia'\n"
+    adopted = _sh(tmp_path, 'adopt_installed_ports\necho "$PORT $CLOUD_PORT"\npalaia_data\n')
+    assert adopted.stdout == "8420 8422\n\n", adopted.stderr
+    assert "in use: container 'palaia'" in _sh(tmp_path, "server_reasons\n").stdout
+
+
+def test_the_check_says_the_install_would_stop_on_palaias_name(tmp_path: Path) -> None:
+    fake = _foreign_hub(tmp_path)
+    out = _sh(tmp_path, "check_report\n").stdout
+    assert "palaia check: palaia: not installed." in out
+    assert "palaia check:   container 'palaia': running, image nginx:1" in out
+    assert (
+        "palaia check: the install would stop before changing anything: a container named "
+        "'palaia' is here that palaia did not start, and palaia needs that name for its own "
+        "container. palaia leaves that container as it is.\n"
+        "palaia check:   To install palaia beside it under another name, run: "
+        "curl -fsSL https://get.palaia.ai | PALAIA_CONTAINER_NAME=palaia2 sh\n"
+    ) in out
+    # palaia's own hub is no reason to stop.
+    (fake / "hub.txt").unlink()
+    ours = _sh(tmp_path, "check_report\n").stdout
+    assert "palaia check: palaia: installed, running (container 'palaia'" in ours
+    assert "would stop" not in ours
+
+
+def _hub_stop() -> str:
+    """The install's stop on palaia's name, as the install text has it."""
+    text = SCRIPT.read_text(encoding="utf-8")
+    match = re.search(r'^clash="\$\(hub_name_clash </dev/null\)"\n.*?\n', text, re.M)
+    assert match, "the install no longer stops on a foreign container of palaia's name"
+    # Before anything changes, and before the port check, whose way out is to
+    # run the same command again.
+    port_check = text.index('taken="$(port_users "$PORT" </dev/null)"')
+    assert text.index("OTHERS_BEFORE=") < match.start() < port_check
+    assert port_check < text.index("# --- Docker ---")
+    return match.group(0)
+
+
+def test_the_install_stops_before_any_change_on_palaias_name(tmp_path: Path) -> None:
+    fake = _foreign_hub(tmp_path)
+    result = _sh(tmp_path, _hub_stop() + "echo went-on\n", DOCKER="docker")
+    assert result.returncode == 1
+    assert "went-on" not in result.stdout
+    assert result.stderr == (
+        "palaia: ERROR: a container named 'palaia' is here that palaia did not start, and "
+        "palaia needs that name for its own container. palaia leaves that container as it is. "
+        "Nothing was changed. To install palaia beside it under another name, run: "
+        "curl -fsSL https://get.palaia.ai | PALAIA_CONTAINER_NAME=palaia2 sh\n"
+    )
+    assert _docker_calls(tmp_path) == []
+    (fake / "hub.txt").unlink()
+    ours = _sh(tmp_path, _hub_stop() + "echo went-on\n", DOCKER="docker")
+    assert ours.returncode == 0, ours.stderr
+    assert ours.stdout == "went-on\n"
+
+
+def _container_step() -> str:
+    """The install's step that replaces palaia's container."""
+    text = SCRIPT.read_text(encoding="utf-8")
+    match = re.search(r"^# --- Container -+\n.*?^fi\n", text, re.S | re.M)
+    assert match, "get-palaia.sh no longer has its # --- Container step"
+    return match.group(0)
+
+
+def test_only_palaias_own_hub_is_ever_replaced(tmp_path: Path) -> None:
+    fake = _foreign_hub(tmp_path)
+    result = _sh(tmp_path, _container_step() + "echo went-on\n", DOCKER="docker")
+    assert result.returncode == 1
+    assert "a container named 'palaia' is here that palaia did not start" in result.stderr
+    assert "went-on" not in result.stdout
+    assert _docker_calls(tmp_path) == []
+    assert (fake / "state.txt").exists()
+    (fake / "hub.txt").unlink()
+    ours = _sh(tmp_path, _container_step() + "echo went-on\n", DOCKER="docker")
+    assert ours.returncode == 0, ours.stderr
+    assert _docker_calls(tmp_path) == ["docker rm -f palaia"]
+
+
+def _fresh(
+    tmp_path: Path, *, tar_ok: bool = True, sync_ok: bool = True
+) -> tuple[subprocess.CompletedProcess[str], Path]:
     data = tmp_path / "volume-data"
     data.mkdir(exist_ok=True)
     (data / "config.yaml").write_text("owner: me\n", encoding="utf-8")
@@ -1782,6 +2398,9 @@ def _fresh(tmp_path: Path, *, tar_ok: bool = True) -> tuple[subprocess.Completed
     (fake / "volume-palaia_home").write_text(f"{data}\n", encoding="utf-8")
     if not tar_ok:
         _stub(tmp_path, "tar", "exit 2\n")
+    # `sync` goes into the same log as Docker's changes, to see the order.
+    log_sync = f'echo "sync $*" >> "{fake / "calls.log"}"\n'
+    _stub(tmp_path, "sync", log_sync + ("" if sync_ok else "exit 1\n"))
     backups = tmp_path / "backups"
     body = _function("start_fresh") + 'start_fresh\necho "volume=$VOLUME"\n'
     return _sh(tmp_path, body, DOCKER="docker", FRESH_BACKUP_DIR=str(backups)), backups
@@ -1803,8 +2422,11 @@ def test_a_fresh_start_backs_up_first_then_deletes_only_palaias_data(tmp_path: P
         ["tar", "-tzf", str(files[0])], capture_output=True, text=True, check=True
     ).stdout
     assert "./config.yaml" in listing
+    # The backup, its folder and the folder above are on the disk before
+    # palaia's container and data are deleted (#861).
     assert _docker_calls(tmp_path) == [
         "docker stop palaia",
+        f"sync {files[0]} {backups} {tmp_path}",
         "docker rm -f palaia",
         "docker volume rm palaia_home",
     ]
@@ -1817,6 +2439,22 @@ def test_a_failed_backup_deletes_nothing_and_palaia_runs_on(tmp_path: Path) -> N
     assert result.returncode == 1
     assert "the backup did not work, so nothing was deleted" in result.stderr
     assert _docker_calls(tmp_path) == ["docker stop palaia", "docker start palaia"]
+
+
+def test_a_backup_that_cannot_be_put_on_the_disk_deletes_nothing(tmp_path: Path) -> None:
+    """#861: a sync that fails (a full or failing disk) stops like a failed
+    backup: palaia's data stays, palaia runs on, and no backup is left that
+    may not be complete."""
+    result, backups = _fresh(tmp_path, sync_ok=False)
+    assert result.returncode == 1
+    assert result.stderr == (
+        "palaia: ERROR: the backup did not work, so nothing was deleted; palaia runs on with "
+        "its data. The disk may be full: make room on it, then run this again.\n"
+    )
+    stop, synced, start = _docker_calls(tmp_path)
+    assert (stop, start) == ("docker stop palaia", "docker start palaia")
+    assert synced.startswith("sync ")
+    assert list(backups.iterdir()) == []
 
 
 def test_a_fresh_start_without_palaia_data_just_installs(tmp_path: Path) -> None:
@@ -1854,7 +2492,11 @@ def test_the_check_runs_here_and_starts_no_install(tmp_path: Path) -> None:
 #: Commands the install may run in check mode: each only reads.
 READ_ONLY_CALLS = re.compile(
     r"^(docker (ps|inspect|volume inspect) .*|ss .*|ps .*|tailscale (ip|status).*"
-    r"|ufw status.*|python3 - look .*"
+    r"|ufw status.*|ufw show added|python3 - look .*"
+    # The `server:` line reads SSH's settings and how the cloud image set them.
+    r"|sshd -T|cloud-init query combined_cloud_config\.ssh_pwauth"
+    # The `server:` line (#823): whether a firewall service runs or starts.
+    r"|systemctl (is-active|is-enabled) --quiet (firewalld|nftables|netfilter-persistent)"
     # The image choice (resolve_image): GETs on the registry's read API.
     r"|curl -f?sS --max-time 15 .*https://ghcr\.io/(token\?|v2/byte5ai/palaia/manifests/)\S*)$"
 )
@@ -1890,6 +2532,11 @@ def test_the_real_install_text_in_check_mode_only_reads(tmp_path: Path) -> None:
         + "printf 'name=agents.tail1234.ts.net\\nmagicdns=1\\nfunnel_port=443\\n'\n",
     )
     _stub(tmp_path, "id", "echo 0\n")
+    # The real `cloud-init query` (a Python start-up, a metadata lookup on a cloud
+    # runner) and `sshd -T` would answer for the machine the test runs on, and
+    # took ~2.5 s here and >30 s on a slow runner (#884).
+    _stub(tmp_path, "cloud-init", log + "exit 1\n")
+    _stub(tmp_path, "sshd", log + "exit 1\n")
     for name in (
         "systemctl",
         "curl",
@@ -2097,12 +2744,13 @@ PI_SYSTEMD = SCRIPT.parent / "pi-image" / "systemd"
 
 
 def _install_updater(
-    tmp_path: Path, volume: str, *, systemd: bool = True, **env: str
+    tmp_path: Path, volume: str, *, systemd: bool = True, systemctl: str = "", **env: str
 ) -> subprocess.CompletedProcess[str]:
+    """``systemctl``: what the stand-in does after logging the call."""
     fake = tmp_path / "fake"
     fake.mkdir(exist_ok=True)
     _stub(tmp_path, "docker", FAKE_DOCKER)
-    _stub(tmp_path, "systemctl", f'echo "systemctl $*" >> "{fake}/systemctl.log"\n')
+    _stub(tmp_path, "systemctl", f'echo "systemctl $*" >> "{fake}/systemctl.log"\n' + systemctl)
     units = tmp_path / "units"
     if systemd:
         units.mkdir(exist_ok=True)
@@ -2112,6 +2760,7 @@ def _install_updater(
         + "".join(
             _function(name)
             for name in (
+                "rerun_options",
                 "install_updater",
                 "updater_path_unit",
                 "updater_service_unit",
@@ -2165,11 +2814,41 @@ def test_the_updater_watches_the_named_volumes_host_folder(tmp_path: Path) -> No
         "install_options": {"PALAIA_CONTAINER_NAME": "palaia"},
     }
     assert (mount / "host" / "updater.json").read_text(encoding="utf-8").count('"installer"') == 1
+    # The watcher runs before the button turns on (the helper's setup checks).
     assert (tmp_path / "fake" / "systemctl.log").read_text(encoding="utf-8").splitlines() == [
         "systemctl daemon-reload",
         "systemctl enable palaia-updater.path palaia-updater.service",
         "systemctl restart palaia-updater.path",
+        "systemctl is-active --quiet palaia-updater.path",
+        "systemctl is-active --quiet palaia-updater.path",
     ]
+
+
+@pytest.mark.parametrize(
+    "systemctl",
+    [
+        'case "$1" in restart|is-active) exit 3 ;; esac\n',  # it fails to start
+        'case "$1" in is-active) exit 3 ;; esac\n',  # "started", a condition unmet
+    ],
+)
+def test_a_watcher_that_does_not_start_leaves_no_button(tmp_path: Path, systemctl: str) -> None:
+    """Requests from a button nobody acts on would wait forever: the button
+    an earlier install turned on goes off too (#805)."""
+    folder = tmp_path / "data"
+    (folder / "host").mkdir(parents=True)
+    marker = folder / "host" / "updater.json"
+    marker.write_text('{"kind": "installer", "updater_version": 1}\n', encoding="utf-8")
+    result = _install_updater(tmp_path, str(folder), systemctl=systemctl)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (
+        "palaia: WARNING: the update helper did not start ('systemctl status "
+        "palaia-updater.path' says why), so the dashboard's update button stays off; palaia "
+        "runs, and running this command again updates it.\n"
+    ) in result.stdout
+    assert "update button: on" not in result.stdout
+    assert not marker.exists()
+    # Everything else is in place for the run that starts it.
+    assert _config(tmp_path)["host_dir"] == f"{folder}/host"
 
 
 def test_a_data_folder_of_its_own_is_watched_where_it_is(tmp_path: Path) -> None:
@@ -2241,3 +2920,2164 @@ def test_the_updater_is_installed_once_the_hub_has_started() -> None:
     text = SCRIPT.read_text(encoding="utf-8")
     start = text.index("start_hub || die")
     assert text.index("install_updater </dev/null", start) < text.index("# --- Readiness", start)
+
+
+# ---------------------------------------------------------------------------
+# Securing a new server (issue #823, SPEC-605 amendment 2026-12-10). The
+# check's `server:` line says whether a server is new; only a new one, after
+# the person's yes, gets PALAIA_HARDEN=prepare and keyonly, and, only when
+# the person chooses it, close and confirm, whose undo timer opens SSH to the
+# internet again unless a login over Tailscale was seen. Every command that
+# would change the server stands in here, in a PATH that holds nothing else
+# of the machine running the tests (a GitHub runner has nginx and apache2,
+# which would make no server new).
+# ---------------------------------------------------------------------------
+
+#: The real programs the functions use; nothing else of this machine is on
+#: their PATH.
+_SECURE_TOOLS = (
+    "awk",
+    "basename",
+    "cat",
+    "chmod",
+    "cmp",
+    "cp",
+    "cut",
+    "date",
+    "dirname",
+    "env",
+    "grep",
+    "head",
+    "ls",
+    "md5sum",
+    "mkdir",
+    "mktemp",
+    "mv",
+    "rm",
+    "sed",
+    "sh",
+    "sort",
+    "ssh-keygen",
+    "tail",
+    "tee",
+    "touch",
+    "tr",
+    "uniq",
+    "wc",
+)
+
+SECURE_FUNCTIONS = (
+    "plain_user_name",
+    "one_line",
+    "docker_q",
+    "palaia_data",
+    "ufw_state",
+    "harden_get",
+    "harden_set",
+    "harden_provider",
+    "harden_user_name",
+    "harden_key",
+    "harden_add_key",
+    "ssh_ports",
+    "system_listener",
+    "local_address",
+    "other_listeners",
+    "person_accounts",
+    "hub_owner",
+    "addons_owner",
+    "server_reasons",
+    "shipped_dropin",
+    "same_file",
+    "ufw_as_shipped",
+    "server_line",
+    "tailnet_address",
+    "key_logins_since",
+    "tailnet_login_since",
+    "tailnet_login_after",
+    "journal_mark",
+    "sshd_pids",
+    "harden_packages",
+    "harden_basics",
+    "harden_ufw_mode",
+    "harden_ufw_rules",
+    "harden_firewall",
+    "harden_ufw_others",
+    "harden_ufw_others_note",
+    "harden_ufw_exact",
+    "harden_prepare",
+    "harden_reload_ssh",
+    "harden_dropin_text",
+    "sshd_settings",
+    "ssh_match_reopens",
+    "harden_ssh_keyonly",
+    "harden_still_keyonly",
+    "harden_still_closed",
+    "harden_keyonly",
+    "harden_keyonly_back",
+    "harden_save",
+    "harden_restore",
+    "harden_arm",
+    "harden_disarm",
+    "harden_undo_time",
+    "harden_close",
+    "harden_back",
+    "harden_keep",
+    "harden_confirm",
+    "harden_undo",
+    "harden_step",
+    # The setup page's temporary firewall rule (#828).
+    "ufw_allows_everyone",
+    "setup_rules",
+    "setup_page_open",
+    "open_setup_rule",
+    "drop_setup_rules",
+    "cleanup",
+    # The check's firewall line (#858).
+    "check_firewall",
+)
+
+#: The comment that marks the setup page's firewall rule as palaia's.
+_NOTE = re.search(r'^SETUP_RULE_NOTE="(.*)"$', SCRIPT.read_text(encoding="utf-8"), re.M)
+assert _NOTE, "get-palaia.sh no longer sets SETUP_RULE_NOTE"
+SETUP_RULE_NOTE = _NOTE.group(1)
+
+#: Stand-ins, each logging "<name> <args>" to $FAKE/calls.log first. State
+#: lives in $FAKE: ufw (status, its incoming default; its rules in
+#: user.rules), packages, accounts (passwd), set passwords, the tailnet
+#: interface, sshd's log (journal: "<epoch> <pid> <line>", its cursor the
+#: line count), active units, running processes, cloud-init's ssh_pwauth,
+#: dpkg's checksums of ufw's settings files.
+#: Faults on demand: $FAKE/ufw-fails-<command> (enable, disable, reload,
+#: delete, show) makes that ufw command fail, $FAKE/ufw-fails-matching one
+#: whose arguments hold the text in it (once), $FAKE/ufw-delete-ignored makes
+#: a delete leave the rule, $FAKE/reload-fails a failed SSH reload, and
+#: $FAKE/on-reload holds journal lines that appear while ufw reloads. A fault
+#: file ending in -once fails one call only and is gone afterwards.
+_SECURE_STUBS = {
+    "ufw": r"""
+call="$*"
+# Its rules live in user.rules, as ufw keeps them ("### tuple ### <rule>",
+# the rule as `ufw show added` lists it after "ufw allow").
+rules="$UFW_DIR/user.rules"
+state="$(cat "$FAKE/ufw-state" 2>/dev/null || echo inactive)"
+word="$1"
+[ "$1" != --force ] || word="$2"
+[ ! -f "$FAKE/ufw-fails-$word" ] || exit 1
+once="$FAKE/ufw-fails-$word-once"
+if [ -f "$once" ]; then rm -f "$once"; exit 1; fi
+if [ -f "$FAKE/ufw-fails-matching" ]; then
+  case "$call" in
+    *"$(cat "$FAKE/ufw-fails-matching")"*) rm -f "$FAKE/ufw-fails-matching"; exit 1 ;;
+  esac
+fi
+case "$1" in
+  status)
+    echo "Status: $state"
+    if [ "$state" = active ]; then
+      if [ "${2:-}" = verbose ]; then
+        incoming="$(cat "$FAKE/ufw-incoming" 2>/dev/null || echo deny)"
+        echo "Logging: on (low)"
+        echo "Default: $incoming (incoming), allow (outgoing), disabled (routed)"
+        echo "New profiles: skip"
+      fi
+      printf '\n%-27s%-12s%s\n' To Action From
+      printf '%-27s%-12s%s\n' -- ------ ----
+      # A port rule as ufw prints it ("8420/tcp  ALLOW  Anywhere  # note");
+      # the others as they are kept.
+      sed -n 's/^### tuple ### //p' "$rules" | while IFS= read -r rule; do
+        case "$rule" in
+          [0-9]*)
+            note="$(printf '%s\n' "$rule" | sed -n "s/.* comment '\\(.*\\)'\$/  # \\1/p")"
+            printf '%-27s%-12s%s%s\n' "${rule%% *}" ALLOW Anywhere "$note" ;;
+          *) echo "$rule" ;;
+        esac
+      done
+    fi
+    exit 0 ;;
+  show)
+    echo "Added user rules (see 'ufw status' for running firewall):"
+    if grep -q '^### tuple ### ' "$rules"; then
+      sed -n 's/^### tuple ### /ufw allow /p' "$rules"
+    else
+      echo "(None)"
+    fi
+    exit 0 ;;
+  default)
+    [ "$3" != incoming ] || echo "$2" > "$FAKE/ufw-incoming" ;;
+  --force)
+    case "$2" in
+      enable) echo active > "$FAKE/ufw-state" ;;
+      disable) echo inactive > "$FAKE/ufw-state" ;;
+      reset) sed '/^### tuple ### /d' "$rules" > "$rules.new"; mv "$rules.new" "$rules" ;;
+    esac ;;
+  reload)
+    [ ! -f "$FAKE/on-reload" ] || cat "$FAKE/on-reload" >> "$FAKE/journal" ;;
+  allow)
+    shift
+    rule="" quote=0
+    for arg; do
+      [ "$quote" = 0 ] || arg="'$arg'"
+      quote=0
+      [ "$arg" != comment ] || quote=1
+      rule="${rule:+$rule }$arg"
+    done
+    grep -qxF "### tuple ### $rule" "$rules" || echo "### tuple ### $rule" >> "$rules" ;;
+  delete)
+    shift 2
+    if [ ! -f "$FAKE/ufw-delete-ignored" ]; then
+      grep -v -e "^### tuple ### $1 " -e "^### tuple ### $1\$" "$rules" > "$rules.new"
+      mv "$rules.new" "$rules"
+    fi ;;
+esac
+exit 0
+""",
+    "dpkg": '[ -f "$FAKE/pkg-$2" ]\n',
+    "dpkg-query": '[ -f "$FAKE/pkg-ufw" ] && cat "$FAKE/conffiles"\n',
+    "cloud-init": r"""
+if [ "$1 $2" = "query combined_cloud_config.ssh_pwauth" ] && [ -f "$FAKE/ssh_pwauth" ]; then
+  cat "$FAKE/ssh_pwauth"
+  exit 0
+fi
+exit 1
+""",
+    "apt-get": r"""
+if [ "$1" = install ]; then for p in "$@"; do touch "$FAKE/pkg-$p"; done; fi
+exit 0
+""",
+    "useradd": r"""
+for name; do :; done
+home="$HOMES/$name"
+mkdir -p "$home"
+echo "$name:x:1001:1001::$home:/bin/bash" >> "$FAKE/passwd"
+""",
+    "getent": r"""
+case "$1" in
+  passwd)
+    if [ -n "${2:-}" ]; then grep "^$2:" "$FAKE/passwd"; else cat "$FAKE/passwd"; fi ;;
+  group) [ "$2" = sudo ] && echo "sudo:x:27:" ;;
+esac
+""",
+    "id": r"""
+case "$1" in
+  -gn) grep -q "^$2:" "$FAKE/passwd" && echo "$2" ;;
+  -u) echo 0 ;;
+esac
+""",
+    "install": r"""
+args=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in -o|-g) shift 2 ;; *) args="$args '$1'"; shift ;; esac
+done
+eval "exec \"$REAL_INSTALL\" $args"
+""",
+    "passwd": r"""
+[ "$1" = -S ] || exit 1
+status=L
+[ -f "$FAKE/pw-$2" ] && status=P
+echo "$2 $status 12/10/2026 0 99999 7 -1"
+""",
+    "chpasswd": "exit 0\n",
+    "usermod": "exit 0\n",
+    "ip": r"""
+case "$1 $2" in
+  "link show") [ -f "$FAKE/tailscale0" ] ;;
+  "route get")
+    case "$3" in
+      100.*) echo "$3 dev tailscale0 table 52 src 100.64.0.7 uid 0" ;;
+      *) echo "$3 via 203.0.113.1 dev eth0 src 203.0.113.5 uid 0" ;;
+    esac ;;
+esac
+""",
+    "tailscale": r"""
+[ "$1" = ip ] && [ -f "$FAKE/tailscale0" ] && echo 100.64.0.7
+""",
+    "journalctl": r"""
+since=0 after="" show=0 count="" format=cat
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --since) since="${2#@}"; shift ;;
+    --after-cursor) after="${2##*i=}"; shift ;;
+    --show-cursor) show=1 ;;
+    -n) count="$2"; shift ;;
+    -o) format="$2"; shift ;;
+  esac
+  shift
+done
+lines=0
+[ ! -f "$FAKE/journal" ] || lines="$(wc -l < "$FAKE/journal")"
+if [ "$count" = 0 ]; then
+  [ "$show" = 0 ] || echo "-- cursor: s=fake;i=${lines}"
+  exit 0
+fi
+[ -f "$FAKE/journal" ] || exit 0
+i=0
+while read -r when pid line; do
+  i=$((i + 1))
+  [ -z "$after" ] || [ "$i" -gt "$after" ] || continue
+  [ "$when" -ge "$since" ] || continue
+  if [ "$format" = short ]; then
+    echo "Dec 10 03:00:00 server sshd[$pid]: $line"
+  else
+    echo "$line"
+  fi
+done < "$FAKE/journal"
+exit 0
+""",
+    "systemctl": r"""
+case "$1" in
+  is-active|is-enabled) [ -f "$FAKE/active-$3" ] ;;
+  reload)
+    once="$FAKE/reload-fails-once"
+    if [ -f "$once" ]; then rm -f "$once"; exit 1; fi
+    [ ! -f "$FAKE/reload-fails" ] ;;
+  *) [ ! -f "$FAKE/systemd-broken" ] ;;
+esac
+""",
+    # sshd -T: each setting once, the first value sshd reads winning: the
+    # drop-in's (unless $FAKE/sshd-ignores says sshd_config does not include
+    # it), then the defaults. With -C, a Match block in $FAKE/sshd-match
+    # ("<address prefix> <setting> <value>" lines) wins for the addresses it
+    # names; every -C spec asked is kept in $FAKE/sshd-specs.
+    "sshd": r"""
+[ "$1" = -T ] || exit 0
+spec=""
+[ "${2:-}" != -C ] || spec="$3"
+[ -z "$spec" ] || echo "$spec" >> "$FAKE/sshd-specs"
+{
+  if [ -n "$spec" ] && [ -f "$FAKE/sshd-match" ]; then
+    addr="$(echo "$spec" | tr ',' '\n' | sed -n 's/^addr=//p')"
+    while read -r prefix key value; do
+      case "$addr" in "$prefix"*) echo "$key $value" ;; esac
+    done < "$FAKE/sshd-match"
+  fi
+  echo "port 22"
+  if [ -f "$HARDEN_DROPIN" ] && [ ! -f "$FAKE/sshd-ignores" ]; then
+    sed 's/prohibit-password/without-password/' "$HARDEN_DROPIN" | grep -v '^#' \
+      | awk '{ print tolower($1), $2 }'
+  fi
+  echo "passwordauthentication yes"
+  echo "kbdinteractiveauthentication no"
+  echo "permitrootlogin without-password"
+} | awk '!seen[$1]++'
+""",
+    "ss": 'cat "$FAKE/ss-$(echo "$1" | tr -dc tu)" 2>/dev/null\nexit 0\n',
+    # ps -eo: the processes in $FAKE/ps ("<pid> <name>" lines).
+    "ps": '[ "$1" != -eo ] || cat "$FAKE/ps" 2>/dev/null\nexit 0\n',
+}
+
+_LOG_CALL = 'printf "%s %s\\n" "${0##*/}" "$*" >> "$FAKE/calls.log"\n'
+
+#: What the ufw package puts in /usr/share/ufw (rule files under iptables/)
+#: and copies to /etc/ufw, and its two settings files dpkg tracks.
+_UFW_TEMPLATES = {
+    "iptables/before.rules": "*filter\n-A ufw-before-input -i lo -j ACCEPT\nCOMMIT\n",
+    "iptables/before6.rules": "*filter\n-A ufw6-before-input -i lo -j ACCEPT\nCOMMIT\n",
+    "iptables/after.rules": (
+        "*filter\n-A ufw-after-input -p udp --dport 137 -j ufw-skip-to-policy-input\nCOMMIT\n"
+    ),
+    "iptables/after6.rules": "*filter\nCOMMIT\n",
+    "iptables/user.rules": "*filter\n### RULES ###\n### END RULES ###\nCOMMIT\n",
+    "iptables/user6.rules": "*filter\n### RULES ###\n### END RULES ###\nCOMMIT\n",
+    "before.init": "#!/bin/sh\nset -e\n",
+    "after.init": "#!/bin/sh\nset -e\n",
+    "ufw.conf": "ENABLED=no\nLOGLEVEL=low\n",
+}
+_UFW_DEFAULTS = 'IPV6=yes\nDEFAULT_INPUT_POLICY="DROP"\n'
+_UFW_SYSCTL = "net/ipv4/conf/default/rp_filter=1\n"
+
+
+def _login_line(account: str, address: str, at: int, pid: int) -> str:
+    """A key login as sshd's log in the stand-in journal holds it."""
+    return (
+        f"{at} {pid} Accepted publickey for {account} from {address} port 50022 ssh2: "
+        "ED25519 SHA256:abc\n"
+    )
+
+
+@dataclass
+class Server:
+    """A stand-in server for the securing steps, in ``root``."""
+
+    root: Path
+
+    @property
+    def fake(self) -> Path:
+        return self.root / "fake"
+
+    def path(self, name: str) -> Path:
+        return self.root / name
+
+    def calls(self) -> list[str]:
+        log = self.fake / "calls.log"
+        return log.read_text(encoding="utf-8").splitlines() if log.exists() else []
+
+    def state(self) -> dict[str, str]:
+        state = self.path("etc/palaia/hardening")
+        if not state.exists():
+            return {}
+        return dict(line.split("=", 1) for line in state.read_text(encoding="utf-8").splitlines())
+
+    def keys(self, account: str) -> list[str]:
+        keys = self.path(f"home/{account}/.ssh/authorized_keys")
+        return keys.read_text(encoding="utf-8").splitlines() if keys.exists() else []
+
+    def ufw_rules(self) -> list[str]:
+        rules = self.path("etc/ufw/user.rules")
+        if not rules.exists():
+            return []
+        lines = rules.read_text(encoding="utf-8").splitlines()
+        return [
+            line.removeprefix("### tuple ### ")
+            for line in lines
+            if line.startswith("### tuple ### ")
+        ]
+
+    def login(self, account: str, address: str, at: int, pid: int = 0) -> None:
+        """sshd's log gets a key login of ``account`` from ``address``, by the
+        SSH process ``pid`` (by default one of its own)."""
+        journal = self.fake / "journal"
+        if not pid:
+            pid = 5000 + (len(journal.read_text("utf-8").splitlines()) if journal.exists() else 0)
+        with journal.open("a", encoding="utf-8") as log:
+            log.write(_login_line(account, address, at, pid))
+
+    def run(self, body: str, **env: str) -> subprocess.CompletedProcess[str]:
+        functions = "".join(_function(name) for name in SECURE_FUNCTIONS)
+        base = {
+            "PATH": f"{self.root / 'bin'}:{self.root / 'tools'}",
+            "SUDO": "",
+            "FAKE": str(self.fake),
+            "HOMES": str(self.path("home")),
+            "REAL_INSTALL": shutil.which("install") or "install",
+            "CONTAINER_NAME": "palaia",
+            "ADDONS_CONTAINER": "palaia-addons",
+            "CONTROL_VOLUME": "palaia_addons_control",
+            "VOLUME": "palaia_home",
+            "PALAIA_INSTALLED_BY": "ubuntu",
+            "HARDEN_STATE": str(self.path("etc/palaia/hardening")),
+            "HARDEN_SAVED": str(self.path("var/lib/palaia/hardening")),
+            "HARDEN_DROPIN": str(self.path("etc/ssh/sshd_config.d/00-palaia-hardening.conf")),
+            "HARDEN_UNITS": str(self.path("etc/systemd/system")),
+            "HARDEN_UNDO_SECONDS": "600",
+            "HARDEN_SCRIPT": "/opt/palaia/harden.sh",
+            "HARDEN_F2B": str(self.path("etc/fail2ban/jail.d/palaia-sshd.local")),
+            "HARDEN_UPGRADES": str(self.path("etc/apt/apt.conf.d/20auto-upgrades")),
+            "SSHD_CONFIG": str(self.path("etc/ssh/sshd_config")),
+            "SSHD_DROPINS": str(self.path("etc/ssh/sshd_config.d")),
+            "SSHD_SHIPPED": str(self.path("usr/share/openssh/sshd_config")),
+            "LOGIN_DEFS": str(self.path("etc/login.defs")),
+            "UFW_DIR": str(self.path("etc/ufw")),
+            "UFW_SHIPPED": str(self.path("usr/share/ufw")),
+            "UFW_DEFAULTS": str(self.path("etc/default/ufw")),
+            "TAILSCALE_UDP_PORT": "41641",
+            "SETUP_RULE_NOTE": SETUP_RULE_NOTE,
+            "PORT": "8420",
+            "UFW_OPENED": "0",
+            "KEYFILE": "",
+        }
+        script = self.root / "run.sh"
+        script.write_text("set -eu\n" + HELPERS + functions + body, encoding="utf-8")
+        return subprocess.run(
+            [shutil.which("sh") or "sh", str(script)],
+            env={**base, **env},
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+
+
+def _install_ufw_files(server: Server) -> None:
+    """What installing the ufw package leaves: its files copied to /etc/ufw
+    and its settings files, as shipped."""
+    for name, text in _UFW_TEMPLATES.items():
+        target = server.path("etc/ufw") / Path(name).name
+        if not target.exists():
+            target.write_text(text, encoding="utf-8")
+    server.path("etc/default").mkdir(parents=True, exist_ok=True)
+    if not server.path("etc/default/ufw").exists():
+        server.path("etc/default/ufw").write_text(_UFW_DEFAULTS, encoding="utf-8")
+    if not server.path("etc/ufw/sysctl.conf").exists():
+        server.path("etc/ufw/sysctl.conf").write_text(_UFW_SYSCTL, encoding="utf-8")
+
+
+def _new_server(tmp_path: Path, *, provider: str = "ubuntu", ufw: str = "inactive") -> Server:
+    """A server as the provider made it: SSH as the system ships it plus the
+    drop-in cloud-init writes for ``ssh_pwauth: true``, the provider's
+    account with a key of its own, ufw installed as its package ships it
+    (``ufw``: inactive, active or none), and no unattended-upgrades or
+    fail2ban yet."""
+    server = Server(tmp_path)
+    server.fake.mkdir()
+    bindir, tools = tmp_path / "bin", tmp_path / "tools"
+    bindir.mkdir()
+    tools.mkdir()
+    for tool in _SECURE_TOOLS:
+        real = shutil.which(tool)
+        assert real, tool
+        (tools / tool).symlink_to(real)
+    for name, script in _SECURE_STUBS.items():
+        if name == "ufw" and ufw == "none":
+            continue
+        _stub(tmp_path, name, _LOG_CALL + script.lstrip("\n"))
+    for folder in (
+        "etc/ssh/sshd_config.d",
+        "etc/ufw/applications.d",
+        "etc/apt/apt.conf.d",
+        "usr/share/openssh",
+        "usr/share/ufw/iptables",
+        "etc/systemd/system",
+    ):
+        server.path(folder).mkdir(parents=True, exist_ok=True)
+    # openssh-server's profile for ufw is there with or without ufw.
+    server.path("etc/ufw/applications.d/openssh-server").write_text(
+        "[OpenSSH]\nports=22/tcp\n", encoding="utf-8"
+    )
+    for name, text in _UFW_TEMPLATES.items():
+        server.path(f"usr/share/ufw/{name}").write_text(text, encoding="utf-8")
+    conffiles = "".join(
+        f" {server.path(path)} {hashlib.md5(text.encode(), usedforsecurity=False).hexdigest()}\n"
+        for path, text in (("etc/default/ufw", _UFW_DEFAULTS), ("etc/ufw/sysctl.conf", _UFW_SYSCTL))
+    )
+    (server.fake / "conffiles").write_text(conffiles, encoding="utf-8")
+    if ufw != "none":
+        (server.fake / "ufw-state").write_text(f"{ufw}\n", encoding="utf-8")
+        (server.fake / "pkg-ufw").touch()
+        _install_ufw_files(server)
+    else:
+        # Installing ufw puts the stand-in on the PATH and the package's files
+        # in place, as its postinst does.
+        ufw_stub = "#!/bin/sh\n" + _LOG_CALL + _SECURE_STUBS["ufw"].lstrip("\n")
+        (server.fake / "ufw.stub").write_text(ufw_stub, encoding="utf-8")
+        _stub(
+            tmp_path,
+            "apt-get",
+            _LOG_CALL
+            + _SECURE_STUBS["apt-get"]
+            .lstrip("\n")
+            .replace(
+                "exit 0",
+                'case " $* " in *" ufw "*) cp "$FAKE/ufw.stub" "$FAKE/../bin/ufw"; '
+                'chmod +x "$FAKE/../bin/ufw"; cp -R "$FAKE/ufw-package/." "$FAKE/.." ;; esac\n'
+                "exit 0",
+            ),
+        )
+        package = server.fake / "ufw-package"
+        for name, text in _UFW_TEMPLATES.items():
+            target = package / "etc/ufw" / Path(name).name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(text, encoding="utf-8")
+        (package / "etc/default").mkdir(parents=True)
+        (package / "etc/default/ufw").write_text(_UFW_DEFAULTS, encoding="utf-8")
+        (package / "etc/ufw/sysctl.conf").write_text(_UFW_SYSCTL, encoding="utf-8")
+    shipped = (
+        f"Include {server.path('etc/ssh/sshd_config.d')}/*.conf\nKbdInteractiveAuthentication no\n"
+    )
+    server.path("etc/ssh/sshd_config").write_text(shipped, encoding="utf-8")
+    server.path("usr/share/openssh/sshd_config").write_text(shipped, encoding="utf-8")
+    server.path("etc/ssh/sshd_config.d/50-cloud-init.conf").write_text(
+        "PasswordAuthentication yes\n", encoding="utf-8"
+    )
+    (server.fake / "ssh_pwauth").write_text("true\n", encoding="utf-8")
+    server.path("etc/login.defs").write_text("UID_MIN 1000\nUID_MAX 60000\n", encoding="utf-8")
+    home = server.path(f"home/{provider}")
+    (home / ".ssh").mkdir(parents=True)
+    (home / ".ssh" / "authorized_keys").write_text(
+        "ssh-ed25519 AAAAProvidersOwnKey provider@console\n", encoding="utf-8"
+    )
+    passwd = "root:x:0:0:root:/root:/bin/bash\n"
+    if provider == "root":
+        passwd = f"root:x:0:0:root:{home}:/bin/bash\n"
+    else:
+        passwd += f"{provider}:x:1000:1000::{home}:/bin/bash\n"
+    (server.fake / "passwd").write_text(passwd, encoding="utf-8")
+    # The provider's account has its password; nobody else has one yet.
+    (server.fake / f"pw-{provider}").touch()
+    return server
+
+
+@pytest.fixture(scope="module")
+def person_key(tmp_path_factory: pytest.TempPathFactory) -> str:
+    """A real public key line from "the person's computer", with a comment."""
+    folder = tmp_path_factory.mktemp("person")
+    subprocess.run(
+        [
+            "ssh-keygen",
+            "-q",
+            "-t",
+            "ed25519",
+            "-N",
+            "",
+            "-C",
+            "anna@laptop",
+            "-f",
+            str(folder / "k"),
+        ],
+        check=True,
+        timeout=30,
+        stdin=subprocess.DEVNULL,
+    )
+    return (folder / "k.pub").read_text(encoding="utf-8").strip()
+
+
+def _prepare(server: Server, key: str, account: str = "anna") -> subprocess.CompletedProcess[str]:
+    return server.run("harden_step prepare\n", PALAIA_HARDEN_USER=account, PALAIA_HARDEN_KEY=key)
+
+
+def _changes(server: Server) -> list[str]:
+    """Calls that change something (everything but status and look-ups)."""
+    looks = (
+        "ufw status",
+        "ufw show",
+        "getent ",
+        "id ",
+        "dpkg ",
+        "dpkg-query ",
+        "cloud-init query",
+        "passwd -S",
+        "ip ",
+        "tailscale ip",
+        "journalctl ",
+        "systemctl is-",
+        "sshd -T",
+        "ss ",
+        "ps ",
+    )
+    return [call for call in server.calls() if not call.startswith(looks)]
+
+
+def _ufw_calls(server: Server) -> list[str]:
+    return [
+        c
+        for c in server.calls()
+        if c.startswith("ufw ") and not c.startswith(("ufw status", "ufw show"))
+    ]
+
+
+def _exact(server: Server, mode: str) -> bool:
+    return server.run(f"harden_ufw_exact {mode}\n").returncode == 0
+
+
+# --- prepare ----------------------------------------------------------------
+
+
+def test_prepare_makes_the_persons_account_and_switches_the_basics_on(
+    tmp_path: Path, person_key: str
+) -> None:
+    """#823 items 1, 2, 5, 6: the person's own account in the sudo group,
+    their key on it and on the provider's account (whose own key and
+    password stay), automatic security updates, fail2ban for SSH, and ufw on
+    letting in only Tailscale, its port, and SSH; password login stays until
+    keyonly."""
+    server = _new_server(tmp_path)
+
+    result = _prepare(server, person_key)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    calls = server.calls()
+    assert "useradd --create-home --shell /bin/bash --groups sudo anna" in calls
+    body = " ".join(person_key.split()[:2])
+    assert server.keys("anna") == [body]
+    assert server.keys("ubuntu") == ["ssh-ed25519 AAAAProvidersOwnKey provider@console", body]
+    # The provider's account keeps its password and its keys.
+    assert not [c for c in calls if c.startswith(("passwd ", "chpasswd", "usermod"))], calls
+    state = server.state()
+    assert state["provider"] == "ubuntu"
+    assert state["user"] == "anna"
+    assert state["stage"] == "prepared"
+    assert state["firewall"] == "palaia"
+    assert int(state["prepared_at"]) > 0
+    assert any(
+        c.startswith("apt-get install -y -q")
+        and "unattended-upgrades" in c
+        and "fail2ban" in c
+        and "python3-systemd" in c
+        for c in calls
+    ), calls
+    assert server.path("etc/apt/apt.conf.d/20auto-upgrades").read_text(encoding="utf-8") == (
+        'APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";\n'
+    )
+    jail = server.path("etc/fail2ban/jail.d/palaia-sshd.local").read_text(encoding="utf-8")
+    assert "[sshd]\nenabled = true\nbackend = systemd\n" in jail
+    assert "systemctl restart fail2ban" in calls
+    assert _ufw_calls(server) == [
+        "ufw default deny incoming",
+        "ufw default allow outgoing",
+        "ufw allow in on tailscale0 comment palaia: your Tailscale network",
+        "ufw allow 41641/udp comment palaia: Tailscale direct connections",
+        "ufw allow 22/tcp comment palaia: SSH",
+        "ufw --force enable",
+    ]
+    assert _exact(server, "internet")
+    assert not server.path("etc/ssh/sshd_config.d/00-palaia-hardening.conf").exists()
+    assert "anna" not in result.stderr
+
+
+@pytest.mark.parametrize("ending", ["", "\n"], ids=["no-final-line-break", "final-line-break"])
+def test_prepare_adds_the_key_on_a_line_of_its_own_and_keeps_every_key_whole(
+    tmp_path: Path, person_key: str, ending: str
+) -> None:
+    """#827: an authorized_keys whose last line lacks its line break is valid
+    for sshd. The person's key then starts a line of its own, both keys stay
+    whole and sshd's parser (ssh-keygen reads authorized_keys the same way)
+    finds both; nothing else in the file changes."""
+    server = _new_server(tmp_path)
+    folder = tmp_path / "provider-key"
+    folder.mkdir()
+    subprocess.run(
+        [
+            "ssh-keygen",
+            *("-q", "-t", "ed25519", "-N", "", "-C", "provider@console"),
+            *("-f", str(folder / "k")),
+        ],
+        check=True,
+        timeout=30,
+        stdin=subprocess.DEVNULL,
+    )
+    provider_key = (folder / "k.pub").read_text(encoding="utf-8").strip()
+    keys = server.path("home/ubuntu/.ssh/authorized_keys")
+    keys.write_text(provider_key + ending, encoding="utf-8")
+
+    result = _prepare(server, person_key)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    body = " ".join(person_key.split()[:2])
+    assert keys.read_text(encoding="utf-8") == f"{provider_key}\n{body}\n"
+    found = subprocess.run(
+        ["ssh-keygen", "-l", "-f", str(keys)],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=True,
+        stdin=subprocess.DEVNULL,
+    ).stdout.splitlines()
+    assert len(found) == 2, found
+    assert found[0].endswith(" provider@console (ED25519)"), found
+    assert found[1].endswith(" (ED25519)"), found
+
+
+def test_prepare_again_changes_nothing_it_did_before(tmp_path: Path, person_key: str) -> None:
+    server = _new_server(tmp_path)
+    assert _prepare(server, person_key).returncode == 0
+    state = server.path("etc/palaia/hardening")
+    first = state.read_bytes()
+    keys = server.keys("ubuntu")
+    rules = server.ufw_rules()
+    (server.fake / "calls.log").unlink()
+
+    again = _prepare(server, person_key)
+
+    assert again.returncode == 0, again.stdout + again.stderr
+    assert state.read_bytes() == first
+    assert server.keys("ubuntu") == keys and len(server.keys("anna")) == 1
+    assert server.ufw_rules() == rules
+    assert not [
+        c for c in server.calls() if c.startswith(("useradd", "apt-get", "ufw --force reset"))
+    ]
+    assert "account anna: there already (made by palaia)." in again.stdout
+
+
+def test_prepare_without_a_key_secures_the_rest_and_keeps_password_login(tmp_path: Path) -> None:
+    """#823, without a key (the setup file without one, or lines pasted into
+    a console): updates, fail2ban and a firewall that lets in only SSH and
+    Tailscale; no account, password login stays, and the check says so. No
+    later step closes anything there."""
+    server = _new_server(tmp_path, ufw="none")
+
+    result = server.run("harden_step prepare\n")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    calls = server.calls()
+    assert not [c for c in calls if c.startswith("useradd")]
+    assert any(c.startswith("apt-get install") and " ufw" in c for c in calls), calls
+    assert "ufw allow 22/tcp comment palaia: SSH" in calls
+    assert _exact(server, "internet")
+    state = server.state()
+    assert state["stage"] == "prepared"
+    assert "user" not in state and "provider" not in state
+    assert not server.path("etc/ssh/sshd_config.d/00-palaia-hardening.conf").exists()
+    assert "SSH keeps password login for now" in result.stdout
+    verdict = _verdict(server)
+    assert "SSH still takes passwords (no key yet), so anyone can keep guessing" in verdict, verdict
+    assert "from a computer with a terminal" in verdict
+
+    keyonly = server.run("harden_step keyonly\n")
+    close = server.run("harden_step close\n")
+
+    assert keyonly.returncode == 1 and "there is no own account yet" in keyonly.stderr
+    assert close.returncode == 1 and "PALAIA_HARDEN=keyonly comes first" in close.stderr
+    assert not server.path("etc/ssh/sshd_config.d/00-palaia-hardening.conf").exists()
+
+
+def test_a_key_later_finishes_a_server_secured_without_one(tmp_path: Path, person_key: str) -> None:
+    """From a computer with a terminal, later: prepare with account and key
+    goes on from the securing without a key, through the provider's login."""
+    server = _new_server(tmp_path)
+    assert server.run("harden_step prepare\n").returncode == 0
+
+    result = _prepare(server, person_key)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert server.state()["user"] == "anna" and server.state()["provider"] == "ubuntu"
+    assert " ".join(person_key.split()[:2]) in server.keys("ubuntu")
+    assert "next PALAIA_HARDEN=keyonly" in _verdict(server)
+
+
+@pytest.mark.parametrize(
+    ("account", "key", "why"),
+    [
+        ("root", None, "'root' cannot be an account name"),
+        ("Anna", None, "'Anna' cannot be an account name"),
+        ("ubuntu", None, "'ubuntu' is the provider's account"),
+        ("bob", None, "an account 'bob' exists already and palaia did not make it"),
+        ("anna", "-----BEGIN OPENSSH PRIVATE KEY-----", "that is a private key"),
+        ("anna", "ssh-ed25519 not-base64!", "PALAIA_HARDEN_KEY is not a public key"),
+        ("", None, "PALAIA_HARDEN_USER and PALAIA_HARDEN_KEY go together"),
+        ("anna", "", "PALAIA_HARDEN_USER and PALAIA_HARDEN_KEY go together"),
+    ],
+)
+def test_prepare_refuses_and_changes_nothing(
+    tmp_path: Path, person_key: str, account: str, key: str | None, why: str
+) -> None:
+    server = _new_server(tmp_path)
+    with (server.fake / "passwd").open("a", encoding="utf-8") as passwd:
+        passwd.write(f"bob:x:1001:1001::{server.path('home/bob')}:/bin/bash\n")
+
+    result = _prepare(server, person_key if key is None else key, account)
+
+    assert result.returncode == 1
+    assert why in result.stderr
+    assert "Nothing was changed." in result.stderr
+    assert server.state() == {}
+    assert _changes(server) == []
+
+
+def test_an_ufw_someone_else_switched_on_keeps_its_rules(tmp_path: Path, person_key: str) -> None:
+    server = _new_server(tmp_path, ufw="active")
+
+    result = _prepare(server, person_key)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert _ufw_calls(server) == []
+    assert "firewall" not in server.state()
+    assert "set up by someone else; its rules stay as they are" in result.stdout
+    assert "firewall: on;" not in result.stdout
+
+
+@pytest.mark.parametrize("where", ["before-rules", "user-rules", "defaults", "logging"])
+def test_prepare_never_touches_an_ufw_set_up_while_off(
+    tmp_path: Path, person_key: str, where: str
+) -> None:
+    """Review of #823, finding 6: an ufw that is off but not as its package
+    ships it (a rule in before.rules, a saved rule, its defaults or its
+    logging changed) is someone's firewall; prepare stops before any change
+    and never resets it."""
+    server = _new_server(tmp_path)
+    if where == "before-rules":
+        changed = server.path("etc/ufw/before.rules")
+        changed.write_text(
+            changed.read_text("utf-8").replace(
+                "COMMIT", "-A ufw-before-input -p tcp --dport 9100 -j ACCEPT\nCOMMIT"
+            ),
+            encoding="utf-8",
+        )
+    elif where == "user-rules":
+        changed = server.path("etc/ufw/user.rules")
+        changed.write_text(
+            "### tuple ### allow tcp 9100 0.0.0.0/0 any 10.0.0.0/8 in\n", encoding="utf-8"
+        )
+    elif where == "defaults":
+        changed = server.path("etc/default/ufw")
+        changed.write_text(_UFW_DEFAULTS.replace("DROP", "ACCEPT"), encoding="utf-8")
+    else:
+        changed = server.path("etc/ufw/ufw.conf")
+        changed.write_text("ENABLED=no\nLOGLEVEL=high\n", encoding="utf-8")
+    before = changed.read_text("utf-8")
+
+    result = _prepare(server, person_key)
+
+    assert result.returncode == 1, result.stdout
+    assert "ufw is off but not as it ships" in result.stderr
+    assert "Nothing was changed." in result.stderr
+    assert changed.read_text("utf-8") == before
+    assert server.state() == {}
+    assert _changes(server) == []
+    assert _verdict(server).startswith("already set up — ")
+    assert "ufw is off but set up" in _verdict(server)
+
+
+def test_a_prepare_stopped_halfway_in_the_firewall_goes_on_where_it_stopped(
+    tmp_path: Path, person_key: str
+) -> None:
+    """Review of #823, finding B: the first rule went in, the second failed;
+    palaia's own progress is recorded before the first change, so the next
+    run takes that rule for its own and finishes."""
+    server = _new_server(tmp_path)
+    (server.fake / "ufw-fails-matching").write_text("41641/udp", encoding="utf-8")
+
+    first = _prepare(server, person_key)
+
+    assert first.returncode == 1, first.stdout
+    assert "ufw did not take palaia's rules; run this again, it goes on where it stopped" in (
+        first.stderr
+    )
+    assert server.state()["firewall"] == "palaia"
+    assert server.ufw_rules() == ["in on tailscale0 comment 'palaia: your Tailscale network'"]
+    # Found in the VM runs of #823: a prepare that stopped is not finished.
+    # The check says to run it again (not keyonly), and keyonly refuses even
+    # with the password set and a key login since, so SSH never turns to
+    # keys only with the firewall off and reports the server as secured.
+    assert "prepared_at" not in server.state()
+    assert _verdict(server).startswith(
+        "securing started and not finished: PALAIA_HARDEN=prepare stopped before its end"
+    ), _verdict(server)
+    (server.fake / "pw-anna").touch()
+    server.login("anna", "203.0.113.9", int(time.time()))
+    refused = _keyonly(server)
+    assert refused.returncode == 1, refused.stdout
+    assert "PALAIA_HARDEN=prepare stopped before its end" in refused.stderr
+    assert "Nothing was changed." in refused.stderr
+    assert not server.path("etc/ssh/sshd_config.d/00-palaia-hardening.conf").exists()
+    assert server.state()["stage"] == "prepared"
+
+    again = _prepare(server, person_key)
+
+    assert again.returncode == 0, again.stdout + again.stderr
+    assert _exact(server, "internet")
+    assert int(server.state()["prepared_at"]) > 0
+    assert "next PALAIA_HARDEN=keyonly" in _verdict(server)
+
+
+# --- keyonly ----------------------------------------------------------------
+
+
+def _prepared(tmp_path: Path, key: str, *, provider: str = "ubuntu") -> Server:
+    """A server after prepare, with the password set, on Tailscale, and a
+    key login of anna over Tailscale after prepare."""
+    server = _new_server(tmp_path, provider=provider)
+    result = (
+        _prepare(server, key)
+        if provider != "root"
+        else server.run(
+            "harden_step prepare\n",
+            PALAIA_HARDEN_USER="anna",
+            PALAIA_HARDEN_KEY=key,
+            PALAIA_INSTALLED_BY="root",
+        )
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    (server.fake / "pw-anna").touch()
+    (server.fake / "tailscale0").touch()
+    # Prepared a minute ago, and anna logged in over Tailscale since: that
+    # login is before close, so it never counts as one after it.
+    state = server.path("etc/palaia/hardening")
+    prepared_at = int(time.time()) - 60
+    state.write_text(
+        re.sub(r"(?m)^prepared_at=.*$", f"prepared_at={prepared_at}", state.read_text("utf-8")),
+        encoding="utf-8",
+    )
+    server.login("anna", "100.101.102.103", prepared_at + 30)
+    (server.fake / "calls.log").unlink()
+    return server
+
+
+def _keyonly(server: Server) -> subprocess.CompletedProcess[str]:
+    return server.run("harden_step keyonly\n")
+
+
+def _secured(tmp_path: Path, key: str, *, provider: str = "ubuntu") -> Server:
+    """A server after keyonly: SSH by key only, still open to the internet."""
+    server = _prepared(tmp_path, key, provider=provider)
+    result = _keyonly(server)
+    assert result.returncode == 0, result.stdout + result.stderr
+    (server.fake / "calls.log").unlink()
+    return server
+
+
+def _close(server: Server) -> subprocess.CompletedProcess[str]:
+    return server.run("harden_step close\n")
+
+
+def _units(server: Server) -> list[str]:
+    return sorted(p.name for p in server.path("etc/systemd/system").iterdir())
+
+
+def _arm_ssh(server: Server) -> None:
+    """sshd runs as ssh.service, so keyonly reloads it."""
+    (server.fake / "active-ssh.service").touch()
+
+
+def test_keyonly_turns_ssh_to_key_only_and_leaves_it_open(tmp_path: Path, person_key: str) -> None:
+    """#823 items 4 and 5, the default: the drop-in sorts before the cloud
+    image's 50-cloud-init.conf (sshd keeps the first value it reads); SSH
+    stays in the firewall, so the person's key is the way in even when
+    Tailscale fails; no undo, since the key login was checked before."""
+    server = _prepared(tmp_path, person_key)
+    _arm_ssh(server)
+    rules = server.ufw_rules()
+
+    result = _keyonly(server)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    dropins = sorted(p.name for p in server.path("etc/ssh/sshd_config.d").iterdir())
+    assert dropins == ["00-palaia-hardening.conf", "50-cloud-init.conf"]
+    settings = [
+        line
+        for line in server.path("etc/ssh/sshd_config.d/00-palaia-hardening.conf")
+        .read_text(encoding="utf-8")
+        .splitlines()
+        if not line.startswith("#")
+    ]
+    assert settings == [
+        "PasswordAuthentication no",
+        "KbdInteractiveAuthentication no",
+        "PermitRootLogin no",
+    ]
+    assert "systemctl reload ssh.service" in server.calls()
+    assert _units(server) == []
+    assert server.ufw_rules() == rules
+    assert _exact(server, "internet")
+    state = server.state()
+    assert state["stage"] == "secured" and state["ssh"] == "internet"
+    assert "it stays open to the internet" in result.stdout.lower()
+    assert _verdict(server).startswith("secured by palaia: SSH takes keys only, and anna logs in")
+
+
+def test_keyonly_keeps_key_login_for_a_provider_account_that_is_root(
+    tmp_path: Path, person_key: str
+) -> None:
+    server = _prepared(tmp_path, person_key, provider="root")
+
+    result = _keyonly(server)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    text = server.path("etc/ssh/sshd_config.d/00-palaia-hardening.conf").read_text("utf-8")
+    assert "PermitRootLogin prohibit-password\n" in text
+    assert "PermitRootLogin no" not in text
+
+
+@pytest.mark.parametrize(
+    ("change", "why"),
+    [
+        ("no-password", "anna has no password yet"),
+        ("no-login", "first log in as anna with the person's key"),
+        ("other-account", "first log in as anna with the person's key"),
+        ("login-before-prepare", "first log in as anna with the person's key"),
+    ],
+)
+def test_keyonly_refuses_until_the_key_is_proven(
+    tmp_path: Path, person_key: str, change: str, why: str
+) -> None:
+    """Before passwords go: a password for the account's sudo, and a key
+    login of it since prepare (from anywhere). Nothing changes otherwise."""
+    server = _prepared(tmp_path, person_key)
+    prepared_at = int(server.state()["prepared_at"])
+    journal = server.fake / "journal"
+    if change == "no-password":
+        (server.fake / "pw-anna").unlink()
+    elif change == "no-login":
+        journal.unlink()
+    elif change == "other-account":
+        journal.unlink()
+        server.login("ubuntu", "198.51.100.20", prepared_at + 5)
+    elif change == "login-before-prepare":
+        journal.unlink()
+        server.login("anna", "198.51.100.20", prepared_at - 60)
+
+    result = _keyonly(server)
+
+    assert result.returncode == 1
+    assert why in result.stderr
+    assert "Nothing was changed." in result.stderr
+    assert not server.path("etc/ssh/sshd_config.d/00-palaia-hardening.conf").exists()
+    assert server.state()["stage"] == "prepared"
+    assert _changes(server) == []
+
+
+def test_a_key_login_from_the_internet_is_enough_for_keyonly(
+    tmp_path: Path, person_key: str
+) -> None:
+    server = _prepared(tmp_path, person_key)
+    (server.fake / "journal").unlink()
+    server.login("anna", "198.51.100.20", int(server.state()["prepared_at"]) + 5)
+
+    assert _keyonly(server).returncode == 0
+
+
+@pytest.mark.parametrize(
+    ("fault", "why"),
+    [
+        ("sshd-ignores", "SSH did not take palaia's settings for every login"),
+        ("reload-fails-once", "SSH did not reload its settings"),
+    ],
+)
+def test_keyonly_that_ssh_does_not_take_takes_its_settings_out_again(
+    tmp_path: Path, person_key: str, fault: str, why: str
+) -> None:
+    """An sshd_config that does not include the drop-in folder (sshd -T
+    still allows passwords) or a failed reload: the drop-in goes again."""
+    server = _prepared(tmp_path, person_key)
+    _arm_ssh(server)
+    (server.fake / fault).touch()
+
+    result = _keyonly(server)
+
+    assert result.returncode == 1
+    assert why in result.stderr
+    assert "SSH is as it was" in result.stderr
+    assert not server.path("etc/ssh/sshd_config.d/00-palaia-hardening.conf").exists()
+    assert server.state()["stage"] == "prepared"
+
+
+@pytest.mark.parametrize(
+    ("files", "names"),
+    [
+        # The review's case: another Tailscale device keeps password login.
+        (
+            {"10-ops.conf": "Match Address 100.64.0.99\n    PasswordAuthentication yes\n"},
+            "passwordauthentication yes",
+        ),
+        (
+            {"10-ops.conf": "Match User deploy\n\tKbdInteractiveAuthentication=yes\n"},
+            "kbdinteractiveauthentication yes",
+        ),
+        (
+            {"10-ops.conf": "Match Group admins\n    PermitRootLogin yes\n"},
+            "permitrootlogin yes",
+        ),
+        # A file included from a Match block holds only Match settings.
+        (
+            {
+                "10-ops.conf": "Match LocalPort 2222\n    Include extra/*.conf\n",
+                "../extra/pw.conf": "PasswordAuthentication yes\n",
+            },
+            "passwordauthentication yes",
+        ),
+    ],
+)
+def test_a_match_block_that_can_let_passwords_back_stops_keyonly(
+    tmp_path: Path, person_key: str, files: dict[str, str], names: str
+) -> None:
+    """Review of #823, finding 7: sshd -T asked for a few connections cannot
+    see a Match block for another one; keyonly reads every file SSH reads
+    and stops before any change when a Match block can turn a password back
+    on, for whichever connection."""
+    server = _prepared(tmp_path, person_key)
+    for name, text in files.items():
+        target = server.path("etc/ssh/sshd_config.d") / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+
+    result = _keyonly(server)
+
+    assert result.returncode == 1, result.stdout
+    assert f"a match block setting {names}" in result.stderr.lower()
+    assert "Nothing was changed." in result.stderr
+    assert not server.path("etc/ssh/sshd_config.d/00-palaia-hardening.conf").exists()
+    assert server.state()["stage"] == "prepared"
+
+
+def test_a_match_block_that_keeps_passwords_off_is_fine(tmp_path: Path, person_key: str) -> None:
+    server = _prepared(tmp_path, person_key)
+    server.path("etc/ssh/sshd_config.d/10-ops.conf").write_text(
+        "Match User deploy\n    PasswordAuthentication no\n    PermitRootLogin no\n",
+        encoding="utf-8",
+    )
+
+    assert _keyonly(server).returncode == 0
+
+
+def test_keyonly_asks_ssh_for_every_login_that_matters(tmp_path: Path, person_key: str) -> None:
+    server = _prepared(tmp_path, person_key)
+
+    assert _keyonly(server).returncode == 0
+
+    specs = (server.fake / "sshd-specs").read_text(encoding="utf-8").splitlines()
+    for account in ("anna", "ubuntu", "root"):
+        assert (
+            f"user={account},host=100.100.100.100,addr=100.100.100.100,laddr=100.64.0.7,lport=22"
+            in specs
+        ), specs
+        assert (
+            f"user={account},host=198.51.100.7,addr=198.51.100.7,laddr=203.0.113.5,lport=22"
+            in specs
+        ), specs
+
+
+def test_a_provider_account_named_for_a_run_as_root_gets_the_key_and_no_root_login(
+    tmp_path: Path, person_key: str
+) -> None:
+    """The setup file runs prepare as root and names the image's initial
+    account; that account is the provider's, not root."""
+    server = _new_server(tmp_path)
+
+    result = server.run(
+        "harden_step prepare\n",
+        PALAIA_HARDEN_USER="anna",
+        PALAIA_HARDEN_KEY=person_key,
+        PALAIA_INSTALLED_BY="",
+        PALAIA_HARDEN_PROVIDER="ubuntu",
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert server.state()["provider"] == "ubuntu"
+    assert " ".join(person_key.split()[:2]) in server.keys("ubuntu")
+    (server.fake / "pw-anna").touch()
+    server.login("anna", "198.51.100.20", int(time.time()) + 1)
+    assert _keyonly(server).returncode == 0
+    text = server.path("etc/ssh/sshd_config.d/00-palaia-hardening.conf").read_text("utf-8")
+    assert "PermitRootLogin no\n" in text
+
+
+# --- close, confirm, undo (only when the person chooses to close SSH) -------
+
+
+def test_close_arms_the_undo_and_closes_public_ssh(tmp_path: Path, person_key: str) -> None:
+    """#823 item 5, when the person chooses it: the undo is armed before
+    anything closes; public SSH leaves the firewall, nothing else changes."""
+    server = _secured(tmp_path, person_key)
+    dropin = server.path("etc/ssh/sshd_config.d/00-palaia-hardening.conf").read_text("utf-8")
+
+    result = _close(server)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert _units(server) == ["palaia-harden-undo.service", "palaia-harden-undo.timer"]
+    service = server.path("etc/systemd/system/palaia-harden-undo.service").read_text("utf-8")
+    assert "Environment=PALAIA_HARDEN=undo\nExecStart=/bin/sh /opt/palaia/harden.sh\n" in service
+    timer = server.path("etc/systemd/system/palaia-harden-undo.timer").read_text("utf-8")
+    assert "OnActiveSec=600\n" in timer and "WantedBy=timers.target\n" in timer
+    calls = server.calls()
+    armed = calls.index("systemctl restart palaia-harden-undo.timer")
+    closed = calls.index("ufw delete allow 22/tcp")
+    assert armed < closed
+    assert server.ufw_rules() == [
+        "in on tailscale0 comment 'palaia: your Tailscale network'",
+        "41641/udp comment 'palaia: Tailscale direct connections'",
+    ]
+    assert server.path("etc/ssh/sshd_config.d/00-palaia-hardening.conf").read_text("utf-8") == (
+        dropin
+    )
+    saved = server.path("var/lib/palaia/hardening")
+    assert (saved / "ufw-state").read_text(encoding="utf-8") == "active\n"
+    assert (saved / "user.rules").exists()
+    state = server.state()
+    assert state["stage"] == "closing"
+    assert int(state["closed_at"]) >= int(state["prepared_at"])
+
+
+@pytest.mark.parametrize(
+    ("change", "why"),
+    [
+        ("not-keyonly", "PALAIA_HARDEN=keyonly comes first"),
+        ("no-tailnet", "this server is not on Tailscale yet"),
+        ("public-login-only", "first log in as anna over Tailscale"),
+        ("other-account", "first log in as anna over Tailscale"),
+        ("login-before-prepare", "first log in as anna over Tailscale"),
+        ("public-service", "closing the firewall would cut off nginx on 0.0.0.0:80"),
+        ("match-block-later", "SSH's settings are no longer as PALAIA_HARDEN=keyonly left them"),
+    ],
+)
+def test_close_refuses_until_the_way_back_in_is_proven(
+    tmp_path: Path, person_key: str, change: str, why: str
+) -> None:
+    """Before public SSH closes: SSH by key only, Tailscale up, and a key
+    login of anna seen over tailscale0 since prepare. Nothing is closed or
+    armed otherwise."""
+    server = (
+        _prepared(tmp_path, person_key)
+        if change == "not-keyonly"
+        else _secured(tmp_path, person_key)
+    )
+    stage = server.state()["stage"]
+    prepared_at = int(server.state()["prepared_at"])
+    journal = server.fake / "journal"
+    if change == "no-tailnet":
+        (server.fake / "tailscale0").unlink()
+    elif change == "public-login-only":
+        journal.unlink()
+        server.login("anna", "198.51.100.20", prepared_at + 5)
+    elif change == "other-account":
+        journal.unlink()
+        server.login("ubuntu", "100.101.102.103", prepared_at + 5)
+    elif change == "login-before-prepare":
+        journal.unlink()
+        server.login("anna", "100.101.102.103", prepared_at - 60)
+    elif change == "public-service":
+        (server.fake / "ss-t").write_text(
+            'LISTEN 0 511 0.0.0.0:80 0.0.0.0:* users:(("nginx",pid=77,fd=6))\n', encoding="utf-8"
+        )
+    elif change == "match-block-later":
+        server.path("etc/ssh/sshd_config.d/10-ops.conf").write_text(
+            "Match Address 100.64.0.99\n    PasswordAuthentication yes\n", encoding="utf-8"
+        )
+
+    result = _close(server)
+
+    assert result.returncode == 1
+    assert why in result.stderr
+    assert "Nothing was changed." in result.stderr
+    assert _units(server) == []
+    assert server.state()["stage"] == stage
+    assert not [c for c in server.calls() if c.startswith(("ufw delete", "systemctl"))]
+
+
+@pytest.mark.parametrize(
+    "change", ["port-range", "from-anywhere", "default-allow", "no-answer", "before-rules"]
+)
+def test_close_takes_only_palaias_own_firewall(
+    tmp_path: Path, person_key: str, change: str
+) -> None:
+    """Review of #823, finding A: a rule palaia did not make (even one that
+    does not name SSH's port), a default that lets everything in, a changed
+    before.rules or an ufw that does not answer is never palaia's firewall
+    as it made it; close then changes nothing."""
+    server = _secured(tmp_path, person_key)
+    if change == "port-range":
+        server.run("ufw allow 20:30/tcp\n")
+    elif change == "from-anywhere":
+        server.run("ufw allow from 0.0.0.0/0\n")
+    elif change == "default-allow":
+        server.run("ufw default allow incoming\n")
+    elif change == "no-answer":
+        (server.fake / "ufw-fails-show").touch()
+    else:
+        rules = server.path("etc/ufw/before.rules")
+        rules.write_text(
+            rules.read_text("utf-8").replace(
+                "COMMIT", "-A ufw-before-input -p tcp --dport 22 -j ACCEPT\nCOMMIT"
+            ),
+            encoding="utf-8",
+        )
+    (server.fake / "calls.log").unlink(missing_ok=True)
+
+    result = _close(server)
+
+    assert result.returncode == 1, result.stdout
+    assert "palaia closes only its own firewall" in result.stderr
+    assert "Nothing was changed." in result.stderr
+    assert _units(server) == []
+    assert server.state()["stage"] == "secured"
+    assert not [c for c in server.calls() if c.startswith(("ufw delete", "systemctl"))]
+
+
+@pytest.mark.parametrize(
+    ("fault", "why"),
+    [
+        ("ufw-fails-reload-once", "the firewall did not reload"),
+        ("ufw-delete-ignored", "the firewall still lets SSH in from the internet"),
+    ],
+)
+def test_close_that_fails_halfway_puts_the_firewall_back(
+    tmp_path: Path, person_key: str, fault: str, why: str
+) -> None:
+    """A failed firewall reload or a rule that stays is no success; close
+    puts the firewall back and ends the undo only once that is proven."""
+    server = _secured(tmp_path, person_key)
+    rules_before = server.path("etc/ufw/user.rules").read_text(encoding="utf-8")
+    (server.fake / fault).touch()
+
+    result = _close(server)
+
+    assert result.returncode == 1, result.stdout
+    assert why in result.stderr
+    assert "the firewall is as it was, SSH open to the internet (key only)" in result.stderr
+    assert server.path("etc/ufw/user.rules").read_text(encoding="utf-8") == rules_before
+    assert _units(server) == []
+    assert server.state()["stage"] == "secured" and server.state()["ssh"] == "internet"
+    assert server.path("etc/ssh/sshd_config.d/00-palaia-hardening.conf").exists()
+
+
+def test_close_whose_put_back_fails_too_leaves_the_undo_armed(
+    tmp_path: Path, person_key: str
+) -> None:
+    """When the firewall fails to reload for good, putting it back fails as
+    well; close says so and leaves the undo to retry."""
+    server = _secured(tmp_path, person_key)
+    (server.fake / "ufw-fails-reload").touch()
+
+    result = _close(server)
+
+    assert result.returncode == 1
+    assert "putting the firewall back did not work either" in result.stderr
+    assert "the undo stays armed and tries again every minute" in result.stderr
+    assert server.state()["stage"] == "closing"
+    assert _units(server) == ["palaia-harden-undo.service", "palaia-harden-undo.timer"]
+
+    (server.fake / "ufw-fails-reload").unlink()
+    undo = server.run("harden_step undo\n")
+
+    assert undo.returncode == 0, undo.stdout + undo.stderr
+    assert server.state()["stage"] == "secured"
+    assert _exact(server, "internet")
+    assert _units(server) == []
+
+
+def test_confirm_needs_a_login_over_tailscale_after_close(tmp_path: Path, person_key: str) -> None:
+    server = _secured(tmp_path, person_key)
+    assert _close(server).returncode == 0
+
+    early = server.run("harden_step confirm\n")
+
+    assert early.returncode == 1
+    assert "no login of anna over Tailscale since SSH was closed" in early.stderr
+    assert server.state()["stage"] == "closing"
+    assert _units(server) == ["palaia-harden-undo.service", "palaia-harden-undo.timer"]
+
+    server.login("anna", "100.101.102.103", int(server.state()["closed_at"]) + 1)
+    confirmed = server.run("harden_step confirm\n")
+
+    assert confirmed.returncode == 0, confirmed.stdout + confirmed.stderr
+    state = server.state()
+    assert state["stage"] == "secured" and state["ssh"] == "tailnet"
+    assert _units(server) == []
+    assert "systemctl disable --now palaia-harden-undo.timer" in server.calls()
+    assert not server.path("var/lib/palaia/hardening").exists()
+    assert _verdict(server).startswith("secured by palaia: anna logs in by key over Tailscale only")
+
+
+@pytest.mark.parametrize("change", ["ssh-again", "port-range", "no-answer", "match-block"])
+def test_confirm_refuses_unless_everything_is_as_close_left_it(
+    tmp_path: Path, person_key: str, change: str
+) -> None:
+    """A login over Tailscale is not enough when public SSH came back, a rule
+    palaia did not make appeared (finding A), ufw does not answer, or a Match
+    block can let passwords back in (finding 7); the undo stays armed."""
+    server = _secured(tmp_path, person_key)
+    assert _close(server).returncode == 0
+    if change == "ssh-again":
+        server.run("ufw allow 22/tcp\n")
+    elif change == "port-range":
+        server.run("ufw allow 20:30/tcp\n")
+    elif change == "no-answer":
+        (server.fake / "ufw-fails-show").touch()
+    else:
+        server.path("etc/ssh/sshd_config.d/10-ops.conf").write_text(
+            "Match Address 100.64.0.99\n    PasswordAuthentication yes\n", encoding="utf-8"
+        )
+    server.login("anna", "100.101.102.103", int(server.state()["closed_at"]) + 1)
+
+    result = server.run("harden_step confirm\n")
+
+    assert result.returncode == 1
+    assert "SSH or the firewall is no longer as close left it" in result.stderr
+    assert server.state()["stage"] == "closing"
+    assert _units(server) == ["palaia-harden-undo.service", "palaia-harden-undo.timer"]
+
+
+def test_the_undo_opens_ssh_again_without_that_login(tmp_path: Path, person_key: str) -> None:
+    """Without a login over Tailscale, the firewall goes back as close found
+    it: SSH open to the internet, still by key only."""
+    server = _secured(tmp_path, person_key)
+    rules_before = server.path("etc/ufw/user.rules").read_text(encoding="utf-8")
+    assert _close(server).returncode == 0
+    assert server.path("etc/ufw/user.rules").read_text(encoding="utf-8") != rules_before
+
+    result = server.run("harden_step undo\n")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert server.path("etc/ssh/sshd_config.d/00-palaia-hardening.conf").exists()
+    assert server.path("etc/ufw/user.rules").read_text(encoding="utf-8") == rules_before
+    assert _units(server) == []
+    state = server.state()
+    assert state["stage"] == "secured" and state["ssh"] == "internet"
+    assert int(state["undone_at"]) >= int(state["closed_at"])
+    assert "undone: the firewall is back as it was before SSH was closed" in result.stdout
+
+
+def test_the_undo_keeps_ssh_closed_after_a_login_over_tailscale(
+    tmp_path: Path, person_key: str
+) -> None:
+    """The person logged in over Tailscale, but confirm never ran (the chat
+    ended): the undo keeps SSH closed rather than opening it."""
+    server = _secured(tmp_path, person_key)
+    assert _close(server).returncode == 0
+    server.login("anna", "100.101.102.103", int(server.state()["closed_at"]) + 1)
+
+    result = server.run("harden_step undo\n")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert server.state()["stage"] == "secured" and server.state()["ssh"] == "tailnet"
+    assert _exact(server, "tailnet")
+    assert _units(server) == []
+
+
+def test_an_undo_whose_restore_fails_stays_armed_and_succeeds_later(
+    tmp_path: Path, person_key: str
+) -> None:
+    """The undo ends itself only after the restore is proven; a failed run
+    exits non-zero, so systemd runs it again a minute later."""
+    server = _secured(tmp_path, person_key)
+    assert _close(server).returncode == 0
+    service = server.path("etc/systemd/system/palaia-harden-undo.service").read_text("utf-8")
+    assert "TimeoutStartSec=120\nRestart=on-failure\nRestartSec=60\n" in service
+    assert "StartLimitIntervalSec=0\n" in service
+    (server.fake / "ufw-fails-enable").touch()
+
+    failed = server.run("harden_step undo\n")
+
+    assert failed.returncode == 1
+    assert "the undo stays armed and tries again in a minute" in failed.stderr
+    assert _units(server) == ["palaia-harden-undo.service", "palaia-harden-undo.timer"]
+    assert server.state()["stage"] == "closing"
+
+    (server.fake / "ufw-fails-enable").unlink()
+    again = server.run("harden_step undo\n")
+
+    assert again.returncode == 0, again.stdout + again.stderr
+    assert _units(server) == []
+    assert server.state()["stage"] == "secured"
+    assert _exact(server, "internet")
+
+
+def test_a_login_before_close_finished_never_counts(tmp_path: Path, person_key: str) -> None:
+    """A key login over Tailscale in the same second as close, while it was
+    still changing the firewall, proves nothing about the result: neither
+    the undo nor confirm may take it."""
+    server = _secured(tmp_path, person_key)
+    # The login lands while close reloads the firewall, before it is done.
+    (server.fake / "on-reload").write_text(
+        _login_line("anna", "100.101.102.103", int(time.time()), 6001), encoding="utf-8"
+    )
+
+    assert _close(server).returncode == 0
+    (server.fake / "on-reload").unlink()
+    confirm = server.run("harden_step confirm\n")
+    undo = server.run("harden_step undo\n")
+
+    assert confirm.returncode == 1, confirm.stdout
+    assert "no login of anna over Tailscale since SSH was closed" in confirm.stderr
+    assert undo.returncode == 0, undo.stdout + undo.stderr
+    assert "undone: the firewall is back" in undo.stdout
+    assert server.state()["stage"] == "secured" and server.state()["ssh"] == "internet"
+
+
+def test_only_a_connection_made_after_close_counts(tmp_path: Path, person_key: str) -> None:
+    """An SSH process that was already running when close ended (a
+    connection opened before, authenticated after) does not count; a new
+    one does."""
+    server = _secured(tmp_path, person_key)
+    (server.fake / "ps").write_text("812 sshd\n4711 sshd\n", encoding="utf-8")
+    assert _close(server).returncode == 0
+    assert server.state()["closed_pids"].split() == ["812", "4711"]
+    after = int(server.state()["closed_at"]) + 5
+
+    server.login("anna", "100.101.102.103", after, pid=4711)
+    old = server.run("harden_step confirm\n")
+    server.login("anna", "100.101.102.103", after, pid=4712)
+    new = server.run("harden_step confirm\n")
+
+    assert old.returncode == 1, old.stdout
+    assert new.returncode == 0, new.stdout + new.stderr
+    assert server.state()["ssh"] == "tailnet"
+
+
+@pytest.mark.parametrize("closed", [False, True])
+def test_a_secured_server_stays_as_it_is_on_every_step_again(
+    tmp_path: Path, person_key: str, closed: bool
+) -> None:
+    server = _secured(tmp_path, person_key)
+    if closed:
+        assert _close(server).returncode == 0
+        server.login("anna", "100.101.102.103", int(server.state()["closed_at"]) + 1)
+        assert server.run("harden_step confirm\n").returncode == 0
+    dropin = server.path("etc/ssh/sshd_config.d/00-palaia-hardening.conf").read_text("utf-8")
+    rules = server.ufw_rules()
+    state = server.path("etc/palaia/hardening").read_bytes()
+    (server.fake / "calls.log").unlink(missing_ok=True)
+
+    said = {}
+    steps = (
+        ("prepare", "keyonly", "close", "confirm", "undo")
+        if closed
+        else (
+            "prepare",
+            "keyonly",
+            "undo",
+        )
+    )
+    for step in steps:
+        result = server.run(
+            f"harden_step {step}\n", PALAIA_HARDEN_USER="anna", PALAIA_HARDEN_KEY=person_key
+        )
+        assert result.returncode == 0, (step, result.stdout + result.stderr)
+        said[step] = result.stdout
+
+    # What prepare says about the firewall is what it lets in.
+    firewall = [line for line in said["prepare"].splitlines() if "firewall:" in line]
+    if closed:
+        assert firewall == [
+            "palaia: firewall: on; it lets in your Tailscale network and Tailscale's port"
+            " 41641/udp."
+        ], said["prepare"]
+    else:
+        assert firewall == [
+            "palaia: firewall: on; it lets in your Tailscale network, Tailscale's port"
+            " 41641/udp and SSH."
+        ], said["prepare"]
+    assert server.path("etc/palaia/hardening").read_bytes() == state
+    assert server.path("etc/ssh/sshd_config.d/00-palaia-hardening.conf").read_text("utf-8") == (
+        dropin
+    )
+    assert server.ufw_rules() == rules
+    assert not [
+        c
+        for c in server.calls()
+        if c.startswith(("useradd", "ufw delete", "ufw --force reset", "systemctl reload"))
+    ]
+
+
+def _whole_install_text(tmp_path: Path) -> Path:
+    text = SCRIPT.read_text(encoding="utf-8")
+    install = re.search(r"<<'PALAIA_INSTALLER'\n(.*?)^PALAIA_INSTALLER$", text, re.S | re.M)
+    assert install
+    script = tmp_path / "installer.sh"
+    script.write_text(install.group(1), encoding="utf-8")
+    return script
+
+
+def test_the_undo_runs_before_docker_is_asked(tmp_path: Path) -> None:
+    """The timer's run of the whole install text (PALAIA_HARDEN=undo)
+    reaches the undo even when Docker hangs."""
+    script = _whole_install_text(tmp_path)
+    calls = tmp_path / "calls.log"
+    log = f'echo "$(basename "$0") $*" >> "{calls}"\n'
+    _stub(tmp_path, "docker", log + "sleep 300\n")
+    _stub(tmp_path, "id", 'case "$1" in -u) echo 0 ;; *) echo root ;; esac\n')
+    for name in ("systemctl", "rm", "journalctl", "ufw", "sudo"):
+        _stub(tmp_path, name, log)
+
+    result = subprocess.run(
+        ["sh", str(script)],
+        env={
+            "PATH": f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}",
+            "PALAIA_HARDEN": "undo",
+            "HOME": str(tmp_path),
+        },
+        capture_output=True,
+        text=True,
+        timeout=20,
+        check=False,
+        stdin=subprocess.DEVNULL,
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "nothing to undo" in result.stdout
+    made = calls.read_text(encoding="utf-8").splitlines()
+    assert "systemctl disable --now palaia-harden-undo.timer" in made
+    assert not [line for line in made if line.startswith("docker")]
+
+
+# --- the check's `server:` line -------------------------------------------
+
+
+def _verdict(server: Server) -> str:
+    result = server.run("server_line\n")
+    assert result.returncode == 0, result.stderr
+    return result.stdout.strip()
+
+
+def test_a_server_as_the_provider_made_it_is_new(tmp_path: Path) -> None:
+    server = _new_server(tmp_path)
+    (server.fake / "ss-t").write_text(
+        'LISTEN 0 4096 0.0.0.0:22 0.0.0.0:* users:(("sshd",pid=1,fd=3))\n'
+        'LISTEN 0 4096 [::]:22 [::]:* users:(("systemd",pid=1,fd=50))\n'
+        'LISTEN 0 4096 127.0.0.53%lo:53 0.0.0.0:* users:(("systemd-resolve",pid=2,fd=15))\n',
+        encoding="utf-8",
+    )
+    (server.fake / "ss-u").write_text(
+        'UNCONN 0 0 127.0.0.1:323 0.0.0.0:* users:(("chronyd",pid=3,fd=5))\n', encoding="utf-8"
+    )
+
+    verdict = _verdict(server)
+
+    assert verdict.startswith("new — only SSH and the system's own services run here"), verdict
+    assert "no account besides ubuntu" in verdict
+    assert "ask the person first" in verdict
+
+
+@pytest.mark.parametrize("ufw", ["inactive", "none"])
+def test_the_images_own_drop_ins_and_ufw_as_shipped_keep_a_server_new(
+    tmp_path: Path, ufw: str
+) -> None:
+    """What the Ubuntu cloud image and cloud-init write, exactly, is the
+    image's; so is an ufw as its package ships it, or none at all."""
+    server = _new_server(tmp_path, ufw=ufw)
+    server.path("etc/ssh/sshd_config.d/60-cloudimg-settings.conf").write_text(
+        "PasswordAuthentication no\n", encoding="utf-8"
+    )
+    server.path("etc/ssh/sshd_config.d/50-cloud-init.conf").write_text(
+        "PasswordAuthentication no\n", encoding="utf-8"
+    )
+    (server.fake / "ssh_pwauth").write_text("false\n", encoding="utf-8")
+
+    assert _verdict(server).startswith("new — "), _verdict(server)
+
+
+@pytest.mark.parametrize(
+    ("name", "content", "pwauth"),
+    [
+        # The review's case: two lines, the last one cloud-init never writes.
+        ("50-cloud-init.conf", "PasswordAuthentication yes\nPasswordAuthentication no\n", "true"),
+        # Only the value changed: cloud-init's setting says yes.
+        ("50-cloud-init.conf", "PasswordAuthentication no\n", "true"),
+        # cloud-init has no ssh_pwauth here, so it wrote no such file.
+        ("50-cloud-init.conf", "PasswordAuthentication yes\n", None),
+        ("50-cloud-init.conf", "PasswordAuthentication yes\n", "unchanged"),
+        ("50-cloud-init.conf", "PasswordAuthentication yes\nPermitRootLogin yes\n", "true"),
+        ("60-cloudimg-settings.conf", "PasswordAuthentication yes\n", "true"),
+        ("60-cloudimg-settings.conf", "PasswordAuthentication no\n# mine\n", "true"),
+    ],
+)
+def test_a_cloud_image_drop_in_not_as_the_image_wrote_it_makes_a_server_not_sure(
+    tmp_path: Path, name: str, content: str, pwauth: str | None
+) -> None:
+    """Review of #823, finding 5: the file's name and keyword do not make
+    its content the image's; only exactly what the image or cloud-init
+    writes does, and where that cannot be told the server is not sure."""
+    server = _new_server(tmp_path)
+    server.path(f"etc/ssh/sshd_config.d/{name}").write_text(content, encoding="utf-8")
+    if pwauth is None:
+        (server.fake / "ssh_pwauth").unlink()
+    else:
+        (server.fake / "ssh_pwauth").write_text(f"{pwauth}\n", encoding="utf-8")
+
+    verdict = _verdict(server)
+
+    assert verdict.startswith("not sure — "), verdict
+    assert f"SSH has its own settings in {server.path('etc/ssh/sshd_config.d')}/{name}" in verdict
+
+
+@pytest.mark.parametrize(
+    ("change", "start", "reason"),
+    [
+        ("public-listener", "already set up", "nginx on 0.0.0.0:80 is reachable from outside"),
+        ("kernel-socket", "already set up", "a service of the kernel on 0.0.0.0:51820"),
+        ("web-server", "already set up", "a web server (caddy) is installed"),
+        ("container", "already set up", "container 'n8n'"),
+        ("ufw-on", "already set up", "a firewall is on (ufw)"),
+        ("firewalld", "already set up", "a firewall is on (firewalld)"),
+        ("nftables", "already set up", "firewall rules load at every start (nftables)"),
+        ("ssh-port", "already set up", "SSH listens on port 2222, not 22"),
+        ("local-listener", "not sure", "postgres on 127.0.0.1:5432"),
+        ("account", "not sure", "an account 'alice' besides ubuntu"),
+        ("sshd-edited", "not sure", "differ from what the system ships"),
+        ("sshd-dropin", "not sure", "SSH has extra settings in"),
+        ("ufw-off-with-rules", "already set up", "ufw is off but set up"),
+        ("ufw-gone-files-left", "not sure", "ufw is not installed, but files of it are left"),
+        ("docker", "not sure", "Docker is installed, without palaia"),
+        ("in-use-and-unsure", "already set up", "an account 'alice' besides ubuntu"),
+    ],
+)
+def test_anything_else_is_already_set_up_or_not_sure(
+    tmp_path: Path, change: str, start: str, reason: str
+) -> None:
+    """In doubt it counts as already set up (#823): only nothing at all makes
+    a server new."""
+    server = _new_server(tmp_path, ufw="none" if change == "ufw-gone-files-left" else "inactive")
+    if change == "public-listener":
+        (server.fake / "ss-t").write_text(
+            'LISTEN 0 511 0.0.0.0:80 0.0.0.0:* users:(("nginx",pid=7,fd=6))\n', encoding="utf-8"
+        )
+    elif change == "kernel-socket":
+        (server.fake / "ss-u").write_text("UNCONN 0 0 0.0.0.0:51820 0.0.0.0:*\n", encoding="utf-8")
+    elif change == "web-server":
+        _stub(tmp_path, "caddy", "exit 0\n")
+    elif change == "container":
+        _stub(tmp_path, "docker", '[ "$1" = ps ] && printf "palaia\\nn8n\\n"\nexit 0\n')
+    elif change == "ufw-on":
+        (server.fake / "ufw-state").write_text("active\n", encoding="utf-8")
+    elif change == "firewalld":
+        (server.fake / "active-firewalld").touch()
+    elif change == "nftables":
+        (server.fake / "active-nftables").touch()
+    elif change == "ssh-port":
+        _stub(tmp_path, "sshd", '[ "$1" = -T ] && echo "port 2222"\nexit 0\n')
+    elif change == "local-listener":
+        (server.fake / "ss-t").write_text(
+            'LISTEN 0 200 127.0.0.1:5432 0.0.0.0:* users:(("postgres",pid=9,fd=7))\n',
+            encoding="utf-8",
+        )
+    elif change in ("account", "in-use-and-unsure"):
+        with (server.fake / "passwd").open("a", encoding="utf-8") as passwd:
+            passwd.write("alice:x:1001:1001::/home/alice:/bin/bash\n")
+        if change == "in-use-and-unsure":
+            (server.fake / "active-firewalld").touch()
+    elif change == "sshd-edited":
+        with server.path("etc/ssh/sshd_config").open("a", encoding="utf-8") as config:
+            config.write("PermitRootLogin yes\n")
+    elif change == "sshd-dropin":
+        server.path("etc/ssh/sshd_config.d/10-hardening.conf").write_text(
+            "PasswordAuthentication no\n", encoding="utf-8"
+        )
+    elif change == "ufw-off-with-rules":
+        # Finding 6: rules saved in an ufw that is off are someone's firewall.
+        server.path("etc/ufw/user.rules").write_text(
+            "### tuple ### allow tcp 9100 0.0.0.0/0 any 10.0.0.0/8 in\n", encoding="utf-8"
+        )
+    elif change == "ufw-gone-files-left":
+        server.path("etc/ufw/before.rules").write_text("*filter\nCOMMIT\n", encoding="utf-8")
+    elif change == "docker":
+        _stub(tmp_path, "docker", "exit 1\n")
+
+    verdict = _verdict(server)
+
+    assert verdict.startswith(f"{start} — "), verdict
+    assert reason in verdict, verdict
+    assert not verdict.startswith("new")
+
+
+def _docker_with_supervisor(inspect: str) -> str:
+    """`docker` on a server with palaia's own hub, a container named
+    palaia-addons (`docker inspect` of it prints ``inspect``) and one add-on."""
+    return (
+        'case "$1" in ps) printf "palaia\\npalaia-addons\\npalaia-addon-mail\\n" ;;'
+        ' inspect) for name; do :; done; case "$name" in'
+        f" *-addons) printf '%s' '{inspect.strip()}' ;;"
+        f" *) printf '%s' '{OURS_HUB.strip()}' ;; esac ;;"
+        " volume) exit 0 ;; esac\nexit 0\n"
+    )
+
+
+def test_a_container_named_like_the_supervisor_that_palaia_did_not_start_counts(
+    tmp_path: Path,
+) -> None:
+    """Only palaia's own supervisor is a trace of palaia; another service of
+    that name means the server runs something else (#805)."""
+    server = _new_server(tmp_path)
+    _stub(tmp_path, "docker", _docker_with_supervisor(FOREIGN))
+
+    verdict = _verdict(server)
+
+    assert verdict.startswith("already set up — "), verdict
+    assert "container 'palaia-addons'" in verdict
+
+
+def test_palaias_own_traces_never_count(tmp_path: Path, person_key: str) -> None:
+    """A rerun of the check after palaia was installed and securing started
+    elsewhere still sees a new server: palaia's containers, Docker's port
+    helper, Tailscale, its setup page and its own account and firewall."""
+    server = _new_server(tmp_path)
+    _stub(tmp_path, "docker", _docker_with_supervisor(OURS))
+    (server.fake / "ss-t").write_text(
+        'LISTEN 0 4096 100.64.0.7:8420 0.0.0.0:* users:(("docker-proxy",pid=5,fd=4))\n'
+        'LISTEN 0 4096 0.0.0.0:41641 0.0.0.0:* users:(("tailscaled",pid=6,fd=9))\n',
+        encoding="utf-8",
+    )
+    server.path("etc/ssh/sshd_config.d/00-palaia-hardening.conf").write_text(
+        "PasswordAuthentication no\n", encoding="utf-8"
+    )
+    with (server.fake / "passwd").open("a", encoding="utf-8") as passwd:
+        passwd.write(f"anna:x:1001:1001::{server.path('home/anna')}:/bin/bash\n")
+    server.path("etc/palaia").mkdir(parents=True)
+    server.path("etc/palaia/hardening").write_text(
+        "provider=ubuntu\nuser=anna\nfirewall=palaia\n", encoding="utf-8"
+    )
+    (server.fake / "ufw-state").write_text("active\n", encoding="utf-8")
+
+    assert _verdict(server).startswith("new — ")
+
+
+@pytest.mark.parametrize(
+    ("state", "start"),
+    [
+        (
+            "user=anna\nstage=prepared\nprepared_at=1765359000",
+            "securing started and not finished (account anna); next PALAIA_HARDEN=keyonly",
+        ),
+        (
+            "stage=prepared\nprepared_at=1765359000",
+            "securing started and not finished: firewall, automatic updates and fail2ban are on,"
+            " but SSH still takes passwords",
+        ),
+        (
+            "user=anna\nstage=prepared",
+            "securing started and not finished: PALAIA_HARDEN=prepare stopped before its end",
+        ),
+        (
+            "user=anna\nstage=secured\nssh=internet",
+            "secured by palaia: SSH takes keys only, and anna logs in by key, also from the"
+            " internet",
+        ),
+        (
+            "user=anna\nstage=closing\nssh=internet",
+            "securing started and not finished: SSH is closed to the internet",
+        ),
+        (
+            "user=anna\nstage=secured\nssh=tailnet",
+            "secured by palaia: anna logs in by key over Tailscale only",
+        ),
+    ],
+)
+def test_a_server_palaia_secures_says_how_far_it_got(
+    tmp_path: Path, state: str, start: str
+) -> None:
+    server = _new_server(tmp_path)
+    server.path("etc/palaia").mkdir(parents=True)
+    server.path("etc/palaia/hardening").write_text(
+        f"provider=ubuntu\n{state}\nclosed_at=1765360000\n", encoding="utf-8"
+    )
+    assert _verdict(server).startswith(start), _verdict(server)
+
+
+# --- the setup page's temporary firewall rule (#828) ----------------------------
+
+#: The setup page as `ps -eo args=` lists it while it is open.
+_PAGE_PROCESS = (
+    "4242 python3 /opt/palaia/setup-page.py --port 8420 --hub-port 8420 --port-80 1"
+    " --hostname palaia\n"
+)
+
+
+def _page(server: Server, open_: bool) -> None:
+    """A setup page is open (its process runs) or not (a restart ended it)."""
+    listed = server.fake / "ps"
+    if open_:
+        listed.write_text(_PAGE_PROCESS, encoding="utf-8")
+    elif listed.exists():
+        listed.unlink()
+
+
+def _setup_rules(server: Server) -> list[str]:
+    return [rule for rule in server.ufw_rules() if SETUP_RULE_NOTE in rule]
+
+
+def _interrupted_page_run(server: Server) -> None:
+    """A run without a key opens the page's port, then the server restarts
+    while the page is open: no EXIT trap, so the rule stays."""
+    _page(server, True)
+    opened = server.run('open_setup_rule\necho "opened=$UFW_OPENED"\n')
+    assert opened.returncode == 0, opened.stdout + opened.stderr
+    assert "opened=1" in opened.stdout
+    assert _setup_rules(server) == [f"8420/tcp comment '{SETUP_RULE_NOTE}'"]
+    _page(server, False)
+
+
+@pytest.mark.parametrize("firewall", ["palaia", "own"])
+@pytest.mark.parametrize("next_run", ["with-a-key", "the-page-again", "securing-step"])
+def test_a_setup_page_rule_a_restart_left_is_gone_after_the_next_run(
+    tmp_path: Path, person_key: str, firewall: str, next_run: str
+) -> None:
+    """#828: the rule carries palaia's comment, so the next run takes it out
+    whatever path it takes (a key, the page again, a securing step); every
+    other rule stays."""
+    if firewall == "palaia":
+        server = _prepared(tmp_path, person_key)
+    else:
+        if next_run == "securing-step":
+            pytest.skip("palaia secures only a server whose firewall it set up")
+        server = _new_server(tmp_path, ufw="active")
+        assert server.run("ufw allow 2222/tcp\n").returncode == 0
+    before = server.ufw_rules()
+    _interrupted_page_run(server)
+
+    if next_run == "with-a-key":
+        # The run's start, before any path: nothing here opens a page.
+        result = server.run("drop_setup_rules\n")
+    elif next_run == "the-page-again":
+        result = server.run(
+            'open_setup_rule\necho "during: $(ufw show added | grep -c "palaia setup page")"\n'
+            'echo "opened=$UFW_OPENED"\ncleanup\n'
+        )
+        assert "during: 1" in result.stdout and "opened=1" in result.stdout, result.stdout
+    else:
+        result = _prepare(server, person_key)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert _setup_rules(server) == []
+    assert server.ufw_rules() == before
+    if firewall == "palaia":
+        assert _exact(server, "internet")
+    if next_run != "the-page-again":
+        assert "took out port 8420/tcp, which a setup page left open" in result.stdout
+
+
+def test_a_setup_page_rule_stays_while_a_page_is_open(tmp_path: Path, person_key: str) -> None:
+    """Another run's page is open: its rule is that run's to take out, at
+    its end; a securing step meanwhile leaves it."""
+    server = _prepared(tmp_path, person_key)
+    _page(server, True)
+    assert server.run("open_setup_rule\n").returncode == 0
+
+    result = server.run("drop_setup_rules\n")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert _setup_rules(server) == [f"8420/tcp comment '{SETUP_RULE_NOTE}'"]
+    assert not [c for c in server.calls() if c.startswith("ufw delete")]
+
+
+def test_a_rule_of_the_persons_own_for_the_setup_pages_port_stays(tmp_path: Path) -> None:
+    """Their own 8420 rule (without palaia's comment) lets the page in
+    already: no run adds, adopts or takes out anything there."""
+    server = _new_server(tmp_path, ufw="active")
+    assert server.run("ufw allow 8420/tcp\n").returncode == 0
+    _page(server, True)
+
+    result = server.run('open_setup_rule\necho "opened=$UFW_OPENED"\ncleanup\n')
+    _page(server, False)
+    after = server.run("drop_setup_rules\n")
+
+    assert result.returncode == 0 and after.returncode == 0, result.stderr + after.stderr
+    assert "opened=0" in result.stdout
+    assert server.ufw_rules() == ["8420/tcp"]
+    assert not [c for c in server.calls() if c.startswith("ufw delete")]
+
+
+def test_close_takes_out_a_setup_page_rule_a_restart_left_and_closes(
+    tmp_path: Path, person_key: str
+) -> None:
+    """Without it, close refused palaia's own firewall as holding rules
+    palaia did not make; with it, close ends with exactly palaia's rules."""
+    server = _secured(tmp_path, person_key)
+    _interrupted_page_run(server)
+
+    result = _close(server)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert server.ufw_rules() == [
+        "in on tailscale0 comment 'palaia: your Tailscale network'",
+        "41641/udp comment 'palaia: Tailscale direct connections'",
+    ]
+    assert "it lets in only your Tailscale network" in result.stdout
+
+
+@pytest.mark.parametrize("page_open", [False, True])
+def test_the_check_names_a_setup_page_rule(tmp_path: Path, page_open: bool) -> None:
+    """The check changes nothing, so it says what the firewall lets in: the
+    setup page's port too, while a page is open or after a restart left it."""
+    fake = _server(tmp_path, ufw="Status: active\n")
+    (fake / "added.txt").write_text(
+        "Added user rules (see 'ufw status' for running firewall):\n"
+        "ufw allow 22/tcp\n"
+        f"ufw allow 8420/tcp comment '{SETUP_RULE_NOTE}'\n",
+        encoding="utf-8",
+    )
+    _stub(
+        tmp_path,
+        "ufw",
+        f'case "$1" in status) cat "{fake / "ufw.txt"}" ;; '
+        f'show) cat "{fake / "added.txt"}" ;; esac\n'
+        "exit 0\n",
+    )
+    if page_open:
+        _stub(tmp_path, "ps", f"echo '{_PAGE_PROCESS.strip()}'\n")
+
+    result = _sh(tmp_path, "check_report\n")
+
+    assert result.returncode == 0, result.stderr
+    line = next(x for x in result.stdout.splitlines() if "firewall (ufw)" in x)
+    if page_open:
+        assert "While the setup page is open it also lets in 8420/tcp" in line, line
+    else:
+        assert "It also still lets in 8420/tcp, left open by a setup page" in line, line
+        assert "the installer's next run takes that out" in line, line
+
+
+def test_every_run_and_every_securing_step_looks_for_a_setup_page_rule() -> None:
+    """The run's start takes a leftover out before any path (a key, a server
+    on its tailnet, an update), outside any condition; the page's path opens
+    the port through open_setup_rule; every securing step starts with it."""
+    text = SCRIPT.read_text(encoding="utf-8")
+    main = text.split("\nadopt_installed_ports\n", 1)[1].split("\nkeep_cloud_choice\n", 1)[0]
+    assert "\ndrop_setup_rules </dev/null" in main, main
+    assert "\n        free_setup_port\n        open_setup_rule\n" in text
+    step = _function("harden_step")
+    assert step.index("drop_setup_rules") < step.index("case")
+
+
+# --- what palaia's own firewall holds beyond palaia's rules (#858) ------------
+
+#: A rule someone added on a secured server, as the stand-in keeps it.
+_OWN_RULE = "8420/tcp comment 'my own dashboard rule'"
+#: How the check and prepare name it.
+_OWN_RULE_NAMED = "the rule \"allow 8420/tcp comment 'my own dashboard rule'\""
+_BEYOND = "Beyond that it holds what palaia did not set up and leaves as it is: "
+
+
+def _check_firewall(server: Server) -> str:
+    result = server.run("check_firewall\n")
+    assert result.returncode == 0, result.stdout + result.stderr
+    return result.stdout.strip()
+
+
+def _prepare_firewall(result: subprocess.CompletedProcess[str]) -> str:
+    assert result.returncode == 0, result.stdout + result.stderr
+    return next(x for x in result.stdout.splitlines() if x.startswith("palaia: firewall: on"))
+
+
+def test_a_rule_someone_added_to_palaias_firewall_is_named_and_stays(
+    tmp_path: Path, person_key: str
+) -> None:
+    """#858: the check and prepare run again said the firewall lets in only
+    palaia's rules; both name the rule someone added, and it stays."""
+    server = _secured(tmp_path, person_key)
+    assert server.run("ufw allow 8420/tcp comment 'my own dashboard rule'\n").returncode == 0
+    assert _OWN_RULE in server.ufw_rules()
+
+    line = _check_firewall(server)
+    prepared = _prepare_firewall(_prepare(server, person_key))
+
+    assert line == (
+        "palaia check: firewall (ufw): on, palaia's own: it lets in the Tailscale network,"
+        f" Tailscale's port 41641/udp and SSH. {_BEYOND}{_OWN_RULE_NAMED}."
+    ), line
+    assert prepared == (
+        "palaia: firewall: on; it lets in your Tailscale network, Tailscale's port 41641/udp"
+        f" and SSH. {_BEYOND}{_OWN_RULE_NAMED}."
+    ), prepared
+    assert _OWN_RULE in server.ufw_rules()
+    assert not [c for c in server.calls() if c.startswith("ufw delete")]
+
+
+def test_the_check_names_a_rule_added_after_close(tmp_path: Path, person_key: str) -> None:
+    """Closed to the internet (no SSH rule of palaia's any more), a rule
+    added since is named all the same."""
+    server = _secured(tmp_path, person_key)
+    closed = _close(server)
+    assert closed.returncode == 0, closed.stdout + closed.stderr
+    assert server.run("ufw allow 8420/tcp comment 'my own dashboard rule'\n").returncode == 0
+
+    line = _check_firewall(server)
+
+    assert line == (
+        "palaia check: firewall (ufw): on, palaia's own: it lets in the Tailscale network,"
+        f" Tailscale's port 41641/udp. {_BEYOND}{_OWN_RULE_NAMED}."
+    ), line
+
+
+def test_a_default_that_lets_in_and_changed_rule_files_are_named(
+    tmp_path: Path, person_key: str
+) -> None:
+    """Besides a rule: ufw's default for what comes in set to allow, and a
+    rule file changed from how ufw ships it, which close refuses too."""
+    server = _secured(tmp_path, person_key)
+    (server.fake / "ufw-incoming").write_text("allow\n", encoding="utf-8")
+    before = server.path("etc/ufw/before.rules")
+    before.write_text(
+        before.read_text("utf-8") + "-A ufw-before-input -p tcp --dport 8420 -j ACCEPT\n",
+        encoding="utf-8",
+    )
+
+    line = _check_firewall(server)
+
+    assert line.endswith(
+        f"and SSH. {_BEYOND}a default that lets in what no rule turns away;"
+        " rule files changed from how ufw ships them (before.rules)."
+    ), line
+
+
+def test_palaias_own_rules_and_a_setup_page_rule_are_not_named_as_someone_elses(
+    tmp_path: Path, person_key: str
+) -> None:
+    """Only palaia's rules: the lines say nothing more. A setup page rule a
+    restart left is named once, as the page's (#828), and prepare takes it
+    out."""
+    server = _secured(tmp_path, person_key)
+    plain = _check_firewall(server)
+    _interrupted_page_run(server)
+    with_page = _check_firewall(server)
+    prepared = _prepare_firewall(_prepare(server, person_key))
+
+    assert plain.endswith("Tailscale's port 41641/udp and SSH."), plain
+    assert "left open by a setup page" in with_page and _BEYOND not in with_page, with_page
+    assert prepared.endswith("Tailscale's port 41641/udp and SSH."), prepared
+    assert not _setup_rules(server)

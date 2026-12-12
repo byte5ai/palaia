@@ -104,9 +104,11 @@ it does not yet drive the configuration.
 returns a ready-to-use config plus the commands that apply it. Both
 providers scope what they forward to exactly what the current mode needs:
 
-- **Cloud mode** forwards only `/mcp`, `/oauth` and `/.well-known` — the
-  MCP endpoint and the sign-in pages a remote browser needs to complete an
-  OAuth login, nothing else. The dashboard and the REST admin API stay off
+- **Cloud mode** forwards only `/mcp`, `/oauth`, `/.well-known`,
+  `/telegram/webhook` and `/gateway` — the MCP endpoint, the sign-in pages a
+  remote browser needs to complete an OAuth login, Telegram's webhook and
+  the credential gateway for devices (SPEC-705, §5c), nothing else. The
+  dashboard and the REST admin API stay off
   the tunnel entirely, matching §1's table even once a tunnel makes the box
   reachable from the internet.
 - **Open mode** forwards everything (`/`).
@@ -123,8 +125,10 @@ config at all — just the same path-scoping rule stated in prose.
 fetch its public address **itself**, the way a cloud AI app does, and
 reports each check with the real reason when one fails
 (`palaia_hub.modes.selftest`): the sign-in discovery document names this
-hub's issuer, the MCP endpoint asks for a token, and — outside `open` mode —
-`/api/info` and `/` are refused (404 or 403, as the cloud entry answers
+hub's issuer, the MCP endpoint asks for a token, the credential gateway for
+devices answers `/gateway/v1/config` without a device key with its own `401
+unauthenticated` refusal (check `gateway`, on a hub that has the gateway;
+SPEC-705), and — outside `open` mode — `/api/info` and `/` are refused (404 or 403, as the cloud entry answers
 them; a redirect, a sign-in prompt, an error or no answer does not count as
 private). Nothing in the wizard claims a public URL works without this check
 actually having passed.
@@ -177,6 +181,30 @@ Covers `/oauth/token`, `/oauth/login`, `/oauth/register`, `/oauth/revoke`,
   The bucket key now reads `X-Forwarded-For` **only** when the immediate
   peer is loopback, and takes its **last** entry — the one the proxy
   appended, which a caller cannot forge (`palaia_hub.security.client_ip`).
+
+## 5c. The credential gateway on the cloud entry (SPEC-705)
+
+Devices outside the owner's network — a laptop on the road, a rented
+server — use their credentials through the cloud entry: `/gateway` is one
+more route there, in both `deploy/nginx.conf.template` (its own location)
+and `palaia_hub.modes.cloud_entry.CLOUD_ENTRY_PREFIXES`; a test keeps the
+two lists identical. No new port, listener or tunnel.
+
+- **Locked mode refuses it** like every cloud-entry request (403
+  `cloud_access_off`); on the LAN or tailnet the private door serves it.
+- **No key, no matching.** Every request needs a valid device key in
+  `X-Palaia-Device`; without one the hub answers `401 unauthenticated`
+  before it looks at any credential, and journals nothing (an anonymous
+  caller cannot fill the owner's journal).
+- **Throttled like failed sign-ins.** Those `401`s count in the SPEC-205
+  failure limiter's own bucket for `/gateway/` (`gateway-device`), per
+  caller, failures only — a device's successful traffic is never throttled.
+- **Its body limit is the largest a credential can allow**
+  (`MAX_SIZE_LIMIT_MB`, 1024 MB; the hub enforces each credential's own,
+  default 100 MB), not the 16 MB of `/mcp`, and neither direction is
+  buffered (`proxy_request_buffering off`, `proxy_buffering off`), so an
+  upload streams through instead of piling up in nginx's temp files.
+- The protocol is in [credential-gateway.md](credential-gateway.md).
 
 ## 5b. Browser-hardening headers, and HSTS
 

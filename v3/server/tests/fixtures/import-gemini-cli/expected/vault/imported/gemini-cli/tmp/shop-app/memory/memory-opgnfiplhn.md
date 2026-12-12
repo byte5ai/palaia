@@ -5,7 +5,7 @@ type: note
 created: '2026-01-01T00:00:00Z'
 modified: '2026-01-01T00:00:00Z'
 origin: {client: palaia-import}
-import: {source: gemini-cli, source_path: tmp/shop-app/memory/MEMORY.md, created_from: mtime, updated_from: mtime}
+import: {source: gemini-cli, source_path: tmp/shop-app/memory/MEMORY.md, created_from: mtime, updated_from: mtime, content_digest: 99b4458f7cf74160}
 ---
 
 # Shop app notes

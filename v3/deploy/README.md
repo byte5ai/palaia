@@ -11,6 +11,7 @@ On a Linux machine (a home server, a NAS, a Raspberry Pi):
 ```bash
 docker run -d --name palaia \
   --network host -e PALAIA_CLOUD_BIND=127.0.0.1 \
+  -e PALAIA_INSTALL=docker \
   -v palaia_home:/data -v palaia_addons_control:/run/palaia-addons \
   --restart unless-stopped \
   --security-opt no-new-privileges:true --cap-drop ALL \
@@ -20,6 +21,8 @@ docker run -d --name palaia-addons --entrypoint palaia --workdir / --user 0:0 --
   -v /var/run/docker.sock:/var/run/docker.sock \
   -v palaia_addons_control:/run/palaia-addons \
   -e PALAIA_HUB_CONTAINER=palaia \
+  --health-cmd "grep -qF /run/palaia-addons/supervisor.sock /proc/net/unix" \
+  --health-interval 30s --health-timeout 5s --health-start-period 10s --health-retries 3 \
   --restart unless-stopped \
   --security-opt no-new-privileges:true --cap-drop ALL --cap-add CHOWN \
   --read-only --tmpfs /tmp \
@@ -40,8 +43,8 @@ virtual machine, publish the port instead. Each command is one line, so they pas
 same into Terminal on a Mac and into PowerShell or Command Prompt on Windows:
 
 ```bash
-docker run -d --name palaia -p 8420:8420 -v palaia_home:/data -v palaia_addons_control:/run/palaia-addons --restart unless-stopped --security-opt no-new-privileges:true --cap-drop ALL --read-only --tmpfs /tmp --tmpfs /run ghcr.io/byte5ai/palaia:beta
-docker run -d --name palaia-addons --entrypoint palaia --workdir / --user 0:0 --network none -v /var/run/docker.sock:/var/run/docker.sock -v palaia_addons_control:/run/palaia-addons -e PALAIA_HUB_CONTAINER=palaia --restart unless-stopped --security-opt no-new-privileges:true --cap-drop ALL --cap-add CHOWN --read-only --tmpfs /tmp ghcr.io/byte5ai/palaia:beta supervisor
+docker run -d --name palaia -p 8420:8420 -e PALAIA_INSTALL=docker -v palaia_home:/data -v palaia_addons_control:/run/palaia-addons --restart unless-stopped --security-opt no-new-privileges:true --cap-drop ALL --read-only --tmpfs /tmp --tmpfs /run ghcr.io/byte5ai/palaia:beta
+docker run -d --name palaia-addons --entrypoint palaia --workdir / --user 0:0 --network none -v /var/run/docker.sock:/var/run/docker.sock -v palaia_addons_control:/run/palaia-addons -e PALAIA_HUB_CONTAINER=palaia --health-cmd "grep -qF /run/palaia-addons/supervisor.sock /proc/net/unix" --health-interval 30s --health-timeout 5s --health-start-period 10s --health-retries 3 --restart unless-stopped --security-opt no-new-privileges:true --cap-drop ALL --cap-add CHOWN --read-only --tmpfs /tmp ghcr.io/byte5ai/palaia:beta supervisor
 ```
 
 Then open `http://localhost:8420/`. A name like `palaia.local` cannot reach
@@ -99,7 +102,17 @@ gives it 30 minutes again, and it shows how long it stays open. Missed it?
 Restart the server from the provider's control panel: until the setup has
 finished once, every start runs it again (a cloud-init per-boot script) and
 opens a fresh page with the same code; afterwards a start leaves it alone. Prefer a key? Fill in
-`TAILSCALE_AUTH_KEY` instead and no page is shown. The onboarding page's "A rented server" entry shows the same
+`TAILSCALE_AUTH_KEY` instead and no page is shown. A server made this way is
+new, so the file also secures it (`PALAIA_SECURE="yes"`, see "Securing a new
+server" below; `PALAIA_SECURE="no"` leaves it as the provider made it). Your
+own account and key (`PALAIA_HARDEN_USER`, `PALAIA_HARDEN_KEY`) go in only
+together; without a key both stay empty and SSH keeps password login for now.
+It names the image's initial account as the provider's
+(`PALAIA_HARDEN_PROVIDER`): cloud-init's default user when that account exists
+(root included), else root when there is no person's account. When that is not
+clear, it guesses nothing: it makes no own account and key and secures the
+rest. It keeps securing and install apart: securing that did not finish runs
+again at the next start, the install does not. The onboarding page's "A rented server" entry shows the same
 file with a copy button; this is the file it copies from — never a second,
 hand-typed one.
 
@@ -125,7 +138,10 @@ only, never the dashboard or its API — so ChatGPT and Claude reach the hub ove
 HTTPS; if your tailnet has not allowed Funnel yet, the page shows Tailscale's
 own "allow" link, and "Keep it private" skips the step (`PALAIA_CLOUD=0` skips
 it up front). Either choice holds for later runs and the update button until a
-run with `PALAIA_CLOUD=1`; the installer keeps it in `/etc/palaia/install-choices`. It installs the newest release (`:stable`); while there is
+run with `PALAIA_CLOUD=1`; the installer keeps it in `/etc/palaia/install-choices`.
+Keeping it private sets up no cloud access and turns none off that was set up
+before (the installer says so): palaia's dashboard decides who gets in, and
+**Private** under Settings › Access & sign-in keeps AI apps on the internet out. It installs the newest release (`:stable`); while there is
 none yet, the newest test version (`:beta`), and it says so in one line.
 `PALAIA_CHANNEL=beta` installs whichever of the two is newer; the check
 (`PALAIA_CHECK=1`) names the image it would install. The command above
@@ -143,8 +159,9 @@ page that an earlier, stopped run left open is closed for a fresh one.
 **Next to other services** (issue #706). On a server that already runs other
 things, palaia moves aside, never they. It shares Docker and the server's
 Tailscale connection and name (never `tailscale up --reset`), adds only Serve
-and Funnel entries and firewall rules of its own, and never stops, resets or
-deletes anything else. To see first what it would do, run the check; it only
+and Funnel entries of its own, leaves SSH, the firewall, accounts and updates as
+they are (an active `ufw` gets only the setup page's port, while that page is
+open), and never stops, resets or deletes anything else. To see first what it would do, run the check; it only
 looks and changes nothing:
 
 ```bash
@@ -165,17 +182,20 @@ tailnet's port 80 keeps the port number in palaia's address. A run on a server
 that has palaia keeps the ports it was installed with. Cloud access uses
 Funnel's port 443, or 8443 or 10000 when another entry has 443 (the address
 then ends in that port and the installer says why), and is skipped when all
-three are taken.
+three are taken. A container with palaia's name (`palaia`, or `palaia-addons`
+for its add-ons; `PALAIA_CONTAINER_NAME` sets the first) that palaia did not
+start is never removed: the check says so, and the install stops before any
+change, with the one command that solves it.
 
 **Update or start fresh.** Running the line again updates palaia and keeps
 its data. The installer also sets up the host updater behind the dashboard's
 **Update now** button — see [The update button](#the-update-button-installer-and-pi-image). `PALAIA_FRESH=1` starts from scratch instead: it stops palaia, backs
 up its data volume to `/var/backups/palaia/` (a `tar.gz` only root can read,
-checked before anything is deleted), then deletes palaia's container and its
-data volume, and nothing else; if the backup fails, nothing is deleted and
-palaia runs on. A data folder instead of a volume is refused before anything
-changes. The backup restores like any other (see the docs' "Back up and
-restore").
+checked and synced to the disk before anything is deleted), then deletes
+palaia's container and its data volume, and nothing else; if the backup
+fails, nothing is deleted and palaia runs on. A data folder instead of a
+volume is refused before anything changes. The backup restores like any
+other (see the docs' "Back up and restore").
 
 A key instead of the page: put the auth key in a file only root can read and
 pass `PALAIA_TSKEY_FILE=/path`. Tailscale reads it from there
@@ -194,14 +214,84 @@ The dashboard port is published on the tailnet address only (8420, and port 80
 there too when it is free — see "Opening it by name" below), plus two
 loopback-only ports for a tunnel on the server itself: `127.0.0.1:8422`, the
 cloud entry, and `127.0.0.1:8420`, the whole hub (for the deliberate "open"
-mode). An active `ufw` gets palaia's own rule for the tailnet and no other
-change. An inactive one is switched on only with `PALAIA_FIREWALL=on` (the
-setup file sets it, on a server that runs nothing else yet), because on a
-server that already runs other services it would cut them off; SSH is let in
-first. The installer counts as done only when the hub's own health check answers
+mode). An active `ufw` stays exactly as it is: the hub needs no rule there,
+since Docker forwards its ports to the tailnet address before `ufw` sees them.
+An inactive one is switched on only when a new server is secured (below) or
+with `PALAIA_FIREWALL=on`, SSH let in first. The installer counts as done only when the hub's own health check answers
 through the container's front door; otherwise it prints the hub's last log lines.
 The hub is reachable from your own devices on the tailnet and nowhere else;
 with cloud access on, the internet sees the AI connection only.
+
+**Securing a new server** (issue #823). Whoever sets palaia up on a server that
+ran nothing before relies on palaia for its safety. The check's `server:` line
+says whether a server is new: only SSH and the system's own services; no
+firewall on, and `ufw` (on or off, or its files left behind) as its package
+ships it; no account besides the provider's; SSH as the system ships it (the
+cloud image's `60-cloudimg-settings.conf` and cloud-init's `50-cloud-init.conf`
+only with exactly what the image or cloud-init write there); no container and
+no web server. Anything else is "already set up" (left as it is) or "not sure"
+(counts as set up unless you say it is new); palaia's own traces never count.
+No provider web console is assumed anywhere. On a new server the install guide
+asks once and, after a yes, runs the installer's steps (`PALAIA_HARDEN=<step>`,
+each safe to run again), each and the install through the provider's login
+(your own account's `sudo` asks for its password):
+
+1. `prepare` — your own account (`PALAIA_HARDEN_USER`, with sudo) with the
+   public key from your computer (`PALAIA_HARDEN_KEY`; the two go only
+   together), also put on the provider's account, which stays; automatic
+   security updates (`unattended-upgrades`); fail2ban against password
+   guessing; `ufw` on, letting in only `tailscale0`, Tailscale's port
+   `41641/udp` and SSH. palaia records that the firewall is its own before it
+   changes anything, so a run that stopped halfway goes on where it stopped; it
+   never resets `ufw`. A rule someone adds to it later stays, and `prepare` run
+   again and `PALAIA_CHECK=1` name it, as they name a default that lets in what
+   no rule turns away and rule files changed from how `ufw` ships them. It
+   counts as done only once all of this is in place. An
+   `ufw` that is off but not as its package ships it (rules, before/after rules
+   or settings someone made) stops it before any change. You set the account's
+   password in a password window (`setup-key.sh --password <account>`, handed
+   to `chpasswd` over the login; nothing stores it).
+2. `keyonly` — once `prepare` is done, that account has a password and it
+   logged in with its key: writes
+   `/etc/ssh/sshd_config.d/00-palaia-hardening.conf` (it sorts before the
+   cloud image's `50-cloud-init.conf`, so its values win:
+   `PasswordAuthentication no`, `KbdInteractiveAuthentication no`,
+   `PermitRootLogin no`, or `prohibit-password` when the provider's account is
+   root), checks what SSH would really use with `sshd -T -C` for your account,
+   the provider's and root, from a tailnet address and a public one, and
+   reloads SSH. A `Match` block that can let passwords back in stops it before
+   any change; anything failing takes the drop-in out again. SSH stays open to
+   the internet, by key only.
+
+Then the guide asks once whether SSH should stay reachable from the internet
+with your key, and recommends keeping it: if Tailscale ever fails, your key
+still gets you in. No opinion keeps it. Only to close it:
+
+3. `close` — only after `keyonly`, with SSH still as it left it, `ufw` holding
+   exactly palaia's rules and default policy (anything else, or no answer from
+   `ufw`, stops it), a login of your account over Tailscale, and nothing else
+   listening on a public address: saves the firewall, arms an undo timer
+   (`palaia-harden-undo.timer`, 10 minutes, also after a reboot), takes SSH out
+   of the firewall and checks that exactly palaia's rules without SSH are left.
+   Anything failing puts the firewall back. Only then it marks sshd's log: only
+   a login after that mark, on a connection made after it, counts.
+4. `confirm` — after such a login over Tailscale, with SSH and the firewall
+   still as `close` left them: the undo goes. Without it, the timer (`undo`,
+   which runs before anything that asks Docker) puts the firewall back as
+   `close` found it (SSH open to the internet, key only), and ends only once
+   that is done; a failed or hung run is retried every minute.
+
+**Without a key** (no terminal on your computer, or the setup file without a
+key) only `prepare` runs, without an account: automatic updates, fail2ban and
+`ufw` letting in only SSH and Tailscale. SSH keeps password login, so anyone on
+the internet can still try to guess the password; nothing closes. Finish it
+later from a computer with a terminal: `prepare` with your account and key,
+then `keyonly`.
+
+palaia's AI-tools helper then runs as its own system user. Afterwards you log
+in as your account with your key, over the internet or, if you closed SSH, over
+Tailscale only. `/etc/palaia/hardening` records how far securing got. Without
+a yes, nothing of this happens and SSH stays open to the internet.
 
 **Opening it by name** (issues #619, #620). The installer's last line and the
 setup page's "Done" screen give palaia's address on the tailnet as a name, not
@@ -264,11 +354,12 @@ volume backup tooling all work exactly as they do for the compose or
 one-liner install.
 
 **Updating.** The file runs its install step only until it has finished
-once. To update the hub afterward, connect over the
-tailnet (SSH, or Tailscale SSH if you enabled it) and use the same two
-commands any other install uses — `docker pull` the new image tag, then
-recreate the container — or run `palaia update` from the dashboard's
-own update banner (see "Updates" above); nothing here needs re-pasting.
+once. It installs with `get-palaia.sh`, so the server updates like every
+installer install: **Update now** in the dashboard's update notice or
+Settings › Updates. Where that button is missing, the dashboard shows the
+one line to run on the server (over the tailnet with SSH, or the
+provider's console), `curl -fsSL https://get.palaia.ai | sh` with this
+install's options; nothing here needs re-pasting.
 
 **Reboots.** The container is bound to the server's tailnet address, so
 after a reboot it can only start once `tailscaled` has that address. The
@@ -343,7 +434,13 @@ palaia never reads, copies or stores them.
   `palaia-tools`, home `/var/lib/palaia-tools/home` (only that user may enter
   it); tools installed from the dashboard land there. A run as root alone (the
   update button's, a root shell) keeps the user the run before chose; a run
-  with `sudo` from another account moves the helper to that account.
+  with `sudo` from another account moves the helper to that account. On a
+  server palaia secures (issue #823) it always runs as `palaia-tools`,
+  whoever ran the installer. When that moves a helper that ran as your
+  account, the installer installs the tools from your home again for
+  `palaia-tools`; your sign-ins stay with your account (palaia never reads
+  or copies them), so the end of the install and the dashboard (Overview,
+  Settings › AI tools) name the tools to sign in to again (issue #826).
 - **How the hub reaches it.** A Unix socket, `/var/lib/palaia-tools/helper.sock`
   (systemd `palaia-tools.socket`, which starts `palaia-tools.service` on the
   first request): no TCP port, nothing on the network. The socket belongs to
@@ -376,7 +473,8 @@ Multi-stage build (`Dockerfile`):
 1. **web-build** — builds `v3/web` (Vite) into a static `dist/`. Kept
    generic on purpose: the dashboard is still a skeleton (SPEC-109 lands the
    real app); this stage just builds whatever `npm run build` currently
-   produces.
+   produces. Built once, on the build machine, and copied into both the
+   amd64 and the arm64 image (it is platform-independent).
 2. **hub-build** — installs the `palaia` package from the `v3` uv
    workspace into a venv, `--no-dev`.
 3. **runtime** — `python:3.12-slim` + `nginx-light` as the single public
@@ -403,11 +501,16 @@ folders out: a restored hub downloads the model again on first use.
 ## Importing memory from another tool (issue #739)
 
 Most exports go in through the dashboard: **Memories › Import** takes a zip
-of up to 16 MB, shows what would be created and what cannot be taken, and
-imports on your go. A connected AI tool can do the same through the import
-tools (see [`docs/import-mappings.md`](../docs/import-mappings.md#ways-to-run-an-import)).
-For a bigger export, run the `palaia import` command inside the container.
-It reads a zip, so zip a folder export first.
+or one export file of up to 8 GB (issue #782), uploads it in chunks to the
+data volume (`/data/import-jobs/`), checks the free disk space first, shows
+what would be created and what cannot be taken, and imports on your go. The
+import runs as a job of the hub: closing the browser stops nothing, a
+restart or update of the container resumes it without duplicates, and its
+end is reported in the notifications. A connected AI tool can do the same
+through import sessions (see
+[`docs/import-mappings.md`](../docs/import-mappings.md#ways-to-run-an-import)).
+Without the dashboard, run the `palaia import` command inside the
+container. It reads a zip, so zip a folder export first.
 
 ```bash
 # 1. Find the folder of the memory to import into (one name/path pair per memory).
@@ -483,8 +586,7 @@ CI smoke test, or a host where mDNS is administratively blocked).
 
 ## Updates (SPEC-501)
 
-"Self-update" inside a container is honestly pull-and-recreate — a
-container cannot portably do that to itself, and this SPEC does not
+A container cannot portably replace itself, and this SPEC does not
 pretend otherwise. What it does ship:
 
 - **The update channel** (amendment 2026-12-09) — the user's own setting,
@@ -516,19 +618,44 @@ pretend otherwise. What it does ship:
   every request again on its own. The same service backs the dashboard
   routes (`GET /api/update/status`, `PUT /api/update/channel`,
   `POST /api/update/install`) and the admin tools over MCP:
-  `v3/server/src/palaia_hub/update_service.py`. Without the updater
-  (compose, stores, older installs) the page shows the instructions
-  below.
+  `v3/server/src/palaia_hub/update_service.py`. The dashboard's update
+  banner has the same *Update now* (one shared flow,
+  `v3/web/src/routes/settings/updateFlow.ts`).
+- **Without the updater** (issue #822) the banner and Settings › Updates
+  show plain words and the one command that installs the update on this
+  kind of install, with a copy button
+  (`palaia_hub.update.update_guidance`). The kind comes from
+  `PALAIA_INSTALL`, which `get-palaia.sh` (`installer`), the Pi image's
+  `palaia.service` (`pi`) and the documented `docker run` commands and
+  `install.sh` (`docker`) set, or from `PALAIA_DEPLOYMENT` (`compose`, the
+  app stores). Not `PALAIA_DEPLOYMENT` for the first three: the installer
+  and the documented commands also start palaia 3.0.0-rc15 and older,
+  which refuse a `deployment` value they don't know; `PALAIA_INSTALL` they
+  ignore, and so does this palaia when its value is new to it. What each
+  kind gets:
+  - `installer`: `curl -fsSL https://get.palaia.ai | sh`, with the
+    install's own options (`PALAIA_INSTALL_OPTIONS`, from the installer;
+    never a key or code) and `PALAIA_CHANNEL=beta` for a test version. It
+    also installs the updater.
+  - `pi`: the updater's own steps as one line (pull the version, pin it in
+    `/etc/palaia/palaia.env`, restart `palaia` and `palaia-addons`), then
+    `palaia-updater-setup`, which turns the button back on.
+  - `docker`: `docker pull` of the offered tag, `docker rm -f palaia
+    palaia-addons`, and the Quick start pair with that tag — the Linux
+    form, or the Docker Desktop one when `PALAIA_CLOUD_BIND` is not
+    `127.0.0.1`. `install.sh` sets `docker` only when it runs that pair as
+    written (name, port, volume and image).
+  - `compose`: `docker compose pull && docker compose up -d`.
+  - App stores: the store's name; it updates palaia.
+  - `unknown`: the update section of the install guide.
 - **`palaia update`** — the compose helper (deliverable #4): edits
   the pinned image tag in a compose file to a different channel
-  (`--channel stable|beta`) and prints the two commands to actually
-  recreate the container:
+  (`--channel stable|beta`) and prints the one line that installs it:
   ```bash
   palaia update --channel stable --file docker-compose.yml
-  docker compose pull
-  docker compose up -d
+  docker compose pull && docker compose up -d
   ```
-  It never runs those two commands itself.
+  It never runs that line itself.
 - **Watchtower.** The image carries
   `com.centurylinklabs.watchtower.enable=true`
   ([label docs](https://containrrr.dev/watchtower/container-selection/))
@@ -628,8 +755,16 @@ Published by `.github/workflows/v3-release.yml`:
 | Tag | Trigger |
 |---|---|
 | `edge` | a manual run of the workflow on `main` (`workflow_dispatch`) — not built on every merge |
-| `v3.<version>`, `<version>` and `stable` | a `v3.*` git tag (the bare `<version>` tag is docker's usual form for pinning a release) |
-| `beta` | any pre-release git tag — `v3.*-*` with a SemVer suffix (`-rc1`, `-beta2`, `-alpha1`, `-dev1`) — and a final release whose version is newer than the one `beta` carries (amendment 2026-12-09: `beta` means the newest of both, also for a plain `docker pull`; `v3/tools/beta_follows_release.py`) |
+| `v3.<version>` and `<version>` | a `v3.*` git tag (the bare `<version>` tag is docker's usual form for pinning a release) |
+| `stable` | a final release tag (`v3.*` without a SemVer suffix) whose version is newer than the one `stable` carries |
+| `beta` | any `v3.*` git tag whose version is newer than the one `beta` carries: a test version (`-rc1`, `-beta2`, `-alpha1`, `-dev1`: any SemVer suffix) or a final release (amendment 2026-12-09: `beta` means the newest of both, also for a plain `docker pull`) |
+
+`stable` and `beta` move only forward, in the workflow's `promote` job:
+after the build's checks passed, one release at a time, each reading the
+channel again right before it moves it, so two release builds running side
+by side never move a channel back (issue #805;
+`v3/tools/beta_follows_release.py`). A channel given by hand when the
+workflow is run on a release tag is pushed as given.
 
 Images are `linux/amd64` and `linux/arm64` (Raspberry-class hosts —
 verified in CI via QEMU emulation, per the SPEC's acceptance criteria).
@@ -654,7 +789,7 @@ Recommended check, on a fresh Linux VM with only Docker installed:
 docker build -f v3/deploy/Dockerfile -t palaia:local .
 docker images palaia:local            # check compressed size < 400MB
 docker run -d --name palaia -p 8420:8420 -v palaia_home:/data -v palaia_addons_control:/run/palaia-addons palaia:local
-docker run -d --name palaia-addons --entrypoint palaia --workdir / --user 0:0 --network none -v /var/run/docker.sock:/var/run/docker.sock -v palaia_addons_control:/run/palaia-addons -e PALAIA_HUB_CONTAINER=palaia --cap-drop ALL --cap-add CHOWN --read-only --tmpfs /tmp palaia:local supervisor
+docker run -d --name palaia-addons --entrypoint palaia --workdir / --user 0:0 --network none -v /var/run/docker.sock:/var/run/docker.sock -v palaia_addons_control:/run/palaia-addons -e PALAIA_HUB_CONTAINER=palaia --health-cmd "grep -qF /run/palaia-addons/supervisor.sock /proc/net/unix" --health-interval 30s --health-timeout 5s --health-start-period 10s --health-retries 3 --cap-drop ALL --cap-add CHOWN --read-only --tmpfs /tmp palaia:local supervisor
 docker inspect --format '{{.State.Running}}' palaia-addons   # "true": the add-on supervisor is up
 curl -f http://localhost:8420/api/health  # {"status": "ok", ...}
 docker inspect --format '{{.State.Health.Status}}' palaia   # "healthy" once past start_period

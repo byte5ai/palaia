@@ -116,6 +116,41 @@ def _flag_values(args: list[str], flag: str) -> list[str]:
 
 
 @pytest.mark.parametrize("name", ["Ubuntu 24.04.3 LTS", "Docker Desktop"])
+def test_the_hub_says_it_was_started_with_the_docker_commands(tmp_path: Path, name: str) -> None:
+    """#822: this script runs the documented `docker run` pair, so the hub
+    hands out those commands when an update is due. PALAIA_INSTALL, never
+    PALAIA_DEPLOYMENT, which palaia 3.0.0-rc15 and older refuse."""
+    runs, result = _run_all(tmp_path, name)
+    assert result.returncode == 0, result.stdout + result.stderr
+    hub, sup = runs
+    assert "PALAIA_INSTALL=docker" in _flag_values(hub, "-e")
+    assert not any("PALAIA_INSTALL" in arg or "PALAIA_DEPLOYMENT" in arg for arg in sup)
+    assert not any("PALAIA_DEPLOYMENT" in arg for arg in hub)
+
+
+@pytest.mark.parametrize(
+    "option",
+    [
+        {"PALAIA_CONTAINER_NAME": "hub"},
+        {"PALAIA_INSTALL_PORT": "9420"},
+        {"PALAIA_VOLUME": "my_palaia"},
+        {"PALAIA_IMAGE": "registry.example/palaia:beta"},
+    ],
+)
+def test_with_other_names_the_hub_is_not_told_the_documented_commands(
+    tmp_path: Path, option: dict[str, str]
+) -> None:
+    """#822: the dashboard's commands for a `docker` install start a hub
+    named palaia on port 8420 with the palaia_home volume; another name,
+    port, volume or image would make them start a different palaia, so the
+    hub links the update guide instead."""
+    runs, result = _run_all(tmp_path, "Ubuntu 24.04.3 LTS", **option)
+    assert result.returncode == 0, result.stdout + result.stderr
+    hub, _sup = runs
+    assert not any("PALAIA_INSTALL" in arg for arg in hub)
+
+
+@pytest.mark.parametrize("name", ["Ubuntu 24.04.3 LTS", "Docker Desktop"])
 def test_the_add_on_supervisor_starts_with_get_palaia_shs_flags(tmp_path: Path, name: str) -> None:
     runs, result = _run_all(tmp_path, name)
     assert result.returncode == 0, result.stdout + result.stderr

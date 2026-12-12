@@ -1,7 +1,7 @@
 """One HTTP GET whose body is capped *while it is read* (issue #353).
 
 Every outbound fetch the hub makes to a host it does not control — the
-official registry, the curated index, the update check — is size-capped.
+curated index, the update check — is size-capped.
 Until this module the cap was enforced after ``await client.get(...)`` had
 already buffered the whole body: a host answering with gigabytes made the
 hub hold gigabytes, then reject them. Now the response is streamed; the

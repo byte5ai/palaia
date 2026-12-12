@@ -142,10 +142,47 @@ export interface CloseVaultResult {
 }
 
 /** `GET /api/vaults/import-sources` — `palaia_hub.import_api.ImportSourcesOut`
- * (issue 739): the tools an import can read, and the upload cap in bytes. */
+ * (issue 739, 782): the tools an import can read, the largest import in
+ * bytes (the hub checks its free disk space on top) and the upload's chunk size. */
 export interface ImportSources {
   sources: { name: string; label: string }[];
   max_upload_bytes: number;
+  chunk_bytes: number;
+}
+
+/** Counts of an import job's preview or apply. */
+export interface ImportCounts {
+  created: number;
+  already_imported: number;
+  not_written: number;
+  unmappable: number;
+  total: number;
+}
+
+/** `palaia_hub.import_api.ImportJobOut` (issue 782): one import, run by the
+ * hub independent of the browser — the upload, the preview, the apply. */
+export interface ImportJob {
+  id: string;
+  vault: string;
+  source: string;
+  transport: "upload" | "session";
+  origin: string;
+  state: "open" | "previewing" | "queued" | "running" | "done" | "failed" | "cancelled";
+  upload_name: string;
+  upload_size: number;
+  upload_received: number;
+  staged: boolean;
+  staged_files: number;
+  done: number;
+  total: number;
+  detected_source: string | null;
+  preview_counts: ImportCounts | null;
+  counts: ImportCounts | null;
+  error: string | null;
+  candidates: { name: string; label: string }[] | null;
+  resumed: number;
+  created_at: string;
+  finished_at: string | null;
 }
 
 /** One source file's outcome — `palaia_hub.gateway.vault_protocol.
@@ -174,38 +211,6 @@ export interface ImportReport {
   total: number;
   items: ImportReportItem[];
   skipped: { source_path: string; reason: string }[];
-}
-
-/** What a 409 from the import says: the files match these sources equally
- * well, so the person picks one. */
-export interface ImportAmbiguity {
-  detail: string;
-  candidates: { name: string; label: string }[];
-}
-
-/** The choices an import upload carries as query parameters. */
-export interface ImportChoice {
-  source: string;
-  filename?: string;
-}
-
-/** One line of the apply's stream: progress, the report, or a failure. */
-type ImportStreamLine =
-  | { done: number; total: number }
-  | { report: ImportReport }
-  | { error: string };
-
-/** The apply's stream ended without a report: the hub failed half-way
- * (`reason` says how), or the connection dropped (`reason` is null; the hub
- * may still be importing). Items written before stay imported. */
-export class ImportInterruptedError extends Error {
-  readonly reason: string | null;
-
-  constructor(reason: string | null) {
-    super(reason ?? "the import's connection ended before its report");
-    this.name = "ImportInterruptedError";
-    this.reason = reason;
-  }
 }
 
 export interface NoteSummary {
@@ -567,8 +572,11 @@ export interface NotificationRecord {
  * `palaia_hub.market.models.MarketEntry`. */
 export type MarketEntryKind =
   "remote" | "container" | "mcpb" | "skill" | "plugin";
-export type MarketProvenance = "registry" | "curated" | "manual";
-export type MarketSourceType = "registry_ref" | "image" | "url";
+/** `curated`: palaia's official add-ons (bundled with the release) or the
+ * signed index this hub follows; `manual`: added here by hand. The official
+ * MCP registry is no source (owner decision 2026-12-12, SPEC-303). */
+export type MarketProvenance = "curated" | "manual";
+export type MarketSourceType = "image" | "url";
 
 export interface MarketSourceLocator {
   type: MarketSourceType;
@@ -621,16 +629,18 @@ export interface MarketSearchResult {
 /** What installing an entry would actually run or connect to (issue 349) —
  * the consent screen shows it before asking, and the token the hub issues
  * is bound to `plan_hash`: an install whose plan no longer matches is
- * refused with a 409. */
+ * refused with a 409. The hash covers the target, the permissions and which
+ * settings are secrets, so the consent screen renders all three from here. */
 export interface PlanPreview {
-  kind: "stdio" | "http" | "container";
-  /** `stdio`: the exact executable and its arguments. */
-  command: string | null;
-  args: string[];
+  kind: "http" | "container";
   /** `http`: the address the hub will connect to. */
   url: string | null;
   /** `container`: the image that will be pulled and run. */
   image: string | null;
+  /** The permissions the entry declares. */
+  permissions: string[];
+  /** The settings form to show. */
+  config_schema: MarketConfigSchema | null;
   plan_hash: string;
 }
 
@@ -773,6 +783,38 @@ export interface InboxItem {
 
 export interface EnvelopeDetailResult {
   item: InboxItem;
+}
+
+/** SPEC-705's Devices screen and confirm page — hand-written like the
+ * Telegram types above; mirrors `palaia_hub.devices.api`. No field here can
+ * carry a device key or a device code: the hub never sends either to the
+ * dashboard. Times are epoch seconds. */
+export interface DeviceRow {
+  id: string;
+  name: string;
+  /** `<os>-<arch>`, e.g. `darwin-arm64`. */
+  platform: string;
+  signed_in_at: number;
+  last_used_at: number | null;
+}
+
+export type DeviceSignInState = "pending" | "approved" | "denied" | "used";
+
+export interface DeviceSignIn {
+  /** `ABCD-EFGH`, as the device shows it. */
+  user_code: string;
+  name: string;
+  platform: string;
+  requested_at: number;
+  expires_at: number;
+  state: DeviceSignInState;
+}
+
+export interface DevicesView {
+  devices: DeviceRow[];
+  pending: DeviceSignIn[];
+  /** "Add a device": one line per system, for this hub's address. */
+  add: { hub_url: string; unix: string; windows: string };
 }
 
 /** Issue 439's Telegram panel and issue 463's editor — hand-written for
@@ -956,6 +998,15 @@ export interface BackupTargetsResponse {
   targets: BackupTargetInfo[];
   /** `null` when `backup.interval_hours` is not set. */
   schedule: BackupSchedule | null;
+  /** SPEC-705: whether a backup password is set (archives are encrypted). */
+  password_set?: boolean;
+}
+
+/** SPEC-705: what the hub says about the backup password — whether one is
+ * set and since when, never the password or a key. */
+export interface BackupPasswordStatus {
+  set: boolean;
+  set_at: string | null;
 }
 
 /** Issue 438: a vault pushed to a git repository the owner names. Mirrors
@@ -1018,6 +1069,7 @@ export type AiToolName = "claude" | "codex" | "agy" | "grok";
 export type AiToolState =
   | "not_installed"
   | "signed_out"
+  | "sign_in_unknown"
   | "signed_in"
   | "cannot_confine"
   | "checking";
@@ -1047,6 +1099,16 @@ export interface AiToolsHelper {
   mem_mb: number;
 }
 
+/** Securing the server moved the AI tools to palaia's own user (issue
+ * 826): their sign-ins stayed with the account they ran as before. */
+export interface AiToolsMoved {
+  /** The account the tools ran as before. */
+  from_user: string;
+  /** In `AiToolsView`: the tools still to install or sign in to. From
+   * `GET /api/ai-tools/moved`: every tool that account had. */
+  tools: AiToolName[];
+}
+
 export interface AiToolsView {
   /** False where this install has no helper (compose and store installs,
    * or the installer's option was declined). */
@@ -1054,6 +1116,8 @@ export interface AiToolsView {
   reason: string | null;
   helper: AiToolsHelper | null;
   tools: AiToolRow[];
+  /** Set while tools a move left behind still need installing or signing in. */
+  moved?: AiToolsMoved | null;
 }
 
 /** One line of an install's streamed answer. */
@@ -1100,7 +1164,8 @@ export interface ModelView {
   tool: AiToolName | null;
   api: (ModelApiSettings & { has_key: boolean }) | null;
   providers: ModelProvider[];
-  usage: ModelUsage;
+  /** `null` when the hub cannot read its spending record (`model_usage.json`). */
+  usage: ModelUsage | null;
   /** `curator.runner_command` is set in config.yaml and wins. */
   runner_override: boolean;
   curator_active: boolean;
@@ -1210,31 +1275,6 @@ async function failWith(path: string, response: Response): Promise<never> {
     if (signInUrl) redirectToSignIn(signInUrl);
   }
   throw new ApiError(path, response.status, body);
-}
-
-/**
- * Send a file as the body and read the answer as JSON lines, handing each to
- * `onLine` as it arrives (the import's apply streams its progress, issue
- * 739). Refusals throw `ApiError` like every other call.
- */
-async function postFileForLines(
-  path: string,
-  upload: { data: Blob; contentType: string },
-  onLine: (line: unknown) => void,
-): Promise<void> {
-  const headers: Record<string, string> = {
-    Accept: "application/x-ndjson",
-    "Content-Type": upload.contentType,
-  };
-  const token = readCookie(CSRF_COOKIE);
-  if (token) headers[CSRF_HEADER] = token;
-  const response = await fetch(`${API_BASE}${path}`, {
-    method: "POST",
-    headers,
-    body: upload.data,
-  });
-  if (!response.ok) await failWith(path, response);
-  await readLines(response, onLine);
 }
 
 /** `POST` with no body and read the answer as JSON lines (an AI tool's
@@ -1403,6 +1443,110 @@ function queryString(
  * stale. */
 let infoInFlight: Promise<InfoResponse> | null = null;
 
+/** SPEC-705: `/api/credentials` (`palaia_hub.credentials.api`). Hand-written
+ * like the Telegram types: the schema generator's hub has no credential
+ * service. No field here can carry a credential's value: the one place a
+ * value travels is `setCredentialValue`'s request body, and nothing returns
+ * it. */
+export interface CredentialField {
+  key: string;
+  label: string;
+}
+
+export interface CredentialRule {
+  id: string;
+  method: string;
+  path_prefix: string;
+  action: "allow" | "block" | "limit";
+  per_day: number | null;
+  used_today: number;
+}
+
+export type CredentialRuleInput = Omit<CredentialRule, "used_today" | "id"> & { id?: string };
+
+export interface CredentialGrant {
+  kind: "device" | "profile";
+  id: string;
+}
+
+export interface Credential {
+  name: string;
+  purpose: string;
+  preset: string;
+  fields: CredentialField[];
+  hosts: string[];
+  path_prefixes: string[];
+  headers: { name: string; template: string }[];
+  query_param: string | null;
+  env: { name: string; placeholder: string }[];
+  rules: CredentialRule[];
+  grants: CredentialGrant[];
+  paused: boolean;
+  size_limit_mb: number;
+  has_value: boolean;
+  value_set_at: number | null;
+  created_at: number;
+  updated_at: number;
+  dashboard_url: string;
+}
+
+export interface CredentialPreset {
+  id: string;
+  label: string;
+  description: string;
+  fields: CredentialField[];
+  hosts: string[] | null;
+  header: string;
+  editable_header: boolean;
+  editable_env: boolean;
+  env: string[];
+}
+
+export interface CredentialDevice {
+  id: string;
+  name: string;
+  platform: string;
+}
+
+export interface CredentialsOverview {
+  credentials: Credential[];
+  presets: CredentialPreset[];
+  devices: CredentialDevice[];
+  backup_password_set: boolean;
+  backup_password_url: string;
+  max_size_limit_mb: number;
+}
+
+export interface CreateCredentialRequest {
+  name: string;
+  preset: string;
+  purpose?: string;
+  hosts?: string[];
+  path_prefixes?: string[];
+  header_name?: string;
+  env?: string[];
+  size_limit_mb?: number;
+}
+
+export type UpdateCredentialRequest = Partial<Omit<CreateCredentialRequest, "name" | "preset">>;
+
+export interface CredentialJournalEntry {
+  ts: number;
+  credential: string;
+  caller_kind: string;
+  caller_id: string;
+  caller_name: string;
+  method: string;
+  host: string;
+  path: string;
+  status: number | null;
+  outcome: "used" | "refused" | "failed";
+  reason: string;
+  bytes_sent: number;
+  bytes_received: number;
+  via: "device" | "mcp";
+}
+
 export const api = {
   health: () => getJson<HealthResponse>("/api/health"),
   info: (): Promise<InfoResponse> => {
@@ -1476,6 +1620,22 @@ export const api = {
    * written; 500 with the reason when the folder could not take it. */
   runBackupTarget: (name: string) =>
     postJson<BackupRunResult>(`/api/backup/targets/${seg(name)}/run`, {}),
+  /** SPEC-705: whether a backup password is set. */
+  backupPassword: () => getJson<BackupPasswordStatus>("/api/backup/password"),
+  /** SPEC-705: the first backup password. 409 when one is set. */
+  setBackupPassword: (password: string) =>
+    putJson<BackupPasswordStatus>("/api/backup/password", { password }),
+  /** SPEC-705: a new password for the same key; 400 when the current one is wrong. */
+  changeBackupPassword: (currentPassword: string, newPassword: string) =>
+    postJson<BackupPasswordStatus>("/api/backup/password/change", {
+      current_password: currentPassword,
+      new_password: newPassword,
+    }),
+  /** SPEC-705: a lost password, replaced by a new key for new backups only. */
+  replaceBackupPassword: (newPassword: string) =>
+    postJson<BackupPasswordStatus>("/api/backup/password/replace", {
+      new_password: newPassword,
+    }),
   /** Issue 438: every vault and the git repository it is pushed to, if any.
    * 404 on a hub without a secret store (nowhere to keep the token). */
   listVaultRemotes: () =>
@@ -1558,38 +1718,36 @@ export const api = {
     getJson<IndexStatus>(`/api/vaults/${seg(vaultKey)}/index_status`),
   /** Issue 739: the import screen's choices — sources and upload cap. */
   importSources: () => getJson<ImportSources>("/api/vaults/import-sources"),
-  /** Issue 739: what importing this zip into `vaultKey` would do; writes
-   * nothing. 409 carries an `ImportAmbiguity`, 413 says the zip is too big. */
-  importPreview: (vaultKey: string, file: Blob, options: ImportChoice) =>
-    request<ImportReport>(
-      `/api/vaults/${seg(vaultKey)}/import/preview${queryString({ ...options })}`,
-      { method: "POST", upload: { data: file, contentType: "application/zip" } },
-    ),
-  /** Issue 739: import it. `onProgress` hears each item as the hub writes it;
-   * the promise ends with the report. Refused like the preview; a stream
-   * that ends without a report throws `ImportInterruptedError`. */
-  importApply: async (
+  /** Issue 782: the memory's import jobs, newest first. */
+  importJobs: (vaultKey: string) =>
+    getJson<ImportJob[]>(`/api/vaults/${seg(vaultKey)}/import/jobs`),
+  /** Issue 782: a new import of one file (a zip or one export file). 413 over
+   * the cap, 507 when the hub's disk has no room for it. */
+  createImportJob: (
     vaultKey: string,
-    file: Blob,
-    options: ImportChoice,
-    onProgress?: (done: number, total: number) => void,
-  ): Promise<ImportReport> => {
-    const path = `/api/vaults/${seg(vaultKey)}/import/apply${queryString({ ...options })}`;
-    let report: ImportReport | null = null;
-    let failure: string | null = null;
-    await postFileForLines(
-      path,
-      { data: file, contentType: "application/zip" },
-      (line) => {
-        const value = line as ImportStreamLine;
-        if ("report" in value) report = value.report;
-        else if ("error" in value) failure = value.error;
-        else onProgress?.(value.done, value.total);
-      },
-    );
-    if (report) return report;
-    throw new ImportInterruptedError(failure);
-  },
+    body: { source: string; filename: string; size: number; exported_at?: string },
+  ) => postJson<ImportJob>(`/api/vaults/${seg(vaultKey)}/import/jobs`, body),
+  /** Issue 782: one chunk of the upload at `offset`. 409 carries the job,
+   * whose `upload_received` says where the upload stands. */
+  uploadImportChunk: (jobId: string, offset: number, chunk: Blob) =>
+    request<ImportJob>(`/api/import/jobs/${seg(jobId)}/upload${queryString({ offset })}`, {
+      method: "PUT",
+      upload: { data: chunk, contentType: "application/octet-stream" },
+    }),
+  importJob: (jobId: string) => getJson<ImportJob>(`/api/import/jobs/${seg(jobId)}`),
+  /** Issue 782: start the preview (it runs on the hub; poll the job). */
+  previewImportJob: (jobId: string, source?: string) =>
+    postJson<ImportJob>(
+      `/api/import/jobs/${seg(jobId)}/preview${queryString({ source: source ?? "" })}`,
+      {},
+    ),
+  /** Issue 782: start the import (it runs on the hub, also with the browser closed). */
+  startImportJob: (jobId: string) =>
+    postJson<ImportJob>(`/api/import/jobs/${seg(jobId)}/start`, {}),
+  importJobReport: (jobId: string, kind: "preview" | "apply") =>
+    getJson<ImportReport>(`/api/import/jobs/${seg(jobId)}/report${queryString({ kind })}`),
+  cancelImportJob: (jobId: string) =>
+    request<ImportJob>(`/api/import/jobs/${seg(jobId)}`, { method: "DELETE" }),
 
   // ---- SPEC-504: the local-only first-run funnel ----
   funnelStatus: () => getJson<FunnelStatus>("/api/funnel/status"),
@@ -1892,6 +2050,23 @@ export const api = {
    * can refetch it on every `telegram.*` event. 404 only from a hub older
    * than issue 463, which mounted the panel only with a `telegram:`
    * section. */
+  // SPEC-705: credentials. Values go in through `setCredentialValue` only.
+  credentials: () => getJson<CredentialsOverview>("/api/credentials"),
+  createCredential: (body: CreateCredentialRequest) =>
+    postJson<Credential>("/api/credentials", body),
+  updateCredential: (name: string, body: UpdateCredentialRequest) =>
+    patchJson<Credential>(`/api/credentials/${seg(name)}`, body),
+  setCredentialValue: (name: string, values: Record<string, string>) =>
+    putJson<Credential>(`/api/credentials/${seg(name)}/value`, { values }),
+  setCredentialGrants: (name: string, grants: CredentialGrant[]) =>
+    putJson<Credential>(`/api/credentials/${seg(name)}/grants`, { grants }),
+  setCredentialRules: (name: string, rules: CredentialRuleInput[]) =>
+    putJson<Credential>(`/api/credentials/${seg(name)}/rules`, { rules }),
+  setCredentialPaused: (name: string, paused: boolean) =>
+    putJson<Credential>(`/api/credentials/${seg(name)}/paused`, { paused }),
+  deleteCredential: (name: string) => deleteRequest(`/api/credentials/${seg(name)}`),
+  credentialJournal: (limit = 100) =>
+    getJson<CredentialJournalEntry[]>(`/api/credentials/journal?limit=${limit}`),
   telegramStatus: () => getJson<TelegramStatus>("/api/telegram/status"),
   /** The panel's one outbound call: ask Telegram whether this bot's token
    * works. A refused token is a 200 with `last_check.ok === false`. */
@@ -1924,6 +2099,9 @@ export const api = {
   aiTools: () => getJson<AiToolsView>("/api/ai-tools"),
   /** Detect again, skipping the helper's cache ("Check again"). */
   refreshAiTools: () => postJson<AiToolsView>("/api/ai-tools/refresh", {}),
+  /** The installer's note on a move of the tools (issue 826), read without
+   * asking the helper; `null` when nothing moved. */
+  aiToolsMoved: () => getJson<AiToolsMoved | null>("/api/ai-tools/moved"),
   /** Run the tool's official installer; its output arrives line by line. */
   installAiTool: (tool: AiToolName, onLine: (line: AiToolInstallLine) => void) =>
     postForLines(`/api/ai-tools/${seg(tool)}/install`, (line) =>
@@ -1942,6 +2120,17 @@ export const api = {
   model: () => getJson<ModelView>("/api/model"),
   /** 409 with a plain reason when the tool is not usable or the key is missing. */
   updateModel: (body: ModelUpdate) => putJson<ModelView>("/api/model", body),
+  /** SPEC-705: signed-in devices, sign-ins waiting for the owner, and the
+   * "Add a device" lines. */
+  devices: () => getJson<DevicesView>("/api/devices"),
+  /** Sign a device out at once; its key is refused from the next request. */
+  revokeDevice: (id: string) => deleteRequest(`/api/devices/${seg(id)}`),
+  /** The confirm page: one sign-in by the code the device shows. */
+  deviceSignIn: (code: string) => getJson<DeviceSignIn>(`/api/devices/sign-ins/${seg(code)}`),
+  approveDeviceSignIn: (code: string) =>
+    postJson<DeviceSignIn>(`/api/devices/sign-ins/${seg(code)}/approve`, {}),
+  denyDeviceSignIn: (code: string) =>
+    postJson<DeviceSignIn>(`/api/devices/sign-ins/${seg(code)}/deny`, {}),
   /** The write-only secret store (SPEC-302): the one place a credential
    * travels inbound. The answer confirms *that* it was stored, never what. */
   storeSecret: (name: string, value: string) =>

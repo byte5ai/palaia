@@ -287,6 +287,41 @@ def test_damaged_zip_entry_is_reported_and_the_rest_read() -> None:
     assert "cannot read this zip entry" in load.skipped[0].reason
 
 
+def test_skipped_zip_entries_count_against_both_caps() -> None:
+    """Issue #777: an entry skipped as binary still took its time to unpack,
+    so a zip of nothing but binary entries ran past both caps unchecked."""
+    binary = b"\x00\x01" * 30  # 60 bytes, no text, a suffix that does not say so
+    many = _zip({f"blob{index}.dat": b"\x00" * 10 for index in range(4)})
+    with pytest.raises(ImportLimitError, match="more than 3 files"):
+        items_from_zip(many, limits=SMALL)
+    heavy = _zip({"a.dat": binary, "b.dat": binary})
+    with pytest.raises(ImportLimitError, match="of file content"):
+        items_from_zip(heavy, limits=SMALL)
+    # Under both caps the same entries are reported, as before.
+    load = items_from_zip(_zip({"a.dat": binary, "n.md": b"note"}), limits=SMALL)
+    assert [item.path for item in load.items] == ["n.md"]
+    assert [(skip.source_path, skip.reason) for skip in load.skipped] == [
+        ("a.dat", ATTACHMENT_REASON)
+    ]
+
+
+def test_zip_entries_named_as_binary_are_reported_without_unpacking() -> None:
+    """Pictures and documents are never imported: they are skipped by name,
+    so a large one neither costs time nor counts against the size cap."""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("photo.JPG", b"\0" * 900)
+        archive.writestr("notes/a.md", b"# A\n")
+    tight = ImportLimits(max_items=10, max_item_bytes=1024, max_total_bytes=500)
+
+    load = items_from_zip(buffer.getvalue(), limits=tight)
+
+    assert [item.path for item in load.items] == ["notes/a.md"]
+    assert [(skip.source_path, skip.reason) for skip in load.skipped] == [
+        ("photo.JPG", ATTACHMENT_REASON)
+    ]
+
+
 def test_not_a_zip_is_a_clear_error() -> None:
     with pytest.raises(ImportLimitError, match="not a readable zip"):
         items_from_zip(b"definitely not a zip", limits=ROOMY)

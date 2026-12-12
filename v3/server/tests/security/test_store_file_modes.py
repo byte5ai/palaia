@@ -34,9 +34,11 @@ from palaia_hub.automations.models import NotificationAction
 from palaia_hub.automations.outbox import AutomationOutbox
 from palaia_hub.automations.store import AutomationStore
 from palaia_hub.config import config_file_path, load_config
+from palaia_hub.devices.registry import DeviceRegistry
 from palaia_hub.directory.store import DirectoryStore
 from palaia_hub.hooks.outbox import HookOutbox
 from palaia_hub.hooks.store import HookStore
+from palaia_hub.market.cache import DiskCache
 from palaia_hub.market.installed_store import InstalledAddonRecord, InstalledAddonStore
 from palaia_hub.market.manual import ManualEntryStore
 from palaia_hub.mcpb.signing import signing_cert_paths
@@ -44,7 +46,6 @@ from palaia_hub.messenger.store import MessengerStore
 from palaia_hub.modes.audit import ModeAuditLog
 from palaia_hub.notifications.store import NotificationStore
 from palaia_hub.oauth.store import OAuthStore
-from palaia_hub.registry.cache import DiskCache
 from palaia_hub.security.files import DIR_MODE, FILE_MODE
 from palaia_hub.stash.store import StashStore
 from palaia_hub.upstream.secrets import SecretStore
@@ -114,6 +115,11 @@ def _exercise_every_store(home: Path) -> None:
     messenger = MessengerStore(home / "messenger.db")
     messenger.close()
 
+    # SPEC-705 device registry (signed-in devices and pending sign-ins)
+    devices = DeviceRegistry(home / "devices.sqlite3")
+    devices.start_sign_in("laptop", "linux-amd64")
+    devices.close()
+
     # SPEC-307 notification centre
     notifications = NotificationStore(home / "notifications.sqlite3")
     notifications.create(title="hello", body="a body")
@@ -146,7 +152,7 @@ def _exercise_every_store(home: Path) -> None:
             installed_at=0.0,
         )
     )
-    DiskCache(home / "registry_cache").set("https://registry.test/servers", {"servers": []})
+    DiskCache(home / "market_curated_cache").set("https://index.test/index.json", {"entries": []})
 
     # SPEC-205 mode-change audit log
     ModeAuditLog(home).record(

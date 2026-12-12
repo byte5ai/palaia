@@ -8,7 +8,7 @@ modified: '2025-02-11T00:00:00Z'
 origin: {client: palaia-import}
 status: uncurated
 capture_id: cap-455afcd55b
-import: {source: claude-ai, source_path: claude-memory.txt, source_key: 'memory:0a13a93d057d9828b5a2', exported: '2026-12-07T18:30:00Z', created_original: '2025-02-11', updated_original: '2025-02-11', line: 9, category: Writing preferences}
+import: {source: claude-ai, source_path: claude-memory.txt, source_key: 'memory:0a13a93d057d9828b5a2', exported: '2026-12-07T18:30:00Z', created_original: '2025-02-11', updated_original: '2025-02-11', line: 9, category: Writing preferences, content_digest: 29643a708377c1ac}
 ---
 
 Antworten bitte auf Deutsch, Code-Kommentare auf Englisch.

@@ -13,6 +13,10 @@ Every source resolves it in the same order (issue #740):
    ``journals/2026_12_08.md``);
 4. the file's modification time.
 
+A last change can't predate the creation: when it does, a guessed creation
+time (file name, mtime) gives way to a stated last change, otherwise the
+creation time wins (issue #764).
+
 Values are normalised to ISO 8601 UTC (``2026-12-08T09:30:00Z``, the
 engine's canonical form). When the conversion had to assume something — a
 bare date, a time without a zone — the source's own text is kept as well
@@ -36,9 +40,13 @@ if TYPE_CHECKING:
 CREATED_KEYS: tuple[str, ...] = ("created", "date")
 UPDATED_KEYS: tuple[str, ...] = ("updated", "modified")
 
+#: The origin of a creation time taken from the stated last change, when
+#: the only creation time found was a guess from after that change.
+FROM_UPDATED = "updated"
+
 #: Origins whose value is a guess rather than a recorded time; the note's
 #: ``import`` provenance names them so a reviewer can tell.
-WEAK_ORIGINS = frozenset({"filename", "mtime"})
+WEAK_ORIGINS = frozenset({"filename", "mtime", FROM_UPDATED})
 
 _FILENAME_DATE_RE = re.compile(r"(?<!\d)(\d{4})([-_.])(\d{2})\2(\d{2})(?!\d)")
 _SLASH_DATE_RE = re.compile(r"^(\d{4})/(\d{2})/(\d{2})")
@@ -55,7 +63,8 @@ class SourceTime:
 
     #: ISO 8601 UTC, seconds precision, ``Z`` suffix.
     value: str
-    #: ``frontmatter:<key>``, ``tool:<field>``, ``filename`` or ``mtime``.
+    #: ``frontmatter:<key>``, ``tool:<field>``, ``filename``, ``mtime``, or
+    #: ``updated`` for a creation time no later than the stated last change.
     origin: str
     #: The source's own text, kept when the conversion was ambiguous.
     original: str | None = None
@@ -180,9 +189,16 @@ def source_times(
     created = resolve(CREATED_KEYS, tool_created)
     updated = resolve(UPDATED_KEYS, tool_updated)
     if created is not None and updated is not None and updated.value < created.value:
-        # A later field cannot predate the creation; the creation time is
-        # the better-founded of the two (it came first in the order).
-        updated = created
+        # A change cannot predate the creation, so one of the two gives way.
+        # A guess (a date in the file name, the mtime) never overrides a time
+        # the item or its tool states (#764): a copied file's mtime is no
+        # reason to move a stated last change. The creation is then no later
+        # than that change. Otherwise the creation time wins, as it came
+        # first in the order.
+        if created.origin in WEAK_ORIGINS and updated.origin not in WEAK_ORIGINS:
+            created = SourceTime(value=updated.value, origin=FROM_UPDATED)
+        else:
+            updated = created
     return SourceTimes(created=created, updated=updated, unparsed=unparsed)
 
 
@@ -219,6 +235,7 @@ def _text(raw: Any) -> str:
 
 __all__ = [
     "CREATED_KEYS",
+    "FROM_UPDATED",
     "UPDATED_KEYS",
     "WEAK_ORIGINS",
     "SourceTime",

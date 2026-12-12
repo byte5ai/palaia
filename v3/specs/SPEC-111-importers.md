@@ -44,9 +44,13 @@ user's own files has no license implications — ADR-002.)
    agent three ways: the per-memory resource `guide://<vault key>/
    migration_guide` next to `ai_assistant_guide` (a profile mounts it as
    `guide://<namespace>/<vault key>/migration_guide`), the read-only tool
-   `<ns>_import_guide` (the same text; a model reaches tools in every
-   client, resources only where the app hands them over), and the skill
-   `clients/skills/palaia-migrate`, whose body is the guide verbatim. The
+   `<ns>_import_guide` (a model reaches tools in every client, resources
+   only where the app hands them over), and the skill
+   `clients/skills/palaia-migrate`. Since #742 the guide is a general part
+   plus one page per source with its own export steps
+   (`importers/guide_sources/<source>.md`): the resource serves all of it,
+   the tool the general part and, with `source`, that source's page, and the
+   skill's body is the general part verbatim, so it stays one loadable page. The
    server instructions carry a MIGRATION paragraph that names the tool and
    the resource in the words a user says it, in English and German ("bring
    my old memory into palaia", "Hol mein altes Gedächtnis nach palaia"); not
@@ -83,21 +87,34 @@ over the per-file cap become `SkippedItem`s with a reason (a `.zip` inside
 the import is one too: archives are never opened inside an import); VCS folders and
 OS clutter are left out silently; a zip that is the zip of one folder gives
 the same paths as that folder. Caps are `ImportLimits(max_items,
-max_item_bytes, max_total_bytes)` per transport (`CLI_LIMITS`,
-`BATCH_LIMITS`, `UPLOAD_LIMITS`); over a count or total cap is an
-`ImportLimitError` that says how to split the import — never a silent cut.
+max_item_bytes, max_total_bytes, max_stream_bytes)` per transport
+(`CLI_LIMITS`, `JOB_LIMITS`, `BATCH_LIMITS`, `UPLOAD_LIMITS`); over a count
+or total cap is an `ImportLimitError` that says how to split the import —
+never a silent cut.
+
+*Streamed items* (issue #782). A file whose suffix is in `STREAM_SUFFIXES`
+(`.enex`) and that is larger than `max_item_bytes` but within
+`max_stream_bytes` is loaded as a file-backed item: `SourceItem.file` is its
+path, `content` stays empty, `size` is its length, `open()` a binary handle
+and `head(n)` its first bytes. A source reads such an item with `open()`
+in bounded pieces; every other item keeps its content in memory as before.
+`extract_zip(source, dest, limits=, wants=)` unpacks a zip to disk entry by
+entry with the same rules as `items_from_zip` (the import jobs' staging).
 
 **Sources** (`registry.py`). A source is an object satisfying
 `ImportSource`: `name` (slug; also the `imported/<name>/` folder, the CLI
 subcommand and the MCP `source` argument), `label`, `wants(path) -> bool`
-(files outside the source are dropped silently), `detect(items) -> int`
+(a file outside the source is not read; the report lists it as not imported,
+the files of a hidden folder such as `.obsidian/` as one line), `detect(items) -> int`
 (0 = not this source; ~100 a marker only this tool writes, ~50 strong but
 shareable evidence, ~10 a generic fallback) and `map(items, options) ->
 Iterable[MappedNote | SkippedItem]` (pure: no filesystem, network or vault
 access). Registration: one line in `SOURCE_MODULES`; the module defines a
 module-level `SOURCE`. Auto-detection (`source="auto"`) takes the single
 highest score; a shared highest score raises `AmbiguousSourceError` naming
-the candidates (the caller asks the user), no score raises
+the candidates (the caller asks the user), and so does a winner that
+would leave out Markdown notes of a note app's vault the files also are
+(`note_vault = True` on that source); no score raises
 `NoSourceDetectedError`.
 
 **Mapped items** (`models.py`, `compose.py`, `timestamps.py`).
@@ -116,11 +133,18 @@ source should build items with `build_item(...)`, which supplies:
   `- [imported-title]` line;
 - `import` provenance in frontmatter: `source`, `source_path`, `source_key`
   (when the identity is not the path), `exported` (the export date when the
-  user gave one), plus source-specific keys;
+  user gave one), plus source-specific keys, and `content_digest` (a digest
+  of what the item says; links to other imported items count by their
+  identity digest, and a source whose key is the item's normalised wording
+  passes that instead of the body); the `MappedNote` carries the identity
+  digest as `identity`;
 - original times (`source_times`): created from frontmatter `created`/`date`
   → the tool's own field → a date in the file name → mtime; updated from
   `updated`/`modified` → tool field → file name → mtime; normalised to ISO
-  8601 UTC; the original text kept as `import.created_original` /
+  8601 UTC; when the last change would predate the creation, a guessed
+  creation time (file name, mtime) takes the stated last change's value
+  (`import.created_from: updated`), otherwise the last change takes the
+  creation time; the original text kept as `import.created_original` /
   `updated_original` when the conversion assumed a zone or time of day,
   `import.*_from` naming a guessed origin (file name, mtime), unreadable
   values under `import.unparsed_times`;
@@ -133,16 +157,37 @@ source should build items with `build_item(...)`, which supplies:
 **Runner** (`runner.py`). Per item: contract check (folder per
 destination; a violation is `ImportContractError`, a code bug), the
 writer's own name checks, a within-run duplicate check, the idempotence
-check, then — unless dry run — one `write_note(..., must_create=True)`, so
-one attributed commit (`origin: {client: palaia-import}`) per item. The
+check, then — unless dry run — the write. Notes are written in batches of
+`BATCH_SIZE` (200) through `VaultEngine.create_notes`: each note is
+created as `write_note(..., must_create=True)` would, and the batch is one
+attributed commit (`origin: {client: palaia-import}`, every permalink a
+trailer) and one catalog publish (issue #782; it was one commit per item).
+A note the writer refuses is reported in its place; the rest of the batch
+is written. The mapped notes are spilled to the run's `workdir` when one is
+given, so a run's memory does not grow with the export. An optional
+`ImportJournal` (`recorded()`, `pending()`, `begin(batch)`,
+`commit(outcomes)`) makes a run resumable: items it has recorded are
+reported as recorded and not planned again; a batch begun but not recorded
+before a crash is committed (`commit_paths_if_dirty`) and counted as
+created. The
 original times become the note's `created`/`modified` (git records the
 import time). A capture additionally gets `type: capture`, `status:
 uncurated`, `inbox` in `tags` and `capture_id = "cap-" +
-sha256(permalink)[:10]`. Idempotence: a note is already imported when its
-permalink resolves (also after a move); a capture also when its path is in
-the vault's git history — the curator deletes filed captures and a re-run
-must not bring them back. A dry run takes every step but the write, so its
-outcomes equal the apply's.
+sha256(permalink)[:10]`. Idempotence (issue #769): an item is already
+imported when its permalink resolves (also after a move) or when a note of
+the same source and destination carries its identity digest at the end of
+its permalink (the item was renamed or moved in the source since; links to
+its new permalink are pointed at that note); a capture also when its path,
+or a capture path with its identity digest, is in the vault's git history —
+the curator deletes filed captures and a re-run must not bring them back.
+An item found so whose `import.content_digest` differs from the earlier
+import's is reported as skipped, naming the note to update, never written
+again; a note without a digest (imported before it existed) counts as
+unchanged. Within one run a second item with the same identity is skipped
+like a second item with the same permalink, and links to it are pointed at
+the item kept (or at the earlier import, when there is one): where every
+item lands is decided before anything is written. A dry run takes every step but
+the write, so its outcomes equal the apply's.
 
 **Service** (`service.py`). `ImportService(engine_for, limits=)` with
 `preview(load, source=, vault=, options=, origin=)` and `apply(...)` (both
@@ -159,36 +204,74 @@ subcommand per registered source plus `auto`: `palaia import
 `IMPORT_INPUT_ERRORS` lists every error `run` raises for the caller's input
 (a cap, the source choice, a read-only memory), always before any write; a
 transport shows its message as it is. `progress(done, total)` is awaited
-after each item once the source has mapped the files (`total` counts the
-items that reach the runner).
+after each written batch once the source has mapped the files (`total`
+counts the items that reach the runner). `run` also takes `batch_size`,
+`workdir` and `journal` for the runner. A source's `map` is consumed
+lazily, in a worker thread.
 
-**Transports** (issue #739). Each only loads files and renders the report:
+**Jobs** (`jobs.py`, issue #782). `ImportJobManager(root, engine_for,
+notify=)` runs an import as a job of the hub, independent of the browser or
+chat that started it: `create(vault=, source=, transport=, origin=, upload_size=…)`
+(checks the cap and the free disk space: the upload plus a margin),
+`receive_chunk(id, offset, data)` (resumable: a chunk at the wrong offset
+is refused with the job), `add_files(id, load)` (an MCP batch; a path sent
+again replaces its copy), `preview(id, source=)`, `start_apply(id)` (checks
+the free space: twice the staged files), `cancel(id)`, `get`, `list(vault)`,
+`report(id, kind)`, `wait(id, timeout)`. A job lives in
+`<palaia home>/import-jobs/<id>/` (`job.json`, the staged files, the
+journal `items.jsonl` + `pending.json`, `preview.json`, `report.json`). Its
+states: `open` → `previewing` → `open` → `queued` → `running` → `done` |
+`failed` (`cancelled` by the user). `start()` at hub start resumes `queued`
+and `running` jobs through the journal (no duplicates) and puts back a
+preview that was running; one bad item is reported and never fails the
+job; the end is a notification (`notify(title, body)`). A job carries
+`consolidation`, the hook for SPEC-702's consolidation question (SPEC-702
+is not implemented; the field stays empty).
 
-- *CLI* — `palaia import` as above, `CLI_LIMITS`. In the Docker install it
-  runs in the container (`deploy/README.md`).
-- *MCP tools* — `import_preview` and `import_apply` in every vault's tool
-  family (`gateway/memory_tools.py`), both needing the write scope. Arguments:
-  `files: [{path, text | base64, modified}]` (`ImportFile`, exactly one of
-  `text`/`base64`, `modified` ISO 8601 with a zone), `source` (default
-  `"auto"`), `exported_at`, `destination`, `options`. The batch is loaded with
-  `items_from_batch(files, limits=BATCH_LIMITS)` — the same item rules as the
-  other loaders, every file counted against the cap, ignored paths dropped —
-  and a bad entry fails the whole batch before any write. A larger export is
-  sent as several batches; idempotence per item makes a repeated batch
-  harmless. The result is `ImportReportResult` (the report's JSON) plus a
-  text summary that names the target memory and, for a preview, the apply
-  tool. No MCP App (MASTERPLAN §4 rule 8): the dashboard is the visual
-  surface.
-- *Dashboard* — `import_api.py`: `GET /api/vaults/import-sources`;
-  `POST /api/vaults/{key}/import/preview` and `/import/apply` with the zip as
-  the body (`application/zip`, at most `MAX_UPLOAD_BYTES` = 16 MB, 413
-  above), `source`, `exported_at`, `destination` and `filename` as query
-  parameters, `UPLOAD_LIMITS` on the content. Errors before any write: 404
-  unknown memory, 409 ambiguous source (`{detail, candidates: [{name,
-  label}]}`), 400 any other input error. The apply answers NDJSON:
-  `{"done", "total"}` per item, then `{"report": …}` or `{"error": …}`; it
-  runs as its own task, so a browser that goes away does not stop it. The
-  screen is `web/src/routes/ImportMemories.tsx` (Memories › Import).
+**Transports** (issue #739, #782). Each only loads files and renders the report:
+
+- *CLI* — `palaia import` as above, `CLI_LIMITS`, the run's `workdir` a
+  temporary folder. In the Docker install it runs in the container
+  (`deploy/README.md`).
+- *MCP tools* — in every vault's tool family (`gateway/memory_tools.py`),
+  all needing the write scope:
+  - `import_preview` and `import_apply`: one batch, an import of its own.
+    Arguments: `files: [{path, text | base64, modified}]` (`ImportFile`,
+    exactly one of `text`/`base64`, `modified` ISO 8601 with a zone),
+    `source` (default `"auto"`), `exported_at`, `destination`, `options`.
+    The batch is loaded with `items_from_batch(files, limits=BATCH_LIMITS)` —
+    the same item rules as the other loaders, every file counted against the
+    cap, ignored paths dropped — and a bad entry fails the whole batch before
+    any write. Idempotence per item makes a repeated batch harmless. The
+    result is `ImportReportResult` (the report's JSON) plus a text summary
+    that names the target memory and, for a preview, the apply tool.
+  - The import session: `import_session_open` (`source`, `exported_at`,
+    `destination`, `options`; answers the job), `import_session_add`
+    (`session`, `files`, one `BATCH_LIMITS` batch staged into the job),
+    `import_session_preview` (`session`; waits up to 50 s for the report,
+    which lists every item not created and every skipped file, at most 200
+    lines each), `import_session_apply` (`session`; starts the job) and
+    `import_status` (`job`, or every job of the memory). All batches of a
+    session are ONE import, so what a source reads across files (links,
+    Notion databases and row pages, Logseq's config, Letta's indexes)
+    resolves as in one CLI run.
+
+  No MCP App (MASTERPLAN §4 rule 8): the result is text plus structured
+  content, and the dashboard is the visual surface.
+- *Dashboard* — `import_api.py`, a job per import: `GET
+  /api/vaults/import-sources` (sources, `max_upload_bytes`, `chunk_bytes`);
+  `POST /api/vaults/{key}/import/jobs` (`source`, `exported_at`,
+  `destination`, `filename`, `size`); `PUT /api/import/jobs/{id}/upload?offset=`
+  (`application/octet-stream`, at most `chunk_bytes` = 8 MB, 409 with the
+  job at a wrong offset); `POST …/preview?source=`, `POST …/start`, `GET
+  /api/import/jobs/{id}`, `GET /api/vaults/{key}/import/jobs`, `GET
+  …/report?kind=preview|apply`, `DELETE …`. The upload is a zip (unpacked
+  with `extract_zip`) or one export file; `JOB_LIMITS` (as `CLI_LIMITS`) and
+  the free disk space bound it. Errors: 404 unknown memory or job, 413 over
+  a cap, 507 no disk space, 400 any other input error; an ambiguous source
+  leaves the job `open` with `candidates: [{name, label}]`. The screen is
+  `web/src/routes/ImportMemories.tsx` (Memories › Import); it polls the
+  job, so a closed and reopened browser shows its progress and result.
 
 **Golden fixtures.** `server/tests/fixtures/import-<name>/source/` (the
 export as the tool writes it), `expected/vault/` (every file the import

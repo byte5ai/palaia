@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
@@ -124,6 +124,18 @@ def test_signed_out_grok_probe(helper: HelperClient, henv: HelperEnv) -> None:
     henv.add_tool("grok")
     row = helper.detect()["grok"]
     assert row["signed_in"] is False
+    assert row["confinement"] == "pending"
+
+
+def test_a_grok_probe_that_times_out_leaves_the_sign_in_unknown(
+    start_helper: Any, henv: HelperEnv
+) -> None:
+    """A probe that gets no answer in time says nothing about the sign-in
+    (issue #808)."""
+    helper = start_helper(PALAIA_TOOLS_RUN_LIMIT_SECONDS="2")
+    henv.add_tool("grok", signed_in=True, sleep=30)
+    row = helper.detect()["grok"]
+    assert row["signed_in"] is None
     assert row["confinement"] == "pending"
 
 

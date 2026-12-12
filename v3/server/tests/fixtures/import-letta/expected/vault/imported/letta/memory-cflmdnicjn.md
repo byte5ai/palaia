@@ -5,7 +5,7 @@ type: note
 created: '2026-01-01T00:00:00Z'
 modified: '2026-01-01T00:00:00Z'
 origin: {client: palaia-import}
-import: {source: letta, source_path: MEMORY.md, created_from: mtime, updated_from: mtime}
+import: {source: letta, source_path: MEMORY.md, created_from: mtime, updated_from: mtime, content_digest: 60096d6d69c3780e}
 ---
 
 # Memory

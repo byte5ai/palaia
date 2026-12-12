@@ -1,0 +1,18 @@
+{
+  "type": "net.daringfireball.markdown",
+  "creatorIdentifier": "net.shinyfrog.bear",
+  "version": 2,
+  "net.shinyfrog.bear": {
+    "modificationDate": "2026-10-01T09:30:00Z",
+    "uniqueIdentifier": "5E0C1A7B-3D2F-4C8E-9A61-0B7D2E4F6A11",
+    "pinned": 1,
+    "pinnedDate": "2026-01-05T08:00:00Z",
+    "trashedDate": null,
+    "archivedDate": "2026-10-02T12:00:00Z",
+    "creationDate": "2025-09-14T10:00:00Z",
+    "lastEditingDevice": "Test Mac",
+    "trashed": 0,
+    "archived": 1
+  },
+  "transient": false
+}

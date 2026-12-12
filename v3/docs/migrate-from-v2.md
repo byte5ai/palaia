@@ -42,7 +42,8 @@ more things in v2 only brings over what's new.
 
 No shell on the hub's machine? Zip the `hot/`, `warm/` and `cold/` folders
 and upload the zip on the dashboard's **Memories › Import** page: it shows
-the same report first and imports on your go (zips up to 16 MB). A hub in
+the same report first and imports on your go (up to 8 GB, as long as the
+hub has the disk space; the hub imports on its own). A hub in
 Docker runs the command above inside its container; the steps are in
 [`deploy/README.md`](../deploy/README.md#importing-memory-from-another-tool-issue-739).
 

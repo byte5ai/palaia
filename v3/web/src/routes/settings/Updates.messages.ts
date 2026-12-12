@@ -1,7 +1,7 @@
 /**
- * Settings › Updates (SPEC-501 amendment 2026-12-09), in English and German —
- * see `lib/i18n.ts`. Reasons and messages the hub or its updater send stay in
- * their English.
+ * Settings › Updates and the dashboard's update banner (SPEC-501 amendment
+ * 2026-12-09, issue 822), in English and German — see `lib/i18n.ts`.
+ * Reasons and messages the hub or its updater send stay in their English.
  */
 import { defineMessages } from "../../lib/i18n";
 
@@ -49,6 +49,17 @@ export const updatesMessages = defineMessages("updates", {
       "palaia downloads the new version and restarts with it. This takes a few minutes; your memories, settings and connections stay.",
     requesting: "Starting the update…",
     instructionsTitle: "How to update",
+    copy: "Copy",
+    copyTitle: "Copy the command",
+    copied: "Command copied.",
+    copyFailed: "Couldn't copy. Select the command and copy it.",
+    guideOpen: "Open the update guide",
+    guideMore: "More in the update guide",
+
+    bannerOffer: (current: string, latest: string, isTest: boolean) =>
+      `palaia ${current} → ${latest}${isTest ? " (a test version)" : ""}.`,
+    openUpdates: "Open Updates",
+    dismiss: "Dismiss",
 
     progressTitle: "Updating",
     waitingForUpdater: (version: string) =>
@@ -60,13 +71,14 @@ export const updatesMessages = defineMessages("updates", {
     failed: (version: string) => `The update to ${version} didn't work.`,
     rejected: (version: string) => `The update to ${version} was refused.`,
     stillRunning: (version: string) => `palaia ${version} is still running.`,
+    runningNow: (version: string) => `palaia ${version} is running now.`,
     showLog: "Show the last log lines",
     reloadTitle: "A new version is running",
     reloadText: "Reload this page to use the dashboard of the new version.",
     reload: "Reload",
 
     refusedNoUpdater:
-      "This install has no updater, so palaia can't update itself here. Follow the instructions instead.",
+      "The update button doesn't work on this server, so palaia can't update itself here. Use the command shown instead.",
     refusedVersion: "That update is no longer on offer. Check again.",
     refusedRunning: "An update is already under way.",
     refusedOther: "The update couldn't be started.",
@@ -119,6 +131,17 @@ export const updatesMessages = defineMessages("updates", {
       "palaia lädt die neue Version und startet damit neu. Das dauert ein paar Minuten; deine Erinnerungen, Einstellungen und Verbindungen bleiben.",
     requesting: "Update wird gestartet …",
     instructionsTitle: "So aktualisierst du",
+    copy: "Kopieren",
+    copyTitle: "Den Befehl kopieren",
+    copied: "Befehl kopiert.",
+    copyFailed: "Kopieren ging nicht. Markiere den Befehl und kopiere ihn.",
+    guideOpen: "Anleitung zum Aktualisieren öffnen",
+    guideMore: "Mehr in der Anleitung zum Aktualisieren",
+
+    bannerOffer: (current: string, latest: string, isTest: boolean) =>
+      `palaia ${current} → ${latest}${isTest ? " (eine Testversion)" : ""}.`,
+    openUpdates: "Updates öffnen",
+    dismiss: "Ausblenden",
 
     progressTitle: "Update läuft",
     waitingForUpdater: (version: string) =>
@@ -131,13 +154,14 @@ export const updatesMessages = defineMessages("updates", {
     failed: (version: string) => `Das Update auf ${version} hat nicht geklappt.`,
     rejected: (version: string) => `Das Update auf ${version} wurde abgelehnt.`,
     stillRunning: (version: string) => `palaia ${version} läuft weiter.`,
+    runningNow: (version: string) => `Jetzt läuft palaia ${version}.`,
     showLog: "Die letzten Protokollzeilen zeigen",
     reloadTitle: "Eine neue Version läuft",
     reloadText: "Lade diese Seite neu, um das Dashboard der neuen Version zu nutzen.",
     reload: "Neu laden",
 
     refusedNoUpdater:
-      "Diese Installation hat keinen Updater, palaia kann sich hier also nicht selbst aktualisieren. Folge stattdessen der Anleitung.",
+      "Der Update-Knopf funktioniert auf diesem Server nicht, palaia kann sich hier also nicht selbst aktualisieren. Nutze stattdessen den angezeigten Befehl.",
     refusedVersion: "Dieses Update wird nicht mehr angeboten. Prüfe noch einmal.",
     refusedRunning: "Es läuft schon ein Update.",
     refusedOther: "Das Update ließ sich nicht starten.",

@@ -5,7 +5,7 @@ type: note
 created: '2026-01-01T00:00:00Z'
 modified: '2026-01-01T00:00:00Z'
 origin: {client: palaia-import}
-import: {source: mempalace, source_path: kg-timeline-000.json, source_key: 'entity:kai', created_from: mtime, updated_from: mtime, entity: Kai, facts: 2, history: 1}
+import: {source: mempalace, source_path: kg-timeline-000.json, source_key: 'entity:kai', created_from: mtime, updated_from: mtime, entity: Kai, facts: 2, history: 1, content_digest: a006b4c7b3cd78f7}
 ---
 
 What the MemPalace knowledge graph records about Kai.

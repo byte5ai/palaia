@@ -57,6 +57,8 @@ HTML_REASON = "Joplin note in HTML markup; this import takes Markdown notes only
 class JoplinSource(MarkdownSource):
     name = "joplin"
     label = "Joplin export"
+    #: A note app: the whole folder is its notes (registry: ``note_vault``).
+    note_vault = True
 
     def wants(self, path: str) -> bool:
         return not in_hidden_folder(path) and path.rsplit("/", 1)[-1] != FOLDER_ICON

@@ -69,6 +69,7 @@
 import argparse
 import hmac
 import html
+import http.client
 import json
 import math
 import os
@@ -171,6 +172,132 @@ def tailnet_ip():
         return None
     first = out.stdout.strip().splitlines()[:1]
     return first[0] if out.returncode == 0 and first else None
+
+
+# --- the page's Tailscale login (#751) -------------------------------------------
+#
+# While the login the page started waits for the person at Tailscale,
+# tailscaled holds it in memory only: the new node key and the wait for the
+# login link (Tailscale's controlclient Direct.tryingNewKey and
+# Auto.authRoutine). Ending `tailscale up` does not end that wait, and
+# `tailscale logout` leaves it be, since there is no node key to log out yet
+# (LocalBackend.Logout). So a login finished at Tailscale minutes after the
+# page closed would still join this server. Switching tailscaled to a new,
+# empty profile (its local API's PUT /localapi/v0/profiles/) drops the
+# waiting login and writes nothing to disk; restarting tailscaled does the
+# same where that fails. Read in Tailscale 1.106.4.
+
+#: Where tailscaled takes local requests: its systemd unit's --socket, then
+#: the CLI's default (a link to the first on most systems).
+TAILSCALED_SOCKETS = ("/run/tailscale/tailscaled.sock", "/var/run/tailscale/tailscaled.sock")
+
+
+class LocalApiConnection(http.client.HTTPConnection):
+    """HTTP to tailscaled's local API over its Unix socket."""
+
+    def __init__(self, path, timeout=15):
+        # The host name tailscaled's local API takes (its validHost).
+        super().__init__("local-tailscaled.sock", timeout=timeout)
+        self.socket_path = path
+
+    def connect(self):
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        sock.settimeout(self.timeout)
+        try:
+            sock.connect(self.socket_path)
+        except OSError:
+            sock.close()
+            raise
+        self.sock = sock
+
+
+def local_api(method, path, sockets):
+    """(status, body) of one request to tailscaled's local API, or None when
+    no socket in `sockets` answers."""
+    for socket_path in sockets:
+        conn = LocalApiConnection(socket_path)
+        try:
+            conn.request(method, path)
+            response = conn.getresponse()
+            return response.status, response.read()
+        except (OSError, http.client.HTTPException):
+            continue
+        finally:
+            conn.close()
+    return None
+
+
+def saved_profiles(sockets):
+    """The IDs of the Tailscale profiles tailscaled keeps (a profile is kept
+    once its login finished), or None when it does not say."""
+    answer = local_api("GET", "/localapi/v0/profiles/", sockets)
+    if not answer or answer[0] != 200:
+        return None
+    try:
+        profiles = json.loads(answer[1])
+    except ValueError:
+        return None
+    if not isinstance(profiles, list):
+        return None
+    return {str(p.get("ID")) for p in profiles if isinstance(p, dict) and p.get("ID")}
+
+
+def login_waits():
+    """Does a Tailscale login wait for someone at Tailscale? None when
+    tailscaled does not answer."""
+    status = tailscale_json("status")
+    if not status:
+        return None
+    return bool(status.get("AuthURL"))
+
+
+def stop_pending_login(sockets, profiles_before):
+    """Ends the login the page started, so that finishing it at Tailscale
+    later cannot join this server. A login that finished just before (a
+    profile tailscaled kept that was not there when the page opened) counts,
+    as #732 decided: tailscaled is switched back to it, and its tailnet
+    address is returned. None otherwise."""
+    if tailscale_json("status").get("HaveNodeKey"):
+        # A login of an account this server had before: it has a node key,
+        # and `tailscale logout` ends that one.
+        try:
+            subprocess.run(["tailscale", "logout"], capture_output=True, timeout=30, check=False)
+        except (OSError, subprocess.TimeoutExpired):
+            log("could not reset the pending Tailscale login — run 'tailscale logout'.")
+        return None
+    answer = local_api("PUT", "/localapi/v0/profiles/", sockets)
+    if answer and 200 <= answer[0] < 300:
+        new = (saved_profiles(sockets) or set()) - (profiles_before or set())
+        if profiles_before is not None and len(new) == 1:
+            joined = new.pop()
+            local_api("POST", f"/localapi/v0/profiles/{joined}", sockets)
+            for _ in range(15):
+                ip = tailnet_ip()
+                if ip:
+                    return ip
+                time.sleep(1)
+        if login_waits() is False:
+            return None
+    log(
+        "Tailscale's local API did not end the pending login; "
+        "restarting Tailscale's service to end it ..."
+    )
+    try:
+        subprocess.run(
+            ["systemctl", "restart", "tailscaled"], capture_output=True, timeout=60, check=False
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    for _ in range(15):
+        if login_waits() is False:
+            return None
+        time.sleep(1)
+    log(
+        "WARNING: the Tailscale login started on this page may still be finished at "
+        "Tailscale, and would then join this server. This ends it: "
+        "sudo systemctl restart tailscaled"
+    )
+    return None
 
 
 # --- cloud access (Tailscale Funnel) -------------------------------------------
@@ -1154,6 +1281,9 @@ def page_main(args):
         log(f"ERROR: cannot open port {args.port}: {exc.strerror or exc}.")
         return 4
     threading.Thread(target=server.serve_forever, daemon=True).start()
+    sockets = (args.tailscaled_socket,) if args.tailscaled_socket else TAILSCALED_SOCKETS
+    # Kept before the login starts: a profile that appears later is its.
+    profiles_before = saved_profiles(sockets)
     joiner = threading.Thread(
         target=run_tailscale, args=(state, args.hostname, args.login_server), daemon=True
     )
@@ -1209,20 +1339,12 @@ def page_main(args):
         # so before the page reports how it ended.
         joiner.join(timeout=15)
         # A login finished at Tailscale while the page closed has joined the
-        # server: no failure, and a logout would undo it (#732).
+        # server: no failure, and ending it would undo it (#732).
         late_ip = None if state.ip else tailnet_ip()
         if not state.ip and not late_ip:
-            # Drop the pending login. While it still waits for the person at
-            # Tailscale the server has no node key yet, and `tailscale logout`
-            # then leaves it be (Tailscale's LocalBackend.Logout), so a login
-            # finished later still joins the server; the installer checks the
-            # tailnet before it reports a failure.
-            try:
-                subprocess.run(
-                    ["tailscale", "logout"], capture_output=True, timeout=30, check=False
-                )
-            except (OSError, subprocess.TimeoutExpired):
-                log("could not reset the pending Tailscale login — run 'tailscale logout'.")
+            # Otherwise the login the page started ends here, so that
+            # finishing it at Tailscale later cannot join the server (#751).
+            late_ip = stop_pending_login(sockets, profiles_before)
     if late_ip:
         log(f"the Tailscale login finished as the page closed: joined the tailnet as {late_ip}.")
         return 6
@@ -1258,6 +1380,11 @@ def main(argv=None):
     parser.add_argument("--cloud-target", default="", help="offer cloud access for this URL")
     parser.add_argument("--timeout", type=int, default=1800, help="seconds")
     parser.add_argument("--linger", type=int, default=30, help="seconds to show 'done'")
+    parser.add_argument(
+        "--tailscaled-socket",
+        default="",
+        help="tailscaled's local API socket (default: where its service puts it)",
+    )
     return page_main(parser.parse_args(argv))
 
 

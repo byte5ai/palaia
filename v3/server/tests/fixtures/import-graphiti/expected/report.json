@@ -1,0 +1,63 @@
+{
+  "source": "graphiti",
+  "source_path": "fixture",
+  "vault": "golden",
+  "detected": false,
+  "dry_run": false,
+  "created": 4,
+  "already_imported": 0,
+  "unmappable": 4,
+  "total": 8,
+  "items": [
+    {
+      "source_path": "alex.json",
+      "permalink": "inbox/graphiti-alex-lives-in-lisbon-iahlbjeaff",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "Graphiti capture -> inbox/graphiti-alex-lives-in-lisbon-iahlbjeaff",
+      "commit": true
+    },
+    {
+      "source_path": "alex.json",
+      "permalink": "inbox/graphiti-alex-works-at-acme-as-a-data-engineer-dflclojhim",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "Graphiti capture -> inbox/graphiti-alex-works-at-acme-as-a-data-engineer-dflclojhim",
+      "commit": true
+    },
+    {
+      "source_path": "alex.json",
+      "permalink": "inbox/graphiti-acme-aakfmacbjd",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "Graphiti capture -> inbox/graphiti-acme-aakfmacbjd",
+      "commit": true
+    },
+    {
+      "source_path": "alex.json",
+      "permalink": "inbox/graphiti-alex-oikflgjccl",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "Graphiti capture -> inbox/graphiti-alex-oikflgjccl",
+      "commit": true
+    }
+  ],
+  "skipped": [
+    {
+      "source_path": "alex.json#5f0d3c1e-0000-4000-8000-0000000000e4",
+      "reason": "Graphiti fact 5f0d3c1e-0000-4000-8000-0000000000e4 stopped holding on 2026-04-01, before the export (2026-12-11); skipped. Fix: import it anyway with the option expired=include (--option expired=include on the command line)."
+    },
+    {
+      "source_path": "alex.json#5f0d3c1e-0000-4000-8000-0000000000e3",
+      "reason": "Graphiti marked this fact as replaced on 2026-03-02T09:00:12Z; skipped as superseded. Fix: import it anyway with the option superseded=include (--option superseded=include on the command line)."
+    },
+    {
+      "source_path": "alex.json#entities",
+      "reason": "2 entities of Graphiti without a summary (named in the facts that connect them); not imported on their own"
+    },
+    {
+      "source_path": "alex.json#episodes",
+      "reason": "1 episode of Graphiti: the conversations and documents Graphiti built its graph from, not memory; not imported. Fix: import them as notes with the option episodes=include (--option episodes=include on the command line)."
+    }
+  ]
+}

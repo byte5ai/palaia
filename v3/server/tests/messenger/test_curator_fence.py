@@ -34,7 +34,12 @@ from palaia_hub.curator.profile import (
 )
 from palaia_hub.directory.service import DirectoryService
 from palaia_hub.directory.store import DirectoryStore
-from palaia_hub.gateway.build import GatewayConfigError, _build_profile_server, build_gateway
+from palaia_hub.gateway.build import (
+    GatewayConfigError,
+    ToolServers,
+    _build_profile_server,
+    build_gateway,
+)
 from palaia_hub.gateway.config import GatewayConfig, ProfileConfig, VaultMountConfig
 from palaia_hub.gateway.fake_vault import FakeVaultService
 from palaia_hub.gateway.messenger_tools import MESSENGER_TOOL_ACTIONS
@@ -84,7 +89,9 @@ def test_the_builder_refuses_even_a_profile_built_around_the_schema(
         upstreams=[],
     )
     with pytest.raises(GatewayConfigError) as excinfo:
-        _build_profile_server(sneaky, config, {}, None, (), None, None, None, messenger)
+        _build_profile_server(
+            sneaky, config, {}, None, tool_servers=ToolServers(messenger_service=messenger)
+        )
     assert "curator" in str(excinfo.value)
     assert "messenger" in str(excinfo.value)
 

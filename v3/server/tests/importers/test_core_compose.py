@@ -10,6 +10,8 @@ from palaia_hub.importers import ImportOptions, SourceItem
 from palaia_hub.importers.compose import (
     build_item,
     capture_permalink,
+    content_digest,
+    identity_digest,
     import_permalink,
     safe_title,
 )
@@ -151,6 +153,39 @@ def test_updated_never_predates_created() -> None:
     assert times.updated == times.created
 
 
+def test_a_guessed_creation_time_never_moves_a_stated_last_change() -> None:
+    """Issue #764: only ``modified`` in the frontmatter, and the file was
+    zipped in December 2026. The mtime is a guess for the creation; it must
+    not become the last change and skew recency."""
+    item = SourceItem(
+        path="notes/a.md", content=b"x", mtime=datetime(2026, 12, 3, 8, 0, tzinfo=UTC)
+    )
+    times = source_times(item, {"modified": "2025-01-01T00:00:00Z"})
+    assert times.updated is not None and times.created is not None
+    assert (times.updated.value, times.updated.origin) == (
+        "2025-01-01T00:00:00Z",
+        "frontmatter:modified",
+    )
+    # Created no later than the change, and marked as derived from it.
+    assert (times.created.value, times.created.origin) == ("2025-01-01T00:00:00Z", "updated")
+    assert times.provenance() == {"created_from": "updated"}
+
+    # A date in the file name is a guess as well; a tool's own field is not.
+    named = source_times(
+        _item("journal/2026-12-08.md"), tool_updated=("updated_at", "2026-11-20T10:15:00Z")
+    )
+    assert named.updated is not None and named.updated.value == "2026-11-20T10:15:00Z"
+    assert named.created is not None and named.created.value == "2026-11-20T10:15:00Z"
+
+
+def test_two_stated_times_that_contradict_keep_the_creation() -> None:
+    times = source_times(
+        _item(), {"created": "2026-06-01T00:00:00Z", "modified": "2025-01-01T00:00:00Z"}
+    )
+    assert times.created is not None and times.created.value == "2026-06-01T00:00:00Z"
+    assert times.updated == times.created
+
+
 # ------------------------------------------------------------- build_item
 
 
@@ -173,7 +208,10 @@ def test_build_item_note_carries_provenance_and_times() -> None:
         "source_path": "projects/Gateway.md",
         "exported": "2026-12-01T00:00:00Z",
         "updated_from": "mtime",
+        "content_digest": content_digest("Fronts every service."),
     }
+    assert note.identity == identity_digest("obsidian", "projects/Gateway.md")
+    assert note.permalink.endswith(f"-{note.identity}")
     assert note.created is not None and note.created.value == "2025-01-01T00:00:00Z"
 
 

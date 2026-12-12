@@ -5,7 +5,7 @@ type: note
 created: '2026-01-01T00:00:00Z'
 modified: '2026-01-01T00:00:00Z'
 origin: {client: palaia-import}
-import: {source: mempalace, source_path: kg-timeline-000.json, source_key: 'entity:orion', created_from: mtime, updated_from: mtime, entity: Orion, facts: 2, history: 1}
+import: {source: mempalace, source_path: kg-timeline-000.json, source_key: 'entity:orion', created_from: mtime, updated_from: mtime, entity: Orion, facts: 2, history: 1, content_digest: 1f9e13a3877cbf68}
 ---
 
 What the MemPalace knowledge graph records about Orion.

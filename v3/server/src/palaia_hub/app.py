@@ -47,9 +47,13 @@ from .backup_schedule import BackupLedger, BackupScheduler
 from .backup_targets import EVENT_ORIGIN as BACKUP_EVENT_ORIGIN
 from .backup_targets import build_targets as build_backup_targets
 from .config import HubConfig, config_file_path, load_config, palaia_home
+from .credentials.api import build_credentials_router
+from .credentials.http import build_gateway_router
+from .credentials.service import CredentialService
 from .curator import CuratorScheduler
 from .curator.wiring import CuratorWiring
 from .dashboard_api import build_dashboard_router
+from .devices.api import build_devices_routers
 from .directory.service import DirectoryService
 from .directory_api import build_directory_router
 from .events import (
@@ -74,6 +78,7 @@ from .gateway.stash_tools import build_stash_gateway
 from .gateway.wiring import EngineVaultService
 from .hooks import OUTBOX_RELATIVE_PATH, HookDispatcher, HookOutbox, HookStore, build_hooks_router
 from .import_api import build_import_router
+from .importers.jobs import IMPORT_JOBS_RELATIVE_PATH, ImportJobManager
 from .index import VaultIndex
 from .logging import setup_logging
 from .market import (
@@ -131,6 +136,9 @@ from .vault_remote_api import build_vault_remote_router
 # request in flight when SIGTERM arrives) against a real server process; it
 # never activates unless a test explicitly sets the env var.
 _TEST_SLOW_ENDPOINT_ENV = "PALAIA_TEST_SLOW_ENDPOINT_SECONDS"
+# Optional companion: a file path the slow route creates the moment its handler
+# starts, so a test can wait for "request is in flight" instead of sleeping.
+_TEST_SLOW_STARTED_FILE_ENV = "PALAIA_TEST_SLOW_ENDPOINT_STARTED_FILE"
 
 
 def create_app(
@@ -157,6 +165,7 @@ def create_app(
     automation_store: AutomationStore | None = None,
     automation_outbox: AutomationOutbox | None = None,
     notification_store: NotificationStore | None = None,
+    import_jobs: ImportJobManager | None = None,
     client_usage: ClientUsageStore | None = None,
     curator_wiring: CuratorWiring | None = None,
     upstream_service: UpstreamService | None = None,
@@ -167,6 +176,7 @@ def create_app(
     home: Path | None = None,
     admin_toolkit: AdminToolkit | None = None,
     update_service: UpdateService | None = None,
+    credential_service: CredentialService | None = None,
 ) -> FastAPI:
     """Build the hub's ASGI app.
 
@@ -183,6 +193,11 @@ def create_app(
             built for ``home`` — without creating anything on disk; the
             production assembly (:func:`palaia_hub.serve.build_production_app`)
             builds it and creates the ``host/`` folder the host updater uses.
+        credential_service: credentials and the credential gateway
+            (SPEC-705, :class:`palaia_hub.credentials.CredentialService`).
+            Given, mounts ``/api/credentials`` and ``/gateway/v1/config`` and
+            ``/gateway/v1/forward``, and a grant change rebuilds the affected
+            profiles of ``dynamic_gateway``. Omitted, the hub has neither.
         gateway: the MCP gateway (SPEC-105, ``palaia_hub.gateway.build_gateway``),
             mounted at its configured profile paths when given. Real wiring
             of vault services into a gateway happens in a later SPEC
@@ -412,6 +427,11 @@ def create_app(
             of ``automation_store`` on purpose, same as ``stash_service``
             vs. ``hook_store`` — a caller can expose the bell without
             automations, though nothing else writes to it today.
+        import_jobs: the hub's import jobs (issue #782). Omitted while a
+            ``vault_registry`` is given, one is built under ``home``'s
+            ``import-jobs/`` folder; it resumes interrupted imports from
+            this app's lifespan and reports a finished one to
+            ``notification_store``.
     """
     config = config or load_config()
     vault_services = vault_services or {}
@@ -611,6 +631,18 @@ def create_app(
         event_bus.on(automation_dispatcher.on_event)
 
     hub_home = home or palaia_home()
+    if import_jobs is None and vault_registry is not None:
+        import_registry = vault_registry
+
+        def _import_notify(title: str, body: str) -> None:
+            if notification_store is not None:
+                notification_store.create(title=title, body=body, source="import")
+
+        import_jobs = ImportJobManager(
+            hub_home / IMPORT_JOBS_RELATIVE_PATH,
+            import_registry.get,
+            notify=_import_notify,
+        )
     if update_service is None:
         update_service = UpdateService(config, home=hub_home)
 
@@ -689,6 +721,9 @@ def create_app(
         # never competes with anything above for the event loop.
         if backup_scheduler is not None:
             await backup_scheduler.start()
+        # Issue #782: imports the hub stopped in continue where they were.
+        if import_jobs is not None:
+            await import_jobs.start()
         publish_event(
             event_bus,
             "hub.started",
@@ -719,6 +754,9 @@ def create_app(
             # module docstring for why that is safe.
             if backup_scheduler is not None:
                 await backup_scheduler.aclose()
+            # A running import stops between batches and resumes at the next start.
+            if import_jobs is not None:
+                await import_jobs.aclose()
             await stop_background_tasks(tasks)
             if curator is not None:
                 await curator.aclose()
@@ -737,6 +775,10 @@ def create_app(
                 await telegram_runtime.aclose()
             if upstream_service is not None:
                 await upstream_service.aclose()
+            # Before the secret store closes too: the gateway reads a
+            # credential's value from it for each request.
+            if credential_service is not None:
+                await credential_service.aclose()
             if secret_store is not None:
                 secret_store.close()
             if client_usage is not None:
@@ -763,6 +805,7 @@ def create_app(
     app.state.start_time = start_time
     app.state.event_bus = event_bus
     app.state.backup_scheduler = backup_scheduler
+    app.state.backup_ledger = backup_ledger
 
     # SPEC-504: local-only first-run funnel instrumentation (MASTERPLAN
     # §13's time-to-first-memory metric, §10's "no data leaves the host"
@@ -983,6 +1026,7 @@ def create_app(
         build_backup_router(
             home=hub_home,
             session_gated=admin_session_enforced,
+            publish=_publish_backup,
             ledger=backup_ledger,
             scheduler=backup_scheduler,
         )
@@ -1048,8 +1092,9 @@ def create_app(
                 attribution=client_attribution(token_store),
             )
         )
-        # Issue #739: the dashboard's zip import, into any of these vaults.
-        app.include_router(build_import_router(vault_registry))
+        # Issue #739, #782: the dashboard's import, as resumable jobs.
+        if import_jobs is not None:
+            app.include_router(build_import_router(import_jobs))
 
     # SPEC-301 deliverable #2: the runtime profile-editor REST surface.
     # Needs a live gateway to apply an edit to and `home` to persist it to
@@ -1171,6 +1216,29 @@ def create_app(
                 )
             )
 
+    # SPEC-705: credentials — the dashboard's write-only surface under
+    # `/api/credentials` (behind the admin session like every `/api` route)
+    # and the devices' gateway under `/gateway/v1` (authenticated by the
+    # device key, admitted by the cloud entry). A grant change rebuilds the
+    # profiles whose credential tools come or go.
+    if credential_service is not None:
+        app.include_router(build_credentials_router(credential_service))
+        app.include_router(build_gateway_router(credential_service))
+        if dynamic_gateway is not None:
+            credential_service.on_profiles_changed = dynamic_gateway.rebuild_profiles
+
+    # SPEC-705: device sign-in, the installers and the Devices screen.
+    # Always mounted, like the modes router: the registry file is opened
+    # only on the first request that needs it. The sign-in's failure marker
+    # is set only where the SPEC-205 limiter is mounted to remove it.
+    for router in build_devices_routers(
+        config,
+        hub_home,
+        event_bus=event_bus,
+        mark_failures=config.mode in ("cloud", "open"),
+    ):
+        app.include_router(router)
+
     # Routers the caller assembled itself (SPEC-701's AI tools and model
     # surface, built in `palaia_hub.serve` next to the curator it steers).
     # Before the dashboard mount, like every backend route.
@@ -1262,8 +1330,11 @@ def _maybe_add_test_slow_route(app: FastAPI) -> None:
     if not raw_seconds:
         return
     seconds = float(raw_seconds)
+    started_file = os.environ.get(_TEST_SLOW_STARTED_FILE_ENV)
 
     @app.get("/api/_test/slow")
     async def _slow() -> dict[str, Any]:
+        if started_file:
+            Path(started_file).write_text("started", encoding="utf-8")
         await asyncio.sleep(seconds)
         return {"status": "done"}

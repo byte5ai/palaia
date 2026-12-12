@@ -12,7 +12,8 @@
 #   finish              after every end of a run (ExecStopPost): a status a
 #                       killed or crashed run left `running` becomes `failed`
 #   setup ...           write the configuration, create `host/` (owned by the
-#                       hub's user) and `host/updater.json`, which tells the
+#                       hub's user) and, while palaia-updater.path watches
+#                       for requests, `host/updater.json`, which tells the
 #                       hub that the update button works here
 #
 # It accepts exactly one request shape:
@@ -27,13 +28,21 @@
 #                       image pinned to that version and the options this
 #                       server was installed with; it keeps data, ports, the
 #                       tailnet name and cloud access. If the new version
-#                       does not start, it goes back to the one before.
+#                       or its add-on supervisor (`<container>-addons`,
+#                       ADR-008) does not start, it goes back to the one
+#                       before.
 #   Pi image            pulls the pinned image, writes it into the
 #                       environment file of palaia.service and
 #                       palaia-addons.service (the add-on supervisor, the
 #                       same image) and restarts both; if the new version
-#                       does not answer, it restores the file and restarts
-#                       the old version.
+#                       does not answer or its supervisor is not healthy,
+#                       it restores the file and restarts the old version.
+#
+# The add-on supervisor counts as started once Docker reports it healthy:
+# every install path gives it its own health check (it listens on its
+# control socket; a socket file an earlier container left does not count),
+# never the hub's HTTP check, which a container without a network can never
+# pass.
 #
 # `host/` belongs to the hub's user, so everything in it is opened relative
 # to the directory, never following a link, and written to a new file that is
@@ -73,6 +82,8 @@ REQUEST = "update-request.json"
 TAKEN = REQUEST + ".taken"
 STATUS = "update-status.json"
 MARKER = "updater.json"
+#: The systemd path unit that starts this program when a request appears.
+WATCHER = "palaia-updater.path"
 
 INSTALLER_BASE = os.environ.get("PALAIA_UPDATER_INSTALLER_BASE", "https://get.palaia.ai")
 REGISTRY = os.environ.get("PALAIA_UPDATER_REGISTRY", "https://ghcr.io")
@@ -444,6 +455,25 @@ def container_running(name: str) -> bool:
     return _docker("inspect", "--format", "{{.State.Running}}", name) == "true"
 
 
+def container_healthy(name: str) -> bool:
+    """Docker's own health check of the container says healthy (a container
+    without one never counts)."""
+    status = _docker(
+        "inspect", "--format", "{{if .State.Health}}{{.State.Health.Status}}{{end}}", name
+    )
+    return status == "healthy"
+
+
+def supervisor_on(name: str, image_id: str | None) -> bool:
+    """The add-on supervisor ``name`` runs ``image_id`` and is healthy."""
+    return (
+        image_id is not None
+        and container_running(name)
+        and container_image(name) == image_id
+        and container_healthy(name)
+    )
+
+
 def image_info(reference: str) -> dict[str, Any] | None:
     out = _docker("image", "inspect", reference)
     if not out:
@@ -571,6 +601,11 @@ class Run:
         self.host = host
         self.cfg = cfg
         self.container: str = cfg["container"]
+        #: The add-on supervisor next to the hub (ADR-008): the installer
+        #: names it after the hub, the Pi's configuration names it.
+        self.addons: str | None = cfg.get("addons_container")
+        if cfg["kind"] == "installer":
+            self.addons = f"{self.container}-addons"
         self.status: dict[str, Any] = {
             "request_id": None,
             "state": "running",
@@ -660,6 +695,14 @@ class Run:
             and container_image(self.container) == image_id
         )
 
+    def all_on(self, image_id: str | None, *, supervisor: bool = True) -> bool:
+        """The hub runs ``image_id``, and so does its add-on supervisor
+        (the same image), healthy; ``supervisor=False`` when there was none
+        before the update to go back to."""
+        return self.on(image_id) and (
+            not supervisor or self.addons is None or supervisor_on(self.addons, image_id)
+        )
+
 
 def _check(run: Run, request: dict[str, str]) -> None:
     version = request["version"]
@@ -712,6 +755,8 @@ def update_installer(run: Run, version: str, work: str) -> None:
     old_id = container_image(run.container)
     old_info = image_info(old_id) if old_id else None
     old_ref = image_reference(old_info) if old_info else None
+    # Going back brings the supervisor back only where one ran before.
+    had_supervisor = run.addons is not None and container_image(run.addons) is not None
     script = os.path.join(work, "install")
     url = f"{INSTALLER_BASE.rstrip('/')}/v3.{version}/install"
     run.note(f"downloading {url}")
@@ -728,10 +773,14 @@ def update_installer(run: Run, version: str, work: str) -> None:
     run.note(f"running the installer of {version} with {target}")
     status = run.step(["sh", script], _installer_env(run.cfg, target))
     new_info = image_info(target)
-    if status == 0 and new_info is not None and run.on(new_info.get("Id")):
+    if status == 0 and new_info is not None and run.all_on(new_info.get("Id")):
         run.write("done", f"palaia was updated from {current} to {version}.")
         return
     run.note(f"the installer ended with status {status}")
+    if status == 0 and new_info is not None and run.on(new_info.get("Id")):
+        run.note(f"{run.addons}, which runs palaia's add-ons, is not running {version} healthy")
+    # The installer replaces the hub before the supervisor: a hub still on
+    # the old version means it changed nothing.
     if run.on(old_id):
         run.write("failed", f"The update to {version} did not work; palaia still runs {current}.")
         return
@@ -744,7 +793,7 @@ def update_installer(run: Run, version: str, work: str) -> None:
         return
     run.note(f"going back to {current} ({old_ref})")
     run.step(["sh", script], _installer_env(run.cfg, old_ref))
-    if run.on(old_id):
+    if run.all_on(old_id, supervisor=had_supervisor):
         run.write("failed", f"The update to {version} did not work; palaia went back to {current}.")
     else:
         run.write(
@@ -762,19 +811,10 @@ def _healthy(url: str) -> bool:
     return status == 200 and b'"status":"ok"' in data.replace(b" ", b"")
 
 
-def _all_on(run: Run, image_id: str | None) -> bool:
-    """The hub, and on the Pi the add-on supervisor next to it (the same
-    image, ADR-008), both run `image_id`."""
-    addons = run.cfg.get("addons_container")
-    return run.on(image_id) and (
-        addons is None or (container_running(addons) and container_image(addons) == image_id)
-    )
-
-
 def _wait_until_on(run: Run, image_id: str | None) -> bool:
     deadline = time.monotonic() + HEALTH_TIMEOUT
     while time.monotonic() < deadline:
-        if _all_on(run, image_id) and _healthy(run.cfg["health_url"]):
+        if run.all_on(image_id) and _healthy(run.cfg["health_url"]):
             return True
         run.reject_newcomer()
         time.sleep(POLL_SECONDS)
@@ -888,9 +928,8 @@ def cmd_run() -> int:
         run.reject_newcomer()
         return 0
     if not host.rename(REQUEST, TAKEN):
-        # Nothing to do; a request an interrupted run took is cleared, and a
-        # status it left `running` says that it stopped.
-        host.remove(TAKEN)
+        # Nothing to do; a request an interrupted run took is cleared, and
+        # it gets a status that says it stopped.
         _close_interrupted(host, "the server restarted or the update helper was stopped")
         return 0
     try:
@@ -915,13 +954,18 @@ def cmd_run() -> int:
 
 
 def _close_interrupted(host: HostDir, why: str) -> None:
-    """A status left `running` by a run that is gone becomes `failed`, so the
-    hub never waits for it."""
+    """Clears the request a run that is gone took, and gives it a final
+    status, so the hub never waits for it and never shows an older result
+    in its place: a status left `running` becomes `failed`, and a run
+    stopped before its first status write (while it checked the request)
+    gets a `failed` one rebuilt from the request it took."""
+    taken = host.read(TAKEN) if host.exists(TAKEN) else None
+    host.remove(TAKEN)
     raw = host.read(STATUS, MAX_MANIFEST_BYTES)
     try:
         status = json.loads(raw or b"")
     except (ValueError, UnicodeDecodeError):
-        return
+        status = None
     if isinstance(status, dict) and status.get("state") == "running":
         version = status.get("version")
         status["state"] = "failed"
@@ -929,6 +973,32 @@ def _close_interrupted(host: HostDir, why: str) -> None:
         status["finished_at"] = now()
         host.write_json(STATUS, status)
         say(f"failed: {status['message']}")
+        return
+    if taken is None:
+        return
+    _, rid, _ = parse_request(taken)
+    if rid is not None and isinstance(status, dict) and status.get("request_id") == rid:
+        return  # that request has its final status already
+    version = ""
+    with contextlib.suppress(ValueError, UnicodeDecodeError, RecursionError):
+        claimed = json.loads(taken.decode("utf-8"))
+        if isinstance(claimed, dict) and valid_version(claimed.get("version")):
+            version = claimed["version"]
+    message = stopped_message(version, why)
+    host.write_json(
+        STATUS,
+        {
+            "request_id": rid,
+            "state": "failed",
+            "version": version,
+            "from_version": "",
+            "message": message,
+            "log_tail": [],
+            "started_at": now(),
+            "finished_at": now(),
+        },
+    )
+    say(f"failed: {message}")
 
 
 def cmd_finish() -> int:
@@ -950,7 +1020,6 @@ def cmd_finish() -> int:
         why = "the update helper ended without a final word"
     else:
         why = f"the update helper ended early: {_SERVICE_RESULTS.get(result, 'it stopped')}"
-    host.remove(TAKEN)
     _close_interrupted(host, why)
     return 0
 
@@ -958,8 +1027,8 @@ def cmd_finish() -> int:
 # --- setup --------------------------------------------------------------------
 
 
-def _prepare_host_dir(host_dir: str, kind: str) -> None:
-    """Creates `host/` owned by the hub's user and writes updater.json."""
+def _prepare_host_dir(host_dir: str) -> HostDir:
+    """Creates `host/` owned by the hub's user."""
     parent, name = os.path.split(host_dir.rstrip("/"))
     parent_fd = os.open(parent, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
     try:
@@ -976,7 +1045,22 @@ def _prepare_host_dir(host_dir: str, kind: str) -> None:
             os.close(fd)
     finally:
         os.close(parent_fd)
-    HostDir(host_dir).write_json(MARKER, {"kind": kind, "updater_version": UPDATER_VERSION})
+    return HostDir(host_dir)
+
+
+def watcher_active() -> bool:
+    """palaia-updater.path runs, so a request starts an update."""
+    try:
+        result = subprocess.run(
+            ["systemctl", "is-active", "--quiet", WATCHER],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=30,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return result.returncode == 0
 
 
 def _wait_for_container(cfg: dict[str, Any], seconds: int) -> bool:
@@ -1016,10 +1100,17 @@ def cmd_setup(args: argparse.Namespace) -> int:
         say(f"{cfg['container']} did not start; the update button stays off until it runs")
         return 1
     try:
-        _prepare_host_dir(cfg["host_dir"], cfg["kind"])
+        host = _prepare_host_dir(cfg["host_dir"])
     except OSError as exc:
         say(f"could not prepare {cfg['host_dir']}: {exc}")
         return 1
+    # The marker turns the hub's update button on: only while the watcher
+    # runs, else the button would write requests nobody acts on.
+    if not watcher_active():
+        host.remove(MARKER)
+        say(f"{WATCHER} is not running, so the update button stays off")
+        return 1
+    host.write_json(MARKER, {"kind": cfg["kind"], "updater_version": UPDATER_VERSION})
     say(f"ready: {cfg['host_dir']}/{REQUEST} starts an update")
     return 0
 

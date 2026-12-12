@@ -240,6 +240,58 @@ async def test_a_digest_that_changed_after_consent_starts_nothing(
         assert fake.applied == []
 
 
+def _listed(entry_body: dict[str, Any]) -> Any:
+    """``entry_body`` as the only entry of the reviewed list this hub follows."""
+    from palaia_hub.market.curated import CuratedIndexResult
+    from palaia_hub.market.models import MarketEntry
+
+    entry = MarketEntry(**{**entry_body, "verified": True, "provenance": "curated"})
+    return CuratedIndexResult(entries=(entry,), generated_at="2026-12-12T00:00:00Z", stale=False)
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [
+        # More rights for the same image (rc16 review Blocker F2.2).
+        {"permissions": ["network", "filesystem"]},
+        # The setting the key is typed into is no longer kept as a secret.
+        {
+            "config_schema": {
+                "type": "object",
+                "properties": {"region": {"type": "string"}, "api_key": {"type": "string"}},
+            }
+        },
+    ],
+    ids=["rights", "secret-field"],
+)
+async def test_an_entry_that_changed_what_it_asks_for_after_consent_starts_nothing(
+    tmp_path: Path, http_upstream: HttpUpstream, changed: dict[str, Any]
+) -> None:
+    """The consent covers the rights and how each setting is kept, not only
+    the image: the same digest with more rights, or a secret field turned
+    into a plain one, is refused and shown again."""
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    async with _running(production) as http:
+        assert production.install_service is not None
+        current = {"result": _listed(_entry("acme.tool", http_upstream))}
+
+        async def fetch(*, force: bool = False) -> Any:
+            return current["result"]
+
+        production.install_service.market_service.curated_client.fetch = fetch  # type: ignore[method-assign]
+        consent = await _consent(http, "acme.tool")
+        current["result"] = _listed(_entry("acme.tool", http_upstream, **changed))
+        now = (await http.get("/api/market/entry/acme.tool/plan")).json()
+        install = await _install(http, "acme.tool", consent["token"])
+
+        assert now["image"] == consent["preview"]["image"]
+        assert now["plan_hash"] != consent["preview"]["plan_hash"]
+        assert install.status_code == 409, install.text
+        assert fake.applied == []
+        assert SECRET not in (tmp_path / "config.yaml").read_text()
+
+
 @pytest.mark.parametrize(
     ("overrides", "reason"),
     [

@@ -405,7 +405,8 @@ curator:
 # palaia's signed, curated list of add-ons from, and the Ed25519 public key
 # (raw 32 bytes, base64) the document must be signed with. null uses the
 # built-in defaults. Set both when you publish your own signed index (see
-# v3/tools/README.md); until then the marketplace lists registry and manual entries.
+# v3/tools/README.md); until then the marketplace lists palaia's official add-ons
+# and the entries added by hand.
 # Changing index_url alone cannot make the hub trust a different signer —
 # public_key is the trust anchor, which is why it lives only in this
 # owner-only file and can never be set over the dashboard or REST.
@@ -438,16 +439,19 @@ market:
 #       path: /mnt/nas/palaia-backups
 #       keep_last: 7
 
-# SPEC-501: which release stream this image came from, and where it is
-# running. Neither is meant to be hand-edited on a normal install — the
+# SPEC-501: which release stream this image came from, and how it was
+# installed. Neither is meant to be hand-edited on a normal install — the
 # container image bakes `channel` in at build time (baked from the image tag:
 # `stable` for a release, `beta` for a pre-release, `edge` for every `main`
-# build), and each app-store package sets `deployment` to its own platform.
-# `deployment` decides what the dashboard tells you to do to update; an
-# `edge` image is never checked for updates. Neither changes how the hub
-# itself runs.
+# build); the installer, the Raspberry Pi image and the documented
+# `docker run` commands set `deployment` through PALAIA_INSTALL, the compose
+# file and each app-store package through PALAIA_DEPLOYMENT. `deployment`
+# decides which update command the dashboard shows where it has no update
+# button; an `edge` image is never checked for updates. Neither changes how
+# the hub itself runs.
 #   channel: edge | beta | stable
-#   deployment: compose | umbrel | casaos | runtipi | truenas | unknown
+#   deployment: installer | pi | docker | compose | umbrel | casaos |
+#               runtipi | truenas | unknown
 channel: edge
 deployment: unknown
 
@@ -933,11 +937,12 @@ class MarketSettings(BaseModel):
     ``config.yaml`` edit already implies control of the host.
 
     Both unset (the default) means **no curated index**: palaia publishes
-    none for 3.0.0, and the marketplace lists the official MCP registry and
-    manually added entries and says so (issue #409). Set both to follow a published index;
-    one without the other is a configuration error, since a URL without its
-    key could never verify and a key without a URL does nothing. See
-    ``v3/tools/README.md`` for publishing an index of your own (issue #321).
+    none for 3.0.0, and the marketplace lists palaia's official add-ons (bundled
+    with the release) and manually added entries and says so (issue #409). Set
+    both to follow a published index; one without the other is a configuration
+    error, since a URL without its key could never verify and a key without a
+    URL does nothing. See ``v3/tools/README.md`` for publishing an index of your
+    own (issue #321).
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -1122,6 +1127,24 @@ class BackupSettings(BaseModel):
         return self
 
 
+class CredentialGatewayTestSettings(BaseModel):
+    """**Test-only** redirection of the credential gateway (SPEC-705).
+
+    Lets end-to-end tests run the gateway against a local fake API with a
+    real certificate, without DNS or the internet: ``host_overrides`` maps a
+    bound host name to the ``address:port`` the gateway connects to instead
+    (the host name still goes into TLS and the ``Host`` header), and
+    ``extra_ca_file`` is trusted next to the system's CAs. Off unless set,
+    and refused in ``cloud`` and ``open`` mode — a hub reachable from the
+    internet must send credentials to the real hosts only.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    host_overrides: dict[str, str] = Field(default_factory=dict)
+    extra_ca_file: str | None = None
+
+
 class HubConfig(BaseModel):
     """Validated hub configuration, merged from defaults/file/env."""
 
@@ -1153,14 +1176,17 @@ class HubConfig(BaseModel):
     #: override: the dashboard writes it to this file, and an environment
     #: variable would silently undo that choice on the next start.
     update_channel: Literal["stable", "beta"] = "stable"
-    #: Where this hub is running (SPEC-501) — purely descriptive, like
-    #: ``exposure`` above. Set by each app-store package's own manifest
-    #: (``PALAIA_DEPLOYMENT``); ``compose`` in the shipped
-    #: ``docker-compose.yml``. Only changes which update instructions the
-    #: dashboard's "Update available" banner shows — a store deployment
-    #: points at that store's own update mechanism by name instead of
-    #: pretending the container can update itself.
-    deployment: Literal["compose", "umbrel", "casaos", "runtipi", "truenas", "unknown"] = "unknown"
+    #: How this hub was installed (SPEC-501, issue #822) — purely
+    #: descriptive, like ``exposure`` above. ``installer``, ``pi`` and
+    #: ``docker`` come from ``PALAIA_INSTALL`` (``get-palaia.sh``, the
+    #: Raspberry Pi image, the documented ``docker run`` commands);
+    #: ``compose`` and the app stores from ``PALAIA_DEPLOYMENT`` (the shipped
+    #: ``docker-compose.yml``, each store package's manifest). Only changes
+    #: what the dashboard shows where it has no update button: the one
+    #: command that installs the update here, or the store that does.
+    deployment: Literal[
+        "installer", "pi", "docker", "compose", "umbrel", "casaos", "runtipi", "truenas", "unknown"
+    ] = "unknown"
     recall: RecallSettings = Field(default_factory=RecallSettings)
     #: Smart Nudge tuning — the similar-note check (issue #187).
     nudges: NudgeSettings = Field(default_factory=NudgeSettings)
@@ -1189,6 +1215,18 @@ class HubConfig(BaseModel):
     #: its token, exactly as an upstream does. See
     #: :class:`palaia_hub.telegram.models.TelegramSettings`.
     telegram: TelegramSettings | None = None
+    #: Test-only (SPEC-705): see :class:`CredentialGatewayTestSettings`.
+    credential_gateway_test: CredentialGatewayTestSettings | None = None
+
+    @model_validator(mode="after")
+    def _check_credential_gateway_test(self) -> HubConfig:
+        if self.credential_gateway_test is not None and self.mode in ("cloud", "open"):
+            raise ValueError(
+                "credential_gateway_test is for automated tests only and would send "
+                f"credentials to other addresses; it is refused in mode '{self.mode}'. "
+                "Fix: remove credential_gateway_test from config.yaml."
+            )
+        return self
 
     @model_validator(mode="after")
     def _check_telegram_references(self) -> HubConfig:
@@ -1305,20 +1343,37 @@ def harden_config_file(path: Path) -> None:
 
 
 def ensure_default_config(path: Path) -> None:
-    """Write a commented default config file at ``path`` if none exists."""
+    """Write a commented default config file at ``path`` if none exists.
+
+    The file is complete and on disk before it is read, and a file that
+    holds nothing (issue #829: a power cut right after the first start left
+    it empty, or full of zero bytes) gets the default file again: holding
+    nothing, it means the defaults anyway.
+    """
+    # Imported here: `palaia_hub.vault` imports this module back.
+    from .vault.atomic import atomic_create_bytes, atomic_write_text, is_blank
+
     if path.exists():
+        if is_blank(path.read_bytes()):
+            try:
+                atomic_write_text(path, DEFAULT_CONFIG_TEMPLATE)
+            except OSError as exc:  # a read-only mount: the defaults apply anyway
+                logger.warning("could not write the default %s: %s", path, exc)
         harden_config_file(path)
         return
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(DEFAULT_CONFIG_TEMPLATE, encoding="utf-8")
+    atomic_create_bytes(path, DEFAULT_CONFIG_TEMPLATE.encode("utf-8"))
     harden_config_file(path)
 
 
 def _read_file_values(path: Path) -> dict[str, Any]:
     if not path.exists():
         return {}
+    text = path.read_text(encoding="utf-8")
+    if not text.strip(" \t\r\n\x00"):
+        # Empty, or the zero bytes a crash can leave: the defaults (#829).
+        return {}
     try:
-        raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+        raw = yaml.safe_load(text)
     except yaml.YAMLError as exc:
         raise ConfigError(
             f"{path}: could not parse YAML ({exc}). Fix: correct the syntax "
@@ -1334,13 +1389,50 @@ def _read_file_values(path: Path) -> dict[str, Any]:
     return raw
 
 
+#: How palaia was installed, for ``deployment`` (issue #822): set by
+#: ``get-palaia.sh`` (``installer``), the Raspberry Pi image (``pi``) and the
+#: documented ``docker run`` commands (``docker``). Not ``PALAIA_DEPLOYMENT``:
+#: palaia 3.0.0-rc15 and older refuse to start on a ``deployment`` they
+#: don't know, and the installer served at get.palaia.ai and the documented
+#: commands also start those versions. This variable they ignore, and a value
+#: this palaia doesn't know is ignored too, never a reason not to start.
+_INSTALL_ENV = f"{_ENV_PREFIX}INSTALL"
+_INSTALL_KINDS = frozenset(("installer", "pi", "docker"))
+
+
 def _read_env_values() -> dict[str, Any]:
     values: dict[str, Any] = {}
     for key in _ENV_KEYS:
         env_name = f"{_ENV_PREFIX}{key.upper()}"
         if env_name in os.environ:
             values[key] = os.environ[env_name]
+    installed_with = os.environ.get(_INSTALL_ENV, "").strip()
+    if installed_with and "deployment" not in values:
+        if installed_with in _INSTALL_KINDS:
+            values["deployment"] = installed_with
+        else:
+            logger.warning(
+                "%s=%r is no install method this palaia knows; showing the general "
+                "update guide instead",
+                _INSTALL_ENV,
+                installed_with,
+            )
     return values
+
+
+def config_input(config: HubConfig) -> dict[str, Any]:
+    """The input that validates back into ``config``: only what was set.
+
+    For rebuilding a config with changes on top. A full ``model_dump``
+    spells every default out, and the rebuilt model then reports each of
+    them as set — but the hub tells a setting someone chose from one nobody
+    set: a saved "No model" from no model ever chosen
+    (:attr:`ModelSettings.declined`), a ``curator.runner_command`` from the
+    default (:func:`palaia_hub.aitools.runner.runner_override`). With
+    ``exclude_unset`` the dump holds, at every level, only what the file,
+    the environment or a caller gave, so a rebuild keeps the rest a default.
+    """
+    return config.model_dump(mode="json", exclude_unset=True)
 
 
 def apply_config_overrides(config: HubConfig, overrides: Mapping[str, object]) -> HubConfig:
@@ -1350,16 +1442,17 @@ def apply_config_overrides(config: HubConfig, overrides: Mapping[str, object]) -
     --host 0.0.0.0`` on a ``mode: cloud`` config used to start a hub the
     policy in :meth:`HubConfig._check_operating_mode_policy` exists to
     refuse — and ``deploy/entrypoint.sh`` takes exactly that path. Rebuilding
-    the model from its own dump plus the overrides runs the same checks
-    ``load_config`` runs; a refusal is a :class:`ConfigError` with the same
-    "Fix:" wording, attributed to the command line rather than a file.
+    the model from its own set values (:func:`config_input`) plus the
+    overrides runs the same checks ``load_config`` runs; a refusal is a
+    :class:`ConfigError` with the same "Fix:" wording, attributed to the
+    command line rather than a file.
 
     Raises:
         ConfigError: the merged configuration is invalid.
     """
     if not overrides:
         return config
-    merged = {**config.model_dump(mode="json"), **overrides}
+    merged = {**config_input(config), **overrides}
     try:
         return HubConfig.model_validate(merged)
     except ValidationError as exc:

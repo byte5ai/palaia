@@ -143,6 +143,10 @@ EventName = Literal[
     # scrubbed of the token; the token itself is never on the bus.
     "backup.vault_remote.pushed",
     "backup.vault_remote.failed",
+    # SPEC-705: the backup password was set, changed or replaced by a new
+    # key pair. `data` is `{change: "set" | "changed" | "replaced"}` — never
+    # the password, never a key.
+    "backup.password_set",
     # Issue #411 (the Telegram connector). Additive to the v1 vocabulary,
     # same rule as every addition above.
     #
@@ -183,6 +187,18 @@ EventName = Literal[
     # which connection, which tool, the arguments with every secret hidden,
     # the outcome. Never a secret's value.
     "admin.action",
+    # SPEC-705: one per use or refusal of a credential by the gateway —
+    # metadata only (credential, caller, method, host, path, status, sizes),
+    # never a value, a header, a body or a query string.
+    "credential.used",
+    "credential.refused",
+    # SPEC-705 (devices): a device picked up its key after the owner
+    # approved its sign-in, and a device was signed out (by the owner in the
+    # dashboard, or by the device itself). `data` is `{device, name,
+    # platform}` plus `by` (`owner`/`device`) on a revocation; never a
+    # device key or a sign-in code.
+    "device.signed_in",
+    "device.revoked",
     "health",
 ]
 

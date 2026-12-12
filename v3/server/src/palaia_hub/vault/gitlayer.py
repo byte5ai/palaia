@@ -352,6 +352,18 @@ class GitRepo:
         )
         return result.returncode == 0 and bool(result.stdout.strip())
 
+    def paths_in_history(self, folder: str) -> set[str]:
+        """Every path under ``folder`` that a commit reachable from HEAD ever
+        touched, also the ones deleted since. One git call, however many."""
+        result = self._run(
+            ["log", "--format=", "--name-only", "-z", "--no-renames", "HEAD", "--", folder],
+            check=False,
+            read_only=True,
+        )
+        if result.returncode != 0:
+            return set()  # unborn HEAD: no history yet
+        return {path.strip("\n") for path in result.stdout.split("\0") if path.strip("\n")}
+
     def path_at_head(self, path: str) -> bool:
         """True when ``path`` is tracked in the current commit."""
         result = self._run(["cat-file", "-e", f"HEAD:{path}"], check=False, read_only=True)

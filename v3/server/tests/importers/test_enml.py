@@ -164,6 +164,51 @@ def test_html_entities_and_whitespace() -> None:
     assert _md("<div>caf&eacute;&nbsp;&amp;&#160;tea   time</div>") == "café & tea time"
 
 
+def test_text_that_reads_as_markup_stays_text() -> None:
+    # The note shows these characters as typed; unescaped, Markdown would
+    # render a tag, an entity, emphasis, a link, a list or a heading.
+    body = (
+        "<div>&lt;em&gt;wörtlich&lt;/em&gt;, &amp;amp;, 5 * 3, a &lt; b</div>"
+        "<div>- not a list, # not a heading</div>"
+        "<div>[[no link]] snake_case __init__ C:\\Users \\*</div>"
+        "<div>1. not numbered</div>"
+        "<ul><li>- inside an item</li></ul>"
+    )
+    assert _md(body) == (
+        "\\<em>wörtlich\\</em>, \\&amp;, 5 \\* 3, a < b\n"
+        "\\- not a list, # not a heading\n"
+        "\\[\\[no link\\]\\] snake_case \\_\\_init\\_\\_ C:\\Users \\\\\\*\n"
+        "1\\. not numbered\n"
+        "\n"
+        "- \\- inside an item"
+    )
+
+
+def test_escaping_leaves_code_and_note_link_titles_alone() -> None:
+    hooks = _hooks(links={"Q&A *notes*": "[[imported/evernote/qa-abc|Q&A *notes*]]"})
+    body = (
+        "<div><code>a_b *c* &lt;d&gt;</code></div>"
+        '<div><a href="evernote:///view/1/s1/q/q/">Q&amp;A *notes*</a></div>'
+        '<div><a href="https://example.org/_x">https://example.org/_x</a></div>'
+    )
+    assert _md(body, hooks) == (
+        "`a_b *c* <d>`\n[[imported/evernote/qa-abc|Q&A *notes*]]\n<https://example.org/_x>"
+    )
+
+
+def test_a_space_inside_an_inline_element_after_text_is_kept() -> None:
+    body = (
+        "<div><span>Hello</span><span> world</span></div>"
+        '<div>see<a href="https://example.org/"> link</a>, then<b> bold </b>text</div>'
+        "<div>run<code> make</code></div>"
+        "<div><span> At the start</span></div>"
+    )
+    assert _md(body) == (
+        "Hello world\nsee [link](https://example.org/), then **bold** text\nrun `make`\n"
+        "At the start"
+    )
+
+
 def test_hostile_nesting_neither_recurses_nor_loses_text() -> None:
     depth = MAX_DEPTH * 5
     body = "<div>" * depth + "deep text" + "</div>" * depth

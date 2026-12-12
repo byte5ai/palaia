@@ -8,7 +8,7 @@ modified: '2026-12-08T19:35:38Z'
 origin: {client: palaia-import}
 status: uncurated
 capture_id: cap-8fb02bcf29
-import: {source: mem0, source_path: mem0-alex.json, source_key: 3128459a-354c-4552-b4df-3b24f9fdb6c2, exported: '2026-12-08T19:36:00Z', metadata: {category: process}, user_id: alex, role: user}
+import: {source: mem0, source_path: mem0-alex.json, source_key: 3128459a-354c-4552-b4df-3b24f9fdb6c2, exported: '2026-12-08T19:36:00Z', metadata: {category: process}, user_id: alex, role: user, content_digest: 52160fcda44746db}
 ---
 
 Release checklist.

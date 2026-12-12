@@ -121,6 +121,10 @@ HELPER_ERROR_MESSAGES: dict[str, str] = {
     "not_found": "This tool is not installed on the server.",
     "unsupported": "This tool has no sign-out command; sign out inside the tool itself.",
     "start_failed": "The tool could not be started on the server.",
+    "output_limit": (
+        "The sign-in printed far more than a sign-in does, so palaia stopped it. "
+        "Start the sign-in again."
+    ),
     "internal": "The helper on the server ran into an error. Check again in a moment.",
 }
 
@@ -145,6 +149,7 @@ _HELPER_ERROR_STATUS: dict[str, int] = {
     "not_found": 409,
     "unsupported": 409,
     "start_failed": 502,
+    "output_limit": 502,
     "internal": 502,
 }
 

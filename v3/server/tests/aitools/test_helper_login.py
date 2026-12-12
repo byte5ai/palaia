@@ -110,6 +110,50 @@ def test_sign_in_cap(start_helper: Any, henv: HelperEnv) -> None:
     assert henv.wait_dead(pid, timeout=5)
 
 
+def _flood_written(henv: HelperEnv, tool: str) -> int:
+    progress = henv.tool_state(tool) / f"fake-{tool}-flood.txt"
+    return int(progress.read_text()) if progress.exists() else 0
+
+
+def test_a_slow_reader_holds_the_tool_back(helper: HelperClient, henv: HelperEnv) -> None:
+    """While the hub takes no output, the helper reads only a bounded amount
+    from the tool's terminal: the tool waits in its own write instead of the
+    helper buffering everything it prints (issue #808)."""
+    flood = 32 * 1024 * 1024
+    henv.add_tool("codex", login_flood=flood, login_hang=True)
+    conn = _login(helper, "codex")
+    conn.output_until(CODE)
+    # Read nothing more for a while: whatever the tool got written by then
+    # sits in the PTY, the helper's buffer and the socket.
+    time.sleep(3)
+    first = _flood_written(henv, "codex")
+    time.sleep(1)
+    second = _flood_written(henv, "codex")
+    assert first == second, "the tool kept writing while nobody read"
+    assert second < 4 * 1024 * 1024, f"{second} bytes left the tool with nobody reading"
+    pid = henv.calls("codex")[-1]["pid"]
+    conn.close()
+    assert henv.wait_dead(pid, timeout=10)
+
+
+def test_a_sign_in_that_prints_too_much_is_stopped(start_helper: Any, henv: HelperEnv) -> None:
+    limit = 1024 * 1024
+    helper = start_helper(PALAIA_TOOLS_LOGIN_OUTPUT_LIMIT_BYTES=str(limit))
+    henv.add_tool("codex", login_flood=4 * limit, login_hang=True)
+    conn = _login(helper, "codex")
+    output, others = _rest(conn)
+    assert len(output) == limit and CODE in output
+    assert others == [
+        {
+            "type": "error",
+            "code": "output_limit",
+            "message": f"the sign-in printed more than {limit} bytes and was stopped",
+        }
+    ]
+    assert henv.wait_dead(henv.calls("codex")[-1]["pid"], timeout=10)
+    assert "op=login tool=codex" in helper.log_once_it_has("outcome=error:output_limit")
+
+
 def test_hub_closing_kills_the_sign_in(helper: HelperClient, henv: HelperEnv) -> None:
     henv.add_tool("claude", login_hang=True)
     conn = _login(helper, "claude")

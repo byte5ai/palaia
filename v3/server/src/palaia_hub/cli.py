@@ -6,7 +6,8 @@ graceful shutdown — in-flight requests drain on SIGTERM/SIGINT up to
 ``oauth`` (the OAuth 2.1 server's owner password, machine clients, GC),
 ``curator`` (inbox curation), ``doctor`` (check the whole hub and perform
 the safe repairs), ``import`` (one subcommand per import source, plus
-``auto``), ``update`` (switch the compose file's channel) and ``backup``.
+``auto``), ``update`` (switch the compose file's channel), ``backup``,
+``backup-password`` and ``restore`` (SPEC-705: encrypted archives).
 
 Every subcommand shares one error boundary in :func:`main`: a broken
 ``config.yaml`` or an unknown vault is a one-line ``palaia: …`` message
@@ -20,6 +21,7 @@ import asyncio
 import getpass
 import json
 import sys
+import tempfile
 import zipfile
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
@@ -27,12 +29,13 @@ from pathlib import Path
 
 import uvicorn
 
+from . import backup_crypto
 from .aitools.client import HelperClient
 from .aitools.runner import ModelSelection, build_curator_model_runner
 from .aitools.spending import SpendingLedger
 from .auth import TokenError, TokenStore
 from .auth.scopes import vault_scope
-from .backup import archive_filename, iter_archive_bytes
+from .backup import ArchivePlan, BackupError, write_archive_file
 from .backup_schedule import BackupLedger
 from .backup_targets import BackupTarget, BackupTargetError, run_target
 from .backup_targets import build_targets as build_backup_targets
@@ -65,6 +68,7 @@ from .importers import (
     ImportOptions,
     ImportReport,
     ImportService,
+    LoaderFilter,
     items_from_directory,
     items_from_file,
     items_from_zip,
@@ -83,10 +87,13 @@ from .oauth import (
     provision_machine_client,
     set_owner_password,
 )
+from .restore import RestoreError, restore_archive
 from .serve import build_production_app
 from .startup import report_problem
+from .update import update_guidance
 from .upstream.secrets import SecretStore
 from .vault import EventBus, VaultConfigError, VaultNotFoundError, VaultRegistry
+from .vault.atomic import replace_file_bytes
 from .vault.engine import VaultEngine
 
 #: Issue #396: the help used to list only the vault family, although the
@@ -145,7 +152,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
     update_parser = subparsers.add_parser(
         "update",
-        help="Switch a compose deployment's release channel and print the recreate commands",
+        help="Set the palaia tag in a compose file and print the one command that updates it",
     )
     update_parser.add_argument(
         "--channel",
@@ -163,8 +170,9 @@ def _build_parser() -> argparse.ArgumentParser:
         "backup",
         help=(
             "Write everything this hub has saved — every vault, config, sign-in and "
-            "connection setup, and the keys for connected tools — as one tar.gz on this "
-            "machine. The same archive the dashboard's Back up action downloads; this is "
+            "connection setup, and the keys for connected tools — as one file on this "
+            "machine (a tar.gz, or an encrypted .zip once a backup password is set). The "
+            "same archive the dashboard's Back up action downloads; this is "
             "the way to take one on a hub whose dashboard has no sign-in turned on. With "
             "--target, writes it into a destination configured in config.yaml instead."
         ),
@@ -198,6 +206,59 @@ def _build_parser() -> argparse.ArgumentParser:
         "--list-targets",
         action="store_true",
         help="List the configured destinations and exit, writing nothing.",
+    )
+
+    password_parser = subparsers.add_parser(
+        "backup-password",
+        help=(
+            "Set the backup password on this machine (the dashboard's Backups screen does "
+            "the same). From then on every backup is encrypted, and only this password "
+            "opens it: a lost password makes those backups unrecoverable."
+        ),
+    )
+    password_action = password_parser.add_mutually_exclusive_group()
+    password_action.add_argument(
+        "--change",
+        action="store_true",
+        help="Change it (asks for the current one). Earlier backups keep needing the old one.",
+    )
+    password_action.add_argument(
+        "--forgot",
+        action="store_true",
+        help=(
+            "Replace a lost password with a new one. Protects new backups only; earlier "
+            "backups still need the lost password."
+        ),
+    )
+    password_action.add_argument(
+        "--status", action="store_true", help="Say whether a backup password is set."
+    )
+
+    restore_parser = subparsers.add_parser(
+        "restore",
+        help=(
+            "Unpack a backup into an empty folder (the data folder of a stopped palaia). "
+            "Asks for the backup password when the backup is encrypted."
+        ),
+    )
+    restore_parser.add_argument("archive", help="The backup file (.zip or .tar.gz)")
+    restore_parser.add_argument(
+        "--into",
+        required=True,
+        help="The folder to restore into. It must be empty, unless --replace is given.",
+    )
+    restore_parser.add_argument(
+        "--replace",
+        action="store_true",
+        help=(
+            "Delete what is in --into first (only after the password was accepted). Stop "
+            "palaia before you use it."
+        ),
+    )
+    restore_parser.add_argument(
+        "--password-stdin",
+        action="store_true",
+        help="Read the backup password from the first line of standard input.",
     )
 
     import_parser = subparsers.add_parser("import", help="Import notes from another store")
@@ -348,6 +409,22 @@ _IMPORT_HELP: dict[str, tuple[str, str]] = {
     "notion": (
         "Import Notion pages and databases (Markdown & CSV export)",
         "Path to the export .zip, or its unzipped folder",
+    ),
+    "joplin-jex": (
+        "Import a Joplin JEX (unpacked) or RAW export",
+        "Path to the folder a .jex was unpacked into (tar -xf), or a RAW export folder",
+    ),
+    "bear": (
+        "Import a Bear backup (.bear2bk)",
+        "Path to the .bear2bk file, or its unzipped folder",
+    ),
+    "openviking": (
+        "Import OpenViking memories (an .ovpack from 'ov export')",
+        "Path to the .ovpack file, or its unzipped folder",
+    ),
+    "apple-notes": (
+        "Import Apple Notes (the folder palaia's export script writes on the Mac)",
+        "Path to the apple-notes-export folder, or a .zip of it",
     ),
 }
 
@@ -692,8 +769,9 @@ async def _curator_context(
     # SPEC-701: the model chosen in Settings > Model, like the hub's own
     # curator. This process cannot mint tokens the running hub accepts, so
     # sessions sign in with the static curator token (`palaia curator token`).
-    # Running this command is itself the request, so with no model chosen the
-    # old default command runs, as it always did.
+    # Running this command is itself the request, so with no model ever chosen
+    # the old default command runs, as it always did; a saved "No model" stays
+    # no model.
     session_runner = build_curator_model_runner(
         config,
         selection=ModelSelection(config.model),
@@ -857,13 +935,15 @@ async def _run_import(
     path = Path(source_path)
     if source_name == "v2":
         path = v2_source.find_store_root(path)
-    wants = None if source_name == IMPORT_AUTO else get_import_source(source_name).wants
+    wants = None if source_name == IMPORT_AUTO else LoaderFilter(get_import_source(source_name))
     if path.is_file() and zipfile.is_zipfile(path):
         load = items_from_zip(path, limits=CLI_LIMITS, wants=wants)
     elif path.is_file():
         load = items_from_file(path, limits=CLI_LIMITS, wants=wants)
     else:
         load = items_from_directory(path, limits=CLI_LIMITS, wants=wants)
+    if wants is not None:
+        wants.add_left_out(load)
     engine, index = await _open_engine_and_index(vault_root, vault_name, dry_run=dry_run)
 
     async def engine_for(_name: str) -> VaultEngine:
@@ -871,14 +951,18 @@ async def _run_import(
 
     service = ImportService(engine_for, limits=CLI_LIMITS)
     try:
-        report = await service.run(
-            load,
-            source=source_name,
-            vault=engine.name,
-            options=options,
-            origin=str(path),
-            dry_run=dry_run,
-        )
+        # The mapped notes wait on disk, not in memory: a 2 GB Evernote
+        # export or 50,000 notes import with bounded memory (issue #760, #782).
+        with tempfile.TemporaryDirectory(prefix="palaia-import-") as workdir:
+            report = await service.run(
+                load,
+                source=source_name,
+                vault=engine.name,
+                options=options,
+                origin=str(path),
+                dry_run=dry_run,
+                workdir=Path(workdir),
+            )
     except BaseException:
         if index is not None:
             await index.close()
@@ -943,11 +1027,11 @@ _IMPORT_INPUT_ERRORS: tuple[type[Exception], ...] = (
 
 
 def _update_compose(channel: str | None, file_path: str) -> None:
-    """``palaia update`` (SPEC-501 deliverable #4). Never runs the
-    recreate itself — a container cannot portably do that to itself, and
-    this command may well be run from inside one. It only edits the
-    compose file's pinned tag (when ``--channel`` is given) and prints the
-    two commands the operator runs next.
+    """``palaia update`` (SPEC-501 deliverable #4). Never restarts palaia
+    itself — a container cannot portably do that to itself, and this
+    command may well be run from inside one. It only edits the compose
+    file's pinned tag (when ``--channel`` is given) and prints the one line
+    the operator runs next.
     """
     path = Path(file_path)
     if not path.exists():
@@ -960,7 +1044,9 @@ def _update_compose(channel: str | None, file_path: str) -> None:
         text = path.read_text(encoding="utf-8")
         new_text, outcome = rewrite_compose_channel(text, channel)
         if outcome == "changed":
-            path.write_text(new_text, encoding="utf-8")
+            # Synced, and never cut off by a power cut midway (issue #840):
+            # `docker compose up` reads this file the next time.
+            replace_file_bytes(path, new_text.encode("utf-8"))
             print(f"Set the image channel to {channel!r} in {path}.")
         elif outcome == "already":
             print(f"{path} is already on the {channel!r} channel.")
@@ -971,13 +1057,15 @@ def _update_compose(channel: str | None, file_path: str) -> None:
                 f"palaia: {path} has no `image: {DEFAULT_IMAGE}:<tag>` line, so nothing "
                 f"was changed. Fix: if your compose file pins the hub image under another "
                 f"name (a mirror registry, a custom build), set its tag to {channel!r} by "
-                f"hand, then run the two commands below.",
+                f"hand, then run `docker compose pull && docker compose up -d` next to it.",
                 file=sys.stderr,
             )
             raise SystemExit(1)
-    print("Now pull the new image and recreate the container:")
-    print("  docker compose pull")
-    print("  docker compose up -d")
+    # The same one line the dashboard shows a compose install (#822).
+    (command,) = update_guidance("compose").commands
+    print("Next, run this in the folder with your compose file. It downloads the new")
+    print("version and restarts palaia with it; your data stays:")
+    print(f"  {command}")
 
 
 def _backup(out: str | None) -> Path:
@@ -987,27 +1075,98 @@ def _backup(out: str | None) -> Path:
     ``GET /api/backup`` would serve — into ``out`` (default: a timestamped
     ``palaia-backup-*.tar.gz`` in the current directory), via a ``.part``
     sibling that is renamed into place only once the archive is complete, so
-    a killed run never leaves a truncated file under the real name. Mode
+    a killed run never leaves a truncated file under the real name, and is
+    synced to disk before this says it was written (issue #840). Mode
     ``0600``: this file can act as the hub.
     """
     home = palaia_home()
-    target = Path(out) if out else Path.cwd() / archive_filename()
+    try:
+        # SPEC-705: encrypted from the moment a backup password is set.
+        plan = ArchivePlan(home)
+    except BackupError as exc:
+        print(f"palaia: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
+    target = Path(out) if out else Path.cwd() / plan.filename()
     if target.is_dir():
-        target = target / archive_filename()
+        target = target / plan.filename()
     target.parent.mkdir(parents=True, exist_ok=True)
-    partial = target.with_name(target.name + ".part")
-    written = 0
-    with partial.open("wb") as handle:
-        for chunk in iter_archive_bytes(home):
-            handle.write(chunk)
-            written += len(chunk)
-    partial.chmod(0o600)
-    partial.replace(target)
-    print(
-        f"Wrote {target} ({written} bytes). This file can act as your hub — anyone who "
-        "has it can read everything in it, so store it like a password."
-    )
+    written = write_archive_file(home, target, mode=0o600, plan=plan)
+    if plan.encrypted:
+        print(
+            f"Wrote {target} ({written} bytes), encrypted with your backup password. "
+            "Only that password opens it: `palaia restore`, or the age tool."
+        )
+    else:
+        print(
+            f"Wrote {target} ({written} bytes). This file can act as your hub — anyone who "
+            "has it can read everything in it, so store it like a password."
+        )
     return target
+
+
+def _ask_new_backup_password() -> str:
+    print(
+        "Choose a backup password. Every backup from now on is encrypted with it, and "
+        "nothing can open those backups without it, palaia included: if you lose it, "
+        "they cannot be restored. Write it down somewhere safe."
+    )
+    password = getpass.getpass("New backup password: ")
+    confirm = getpass.getpass("Repeat it: ")
+    if password != confirm:
+        print("palaia: the two passwords do not match.", file=sys.stderr)
+        raise SystemExit(1)
+    return password
+
+
+def _backup_password_command(args: argparse.Namespace) -> None:
+    """``palaia backup-password`` (SPEC-705): set, change or replace the
+    backup password on the host, for a hub whose dashboard has no sign-in."""
+    home = palaia_home()
+    if args.status:
+        state = backup_crypto.status(home)
+        print("A backup password is set." if state["set"] else "No backup password is set.")
+        return
+    try:
+        if args.change:
+            current = getpass.getpass("Current backup password: ")
+            backup_crypto.change_password(home, current, _ask_new_backup_password())
+            print("Backup password changed. Backups written before keep needing the old one.")
+        elif args.forgot:
+            backup_crypto.replace_password(home, _ask_new_backup_password())
+            print(
+                "New backup password set. It protects new backups only; backups written "
+                "before still need the old password."
+            )
+        else:
+            if backup_crypto.password_is_set(home):
+                raise backup_crypto.BackupPasswordAlreadySetError(
+                    "A backup password is already set. Use --change, or --forgot if it is lost."
+                )
+            backup_crypto.set_password(home, _ask_new_backup_password())
+            print("Backup password set. Every backup from now on is encrypted with it.")
+    except (backup_crypto.BackupPasswordError, backup_crypto.BackupKeyFileError) as exc:
+        print(f"palaia: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
+
+
+def _restore_command(args: argparse.Namespace) -> None:
+    """``palaia restore`` (SPEC-705): unpack a backup, decrypting it first
+    when it is encrypted. Nothing is written before the password is
+    accepted."""
+    archive = Path(args.archive)
+
+    def _password() -> str:
+        if args.password_stdin:
+            return sys.stdin.readline().rstrip("\r\n")
+        return getpass.getpass("Backup password: ")
+
+    try:
+        report = restore_archive(archive, Path(args.into), password=_password, replace=args.replace)
+    except (RestoreError, backup_crypto.BackupPasswordError) as exc:
+        print(f"palaia: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
+    kind = "encrypted backup" if report.encrypted else "backup"
+    print(f"Restored the {kind} {archive.name} into {report.into} ({report.members} entries).")
 
 
 def _backup_command(args: argparse.Namespace) -> None:
@@ -1180,6 +1339,10 @@ def _dispatch(args: argparse.Namespace) -> None:
         _update_compose(args.channel, args.file)
     elif args.command == "backup":
         _backup_command(args)
+    elif args.command == "backup-password":
+        _backup_password_command(args)
+    elif args.command == "restore":
+        _restore_command(args)
 
 
 if __name__ == "__main__":

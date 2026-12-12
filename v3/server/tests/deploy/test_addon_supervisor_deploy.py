@@ -12,6 +12,8 @@ or loosens the posture turns these red.
 from __future__ import annotations
 
 import re
+import socket
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -164,6 +166,114 @@ def test_the_one_liner_starts_the_supervisor_with_the_fixed_posture() -> None:
     hub = hub[: hub.index("\n}\n")]
     assert f"${{CONTROL_VOLUME}}:{CONTROL_DIR}" in hub
     assert "docker.sock" not in hub
+
+
+#: The supervisor's own health check (#805): it listens on its control
+#: socket. The kernel lists every socket a process holds in /proc/net/unix
+#: (readable without any capability); a socket file left in the shared
+#: volume by an earlier container, which `docker rm -f` leaves behind, is
+#: not listed there. The image's own check asks the hub over HTTP, which a
+#: container without a network never passes, and the host updater waits for
+#: "healthy".
+HEALTH_TEST = ["CMD", "grep", "-qF", f"{CONTROL_DIR}/supervisor.sock", "/proc/net/unix"]
+HEALTH_TIMING = {"interval": "30s", "timeout": "5s", "start_period": "10s", "retries": "3"}
+
+
+@pytest.mark.skipif(not Path("/proc/net/unix").exists(), reason="needs Linux's /proc/net/unix")
+def test_the_health_check_passes_only_while_the_supervisor_listens(tmp_path: Path) -> None:
+    """A socket file left by a supervisor that is gone (as `docker rm -f`
+    leaves it in the control volume) must not pass for a new one that never
+    opened its socket (#805)."""
+    path = tmp_path / "supervisor.sock"
+    socket_path = f"{CONTROL_DIR}/supervisor.sock"
+    command = [part.replace(socket_path, str(path)) for part in HEALTH_TEST[1:]]
+    listening = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    listening.bind(str(path))
+    listening.listen(1)
+    try:
+        assert subprocess.run(command, check=False).returncode == 0
+    finally:
+        listening.close()
+    assert path.is_socket()  # left behind
+    assert subprocess.run(command, check=False).returncode != 0
+
+
+@pytest.mark.parametrize("path", sorted(COMPOSE_PATHS))
+def test_every_package_gives_the_supervisor_its_own_health_check(path: str) -> None:
+    services, name = COMPOSE_PATHS[path]
+    check = dict(services[name]["healthcheck"])
+    assert check.pop("test") == HEALTH_TEST
+    assert {key: str(value) for key, value in check.items()} == HEALTH_TIMING
+
+
+_HEALTH_FLAG = re.compile(r"""--health-([a-z-]+)\s+(?:'([^']*)'|"([^"]*)"|(\S+))""")
+
+
+def _health_flags(text: str) -> dict[str, str]:
+    flags = {
+        m.group(1): next(g for g in m.groups()[1:] if g is not None)
+        for m in _HEALTH_FLAG.finditer(text)
+    }
+    return {key.replace("-", "_"): value for key, value in flags.items()}
+
+
+def _between(text: str, start: str, end: str) -> str:
+    body = text[text.index(start) :]
+    return body[: body.index(end)]
+
+
+@pytest.mark.parametrize(
+    ("path", "start", "end"),
+    [
+        ("get-palaia.sh", "run_addons() {", "\n}\n"),
+        ("install.sh", '--name "${ADDONS_CONTAINER}"', '"${IMAGE}" supervisor'),
+        ("pi-image/systemd/palaia-addons.service", "ExecStart=", "${PALAIA_IMAGE} supervisor"),
+    ],
+)
+def test_every_docker_run_gives_the_supervisor_the_same_health_check(
+    path: str, start: str, end: str
+) -> None:
+    text = (DEPLOY / path).read_text(encoding="utf-8")
+    flags = _health_flags(_between(text, start, end))
+    assert flags.pop("cmd").split() == HEALTH_TEST[1:]
+    assert flags == HEALTH_TIMING
+
+
+#: Every page that documents the `docker run` pair, and how many supervisor
+#: commands it holds.
+DOCUMENTED = {
+    "README.md": 1,  # the repository's own front page
+    "v3/deploy/README.md": 3,  # Linux, Docker Desktop, a local build
+    "v3/site/docs/src/content/docs/install.md": 2,  # Linux, Docker Desktop
+}
+_SUPERVISOR_RUN = re.compile(r"docker run -d --name palaia-addons .*? supervisor(?=\n|$)", re.S)
+
+
+@pytest.mark.parametrize("path", sorted(DOCUMENTED))
+def test_every_documented_supervisor_command_has_the_health_check(path: str) -> None:
+    """The commands people paste, and the ones the dashboard hands out for an
+    update (``palaia_hub.update``, kept equal to v3/deploy/README.md). The
+    double quotes paste into Command Prompt too, where single ones do not
+    quote."""
+    text = (DEPLOY.parents[1] / path).read_text(encoding="utf-8")
+    commands = _SUPERVISOR_RUN.findall(text)
+    assert len(commands) == DOCUMENTED[path], commands
+    for command in commands:
+        quoted = '"' + " ".join(HEALTH_TEST[1:]) + '"'
+        assert f"--health-cmd {quoted}" in command
+        flags = _health_flags(command)
+        assert flags.pop("cmd").split() == HEALTH_TEST[1:]
+        assert flags == HEALTH_TIMING
+
+
+@pytest.mark.parametrize("desktop", [False, True])
+def test_the_dashboards_update_commands_start_the_supervisor_with_it(desktop: bool) -> None:
+    from palaia_hub.update import docker_run_commands
+
+    _, supervisor = docker_run_commands(tag="stable", desktop=desktop)
+    flags = _health_flags(supervisor)
+    assert flags.pop("cmd").split() == HEALTH_TEST[1:]
+    assert flags == HEALTH_TIMING
 
 
 def test_the_pi_image_starts_the_supervisor_with_the_fixed_posture() -> None:

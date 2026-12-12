@@ -118,6 +118,51 @@ def test_page_links_tags_and_aliases_point_at_imported_notes() -> None:
     )
 
 
+def test_bare_hashtags_are_page_links_too() -> None:
+    notes = _notes(
+        _page("Target", "pTarget01", _block("t1", "here")),
+        _page("roam/css", "pRoamCss1", _block("c1", "styles")),
+        _page(
+            "Tagger",
+            "pTagger01",
+            _block("g1", "#Target, (#Target) #Elsewhere #roam/css #42 #.rm-hide a#b"),
+            _block("g2", "[[Meeting #Target]] `#Target` {{query: #Target}}"),
+        ),
+    )
+    target, css = notes["Target"].permalink, notes["roam/css"].permalink
+    assert notes["Tagger"].body.rstrip("\n").split("\n") == [
+        # A page the graph has links to its note, one it lacks stays a link
+        # by title; a number, a CSS class and a "#" inside a word are no tags.
+        f"- [[{target}|Target]], (#Target) [[Elsewhere]] [[{css}|roam/css]] #42 #.rm-hide a#b",
+        # Inside a link, code or a component a "#" is the link's, the code's
+        # or the query's own.
+        "- [[Meeting #Target]] `#Target` {{query: #Target}}",
+    ]
+
+
+def test_a_referenced_heading_block_keeps_its_anchor_at_the_line_end() -> None:
+    notes = _notes(
+        _page(
+            "Plan",
+            "pPlan0001",
+            _block("top", "Goals", heading=1),
+            _block("p1", "Phase", _block("b1", "Section", heading=2), _block("p2", "step")),
+        ),
+        _page("Reader", "pReader01", _block("r1", "see ((b1)) and ((top))")),
+    )
+    plan = notes["Plan"]
+    assert plan.body.rstrip("\n").split("\n") == [
+        "# Goals ^top",
+        "",
+        "- Phase",
+        "  - **Section** ^b1",
+        "  - step",
+    ]
+    assert notes["Reader"].body.rstrip("\n") == (
+        f"- see ![[{plan.permalink}#^b1]] and ![[{plan.permalink}#^top]]"
+    )
+
+
 def test_todo_done_attributes_and_inline_markup() -> None:
     notes = _notes(
         _page(

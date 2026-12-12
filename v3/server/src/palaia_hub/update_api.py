@@ -26,9 +26,15 @@ from .update_service import (
 
 
 class UpdateGuidanceOut(BaseModel):
-    kind: Literal["store", "command", "manual"]
+    """How to install the update where palaia has no update button (issue
+    #822): ``command`` — run ``commands`` (one block, copied as one);
+    ``store`` — the app store updates it; ``link`` — read ``docs_url``."""
+
+    kind: Literal["store", "command", "link"]
     message: str
     commands: list[str]
+    #: The docs section on updating, for every kind.
+    docs_url: str
 
 
 class UpdateCheckOut(BaseModel):
@@ -128,6 +134,7 @@ def _check_out(result: UpdateCheckResult, service: UpdateService) -> UpdateCheck
             kind=result.guidance.kind,
             message=result.guidance.message,
             commands=list(result.guidance.commands),
+            docs_url=result.guidance.docs_url,
         ),
         updater_present=service.updater_present(),
     )

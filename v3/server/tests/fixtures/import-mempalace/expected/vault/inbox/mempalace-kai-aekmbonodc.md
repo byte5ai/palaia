@@ -8,7 +8,7 @@ modified: '2026-01-01T00:00:00Z'
 origin: {client: palaia-import}
 status: uncurated
 capture_id: cap-ae9b87a92f
-import: {source: mempalace, source_path: kg-timeline-000.json, source_key: '["kai", "works_on", "orion", "2025-06-01", "2026-03-01"]', created_from: mtime, updated_from: mtime, subject: Kai, predicate: works_on, object: Orion, current: false, valid_from: '2025-06-01', valid_to: '2026-03-01'}
+import: {source: mempalace, source_path: kg-timeline-000.json, source_key: '["kai", "works_on", "orion", "2025-06-01", "2026-03-01"]', created_from: mtime, updated_from: mtime, subject: Kai, predicate: works_on, object: Orion, current: false, valid_from: '2025-06-01', valid_to: '2026-03-01', content_digest: e8e6ccdfe40ff207}
 ---
 
 Kai.

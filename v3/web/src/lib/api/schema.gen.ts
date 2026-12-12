@@ -414,6 +414,176 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/gateway/v1/device/authorize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Authorize */
+        post: operations["authorize_gateway_v1_device_authorize_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/gateway/v1/device/token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Token */
+        post: operations["token_gateway_v1_device_token_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/gateway/v1/device/signout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Signout */
+        post: operations["signout_gateway_v1_device_signout_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/gateway/v1/install.sh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Install Sh */
+        get: operations["install_sh_gateway_v1_install_sh_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/gateway/v1/install.ps1": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Install Ps1 */
+        get: operations["install_ps1_gateway_v1_install_ps1_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Devices */
+        get: operations["devices_api_devices_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/devices/{device_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Revoke */
+        delete: operations["revoke_api_devices__device_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/devices/sign-ins/{user_code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Sign In */
+        get: operations["sign_in_api_devices_sign_ins__user_code__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/devices/sign-ins/{user_code}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve */
+        post: operations["approve_api_devices_sign_ins__user_code__approve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/devices/sign-ins/{user_code}/deny": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Deny */
+        post: operations["deny_api_devices_sign_ins__user_code__deny_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/ai-tools": {
         parameters: {
             query?: never;
@@ -442,6 +612,23 @@ export interface paths {
         put?: never;
         /** Refresh Ai Tools */
         post: operations["refresh_ai_tools_api_ai_tools_refresh_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ai-tools/moved": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Ai Tools Moved */
+        get: operations["get_ai_tools_moved_api_ai_tools_moved_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -598,6 +785,7 @@ export interface components {
             helper?: components["schemas"]["HelperOut"] | null;
             /** Tools */
             tools?: components["schemas"]["ToolOut"][];
+            moved?: components["schemas"]["MovedOut"] | null;
         };
         /**
          * ApiModelSettings
@@ -807,6 +995,18 @@ export interface components {
             curator_active: boolean;
         };
         /**
+         * MovedOut
+         * @description Securing this server moved the AI tools from ``from_user`` to the
+         *     helper's own user (issue #826). Their sign-ins stayed with ``from_user``,
+         *     which palaia never reads or copies (SPEC-701).
+         */
+        MovedOut: {
+            /** From User */
+            from_user: string;
+            /** Tools */
+            tools: ("claude" | "codex" | "agy" | "grok")[];
+        };
+        /**
          * OwnerAccountState
          * @description Whether the hub has an owner account. Deliberately nothing more.
          */
@@ -865,7 +1065,7 @@ export interface components {
              * Code
              * @enum {string}
              */
-            code: "signin_found" | "ai_connection_answers" | "stays_private" | "redirected" | "cloud_access_off" | "wrong_status" | "not_signin_details" | "other_issuer" | "no_sign_in_request" | "exposed" | "not_refused" | "not_refused_redirect" | "not_refused_sign_in" | "no_answer" | "too_slow" | "connect_failed" | "not_https" | "bad_port" | "not_resolving" | "not_public" | "nothing_to_check";
+            code: "signin_found" | "ai_connection_answers" | "gateway_answers" | "gateway_not_answering" | "stays_private" | "redirected" | "cloud_access_off" | "wrong_status" | "not_signin_details" | "other_issuer" | "no_sign_in_request" | "exposed" | "not_refused" | "not_refused_redirect" | "not_refused_sign_in" | "no_answer" | "too_slow" | "connect_failed" | "not_https" | "bad_port" | "not_resolving" | "not_public" | "nothing_to_check";
             /** Params */
             params: {
                 [key: string]: string;
@@ -884,7 +1084,7 @@ export interface components {
             /** Error */
             error: string;
             /** Error Code */
-            error_code: ("signin_found" | "ai_connection_answers" | "stays_private" | "redirected" | "cloud_access_off" | "wrong_status" | "not_signin_details" | "other_issuer" | "no_sign_in_request" | "exposed" | "not_refused" | "not_refused_redirect" | "not_refused_sign_in" | "no_answer" | "too_slow" | "connect_failed" | "not_https" | "bad_port" | "not_resolving" | "not_public" | "nothing_to_check") | null;
+            error_code: ("signin_found" | "ai_connection_answers" | "gateway_answers" | "gateway_not_answering" | "stays_private" | "redirected" | "cloud_access_off" | "wrong_status" | "not_signin_details" | "other_issuer" | "no_sign_in_request" | "exposed" | "not_refused" | "not_refused_redirect" | "not_refused_sign_in" | "no_answer" | "too_slow" | "connect_failed" | "not_https" | "bad_port" | "not_resolving" | "not_public" | "nothing_to_check") | null;
             /** Error Params */
             error_params: {
                 [key: string]: string;
@@ -1017,7 +1217,7 @@ export interface components {
              * State
              * @enum {string}
              */
-            state: "not_installed" | "signed_out" | "signed_in" | "cannot_confine" | "checking";
+            state: "not_installed" | "signed_out" | "sign_in_unknown" | "signed_in" | "cannot_confine" | "checking";
             /** Ram Warning */
             ram_warning: boolean;
         };
@@ -1091,17 +1291,24 @@ export interface components {
             /** Updater Present */
             updater_present: boolean;
         };
-        /** UpdateGuidanceOut */
+        /**
+         * UpdateGuidanceOut
+         * @description How to install the update where palaia has no update button (issue
+         *     #822): ``command`` — run ``commands`` (one block, copied as one);
+         *     ``store`` — the app store updates it; ``link`` — read ``docs_url``.
+         */
         UpdateGuidanceOut: {
             /**
              * Kind
              * @enum {string}
              */
-            kind: "store" | "command" | "manual";
+            kind: "store" | "command" | "link";
             /** Message */
             message: string;
             /** Commands */
             commands: string[];
+            /** Docs Url */
+            docs_url: string;
         };
         /** UpdateInstallIn */
         UpdateInstallIn: {
@@ -1807,6 +2014,256 @@ export interface operations {
             };
         };
     };
+    authorize_gateway_v1_device_authorize_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    token_gateway_v1_device_token_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    signout_gateway_v1_device_signout_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    install_sh_gateway_v1_install_sh_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    install_ps1_gateway_v1_install_ps1_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    devices_api_devices_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    revoke_api_devices__device_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                device_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sign_in_api_devices_sign_ins__user_code__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    approve_api_devices_sign_ins__user_code__approve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    deny_api_devices_sign_ins__user_code__deny_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_ai_tools_api_ai_tools_get: {
         parameters: {
             query?: never;
@@ -1843,6 +2300,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AiToolsView"];
+                };
+            };
+        };
+    };
+    get_ai_tools_moved_api_ai_tools_moved_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MovedOut"] | null;
                 };
             };
         };

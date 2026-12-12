@@ -1,0 +1,43 @@
+{
+  "source": "logseq",
+  "source_path": "fixture",
+  "vault": "golden",
+  "detected": false,
+  "dry_run": false,
+  "created": 3,
+  "already_imported": 0,
+  "unmappable": 1,
+  "total": 4,
+  "items": [
+    {
+      "source_path": "journals/2026_12_10.md",
+      "permalink": "imported/logseq/journals/entry-nhfkckkgkj",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Logseq graph note -> imported/logseq/journals/entry-nhfkckkgkj",
+      "commit": true
+    },
+    {
+      "source_path": "pages/Alice.md",
+      "permalink": "imported/logseq/pages/alice-hodjccobfo",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Logseq graph note -> imported/logseq/pages/alice-hodjccobfo",
+      "commit": true
+    },
+    {
+      "source_path": "pages/Project Plan.md",
+      "permalink": "imported/logseq/pages/project-plan-bolaikebfj",
+      "destination": "note",
+      "outcome": "created",
+      "detail": "Logseq graph note -> imported/logseq/pages/project-plan-bolaikebfj",
+      "commit": true
+    }
+  ],
+  "skipped": [
+    {
+      "source_path": ".index.edn",
+      "reason": "Logseq's Markdown Mirror index (file names to page ids); not imported"
+    }
+  ]
+}

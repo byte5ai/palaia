@@ -16,6 +16,7 @@ On a Linux machine — a home server, a NAS, a Raspberry Pi:
 ```bash
 docker run -d --name palaia \
   --network host -e PALAIA_CLOUD_BIND=127.0.0.1 \
+  -e PALAIA_INSTALL=docker \
   -v palaia_home:/data -v palaia_addons_control:/run/palaia-addons \
   --restart unless-stopped \
   --security-opt no-new-privileges:true --cap-drop ALL \
@@ -25,6 +26,8 @@ docker run -d --name palaia-addons --entrypoint palaia --workdir / --user 0:0 --
   -v /var/run/docker.sock:/var/run/docker.sock \
   -v palaia_addons_control:/run/palaia-addons \
   -e PALAIA_HUB_CONTAINER=palaia \
+  --health-cmd "grep -qF /run/palaia-addons/supervisor.sock /proc/net/unix" \
+  --health-interval 30s --health-timeout 5s --health-start-period 10s --health-retries 3 \
   --restart unless-stopped \
   --security-opt no-new-privileges:true --cap-drop ALL --cap-add CHOWN \
   --read-only --tmpfs /tmp \
@@ -37,8 +40,8 @@ With Docker Desktop on macOS or Windows — each command is one line, so they pa
 Terminal, PowerShell or Command Prompt:
 
 ```bash
-docker run -d --name palaia -p 8420:8420 -v palaia_home:/data -v palaia_addons_control:/run/palaia-addons --restart unless-stopped --security-opt no-new-privileges:true --cap-drop ALL --read-only --tmpfs /tmp --tmpfs /run ghcr.io/byte5ai/palaia:beta
-docker run -d --name palaia-addons --entrypoint palaia --workdir / --user 0:0 --network none -v /var/run/docker.sock:/var/run/docker.sock -v palaia_addons_control:/run/palaia-addons -e PALAIA_HUB_CONTAINER=palaia --restart unless-stopped --security-opt no-new-privileges:true --cap-drop ALL --cap-add CHOWN --read-only --tmpfs /tmp ghcr.io/byte5ai/palaia:beta supervisor
+docker run -d --name palaia -p 8420:8420 -e PALAIA_INSTALL=docker -v palaia_home:/data -v palaia_addons_control:/run/palaia-addons --restart unless-stopped --security-opt no-new-privileges:true --cap-drop ALL --read-only --tmpfs /tmp --tmpfs /run ghcr.io/byte5ai/palaia:beta
+docker run -d --name palaia-addons --entrypoint palaia --workdir / --user 0:0 --network none -v /var/run/docker.sock:/var/run/docker.sock -v palaia_addons_control:/run/palaia-addons -e PALAIA_HUB_CONTAINER=palaia --health-cmd "grep -qF /run/palaia-addons/supervisor.sock /proc/net/unix" --health-interval 30s --health-timeout 5s --health-start-period 10s --health-retries 3 --restart unless-stopped --security-opt no-new-privileges:true --cap-drop ALL --cap-add CHOWN --read-only --tmpfs /tmp ghcr.io/byte5ai/palaia:beta supervisor
 ```
 
 The two hub commands differ only in their network part; the supervisor
@@ -135,9 +138,30 @@ curl -fsSL https://get.palaia.ai | sh
 On a server that already runs other services, palaia moves aside, never
 they. It shares Docker and the server's Tailscale connection and name,
 adds only Tailscale entries of its own, and never stops, resets or deletes
-anything else. An active firewall gets palaia's own rule and no other
-change. At the end, the installer says whether the other services are as
-before, and names any that are not.
+anything else. It leaves SSH, the firewall, the accounts and the updates
+exactly as they are. At the end, the installer says whether the other
+services are as before, and names any that are not.
+
+### A new server
+
+A server that ran nothing before relies on palaia for its safety, so the
+AI-guided setup offers to secure it and does so only after you agree: your
+own login with a key from your computer and a password you choose,
+password logins switched off (for every account, the provider's included),
+automatic security updates, protection against password guessing, and a
+firewall that lets in only SSH and your private Tailscale network. Your
+provider's login stays, with your key. SSH stays reachable from the
+internet with your key unless you choose to close it: the setup asks once
+and recommends keeping it, because if Tailscale ever fails, your key still
+gets you in. If you close it, the setup first checks that your login works
+over Tailscale; if that check does not pass within 10 minutes, the server
+opens SSH again by itself (key only). Without a terminal on your computer
+there is no key: you get automatic updates, the blocking of password
+guessers and the firewall, but password login stays, so anyone on the
+internet can still try to guess the password. The setup offers to finish
+the securing later from a computer with a terminal. The check below says
+whether a server counts as new; when it is not sure, it counts as one that
+was set up before, and nothing changes.
 
 When the server is not on your tailnet yet, the installer opens the same
 one-time setup page as a new cloud server, at
@@ -155,7 +179,8 @@ curl -fsSL https://get.palaia.ai | PALAIA_CHECK=1 sh
 
 It lists whether palaia is there already, the other containers and
 programs, Tailscale with its name and entries, and the firewall. Then it
-says what palaia would use: its port, its address and its cloud address.
+says what palaia would use: its port, its address and its cloud address,
+and whether the server is new.
 Its last line names the options to add to the install line, or says
 `options: none`. The AI-guided setup on [Get palaia running](/onboarding/)
 runs this check first.
@@ -181,6 +206,9 @@ go side by side, for example
 - **`PALAIA_CLOUD=0`** — keep palaia private: no cloud access for ChatGPT
   and Claude. Later runs and updates keep it private, as they do after
   "Keep it private" on the setup page, until a run with `PALAIA_CLOUD=1`.
+  Cloud access set up before stays, and the installer says so: choose
+  **Private** in palaia's dashboard under Settings › Access & sign-in to
+  keep AI apps on the internet out.
 
 The comment at the top of the
 [installer](https://github.com/byte5ai/palaia/blob/main/v3/deploy/get-palaia.sh)
@@ -206,8 +234,10 @@ network only.
 ### Update or start fresh
 
 Running the line again on a server that has palaia updates it. It keeps
-palaia's data, its ports and its name. When palaia is already there, the
-AI-guided setup asks whether to update or to start fresh.
+palaia's data, its ports, its name and your choice about cloud access: a
+palaia kept private stays private, one with cloud access keeps it, until a
+run with `PALAIA_CLOUD=1` or `PALAIA_CLOUD=0`. When palaia is already
+there, the AI-guided setup asks whether to update or to start fresh.
 
 The line installs the newest release of palaia. While there is no release
 yet, it installs the newest test version and says so. With
@@ -253,7 +283,8 @@ regardless.
 
 The dashboard's **Settings › Updates** shows the version you're running and
 whether a newer one exists. **Check now** asks right away; when a newer
-version is published, a notice also appears at the top of the dashboard.
+version is published, a notice also appears at the top of the dashboard,
+with the same **Update now** button or command as Settings › Updates.
 
 **Which updates you get** is your choice there:
 
@@ -283,28 +314,64 @@ What the updater can and cannot do:
 - It opens no port and does not listen on the network. It only acts on a
   request palaia writes into its own data folder.
 
-**Without the updater** (Docker Compose, a plain `docker run`), Settings ›
-Updates shows the steps for your kind of install instead. With the compose
-file:
+**Without the updater**, the notice at the top of the dashboard and
+Settings › Updates say what to do on your kind of install: the one command
+that installs the update, with a copy button, or the app store that does
+it. Your data stays in every case: it lives in the `palaia_home` volume,
+apart from the program.
 
-```bash
-docker pull ghcr.io/byte5ai/palaia:stable
-docker compose up -d   # or the equivalent docker run commands, after docker rm
-```
+- **Set up with the `get.palaia.ai` line**, before the updater existed or
+  where it could not be set up: run the line once more on the palaia
+  server. It installs the new version and the updater, and keeps your data,
+  name, ports and cloud access; after that, updates are one click.
 
-If you started palaia with the `docker run` commands, remove both containers
-first (`docker rm -f palaia palaia-addons`), then run both commands again. The
-volumes keep your data.
+  ```bash
+  curl -fsSL https://get.palaia.ai | sh
+  ```
 
-On a server set up with the `get.palaia.ai` line, the dashboard's
-**Update now** button does this for you, and running that line again
-updates palaia too (see [Update or start fresh](#update-or-start-fresh)).
-The Raspberry Pi image has the same button.
+  With **Test versions too** chosen, the dashboard's line also says
+  `PALAIA_CHANNEL=beta`, and an install made with other options (another
+  container name, no Tailscale) gets those options in the line too.
+- **Raspberry Pi image**: the updater comes with the image. Should the
+  button be missing, log in on the Pi (keyboard and screen, or SSH) and run
+  the line the dashboard shows. It downloads the new version, restarts
+  palaia with it and turns the button back on; for version `3.0.0` it reads:
 
-Your data lives in the named volume, not the container, so this is safe —
-pulling a newer image and recreating the container keeps everything.
+  ```bash
+  sudo docker pull ghcr.io/byte5ai/palaia:3.0.0 && echo PALAIA_IMAGE=ghcr.io/byte5ai/palaia:3.0.0 | sudo tee /etc/palaia/palaia.env >/dev/null && sudo systemctl restart palaia palaia-addons && sudo systemctl start --no-block palaia-updater-setup
+  ```
 
-If you install through a self-hosting app store (Umbrel, CasaOS, Runtipi,
-TrueNAS SCALE, and similar), check there first — those platforms often
-handle updates and networking for you, and a listing may not be live for
-every platform yet.
+  A Pi flashed with an image of `3.0.0-rc12` to `3.0.0-rc14` has no
+  updater. It updates with
+  `sudo docker pull ghcr.io/byte5ai/palaia:beta && sudo systemctl restart palaia`;
+  the button and the add-on helper come only with a newer Pi image.
+- **Started with the two `docker run` commands** from
+  [The one command](#the-one-command): download the new version, remove
+  both containers and run both commands again. The dashboard shows all of
+  it, ready to copy, with the tag of the version on offer; for a test
+  version:
+
+  ```bash
+  docker pull ghcr.io/byte5ai/palaia:beta
+  docker rm -f palaia palaia-addons
+  # then both `docker run` commands from "The one command", unchanged
+  ```
+
+  If you changed a name or port in those commands, change it the same way
+  again.
+- **Docker Compose**: in the folder with your compose file, run
+
+  ```bash
+  docker compose pull && docker compose up -d
+  ```
+
+  It gets the version your compose file names: `ghcr.io/byte5ai/palaia:stable`
+  for releases, `ghcr.io/byte5ai/palaia:beta` for test versions too. On a
+  Synology NAS without a terminal, update in Container Manager instead:
+  [Synology: later updating](/install-synology/#later-updating).
+- **A self-hosting app store** (Umbrel, CasaOS, Runtipi, TrueNAS SCALE):
+  the store updates palaia. Open it where you installed palaia and install
+  the update there; the dashboard names the store. A listing may not be
+  live for every store yet.
+- **Anything else** — an install palaia doesn't recognize — links to this
+  section. Find your kind of install above and use its command.

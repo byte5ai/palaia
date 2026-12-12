@@ -108,34 +108,29 @@ def tier_of(path: str) -> str | None:
     return parts[0]
 
 
-def entries_from_items(items: Sequence[SourceItem]) -> list[V2SourceEntry]:
-    """Every entry file among ``items``, in v2's tier order (hot, warm, cold)."""
+def entries_from_items(items: Sequence[SourceItem]) -> Iterator[V2SourceEntry]:
+    """Every entry file among ``items``, in v2's tier order (hot, warm, cold),
+    read one at a time (a store of any size never sits in memory whole)."""
     tiered = [(tier_of(item.path), item) for item in items]
     ordered = sorted(
         ((tier, item) for tier, item in tiered if tier is not None),
         key=lambda pair: (V2_TIERS.index(pair[0]), pair[1].name, pair[1].path),
     )
-    entries: list[V2SourceEntry] = []
     for tier, item in ordered:
         try:
             text = item.text
         except UnicodeDecodeError:
-            entries.append(
-                V2SourceEntry(
-                    source_path=item.path,
-                    tier=tier,
-                    frontmatter={"__undecodable__": True},
-                    body="",
-                )
+            yield V2SourceEntry(
+                source_path=item.path,
+                tier=tier,
+                frontmatter={"__undecodable__": True},
+                body="",
             )
             continue
         parsed = fm.parse(text)
-        entries.append(
-            V2SourceEntry(
-                source_path=item.path, tier=tier, frontmatter=parsed.frontmatter, body=parsed.body
-            )
+        yield V2SourceEntry(
+            source_path=item.path, tier=tier, frontmatter=parsed.frontmatter, body=parsed.body
         )
-    return entries
 
 
 def map_v2_entry(entry: V2SourceEntry) -> MappedNote | SkippedItem:

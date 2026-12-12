@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import socket
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -165,20 +166,21 @@ async def test_a_garbage_line_from_the_helper_is_a_protocol_error() -> None:
     finally:
         server.close()
         await server.wait_closed()
-        path.unlink()
+        # Python 3.13 removes the socket file when the server closes, 3.12 leaves it.
+        path.unlink(missing_ok=True)
         directory.rmdir()
 
 
 async def test_a_socket_nobody_listens_on_is_unavailable_not_a_crash() -> None:
     directory = short_socket_dir()
     path = directory / "dead.sock"
-    server = await asyncio.start_unix_server(lambda r, w: None, path=str(path))
-    server.close()
-    await server.wait_closed()
+    # A socket file nobody listens on: bound and closed without listen(). Plain sockets
+    # leave the file behind on every Python (asyncio's server removes it on 3.13).
+    dead = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    dead.bind(str(path))
+    dead.close()
     try:
-        # The socket file stays, nothing accepts: "not answering".
-        if not path.exists():
-            pytest.skip("this platform removes the socket file on close")
+        assert path.exists()
         with pytest.raises(HelperUnavailable, match="not answering"):
             await HelperClient(path).detect()
     finally:

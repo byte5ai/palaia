@@ -8,7 +8,7 @@ modified: '2026-01-01T00:00:00Z'
 origin: {client: palaia-import}
 status: uncurated
 capture_id: cap-ce0b1b46d9
-import: {source: mempalace, source_path: kg-timeline.jsonl, source_key: '["orion", "uses_model", "gpt-4.1", "2026-01-01", "2026-07-20T09:00:00Z"]', created_from: mtime, updated_from: mtime, subject: Orion, predicate: uses_model, object: gpt-4.1, current: false, valid_from: '2026-01-01', valid_to: '2026-07-20T09:00:00Z'}
+import: {source: mempalace, source_path: kg-timeline.jsonl, source_key: '["orion", "uses_model", "gpt-4.1", "2026-01-01", "2026-07-20T09:00:00Z"]', created_from: mtime, updated_from: mtime, subject: Orion, predicate: uses_model, object: gpt-4.1, current: false, valid_from: '2026-01-01', valid_to: '2026-07-20T09:00:00Z', content_digest: 1ac756beb95b9cd9}
 ---
 
 Orion.

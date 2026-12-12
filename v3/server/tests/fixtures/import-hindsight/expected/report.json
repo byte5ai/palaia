@@ -1,0 +1,43 @@
+{
+  "source": "hindsight",
+  "source_path": "fixture",
+  "vault": "golden",
+  "detected": false,
+  "dry_run": false,
+  "created": 3,
+  "already_imported": 0,
+  "unmappable": 1,
+  "total": 4,
+  "items": [
+    {
+      "source_path": "hermes/memories-0.json",
+      "permalink": "inbox/hindsight-alice-works-at-google-on-the-ai-team-bhekaihgen",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "Hindsight capture -> inbox/hindsight-alice-works-at-google-on-the-ai-team-bhekaihgen",
+      "commit": true
+    },
+    {
+      "source_path": "hermes/memories-0.json",
+      "permalink": "inbox/hindsight-alice-moved-to-the-zurich-office-abgdbncnhl",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "Hindsight capture -> inbox/hindsight-alice-moved-to-the-zurich-office-abgdbncnhl",
+      "commit": true
+    },
+    {
+      "source_path": "hermes/memories-0.json",
+      "permalink": "inbox/hindsight-alice-is-an-ai-engineer-at-google-now-hpocppfhmk",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "Hindsight capture -> inbox/hindsight-alice-is-an-ai-engineer-at-google-now-hpocppfhmk",
+      "commit": true
+    }
+  ],
+  "skipped": [
+    {
+      "source_path": "hermes/memories-0.json#6f1d2c3b-0003-4a7e-9b8c-1d2e3f4a5b03",
+      "reason": "Hindsight invalidated this memory (contradicted by a newer memory); skipped as superseded. Fix: import it anyway with the option superseded=include (--option superseded=include on the command line)."
+    }
+  ]
+}

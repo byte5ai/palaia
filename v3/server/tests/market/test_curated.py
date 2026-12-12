@@ -200,6 +200,116 @@ async def test_a_valid_document_is_written_as_the_new_last_good_copy(
     assert on_disk["generated_at"] == document["generated_at"]
 
 
+def _rc15_registry_entry() -> dict:
+    """A curated entry as an rc15 index could carry it: the ``registry_ref``
+    locator was valid then and is abolished since rc16 (SPEC-303)."""
+    entry = make_entry("acme.from-registry")
+    entry["kind"] = "remote"
+    entry["source"] = {"type": "registry_ref", "value": "io.github.acme/weather"}
+    return entry
+
+
+@pytest.mark.anyio
+async def test_a_last_verified_copy_from_rc15_still_serves_its_other_entries(
+    tmp_path: Path, keypair: tuple[Ed25519PrivateKey, str], sign_document: Callable[[dict], dict]
+) -> None:
+    """rc16 review Blocker F2.1: the copy on disk was verified by rc15; one
+    entry with the abolished locator must not take the others down."""
+    _, public_key_b64 = keypair
+    rc15 = sign_document(make_document(entries=[_rc15_registry_entry(), make_entry()]))
+    last_good_path = tmp_path / "last_good.json"
+    last_good_path.write_text(json.dumps(rc15), encoding="utf-8")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("network is unreachable")
+
+    async with _client_for(httpx.MockTransport(handler)) as http:
+        client = CuratedIndexClient(
+            index_url="https://index.example.test/market-index.json",
+            client=http,
+            public_key_b64=public_key_b64,
+            last_good_path=last_good_path,
+        )
+        result = await client.fetch()
+
+    assert result.stale is True
+    assert [e.id for e in result.entries] == ["acme.tool"]
+
+
+@pytest.mark.anyio
+async def test_a_signed_index_with_a_registry_entry_serves_the_others(
+    tmp_path: Path, keypair: tuple[Ed25519PrivateKey, str], sign_document: Callable[[dict], dict]
+) -> None:
+    """An index published for rc15 hubs may still list a registry entry;
+    rc16 leaves that one out and serves the rest, fresh and from the cache."""
+    _, public_key_b64 = keypair
+    document = sign_document(make_document(entries=[_rc15_registry_entry(), make_entry()]))
+    calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        return httpx.Response(200, content=dump(document))
+
+    async with _client_for(httpx.MockTransport(handler)) as http:
+        client = CuratedIndexClient(
+            index_url="https://index.example.test/market-index.json",
+            client=http,
+            public_key_b64=public_key_b64,
+            last_good_path=tmp_path / "last_good.json",
+        )
+        fresh = await client.fetch()
+        cached = await client.fetch()
+
+    assert calls == 1
+    for result in (fresh, cached):
+        assert result.stale is False
+        assert [e.id for e in result.entries] == ["acme.tool"]
+
+
+@pytest.mark.anyio
+async def test_a_signed_index_with_an_unreadable_entry_keeps_the_last_good_copy(
+    tmp_path: Path,
+    keypair: tuple[Ed25519PrivateKey, str],
+    sign_document: Callable[[dict], dict],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The last verified copy is replaced only by a document whose entries
+    this hub can read; otherwise the document is refused like a bad
+    signature, and the copy that worked keeps being served."""
+    _, public_key_b64 = keypair
+    good = sign_document(make_document())
+    last_good_path = tmp_path / "last_good.json"
+    last_good_path.write_text(json.dumps(good), encoding="utf-8")
+    broken_entry = make_entry("acme.broken")
+    broken_entry["kind"] = "spaceship"
+    newer = sign_document(
+        make_document(
+            generated_at="2026-09-01T00:00:00Z", entries=[make_entry("acme.new"), broken_entry]
+        )
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=dump(newer))
+
+    async with _client_for(httpx.MockTransport(handler)) as http:
+        client = CuratedIndexClient(
+            index_url="https://index.example.test/market-index.json",
+            client=http,
+            public_key_b64=public_key_b64,
+            last_good_path=last_good_path,
+        )
+        with caplog.at_level(logging.WARNING, logger="palaia_hub.market.curated"):
+            result = await client.fetch()
+
+    assert result.stale is True
+    assert "acme.broken" in result.warning
+    assert [e.id for e in result.entries] == ["acme.tool"]
+    on_disk = json.loads(last_good_path.read_text(encoding="utf-8"))
+    assert on_disk["generated_at"] == good["generated_at"]
+    assert any("acme.broken" in record.getMessage() for record in caplog.records)
+
+
 def test_canonical_bytes_ignores_the_signature_key_and_key_order() -> None:
     doc_a = {"a": 1, "b": 2, "signature": "x"}
     doc_b = {"signature": "y", "b": 2, "a": 1}

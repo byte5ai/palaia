@@ -143,6 +143,54 @@ def test_parse_keeps_yaml_aliases_that_repeat_a_little() -> None:
     assert fm.parse(alias_chain(8)).malformed is False
 
 
+def _nested_lists(levels: int, inner: str) -> str:
+    return "[" * levels + inner + "]" * levels
+
+
+@pytest.mark.parametrize(
+    "block",
+    [
+        # An alias wrapped in 500 nested lists (rc14 fix review).
+        "a: &a x\nb: " + _nested_lists(500, "*a"),
+        # Plain nesting, no alias at all.
+        "a: " + _nested_lists(2000, ""),
+        # A block mapping indented 1,500 levels deep.
+        "".join("  " * level + f"k{level}:\n" for level in range(1500)) + "  " * 1500 + "v",
+        # A flat chain of 400 aliases: small enough for the alias budget,
+        # but 400 levels deep once expanded (it broke the writer).
+        "a0: &a0 [x]\n" + "\n".join(f"a{n}: &a{n} [*a{n - 1}]" for n in range(1, 400)),
+    ],
+    ids=["alias-in-nested-lists", "nested-lists", "nested-mapping", "alias-chain"],
+)
+def test_parse_treats_deeply_nested_yaml_as_broken_frontmatter(block: str) -> None:
+    """Issue #777: nesting this deep raised RecursionError out of the parser
+    (or later out of the writer); it is broken frontmatter like an alias bomb."""
+    parsed = fm.parse(f"---\n{block}\n---\n\nbody\n")
+    assert (parsed.malformed, parsed.frontmatter, parsed.body) == (True, {}, "body\n")
+
+
+def test_parse_keeps_frontmatter_nested_up_to_the_depth_limit() -> None:
+    levels = fm._MAX_DEPTH - 2  # the document mapping and the key's own level
+    parsed = fm.parse("---\na: " + _nested_lists(levels, "x") + "\n---\n")
+    assert parsed.malformed is False
+    value = parsed.frontmatter["a"]
+    for _ in range(levels):
+        value = value[0]
+    assert value == "x"
+    assert fm.render(parsed.frontmatter, "body").startswith("---\na: [[[")
+
+
+def test_parse_refuses_a_frontmatter_block_over_the_size_cap() -> None:
+    """Issue #777: PyYAML reads about a quarter megabyte a second, so a block
+    the size of the upload cap held the hub for half a minute."""
+    room = fm.MAX_FRONTMATTER_CHARS - len("text: ")
+    fits = fm.parse(f"---\ntext: {'y' * room}\n---\n\nbody\n")
+    assert fits.malformed is False
+    assert len(fits.frontmatter["text"]) == room
+    over = fm.parse(f"---\ntext: {'y' * (room + 1)}\n---\n\nbody\n")
+    assert (over.malformed, over.frontmatter, over.body) == (True, {}, "body\n")
+
+
 def test_parse_handles_bom_and_crlf() -> None:
     parsed = fm.parse("﻿---\r\ntitle: CRLF\r\n---\r\n\r\nbody\r\n")
     assert parsed.frontmatter["title"] == "CRLF"

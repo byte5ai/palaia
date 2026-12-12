@@ -677,6 +677,261 @@
         }
       }
     },
+    "/gateway/v1/device/authorize": {
+      "post": {
+        "summary": "Authorize",
+        "operationId": "authorize_gateway_v1_device_authorize_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/gateway/v1/device/token": {
+      "post": {
+        "summary": "Token",
+        "operationId": "token_gateway_v1_device_token_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/gateway/v1/device/signout": {
+      "post": {
+        "summary": "Signout",
+        "operationId": "signout_gateway_v1_device_signout_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/gateway/v1/install.sh": {
+      "get": {
+        "summary": "Install Sh",
+        "operationId": "install_sh_gateway_v1_install_sh_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/gateway/v1/install.ps1": {
+      "get": {
+        "summary": "Install Ps1",
+        "operationId": "install_ps1_gateway_v1_install_ps1_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/devices": {
+      "get": {
+        "summary": "Devices",
+        "operationId": "devices_api_devices_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Devices Api Devices Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/devices/{device_id}": {
+      "delete": {
+        "summary": "Revoke",
+        "operationId": "revoke_api_devices__device_id__delete",
+        "parameters": [
+          {
+            "name": "device_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Device Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/devices/sign-ins/{user_code}": {
+      "get": {
+        "summary": "Sign In",
+        "operationId": "sign_in_api_devices_sign_ins__user_code__get",
+        "parameters": [
+          {
+            "name": "user_code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "User Code"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Sign In Api Devices Sign Ins  User Code  Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/devices/sign-ins/{user_code}/approve": {
+      "post": {
+        "summary": "Approve",
+        "operationId": "approve_api_devices_sign_ins__user_code__approve_post",
+        "parameters": [
+          {
+            "name": "user_code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "User Code"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Approve Api Devices Sign Ins  User Code  Approve Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/devices/sign-ins/{user_code}/deny": {
+      "post": {
+        "summary": "Deny",
+        "operationId": "deny_api_devices_sign_ins__user_code__deny_post",
+        "parameters": [
+          {
+            "name": "user_code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "User Code"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Deny Api Devices Sign Ins  User Code  Deny Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/ai-tools": {
       "get": {
         "tags": [
@@ -712,6 +967,35 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AiToolsView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ai-tools/moved": {
+      "get": {
+        "tags": [
+          "ai-tools"
+        ],
+        "summary": "Get Ai Tools Moved",
+        "operationId": "get_ai_tools_moved_api_ai_tools_moved_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/MovedOut"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Get Ai Tools Moved Api Ai Tools Moved Get"
                 }
               }
             }
@@ -1135,6 +1419,16 @@
             },
             "type": "array",
             "title": "Tools"
+          },
+          "moved": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MovedOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -1854,6 +2148,35 @@
         ],
         "title": "ModelView"
       },
+      "MovedOut": {
+        "properties": {
+          "from_user": {
+            "type": "string",
+            "title": "From User"
+          },
+          "tools": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "claude",
+                "codex",
+                "agy",
+                "grok"
+              ]
+            },
+            "type": "array",
+            "title": "Tools"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "from_user",
+          "tools"
+        ],
+        "title": "MovedOut",
+        "description": "Securing this server moved the AI tools from ``from_user`` to the\nhelper's own user (issue #826). Their sign-ins stayed with ``from_user``,\nwhich palaia never reads or copies (SPEC-701)."
+      },
       "OwnerAccountState": {
         "properties": {
           "configured": {
@@ -2008,6 +2331,8 @@
             "enum": [
               "signin_found",
               "ai_connection_answers",
+              "gateway_answers",
+              "gateway_not_answering",
               "stays_private",
               "redirected",
               "cloud_access_off",
@@ -2092,6 +2417,8 @@
                 "enum": [
                   "signin_found",
                   "ai_connection_answers",
+                  "gateway_answers",
+                  "gateway_not_answering",
                   "stays_private",
                   "redirected",
                   "cloud_access_off",
@@ -2579,6 +2906,7 @@
             "enum": [
               "not_installed",
               "signed_out",
+              "sign_in_unknown",
               "signed_in",
               "cannot_confine",
               "checking"
@@ -2824,7 +3152,7 @@
             "enum": [
               "store",
               "command",
-              "manual"
+              "link"
             ],
             "title": "Kind"
           },
@@ -2838,15 +3166,21 @@
             },
             "type": "array",
             "title": "Commands"
+          },
+          "docs_url": {
+            "type": "string",
+            "title": "Docs Url"
           }
         },
         "type": "object",
         "required": [
           "kind",
           "message",
-          "commands"
+          "commands",
+          "docs_url"
         ],
-        "title": "UpdateGuidanceOut"
+        "title": "UpdateGuidanceOut",
+        "description": "How to install the update where palaia has no update button (issue\n#822): ``command`` \u2014 run ``commands`` (one block, copied as one);\n``store`` \u2014 the app store updates it; ``link`` \u2014 read ``docs_url``."
       },
       "UpdateInstallIn": {
         "properties": {

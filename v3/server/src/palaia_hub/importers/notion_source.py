@@ -31,14 +31,22 @@ Format sources:
     range ``April 23, 2024 → May 22, 2024``, without a time zone;
   - zip entries all carry the export time, so a file's mtime is no page
     time; a 2024 export is a zip holding ``Export-<uuid>-Part-<n>.zip``
-    (unzip it once and import the inner zip or its folder).
+    (unzip it once and import the inner zip or its folder);
+  - every file of an export sits in one folder ``Export-<uuid>/`` (2024 and
+    2026), the table of contents ``index.html`` too (2024). A zip's single
+    top folder is dropped by the loader, but unpacking the zip into a folder
+    of its name (the usual "Extract all") or zipping that folder again puts
+    it one level further in.
 
-The Obsidian importer's rule for the id suffix (strip ``[ -]?[a-z0-9]{32}``,
-github.com/obsidianmd/obsidian-importer, MIT) was read as a cross-check.
+The Obsidian importer's rules for the id suffix (strip ``[ -]?[a-z0-9]{32}``)
+and for the export folder (``stripSyntheticNotionExportRoot``: drop an
+``Export-<uuid>`` folder every file sits in; github.com/obsidianmd/
+obsidian-importer, MIT) were read as a cross-check.
 
 Identity is the Notion id (``key="notion:<id>"``), and the permalink comes
-from the path with every id stripped, so the same page keeps its permalink
-across exports and export layouts.
+from the path with every id and the ``Export-<uuid>/`` folder stripped, so
+the same page keeps its permalink across exports, export layouts and the
+ways an export is unpacked.
 """
 
 from __future__ import annotations
@@ -47,7 +55,7 @@ import csv
 import io
 import posixpath
 import re
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 from urllib.parse import unquote, urlsplit
@@ -64,6 +72,8 @@ LABEL = "Notion (Markdown & CSV export)"
 #: ``<name> <32 hex id>`` with an optional ``_all`` (the every-row CSV).
 _ID_STEM_RE = re.compile(r"^(?P<name>.*?) (?P<id>[0-9a-f]{32})(?P<all>_all)?$")
 _ID_ANYWHERE_RE = re.compile(r"(?<![0-9a-f])([0-9a-f]{32})(?![0-9a-f])")
+#: The folder Notion puts a whole export in: ``Export-<uuid>``.
+_EXPORT_ROOT_RE = re.compile(r"^Export-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$", re.IGNORECASE)
 #: A Markdown link or image; the destination may hold one level of parentheses.
 _LINK_RE = re.compile(r"(?P<bang>!?)\[(?P<text>[^\[\]\n]*)\]\((?P<url>(?:[^()\s]|\([^()\s]*\))+)\)")
 _PROPERTY_LINE_RE = re.compile(r"^(?P<key>[^:\n]{1,100}):(?: (?P<value>.*))?$")
@@ -148,8 +158,9 @@ class _Database:
     notion_id: str | None
     csvs: list[SourceItem] = field(default_factory=list)
     chosen: SourceItem | None = None
+    #: The CSV's header; its rows are read again when the database's note is
+    #: written (:func:`_rows`), so no export sits in memory whole.
     header: list[str] = field(default_factory=list)
-    rows: list[list[str]] = field(default_factory=list)
     unreadable: str | None = None
     page: _Page | None = None
     row_pages: list[_Page] = field(default_factory=list)
@@ -168,9 +179,11 @@ class _Database:
 
 @dataclass
 class _Page:
+    """What the mapping keeps of a page until it is written: its place and
+    title, never its text (read again by :func:`_split_page`)."""
+
     item: SourceItem
     title: str
-    body: str
     notion_id: str | None
     key: str
     display_path: str
@@ -183,10 +196,14 @@ class NotionSource:
 
     name = NAME
     label = LABEL
+    #: A note app: the whole folder is its notes (registry: ``note_vault``).
+    note_vault = True
 
     def wants(self, path: str) -> bool:
-        # The root index.html is the export's table of contents, not a page.
-        return path != "index.html"
+        # The export's table of contents, not a page: index.html at the top
+        # or in the Export-<uuid> folder the export sits in.
+        folder, _, name = path.rpartition("/")
+        return name != "index.html" or bool(folder and not _EXPORT_ROOT_RE.match(folder))
 
     def detect(self, items: Sequence[SourceItem]) -> int:
         # "<title> <32 hex id>.md|.csv" is a naming only Notion writes.
@@ -206,6 +223,7 @@ class _ExportMapper:
     def __init__(self, items: Sequence[SourceItem], options: ImportOptions) -> None:
         self.options = options
         self.items = sorted(items, key=lambda item: path_sort_key(item.path))
+        self.root = export_root(item.path for item in self.items)
         self.skipped: dict[str, SkippedItem] = {}
         self.databases: list[_Database] = []
         self.pages: list[_Page] = []
@@ -264,8 +282,9 @@ class _ExportMapper:
                 database.permalink = database.page.permalink
             else:
                 anchor = database.chosen or database.csvs[0]
-                database.key = f"notion:{database.notion_id}" if database.notion_id else anchor.path
-                database.display_path = _display_path(anchor.path)
+                local = self._local(anchor.path)
+                database.key = f"notion:{database.notion_id}" if database.notion_id else local
+                database.display_path = _display_path(local)
                 database.permalink = import_permalink(NAME, database.display_path, key=database.key)
             for item in database.csvs:
                 self.by_path[item.path] = database.permalink
@@ -291,40 +310,29 @@ class _ExportMapper:
                     f"imported from {database.chosen.name!r}, which holds every row",
                 )
         try:
-            rows = list(csv.reader(io.StringIO(database.chosen.text.lstrip("﻿"))))
+            database.header = _header(database.chosen)
         except csv.Error as exc:
             database.unreadable = f"the CSV cannot be read ({exc})"
-            return
-        if rows:
-            database.header = rows[0]
-            database.rows = [row for row in rows[1:] if row]
 
     def _page(self, item: SourceItem) -> _Page:
-        text = item.text.lstrip("﻿").replace("\r\n", "\n")
-        lines = text.split("\n")
         stem = _stem(item.name)[0]
         name, notion_id, _ = split_id(stem)
-        title = name
-        start = 0
-        for index, line in enumerate(lines):
-            if not line.strip():
-                continue
-            if line.startswith("# "):
-                title = line[2:].strip() or name
-                start = index + 1
-            break
-        body = "\n".join(lines[start:]).strip("\n")
-        key = f"notion:{notion_id}" if notion_id else item.path
-        display = _display_path(item.path)
+        heading, _body = _split_page(item)
+        local = self._local(item.path)
+        key = f"notion:{notion_id}" if notion_id else local
+        display = _display_path(local)
         return _Page(
             item=item,
-            title=title,
-            body=body,
+            title=heading or name,
             notion_id=notion_id,
             key=key,
             display_path=display,
             permalink=import_permalink(NAME, display, key=key),
         )
+
+    def _local(self, path: str) -> str:
+        """``path`` inside the export: without its ``Export-<uuid>/`` folder."""
+        return path[len(self.root) :] if self.root else path
 
     # -- mapping --------------------------------------------------------------
 
@@ -336,18 +344,30 @@ class _ExportMapper:
             if item.path in self.skipped:
                 yield self.skipped[item.path]
             elif item.path in pages:
-                yield self._page_note(pages[item.path], own_databases.get(item.path))
+                own = own_databases.get(item.path)
+                if own is not None and own.unreadable:
+                    # Without its rows the page would look complete, and a
+                    # later import with a readable CSV would skip it.
+                    yield SkippedItem(
+                        item.path,
+                        f"the page of the Notion database {own.name!r}, whose rows are in "
+                        f"{(own.chosen or own.csvs[0]).name!r}, which cannot be read; "
+                        f"not imported without its rows",
+                    )
+                else:
+                    yield self._page_note(pages[item.path], own)
             elif item.path in databases:
                 database = databases[item.path]
-                if database.page is not None or item is not (database.chosen or database.csvs[0]):
-                    continue  # merged into its page, or reported as a filtered view
+                if item is not (database.chosen or database.csvs[0]):
+                    continue  # reported as a filtered view
                 if database.unreadable:
                     yield SkippedItem(item.path, database.unreadable)
-                else:
+                elif database.page is None:
                     yield self._database_note(database)
+                # else: merged into its page
 
     def _page_note(self, page: _Page, own_database: _Database | None) -> MappedNote:
-        body = page.body
+        _heading, body = _split_page(page.item)
         properties: dict[str, str] = {}
         relations: list[str] = []
         raw_properties: dict[str, str] = {}
@@ -420,17 +440,18 @@ class _ExportMapper:
         return "\n".join(out).strip("\n")
 
     def _database_block(self, database: _Database) -> str:
-        count = len(database.rows)
+        rows = _rows(database.chosen or database.csvs[0])
+        count = len(rows)
         parts = [f"Notion database, {count} row{'' if count == 1 else 's'}."]
         if database.row_pages:
-            rows = sorted(database.row_pages, key=lambda page: path_sort_key(page.item.path))
-            parts.append("\n".join(f"- {_wikilink(page.permalink, page.title)}" for page in rows))
+            pages = sorted(database.row_pages, key=lambda page: path_sort_key(page.item.path))
+            parts.append("\n".join(f"- {_wikilink(page.permalink, page.title)}" for page in pages))
         if database.header:
-            width = max([len(database.header), *(len(row) for row in database.rows)])
+            width = max([len(database.header), *(len(row) for row in rows)])
             header = database.header + [""] * (width - len(database.header))
             folder = posixpath.dirname((database.chosen or database.csvs[0]).path)
             table = [_table_row(header), _table_row(["---"] * width)]
-            for row in database.rows:
+            for row in rows:
                 cells = [self._relation_value(cell, folder, base_is_folder=True)[0] for cell in row]
                 table.append(_table_row(cells + [""] * (width - len(cells))))
             parts.append("\n".join(table))
@@ -549,6 +570,36 @@ def _notion_date(raw: str) -> str | None:
     return f"{year:04d}-{month:02d}-{day:02d}T{hour:02d}:{match.group('minute')}:00"
 
 
+def _split_page(item: SourceItem) -> tuple[str | None, str]:
+    """A page's ``# <title>`` (``None`` without one) and the text after it."""
+    lines = item.text.lstrip("﻿").replace("\r\n", "\n").split("\n")
+    heading: str | None = None
+    start = 0
+    for index, line in enumerate(lines):
+        if not line.strip():
+            continue
+        if line.startswith("# "):
+            heading = line[2:].strip() or None
+            start = index + 1
+        break
+    return heading, "\n".join(lines[start:]).strip("\n")
+
+
+def _csv(item: SourceItem) -> list[list[str]]:
+    """Every line of a database CSV (raises :class:`csv.Error`)."""
+    return list(csv.reader(io.StringIO(item.text.lstrip("﻿"))))
+
+
+def _header(item: SourceItem) -> list[str]:
+    rows = _csv(item)
+    return rows[0] if rows else []
+
+
+def _rows(item: SourceItem) -> list[list[str]]:
+    """The non-empty rows below the header (the CSV was read once already)."""
+    return [row for row in _csv(item)[1:] if row]
+
+
 def _split_properties(body: str, header: Sequence[str]) -> tuple[dict[str, str], str]:
     """The ``Property: value`` block a database row starts with, and the rest.
 
@@ -596,6 +647,21 @@ def _wikilink(permalink: str, text: str) -> str:
     return f"[[{permalink}|{shown}]]"
 
 
+def export_root(paths: Iterable[str]) -> str:
+    """``Export-<uuid>/`` when every path sits in that one folder, else ``""``.
+
+    Only a folder named the way Notion names its export folder, and only
+    when nothing lies beside it.
+    """
+    root: str | None = None
+    for path in paths:
+        top, slash, _ = path.partition("/")
+        if not slash or not _EXPORT_ROOT_RE.match(top) or root not in (None, top):
+            return ""
+        root = top
+    return f"{root}/" if root else ""
+
+
 def _display_path(path: str) -> str:
     """The export path with every Notion id stripped: the readable place."""
     parts = path.split("/")
@@ -620,5 +686,6 @@ __all__ = [
     "TAG_PROPERTIES",
     "UPDATED_PROPERTIES",
     "NotionSource",
+    "export_root",
     "split_id",
 ]

@@ -18,11 +18,12 @@ Two pieces, deliberately separate:
 
 **Never two runs of one target at once.** Archive names are stamped to the
 second (:func:`palaia_hub.backup.archive_filename`), so a scheduled run and
-a click on "Back up now" landing in the same second would both write the
-same ``.part`` file. The per-target lock makes that impossible within this
-process: a manual run that finds it held is answered "already running"
-(409), and a scheduled pass that finds it held skips that target — the run
-already in progress is producing the very backup the pass came for.
+a click on "Back up now" landing in the same second would both build the
+same archive and race to put it under one name. The per-target lock makes
+that impossible within this process: a manual run that finds it held is
+answered "already running" (409), and a scheduled pass that finds it held
+skips that target — the run already in progress is producing the very backup
+the pass came for.
 Scheduled passes themselves never overlap: the loop runs one pass to
 completion before it computes when the next is due.
 

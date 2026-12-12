@@ -5,7 +5,7 @@ type: note
 created: '2026-12-08T00:00:00Z'
 modified: '2026-12-08T00:00:00Z'
 origin: {client: palaia-import}
-import: {source: notion, source_path: Tasks/Write the announcement 9c94241f2fb8159c308097f47d7931d4.md, source_key: 'notion:9c94241f2fb8159c308097f47d7931d4'}
+import: {source: notion, source_path: Tasks/Write the announcement 9c94241f2fb8159c308097f47d7931d4.md, source_key: 'notion:9c94241f2fb8159c308097f47d7931d4', content_digest: ac380d9bc266ef7d}
 properties: {Project: Apollo launch, Done: 'Yes'}
 ---
 

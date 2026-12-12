@@ -22,13 +22,18 @@
 | **OAuth grants, codes and login sessions** | `<home>/oauth/oauth.sqlite3` | A live session is the admin dashboard; a refresh grant is a long-lived MCP client |
 | **The token signing key** | `<home>/oauth/signing-key.pem` (ES256 private key) | Mint access tokens for any profile, forever |
 | **Upstream credentials** | `<home>/secrets.sqlite3`, encrypted under `<home>/secrets.key` | The user's API keys for *other* services connected through the gateway |
+| **Credentials** (SPEC-705) | Values in `<home>/secrets.sqlite3`, in their own table `credential_values` apart from the ordinary secrets, encrypted under `<home>/secrets.key`; shape, grants, rules and the use journal in `<home>/credentials.sqlite3` (no value) | The user's API keys for other services, usable by every device and AI app the owner granted them to. Whoever has a value calls that service as the user, without palaia's rules or journal |
 | **Identity-provider client secret** | `config.yaml`, plain text | Impersonate the hub to the user's identity provider |
 | **Session-directory secrets** | `<home>/directory.db`, hashed | Speak as another agent: send messages, claim work |
 | **Messenger envelopes** | `<home>/messenger.db`, plain text bodies | What the user's agents said to each other |
 | **Stash entries** | `<home>/stash.db` | Hand-off payloads between agents — often the most recent, most specific working context |
 | **The owner password hash** | `<home>/oauth/oauth.sqlite3`, argon2id | Offline cracking → the whole hub |
 | **A browser add-on's profile** (issue #493) | The add-on's own Docker volume `palaia-addon-<key>-data`, at `/data/profile` inside it — outside the hub home, so never in a backup; removed with the add-on | The owner's signed-in sessions on other websites, often stronger than an API token: whoever holds the profile, or the screen, acts as the owner on those sites |
-| **A downloaded backup archive** | Wherever the owner saved it after `GET /api/backup` (SPEC-604) — outside the hub's control from that point on | Everything in every row above, in one file. Restoring it onto another host impersonates this hub completely |
+| **Device keys** (`pld_…`, SPEC-705) | Only on the device (OS keychain or a `0600` file); the hub keeps an argon2id digest in `<home>/devices.sqlite3` | Use the credential gateway with that device's grants, until the owner revokes it. Nothing else: no memory, no tools, no admin |
+| **A device CA key** (SPEC-705) | `<config>/palaia/ca-key.pem` (`0600`) on each device | Sign TLS certificates that programs started through `palaia run` on that device accept — but only for the hosts in the CA's name constraints, and only in those programs |
+| **A backup archive** | Wherever the owner saved it after `GET /api/backup` (SPEC-604), or a backup target's folder — outside the hub's control from that point on | Everything in every row above, in one file. Restoring it onto another host impersonates this hub completely. With a backup password set (SPEC-705, §7.7) it is encrypted and worth nothing without that password |
+| **The backup key pair** (SPEC-705) | `<home>/backup-key.json`: the public key, and the private key encrypted with the backup password (age scrypt); the same encrypted private key travels as `key.age` inside every encrypted archive | The private key opens every archive written under it. Locked by the password, so the file alone is an offline guessing target, not a key |
+| **The backup password** (SPEC-705) | Nowhere: typed into the dashboard or `palaia backup-password`, used once to lock the private key, then forgotten | Opens every archive written under it, wherever copies of those went |
 
 The first two rows are the reason the product exists; the rest are the doors
 to them.
@@ -70,7 +75,7 @@ that door in every mode, and in `locked` mode every cloud-entry request is
 refused (403), so a tunnel prepared by the installer leads nowhere until the
 owner turns on Cloud mode.
 
-Seven boundaries, and what each one is:
+Nine boundaries, and what each one is:
 
 | # | Boundary | Who is on the far side | What crosses it |
 |---|---|---|---|
@@ -80,6 +85,8 @@ Seven boundaries, and what each one is:
 | B4 | **Upstreams** | Someone else's MCP server, reached over http or spawned as a `stdio` child | The hub's own credentials go out; that server's tool results come back |
 | B5 | **Marketplace installs** | A container image from a registry | Code that runs on the user's machine |
 | B6 | **The curator** | A model with a narrowed tool profile | Vault content out, proposed vault edits back in |
+| B8 | **The device gateway** (`/gateway/*`, SPEC-705) | A computer that runs `palaia run`, or anyone who can reach the private door or (in Cloud/Open mode) the cloud entry | **In:** sign-in requests with no credential yet, polled device codes, installer downloads, requests carrying a device key. **Out:** one device key per approved sign-in, exactly once; the installers (§7.6) |
+| B9 | **The credential gateway** (SPEC-705, §7.3b) | **In:** a signed-in device (`/gateway/v1/*`, on the cloud entry in Cloud/Open mode) or an AI app (`palaia_api_request`) asking to call an API. **Out:** the bound service on the internet | A credential's value goes out, only inside a request to a host it is bound to; that service's answer comes back to the caller |
 | B7 | **The Telegram connector** (issue #411) | Telegram's servers, and through them anyone who can write into a chat a configured bot is in | **In:** third-party text aimed at an agent, plus (in webhook mode) unauthenticated HTTP from the internet. **Out:** whatever an agent sends to a person's phone, under the hub's bot identity |
 
 The **modes table** (MASTERPLAN §5.5) decides how much of B1–B3 is reachable
@@ -88,7 +95,7 @@ from where. It is the single most load-bearing control in this document:
 | Mode | Bind | MCP surface | Dashboard / `/api/*` | Sign-in required |
 |---|---|---|---|---|
 | `locked` | private address, enforced at config load | LAN only | LAN only | Off by default, opt-in |
-| `cloud` | private address, enforced at config load; a tunnel forwards `/mcp`, `/oauth`, `/.well-known` only — plus `/telegram/webhook` once a Telegram webhook bot is configured (§7.3a) | public via the tunnel | private network only | On by default |
+| `cloud` | private address, enforced at config load; a tunnel forwards `/mcp`, `/oauth`, `/.well-known` only — plus `/telegram/webhook` once a Telegram webhook bot is configured (§7.3a) and `/gateway` for devices (§7.3b) | public via the tunnel | private network only | On by default |
 | `open` | any | public | public | **Mandatory, and the config is refused without a way to sign in** |
 
 *Enforced by* `server/src/palaia_hub/config.py` (private-bind rule, and the
@@ -141,7 +148,7 @@ outside the hub to a person, so it carries a second fence of its own — see
 | A browser session used as MCP auth | The admin gate deliberately never looks at `/mcp/*`; MCP clients authenticate with their own tokens | `server/src/palaia_hub/admin_session.py`, `server/tests/test_admin_session.py` |
 | Tool arguments reflected into results | Reflection reaches only the caller that supplied it; every renderer downstream escapes, and credential-shaped text is masked before it can be logged | `server/tests/security/test_injection_surfaces.py` |
 | An MCP App page rendering hostile content | Each app escapes what it inserts, and every page carries its own restrictive `<meta>` policy | `server/src/palaia_hub/gateway/apps/shell.py`, `server/tests/gateway/test_apps_shell.py` |
-| A connected client importing into a vault (A4), or learning what an import would write | `import_preview` and `import_apply` (issue #739) both need the write scope, the preview too; a batch is capped at 200 files and 4 MB (`BATCH_LIMITS`) and checked whole before anything is written; a file's path inside the export may not be absolute or leave it with `..` (reported, never read); an import writes only new notes under `imported/<source>/` and new captures in `inbox/`, each through `must_create`, so nothing already in the vault is changed | `server/src/palaia_hub/gateway/memory_tools.py`, `server/src/palaia_hub/gateway/wiring.py`, `server/src/palaia_hub/importers/`, `server/tests/gateway/test_import_tools.py`, `server/tests/auth/test_scopes.py::test_both_import_tools_need_the_write_scope` |
+| A connected client importing into a vault (A4), or learning what an import would write | `import_preview` and `import_apply` (issue #739) and the import-session tools and `import_status` (issue #782) all need the write scope, the previews too; a batch is capped at 200 files and 4 MB (`BATCH_LIMITS`) and checked whole before anything is written; a file's path inside the export may not be absolute or leave it with `..` (reported, never read); an import writes only new notes under `imported/<source>/` and new captures in `inbox/`, each through `must_create`, so nothing already in the vault is changed | `server/src/palaia_hub/gateway/memory_tools.py`, `server/src/palaia_hub/gateway/wiring.py`, `server/src/palaia_hub/importers/`, `server/tests/gateway/test_import_tools.py`, `server/tests/auth/test_scopes.py::test_both_import_tools_need_the_write_scope` |
 
 **Not mitigated here:** prompt injection through tool *results* (A5, A6).
 Results of add-ons that read the internet arrive labelled as untrusted
@@ -160,6 +167,7 @@ See [§8](#8-accepted-risks-and-open-gaps).
 | `/api/info` | version, mode, how to sign in | sign-in-free by design; carries no secret |
 | `/api/session` | who is signed in on this browser | gated like everything else |
 | `/api/vaults` | vault creation, note read/write/search/history, importing another tool's export (issue #739) | the vault itself |
+| `/api/import` | import jobs: the chunked upload, preview, start, report and cancel of one import (issue #782) | the vault the job imports into; the staged files on the data volume |
 | `/api/events` | live server-sent event stream | carries vault activity, so it is **gated** |
 | `/api/auth` | client-token minting and revocation | |
 | `/api/admin` | the admin journal (SPEC-703): `GET /api/admin/journal` lists which connection with `hub:admin` called which admin tool, when, and with what outcome | **read-only**, gated like everything else; arguments are stored only after `redact` ran: a tool's declared secret arguments, and any string equal to (or containing) a secret this hub stores, are replaced by a marker (`server/src/palaia_hub/admin/journal.py`) |
@@ -167,6 +175,7 @@ See [§8](#8-accepted-risks-and-open-gaps).
 | `/api/exposure` | tunnel guidance, the public-URL self-test, the hardening checklist | the self-test fetches a caller-supplied address, so it fetches only `https` whose host resolves to public (or Tailscale) addresses — never loopback, private, link-local or metadata ones — connects to the address it checked, reads at most 64 KiB per answer and stops after 20 s in all (`modes/selftest.py`) |
 | `/api/gateway` | tool profiles: which vaults and tools a client sees | |
 | `/api/secrets` | upstream credentials — **write-only**, no read path exists | |
+| `/api/devices` | the Devices screen (SPEC-705): signed-in devices (name, platform, signed in, last use), revoking one, and the confirm page a device's sign-in link opens (approve / deny a pending sign-in by its user code) | gated and CSRF-protected like everything else, so approving a device needs the owner's session; no route returns a device key or a device code (§7.6) |
 | `/api/market` | the marketplace and its install/uninstall flows; the screen of a container add-on that has one (`/api/market/installed/{key}/screen`, a WebSocket, issue #493) | runs containers; the screen is the owner's signed-in browser |
 | `/api/ws-tickets` | one-time tickets that open a WebSocket under `/api/*` (issue #493) | a ticket opens one path once within 30 s; issuing one is a JSON `POST`, gated and held to the cross-site rule like every change |
 | `/api/stash` | the stash mirror | |
@@ -184,7 +193,7 @@ See [§8](#8-accepted-risks-and-open-gaps).
 | `/api/funnel` | local-only first-run funnel status — wizard-step timestamps, time-to-first-memory (SPEC-504) — **read-only**, never accepts a caller-supplied timestamp | every value it returns was set from a real server-side event, never from a request; `server/tests/funnel/test_no_egress.py` proves the whole path never opens a socket |
 | `/api/setup` | first-run setup state read from the hub (owner present, memories, profiles, running vs configured mode and sign-in, restart due, cloud ready) and the two choices it stores (`setup.json`: goal, finished) — issues #559/#561 | gated like everything else; returns no secret, no address beyond the configured issuer/public URL; the stored file is owner-only (0600) |
 | `/api/hub` | `POST /api/hub/restart`: ends the hub process gracefully so its supervisor starts it again (issue #561) | gated and CSRF-protected like every state-changing call where the admin session gate runs; without it (`locked` by default) the cross-site rule below is what keeps another site's page from triggering it; **only where `PALAIA_SELF_RESTART=1`** (set by the installer and the compose file, where a restart policy exists) — elsewhere 409, because it would only stop the hub; a restart is a short denial of service the owner chose |
-| `/api/ai-tools` | the AI tools the host helper finds on the palaia server (SPEC-701): detect, install (output streamed), sign-in through `WS /api/ai-tools/terminal`, sign-out | gated and CSRF-protected like everything else; the terminal socket is the gate's one WebSocket exception and opens only with the session check passed, an `Origin` matching `Host` and a single-use 60-second ticket from `POST …/sign-in`; it closes after the command exits or 15 minutes. What passes through the terminal and the installer is relayed, **never stored, logged or parsed**; sign-out answers its exit code only. The helper's own error text is never shown, only a plain message per error code |
+| `/api/ai-tools` | the AI tools the host helper finds on the palaia server (SPEC-701): detect, install (output streamed), sign-in through `WS /api/ai-tools/{tool}/terminal`, sign-out | gated and CSRF-protected like everything else; the terminal socket needs the session like every WebSocket under `/api/*` and opens only with a one-time ticket for its path from `POST /api/ws-tickets`, valid 30 s; a handshake a browser marks as another site's is refused before the ticket is looked at, with no `Origin`/`Host` comparison (the WebSocket row below); the cloud entry never opens it; it closes after the command exits or 15 minutes. What passes through the terminal and the installer is relayed, **never stored, logged or parsed**; sign-out answers its exit code only. The helper's own error text is never shown, only a plain message per error code |
 | `/api/model` | which model the curator uses (an AI tool on the server, an API key, or none), written to `config.yaml` and applied to the next session without a restart (SPEC-701) | gated and CSRF-protected; returns whether an API key exists, never the key (keys go through the write-only `/api/secrets`); a tool is accepted only when the helper reports it installed, signed in and confined |
 | `/api/_test` | a deliberately slow endpoint for shutdown testing | **only exists when `PALAIA_TEST_SLOW_ENDPOINT_SECONDS` is set**; never in a shipped hub |
 
@@ -192,7 +201,7 @@ See [§8](#8-accepted-risks-and-open-gaps).
 |---|---|---|
 | Reaching any of the above with no session (A1, A2) | One ASGI gate over `/api/*` with a two-entry allowlist; a WebSocket needs the session like any request, and every other scope type is refused | `server/src/palaia_hub/admin_session.py`; a **route walk** over the app's own table asserts it in `server/tests/test_admin_session.py` |
 | Cross-site request forgery (A7) | `SameSite=Lax` session cookie **plus** a double-submit token in `X-Palaia-CSRF` on every state-changing method | `server/src/palaia_hub/admin_session.py`, `web/src/lib/api/client.ts`, `server/tests/test_admin_session.py` |
-| Cross-site request forgery where no gate runs (A7 — `locked` without dashboard sign-in, or before the owner account exists) | One rule in front of every state-changing call under `/api/*`, in every mode and whether the gate runs or not (issue #587): `POST`/`PUT`/`PATCH` must say `Content-Type: application/json`, or `application/zip` for the import upload (issue #739) (415 otherwise) — a form or a `no-cors` fetch from another site cannot send either without a CORS preflight, and the hub grants none — and a browser's `Sec-Fetch-Site` other than `same-origin` or `none` is refused (403). On a plain-http hub browsers send no `Sec-Fetch-Site`, so the content-type half is what holds there. `DELETE` needs a preflight from another site anyway and is held only to the second half. Clients that are not browsers send no `Sec-Fetch-Site` and keep working with JSON; `/mcp`, `/oauth` and `/telegram/webhook` are outside the rule. A **route walk** over the real assembly sends every such route what another site's page can send, with and without the gate | `server/src/palaia_hub/security/cross_site.py`, `web/src/lib/api/client.ts`, `server/tests/security/test_cross_site_requests.py::test_every_change_refuses_another_sites_page_with_no_gate`, `server/tests/security/test_cross_site_requests.py::test_the_dashboards_own_requests_pass` |
+| Cross-site request forgery where no gate runs (A7 — `locked` without dashboard sign-in, or before the owner account exists) | One rule in front of every state-changing call under `/api/*`, in every mode and whether the gate runs or not (issue #587): `POST`/`PUT`/`PATCH` must say `Content-Type: application/json`, or `application/zip` / `application/octet-stream` for the import upload (issue #739, #782) (415 otherwise) — a form or a `no-cors` fetch from another site cannot send either without a CORS preflight, and the hub grants none — and a browser's `Sec-Fetch-Site` other than `same-origin` or `none` is refused (403). On a plain-http hub browsers send no `Sec-Fetch-Site`, so the content-type half is what holds there. `DELETE` needs a preflight from another site anyway and is held only to the second half. Clients that are not browsers send no `Sec-Fetch-Site` and keep working with JSON; `/mcp`, `/oauth` and `/telegram/webhook` are outside the rule. A **route walk** over the real assembly sends every such route what another site's page can send, with and without the gate | `server/src/palaia_hub/security/cross_site.py`, `web/src/lib/api/client.ts`, `server/tests/security/test_cross_site_requests.py::test_every_change_refuses_another_sites_page_with_no_gate`, `server/tests/security/test_cross_site_requests.py::test_the_dashboards_own_requests_pass` |
 | Another site's page opening a WebSocket under `/api/*` and reading it (A7 — a browser's WebSocket is not bound by the same-origin rule, and on a `locked` hub without sign-in no session is asked for) | Every WebSocket under `/api/*` opens only with a one-time ticket from `POST /api/ws-tickets`, in every mode: random, bound to one path, used up on first presentation, valid 30 s. Only the dashboard can fetch one: the POST must be JSON and, where the gate runs, carry the session and CSRF token, and its answer cannot be read from another site. A handshake a browser marks as another site's is refused before the ticket is looked at. No `Origin`/`Host` comparison, for the reason the cross-site rule gives. A **route walk** sends every WebSocket route under `/api/*` no ticket and a guessed one | `server/src/palaia_hub/security/ws_tickets.py`, `server/src/palaia_hub/security/cross_site.py`, `server/tests/security/test_cross_site_requests.py::test_every_websocket_under_api_opens_only_with_a_ticket`, `server/tests/security/test_ws_tickets.py` |
 | Forced sign-out from another site (A7) | `/oauth/logout` requires the same double-submit token — it sits outside `/api/*`, so the gate above does not cover it | `server/src/palaia_hub/oauth/routes.py`, `server/tests/oauth/test_login.py` |
 | Guessing a session cookie (A1) | Gate refusals of a presented session cookie feed the failed-attempt limiter, each distinct value once per window; the whole admin surface shares **one** bucket per caller, so walking routes buys no extra tries. A request with no session cookie guesses nothing and never counts, so a fresh browser's first page load (a dozen requests at once) or one stale cookie cannot lock the owner out (issue #593) | `server/src/palaia_hub/modes/rate_limit.py`, `server/tests/security/test_admin_rate_limit.py` |
@@ -201,7 +210,7 @@ See [§8](#8-accepted-risks-and-open-gaps).
 | Script injection through vault content in the dashboard | The dashboard renders note bodies as text (React escapes); `dangerouslySetInnerHTML` appears nowhere in `web/src` | `server/tests/security/test_injection_surfaces.py` |
 | Locking the operator out of a fresh hub | The gate stays open until a way in exists (an owner account or a provider), then latches closed on the next call | `server/src/palaia_hub/admin_session.py`, `server/tests/test_admin_session.py` |
 | Planting an owner password into a fresh hub | The wizard's `POST /api/auth/owner` creates the one owner account only while none exists (409 after; the check and the insert are one store transaction, so of two concurrent first-run requests exactly one wins and the other cannot replace it, issue #607), is held to the cross-site rule above like every other change, and signs the creating browser in on the spot; changing an existing account needs the terminal (issue #342) | `server/src/palaia_hub/oauth/owner_api.py`, `server/src/palaia_hub/security/cross_site.py`, `server/tests/oauth/test_owner_api.py` |
-| A hostile zip uploaded for import (A2 on a hub whose dashboard has no sign-in, A7 through the owner's browser, A6 as content) | The routes are gated and held to the cross-site rule like every other change; the body is capped at 16 MB (413, the declared length checked before reading, the bytes counted while reading; nginx's own cap is not lower); the zip is read in memory, never unpacked to disk, so a path cannot reach outside a folder; an absolute or `..` path, a symbolic link and an encrypted entry are reported, not read; the unpacked content is capped at 20,000 files, 8 MB each, 256 MB in all (`UPLOAD_LIMITS`), each entry read only up to its cap whatever its header claims; only a writable vault can be the target, and the import writes only new notes under `imported/<source>/` and new captures in `inbox/` | `server/src/palaia_hub/import_api.py`, `server/src/palaia_hub/importers/items.py`, `server/tests/test_import_api.py`, `server/tests/importers/` |
+| A hostile zip or export file uploaded for import (A2 on a hub whose dashboard has no sign-in, A7 through the owner's browser, A6 as content) | The routes are gated and held to the cross-site rule like every other change; the upload arrives in chunks of at most 8 MB (413 above; nginx's own cap is higher), each appended only where the upload stands, into the job's own folder on the data volume (issue #782); an import is at most 8 GB and the hub refuses it up front when the free disk space would not hold it (507); a zip is unpacked into the job's folder by `extract_zip` under the rules of every import: an absolute or `..` path, a symbolic link, an encrypted entry and an entry compressed with anything but stored/deflate are reported, not unpacked; every entry is copied a piece at a time and cut off past its cap (16 MB, an ENEX export up to 4 GB), the whole at 8 GB and 200,000 files, whatever its header claims; an ENEX file is parsed as a stream with entity and DTD declarations refused; only a writable vault can be the target, and the import writes only new notes under `imported/<source>/` and new captures in `inbox/` | `server/src/palaia_hub/import_api.py`, `server/src/palaia_hub/importers/jobs.py`, `server/src/palaia_hub/importers/items.py`, `server/tests/test_import_api.py`, `server/tests/importers/` |
 | A full-home backup archive read by anyone but the owner (secrets, signing keys, every vault, in one download) | `GET /api/backup` (SPEC-604) sits behind the same admin gate as everything else in this table — no separate opt-in, no route that exists without it; the archive is built and streamed straight to the response body and never written to a temp file server-side, so there is no on-disk copy to leave world-readable even briefly; the dashboard's "Back up" button carries an explicit "store this like a password" warning | `server/src/palaia_hub/backup.py`, `server/src/palaia_hub/backup_api.py`, `server/tests/backup/test_routes.py`, `web/src/routes/Home.tsx` |
 | The full archive — secret store *and* its key — sent to a destination nobody vetted for key material (issue #297) | A backup target declares at class level whether it moves the full archive and whether its destination is secret-safe; `BackupTarget.run` refuses the mismatch **before building a byte**, so the rule is an invariant rather than a comment a future notes-only git target could be written around | `server/src/palaia_hub/backup_targets.py`, `server/tests/backup/test_targets.py::test_a_target_that_would_move_the_full_archive_somewhere_unsafe_is_refused` |
 | A hub backing itself up into its own home — every archive nesting the last, all of them lost with that one disk | The local-directory target resolves its destination against the hub home on every run and refuses one inside it, naming the fix | `server/src/palaia_hub/backup_targets.py`, `server/tests/backup/test_targets.py::test_a_directory_inside_the_hub_home_is_refused` |
@@ -258,10 +267,10 @@ See [§8](#8-accepted-risks-and-open-gaps).
 
 | Threat | Mitigation as built | Where |
 |---|---|---|
-| A registry, index or release host answering with an unbounded body | Every outbound fetch (official registry, curated index, update check) is streamed and abandoned the moment it crosses its size cap, or refused on `Content-Length` before a single body byte is read — the hub never buffers more than the cap | `server/src/palaia_hub/security/bounded_fetch.py`, `server/tests/security/test_bounded_fetch.py` |
+| An index or release host answering with an unbounded body | Every outbound fetch (curated index, update check) is streamed and abandoned the moment it crosses its size cap, or refused on `Content-Length` before a single body byte is read — the hub never buffers more than the cap | `server/src/palaia_hub/security/bounded_fetch.py`, `server/tests/security/test_bounded_fetch.py` |
 | A tampered curated index | The index is signed; verification happens before any entry is used, with a last-good fallback. The public key is pinned in code and may be replaced only in the owner-only `config.yaml` (`market.public_key`), never over REST | `server/src/palaia_hub/market/curated.py`, `server/tests/market/test_curated.py` |
 | The index host used to slow or stall the marketplace (one bounded fetch per installed add-on per page load) | Every fetch outcome, success or failure, is cached on disk with a TTL; one API call resolves all installed add-ons against a single fetch | `server/src/palaia_hub/market/curated.py`, `server/tests/market/test_curated_wiring.py` |
-| Installing something other than what was reviewed | The consent screen shows exactly what would run — the resolved command and arguments, the address, or the image — derived by the same code that installs it; the consent token is bound to a hash of that plan and an install whose plan no longer matches is refused. A registry "package name" that a package runner would read as an option is refused outright | `server/src/palaia_hub/market/install.py`, `server/tests/market/test_install.py` |
+| Installing something other than what was reviewed | The consent screen shows exactly what would run — the address, or the image pinned to its digest — derived by the same code that installs it; the consent token is bound to a hash of that plan and an install whose plan no longer matches is refused, and the dashboard installs only the plan it showed. No marketplace entry names a package for a runner such as `npx` or `uvx` to fetch and start: the official MCP registry, whose unverified listings did, is no marketplace source (owner decision 2026-12-12), and an entry id from it is refused on every path | `server/src/palaia_hub/market/install.py`, `server/tests/market/test_install.py`, `server/tests/market/test_install_container.py`, `server/tests/market/test_api.py` |
 | An add-on container reaching more than it declared | The add-on supervisor (ADR-008) builds every container body itself: all capabilities dropped, `no-new-privileges`, memory, process and shared-memory ceilings, never privileged, no host network, PID, IPC or devices, no published ports, no host folders — only its own named volume at `/data`. It sits on its own internal network without egress unless the manifest declares `network` (a shared egress network with inter-container traffic off), and has a read-only root filesystem unless it declares `filesystem` | `server/src/palaia_hub/supervisor/policy.py`, `server/tests/supervisor/test_policy.py` |
 | A compromised hub turning Docker access into root on the host | The hub has no docker socket and no docker CLI. Only the supervisor holds the socket; it has no network, listens only on a unix socket owned by the hub's user, requires a token, and its request body cannot express privileged mode, host paths, devices, host namespaces or ports. It acts only on objects it labeled. A compromised hub can start an image the owner never chose, but only inside these limits | `server/src/palaia_hub/supervisor/api.py`, `server/src/palaia_hub/supervisor/service.py`, `server/tests/supervisor/test_api.py`, `server/tests/supervisor/test_service.py` |
 | A container add-on running a different image than the owner reviewed | The consent screen shows the image pinned to its registry digest; install and update run exactly that digest and refuse with 409 if the registry moved in between; an update needs a fresh consent | `server/src/palaia_hub/market/install.py`, `server/tests/market/test_install_container.py` |
@@ -445,6 +454,77 @@ it lands and that it arrives labelled as another party's words; they do not
 make it safe to follow. That is the same posture B1 takes toward tool
 arguments, and it belongs in §8 rather than being claimed as closed here.
 
+### 7.3b The credential gateway (B9, SPEC-705)
+
+The owner enters an API credential once, in the dashboard; devices and AI
+apps they grant it to call that API through the hub, which puts the value
+into each request on the way out. The principle is **use, never reveal**: a
+value leaves the hub only inside a request to a host it is bound to.
+
+Controls, in the order a request meets them:
+
+1. **The device endpoint refuses before it matches.** `/gateway/v1/*` needs
+   a valid device key in `X-Palaia-Device` (argon2id-hashed, revocable at
+   once — `palaia_hub.devices`); without one every request is `401
+   unauthenticated` before any credential is looked at, nothing is
+   journaled, and on the cloud entry the `401`s count in the failure
+   limiter's `gateway-device` bucket. Locked mode refuses the cloud entry
+   entirely (§2). A device key opens the gateway and nothing else: no
+   memory, no tools, no admin.
+2. **Grants are explicit and default-deny.** A new credential is granted to
+   nobody. Devices and AI-app connections (profiles) are picked in the
+   dashboard; an AI app gets the two credential tools only on a granted
+   profile, never on the curator's.
+3. **Binding.** A value is sent only over HTTPS with certificate check, port
+   443, to an exact bound host name (no wildcard, no address literal), under
+   a bound path prefix. Dot segments, encoded slashes and userinfo are
+   refused, so an upstream that normalizes paths cannot be walked out of the
+   binding or past a rule.
+4. **Insertion replaces, never appends.** Every incoming copy of the
+   credential's headers is removed and the real value inserted; hop-by-hop
+   headers, `Host` and `X-Palaia-*` are dropped.
+5. **Redirects are never followed** with the value; a redirect goes back to
+   the caller, and its target gets nothing unless it is bound.
+6. **Echoes are masked** — the exact values, the rendered header values and
+   their base64 and URL-encoded forms, in response headers and body, across
+   chunk boundaries (`Accept-Encoding: identity` is requested so a
+   compressed body cannot hide one).
+7. **Rules and the journal** — block, allow up to N per day, pause; every use
+   and refusal journaled and published (`credential.used`,
+   `credential.refused`), metadata only.
+8. **No tool takes or returns a value.** Values are typed only into the
+   dashboard's write-only form (`PUT /api/credentials/{name}/value`, behind
+   the admin session); the routes that set a value, binding, grants, rules
+   or pausing have no admin tool, so even a `hub:admin` connection cannot
+   widen its own access — it can only prepare a credential's shape
+   (`palaia_credential_prepare`). Values sit in the secret store's own
+   table for them, which `palaia_secret_set`, `/api/secrets`, outside
+   servers' auth, bots and `git push` cannot list, read, write or delete
+   under any name; an existing secret never becomes a credential's value.
+9. **Nothing logs a value.** The gateway's errors are fixed sentences (an
+   HTTP library's exception text can quote the URL); the HTTP library's own
+   request logging (the URL at INFO, response headers at DEBUG) is muted
+   for gateway traffic.
+10. **Backups.** Once a credential exists, every backup archive is encrypted
+    with the owner's backup password; no credential can be saved before one
+    is set (SPEC-705 "Backup encryption").
+
+*Proven by* `server/tests/credentials/` — every step against a local fake
+HTTPS API (the real value reaches it, the caller never sees it; a redirect
+carries nothing; blocked path, N+1st request, paused, no grant, revoked
+device all refused), a canary scan of every response, log line, journal
+entry, event, error and the hub's files, the MCP catalog test, and the
+cloud-entry route tests; `server/tests/deploy/test_nginx_template.py` keeps
+nginx's and the hub's route lists equal.
+
+**Residual risk, stated:** prompt injection cannot extract a credential, but
+it can **use** one — within its grants, binding and rules — through an AI app
+or a device it controls. Rules (block what an agent never needs, limit
+volume) and the journal are the answer, and the docs page says so in plain
+words. A device that is compromised can use its credentials until the owner
+revokes its key. A bound service that echoes a value in a form not listed
+above (another encoding, a substring) is not masked.
+
 ### 7.4 Everything on disk (A3)
 
 One rule, one implementation: **`0600` files inside `0700` directories, for
@@ -463,6 +543,158 @@ siblings were created under the process umask (world-readable) next to
 `parse_note` never raises on user content (format spec invariant 3). That is
 fuzzed with hypothesis, seeded from the golden conformance corpus, inside a
 stated time budget: `server/tests/security/test_parser_fuzz.py`.
+
+### 7.6 Device sign-in and device keys (B8)
+
+A device signs in once with the RFC 8628 device-authorization flow
+(`server/src/palaia_hub/devices/`): `POST /gateway/v1/device/authorize`
+opens a sign-in for ten minutes, the owner approves or denies it on the
+dashboard's confirm page (`/api/devices/sign-ins/{code}`, owner session and
+CSRF token required), and the device's polls of `POST
+/gateway/v1/device/token` get the key in exactly one answer.
+
+| Threat | Control | Enforced by / proven by |
+|---|---|---|
+| A stranger signs a device in | Only the owner's dashboard session approves; the user code shown on the device and on the confirm page lets the owner compare | `devices/api.py`; `server/tests/devices/test_api.py` (confirm page needs the session and CSRF) |
+| A device code is guessed or replayed | 256-bit random, stored as SHA-256 only, single use, ten minutes; an unknown or used code is a counted failure in the SPEC-205 `gateway-device` bucket | `devices/registry.py`, `modes/rate_limit.py`; `test_registry.py`, `test_api.py` |
+| A device key is guessed | 256-bit random; a refused key is a 401 the `gateway-device` bucket counts, for every route under `/gateway/` | `modes/rate_limit.py`; `test_api.py` |
+| Timing tells which keys exist or were revoked | Every presented value costs one argon2id run: malformed, unknown, revoked or valid (deterministic digest under a per-hub salt is the lookup key, `auth/hashing.py::lookup_hash`); argon2 runs off the event loop on a bounded pool | `devices/registry.py`; `test_registry.py::test_every_kind_of_miss_costs_one_argon2_run` |
+| A stolen hub disk or backup yields device keys | Only the salted argon2id digest is stored | `test_registry.py::test_only_a_digest_of_the_key_is_stored` |
+| A revoked device keeps working | The device row is read on every request, also when the key was remembered as verified; revocation clears the digest | `test_registry.py`, `test_api.py::test_the_owner_revokes_a_device_and_its_key_is_refused_at_once` |
+| The key leaks into logs, events or other responses | It appears only in the one token answer (`Cache-Control: no-store`); events carry the device id, name and platform only | `server/tests/devices/test_canary.py` |
+| Anonymous sign-in requests fill the hub | At most 20 sign-ins wait at once; bodies over 4 KiB are refused | `test_api.py` |
+| A tampered installer download | The installers pin the hub's version, download from that GitHub release (or `PALAIA_DEVICE_DOWNLOAD`), check SHA-256 against the release's checksum list and install nothing on a mismatch; user-level install, no administrator rights; the hub address is quoted so it cannot break out of its string | `devices/install.py`, `devices/scripts/`; `test_install_scripts.py` (sh, dash), `install_ps1_check.ps1` (PowerShell 5.1 and 7, CI) |
+
+Accepted: the checksum list comes from the same release as the file it
+checks, so it proves the download is intact and is the published file, not
+who published it; the trust anchor is the HTTPS connection to GitHub (and
+to the hub the installer line is fetched from). The confirm link a device
+shows points at the address the owner last opened the Devices screen at,
+because the hub cannot know its private address otherwise; the screen also
+lists waiting sign-ins, so the owner can approve there without the link.
+
+### 7.7 Backup encryption (SPEC-705)
+
+**Boundary:** an archive leaves the hub (download, a target folder on a
+share, a copy someone makes of either). From that point the hub controls
+nothing, so the archive has to protect itself.
+
+- **Without a password**, an archive is SPEC-604's plain `tar.gz`: the
+  secret store and its key in one file. Unchanged, and the reason SPEC-705
+  makes the first credential wait for a backup password.
+- **With one**, every path (`GET /api/backup`, every backup target, the
+  schedule, `palaia backup`, `palaia_backup_run`) goes through
+  `palaia_hub.backup.ArchivePlan` and writes an age-encrypted archive to the
+  public key. A key file that exists but cannot be read refuses the archive;
+  it never falls back to plain.
+- **The hub cannot read its own archives.** It keeps the private key only
+  under the password (scrypt), and never stores the password; a stolen hub
+  home therefore does not open old archives copied elsewhere either, short
+  of guessing the password. Minimum length 12, as for the owner password.
+- **The password never reaches MCP, a log or an event.** The three routes
+  that take it are admin-session only (403 on a hub without sign-in), read
+  their bodies by hand so no error echoes it, and have no admin tool
+  (`ROUTE_EXCEPTIONS`, kept by the parity test). MCP sees only
+  `backup_password_set`. `backup.password_set` carries `{change}` only.
+- **Restore checks the password before it touches anything** (`palaia
+  restore`): a wrong password exits without creating or clearing the target
+  folder. age authenticates every chunk, so a changed payload fails.
+- **Not protected:** an attacker who has the archive and the password; and
+  an attacker with control of the running hub, who can write later archives
+  to a key of their own (they already hold everything such an archive
+  would). age has no sender authentication: anyone with the public key could
+  build an archive that restores; restoring a file of unknown origin is the
+  owner's decision.
+
+*Enforced by* `server/src/palaia_hub/backup_crypto.py`,
+`server/src/palaia_hub/backup.py` (`ArchivePlan`),
+`server/src/palaia_hub/backup_api.py`, `server/src/palaia_hub/restore.py`.
+*Proven by* `server/tests/backup/test_encrypted_backups.py` (every path,
+restore with and without the password, the real `age` command, MCP) and
+`server/tests/backup/test_backup_password.py` (change, forgot, damaged key
+file, routes, the password never echoed or logged).
+
+### 7.8 The device program and its helper (SPEC-705)
+
+`palaia` on a device (`v3/device/`, ADR-009) holds a device key and runs a
+local helper for the program `palaia run` starts. Its boundaries:
+
+| # | Boundary | Who is on the far side | What crosses it |
+|---|---|---|---|
+| D1 | The helper's listener (`127.0.0.1`, random port, only while the child runs) | The child, and any other process on the machine | Proxy requests; for bound hosts, whole HTTP requests the hub then sends with a credential |
+| D2 | Device ↔ hub (`/gateway/v1/*`) | The hub, over HTTPS (plain HTTP only to loopback, private or tailnet addresses) | The device key on every request; forwarded requests and their answers |
+| D3 | The device CA | Every TLS client started by `palaia run` | Trust: certificates the helper issues for bound hosts |
+
+Controls, each with its test (`v3/device/…`):
+
+1. **No credential value ever reaches the device.** The child's
+   environment holds placeholders; the hub inserts the value. The e2e suite
+   runs seven clients (Python SDK and `requests`, Node SDK and `fetch`,
+   curl, Go, Rust) and checks that the fake API received the real value in
+   the header form each client used, while the child's environment, its
+   output, palaia's output and every file under the device's home hold
+   only the placeholder (`e2e/e2e_test.go`).
+2. **Only the child can use the helper (D1).** The proxy URL carries a
+   random per-run password; a request without it gets `407` and never
+   reaches the hub (`internal/helper/helper_test.go`,
+   `TestTheHelperServesOnlyWithTheRunToken`). The one exception is
+   `GET /palaia-ca.crl` (control 8). A process running as the
+   same user can read the child's environment and the device key anyway;
+   that user is trusted, as with an SSH key.
+3. **The program cannot speak for the device or pick the target.** Every
+   `X-Palaia-*` header and every hop-by-hop header the program sends is
+   removed; `X-Palaia-Target` is built from the host the program connected
+   to (`TestInterceptedRequestGoesThroughTheHubWithTheRealValue`).
+4. **Hosts without a credential never pass the hub (D1).** `CONNECT` to
+   them is a plain tunnel; the e2e suite checks that the storage host sees
+   the device's own connection with the program's own headers and the hub
+   sees nothing.
+5. **The device CA vouches for the bound hosts only (D3).** Critical X.509
+   name constraints permit exactly `intercept_hosts` and exclude every IP
+   address; the CA cannot sign sub-CAs (path length 0); it is replaced when
+   the host set changes and trusted only through the per-run trust files
+   (`SSL_CERT_FILE` etc.), never system-wide. A certificate forged with the
+   device CA's own key for another host is refused by every client in the
+   e2e suite with a name-constraint error (`internal/devca/ca_test.go`,
+   e2e "forged certificate").
+6. **The device key stays where only the user can read it.** OS keychain,
+   else a `0600` file; the macOS key is passed to `security` on stdin, never
+   on a command line. `palaia signout` revokes it on the hub and removes it
+   and the CA from the device (`cmd/palaia/main_test.go`).
+7. **Redirects are not followed** by the helper's hub client; the program
+   gets the redirect as the upstream sent it
+   (`TestRedirectsAreReturnedNotFollowed`).
+8. **The empty revocation list.** Windows' Schannel, as `curl.exe` drives it
+   with a CA file, refuses a leaf whose revocation status it cannot learn
+   (curl `lib/vtls/schannel_verify.c`). So every leaf the helper issues
+   names one CRL distribution point, `http://127.0.0.1:<helper port>/palaia-ca.crl`,
+   and the helper answers it, without the proxy password, with an empty
+   CRL signed by the device CA (next update in 7 days). It exists only
+   while the helper runs, on loopback, and holds nothing secret: no entry,
+   only the CA's signature. If it is unreachable (the run ended, a local
+   firewall), Schannel cannot confirm the status and curl refuses the
+   connection: it fails closed and nothing is sent. Clients that do not
+   check revocation by default (OpenSSL in Python, Node and Linux/macOS
+   curl, Go, rustls) ignore the distribution point. A leaf is never
+   revoked because it lives for one run; revoking access is the hub's job
+   (device revocation, rules). The CRL is signed with the same key as the
+   leaves, so it adds no trust the CA did not already have
+   (`TestLeavesNameARevocationListTheHelperServes`). On Windows the same run
+   sets `CURL_HOME` to its per-run folder, whose `.curlrc` names the trust
+   bundle and repeats the person's own curlrc; it is removed with the run.
+
+Accepted on the device side:
+
+- A program that ignores the proxy sends the placeholder straight to the
+  service and fails; nothing leaks, but nothing works either.
+- Malware running as the user can use the device's grants for as long as
+  the device key is valid; revoking the device in the dashboard ends it at
+  once. Rules and the journal on the hub are the answer to misuse.
+- The macOS binaries are not signed with a Developer ID or notarized. The
+  install scripts fetch them with `curl`, which sets no quarantine flag, so
+  Gatekeeper does not assess them; the SHA-256 from the release's checksum
+  file is the integrity check (`v3/device/gatekeeper-check.sh` records the
+  behaviour in CI).
 
 ---
 

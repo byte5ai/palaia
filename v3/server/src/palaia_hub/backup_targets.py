@@ -33,7 +33,11 @@ after it has already put the hub's keys on a remote — see
 through a ``.part`` sibling that is renamed into place only once the archive
 is complete (so a hub killed mid-write never leaves a truncated file under a
 name that looks finished), at mode ``0600``, followed by retention over this
-hub's *own* archives in that directory and nothing else.
+hub's *own* archives in that directory and nothing else. Retention starts only
+once the new archive and its name are synced to disk
+(:func:`palaia_hub.backup.write_archive_file`, issue #840), so a power cut
+right after a run never leaves the older archives deleted and the new one
+empty.
 
 **Not implemented here, on purpose:** the user-defined external target and
 the per-vault git remote. They are named in the config's own
@@ -52,7 +56,7 @@ from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import Any, ClassVar
 
-from .backup import BackupError, archive_filename, iter_archive_bytes
+from .backup import PARTIAL_SUFFIX, ArchivePlan, BackupError, write_archive_file
 from .config import BackupSettings, LocalDirectoryBackupTarget
 from .events.schema import HubEventHook
 from .security.files import FILE_MODE
@@ -66,10 +70,14 @@ logger = logging.getLogger("palaia_hub.backup_targets")
 #: the first operator who points two things at one folder.
 ARCHIVE_GLOB = "palaia-backup-*.tar.gz"
 
-#: Appended while an archive is still being written. Deliberately outside
-#: :data:`ARCHIVE_GLOB`, so a half-written file is never a retention
-#: candidate and never looks like a restorable archive.
-PARTIAL_SUFFIX = ".part"
+#: The encrypted archives of a hub with a backup password (SPEC-705). Both
+#: kinds count for retention, ordered by the timestamp in their name.
+SEALED_ARCHIVE_GLOB = "palaia-backup-*.zip"
+
+# PARTIAL_SUFFIX (imported, and exported here as before) is appended while an
+# archive is still being written. Deliberately outside ARCHIVE_GLOB, so a
+# half-written file is never a retention candidate and never looks like a
+# restorable archive.
 
 #: Issue #297: "failures surface as events/notifications, never silently."
 SUCCEEDED_EVENT = "backup.target.succeeded"
@@ -208,28 +216,17 @@ class LocalDirectoryTarget(BackupTarget):
 
     def _write(self, home: Path) -> tuple[str, int, tuple[str, ...]]:
         self._refuse_inside_home(home)
-        target = self.directory / archive_filename()
-        partial = target.with_name(target.name + PARTIAL_SUFFIX)
-        written = 0
         try:
+            # SPEC-705: encrypted from the moment a backup password is set.
+            plan = ArchivePlan(home)
+            target = self.directory / plan.filename()
             self.directory.mkdir(parents=True, exist_ok=True)
-            with partial.open("wb") as handle:
-                for chunk in iter_archive_bytes(home):
-                    handle.write(chunk)
-                    written += len(chunk)
-            # 0600 before the rename, never after: between the two there
-            # would be a window where a finished-looking archive of every
-            # key this hub holds sits at whatever the umask allowed.
-            partial.chmod(FILE_MODE)
-            partial.replace(target)
+            # Returns only once the archive is on disk under its final name,
+            # so the retention below never deletes older archives while the
+            # new one could still come back empty after a power cut (#840).
+            # A failed run leaves no partial file behind.
+            written = write_archive_file(home, target, mode=FILE_MODE, plan=plan)
         except (OSError, BackupError) as exc:
-            # A partial file left behind would be dead weight in a directory
-            # retention deliberately does not touch, so clean it up — but
-            # never at the cost of replacing the real error with this one.
-            try:
-                partial.unlink(missing_ok=True)
-            except OSError:  # pragma: no cover - the unlink of a file we just made
-                logger.warning("could not remove the partial archive %s", partial)
             raise BackupTargetError(
                 f"backup target {self.name!r} could not write into {self.directory}: {exc}"
             ) from exc
@@ -257,8 +254,9 @@ class LocalDirectoryTarget(BackupTarget):
     def prune(self) -> tuple[str, ...]:
         """Delete this target's oldest archives beyond ``keep_last``.
 
-        Only files matching :data:`ARCHIVE_GLOB` are ever considered, and
-        they sort by name: :func:`palaia_hub.backup.archive_filename` stamps
+        Only files matching :data:`ARCHIVE_GLOB` or
+        :data:`SEALED_ARCHIVE_GLOB` are ever considered, and they sort by
+        the timestamp in their name: :func:`palaia_hub.backup.archive_filename` stamps
         them ``…-YYYYMMDDTHHMMSSZ.tar.gz``, where lexicographic order *is*
         chronological order (fixed width, zero-padded, UTC) — so this never
         has to trust an mtime that a copy or a restore may have rewritten.
@@ -270,7 +268,15 @@ class LocalDirectoryTarget(BackupTarget):
         if self.keep_last is None:
             return ()
         try:
-            archives = sorted(path for path in self.directory.glob(ARCHIVE_GLOB) if path.is_file())
+            found = [
+                path
+                for pattern in (ARCHIVE_GLOB, SEALED_ARCHIVE_GLOB)
+                for path in self.directory.glob(pattern)
+                if path.is_file()
+            ]
+            # By the timestamp alone: a plain and an encrypted archive of
+            # the same folder differ only in their suffix.
+            archives = sorted(found, key=lambda path: (_stamp_of(path.name), path.name))
         except OSError as exc:  # pragma: no cover - the directory we just wrote into
             logger.warning("could not list %s for retention: %s", self.directory, exc)
             return ()
@@ -283,6 +289,12 @@ class LocalDirectoryTarget(BackupTarget):
                 continue
             pruned.append(path.name)
         return tuple(pruned)
+
+
+def _stamp_of(name: str) -> str:
+    """The ``YYYYMMDDTHHMMSSZ`` part of an archive's name."""
+    stem = name.removeprefix("palaia-backup-")
+    return stem.split(".", 1)[0]
 
 
 def build_target(settings: LocalDirectoryBackupTarget) -> BackupTarget:
@@ -358,6 +370,7 @@ def _publish(publish: HubEventHook | None, event: str, data: dict[str, Any]) -> 
 
 __all__ = [
     "ARCHIVE_GLOB",
+    "SEALED_ARCHIVE_GLOB",
     "EVENT_ORIGIN",
     "FAILED_EVENT",
     "PARTIAL_SUFFIX",

@@ -1,0 +1,59 @@
+{
+  "source": "honcho",
+  "source_path": "fixture",
+  "vault": "golden",
+  "detected": false,
+  "dry_run": false,
+  "created": 5,
+  "already_imported": 0,
+  "unmappable": 1,
+  "total": 6,
+  "items": [
+    {
+      "source_path": "openclaw/conclusions-001.json",
+      "permalink": "inbox/honcho-the-team-ships-on-thursdays-friday-is-ipjalgjndh",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "Honcho capture -> inbox/honcho-the-team-ships-on-thursdays-friday-is-ipjalgjndh",
+      "commit": true
+    },
+    {
+      "source_path": "openclaw/conclusions-001.json",
+      "permalink": "inbox/honcho-alex-chose-harbor-freight-as-the-bchgmajeld",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "Honcho capture -> inbox/honcho-alex-chose-harbor-freight-as-the-bchgmajeld",
+      "commit": true
+    },
+    {
+      "source_path": "openclaw/conclusions-001.json",
+      "permalink": "inbox/honcho-the-staging-cluster-restarts-every-nfkccnbokl",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "Honcho capture -> inbox/honcho-the-staging-cluster-restarts-every-nfkccnbokl",
+      "commit": true
+    },
+    {
+      "source_path": "openclaw/conclusions-001.json",
+      "permalink": "inbox/honcho-owner-is-a-release-manager-for-a-fpbacelomg",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "Honcho capture -> inbox/honcho-owner-is-a-release-manager-for-a-fpbacelomg",
+      "commit": true
+    },
+    {
+      "source_path": "openclaw/conclusions-001.json",
+      "permalink": "inbox/honcho-owner-is-a-release-manager-for-a-cjfjhkgmnk",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "Honcho capture -> inbox/honcho-owner-is-a-release-manager-for-a-cjfjhkgmnk",
+      "commit": true
+    }
+  ],
+  "skipped": [
+    {
+      "source_path": "openclaw/card-agent-main-owner.json",
+      "reason": "the Honcho peer card is empty; nothing to import"
+    }
+  ]
+}

@@ -8,7 +8,7 @@ modified: '2025-01-15T00:00:00Z'
 origin: {client: palaia-import}
 status: uncurated
 capture_id: cap-8698d08448
-import: {source: claude-ai, source_path: claude-memory.txt, source_key: 'memory:ca07a9dbfb4261751ef9', exported: '2026-12-07T18:30:00Z', created_original: '2025-01-15', updated_original: '2025-01-15', line: 6, category: 'Work: Routenplaner service / History'}
+import: {source: claude-ai, source_path: claude-memory.txt, source_key: 'memory:ca07a9dbfb4261751ef9', exported: '2026-12-07T18:30:00Z', created_original: '2025-01-15', updated_original: '2025-01-15', line: 6, category: 'Work: Routenplaner service / History', content_digest: d386c16a50703899}
 ---
 
 Was evaluating Rust for the service before choosing Go.

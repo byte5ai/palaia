@@ -14,9 +14,10 @@ sends another tool's exported files in batches, and the import core
 :meth:`~palaia_hub.gateway.vault_protocol.VaultService.import_files`) maps
 and writes them, exactly as for the CLI and the dashboard upload. Issue
 #744 adds the guide an agent follows to get there: the ``migration_guide``
-resource and the ``import_guide`` tool, both serving
-:func:`palaia_hub.importers.guide.migration_guide`, and a pointer to it in
-the server instructions (:func:`migration_pointer`).
+resource (the whole text, :func:`palaia_hub.importers.guide.migration_guide`)
+and the ``import_guide`` tool (its general part, and with ``source`` that
+source's own steps too, issue #742), and a pointer to it in the server
+instructions (:func:`migration_pointer`).
 Deliverable #4 (tool ergonomics) is implemented here directly on each tool:
 
 - **Behavior annotations** (``readOnlyHint``/``destructiveHint``/
@@ -63,6 +64,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Annotated, Any, Literal
 
 from fastmcp import FastMCP
@@ -87,7 +89,10 @@ from .vault_protocol import (
     CaptureResult,
     EffectiveSearchMode,
     ImportFile,
+    ImportJobInfo,
     ImportReportResult,
+    ImportSessionResult,
+    ImportStatusResult,
     InboxStatusResult,
     NoteFindingHit,
     NoteRecord,
@@ -218,6 +223,77 @@ ImportOptionsParam = Annotated[
     dict[str, str] | None,
     Field(description="Source-specific options; each source documents the keys it reads."),
 ]
+
+
+ImportSessionParam = Annotated[
+    str, Field(description="The import session's id, as import_session_open returned it.")
+]
+
+#: How long an import session's preview call waits for its report.
+SESSION_PREVIEW_WAIT_SECONDS = 50.0
+
+
+@dataclass(frozen=True)
+class _SessionTools:
+    add: str
+    preview: str
+    apply: str
+    status: str
+
+
+def import_job_line(job: ImportJobInfo) -> str:
+    """One line about an import job: what it is and where it stands."""
+    what = f"import {job.id} ({job.origin}, source {job.detected_source or job.source!r})"
+    if job.state in ("queued", "running", "previewing"):
+        progress = f", {job.done} of {job.total} items" if job.total else ""
+        return f"{what}: {job.state}{progress}"
+    if job.state == "done" and job.counts:
+        counts = job.counts
+        return (
+            f"{what}: done — {counts['created']} created, {counts['already_imported']} "
+            f"already there, {counts['unmappable'] + counts['not_written']} not imported"
+        )
+    if job.state == "failed":
+        return f"{what}: stopped — {job.error}. Starting it again continues where it stopped."
+    return f"{what}: {job.state}, {job.staged_files} file(s) staged"
+
+
+def import_session_text(action: str, result: ImportSessionResult, tools: _SessionTools) -> str:
+    """What an import-session tool tells the model: the job, and what to do next."""
+    job = result.job
+    lines = [import_job_line(job)]
+    if action in ("import_session_open", "import_session_add"):
+        lines.append(
+            f"Send more files with {tools.add} (session {job.id!r}); when all are in, "
+            f"call {tools.preview}."
+        )
+    elif action == "import_session_preview":
+        if result.report is None:
+            if job.error:
+                lines.append(f"The preview failed: {job.error}")
+            else:
+                lines.append(
+                    f"The preview is still running; call {tools.status} with job {job.id!r} "
+                    f"until the session is open again, then {tools.preview} once more."
+                )
+        else:
+            lines.append(import_report_text(result.report, apply_tool=tools.apply))
+            lines.append(
+                f"Created items are counted, not listed. To import, call {tools.apply} with "
+                f"session {job.id!r} once the user agrees."
+            )
+    elif action == "import_session_apply":
+        lines.append(
+            f"The palaia server imports it now, also if this chat ends; {tools.status} with "
+            f"job {job.id!r} shows how far it is, and the user is notified when it ends."
+        )
+    return "\n".join(lines)
+
+
+def import_status_text(result: ImportStatusResult) -> str:
+    if not result.jobs:
+        return "This memory has no import jobs."
+    return "\n".join(f"- {import_job_line(job)}" for job in result.jobs)
 
 
 def import_report_text(report: ImportReportResult, *, apply_tool: str) -> str:
@@ -364,20 +440,45 @@ def migration_pointer(vaults: Sequence[VaultMountConfig]) -> str:
     )
 
 
+def _guide_header(vault: VaultMountConfig) -> str:
+    preview = compose_tool_name(vault.namespace, "import_preview")
+    apply = compose_tool_name(vault.namespace, "import_apply")
+    return (
+        f"> Served by the palaia memory {vault.name!r}. Its import tools are "
+        f"`{preview}` and `{apply}`; every memory has its own.\n\n"
+    )
+
+
 def migration_guide_for(vault: VaultMountConfig) -> str:
-    """The migration guide as one memory serves it: a line naming this
-    memory's own import tools, then the guide."""
+    """The whole migration guide as one memory serves it (the resource): a
+    line naming this memory's own import tools, then the guide."""
     # Imported here, not at module level: the import core's runner uses this
     # package's `inbox` module, so a module-level import would be circular
     # (same as wiring.EngineVaultService.import_files).
     from ..importers.guide import migration_guide
 
-    preview = compose_tool_name(vault.namespace, "import_preview")
-    apply = compose_tool_name(vault.namespace, "import_apply")
-    return (
-        f"> Served by the palaia memory {vault.name!r}. Its import tools are "
-        f"`{preview}` and `{apply}`; every memory has its own.\n\n{migration_guide()}"
-    )
+    return _guide_header(vault) + migration_guide()
+
+
+def import_guide_for(vault: VaultMountConfig, source: str | None = None) -> str:
+    """What ``import_guide`` answers: the header line and the general part,
+    then, with ``source``, that source's own steps (issue #742). Without
+    ``source``, the names that have steps close the answer; a name without
+    steps says so instead of failing, since its table row is all there is."""
+    from ..importers.guide import general_guide, source_page, source_pages
+
+    text = _guide_header(vault) + general_guide().rstrip() + "\n"
+    name = (source or "").strip()
+    if not name:
+        names = ", ".join(f"`{n}`" for n in source_pages())
+        return f"{text}\nSources with their own steps: {names}.\n"
+    page = source_page(name)
+    if page is None:
+        return (
+            f"{text}\nNo steps of its own for `{name}`: its row in the Sources table "
+            "says what to send. Check the name against the table's `source` column.\n"
+        )
+    return f"{text}\n{page}"
 
 
 class ImportGuideResult(BaseModel):
@@ -493,6 +594,10 @@ def build_vault_server(
     import_apply_tool_name = compose_tool_name(vault.namespace, "import_apply")
     import_preview_tool_name = compose_tool_name(vault.namespace, "import_preview")
     import_guide_tool_name = compose_tool_name(vault.namespace, IMPORT_GUIDE_TOOL)
+    session_add_tool = compose_tool_name(vault.namespace, "import_session_add")
+    session_preview_tool = compose_tool_name(vault.namespace, "import_session_preview")
+    session_apply_tool = compose_tool_name(vault.namespace, "import_session_apply")
+    import_status_tool = compose_tool_name(vault.namespace, "import_status")
 
     @server.tool(
         name="search",
@@ -1076,6 +1181,144 @@ def build_vault_server(
             options=options,
         )
 
+    # Issue #782: an import session — open it, send any number of batches,
+    # preview, apply — is ONE import the hub runs as a job: links between
+    # notes in different batches resolve, a Notion database meets its row
+    # pages, and the apply goes on after the chat ends or the hub restarts.
+    # MASTERPLAN §4 rule 8 (MCP App?): no, for the reasons of `_import`
+    # above; the job's progress and report are text plus structured
+    # content, and the dashboard shows the same job to people.
+    async def _session(action: str, call: Any) -> ToolResult:
+        if (err := scope_error(action)) is not None:
+            return err
+        try:
+            result = await call()
+        except VaultServiceError as exc:
+            return _error_result(exc)
+        tools = _SessionTools(
+            add=session_add_tool,
+            preview=session_preview_tool,
+            apply=session_apply_tool,
+            status=import_status_tool,
+        )
+        return _ok(action, import_session_text(action, result, tools), result)
+
+    @server.tool(
+        name="import_session_open",
+        description=desc(
+            "Open an import session into this memory, for an export too large for "
+            "one call or one that must be read as a whole (a Notion export with its "
+            "databases, a large Obsidian or Logseq vault, a Letta export, an "
+            "Evernote export of several notebooks). Send its files with "
+            f"{session_add_tool} in any number of batches ({IMPORT_BATCH_HINT} "
+            f"each), then {session_preview_tool} and, with the user's go, "
+            f"{session_apply_tool}. All batches are ONE import: links between files "
+            "of different batches resolve. Nothing is written until the apply."
+        ),
+        annotations=ToolAnnotations(
+            readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False
+        ),
+    )
+    async def import_session_open(
+        source: ImportSourceParam = "auto",
+        exported_at: ExportedAtParam = "",
+        destination: DestinationParam = None,
+        options: ImportOptionsParam = None,
+    ) -> ToolResult:
+        return await _session(
+            "import_session_open",
+            lambda: service.import_session_open(
+                source=source.strip() or "auto",
+                exported_at=exported_at.strip() or None,
+                destination=destination,
+                options=options or {},
+            ),
+        )
+
+    @server.tool(
+        name="import_session_add",
+        description=desc(
+            "Add one batch of an export's files to an open import session "
+            f"({IMPORT_BATCH_HINT}). Writes nothing to the memory: the files wait "
+            "on the palaia server until the session is applied. Sending a file "
+            "again replaces it."
+        ),
+        annotations=ToolAnnotations(
+            readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False
+        ),
+    )
+    async def import_session_add(
+        session: ImportSessionParam,
+        files: ImportFilesParam,
+    ) -> ToolResult:
+        return await _session(
+            "import_session_add", lambda: service.import_session_add(session, files)
+        )
+
+    @server.tool(
+        name="import_session_preview",
+        description=desc(
+            "Preview an import session as a whole: how many notes and inbox "
+            "captures it would create, how many were imported before, and every "
+            "file it cannot take, with the reason. Writes nothing. A large session "
+            f"may still be previewing when this returns; then call {import_status_tool} "
+            "until it is open again and preview once more for the report. Show "
+            "the user the preview and apply only with their go."
+        ),
+        annotations=ToolAnnotations(
+            readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False
+        ),
+    )
+    async def import_session_preview(session: ImportSessionParam) -> ToolResult:
+        return await _session(
+            "import_session_preview",
+            lambda: service.import_session_preview(
+                session, wait_seconds=SESSION_PREVIEW_WAIT_SECONDS
+            ),
+        )
+
+    @server.tool(
+        name="import_session_apply",
+        description=desc(
+            "Import an import session's files into this memory, after the user saw "
+            "the preview and agreed. The palaia server runs it as a job: it goes on "
+            "when this chat ends, and continues after a restart without importing "
+            "anything twice. Returns at once; "
+            f"{import_status_tool} shows progress and the result, and the user is "
+            "notified when it ends."
+        ),
+        annotations=ToolAnnotations(
+            readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False
+        ),
+    )
+    async def import_session_apply(session: ImportSessionParam) -> ToolResult:
+        return await _session("import_session_apply", lambda: service.import_session_apply(session))
+
+    @server.tool(
+        name="import_status",
+        description=desc(
+            "The import jobs of this memory, newest first, or the one named: its "
+            "state, progress and, once it ended, how many notes it created and "
+            "how many it could not import. Covers import sessions and uploads "
+            "from the dashboard. Writes nothing."
+        ),
+        annotations=ToolAnnotations(
+            readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False
+        ),
+    )
+    async def import_status(
+        job: Annotated[
+            str, Field(description="An import job's or session's id; empty for all of them.")
+        ] = "",
+    ) -> ToolResult:
+        if (err := scope_error("import_status")) is not None:
+            return err
+        try:
+            result = await service.import_status(job)
+        except VaultServiceError as exc:
+            return _error_result(exc)
+        return _ok("import_status", import_status_text(result), result)
+
     # Issue #744: the migration guide, as a tool and as a resource with the
     # same text. MASTERPLAN §4 rule 8 (MCP App?): no. The guide is
     # instructions the model reads, not something the user looks at; the
@@ -1087,21 +1330,34 @@ def build_vault_server(
             "How to bring the user's existing memory from another tool or app "
             "into palaia (Claude Code, ChatGPT, claude.ai, Obsidian, Notion, "
             "Mem0, a palaia v2 store and more): what to ask first, where each "
-            "tool keeps its data and how to get it out, which way to import it, "
-            "what gets lost, and the export prompts for chat apps. Call it "
-            "before the first import, whenever the user wants to move, import "
-            "or bring along an old memory or notes. Writes nothing."
+            "tool keeps its data and how to get it out, which way to import it "
+            "and what gets lost. Call it before the first import, whenever the "
+            "user wants to move, import or bring along an old memory or notes; "
+            "call it again with `source` for a source's own export steps, "
+            "script or chat-app prompt. Writes nothing."
         ),
         annotations=ToolAnnotations(
             readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False
         ),
     )
-    async def import_guide() -> ToolResult:
+    async def import_guide(
+        source: Annotated[
+            str,
+            Field(
+                default="",
+                description=(
+                    "The source's name from the guide's table (such as `mem0`, "
+                    "`chatgpt`, `zep`) to get its own export steps, script or "
+                    "prompt as well. Leave empty for the guide itself."
+                ),
+            ),
+        ] = "",
+    ) -> ToolResult:
         if (err := scope_error(IMPORT_GUIDE_TOOL)) is not None:
             return err
         return _ok(
             IMPORT_GUIDE_TOOL,
-            migration_guide_for(vault),
+            import_guide_for(vault, source),
             ImportGuideResult(
                 memory=vault.name,
                 preview_tool=import_preview_tool_name,
@@ -1157,10 +1413,10 @@ def build_vault_server(
             "exported from another tool (a palaia v2 store, a basic-memory "
             "vault, ...): send the files in batches, show the user the "
             "preview, and apply only with their go. Repeating a batch is "
-            "safe; what was imported before is skipped. **import_guide** (the "
-            "same text as the migration_guide resource) says what to ask "
-            "first and how to get each tool's data out: read it before the "
-            "first import.\n\n"
+            "safe; what was imported before is skipped. **import_guide** says "
+            "what to ask first and how to get each tool's data out (with "
+            "`source`, that source's own steps; the migration_guide resource "
+            "holds all of it): read it before the first import.\n\n"
             "## Reading a search result\n"
             "`search` tells you *how* every hit was found, so you can weigh "
             "it: each hit's `matched` lists its retrieval channel(s) — "
@@ -1198,6 +1454,7 @@ __all__ = [
     "MIGRATION_GUIDE_RESOURCE",
     "build_vault_server",
     "import_report_text",
+    "import_guide_for",
     "migration_guide_for",
     "migration_pointer",
     "vault_identity_block",
@@ -1220,4 +1477,9 @@ _RESULT_MODELS: dict[str, type[Any]] = {
     "import_preview": ImportReportResult,
     "import_apply": ImportReportResult,
     "import_guide": ImportGuideResult,
+    "import_session_open": ImportSessionResult,
+    "import_session_add": ImportSessionResult,
+    "import_session_preview": ImportSessionResult,
+    "import_session_apply": ImportSessionResult,
+    "import_status": ImportStatusResult,
 }

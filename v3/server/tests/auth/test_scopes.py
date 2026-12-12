@@ -59,7 +59,17 @@ def test_both_import_tools_need_the_write_scope() -> None:
     """Issue #739: a preview writes nothing, but it only prepares a write."""
     from palaia_hub.gateway.vault_protocol import IMPORT_TOOL_ACTIONS
 
-    for action in ("import_preview", "import_apply"):
+    for action in (
+        "import_preview",
+        "import_apply",
+        # Issue #782: the session stages files on the hub and the status
+        # shows what was written: both belong to the import.
+        "import_session_open",
+        "import_session_add",
+        "import_session_preview",
+        "import_session_apply",
+        "import_status",
+    ):
         assert action in IMPORT_TOOL_ACTIONS
         assert required_scope_for_action("work", action) == "vault:work:write"
 

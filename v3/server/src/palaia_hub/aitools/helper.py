@@ -12,7 +12,9 @@ over a Unix socket, nothing else:
   minutes) and whether the restriction check passed for that version;
 - ``run``: one confined session of a tool with a prompt, palaia's MCP URL and
   a short-lived palaia token;
-- ``install``: the tool's official installer, output streamed back;
+- ``install``: the tool's official installer, output streamed back (also
+  ``install TOOL`` on the command line, which the installer uses when
+  securing a server moves the helper to its own user, issue #826);
 - ``login``: the tool's own sign-in or sign-out command in a pseudo-terminal,
   connected to the dashboard.
 
@@ -47,7 +49,8 @@ which can only talk over the socket):
 
 - ``PALAIA_TOOLS_HUB_UID``: the only peer uid served (default 1000);
 - ``PALAIA_TOOLS_LOGIN_LIMIT_SECONDS``, ``PALAIA_TOOLS_RUN_LIMIT_SECONDS``,
-  ``PALAIA_TOOLS_KILL_GRACE_SECONDS``: may only *lower* the built-in limits;
+  ``PALAIA_TOOLS_KILL_GRACE_SECONDS``, ``PALAIA_TOOLS_LOGIN_OUTPUT_LIMIT_BYTES``:
+  may only *lower* the built-in limits;
 - test seams: ``PALAIA_TOOLS_SEARCH_DIRS`` (colon-separated; replaces the
   system directories and ``PATH`` in the tool lookup) and
   ``PALAIA_TOOLS_INSTALLER_DIR`` (installers become ``file://<dir>/<tool>.sh``).
@@ -80,7 +83,7 @@ import tempfile
 import termios
 import time
 import urllib.parse
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -125,6 +128,16 @@ STREAM_LIMIT = 8 * 1024 * 1024
 TOOL_LINE_LIMIT = 16 * 1024 * 1024
 MAX_PROMPT_CHARS = 400_000
 MAX_INPUT_FRAME_BYTES = 64 * 1024
+#: Sign-in terminal: output read from the PTY but not yet sent to the hub.
+#: At this the helper stops reading until the hub has taken some, so a tool
+#: that writes faster than the browser takes it waits in its own write.
+LOGIN_BUFFER_BYTES = 256 * 1024
+#: Sign-in terminal: all the output one sign-in may produce. A sign-in prints
+#: a link, a code and a few screens; far more is a tool gone wrong, and the
+#: sign-in is stopped.
+LOGIN_OUTPUT_LIMIT_BYTES = 64 * 1024 * 1024
+#: One read from the sign-in PTY.
+LOGIN_READ_BYTES = 64 * 1024
 MAX_STDOUT_BYTES = 32 * 1024 * 1024
 MAX_STDERR_BYTES = 1024 * 1024
 MAX_TEXT_CHARS = 1_000_000
@@ -398,6 +411,24 @@ LIMIT_PATTERN = re.compile(
     re.IGNORECASE,
 )
 
+#: Grok Build's own words for a run refused because its sign-in is missing
+#: or no longer valid, from its source (xai-org/grok-build:
+#: ``xai-grok-pager/src/headless.rs`` "Not signed in. ...",
+#: ``xai-grok-login/src/error.rs`` ``AuthError`` and
+#: ``RefreshTokenFailedReason``, ``xai-grok-shell/src/agent/auth_method.rs``).
+#: Only these make the Grok probe report "signed out"; Grok's words for a
+#: sign-in it could not check just now ("temporarily unavailable", "could not
+#: be refreshed", "auth refresh failed") deliberately match none of them.
+GROK_SIGNED_OUT_PATTERN = re.compile(
+    r"not signed in"
+    r"|not logged in"
+    r"|token expired"
+    r"|session (has )?expired"
+    r"|authentication (rejected|failed)"
+    r"|re-?authentication required",
+    re.IGNORECASE,
+)
+
 _VERSION_PATTERN = re.compile(r"\d+(?:\.\d+)+(?:[-+][0-9A-Za-z.]+)?")
 _PLAN_PATTERN = re.compile(r"^[A-Za-z0-9_. -]{1,40}$")
 _TOKEN_PATTERN = re.compile(r"^[A-Za-z0-9_.-]{16,512}$")
@@ -411,7 +442,7 @@ _ID_PATTERN = re.compile(r"^[A-Za-z0-9_.-]{1,128}$")
 
 
 def _lowered(environ: Mapping[str, str], name: str, default: float) -> float:
-    """``environ[name]`` as seconds if it is a number below ``default``."""
+    """``environ[name]`` if it is a number below ``default``, else ``default``."""
     raw = environ.get(name)
     if not raw:
         return default
@@ -434,6 +465,7 @@ class Settings:
     login_limit: float = LOGIN_LIMIT_SECONDS
     run_limit: float = RUN_LIMIT_SECONDS
     kill_grace: float = KILL_GRACE_SECONDS
+    login_output_limit: int = LOGIN_OUTPUT_LIMIT_BYTES
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str]) -> Settings:
@@ -457,6 +489,13 @@ class Settings:
             login_limit=_lowered(environ, "PALAIA_TOOLS_LOGIN_LIMIT_SECONDS", LOGIN_LIMIT_SECONDS),
             run_limit=_lowered(environ, "PALAIA_TOOLS_RUN_LIMIT_SECONDS", RUN_LIMIT_SECONDS),
             kill_grace=_lowered(environ, "PALAIA_TOOLS_KILL_GRACE_SECONDS", KILL_GRACE_SECONDS),
+            login_output_limit=int(
+                _lowered(
+                    environ,
+                    "PALAIA_TOOLS_LOGIN_OUTPUT_LIMIT_BYTES",
+                    float(LOGIN_OUTPUT_LIMIT_BYTES),
+                )
+            ),
         )
 
 
@@ -1125,6 +1164,14 @@ def _helper_info() -> dict[str, Any]:
     }
 
 
+class InstallerNotStarted(Exception):
+    """The installer's shell could not be started."""
+
+
+class OutputClosed(Exception):
+    """Whoever reads the installer's output went away; the installer is stopped."""
+
+
 # --------------------------------------------------------------------------
 # The helper
 # --------------------------------------------------------------------------
@@ -1396,7 +1443,14 @@ class Helper:
         return signed_in, plan
 
     async def _probe(self, tool: str, path: str) -> bool | None:
-        """Grok has no status command: a minimal confined run decides."""
+        """Grok has no status command: a minimal confined run decides.
+
+        ``True`` when it answers or hits a usage limit (both need a
+        sign-in); ``False`` only when Grok itself says the sign-in is missing
+        or no longer valid (:data:`GROK_SIGNED_OUT_PATTERN`); ``None`` for
+        anything else (a timeout, no network, a crash), which says nothing
+        about the sign-in.
+        """
         outcome = await self.confined_run(
             tool,
             path,
@@ -1408,7 +1462,11 @@ class Helper:
         )
         if outcome.limit_hit:
             return True
-        return outcome.exit_code == 0 and not outcome.is_error and not outcome.timed_out
+        if outcome.exit_code == 0 and not outcome.is_error and not outcome.timed_out:
+            return True
+        if not outcome.timed_out and GROK_SIGNED_OUT_PATTERN.search(outcome.error or ""):
+            return False
+        return None
 
     def invocation(
         self,
@@ -1846,7 +1904,9 @@ class Helper:
         # sign-in: the tool's own status says so, fresh. The hub then stops
         # the pass instead of counting it against the capture. A signed-out
         # tool reaches no model, so what looked like a step outside palaia
-        # (no tool list reported, mostly) is that, not a violation.
+        # (no tool list reported, mostly) is that, not a violation. A status
+        # that cannot tell (``None``: a timeout, no network) is not "signed
+        # out": the run counts as the failure it was.
         signed_out = False
         if (outcome.exit_code != 0 or outcome.is_error) and not (
             outcome.timed_out or outcome.limit_hit
@@ -1911,6 +1971,31 @@ class Helper:
                 self.forget(tool)
 
     async def _install(self, tool: str, spec: ToolSpec, writer: asyncio.StreamWriter) -> str:
+        async def output(chunk: bytes) -> None:
+            await _send(writer, {"type": "output", "data": _b64(chunk)})
+
+        try:
+            code, timed_out = await self.run_installer(tool, spec, output)
+        except InstallerNotStarted:
+            await _send_error(writer, "start_failed", "the installer could not be started")
+            return "error:start_failed"
+        except OutputClosed:
+            return "hub_closed"
+        await _send(writer, {"type": "exit", "code": code, "timed_out": timed_out})
+        return "timed_out" if timed_out else f"exit:{code}"
+
+    async def run_installer(
+        self,
+        tool: str,
+        spec: ToolSpec,
+        output: Callable[[bytes], Awaitable[None]],
+        limit: float = INSTALL_LIMIT_SECONDS,
+    ) -> tuple[int, bool]:
+        """Run the tool's official installer as this helper's user, its output
+        handed to ``output`` as it comes, stopped after ``limit`` seconds;
+        (exit code, timed out). Raises :class:`InstallerNotStarted`, or
+        :class:`OutputClosed` once the installer is stopped when ``output``
+        fails (the hub went away)."""
         script = f"curl -fsSL {shlex.quote(self.installer_url(tool))} | {spec.installer_shell}"
         bash = shutil.which("bash", path="/usr/bin:/bin") or "/bin/bash"
         env = self.tool_env(tool, None)
@@ -1929,9 +2014,8 @@ class Helper:
                 cwd=str(self.settings.home),
                 start_new_session=True,
             )
-        except OSError:
-            await _send_error(writer, "start_failed", "the installer could not be started")
-            return "error:start_failed"
+        except OSError as exc:
+            raise InstallerNotStarted from exc
         self.active_groups.add(proc.pid)
 
         async def pump() -> None:
@@ -1940,19 +2024,19 @@ class Helper:
                 chunk = await proc.stdout.read(65536)
                 if not chunk:
                     break
-                await _send(writer, {"type": "output", "data": _b64(chunk)})
+                await output(chunk)
             await proc.wait()
 
         timed_out = False
         try:
             try:
-                await asyncio.wait_for(pump(), timeout=INSTALL_LIMIT_SECONDS)
+                await asyncio.wait_for(pump(), timeout=min(limit, INSTALL_LIMIT_SECONDS))
             except asyncio.TimeoutError:
                 timed_out = True
                 await self._stop_group(proc)
-            except (ConnectionError, OSError):
+            except (ConnectionError, OSError) as exc:
                 await self._stop_group(proc)
-                return "hub_closed"
+                raise OutputClosed from exc
             _signal_group(proc.pid, signal.SIGKILL)
         finally:
             if proc.returncode is None:
@@ -1960,8 +2044,7 @@ class Helper:
                 await proc.wait()
             self.active_groups.discard(proc.pid)
         code = proc.returncode if proc.returncode is not None else -1
-        await _send(writer, {"type": "exit", "code": code, "timed_out": timed_out})
-        return "timed_out" if timed_out else f"exit:{code}"
+        return code, timed_out
 
     async def op_login(
         self, req: dict[str, Any], reader: asyncio.StreamReader, writer: asyncio.StreamWriter
@@ -2003,7 +2086,12 @@ class Helper:
     ) -> str:
         """The tool's own command in a PTY (never a shell), bytes both ways.
 
-        Nothing passing through is parsed, stored or logged.
+        Nothing passing through is parsed, stored or logged. At most
+        :data:`LOGIN_BUFFER_BYTES` of output wait here for the hub: beyond
+        that the PTY is not read until the hub has taken some, so a slow
+        browser holds the tool back instead of filling this process's
+        memory. After ``login_output_limit`` bytes in all the sign-in is
+        stopped with the error ``output_limit``.
         """
         master, slave = pty.openpty()
         try:
@@ -2027,27 +2115,68 @@ class Helper:
         self.active_groups.add(proc.pid)
         os.set_blocking(master, False)
         loop = asyncio.get_running_loop()
+        # Output on its way to the hub; ``None`` ends it. Bounded in bytes by
+        # pausing the reader (below), not by the queue itself.
         queue: asyncio.Queue[bytes | None] = asyncio.Queue()
+        limit = max(1, self.settings.login_output_limit)
+        buffered = 0  # read, not yet sent
+        total = 0  # read in all
+        reading = False
+        ended = False  # EOF, the limit, or the session is over
+        over_limit = asyncio.Event()
+
+        def stop_reading() -> None:
+            nonlocal reading
+            if reading:
+                loop.remove_reader(master)
+                reading = False
+
+        def start_reading() -> None:
+            nonlocal reading
+            if not reading and not ended:
+                loop.add_reader(master, on_readable)
+                reading = True
+
+        def end_output() -> None:
+            nonlocal ended
+            ended = True
+            stop_reading()
+            queue.put_nowait(None)
 
         def on_readable() -> None:
+            nonlocal buffered, total
             try:
-                data = os.read(master, 65536)
+                data = os.read(master, LOGIN_READ_BYTES)
             except BlockingIOError:
                 return
             except OSError:  # EIO: every holder of the PTY's other end is gone
                 data = b""
             if not data:
-                loop.remove_reader(master)
-                queue.put_nowait(None)
-            else:
+                end_output()
+                return
+            room = limit - total
+            if len(data) > room:
+                data = data[:room]
+                over_limit.set()
+            if data:
+                total += len(data)
+                buffered += len(data)
                 queue.put_nowait(data)
+            if over_limit.is_set():
+                end_output()
+            elif buffered >= LOGIN_BUFFER_BYTES:
+                stop_reading()  # back-pressure: the hub takes it slower
 
         async def pump_out() -> None:
+            nonlocal buffered
             while True:
                 data = await queue.get()
                 if data is None:
                     return
                 await _send(writer, {"type": "output", "data": _b64(data)})
+                buffered -= len(data)
+                if buffered < LOGIN_BUFFER_BYTES:
+                    start_reading()
 
         async def write_all(data: bytes) -> None:
             view = memoryview(data)
@@ -2081,15 +2210,16 @@ class Helper:
                 else:
                     return "close"
 
-        loop.add_reader(master, on_readable)
+        start_reading()
         wait_task = asyncio.ensure_future(proc.wait())
         in_task = asyncio.ensure_future(pump_in())
         out_task = asyncio.ensure_future(pump_out())
+        limit_task = asyncio.ensure_future(over_limit.wait())
         timed_out = False
         hub_reason: str | None = None
         try:
             done, _pending = await asyncio.wait(
-                {wait_task, in_task},
+                {wait_task, in_task, limit_task},
                 timeout=self.settings.login_limit,
                 return_when=asyncio.FIRST_COMPLETED,
             )
@@ -2107,13 +2237,21 @@ class Helper:
             if hub_reason == "bad_request":
                 await _send_error(writer, "bad_request", "invalid terminal frame")
                 return "error:bad_request"
+            if over_limit.is_set():
+                await _send_error(
+                    writer,
+                    "output_limit",
+                    f"the sign-in printed more than {limit} bytes and was stopped",
+                )
+                return "error:output_limit"
             code = proc.returncode if proc.returncode is not None else -1
             await _send(writer, {"type": "exit", "code": code, "timed_out": timed_out})
             if timed_out:
                 return "timed_out"
             return "closed" if hub_reason == "close" else f"exit:{code}"
         finally:
-            for task in (in_task, out_task, wait_task):
+            ended = True  # pump_out must not read a closed PTY again
+            for task in (in_task, out_task, wait_task, limit_task):
                 if not task.done():
                     task.cancel()
             with contextlib.suppress(Exception):
@@ -2278,6 +2416,20 @@ def main(argv: list[str] | None = None) -> int:
         "detect", help="print what detect reports, without starting a restriction check"
     )
     detect_parser.add_argument("--refresh", action="store_true", help="ignore cached status")
+    install_parser = commands.add_parser(
+        "install",
+        help=(
+            "run a tool's official installer as this user, as the dashboard's Install "
+            "does; its output goes to stdout"
+        ),
+    )
+    install_parser.add_argument("tool", choices=TOOL_NAMES)
+    install_parser.add_argument(
+        "--limit",
+        type=float,
+        default=INSTALL_LIMIT_SECONDS,
+        help=f"seconds before the installer is stopped (at most {INSTALL_LIMIT_SECONDS:.0f})",
+    )
     args = parser.parse_args(argv)
     logging.basicConfig(stream=sys.stderr, level=logging.INFO, format="%(message)s")
     if args.command == "serve":
@@ -2287,8 +2439,36 @@ def main(argv: list[str] | None = None) -> int:
         report = asyncio.run(helper.detect(bool(args.refresh), start_canary=False))
         print(json.dumps(report, indent=2))
         return 0
+    if args.command == "install":
+        helper = Helper(Settings.from_env(os.environ))
+        return asyncio.run(_install_command(helper, str(args.tool), float(args.limit)))
     parser.print_help()
     return 2
+
+
+async def _install_command(helper: Helper, tool: str, limit: float) -> int:
+    """``install TOOL``: the installer's output to stdout; 0 when it succeeded."""
+    out = sys.stdout.buffer
+
+    async def output(chunk: bytes) -> None:
+        out.write(chunk)
+        out.flush()
+
+    try:
+        code, timed_out = await helper.run_installer(tool, TOOLS[tool], output, limit)
+    except InstallerNotStarted:
+        print("the installer could not be started", file=sys.stderr)
+        return 1
+    except OutputClosed:
+        return 1
+    if timed_out:
+        print(
+            f"the installer did not finish within {min(limit, INSTALL_LIMIT_SECONDS):.0f} "
+            "seconds and was stopped",
+            file=sys.stderr,
+        )
+        return 1
+    return code if 0 <= code <= 255 else 1
 
 
 if __name__ == "__main__":

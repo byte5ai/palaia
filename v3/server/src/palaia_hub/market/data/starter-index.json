@@ -39,6 +39,112 @@
       },
       "maintainer": "palaia",
       "verified": true
+    },
+    {
+      "id": "palaia.finance",
+      "name": "Finance",
+      "one_liner": "Prices, history and indicators for stocks, ETFs, currencies and crypto, from market data services you choose, and your portfolio and watchlists kept in palaia, for all your AI apps.",
+      "kind": "container",
+      "source": {
+        "type": "image",
+        "value": "ghcr.io/byte5ai/palaia-finance:0.1.0"
+      },
+      "permissions": [
+        "network"
+      ],
+      "container": {
+        "port": 8940,
+        "path": "/mcp"
+      },
+      "config_schema": {
+        "type": "object",
+        "properties": {
+          "services": {
+            "type": "string",
+            "default": "frankfurter, openfigi, kraken, coinmarketcap",
+            "title": "Market data services",
+            "description": "The services the add-on asks, in this order, separated by commas. Without a key: frankfurter (ECB exchange rates), openfigi (find stocks and ETFs by name, ISIN or WKN), kraken (crypto prices and history for coins traded on Kraken), coinmarketcap (prices of nearly every coin; better with a key, entered below). Add only if you want it: coingecko (prices and daily close prices of nearly every coin; without a key only for occasional requests, a free Demo key entered below is recommended). With a key: eodhd (stock and ETF prices and history), massive (US stock and ETF closing prices and history), alphavantage (stock and ETF end-of-day prices and daily history), cointracking (your own CoinTracking portfolio)."
+          },
+          "market_data_tools": {
+            "type": "boolean",
+            "default": true,
+            "title": "Market data tools",
+            "description": "Offer the market data tools (coverage, search_instrument, quote, history, indicators, fx_convert, crypto_quote, crypto_history, crypto_portfolio) to your AI apps. Switch off to keep the tool list short; the portfolio still asks the services for prices."
+          },
+          "portfolio_tools": {
+            "type": "boolean",
+            "default": true,
+            "title": "Portfolio tools",
+            "description": "Offer the portfolio tools (portfolio_*, price_supply) to your AI apps. The portfolio is stored in the add-on's data volume on your palaia host and kept when this is switched off."
+          },
+          "watchlist_tools": {
+            "type": "boolean",
+            "default": true,
+            "title": "Watchlist tools",
+            "description": "Offer the watchlist tools (watchlist_*) to your AI apps. Watchlists are stored in the add-on's data volume on your palaia host and kept when this is switched off."
+          },
+          "supplied_price_max_age": {
+            "type": "number",
+            "default": 3,
+            "title": "Age of a supplied price before it counts as stale (trading days)",
+            "description": "A price supplied by your AI or your bank, not by a price service, is flagged as stale after this many trading days (Monday to Friday; exchange holidays are not known), and totals that include it are marked incomplete."
+          },
+          "provisional_match_days": {
+            "type": "number",
+            "default": 10,
+            "title": "Days for replacing a provisional transaction",
+            "description": "A booking with an external reference (for example a confirmation ID) replaces the one provisional transaction of the same portfolio with the same instrument, type and quantity dated within this many days of it."
+          },
+          "jump_thresholds": {
+            "type": "string",
+            "default": "50, warrant 150, certificate 150",
+            "title": "Price jump thresholds (percent)",
+            "description": "A valuation price that differs by more than this from its reference value (previous close, last valuation price or last transaction price) is flagged and kept out of totals until confirmed. A bare number applies to every instrument type; '<type> <percent>' sets one type (stock, etf, fund, index, bond, certificate, warrant, crypto, currency, commodity, other)."
+          },
+          "eodhd_api_key": {
+            "type": "secret",
+            "title": "EODHD API key",
+            "description": "For the service eodhd. Personal use only: the data and results are for you alone, not for business purposes, and the key may not be shared. The free plan allows 20 calls a day, enough for a few quotes but not for a portfolio of a few dozen positions with history; paid plans start at 19.99 USD a month."
+          },
+          "massive_api_key": {
+            "type": "secret",
+            "title": "Massive API key",
+            "description": "For the service massive (US stocks and ETFs only). Personal, non-commercial use only, with non-professional status: the data and results are for you alone, and the key may not be shared. Your AI provider must not train on your conversations; turn that off in your AI app. The free Stocks Basic plan allows 5 calls a minute, end-of-day data from 8:15 PM New York time and two years of history; paid plans start at 29 USD a month without a call limit."
+          },
+          "alphavantage_api_key": {
+            "type": "secret",
+            "title": "Alpha Vantage API key",
+            "description": "For the service alphavantage. Personal, non-commercial use only: the data is for you alone, not for a company or anyone else, and not if you work for or are affiliated with a financial adviser, bank, broker or money manager. The free key allows 25 calls a day (a search, a quote or a daily history costs 1 call each), enough for a few quotes but not for a portfolio of a few dozen positions; quotes are end-of-day and the history covers the latest 100 trading days. Premium plans lift the daily limit."
+          },
+          "coinmarketcap_api_key": {
+            "type": "secret",
+            "title": "CoinMarketCap API key (optional)",
+            "description": "For the service coinmarketcap, which also works without a key through CoinMarketCap's public API (personal, non-commercial use; prices may not be stored). With a key the API terms apply: personal use only, the data may not be passed on, the key may not be shared. The free Basic plan allows 15,000 call credits a month (one per price) and 50 calls a minute."
+          },
+          "coingecko_api_key": {
+            "type": "secret",
+            "title": "CoinGecko Demo API key (optional)",
+            "description": "For the service coingecko. Without a key it uses CoinGecko's keyless API, which is meant for testing: about 5 calls a minute shared by the host, not for scheduled polling. The free Demo key allows 10,000 calls a month and 100 a minute. Every result carries the line \"Powered by Coingecko\", which must be shown with the data; CoinGecko data may not be stored. History: daily close prices of the last 365 days."
+          },
+          "cointracking_api_key": {
+            "type": "secret",
+            "title": "CoinTracking API key",
+            "description": "For the service cointracking: reads your own CoinTracking portfolio. Needs the PRO plan or higher. CoinTracking allows 20 calls an hour (UNLIMITED: 60) and blocks the account above that; the add-on keeps to 20 an hour."
+          },
+          "cointracking_api_secret": {
+            "type": "secret",
+            "title": "CoinTracking API secret",
+            "description": "The secret that belongs to the CoinTracking API key."
+          },
+          "openfigi_api_key": {
+            "type": "secret",
+            "title": "OpenFIGI API key (optional)",
+            "description": "For the service openfigi; it works without a key. A free key raises the limits from 25 to 250 lookups and from 5 to 20 searches a minute."
+          }
+        }
+      },
+      "maintainer": "palaia",
+      "verified": true
     }
   ],
   "generated_at": "2026-12-09T00:00:00Z",

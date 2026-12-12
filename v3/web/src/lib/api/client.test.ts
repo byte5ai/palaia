@@ -195,75 +195,42 @@ describe("path parameters are encoded (issue 399)", () => {
   });
 });
 
-describe("the import upload (issue 739)", () => {
-  const zip = new Blob(["PK"], { type: "application/zip" });
-  const REPORT = { created: 2, items: [] };
+describe("the import upload (issue 739, 782)", () => {
+  it("sends a chunk as the file's bytes, at its offset, with the token", async () => {
+    const chunk = new Blob(["PK"]);
+    fetchMock.mockImplementation(async () => jsonResponse({ id: "j1", upload_received: 2 }));
 
-  /** A streamed answer, cut into chunks that split lines anywhere. */
-  function streamOf(chunks: string[]): Response {
-    const encoder = new TextEncoder();
-    const body = new ReadableStream<Uint8Array>({
-      start(controller) {
-        for (const chunk of chunks) controller.enqueue(encoder.encode(chunk));
-        controller.close();
-      },
-    });
-    return { ok: true, status: 200, body } as unknown as Response;
-  }
-
-  it("sends the zip itself, with its type and the token", async () => {
-    fetchMock.mockImplementation(async () => jsonResponse(REPORT));
-
-    await api.importPreview("work", zip, { source: "auto", filename: "a b.zip" });
+    await api.uploadImportChunk("j1", 0, chunk);
 
     const [url, init] = fetchMock.mock.calls[0]! as [string, RequestInit];
-    expect(url).toBe("/api/vaults/work/import/preview?source=auto&filename=a+b.zip");
-    expect(init.body).toBe(zip);
-    expect(headersOf(fetchMock.mock.calls[0]!)["Content-Type"]).toBe("application/zip");
+    expect(url).toBe("/api/import/jobs/j1/upload?offset=0");
+    expect(init.method).toBe("PUT");
+    expect(init.body).toBe(chunk);
+    expect(headersOf(fetchMock.mock.calls[0]!)["Content-Type"]).toBe("application/octet-stream");
     expect(headersOf(fetchMock.mock.calls[0]!)[CSRF_HEADER]).toBe("token-from-the-cookie");
   });
 
-  it("reads the apply's lines as they come, however the chunks fall", async () => {
-    fetchMock.mockImplementation(async () =>
-      streamOf([
-        '{"done": 1, "tot',
-        'al": 2}\n{"done": 2, "total": 2}\n{"rep',
-        `ort": ${JSON.stringify(REPORT)}}\n`,
-      ]),
-    );
-    const heard: [number, number][] = [];
+  it("starts the preview and the import as JSON writes, naming a picked source", async () => {
+    fetchMock.mockImplementation(async () => jsonResponse({ id: "j1" }));
 
-    const report = await api.importApply("work", zip, { source: "v2" }, (done, total) =>
-      heard.push([done, total]),
-    );
+    await api.previewImportJob("j1", "notion");
+    await api.startImportJob("j1");
 
-    expect(heard).toEqual([
-      [1, 2],
-      [2, 2],
-    ]);
-    expect(report).toEqual(REPORT);
-    expect(headersOf(fetchMock.mock.calls[0]!)[CSRF_HEADER]).toBe("token-from-the-cookie");
-  });
-
-  it("names a failure half-way, and a stream cut off without a report", async () => {
-    fetchMock.mockImplementationOnce(async () =>
-      streamOf(['{"done": 1, "total": 2}\n{"error": "the import stopped half-way: disk full"}\n']),
-    );
-    fetchMock.mockImplementationOnce(async () => streamOf(['{"done": 1, "total": 2}\n']));
-
-    await expect(api.importApply("work", zip, { source: "v2" })).rejects.toMatchObject({
-      name: "ImportInterruptedError",
-      reason: "the import stopped half-way: disk full",
-    });
-    await expect(api.importApply("work", zip, { source: "v2" })).rejects.toMatchObject({
-      name: "ImportInterruptedError",
-      reason: null,
-    });
+    const [previewUrl, preview] = fetchMock.mock.calls[0]! as [string, RequestInit];
+    const [startUrl, start] = fetchMock.mock.calls[1]! as [string, RequestInit];
+    expect(previewUrl).toBe("/api/import/jobs/j1/preview?source=notion");
+    expect(startUrl).toBe("/api/import/jobs/j1/start");
+    for (const init of [preview, start]) {
+      expect(init.method).toBe("POST");
+      expect(init.body).toBe("{}");
+    }
   });
 
   it("refuses like every other call", async () => {
-    fetchMock.mockImplementation(async () => jsonResponse({ detail: "too big" }, 413));
+    fetchMock.mockImplementation(async () => jsonResponse({ detail: "no room" }, 507));
 
-    await expect(api.importApply("work", zip, { source: "v2" })).rejects.toBeInstanceOf(ApiError);
+    await expect(
+      api.createImportJob("work", { source: "auto", filename: "a.zip", size: 3 }),
+    ).rejects.toBeInstanceOf(ApiError);
   });
 });

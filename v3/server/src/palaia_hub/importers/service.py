@@ -10,7 +10,9 @@ so every transport gives the same result for the same files.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Awaitable, Callable
+from pathlib import Path
 
 from palaia_hub.vault.engine import VaultEngine
 
@@ -22,14 +24,15 @@ from .items import (
     LoadResult,
     check_limits,
 )
-from .models import ImportOptions, ImportReport
+from .models import ImportOptions, ImportReport, SkippedItem
 from .registry import (
     AmbiguousSourceError,
     NoSourceDetectedError,
     UnknownSourceError,
+    left_out,
     resolve_source,
 )
-from .runner import ImportRunner, ProgressHook
+from .runner import BATCH_SIZE, DiskGuard, ImportJournal, ImportRunner, ProgressHook
 
 #: Opens the engine of a memory by name; raises :class:`UnknownVaultError`
 #: (or any ``LookupError``) for a name the hub does not serve.
@@ -102,9 +105,17 @@ class ImportService:
         origin: str,
         dry_run: bool,
         progress: ProgressHook | None = None,
+        batch_size: int = BATCH_SIZE,
+        workdir: Path | None = None,
+        journal: ImportJournal | None = None,
+        disk_guard: DiskGuard | None = None,
     ) -> ImportReport:
         """Check caps, pick the source, map and run; ``progress`` hears
-        ``(done, total)`` after each item.
+        ``(done, total)`` after each batch of ``batch_size`` notes (one
+        commit each). With ``workdir`` the mapped notes are kept on disk
+        there, not in memory, and ``disk_guard`` is asked before each
+        further piece of them is written; ``journal`` makes the run
+        resumable (:class:`~.runner.ImportJournal`, issue #782).
 
         Raises :class:`~.items.ImportLimitError` over a cap,
         :class:`~.registry.UnknownSourceError` /
@@ -116,29 +127,43 @@ class ImportService:
         before anything is written.
         """
         check_limits(load, self.limits)
-        chosen, detected = resolve_source(source, load.items)
+        # Detection reads the files (frontmatter, headings): CPU work that
+        # stays off the event loop, like the mapping in the runner (#777).
+        chosen, detected = await asyncio.to_thread(resolve_source, source, load.items)
         items = [item for item in load.items if chosen.wants(item.path)]
-        # An unsafe path is always reported: it names no file of any source.
-        loader_skips = [
-            skip
-            for skip in load.skipped
-            if skip.reason == UNSAFE_PATH_REASON or chosen.wants(skip.source_path)
-        ]
+        # Every file the source does not read is reported as not imported.
+        dropped = [item.path for item in load.items if not chosen.wants(item.path)]
+        loader_skips: list[SkippedItem] = []
+        for skip in load.skipped:
+            # An unsafe path is always reported: it names no file of any source.
+            if skip.reason == UNSAFE_PATH_REASON or chosen.wants(skip.source_path):
+                loader_skips.append(skip)
+            else:
+                dropped.append(skip.source_path)
         engine = await self._engine_for(vault)
         if not engine.writable:
             raise ReadOnlyVaultError(
                 f"memory {vault!r} is read-only: its folder declares a newer vault format "
                 f"than this hub writes. Fix: update palaia, or import into another memory."
             )
+        # A source may parse everything as soon as map() is called (Notion
+        # does), so the call itself runs in the worker thread too (#777);
+        # the runner consumes what it yields in a worker thread as well, one
+        # item at a time (an ENEX file is streamed, #760).
+        mapped = await asyncio.to_thread(chosen.map, items, options or ImportOptions())
         report = await ImportRunner(engine).run(
             chosen.name,
             origin or chosen.label,
-            chosen.map(items, options or ImportOptions()),
+            mapped,
             dry_run=dry_run,
             vault=vault,
             progress=progress,
+            batch_size=batch_size,
+            workdir=workdir,
+            journal=journal,
+            disk_guard=disk_guard,
         )
-        report.skipped[:0] = loader_skips
+        report.skipped[:0] = [*loader_skips, *left_out(dropped, chosen)]
         report.detected = detected
         return report
 

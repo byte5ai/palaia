@@ -1,0 +1,47 @@
+{
+  "source": "supermemory",
+  "source_path": "fixture",
+  "vault": "golden",
+  "detected": false,
+  "dry_run": false,
+  "created": 3,
+  "already_imported": 0,
+  "unmappable": 2,
+  "total": 5,
+  "items": [
+    {
+      "source_path": "user_alex-001.json",
+      "permalink": "inbox/supermemory-alex-prefers-dark-mode-in-every-editor-mjckcgdhoo",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "Supermemory capture -> inbox/supermemory-alex-prefers-dark-mode-in-every-editor-mjckcgdhoo",
+      "commit": true
+    },
+    {
+      "source_path": "user_alex-001.json",
+      "permalink": "inbox/supermemory-alex-finished-the-q1-planning-deck-and-cncfikelda",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "Supermemory capture -> inbox/supermemory-alex-finished-the-q1-planning-deck-and-cncfikelda",
+      "commit": true
+    },
+    {
+      "source_path": "user_alex-001.json",
+      "permalink": "inbox/supermemory-alex-probably-manages-a-small-team-dapeimkgcl",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "Supermemory capture -> inbox/supermemory-alex-probably-manages-a-small-team-dapeimkgcl",
+      "commit": true
+    }
+  ],
+  "skipped": [
+    {
+      "source_path": "user_alex-001.json#mem_1Bn6vC3xZq8As4Df",
+      "reason": "Supermemory forgot this memory or it expired; skipped. Fix: import it anyway with the option expired=include (--option expired=include on the command line)."
+    },
+    {
+      "source_path": "user_alex-001.json#mem_3Fd8sK1mQw5Yb2Nc",
+      "reason": "Supermemory keeps a newer version of this memory (this is version 1); skipped as superseded. Fix: import it anyway with the option superseded=include (--option superseded=include on the command line)."
+    }
+  ]
+}

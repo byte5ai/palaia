@@ -1,0 +1,46 @@
+{
+  "source": "honcho",
+  "source_path": "fixture",
+  "vault": "golden",
+  "detected": false,
+  "dry_run": false,
+  "created": 4,
+  "already_imported": 0,
+  "unmappable": 0,
+  "total": 4,
+  "items": [
+    {
+      "source_path": "hermes/card-hermes-alex.json",
+      "permalink": "inbox/honcho-peer-card-alex-as-hermes-sees-them-pnkaocjcbj",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "Honcho capture -> inbox/honcho-peer-card-alex-as-hermes-sees-them-pnkaocjcbj",
+      "commit": true
+    },
+    {
+      "source_path": "hermes/conclusions-001.json",
+      "permalink": "inbox/honcho-alex-is-a-backend-developer-who-mostly-bhpnbnaemk",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "Honcho capture -> inbox/honcho-alex-is-a-backend-developer-who-mostly-bhpnbnaemk",
+      "commit": true
+    },
+    {
+      "source_path": "hermes/conclusions-001.json",
+      "permalink": "inbox/honcho-alex-prefers-answers-without-preamble-kjokflmlpn",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "Honcho capture -> inbox/honcho-alex-prefers-answers-without-preamble-kjokflmlpn",
+      "commit": true
+    },
+    {
+      "source_path": "hermes/conclusions-001.json",
+      "permalink": "inbox/honcho-alex-said-they-moved-to-lisbon-but-bddgackpjn",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "Honcho capture -> inbox/honcho-alex-said-they-moved-to-lisbon-but-bddgackpjn",
+      "commit": true
+    }
+  ],
+  "skipped": []
+}

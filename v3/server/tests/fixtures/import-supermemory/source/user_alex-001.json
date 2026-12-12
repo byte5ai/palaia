@@ -1,0 +1,63 @@
+{
+  "namespace": "user_alex",
+  "documents": [],
+  "chunks": [],
+  "memories": [
+    {
+      "id": "mem_7Hq2xV9kLp3Rt8Wz",
+      "memory": "Alex prefers dark mode in every editor.",
+      "metadata": {"source": "settings chat"},
+      "isStatic": true,
+      "isInference": false,
+      "isLatest": true,
+      "isForgotten": false,
+      "version": 1,
+      "system": {"createdAt": "2026-10-04T08:12:45Z", "updatedAt": "2026-10-04T08:12:45Z"}
+    },
+    {
+      "id": "mem_3Fd8sK1mQw5Yb2Nc",
+      "memory": "Alex is working on the Q1 planning deck.",
+      "metadata": {},
+      "isStatic": false,
+      "isInference": false,
+      "isLatest": false,
+      "isForgotten": false,
+      "version": 1,
+      "system": {"createdAt": "2026-11-02T14:03:11Z", "updatedAt": "2026-11-02T14:03:11Z"}
+    },
+    {
+      "id": "mem_9Pz4tG6hJx1Vc7Lm",
+      "memory": "Alex finished the Q1 planning deck and is now preparing the board review.",
+      "metadata": {"temporalContext": "2026-11"},
+      "isStatic": false,
+      "isInference": false,
+      "isLatest": true,
+      "isForgotten": false,
+      "version": 2,
+      "system": {"createdAt": "2026-11-18T09:40:02Z", "updatedAt": "2026-11-18T09:40:02Z"}
+    },
+    {
+      "id": "mem_5Ka2wE8rTy4Ui6Op",
+      "memory": "Alex probably manages a small team.",
+      "metadata": {},
+      "isStatic": false,
+      "isInference": true,
+      "isLatest": true,
+      "isForgotten": false,
+      "version": 1,
+      "system": {"createdAt": "2026-11-20T17:22:30Z", "updatedAt": "2026-11-21T07:05:12Z"}
+    },
+    {
+      "id": "mem_1Bn6vC3xZq8As4Df",
+      "memory": "Alex is travelling to Berlin next week.",
+      "metadata": {},
+      "isStatic": false,
+      "isInference": false,
+      "isLatest": true,
+      "isForgotten": true,
+      "version": 1,
+      "system": {"createdAt": "2026-09-01T10:00:00Z", "updatedAt": "2026-09-12T00:00:00Z"}
+    }
+  ],
+  "pagination": {"currentPage": 1, "limit": 100, "totalItems": 5, "totalPages": 1, "hasMore": false, "nextCursor": null}
+}

@@ -45,9 +45,51 @@ _BOM = "﻿"
 #: ``c: [*b, *b]``, …) turn a few hundred bytes into billions of elements.
 _MAX_ALIAS_EXPANSION = 100_000
 
+#: How deep a frontmatter block may nest, aliases expanded. PyYAML builds a
+#: block recursively, and so does everything that walks its values (the
+#: writer, the index): nesting a few hundred levels deep, spelled out or
+#: through a chain of aliases, overflows the interpreter's stack (issue
+#: #777). Real frontmatter stays within a handful of levels.
+_MAX_DEPTH = 64
+
+#: Largest frontmatter block parsed, in characters. PyYAML reads about a
+#: quarter of a megabyte per second, so an 8 MB block (the upload cap per
+#: file) takes half a minute; far above any real block (issue #777).
+MAX_FRONTMATTER_CHARS = 256 * 1024
+
+
+#: What makes a block unreadable besides broken YAML, for the messages that
+#: tell a user what to fix.
+UNREADABLE_CAUSES = (
+    f"broken YAML, nesting deeper than {_MAX_DEPTH} levels, "
+    f"or a block over {MAX_FRONTMATTER_CHARS // 1024} KB"
+)
+
 
 class _AliasExpansionError(yaml.YAMLError):
     """Aliases that repeat too much content, or that contain themselves."""
+
+
+class _NestingError(yaml.YAMLError):
+    """A block that nests deeper than :data:`_MAX_DEPTH`."""
+
+
+class _DepthLimitedLoader(yaml.SafeLoader):
+    """``yaml.SafeLoader`` that refuses a block nesting deeper than
+    :data:`_MAX_DEPTH` while composing it, before the recursion gets deep."""
+
+    def __init__(self, stream: str) -> None:
+        super().__init__(stream)
+        self._depth = 0
+
+    def compose_node(self, parent: yaml.Node | None, index: int) -> yaml.Node | None:
+        self._depth += 1
+        try:
+            if self._depth > _MAX_DEPTH:
+                raise _NestingError(f"the YAML nests deeper than {_MAX_DEPTH} levels")
+            return super().compose_node(parent, index)
+        finally:
+            self._depth -= 1
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,8 +115,10 @@ def parse(text: str) -> ParsedFile:
     A file with no ``---`` fence at all is an ordinary plain note (format
     spec §2): no frontmatter, no malformed flag. ``malformed`` is set only
     when a fence is present but broken — unparseable YAML (aliases that
-    would expand past :data:`_MAX_ALIAS_EXPANSION` included), a non-mapping
-    document, or an opening fence that is never closed.
+    would expand past :data:`_MAX_ALIAS_EXPANSION` and nesting deeper than
+    :data:`_MAX_DEPTH` included), a block over
+    :data:`MAX_FRONTMATTER_CHARS`, a non-mapping document, or an opening
+    fence that is never closed.
     """
     text = normalize_newlines(text)
     if not text.startswith(FENCE + "\n") and text.rstrip() != FENCE:
@@ -92,6 +136,8 @@ def parse(text: str) -> ParsedFile:
     raw_yaml = "\n".join(lines[1:closing])
     body = "\n".join(lines[closing + 1 :])
     body = body[1:] if body.startswith("\n") else body
+    if len(raw_yaml) > MAX_FRONTMATTER_CHARS:
+        return ParsedFile(frontmatter={}, body=body, has_fence=True, malformed=True)
     try:
         loaded = _load_yaml(raw_yaml) if raw_yaml.strip() else {}
     except yaml.YAMLError:
@@ -105,8 +151,9 @@ def parse(text: str) -> ParsedFile:
 
 
 def _load_yaml(text: str) -> Any:
-    """``yaml.safe_load``, refusing an alias bomb before any value is built."""
-    loader = yaml.SafeLoader(text)
+    """``yaml.safe_load``, refusing an alias bomb and deep nesting before
+    any value is built."""
+    loader = _DepthLimitedLoader(text)
     try:
         node = loader.get_single_node()
         if node is None:
@@ -119,10 +166,11 @@ def _load_yaml(text: str) -> Any:
 
 def _check_alias_expansion(root: yaml.Node) -> None:
     """Raise when expanding the aliases under ``root`` would add more than
-    :data:`_MAX_ALIAS_EXPANSION`, or never end (an alias inside its anchor).
+    :data:`_MAX_ALIAS_EXPANSION`, nest deeper than :data:`_MAX_DEPTH`, or
+    never end (an alias inside its anchor).
 
     The composed document is a graph in which an alias is its anchored node
-    met again. Each node's expanded size is computed once, without
+    met again. Each node's expanded size and depth are computed once, without
     recursion; the expansion is the expanded document minus what it spells out.
     The check stops at the first node whose expanded size passes the limit, so
     the sizes it keeps stay small numbers however far the aliases would go.
@@ -130,6 +178,7 @@ def _check_alias_expansion(root: yaml.Node) -> None:
     spelled = _spelled_size(root)
     limit = spelled + _MAX_ALIAS_EXPANSION
     expanded: dict[int, int] = {}
+    depths: dict[int, int] = {}
     open_nodes: set[int] = set()
     stack: list[tuple[yaml.Node, bool]] = [(root, False)]
     while stack:
@@ -139,13 +188,18 @@ def _check_alias_expansion(root: yaml.Node) -> None:
         if children_done:
             open_nodes.discard(key)
             size = _own_size(node)
+            depth = 1
             for child in children:
                 size += expanded[id(child)]
+                depth = max(depth, depths[id(child)] + 1)
                 # Every node is part of the document, so one node past the
                 # limit puts the whole document past it.
                 if size > limit:
                     raise _AliasExpansionError("YAML aliases repeat too much content")
+            if depth > _MAX_DEPTH:
+                raise _NestingError(f"YAML aliases nest deeper than {_MAX_DEPTH} levels")
             expanded[key] = size
+            depths[key] = depth
             continue
         if key in expanded:
             continue

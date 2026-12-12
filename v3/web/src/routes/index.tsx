@@ -13,6 +13,9 @@ import {
   Automations,
   Backups,
   Clients,
+  Credentials,
+  DeviceConfirm,
+  Devices,
   Explorer,
   Exposure,
   ImportMemories,
@@ -114,6 +117,14 @@ export const routes: RouteObject[] = [
             ...page("Add-on screen"),
           },
           {
+            // SPEC-705: where a device's sign-in link points. Outside
+            // Settings, so the link stays short and Settings' navigation
+            // lists only its areas.
+            path: "devices/confirm",
+            element: <DeviceConfirm />,
+            ...page("Sign in a device"),
+          },
+          {
             path: "automations",
             element: <Automations />,
             ...page("Automations"),
@@ -129,6 +140,11 @@ export const routes: RouteObject[] = [
                 ...page("Access & sign-in"),
               },
               {
+                path: "devices",
+                element: <Devices />,
+                ...page("Devices"),
+              },
+              {
                 path: "backups",
                 element: <Backups />,
                 ...page("Backups"),
@@ -137,6 +153,12 @@ export const routes: RouteObject[] = [
                 path: "telegram",
                 element: <Telegram />,
                 ...page("Telegram"),
+              },
+              {
+                // SPEC-705: API keys agents use without seeing them.
+                path: "credentials",
+                element: <Credentials />,
+                ...page("Credentials"),
               },
               {
                 path: "ai-tools",

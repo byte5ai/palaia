@@ -14,7 +14,7 @@ import asyncio
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict
 
 from ..admin_session import owner_account_exists
@@ -471,15 +471,20 @@ def build_modes_router(
         )
 
     @router.post("/api/exposure/selftest", response_model=SelfTestOut)
-    async def post_selftest(body: SelfTestRequest) -> SelfTestOut:
+    async def post_selftest(body: SelfTestRequest, request: Request) -> SelfTestOut:
         # Checked against what the running hub serves: its sign-in address
-        # (the issuer it signs tokens for) and one of its profiles.
+        # (the issuer it signs tokens for), one of its profiles and — where
+        # this hub has it — the credential gateway for devices (SPEC-705).
         issuer = config.oauth.issuer if config.oauth.enabled else None
+        has_gateway = any(
+            getattr(route, "path", None) == "/gateway/v1/config" for route in request.app.routes
+        )
         result: SelfTestResult = await check_public_url(
             body.public_url,
             issuer=issuer,
             profile=body.profile or "default",
             mode=config.mode,
+            gateway=has_gateway,
         )
         # The setup wizard ticks cloud access on this result, not on
         # configuration alone (issue #561).

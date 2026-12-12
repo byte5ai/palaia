@@ -1,0 +1,59 @@
+{
+  "source": "holographic",
+  "source_path": "fixture",
+  "vault": "golden",
+  "detected": false,
+  "dry_run": false,
+  "created": 4,
+  "already_imported": 0,
+  "unmappable": 3,
+  "total": 7,
+  "items": [
+    {
+      "source_path": "alex.json",
+      "permalink": "inbox/holographic-alex-lives-in-lisbon-eiphjkfbbd",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "Holographic capture -> inbox/holographic-alex-lives-in-lisbon-eiphjkfbbd",
+      "commit": true
+    },
+    {
+      "source_path": "alex.json",
+      "permalink": "inbox/holographic-alex-works-at-acme-as-a-data-engineer-oapgomllhh",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "Holographic capture -> inbox/holographic-alex-works-at-acme-as-a-data-engineer-oapgomllhh",
+      "commit": true
+    },
+    {
+      "source_path": "alex.json",
+      "permalink": "inbox/holographic-alex-prefers-answers-without-preamble-diljgdkpka",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "Holographic capture -> inbox/holographic-alex-prefers-answers-without-preamble-diljgdkpka",
+      "commit": true
+    },
+    {
+      "source_path": "alex.json",
+      "permalink": "inbox/holographic-the-deploy-runbook-lives-in-the-ops-wiki-ojnflefifd",
+      "destination": "capture",
+      "outcome": "created",
+      "detail": "Holographic capture -> inbox/holographic-the-deploy-runbook-lives-in-the-ops-wiki-ojnflefifd",
+      "commit": true
+    }
+  ],
+  "skipped": [
+    {
+      "source_path": "alex.json#forgotten",
+      "reason": "1 forgotten fact: Holographic keeps only the number and the day, no text; not imported"
+    },
+    {
+      "source_path": "alex.json#alex/1/v1",
+      "reason": "Holographic replaced this text of fact 1; it held until 2026-03-01; skipped as superseded. Fix: import it anyway with the option superseded=include (--option superseded=include on the command line)."
+    },
+    {
+      "source_path": "alex.json#alex/3",
+      "reason": "Holographic fact alex/3 stopped holding on 2026-04-01, before the export (2026-12-11); skipped. Fix: import it anyway with the option expired=include (--option expired=include on the command line)."
+    }
+  ]
+}

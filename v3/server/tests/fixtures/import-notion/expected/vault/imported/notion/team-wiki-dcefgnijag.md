@@ -5,7 +5,7 @@ type: note
 created: '2026-12-08T00:00:00Z'
 modified: '2026-12-08T00:00:00Z'
 origin: {client: palaia-import}
-import: {source: notion, source_path: Team Wiki d54b7ba27571a2f00b38ed9273b974f2.md, source_key: 'notion:d54b7ba27571a2f00b38ed9273b974f2'}
+import: {source: notion, source_path: Team Wiki d54b7ba27571a2f00b38ed9273b974f2.md, source_key: 'notion:d54b7ba27571a2f00b38ed9273b974f2', content_digest: ad6a297260a0496c}
 ---
 
 Welcome. Start with [[imported/notion/team-wiki/onboarding-bpenmhoedl|Onboarding]].
