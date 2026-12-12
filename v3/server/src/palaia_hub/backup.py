@@ -198,7 +198,13 @@ class ArchivePlan:
     file that exists but cannot be read raises
     :class:`~palaia_hub.backup_crypto.BackupKeyFileError` (a
     :class:`BackupError` here): an archive is then refused, never written
-    unencrypted.
+    unencrypted. So does a missing key file on a hub that stores
+    credentials (:func:`~palaia_hub.backup_crypto.credentials_stored`).
+
+    A plain archive checks the decision again when it starts reading the
+    home, under :func:`~palaia_hub.backup_crypto.plain_archive_lease`, and
+    holds that lease until the last file is read: a password set in between
+    refuses the archive, and one set while it is written waits for it.
     """
 
     def __init__(self, home: Path) -> None:
@@ -207,6 +213,8 @@ class ArchivePlan:
             self.sealing = backup_crypto.load_sealing(home)
         except backup_crypto.BackupKeyFileError as exc:
             raise BackupError(str(exc)) from exc
+        if self.sealing is None and backup_crypto.credentials_stored(home):
+            raise BackupError(str(backup_crypto.plain_archive_refusal(home)))
 
     @property
     def encrypted(self) -> bool:
@@ -221,7 +229,7 @@ class ArchivePlan:
 
     def iter_bytes(self) -> Iterator[bytes]:
         if self.sealing is None:
-            return _iter_plain_archive_bytes(self.home)
+            return _iter_plain_archive_bytes(self.home, leased=True)
         return _iter_sealed_archive_bytes(self.home, self.sealing)
 
 
@@ -473,6 +481,9 @@ def _add_member(tar: tarfile.TarFile, home: Path, path: Path, sqlite_bases: set[
     rel_posix = path.relative_to(home).as_posix()
     if _is_excluded_index_path(rel_posix) or _is_model_cache_path(rel_posix):
         return
+    if rel_posix == backup_crypto.LOCK_FILE_NAME:
+        # The empty lock file of the archive running right now.
+        return
     if path.is_dir():
         info = tar.gettarinfo(str(path), arcname=rel_posix)
         tar.addfile(info)
@@ -597,12 +608,21 @@ def archive_holds(home: Path, path: Path) -> bool:
 
 
 def _build_in_thread(
-    home: Path, sink: queue.Queue[bytes | BaseException | None], cancelled: threading.Event
+    home: Path,
+    sink: queue.Queue[bytes | BaseException | None],
+    cancelled: threading.Event,
+    leased: bool,
 ) -> None:
     writer = _QueueWriter(sink, cancelled)
     try:
-        with tarfile.open(fileobj=writer, mode="w|gz") as tar:  # type: ignore[call-overload]
-            _add_tree(tar, home)
+        with contextlib.ExitStack() as stack:
+            if leased:
+                try:
+                    stack.enter_context(backup_crypto.plain_archive_lease(home))
+                except backup_crypto.PlainArchiveRefusedError as exc:
+                    raise BackupError(str(exc)) from exc
+            with tarfile.open(fileobj=writer, mode="w|gz") as tar:  # type: ignore[call-overload]
+                _add_tree(tar, home)
         writer.close_out()
     except _BuildCancelled:
         logger.debug("backup archive build abandoned: the download was cancelled")
@@ -626,9 +646,13 @@ def iter_archive_bytes(home: Path) -> Iterator[bytes]:
     return ArchivePlan(home).iter_bytes()
 
 
-def _iter_plain_archive_bytes(home: Path) -> Iterator[bytes]:
+def _iter_plain_archive_bytes(home: Path, *, leased: bool) -> Iterator[bytes]:
     """Yield the ``tar.gz`` of ``home`` in chunks, building it on a worker
     thread as it goes.
+
+    ``leased``: the ``tar.gz`` is the archive itself (no backup password),
+    so the build holds :func:`~palaia_hub.backup_crypto.plain_archive_lease`
+    while it reads the home. Inside an encrypted archive it needs none.
 
     A synchronous generator on purpose: FastAPI/Starlette hand a sync
     generator's ``content`` to
@@ -644,7 +668,7 @@ def _iter_plain_archive_bytes(home: Path) -> Iterator[bytes]:
     cancelled = threading.Event()
     builder = threading.Thread(
         target=_build_in_thread,
-        args=(home, sink, cancelled),
+        args=(home, sink, cancelled, leased),
         daemon=True,
         name="palaia-backup-build",
     )
@@ -681,7 +705,7 @@ def _iter_sealed_archive_bytes(home: Path, sealing: backup_crypto.Sealing) -> It
 
     def _seal() -> None:
         writer = _QueueWriter(sink, cancelled)
-        plain = _iter_plain_archive_bytes(home)
+        plain = _iter_plain_archive_bytes(home, leased=False)
         try:
             backup_crypto.write_sealed_archive(plain, sealing, writer)  # type: ignore[arg-type]
             writer.close_out()

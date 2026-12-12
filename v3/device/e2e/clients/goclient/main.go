@@ -18,6 +18,10 @@ func main() {
 		os.Exit(3)
 	}
 	defer resp.Body.Close()
-	body, _ := io.ReadAll(resp.Body)
+	body, err := io.ReadAll(resp.Body)
 	fmt.Printf("STATUS %d\nANSWER %s\n", resp.StatusCode, body)
+	if err != nil {
+		fmt.Println("ERROR reading the answer: " + err.Error())
+		os.Exit(4)
+	}
 }

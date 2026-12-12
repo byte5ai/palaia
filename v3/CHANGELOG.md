@@ -45,7 +45,9 @@ capability a user would notice.
   can change it (earlier backups keep needing the old one) or replace a
   lost one (new backups only). An encrypted backup is a `.zip`;
   `palaia restore` opens it with the password, and so does the free `age`
-  tool. Without a backup password, backups stay as they were. (#920)
+  tool; it changes the folder you restore into only once the whole backup
+  has been checked and unpacked, so a damaged backup leaves your data as it
+  was. Without a backup password, backups stay as they were. (#920, #950)
 - **Starting fresh keeps your backup password.** With a backup password
   set, the backup the installer makes before `PALAIA_FRESH=1` deletes
   palaia's data is encrypted too; it used to be a plain copy that held your
@@ -226,6 +228,17 @@ capability a user would notice.
   offers and how to add a tool by hand.
 - **The Add-ons page speaks German** when your browser asks for German,
   like the other pages that already do.
+- **A tool you added from the public MCP registry under rc15 no longer
+  breaks the Add-ons page.** Browse and search show everything else again;
+  that one entry is answered like any add-on palaia does not offer, and you
+  can add the server again by its address under the same name. A reviewed
+  add-on list this server follows is taken over only once all its entries
+  can be read; until then the last list that worked stays.
+- **Installing shows you again what changed before it goes ahead.** If an
+  add-on's address, version, access or which of its settings are kept
+  secret changed while its install panel was open, palaia installs
+  nothing, shows the new details and asks you to type keys in again. An
+  update shows the access the new version gets.
 
 ### Fixed
 

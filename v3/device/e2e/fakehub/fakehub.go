@@ -286,5 +286,20 @@ func (h *Hub) forward(w http.ResponseWriter, r *http.Request) {
 		w.Header()[k] = v
 	}
 	w.WriteHeader(resp.StatusCode)
-	_, _ = io.Copy(w, resp.Body)
+	// Streamed as it comes, like the hub does.
+	if _, err := io.Copy(flushWriter{w}, resp.Body); err != nil {
+		// The contract (docs/credential-gateway.md): an answer that breaks
+		// off upstream after it started ends without a clean end here too.
+		panic(http.ErrAbortHandler)
+	}
+}
+
+type flushWriter struct{ w http.ResponseWriter }
+
+func (f flushWriter) Write(p []byte) (int, error) {
+	n, err := f.w.Write(p)
+	if f, ok := f.w.(http.Flusher); ok {
+		f.Flush()
+	}
+	return n, err
 }

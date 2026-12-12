@@ -30,6 +30,11 @@ against that proved bypassable.
   runnable-listing check and the sign-in probe (issue #735) are removed. So
   are the `registry` provenance and the `registry_ref` source locator, in
   the hub, the add-on SDK and the dashboard.
+- A stored entry that still carries `registry_ref` (a manual entry from
+  rc15, a curated index or its last verified copy written for rc15) is left
+  out on read; the other entries are served. A curated document replaces
+  the last verified copy only once every other entry in it validates;
+  otherwise it is refused like a bad signature (rc16 review).
 - An id from the registry is answered like any id no source lists: 404
   with a plain message that palaia does not offer registry servers and that
   one can be added by hand (deliverable #3); `?source=registry` is a plain

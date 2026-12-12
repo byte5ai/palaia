@@ -41,6 +41,18 @@ encrypted key inside them, so they keep needing the old password. A
 forgotten password can only be replaced by a new key pair, which protects
 new archives only.
 
+**When an archive must be encrypted.** As soon as the key file exists, and
+as soon as the hub stores a credential (:func:`credentials_stored`, read
+from the credential store itself): a key file lost while credentials exist
+stops every archive with a message instead of letting a plain one carry
+them. The first password and a plain archive being written are serialised
+through a lock file beside the key (:func:`plain_archive_lease`): the
+password is set only once every plain archive already running has been
+written completely, and a plain archive never starts once it is set, so no
+file the hub writes after the password (a credential above all) ever lands
+in a plain archive. The lock is ``flock``, so it holds between the hub and
+a ``palaia backup`` or ``palaia backup-password`` run in another process.
+
 **The password never leaves this module's callers' request.** It is never
 stored, logged, put in an event, or accepted or returned by an MCP tool;
 :func:`password_is_set` is all anything else may learn.
@@ -50,10 +62,12 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import fcntl
 import io
 import json
 import logging
 import os
+import sqlite3
 import threading
 import time
 import zipfile
@@ -66,6 +80,8 @@ import pyrage
 from pyrage import passphrase as age_passphrase
 from pyrage import x25519
 
+from .security.files import harden_sqlite_database
+from .upstream.secrets import holds_credential_values
 from .vault.atomic import atomic_write_bytes
 
 logger = logging.getLogger("palaia_hub.backup_crypto")
@@ -74,6 +90,15 @@ logger = logging.getLogger("palaia_hub.backup_crypto")
 #: hub home. Inside every archive too: harmless, the private key in it is
 #: encrypted with the password, like the ``key.age`` next to it.
 KEY_FILE_NAME = "backup-key.json"
+
+#: The lock that serialises the first password with plain archives being
+#: written (:func:`plain_archive_lease`). Empty; never put into an archive.
+LOCK_FILE_NAME = "backup-key.lock"
+
+#: How long setting the first password waits for a plain archive that is
+#: still being written before it gives up with a message.
+FIRST_PASSWORD_WAIT_SECONDS = 30.0
+_LOCK_POLL_SECONDS = 0.1
 
 #: The same minimum as the owner password (``oauth/login.py``): the archive
 #: may sit on a share or a drive anyone can copy, so a guessable password is
@@ -141,6 +166,11 @@ class BackupKeyFileError(RuntimeError):
     never silently written unencrypted."""
 
 
+class PlainArchiveRefusedError(RuntimeError):
+    """An archive was about to be written without encryption although this
+    hub must encrypt (a password is set, or credentials are stored)."""
+
+
 @dataclass(frozen=True)
 class Sealing:
     """What an archive is encrypted with: the public key, and the private
@@ -164,6 +194,118 @@ def password_is_set(home: Path) -> bool:
     credential needs a backup password).
     """
     return key_file_path(home).is_file()
+
+
+def credentials_stored(home: Path) -> bool:
+    """Whether this hub stores credentials, read from the credential store
+    itself (SPEC-705): a credential's shape in ``credentials.sqlite3`` or a
+    credential's value in the secret store. Once one exists every archive
+    must be encrypted, whatever happened to the key file. Anything that
+    cannot be read counts as "stored", so a damaged file never lets a plain
+    archive through.
+    """
+    from .credentials.store import DB_NAME  # noqa: PLC0415 - the package imports this module
+
+    if holds_credential_values(home):
+        return True
+    path = home / DB_NAME
+    if not path.exists():
+        return False
+    try:
+        # Not ``mode=ro``, for the reason ``holds_credential_values`` gives.
+        conn = sqlite3.connect(path)
+        try:
+            row = conn.execute("SELECT 1 FROM credentials LIMIT 1").fetchone()
+        finally:
+            conn.close()
+    except sqlite3.OperationalError as exc:
+        return "no such table" not in str(exc)
+    except sqlite3.Error:
+        return True
+    finally:
+        harden_sqlite_database(path)
+    return row is not None
+
+
+def plain_archive_refusal(home: Path) -> str | None:
+    """Why ``home`` must not be written as a plain archive right now, or
+    ``None`` when it may be."""
+    if password_is_set(home):
+        return (
+            "a backup password was set while this backup was being prepared, so it is "
+            "written encrypted from now on. Start the backup again."
+        )
+    if credentials_stored(home):
+        return (
+            f"this hub stores credentials, but its backup key file {key_file_path(home)} "
+            "is missing, so palaia will not write a backup that would carry them "
+            "unencrypted. Fix: restore the key file from a backup, or set a backup "
+            "password again in the dashboard (Settings › Backups); backups written "
+            "before keep needing the password they were written with."
+        )
+    return None
+
+
+def _open_lock_file(home: Path) -> int:
+    flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+    return os.open(home / LOCK_FILE_NAME, flags, 0o600)
+
+
+@contextlib.contextmanager
+def plain_archive_lease(home: Path) -> Iterator[None]:
+    """Hold off the first backup password while a plain archive is written.
+
+    Taken by every plain archive for the whole time it reads the hub home:
+    a shared lock on :data:`LOCK_FILE_NAME`, which :func:`set_password`
+    takes exclusively. Under the lock the plan is checked again, so an
+    archive planned plain before a password was set is refused with
+    :class:`PlainArchiveRefusedError` instead of written.
+    """
+    try:
+        fd = _open_lock_file(home)
+    except OSError as exc:
+        raise PlainArchiveRefusedError(
+            f"palaia could not open {home / LOCK_FILE_NAME} ({exc.strerror}), which keeps a "
+            "backup without a password apart from setting one. Fix: make the hub folder "
+            "writable for the user palaia runs as."
+        ) from exc
+    try:
+        fcntl.flock(fd, fcntl.LOCK_SH)
+        refusal = plain_archive_refusal(home)
+        if refusal is not None:
+            raise PlainArchiveRefusedError(refusal)
+        yield
+    finally:
+        os.close(fd)  # releases the lock
+
+
+@contextlib.contextmanager
+def _no_plain_archive_running(home: Path) -> Iterator[None]:
+    """The exclusive side of :func:`plain_archive_lease`: wait until no
+    plain archive is being written, and keep new ones from starting."""
+    try:
+        fd = _open_lock_file(home)
+    except OSError as exc:
+        raise BackupPasswordError(
+            f"palaia could not open {home / LOCK_FILE_NAME} ({exc.strerror}). Fix: make the "
+            "hub folder and that file writable for the user palaia runs as."
+        ) from exc
+    try:
+        deadline = time.monotonic() + FIRST_PASSWORD_WAIT_SECONDS
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    raise BackupPasswordError(
+                        "A backup without a password is being written right now. Set the "
+                        "backup password once it has finished."
+                    ) from None
+                time.sleep(_LOCK_POLL_SECONDS)
+        yield
+    finally:
+        os.close(fd)
 
 
 def status(home: Path) -> dict[str, Any]:
@@ -269,9 +411,13 @@ def _now_iso() -> str:
 
 def set_password(home: Path, password: object) -> None:
     """The first backup password: make the key pair, keep the public key and
-    the private key encrypted with ``password``, forget ``password``."""
+    the private key encrypted with ``password``, forget ``password``.
+
+    Waits (up to :data:`FIRST_PASSWORD_WAIT_SECONDS`) for every plain
+    archive already being written to finish, and keeps new ones from
+    starting meanwhile (:func:`plain_archive_lease`)."""
     checked = _check_new_password(password)
-    with _LOCK:
+    with _LOCK, _no_plain_archive_running(home):
         if password_is_set(home):
             raise BackupPasswordAlreadySetError(
                 "A backup password is already set. Change it, or replace it if it is lost."
@@ -478,8 +624,10 @@ class _FailingReader(io.RawIOBase):
 
 
 __all__ = [
+    "FIRST_PASSWORD_WAIT_SECONDS",
     "KEY_FILE_NAME",
     "KEY_MEMBER",
+    "LOCK_FILE_NAME",
     "MIN_PASSWORD_LENGTH",
     "PASSWORD_SET_EVENT",
     "PAYLOAD_MEMBER",
@@ -488,13 +636,17 @@ __all__ = [
     "BackupPasswordAlreadySetError",
     "BackupPasswordError",
     "BackupPasswordNotSetError",
+    "PlainArchiveRefusedError",
     "Sealing",
     "WrongBackupPasswordError",
     "change_password",
+    "credentials_stored",
     "is_sealed_archive",
     "load_sealing",
     "open_sealed_payload",
     "password_is_set",
+    "plain_archive_lease",
+    "plain_archive_refusal",
     "replace_password",
     "set_password",
     "status",

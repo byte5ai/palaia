@@ -11,12 +11,10 @@ import pytest
 from pydantic import ValidationError
 
 from palaia_hub.app import create_app
-from palaia_hub.config import HubConfig
+from palaia_hub.config import ConfigError, HubConfig, load_config
 from palaia_hub.credentials import CredentialService
-from palaia_hub.credentials.engine import credential_test_seam
 from palaia_hub.credentials.models import Grant
-from palaia_hub.credentials.store import value_secret_name
-from palaia_hub.upstream.secrets import SecretStore, SecretStoreError
+from palaia_hub.upstream.secrets import SecretStore
 
 from .conftest import API_HOST, CANARY_ID, CANARY_SECRET, DEVICE_KEY, Hub, assert_no_canary
 
@@ -87,19 +85,22 @@ async def test_the_cloud_entry_still_refuses_the_credentials_admin_surface(
     assert response.status_code == 404
 
 
-def test_the_test_seam_is_refused_in_cloud_and_open_mode(tmp_path: Path) -> None:
-    seam = {"host_overrides": {API_HOST: "127.0.0.1:1"}}
-    assert HubConfig(mode="locked", credential_gateway_test=seam).credential_gateway_test
-    for mode in ("cloud", "open"):
-        with pytest.raises(ValidationError, match="credential_gateway_test"):
-            HubConfig(mode=mode, credential_gateway_test=seam)
-    assert credential_test_seam(HubConfig()) is None
-    # Even a config object that slipped past validation gets no seam.
-    config = HubConfig(mode="locked", credential_gateway_test=seam).model_copy(
-        update={"mode": "cloud"}
+@pytest.mark.parametrize("mode", ["locked", "cloud", "open"])
+def test_the_test_seam_is_refused_from_config_in_every_mode(mode: str, tmp_path: Path) -> None:
+    """A test target copied into a real hub's config.yaml must never take effect.
+
+    The seam exists only as a keyword of ``build_production_app``, passed by
+    the test entry point (``tests/credentials/seam_hub.py``); ``palaia
+    serve`` refuses to start with it in its configuration.
+    """
+    seam = {"host_overrides": {API_HOST: "127.0.0.1:1"}, "extra_ca_file": "/tmp/ca.pem"}
+    with pytest.raises(ValidationError, match="credential_gateway_test"):
+        HubConfig(mode=mode, credential_gateway_test=seam)
+    (tmp_path / "config.yaml").write_text(
+        f"mode: {mode}\ncredential_gateway_test:\n  host_overrides:\n    {API_HOST}: 127.0.0.1:1\n"
     )
-    with pytest.raises(ValueError):
-        credential_test_seam(config)
+    with pytest.raises(ConfigError, match="credential_gateway_test"):
+        load_config(tmp_path, create_if_missing=False)
 
 
 # ------------------------------------------------------------ the dashboard surface
@@ -197,8 +198,7 @@ async def test_rules_paused_and_delete_through_the_dashboard(hub: Hub) -> None:
     assert (await hub.client.delete("/api/credentials/hf")).status_code == 204
     assert hub.service.store.get("hf") is None
     # Its values are gone from the secret store too.
-    for field in ("key_id", "secret"):
-        assert hub.secrets.get_reserved(value_secret_name("hf", field)) is None
+    assert hub.secrets.credential_value_fields("hf") == set()
 
 
 @pytest.mark.parametrize(
@@ -220,24 +220,28 @@ async def test_bad_shapes_are_refused_in_plain_words(hub: Hub, body: dict[str, o
     assert hub.service.store.all() == []
 
 
-# ------------------------------------------------------------ the secret store's reserved names
+# ------------------------------------------------------------ the secret store's own table
 
 
 def test_credential_values_are_out_of_reach_of_the_ordinary_secret_api(tmp_path: Path) -> None:
     store = SecretStore(tmp_path)
     try:
-        store.put_reserved("palaia.credential.hf.secret", CANARY_SECRET)
+        store.put_credential_values("hf", {"key_id": CANARY_ID, "secret": CANARY_SECRET})
         store.put("github-token", "plain")
         assert [s.name for s in store.names()] == ["github-token"]
-        assert store.get("palaia.credential.hf.secret") is None
-        assert store.info("palaia.credential.hf.secret") is None
-        assert store.delete("palaia.credential.hf.secret") is False
-        with pytest.raises(SecretStoreError):
-            store.put("palaia.credential.hf.secret", "overwrite")
-        with pytest.raises(SecretStoreError):
-            store.put("PALAIA.CREDENTIAL.hf.secret", "overwrite")
-        assert store.get_reserved("palaia.credential.hf.secret") == CANARY_SECRET
-        assert store.get_reserved("github-token") is None
+        # No ordinary name reaches a credential value, whatever it looks like.
+        for name in ("hf", "hf.secret", "palaia.credential.hf.secret", "credential_values"):
+            assert store.get(name) is None
+            assert store.info(name) is None
+            assert store.delete(name) is False
+        store.put("palaia.credential.hf.secret", "overwrite")
+        assert store.get("palaia.credential.hf.secret") == "overwrite"
+        assert store.delete("palaia.credential.hf.secret") is True
+        assert store.credential_values("hf", ["key_id", "secret"]) == {
+            "key_id": CANARY_ID,
+            "secret": CANARY_SECRET,
+        }
+        assert store.credential_values("github-token", ["value"]) is None
     finally:
         store.close()
 

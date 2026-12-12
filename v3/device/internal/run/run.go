@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -40,6 +41,10 @@ type SetupError struct{ Err error }
 func (e *SetupError) Error() string { return e.Err.Error() }
 func (e *SetupError) Unwrap() error { return e.Err }
 
+// testDial is nil (the helper dials normally) except in the e2e suite's
+// build (dial_e2etest.go).
+var testDial func(ctx context.Context, network, addr string) (net.Conn, error)
+
 // Run starts args[0] with args[1:] and returns its exit code.
 func (r *Runner) Run(ctx context.Context, args []string) (int, error) {
 	if len(args) == 0 {
@@ -66,6 +71,7 @@ func (r *Runner) Run(ctx context.Context, args []string) (int, error) {
 		return ExitSetupFailed, &SetupError{err}
 	}
 	h := &helper.Helper{
+		Dial:  testDial,
 		CA:    ca,
 		Hub:   r.Hub,
 		Token: hex.EncodeToString(tokenBytes),

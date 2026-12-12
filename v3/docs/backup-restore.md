@@ -417,6 +417,18 @@ The password itself is never stored. `palaia_hub.backup_crypto.
 password_is_set(home)` is true as soon as the file exists; SPEC-705's
 credential store refuses the first credential while it is false.
 
+Setting the first password and writing a plain archive exclude each other
+through `backup-key.lock` beside the key file (`flock`, so also between the
+hub and a `palaia backup` or `palaia backup-password` in another process):
+a plain archive holds a shared lock from the moment it starts reading the
+home until its last file is read, and checks under it that no password is
+set and no credential stored; setting the first password takes the lock
+exclusively. The password is therefore set only after every plain archive
+already running is complete (it waits up to 30 seconds, then says a backup
+without a password is being written), and nothing written after it, a
+credential above all, ever lands in a plain archive. The lock file is empty
+and never archived.
+
 | Action | Route | Effect |
 |---|---|---|
 | set | `PUT /api/backup/password` `{password}` | new key pair; 409 when one is set |
@@ -456,7 +468,13 @@ carries it after (a data descriptor, zip64 for large archives). The
 `tar.gz` is encrypted as it is built, on one more worker thread behind the
 same bounded queue as §1, so nothing is buffered whole and nothing touches
 disk. A key file that exists but cannot be read makes every path refuse
-with a message; it never falls back to a plain archive.
+with a message; it never falls back to a plain archive. Neither does a key
+file that is gone while the hub stores credentials: whether an archive
+must be encrypted is read from the credential store too
+(`backup_crypto.credentials_stored`: a shape in `credentials.sqlite3` or a
+value in the secret store; an unreadable file counts as one), and every
+path refuses until the password is set again (archives written before keep
+needing the old one).
 
 A hub without a backup password writes §1's plain `tar.gz`, unchanged.
 Retention (§5.2) counts both `palaia-backup-*.tar.gz` and
@@ -484,14 +502,20 @@ docker run --rm -it -v palaia_home:/data -v "$PWD":/backup \
 
 `palaia restore ARCHIVE --into DIR [--replace] [--password-stdin]` takes
 both kinds of archive. For an encrypted one it decrypts `key.age` with the
-password first: a wrong password exits 1 and leaves `DIR` untouched (also
-with `--replace`, which clears `DIR` only after the password was accepted).
-`DIR` must be empty unless `--replace` is given. The payload is decrypted
-as a stream and unpacked with tar's `data` filter (no absolute paths,
-nothing outside `DIR`, no device files); files belong to the user running
+password first: a wrong password exits 1 and leaves `DIR` untouched.
+`DIR` must be empty unless `--replace` is given. The archive is decrypted,
+authenticated and unpacked completely into a new private (`0700`) folder
+`DIR/.palaia-restore-…` first, with tar's `data` filter (no absolute paths,
+nothing outside it, no device files), and read to its very end, so age's
+authentication of the last chunk and gzip's checksum are checked too. Only
+then are `DIR`'s old contents moved aside, the restored ones moved in, and
+the old ones deleted; a move that fails is undone. A damaged or changed
+archive, a full disk or a wrong password therefore leaves `DIR` exactly as
+it was, with `--replace` too. The private folder sits inside `DIR`, not
+next to it, because `DIR` is often a mounted volume (`/data` above) and a
+move between file systems would be a copy; the restore needs room for a
+second copy of the hub until it is done. Files belong to the user running
 the command — `palaia` (uid 1000) in the image, so no `chown` is needed.
-A damaged or changed payload fails age's authentication and the command
-says the folder holds a partial restore.
 
 Without palaia, the standard `age` command:
 
