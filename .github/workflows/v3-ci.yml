@@ -143,6 +143,21 @@ jobs:
         working-directory: v3/tools/build-mcpb
         run: npm ci
 
+      - name: Install age (backup encryption test)
+        # SPEC-705: server/tests/backup/test_encrypted_backups.py decrypts an
+        # archive with the real `age` command and fails in CI without it.
+        # Pinned release, checked against its SHA-256 before use.
+        env:
+          AGE_VERSION: v1.3.2
+          AGE_SHA256: cbe24006683f8eb669266162894b9a522a1af52f2665fbc63a4bb032ed26ac10
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/age.tar.gz" \
+            "https://github.com/FiloSottile/age/releases/download/${AGE_VERSION}/age-${AGE_VERSION}-linux-amd64.tar.gz"
+          echo "${AGE_SHA256}  $RUNNER_TEMP/age.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/age.tar.gz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/age" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/age/age" --version
+
       - name: pytest (unit)
         # The server suite without the tests marked `integration` (real hub
         # subprocesses, real bundle packing, real installer runs — see the

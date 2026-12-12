@@ -791,6 +791,7 @@ def create_app(
     app.state.start_time = start_time
     app.state.event_bus = event_bus
     app.state.backup_scheduler = backup_scheduler
+    app.state.backup_ledger = backup_ledger
 
     # SPEC-504: local-only first-run funnel instrumentation (MASTERPLAN
     # §13's time-to-first-memory metric, §10's "no data leaves the host"
@@ -1011,6 +1012,7 @@ def create_app(
         build_backup_router(
             home=hub_home,
             session_gated=admin_session_enforced,
+            publish=_publish_backup,
             ledger=backup_ledger,
             scheduler=backup_scheduler,
         )

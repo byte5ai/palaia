@@ -110,6 +110,8 @@ beforeEach(() => {
   vi.spyOn(api, "listVaultRemotes").mockRejectedValue(
     new ApiError("/api/backup/vault-remotes", 404, { detail: "Not Found" }),
   );
+  // SPEC-705: no backup password unless a test says otherwise.
+  vi.spyOn(api, "backupPassword").mockResolvedValue({ set: false, set_at: null });
 });
 
 afterEach(() => {
@@ -377,6 +379,142 @@ describe("Backups (issue 438)", () => {
     readable.querySelectorAll("pre").forEach((example) => example.remove());
     const text = readable.textContent ?? "";
     for (const pattern of BANNED) {
+      expect(text).not.toMatch(pattern);
+    }
+  });
+});
+
+describe("Backups: the backup password (SPEC-705)", () => {
+  const PASSWORD = "correct horse battery";
+
+  function typeInto(form: HTMLElement, label: string, value: string) {
+    fireEvent.change(within(form).getByLabelText(label), { target: { value } });
+  }
+
+  it("sets it once, typed twice, after saying plainly that a lost one loses its backups", async () => {
+    vi.spyOn(api, "listBackupTargets").mockResolvedValue({ targets: [], schedule: null });
+    const set = vi
+      .spyOn(api, "setBackupPassword")
+      .mockResolvedValue({ set: true, set_at: "2026-12-12T12:00:00Z" });
+
+    mount();
+    const card = await screen.findByTestId("backup-password");
+    expect(within(card).getByText("Not set")).toBeInTheDocument();
+    expect(card).toHaveTextContent("If you lose this password, its backups are lost");
+
+    fireEvent.click(within(card).getByRole("button", { name: "Set backup password" }));
+    const form = within(card).getByTestId("backup-password-form-set");
+    const submit = within(form).getByRole("button", { name: "Set backup password" });
+
+    typeInto(form, "Backup password", "too short");
+    typeInto(form, "Type it again", "too short");
+    expect(form).toHaveTextContent("Use at least 12 characters.");
+    expect(submit).toBeDisabled();
+
+    typeInto(form, "Backup password", PASSWORD);
+    typeInto(form, "Type it again", `${PASSWORD}!`);
+    expect(form).toHaveTextContent("The two passwords are not the same.");
+    expect(submit).toBeDisabled();
+
+    typeInto(form, "Type it again", PASSWORD);
+    expect(submit).toBeEnabled();
+    fireEvent.click(submit);
+
+    await waitFor(() => expect(set).toHaveBeenCalledWith(PASSWORD));
+    expect(set).toHaveBeenCalledTimes(1);
+    expect(await within(card).findByText("Set")).toBeInTheDocument();
+    // The password is gone from the page once saved.
+    expect(card.innerHTML).not.toContain(PASSWORD);
+  });
+
+  it("changes it with the current one and says earlier backups keep the old one", async () => {
+    vi.spyOn(api, "listBackupTargets").mockResolvedValue({
+      targets: [],
+      schedule: null,
+      password_set: true,
+    });
+    vi.spyOn(api, "backupPassword").mockResolvedValue({ set: true, set_at: null });
+    const change = vi
+      .spyOn(api, "changeBackupPassword")
+      .mockRejectedValueOnce(
+        new ApiError("/api/backup/password/change", 400, {
+          detail: "That is not the current backup password.",
+        }),
+      )
+      .mockResolvedValueOnce({ set: true, set_at: null });
+
+    mount();
+    const card = await screen.findByTestId("backup-password");
+    fireEvent.click(await within(card).findByRole("button", { name: "Change password" }));
+    expect(within(card).getByTestId("backup-password-change-note")).toHaveTextContent(
+      "Backups made before the change still need the old password.",
+    );
+    const form = within(card).getByTestId("backup-password-form-change");
+    const submit = within(form).getByRole("button", { name: "Change password" });
+    typeInto(form, "New backup password", "another long password");
+    typeInto(form, "Type it again", "another long password");
+    expect(submit).toBeDisabled(); // the current one is required
+
+    typeInto(form, "Current backup password", "wrong current one");
+    fireEvent.click(submit);
+    expect(await within(form).findByText("That is not the current backup password.")).toBeInTheDocument();
+
+    typeInto(form, "Current backup password", PASSWORD);
+    fireEvent.click(submit);
+    await waitFor(() =>
+      expect(change).toHaveBeenLastCalledWith(PASSWORD, "another long password"),
+    );
+  });
+
+  it("'I forgot it' warns that a new key protects new backups only", async () => {
+    vi.spyOn(api, "listBackupTargets").mockResolvedValue({
+      targets: [],
+      schedule: null,
+      password_set: true,
+    });
+    vi.spyOn(api, "backupPassword").mockResolvedValue({ set: true, set_at: null });
+    const replace = vi
+      .spyOn(api, "replaceBackupPassword")
+      .mockResolvedValue({ set: true, set_at: null });
+
+    mount();
+    const card = await screen.findByTestId("backup-password");
+    fireEvent.click(await within(card).findByRole("button", { name: "I forgot it" }));
+    expect(card).toHaveTextContent("Backups made so far still need the old password");
+    const form = within(card).getByTestId("backup-password-form-forgot");
+    typeInto(form, "New backup password", PASSWORD);
+    typeInto(form, "Type it again", PASSWORD);
+    fireEvent.click(within(form).getByRole("button", { name: "Set new password" }));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith(PASSWORD));
+  });
+
+  it("with a password the download says it is encrypted and keeps the hub's file name", async () => {
+    vi.spyOn(api, "listBackupTargets").mockResolvedValue({
+      targets: [],
+      schedule: null,
+      password_set: true,
+    });
+    vi.spyOn(api, "backupPassword").mockResolvedValue({ set: true, set_at: null });
+    vi.spyOn(api, "downloadBackup").mockResolvedValue({ blob: new Blob(["x"]), filename: null });
+
+    mount();
+    const card = await screen.findByTestId("backup-card");
+    expect(within(card).getByTestId("backup-security-note")).toHaveTextContent(
+      "Encrypted with your backup password.",
+    );
+    fireEvent.click(within(card).getByRole("button", { name: /download backup/i }));
+    await waitFor(() =>
+      expect(saveBlob).toHaveBeenCalledWith(expect.any(Blob), "palaia-backup.zip"),
+    );
+  });
+
+  it("uses no in-house word", async () => {
+    vi.spyOn(api, "listBackupTargets").mockResolvedValue({ targets: [], schedule: null });
+    mount();
+    const card = await screen.findByTestId("backup-password");
+    fireEvent.click(await within(card).findByRole("button", { name: "Set backup password" }));
+    const text = card.textContent ?? "";
+    for (const pattern of [...BANNED, /\bage\b/, /\bkey pair\b/i, /\bencrypt(ion)? key\b/i]) {
       expect(text).not.toMatch(pattern);
     }
   });

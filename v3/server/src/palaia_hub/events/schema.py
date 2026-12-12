@@ -143,6 +143,10 @@ EventName = Literal[
     # scrubbed of the token; the token itself is never on the bus.
     "backup.vault_remote.pushed",
     "backup.vault_remote.failed",
+    # SPEC-705: the backup password was set, changed or replaced by a new
+    # key pair. `data` is `{change: "set" | "changed" | "replaced"}` — never
+    # the password, never a key.
+    "backup.password_set",
     # Issue #411 (the Telegram connector). Additive to the v1 vocabulary,
     # same rule as every addition above.
     #

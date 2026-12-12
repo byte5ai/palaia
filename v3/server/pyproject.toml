@@ -40,6 +40,11 @@ dependencies = [
     # accept one at all. SPEC-701's sign-in terminal is such a WebSocket too.
     # It already arrives with fastmcp.
     "websockets>=17.4",
+    # SPEC-705: backup archives encrypted in the age format
+    # (age-encryption.org/v1). pyrage binds rage, the Rust age
+    # implementation (MIT), so palaia writes and reads standard age files
+    # without crypto of its own; the `age` command decrypts them too.
+    "pyrage>=1.4",
 ]
 
 [project.scripts]

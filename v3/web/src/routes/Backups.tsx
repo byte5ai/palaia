@@ -3,7 +3,8 @@
  *
  * Status first, then the action, then the details (Home Assistant's backup
  * page): the backup card with **Download backup**, the security note that is
- * always visible and "What's included?"; then automatic backups into
+ * always visible and "What's included?"; then the backup password (SPEC-705:
+ * once set, every backup is encrypted); then automatic backups into
  * folders; then copying a memory's notes to Git.
  *
  * Every backup holds every key palaia has, so the hub serves these routes
@@ -32,6 +33,7 @@ import {
 } from "../components";
 import type {
   BackupLastRun,
+  BackupPasswordStatus,
   BackupSchedule,
   BackupTargetInfo,
   BackupTargetsResponse,
@@ -71,9 +73,17 @@ const WHATS_INCLUDED =
 /** One archive from inside palaia's container, streamed to the machine you
  * type this on. `docker cp` cannot read the container's /tmp (a tmpfs), so
  * the file comes out through standard output instead. */
-const DOCKER_BACKUP_COMMAND =
-  "docker exec palaia sh -c 'palaia backup --out /tmp/palaia-backup.tar.gz >&2 " +
-  "&& cat /tmp/palaia-backup.tar.gz && rm /tmp/palaia-backup.tar.gz' > palaia-backup.tar.gz";
+function dockerBackupCommand(encrypted: boolean): string {
+  // SPEC-705: an encrypted backup is a .zip, a plain one a .tar.gz.
+  const file = encrypted ? "palaia-backup.zip" : "palaia-backup.tar.gz";
+  return (
+    `docker exec palaia sh -c 'palaia backup --out /tmp/${file} >&2 ` +
+    `&& cat /tmp/${file} && rm /tmp/${file}' > ${file}`
+  );
+}
+
+/** SPEC-705: the same minimum as the hub's (backup_crypto.MIN_PASSWORD_LENGTH). */
+const MIN_BACKUP_PASSWORD = 12;
 const PLAIN_BACKUP_COMMAND = "palaia backup";
 
 const STORE_NAME: Record<string, string> = {
@@ -137,7 +147,13 @@ function CommandLine({ command }: { command: string }) {
 }
 
 /** The server-side way to take a backup, for the deployment palaia reports. */
-function ServerBackupHelp({ deployment }: { deployment: string | null }) {
+function ServerBackupHelp({
+  deployment,
+  encrypted = false,
+}: {
+  deployment: string | null;
+  encrypted?: boolean;
+}) {
   const store = deployment ? STORE_NAME[deployment] : undefined;
   if (store) {
     return (
@@ -153,7 +169,7 @@ function ServerBackupHelp({ deployment }: { deployment: string | null }) {
   return (
     <>
       <p>Installed with the palaia installer or Docker Compose, run this on the server:</p>
-      <CommandLine command={DOCKER_BACKUP_COMMAND} />
+      <CommandLine command={dockerBackupCommand(encrypted)} />
       {deployment === "compose" ? null : (
         <>
           <p>Installed without Docker, run this instead:</p>
@@ -315,7 +331,10 @@ function BackupCard({
     setError(null);
     try {
       const file = await api.downloadBackup();
-      saveBlob(file.blob, file.filename ?? "palaia-backup.tar.gz");
+      saveBlob(
+        file.blob,
+        file.filename ?? (data?.password_set ? "palaia-backup.zip" : "palaia-backup.tar.gz"),
+      );
     } catch (err) {
       setError(describeApiError(err));
     } finally {
@@ -366,10 +385,17 @@ function BackupCard({
             {error ? <p className="field__error">{error}</p> : null}
           </div>
         )}
-        <p className="t-sm" data-testid="backup-security-note">
-          <strong>Includes private data and access keys.</strong> Anyone with the file can use them,
-          so store it like a password.
-        </p>
+        {data?.password_set ? (
+          <p className="t-sm" data-testid="backup-security-note">
+            <strong>Encrypted with your backup password.</strong> The file holds private data and
+            access keys; only that password opens it.
+          </p>
+        ) : (
+          <p className="t-sm" data-testid="backup-security-note">
+            <strong>Includes private data and access keys.</strong> Anyone with the file can use
+            them, so store it like a password.
+          </p>
+        )}
         <NotInBackup memories={outside} />
         <Disclosure summary="What's included?">
           <p>{WHATS_INCLUDED}</p>
@@ -379,6 +405,201 @@ function BackupCard({
             </a>
           </p>
         </Disclosure>
+      </div>
+    </Card>
+  );
+}
+
+type PasswordForm = "set" | "change" | "forgot" | null;
+
+/**
+ * SPEC-705: the backup password. Set once (typed twice, with the plain
+ * warning that a lost password makes its backups unrecoverable); from then
+ * on every backup is encrypted. Change needs the current one and leaves
+ * earlier backups on the old one; "I forgot it" makes a new key that
+ * protects new backups only. The password goes to palaia once and is never
+ * shown again — palaia keeps only a key locked with it.
+ */
+function BackupPasswordCard({ onChanged }: { onChanged: () => void }) {
+  const toast = useToast();
+  const [status, setStatus] = useState<BackupPasswordStatus | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [form, setForm] = useState<PasswordForm>(null);
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [repeat, setRepeat] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .backupPassword()
+      .then((value) => !cancelled && setStatus(value))
+      .catch((err: unknown) => !cancelled && setLoadError(describeApiError(err)));
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  function open(which: PasswordForm) {
+    setForm(which);
+    setCurrent("");
+    setNext("");
+    setRepeat("");
+    setError(null);
+  }
+
+  const tooShort = next.length > 0 && next.length < MIN_BACKUP_PASSWORD;
+  const mismatch = repeat.length > 0 && next !== repeat;
+  const ready =
+    next.length >= MIN_BACKUP_PASSWORD && next === repeat && (form !== "change" || current !== "");
+
+  async function save() {
+    if (!ready) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const result =
+        form === "change"
+          ? await api.changeBackupPassword(current, next)
+          : form === "forgot"
+            ? await api.replaceBackupPassword(next)
+            : await api.setBackupPassword(next);
+      setStatus(result);
+      toast.show(
+        form === "change"
+          ? "Backup password changed."
+          : form === "forgot"
+            ? "New backup password set."
+            : "Backup password set. Every backup from now on is encrypted.",
+      );
+      open(null);
+      onChanged();
+    } catch (err) {
+      setError(describeApiError(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const fields =
+    form === null ? null : (
+      <div className="settings-form" data-testid={`backup-password-form-${form}`}>
+        {form === "change" ? (
+          <LabeledInput
+            label="Current backup password"
+            type="password"
+            autoComplete="current-password"
+            value={current}
+            onChange={(event) => setCurrent(event.target.value)}
+          />
+        ) : null}
+        <LabeledInput
+          label={form === "set" ? "Backup password" : "New backup password"}
+          type="password"
+          autoComplete="new-password"
+          hint={`At least ${MIN_BACKUP_PASSWORD} characters.`}
+          error={tooShort ? `Use at least ${MIN_BACKUP_PASSWORD} characters.` : undefined}
+          value={next}
+          onChange={(event) => setNext(event.target.value)}
+        />
+        <LabeledInput
+          label="Type it again"
+          type="password"
+          autoComplete="new-password"
+          error={mismatch ? "The two passwords are not the same." : undefined}
+          value={repeat}
+          onChange={(event) => setRepeat(event.target.value)}
+        />
+        {error ? <p className="field__error">{error}</p> : null}
+        <div className="settings-form__actions">
+          <Button
+            variant="primary"
+            onClick={() => void save()}
+            disabled={saving || !ready}
+            loading={saving}
+          >
+            {saving
+              ? "Saving…"
+              : form === "change"
+                ? "Change password"
+                : form === "forgot"
+                  ? "Set new password"
+                  : "Set backup password"}
+          </Button>
+          <Button onClick={() => open(null)} disabled={saving}>
+            Cancel
+          </Button>
+        </div>
+      </div>
+    );
+
+  return (
+    <Card data-testid="backup-password">
+      <CardHeader
+        title="Backup password"
+        description="Encrypts every backup, so a copied file is useless without it."
+        actions={
+          status === null ? undefined : status.set ? (
+            <StatusPill tone="ok">Set</StatusPill>
+          ) : (
+            <StatusPill tone="neutral">Not set</StatusPill>
+          )
+        }
+      />
+      <div className="settings-body">
+        {loadError ? <p className="field__error">{loadError}</p> : null}
+        {status && !status.set ? (
+          <>
+            <Callout tone="warn" title="If you lose this password, its backups are lost">
+              Nobody can open a backup without the password it was written with, palaia
+              included. Write it down somewhere safe, for example in your password manager.
+            </Callout>
+            <p className="t-sm">
+              Once it is set, every backup is encrypted: the download here, the automatic ones
+              into folders and the ones made on the server. palaia needs it before it can keep
+              keys for other services.
+            </p>
+            {form === null ? (
+              <div className="row row--wrap">
+                <Button variant="primary" onClick={() => open("set")}>
+                  Set backup password
+                </Button>
+              </div>
+            ) : (
+              fields
+            )}
+          </>
+        ) : null}
+        {status?.set ? (
+          <>
+            <p className="t-sm">
+              Every backup is encrypted. To restore one you need the file and the password it
+              was written with.
+            </p>
+            {form === null ? (
+              <div className="row row--wrap">
+                <Button onClick={() => open("change")}>Change password</Button>
+                <Button variant="ghost" onClick={() => open("forgot")}>
+                  I forgot it
+                </Button>
+              </div>
+            ) : null}
+            {form === "change" ? (
+              <p className="t-sm" data-testid="backup-password-change-note">
+                Backups made before the change still need the old password.
+              </p>
+            ) : null}
+            {form === "forgot" ? (
+              <Callout tone="warn" title="Backups made so far still need the old password">
+                palaia makes a new key for the new password. It protects new backups only; it
+                cannot open the ones made before.
+              </Callout>
+            ) : null}
+            {form !== null ? fields : null}
+          </>
+        ) : null}
       </div>
     </Card>
   );
@@ -980,6 +1201,7 @@ export function Backups() {
             .catch(() => {});
         }}
       />
+      {data ? <BackupPasswordCard onChanged={() => void load()} /> : null}
       {data ? (
         <AutomaticBackupsCard
           data={data}
