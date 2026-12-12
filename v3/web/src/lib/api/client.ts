@@ -423,6 +423,10 @@ export interface GatewayProfile {
   /** External servers (SPEC-302) this profile mounts, by key. */
   upstreams: string[];
   managed: boolean;
+  /** Which generation of this connection is current (SPEC-705). Deleted and
+   * created again under the same path, it is a new connection with a new
+   * one; a credential grant names the generation it was given to. */
+  generation?: string | null;
 }
 
 /** SPEC-302's external-server registry, as the profile editor reads it to
@@ -1470,6 +1474,8 @@ export type CredentialRuleInput = Omit<CredentialRule, "used_today" | "id"> & { 
 export interface CredentialGrant {
   kind: "device" | "profile";
   id: string;
+  /** For an AI app connection: the generation of it this grant is for. */
+  generation?: string | null;
 }
 
 export interface Credential {

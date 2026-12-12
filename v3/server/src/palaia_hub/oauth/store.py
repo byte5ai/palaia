@@ -470,6 +470,33 @@ class OAuthStore:
                 )
         return len(grant_ids)
 
+    def revoke_audience(self, audience: str, now: int) -> int:
+        """Revoke every grant for ``audience``, with its refresh tokens (SPEC-705).
+
+        The profile behind it was deleted: no app may renew a sign-in to it,
+        and a profile created later under the same path is a new resource.
+        Returns how many grants were revoked.
+        """
+        with self._write() as conn:
+            grant_ids = [
+                str(row["grant_id"])
+                for row in conn.execute(
+                    "SELECT grant_id FROM grants WHERE audience = ? AND revoked_at IS NULL",
+                    (audience,),
+                ).fetchall()
+            ]
+            for grant_id in grant_ids:
+                conn.execute(
+                    "UPDATE grants SET revoked_at = ? WHERE grant_id = ? AND revoked_at IS NULL",
+                    (now, grant_id),
+                )
+                conn.execute(
+                    "UPDATE refresh_tokens SET revoked_at = ? "
+                    "WHERE grant_id = ? AND revoked_at IS NULL",
+                    (now, grant_id),
+                )
+        return len(grant_ids)
+
     def grants_hold_scope(self, client_id: str, audience: str, scope: str) -> bool:
         """Does any unrevoked grant of ``client_id`` for ``audience`` carry ``scope``?
 

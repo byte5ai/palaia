@@ -27,7 +27,17 @@ from .. import backup_crypto
 from ..upstream.secrets import SecretStore
 from .devices import DeviceDirectory, DeviceRef
 from .engine import Caller, GatewayEngine, Publish, TestSeam
-from .models import DEFAULT_SIZE_LIMIT_MB, Credential, EnvVar, Grant, Rule
+from .models import (
+    DEFAULT_SIZE_LIMIT_MB,
+    Binding,
+    Credential,
+    EnvVar,
+    Grant,
+    HeaderForm,
+    QueryForm,
+    Rule,
+    ValueField,
+)
 from .presets import PRESETS, preset_binding, preset_env, single_placeholder
 from .store import CredentialError, CredentialStore
 
@@ -44,6 +54,7 @@ ProfilesChanged = Callable[[set[str]], Awaitable[None]]
 #: Whether a profile path checks its callers' access tokens (SPEC-705
 #: "Safety": the credential tools exist only where the caller is verified).
 ProfileVerified = Callable[[str], bool]
+ProfileGeneration = Callable[[str], str | None]
 
 
 def _hub_password_is_set(home: Path) -> Callable[[], bool]:
@@ -86,6 +97,11 @@ class CredentialService:
         #: verifies its callers. ``None`` (no gateway) checks nothing here;
         #: the tools themselves never run for an unverified caller.
         self.profile_verified: ProfileVerified | None = None
+        #: Set by the app once the MCP gateway exists: the current generation
+        #: of the AI-app connection at a path, ``None`` when there is none
+        #: (:mod:`palaia_hub.gateway.generations`). Without a gateway there
+        #: is no connection, so no profile can be granted anything.
+        self.profile_generation: ProfileGeneration | None = None
 
     # -------------------------------------------------------------- links
 
@@ -142,7 +158,7 @@ class CredentialService:
         chosen = PRESETS.get(preset)
         if chosen is None:
             raise CredentialError(
-                "invalid", f"There is no preset {preset!r}. Use one of: {', '.join(PRESETS)}."
+                "invalid", f"'preset': there is no such preset. Use one of: {', '.join(PRESETS)}."
             )
         try:
             credential = Credential(
@@ -222,12 +238,21 @@ class CredentialService:
         nothing anyway. A device id that was never granted and is not signed
         in is refused. A profile that does not verify its callers cannot be
         granted anything (SPEC-705 "Safety").
+
+        A profile grant is checked against the connection as it is *now*
+        (SPEC-705 "Grants"): it must exist, and a grant that is not held
+        already must name the generation of it the owner saw. A grant held
+        for an earlier generation, or sent by a form loaded before the
+        connection was deleted and created again, is refused — the new
+        connection under the same path is someone else. Every stored profile
+        grant carries the current generation.
         """
         current = self.store.require(name)
         unique: list[Grant] = []
         for grant in grants:
-            if grant not in unique:
+            if not any(grant.names(u) for u in unique):
                 unique.append(grant)
+        unique = self._current_profile_grants(current, unique)
         known = (
             {d.id for d in self.devices.list_devices()}
             if any(g.kind == "device" for g in unique)
@@ -238,9 +263,13 @@ class CredentialService:
         unknown = [g.id for g in unique if g.kind == "device" and g.id not in known]
         if unknown:
             raise CredentialError(
-                "invalid", f"There is no signed-in device {', '.join(map(repr, unknown))}."
+                "invalid", "'grants': one of the devices is not signed in. Reload the page."
             )
-        before = {g.id for g in current.grants if g.kind == "profile"}
+        before = {
+            g.id
+            for g in current.grants
+            if g.kind == "profile" and g.generation == self.profile_generation_of(g.id)
+        }
         verified = self.profile_verified
         unverified = [
             g.id
@@ -253,7 +282,7 @@ class CredentialService:
         if unverified:
             raise CredentialError(
                 "invalid",
-                f"The AI app connection {unverified[0]!r} lets apps connect without an access "
+                "'grants': one of the AI app connections lets apps connect without an access "
                 "key, so palaia cannot tell who is calling and cannot give it a credential. "
                 "Fix: let it connect only with an access key or palaia sign-in.",
             )
@@ -284,6 +313,38 @@ class CredentialService:
         await self._profiles_changed({g.id for g in current.grants if g.kind == "profile"})
         return True
 
+    def profile_generation_of(self, path: str) -> str | None:
+        """The current generation of the connection at ``path``, or ``None``."""
+        lookup = self.profile_generation
+        return lookup(path) if lookup is not None else None
+
+    def _current_profile_grants(self, current: Credential, grants: list[Grant]) -> list[Grant]:
+        """``grants`` with every profile grant stamped with, and checked
+        against, the connection's current generation (see :meth:`set_grants`)."""
+        held = {g.id: g.generation for g in current.grants if g.kind == "profile"}
+        out: list[Grant] = []
+        for grant in grants:
+            if grant.kind != "profile":
+                out.append(grant)
+                continue
+            now = self.profile_generation_of(grant.id)
+            if now is None:
+                raise CredentialError(
+                    "invalid",
+                    "'grants': one of the AI app connections does not exist any more. "
+                    "Reload the page and choose again.",
+                )
+            seen = grant.generation if grant.generation is not None else held.get(grant.id)
+            if seen != now:
+                raise CredentialError(
+                    "invalid",
+                    "'grants': one of the AI app connections was deleted and created again "
+                    "since this page was loaded; it is a new connection. Reload the page "
+                    "and choose again.",
+                )
+            out.append(Grant(kind="profile", id=grant.id, generation=now))
+        return out
+
     def forget_profile(self, path: str) -> list[str]:
         """Remove every grant to the AI-app connection ``path``, which was deleted.
 
@@ -306,8 +367,8 @@ class CredentialService:
     def _forget(self, grant: Grant) -> list[str]:
         changed: list[str] = []
         for credential in self.store.all():
-            if grant in credential.grants:
-                kept = [g for g in credential.grants if g != grant]
+            if any(grant.names(g) for g in credential.grants):
+                kept = [g for g in credential.grants if not grant.names(g)]
                 self.store.save(credential.model_copy(update={"grants": kept}))
                 changed.append(credential.name)
         return changed
@@ -319,7 +380,15 @@ class CredentialService:
     # -------------------------------------------------------------- reading
 
     def profiles_with_grants(self) -> set[str]:
-        return {g.id for c in self.store.all() for g in c.grants if g.kind == "profile"}
+        """The connections that hold a grant in their current generation."""
+        return {
+            g.id
+            for c in self.store.all()
+            for g in c.grants
+            if g.kind == "profile"
+            and g.generation == self.profile_generation_of(g.id)
+            and g.generation is not None
+        }
 
     def describe(self, credential: Credential) -> dict[str, Any]:
         """What a listing may show about a credential: never its value."""
@@ -382,21 +451,53 @@ def _config_version(credentials: list[dict[str, Any]]) -> str:
 
 
 def plain_error(exc: ValueError) -> str:
-    """A validation error as one plain sentence (pydantic's own text is noisy)."""
+    """A validation error as plain sentences that never quote what was sent.
+
+    Each sentence names the field by the name the credential model declares
+    for it, and says what is wrong in a fixed sentence: the model's own
+    validators state the rule (never the value, :mod:`.models`), and every
+    other kind of mismatch gets one fixed sentence. A key the caller made up,
+    or a value pasted into the wrong field, never reaches the answer — it
+    would land in the browser, a proxy log or a screenshot (SPEC-705 B8).
+    """
     errors = getattr(exc, "errors", None)
-    if callable(errors):
-        try:
-            messages = [str(e.get("msg", "")).removeprefix("Value error, ") for e in errors()]
-            return " ".join(m.rstrip(".") + "." for m in messages if m)
-        except Exception:  # noqa: BLE001 - fall back to the plain text
-            pass
-    return str(exc)
+    if not callable(errors):
+        return INVALID_DETAIL
+    sentences: list[str] = []
+    try:
+        for error in errors():
+            loc = [part for part in error.get("loc", ()) if isinstance(part, str)]
+            field = next((part for part in reversed(loc) if part in _MODEL_FIELDS), None)
+            if error.get("type") == "value_error":
+                what = str(error.get("msg", "")).removeprefix("Value error, ").rstrip(".")
+            else:
+                what = "does not have the expected form"
+            sentence = f"'{field}': {what}." if field else f"{what[:1].upper()}{what[1:]}."
+            if sentence not in sentences:
+                sentences.append(sentence)
+    except Exception:  # noqa: BLE001 - never fall back to the library's text
+        return INVALID_DETAIL
+    return " ".join(sentences) or INVALID_DETAIL
+
+
+#: Said when a request does not fit and nothing more can be said without
+#: quoting it.
+INVALID_DETAIL = "The request does not have the form palaia expects. Nothing was changed."
+
+#: Every field name the credential models declare: the only names an error
+#: may quote.
+_MODEL_FIELDS = frozenset(
+    name
+    for model in (Credential, Binding, HeaderForm, QueryForm, EnvVar, Rule, ValueField, Grant)
+    for name in model.model_fields
+)
 
 
 __all__ = [
     "BACKUP_PASSWORD_PATH",
     "CREDENTIALS_PATH",
     "CredentialService",
+    "ProfileGeneration",
     "ProfileVerified",
     "ProfilesChanged",
 ]

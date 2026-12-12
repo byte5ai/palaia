@@ -21,6 +21,7 @@ restart. An operator who wants to change what the curator sees edits
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException
@@ -100,6 +101,11 @@ class GatewayProfileOut(BaseModel):
     #: every write route below refuses to touch it — see the module
     #: docstring.
     managed: bool
+    #: Which generation of this connection is current (SPEC-705): deleted
+    #: and created again under the same path, it gets a new one. The
+    #: credential grants form sends it back, so a form loaded before the
+    #: deletion cannot grant the new connection.
+    generation: str | None = None
 
 
 class GatewayToolOut(BaseModel):
@@ -262,6 +268,7 @@ async def _out(profile: ProfileConfig, dynamic_gateway: DynamicGateway) -> Gatew
         tool_count=tool_count,
         upstreams=list(profile.upstreams),
         managed=profile.path == CURATOR_PROFILE_PATH,
+        generation=dynamic_gateway.generation_id(profile.path),
     )
 
 
@@ -522,6 +529,17 @@ def build_gateway_profiles_router(
             await dynamic_gateway.remove_profile(profile_path)
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
+        # SPEC-705: what was issued for this connection ends with it. The
+        # gateway already refuses such tokens (they predate any profile
+        # created later under this path); revoking them also stops an app
+        # from renewing an OAuth sign-in, and the token list stops showing
+        # keys that can no longer be used.
+        if token_store is not None:
+            token_store.revoke_profile(profile_path)
+        if oauth_server is not None:
+            oauth_server.store.revoke_audience(
+                f"{oauth_server.resources.issuer}/{profile_path}", now=int(time.time())
+            )
         _persist()
         _publish("gateway.profile.deleted", {"path": profile_path})
 

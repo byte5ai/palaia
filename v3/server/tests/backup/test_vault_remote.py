@@ -17,6 +17,7 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from signed_in_owner import SignedInOwner
 
 from palaia_hub import vault_remote
 from palaia_hub.app import create_app
@@ -142,7 +143,7 @@ def test_configuring_needs_a_token_the_first_time(remotes: VaultRemotes) -> None
 
 
 def test_an_unknown_vault_cannot_be_configured(remotes: VaultRemotes) -> None:
-    with pytest.raises(VaultRemoteError, match="no vault named"):
+    with pytest.raises(VaultRemoteError, match="no vault with this name"):
         remotes.configure("nope", url=URL, token=TOKEN)
 
 
@@ -340,9 +341,10 @@ def test_a_damaged_file_means_nothing_is_configured(
 
 
 def _client(remotes: VaultRemotes, *, gated: bool = True) -> TestClient:
+    """The routes as a signed-in owner reaches them (``gated``), or as anyone else."""
     app = FastAPI()
-    app.include_router(build_vault_remote_router(remotes, session_gated=gated))
-    return TestClient(app)
+    app.include_router(build_vault_remote_router(remotes))
+    return TestClient(SignedInOwner(app) if gated else app)
 
 
 def test_the_routes_configure_push_and_remove(

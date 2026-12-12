@@ -141,13 +141,13 @@ def validate_url(url: str) -> str:
     parts = urlsplit(value)
     if parts.scheme != "https":
         raise VaultRemoteError(
-            f"repository URL {value!r} must start with https://. palaia pushes over HTTPS "
+            "the repository URL must start with https://. palaia pushes over HTTPS "
             "only: plain http would send the token unencrypted, and the hub has no SSH "
             "client. Fix: use the repository's HTTPS address, e.g. "
             "https://github.com/you/notes.git."
         )
     if not parts.hostname:
-        raise VaultRemoteError(f"repository URL {value!r} has no host name.")
+        raise VaultRemoteError("the repository URL has no host name.")
     if parts.username or parts.password or "@" in parts.netloc:
         raise VaultRemoteError(
             "the repository URL contains a user name or password. Fix: remove it from the "
@@ -155,12 +155,11 @@ def validate_url(url: str) -> str:
         )
     if parts.query or parts.fragment:
         raise VaultRemoteError(
-            f"repository URL {value!r} has a query or fragment. Fix: use the plain "
-            "repository address."
+            "the repository URL has a query or fragment. Fix: use the plain repository address."
         )
     if parts.path in ("", "/"):
         raise VaultRemoteError(
-            f"repository URL {value!r} names a host but no repository. Fix: add the "
+            "the repository URL names a host but no repository. Fix: add the "
             "repository path, e.g. https://github.com/you/notes.git."
         )
     return value
@@ -175,7 +174,7 @@ def validate_branch(branch: str) -> str:
         or "//" in value
     ):
         raise VaultRemoteError(
-            f"branch name {value!r} is not usable. Fix: use letters, digits and "
+            "the branch name is not usable. Fix: use letters, digits and "
             "'.', '_', '-' or '/', for example 'main'."
         )
     return value
@@ -185,7 +184,7 @@ def validate_username(username: str) -> str:
     value = username.strip()
     if not _USERNAME_RE.match(value):
         raise VaultRemoteError(
-            f"user name {value!r} is not usable. Fix: leave it empty (for GitHub) or use "
+            "the user name is not usable. Fix: leave it empty (for GitHub) or use "
             "the account name your git host expects with a token."
         )
     return value
@@ -346,7 +345,7 @@ class VaultRemotes:
         so the owner can edit the URL without re-entering it.
         """
         if vault not in self._vault_roots():
-            raise VaultRemoteError(f"there is no vault named {vault!r} on this hub.")
+            raise VaultRemoteError("there is no vault with this name on this hub.")
         remote = VaultRemote(
             vault=vault,
             url=validate_url(url),

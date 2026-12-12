@@ -92,6 +92,14 @@ capability a user would notice.
   tools, a deleted connection's or signed-out computer's permissions are
   removed with it, and an error never repeats a key you typed.
 
+- **A deleted AI app connection takes its access with it.** Deleting a
+  connection revokes its access keys and app sign-ins, and a connection
+  created later under the same name starts with no credential: a page
+  opened before the delete cannot give it one. Copying memories to a git
+  repository needs the signed-in owner too, also before the owner account
+  exists. Rules and limits treat an address with international characters
+  the same however it is written. (#962)
+
 - **Keys that go into the address.** Some services take their key only as
   a parameter in the URL (`?api_key=…`). Pick "Key in the URL" when you add
   a credential and name the parameter; palaia puts the key there on the

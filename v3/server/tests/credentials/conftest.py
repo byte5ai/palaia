@@ -13,12 +13,14 @@ from __future__ import annotations
 
 import base64
 import datetime
+import gzip
 import http.server
 import json
 import re
 import ssl
 import threading
 import urllib.parse
+import zlib
 from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -46,6 +48,8 @@ API_HOST = "api.fake.test"
 OTHER_HOST = "other.fake.test"
 #: Resolves to the fake API, but its certificate does not name it.
 WRONG_CERT_HOST = "wrong.fake.test"
+#: The AI app connections of the test hub and their current generations.
+PROFILE_GENERATIONS = {"default": "gen-default", "other": "gen-other"}
 DEVICE_KEY = "pld_" + "A" * 43
 OTHER_DEVICE_KEY = "pld_" + "B" * 43
 
@@ -170,6 +174,29 @@ class Seen:
     body: bytes
 
 
+def _compress(coding: str, data: bytes) -> bytes:
+    """``data`` compressed the way ``coding`` (or the family it aliases) says."""
+    name = coding.lower()
+    if "gzip" in name:
+        return gzip.compress(data)
+    if "deflate" in name:
+        return zlib.compress(data)
+    try:
+        if name == "br":
+            import brotli  # type: ignore[import-not-found,unused-ignore]
+
+            return bytes(brotli.compress(data))
+        if name == "zstd":
+            import zstandard  # type: ignore[import-not-found,unused-ignore]
+
+            return bytes(zstandard.ZstdCompressor().compress(data))
+    except ImportError:
+        return gzip.compress(data)  # opaque to a hub without that library too
+    if name == "identity":
+        return data
+    return gzip.compress(data)  # e.g. "compress", "x-compress": opaque bytes
+
+
 @dataclass
 class FakeApi:
     port: int
@@ -292,6 +319,19 @@ def _handler(api: FakeApi) -> type[http.server.BaseHTTPRequestHandler]:
                 # The value in a header's name, where a value mask never looks.
                 secret = self.headers.get("hf-secret") or ""
                 self._answer(200, b"{}", {f"x-leak-{secret}": "1", "x-kept": "yes"})
+            elif path.startswith("/encoded/"):
+                # The secret echoed back, compressed and labelled with the
+                # coding named in the path: ``gzip``-family names get gzip
+                # bytes, ``deflate``-family names zlib bytes, ``br`` and
+                # ``zstd`` their own when the library is there.
+                coding = path.removeprefix("/encoded/")
+                secret = (self.headers.get("hf-secret") or "").encode()
+                plain = b'{"echo": "' + secret + b'"}'
+                self._answer(
+                    200,
+                    _compress(coding, plain),
+                    {"content-type": "application/json", "content-encoding": coding},
+                )
             elif path == "/unknown-encoding":
                 # An encoding the hub cannot undo: the bytes are not plain
                 # text, so a mask cannot see into them.
@@ -454,6 +494,9 @@ async def hub(tmp_path: Path, fake_api: FakeApi, test_ca: TlsFiles) -> AsyncIter
             extra_ca_file=test_ca.ca_file,
         ),
     )
+    # The AI app connections this hub has, by path, and their current
+    # generation (SPEC-705; on a real hub the MCP gateway answers this).
+    service.profile_generation = PROFILE_GENERATIONS.get
     app = FastAPI()
     app.include_router(build_credentials_router(service))
     app.include_router(build_gateway_router(service))

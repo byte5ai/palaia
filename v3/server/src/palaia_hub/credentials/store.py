@@ -35,6 +35,11 @@ DB_NAME = "credentials.sqlite3"
 JOURNAL_KEEP = 20_000
 
 
+#: The answer for a credential name that does not exist. It never repeats the
+#: name: what arrives there may be anything (SPEC-705 B8).
+NOT_FOUND_DETAIL = "There is no credential with this name."
+
+
 class CredentialError(RuntimeError):
     """A credential could not be created or changed.
 
@@ -135,7 +140,7 @@ class CredentialStore:
     def require(self, name: str) -> Credential:
         credential = self.get(name)
         if credential is None:
-            raise CredentialError("not_found", f"There is no credential called {name!r}.")
+            raise CredentialError("not_found", NOT_FOUND_DETAIL)
         return credential
 
     def create(self, credential: Credential) -> Credential:
@@ -148,9 +153,7 @@ class CredentialStore:
                 "SELECT 1 FROM credentials WHERE name = ?", (stored.name,)
             ).fetchone()
             if exists:
-                raise CredentialError(
-                    "exists", f"A credential called {stored.name!r} exists already."
-                )
+                raise CredentialError("exists", "A credential with this name exists already.")
             self._conn.execute(
                 "INSERT INTO credentials (name, spec) VALUES (?, ?)",
                 (stored.name, stored.model_dump_json()),
@@ -167,7 +170,7 @@ class CredentialStore:
                 (stored.model_dump_json(), stored.name),
             )
         if cursor.rowcount == 0:
-            raise CredentialError("not_found", f"There is no credential called {stored.name!r}.")
+            raise CredentialError("not_found", NOT_FOUND_DETAIL)
         return stored
 
     def delete(self, name: str) -> bool:
@@ -195,13 +198,13 @@ class CredentialStore:
         missing = [k for k in keys if not isinstance(values.get(k), str) or not values.get(k)]
         if missing:
             labels = ", ".join(f.label for f in credential.fields if f.key in missing)
-            raise CredentialError("invalid", f"Enter every value of {name!r}: {labels}.")
+            raise CredentialError("invalid", f"Enter every value of this credential: {labels}.")
         if set(values) - set(keys):
             # The unknown names are not repeated: a value pasted into the
             # wrong place arrives as exactly such a name (SPEC-705 "Safety").
             labels = ", ".join(f.label for f in credential.fields)
             raise CredentialError(
-                "invalid", f"{name!r} takes only these values: {labels}. Nothing was saved."
+                "invalid", f"This credential takes only these values: {labels}. Nothing was saved."
             )
         if any(c in values[key] for key in keys for c in "\r\n\0"):
             raise CredentialError(
@@ -209,8 +212,11 @@ class CredentialStore:
             )
         try:
             self._secrets.put_credential_values(name, {key: values[key] for key in keys})
-        except SecretStoreError as exc:
-            raise CredentialError("invalid", str(exc)) from exc
+        except SecretStoreError:
+            # The secret store's own text may name what it was given.
+            raise CredentialError(
+                "invalid", "palaia could not store this value. Nothing was saved."
+            ) from None
         return self.save(credential.model_copy(update={"value_set_at": time.time()}))
 
     def values(self, credential: Credential) -> dict[str, str] | None:
@@ -322,4 +328,5 @@ __all__ = [
     "CredentialError",
     "CredentialStore",
     "JournalEntry",
+    "NOT_FOUND_DETAIL",
 ]

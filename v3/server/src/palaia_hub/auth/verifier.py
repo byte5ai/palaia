@@ -33,9 +33,19 @@ keeps its tokens in a plaintext ``dict`` and says so in its own docstring
 
 from __future__ import annotations
 
+from datetime import datetime
+
 from fastmcp.server.auth import AccessToken, TokenVerifier
 
 from .store import TokenStore
+
+
+def issued_at(created_at: str) -> int | None:
+    """A token record's ``created_at`` (ISO 8601, UTC) as epoch seconds."""
+    try:
+        return int(datetime.fromisoformat(created_at.replace("Z", "+00:00")).timestamp())
+    except ValueError:
+        return None
 
 
 class PalaiaTokenVerifier(TokenVerifier):
@@ -59,11 +69,15 @@ class PalaiaTokenVerifier(TokenVerifier):
         record = await self._store.averify(token)
         if record is None or record.profile != self._profile:
             return None
+        # SPEC-705: `iat` lets the profile's auth refuse a token issued for
+        # an earlier profile under the same path (`ProfileAuth`).
+        iat = issued_at(record.created_at)
         return AccessToken(
             token=token,
             client_id=record.id,
             scopes=list(record.scopes),
             subject=record.name,
+            claims={"iat": iat} if iat is not None else {},
         )
 
 
@@ -101,4 +115,4 @@ class HubTokenVerifier(TokenVerifier):
         )
 
 
-__all__ = ["HubTokenVerifier", "PalaiaTokenVerifier"]
+__all__ = ["HubTokenVerifier", "PalaiaTokenVerifier", "issued_at"]

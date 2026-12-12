@@ -30,6 +30,8 @@ from palaia_hub.credentials.models import Grant
 from palaia_hub.devices.registry import close_registries, registry_for
 from palaia_hub.oauth import AuthorizationServer, set_owner_password
 from palaia_hub.oauth.login import CSRF_COOKIE, CSRF_HEADER, SESSION_COOKIE
+from palaia_hub.upstream.secrets import SecretStore
+from palaia_hub.vault.registry import VaultRegistry
 
 from .conftest import (
     API_HOST,
@@ -79,8 +81,16 @@ async def ungated(hub: Hub, request: pytest.FixtureRequest) -> AsyncIterator[htt
             config, {"default": ["vault:work:read"]}, home=hub.service.home
         )
         assert server.store.get_owner() is None
+    home = hub.service.home
+    secrets = SecretStore(home)
+    vaults = VaultRegistry(home / "vaults")
     app = create_app(
-        config, credential_service=hub.service, home=hub.service.home, oauth_server=server
+        config,
+        credential_service=hub.service,
+        home=home,
+        oauth_server=server,
+        vault_registry=vaults,
+        secret_store=secrets,
     )
     transport = httpx.ASGITransport(app=app)
     try:
@@ -89,6 +99,7 @@ async def ungated(hub: Hub, request: pytest.FixtureRequest) -> AsyncIterator[htt
     finally:
         if server is not None:
             server.store.close()
+        secrets.close()
         close_registries()
 
 
@@ -106,6 +117,71 @@ async def test_without_an_owner_session_nobody_changes_a_credential(
     assert after == before
     assert [c.name for c in hub.service.store.all()] == ["hf"]
     assert hub.service.store.values(after) == {"key_id": CANARY_ID, "secret": CANARY_SECRET}
+
+
+#: The hub's owner-only surfaces (SPEC-705 "Safety", issue #317, #438): what
+#: decides who may act as the owner's hub elsewhere — credentials, devices,
+#: the backup archive, its password, its destinations and the git pushes of
+#: the vaults with their write tokens. Every route under these prefixes must
+#: refuse a caller without an owner session, whatever the hub started with.
+OWNER_ONLY_PREFIXES = ("/api/credentials", "/api/devices", "/api/backup")
+
+
+def _owner_only_requests(app: Any) -> list[tuple[str, str]]:
+    """Every (method, path) the app serves under :data:`OWNER_ONLY_PREFIXES`.
+
+    Taken from the app itself, so a route added later is covered without
+    touching this test. Path parameters get a plausible value.
+    """
+    from palaia_hub.admin.invoker import walk_routes
+
+    found: list[tuple[str, str]] = []
+    for route in walk_routes(app.routes):
+        if not route.path.startswith(OWNER_ONLY_PREFIXES):
+            continue
+        path = (
+            route.path.replace("{name}", "hf")
+            .replace("{vault}", "work")
+            .replace("{device_id}", "dev_laptop")
+            .replace("{user_code}", "ABCD-EFGH")
+            .replace("{target}", "nightly")
+        )
+        assert "{" not in path, f"give {route.path} a sample value"
+        for method in sorted(route.methods or ()):
+            if method != "HEAD":
+                found.append((method, path))
+    return found
+
+
+@pytest.mark.parametrize("ungated", ["locked without sign-in", "first start"], indirect=True)
+async def test_without_an_owner_session_every_owner_only_route_refuses(
+    hub: Hub, ungated: httpx.AsyncClient, request: pytest.FixtureRequest
+) -> None:
+    """B1 as a class: no owner-only route trusts how the hub started.
+
+    In the first-start window the admin session gate is mounted and lets
+    everyone through; a route that asked "is the gate mounted?" instead of
+    "did it admit an owner?" was open there (the vault git pushes were).
+    """
+    requests = _owner_only_requests(ungated._transport.app)  # type: ignore[attr-defined]
+    prefixes = {path for _, path in requests}
+    # The app under test mounts all of them, or this test proves nothing.
+    for expected in (
+        "/api/credentials",
+        "/api/devices",
+        "/api/backup/password",
+        "/api/backup/vault-remotes",
+        "/api/backup/vault-remotes/work",
+    ):
+        assert expected in prefixes, expected
+    bodies: dict[str, Any] = {
+        "PUT": {"url": "https://git.example/you/notes.git", "token": "t", "password": "x" * 16},
+        "POST": {"password": "x" * 16, "current": "y" * 16},
+        "PATCH": {"purpose": "x"},
+    }
+    for method, path in requests:
+        response = await ungated.request(method, path, json=bodies.get(method))
+        assert response.status_code == 403, (method, path, response.status_code, response.text)
 
 
 async def test_a_signed_in_owner_changes_grants_on_a_hub_with_sign_in(hub: Hub) -> None:
@@ -176,12 +252,14 @@ async def test_a_signed_out_device_in_the_grants_does_not_block_other_changes(hu
         json={
             "grants": [
                 {"kind": "device", "id": "dev_laptop"},
-                {"kind": "profile", "id": "default"},
+                {"kind": "profile", "id": "default", "generation": "gen-default"},
             ]
         },
     )
     assert response.status_code == 200, response.text
-    assert hub.service.store.require("hf").grants == [Grant(kind="profile", id="default")]
+    assert hub.service.store.require("hf").grants == [
+        Grant(kind="profile", id="default", generation="gen-default")
+    ]
     # A device that was never granted and is not signed in is still refused.
     never = await hub.client.put(
         "/api/credentials/hf/grants", json={"grants": [{"kind": "device", "id": "dev_ghost"}]}
@@ -279,6 +357,130 @@ async def test_a_refused_request_never_quotes_what_was_sent(
     assert response.status_code == 422, response.text
     assert_no_canary(response.text, f"the answer to {method} {path}")
     assert isinstance(response.json()["detail"], str)
+
+
+#: The canary as a caller would paste it into the wrong field: a plain string
+#: that fits every type check, so only a business check can refuse it.
+_PASTED = CANARY_SECRET
+
+
+def _business_mistakes() -> list[tuple[str, str, Any]]:
+    """Every input of the credential, device, backup-password and vault-push
+    routes, one at a time, holding the pasted value; the rest stays valid."""
+    c = _PASTED
+    create = {"name": "new", "preset": "bearer", "hosts": [API_HOST]}
+    cases: list[tuple[str, str, Any]] = []
+    for key, value in (
+        ("name", c),
+        ("preset", c),
+        ("hosts", [c]),
+        ("hosts", [f"https://{c}.example/x"]),
+        ("path_prefixes", [c]),
+        ("path_prefixes", [f"/{c}?x"]),
+        ("header_name", c),
+        ("query_param", c),
+        ("env", [c]),
+        ("env", ["PATH"]),
+    ):
+        cases.append(("POST", "/api/credentials", {**create, key: value}))
+    cases.append(("POST", "/api/credentials", {**create, "name": "hf"}))  # exists
+    for key, value in (
+        ("hosts", [c]),
+        ("path_prefixes", [c]),
+        ("env", [c]),
+        ("header_name", c),
+        ("query_param", c),
+    ):
+        cases.append(("PATCH", "/api/credentials/hf", {key: value}))
+    for grant in ({"kind": "device", "id": c}, {"kind": "profile", "id": c}):
+        cases.append(("PUT", "/api/credentials/hf/grants", {"grants": [grant]}))
+    for rule in ({"method": c}, {"path_prefix": c}, {"id": c}, {"action": "limit"}):
+        cases.append(("PUT", "/api/credentials/hf/rules", {"rules": [rule]}))
+    cases.append(("PUT", "/api/credentials/hf/value", {"values": {"key_id": c}}))
+    cases.append(("PUT", "/api/credentials/hf/value", {"values": {"key_id": c, "secret": "a\nb"}}))
+    for method, path in (
+        ("GET", f"/api/credentials/{c}"),
+        ("PATCH", f"/api/credentials/{c}"),
+        ("DELETE", f"/api/credentials/{c}"),
+        ("PUT", f"/api/credentials/{c}/value"),
+        ("PUT", f"/api/credentials/{c}/grants"),
+        ("PUT", f"/api/credentials/{c}/rules"),
+        ("PUT", f"/api/credentials/{c}/paused"),
+        ("DELETE", f"/api/devices/{c}"),
+        ("GET", f"/api/devices/sign-ins/{c}"),
+        ("POST", f"/api/devices/sign-ins/{c}/approve"),
+        ("POST", f"/api/devices/sign-ins/{c}/deny"),
+        ("POST", f"/api/backup/targets/{c}/run"),
+        ("GET", f"/api/backup/vault-remotes/{c}"),
+        ("PUT", f"/api/backup/vault-remotes/{c}"),
+        ("DELETE", f"/api/backup/vault-remotes/{c}"),
+        ("POST", f"/api/backup/vault-remotes/{c}/push"),
+    ):
+        body: Any = None
+        if path.endswith("/value"):
+            body = {"values": {"key_id": "a", "secret": "b"}}
+        elif path.endswith("/grants"):
+            body = {"grants": []}
+        elif path.endswith("/rules"):
+            body = {"rules": []}
+        elif path.endswith("/paused"):
+            body = {"paused": True}
+        elif method == "PATCH":
+            body = {"purpose": "x"}
+        elif method == "PUT":
+            body = {"url": "https://git.example/you/notes.git", "token": "t"}
+        cases.append((method, path, body))
+    for password in (c[:5], c * 400):
+        cases.append(("PUT", "/api/backup/password", {"password": password}))
+        cases.append(
+            ("POST", "/api/backup/password/change", {"current": password, "password": password})
+        )
+    for body in (
+        {"url": c, "token": "t"},
+        {"url": f"https://{c}", "token": "t"},
+        {"url": f"http://git.example/{c}", "token": "t"},
+        {"url": f"https://git.example/x?{c}", "token": "t"},
+        {"url": "https://git.example/you/notes.git", "branch": f"{c}..x", "token": "t"},
+        {"url": "https://git.example/you/notes.git", "username": f"{c} x", "token": "t"},
+    ):
+        cases.append(("PUT", "/api/backup/vault-remotes/work", body))
+    return cases
+
+
+async def test_a_business_refusal_never_quotes_what_was_sent(hub: Hub) -> None:
+    """B8 as a class: every refusal of these routes is built from declared
+    field names and fixed sentences, so a value pasted into the wrong field
+    never comes back — not only FastAPI's own 422, but every check the hub
+    makes after it (an unknown preset, a host that is not one, a name that
+    does not exist)."""
+    await hub.higgsfield(grant_device=None)
+    home = hub.service.home
+    secrets = SecretStore(home)
+    app = SignedInOwner(
+        create_app(
+            HubConfig(mode="locked"),
+            credential_service=hub.service,
+            home=home,
+            vault_registry=VaultRegistry(home / "vaults"),
+            secret_store=secrets,
+        )
+    )
+    refused = 0
+    try:
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://hub.test") as client:
+            for method, path, body in _business_mistakes():
+                response = await client.request(method, path, json=body)
+                if response.status_code < 400:
+                    continue
+                refused += 1
+                assert_no_canary(response.text, f"the answer to {method} {path} {body}")
+    finally:
+        secrets.close()
+        close_registries()
+    # Accepted on purpose: a header or query name the preset does not let
+    # the owner change is ignored, as are its environment names.
+    assert refused >= len(_business_mistakes()) - 4, "the mistakes must reach the checks"
 
 
 async def test_a_refusal_still_names_the_declared_field(hub: Hub) -> None:

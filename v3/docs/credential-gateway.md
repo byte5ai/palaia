@@ -113,9 +113,13 @@ body streamed (an answer that breaks off: §4.1).
    (`/v1` covers `/v1` and `/v1/x`, not `/v1x`). The path is first brought
    to one spelling (RFC 3986 §6.2.2): an escaped unreserved character
    (letters, digits, `-._~`) is decoded and every other escape gets
-   upper-case hex, so `/v1/%61dmin` is `/v1/admin`. Binding, rules, daily
-   limits, the journal and the service all get that spelling; the query is
-   passed on as it came. A path with `.` or `..`
+   upper-case hex, so `/v1/%61dmin` is `/v1/admin`; then it is encoded
+   exactly as the hub's HTTP client puts it on the wire, so `/v1/ä` and
+   `/v1/%c3%a4` are both `/v1/%C3%A4`. Binding, rules, daily limits, the
+   journal and the service all get that spelling, and the most specific
+   prefix or rule is the longest in that spelling, however it was typed. A
+   prefix that could never be sent (a raw `?`, `#` or space) is refused when
+   it is saved. The query is passed on as it came. A path with `.` or `..`
    segments (raw or percent-encoded), an encoded slash or backslash, or
    `//` is refused. **Choosing the credential:** among the granted
    credentials whose binding matches host and path, the longest path prefix
@@ -143,10 +147,12 @@ body streamed (an answer that breaks off: §4.1).
    percent-escaped in either hex case (`+` for a space), and in base64 — is
    replaced with `*` of the same length, in response header values and body
    (across chunk boundaries), so `Content-Length` stays right. A response
-   header whose name carries one is dropped. A `gzip` or `deflate` body is
-   decoded first (and sent on without `Content-Encoding`); a body in any
-   other encoding is refused with `upstream_encoding`, since a mask cannot
-   see into it.
+   header whose name carries one is dropped. A body in an encoding the
+   hub's pinned HTTP client decodes (`gzip`, `deflate`, and `br`/`zstd` when
+   their libraries are installed — taken from the client, not listed by
+   hand) is decoded first and sent on without `Content-Encoding`; a body in
+   any other encoding, aliases such as `x-gzip` included, is refused with
+   `upstream_encoding`, since a mask cannot see into it.
 7. **Journal and events.** Every use and refusal is journaled — time,
    credential, caller, method, host, path, status, sizes; never a body, a
    header or a query — and published as `credential.used` /
@@ -186,7 +192,7 @@ A response without that header is the upstream's own.
 | `too_large` | 413 | The body is over the credential's size limit |
 | `upstream_unreachable` | 502 | The service could not be reached (`error`) |
 | `upstream_tls` | 502 | The service's certificate was not valid; nothing was sent (`error`) |
-| `upstream_encoding` | 502 | The service answered in an encoding the hub cannot undo (not `gzip`/`deflate`), so it was not passed on (`error`) |
+| `upstream_encoding` | 502 | The service answered in an encoding the hub's HTTP client does not decode (`x-gzip` and other aliases included), so it was not passed on (`error`) |
 
 `not_found` (404) exists only for AI apps, whose `palaia_api_request` names
 a credential.
@@ -217,8 +223,13 @@ tools call as their profile, so they need a verified caller: they are
 mounted only where the profile has a token verifier (its tokens are pinned
 to that one path), each call needs a verified access token (without one
 the tool is neither listed nor run), and a profile without a verifier
-cannot be granted a credential. Deleting a profile removes its grants, so a
-profile created again under the same path starts with none.
+cannot be granted a credential. A profile path is only a name: each
+profile has a *generation*, new whenever a profile is created at that path
+(`server/src/palaia_hub/gateway/generations.py`). Deleting a profile ends
+it: its grants, token verifier, access keys and OAuth sign-ins go with it,
+a grant counts only for the generation it was given to, and a token issued
+before the profile was created is refused on it. A profile created again
+under the same path starts with nothing.
 
 - `palaia_credentials_list` — name, purpose, hosts, path prefixes,
   environment variable names, paused. Never a value.
@@ -262,7 +273,7 @@ name the caller made up (`palaia_hub.security.quiet_validation`).
 | `POST /api/credentials` | Create a shape from a preset (`bearer`, `header`, `query`, `higgsfield`); `header_name` for `header`, `query_param` (default `api_key`) for `query`; granted to nobody |
 | `PATCH /api/credentials/{name}` | Purpose, hosts, paths, header name, query parameter name, environment names, size limit |
 | `PUT /api/credentials/{name}/value` | `{"values": {field: value}}` — the one place a value travels in; every field at once |
-| `PUT /api/credentials/{name}/grants` | `{"grants": [{"kind": "device" \| "profile", "id"}]}`; a device that has signed out since is dropped, an unknown one refused |
+| `PUT /api/credentials/{name}/grants` | `{"grants": [{"kind": "device" \| "profile", "id", "generation"}]}`; a device that has signed out since is dropped, an unknown one refused. A connection (`profile`) must exist, and a new grant to it names the `generation` that `GET /api/gateway/profiles` shows: a connection deleted and created again under the same path has a new one, so a page loaded before cannot grant it |
 | `PUT /api/credentials/{name}/rules` | `{"rules": [{"method", "path_prefix", "action", "per_day"}]}` |
 | `PUT /api/credentials/{name}/paused` | `{"paused": true \| false}` |
 | `DELETE /api/credentials/{name}` | Shape and values |

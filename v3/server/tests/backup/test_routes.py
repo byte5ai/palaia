@@ -211,7 +211,8 @@ def test_running_an_unknown_target_names_the_configured_ones(tmp_path: Path) -> 
 
     assert response.status_code == 404
     detail = response.json()["detail"]
-    assert "nope" in detail
+    # SPEC-705 B8: the name sent is never repeated; the configured ones are.
+    assert "nope" not in detail
     assert "configured targets: nas" in detail
 
 
