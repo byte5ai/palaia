@@ -6,7 +6,8 @@ graceful shutdown — in-flight requests drain on SIGTERM/SIGINT up to
 ``oauth`` (the OAuth 2.1 server's owner password, machine clients, GC),
 ``curator`` (inbox curation), ``doctor`` (check the whole hub and perform
 the safe repairs), ``import`` (one subcommand per import source, plus
-``auto``), ``update`` (switch the compose file's channel) and ``backup``.
+``auto``), ``update`` (switch the compose file's channel), ``backup``,
+``backup-password`` and ``restore`` (SPEC-705: encrypted archives).
 
 Every subcommand shares one error boundary in :func:`main`: a broken
 ``config.yaml`` or an unknown vault is a one-line ``palaia: …`` message
@@ -28,12 +29,13 @@ from pathlib import Path
 
 import uvicorn
 
+from . import backup_crypto
 from .aitools.client import HelperClient
 from .aitools.runner import ModelSelection, build_curator_model_runner
 from .aitools.spending import SpendingLedger
 from .auth import TokenError, TokenStore
 from .auth.scopes import vault_scope
-from .backup import archive_filename, write_archive_file
+from .backup import ArchivePlan, BackupError, write_archive_file
 from .backup_schedule import BackupLedger
 from .backup_targets import BackupTarget, BackupTargetError, run_target
 from .backup_targets import build_targets as build_backup_targets
@@ -85,6 +87,7 @@ from .oauth import (
     provision_machine_client,
     set_owner_password,
 )
+from .restore import RestoreError, restore_archive
 from .serve import build_production_app
 from .startup import report_problem
 from .update import update_guidance
@@ -167,8 +170,9 @@ def _build_parser() -> argparse.ArgumentParser:
         "backup",
         help=(
             "Write everything this hub has saved — every vault, config, sign-in and "
-            "connection setup, and the keys for connected tools — as one tar.gz on this "
-            "machine. The same archive the dashboard's Back up action downloads; this is "
+            "connection setup, and the keys for connected tools — as one file on this "
+            "machine (a tar.gz, or an encrypted .zip once a backup password is set). The "
+            "same archive the dashboard's Back up action downloads; this is "
             "the way to take one on a hub whose dashboard has no sign-in turned on. With "
             "--target, writes it into a destination configured in config.yaml instead."
         ),
@@ -202,6 +206,59 @@ def _build_parser() -> argparse.ArgumentParser:
         "--list-targets",
         action="store_true",
         help="List the configured destinations and exit, writing nothing.",
+    )
+
+    password_parser = subparsers.add_parser(
+        "backup-password",
+        help=(
+            "Set the backup password on this machine (the dashboard's Backups screen does "
+            "the same). From then on every backup is encrypted, and only this password "
+            "opens it: a lost password makes those backups unrecoverable."
+        ),
+    )
+    password_action = password_parser.add_mutually_exclusive_group()
+    password_action.add_argument(
+        "--change",
+        action="store_true",
+        help="Change it (asks for the current one). Earlier backups keep needing the old one.",
+    )
+    password_action.add_argument(
+        "--forgot",
+        action="store_true",
+        help=(
+            "Replace a lost password with a new one. Protects new backups only; earlier "
+            "backups still need the lost password."
+        ),
+    )
+    password_action.add_argument(
+        "--status", action="store_true", help="Say whether a backup password is set."
+    )
+
+    restore_parser = subparsers.add_parser(
+        "restore",
+        help=(
+            "Unpack a backup into an empty folder (the data folder of a stopped palaia). "
+            "Asks for the backup password when the backup is encrypted."
+        ),
+    )
+    restore_parser.add_argument("archive", help="The backup file (.zip or .tar.gz)")
+    restore_parser.add_argument(
+        "--into",
+        required=True,
+        help="The folder to restore into. It must be empty, unless --replace is given.",
+    )
+    restore_parser.add_argument(
+        "--replace",
+        action="store_true",
+        help=(
+            "Delete what is in --into first (only after the password was accepted). Stop "
+            "palaia before you use it."
+        ),
+    )
+    restore_parser.add_argument(
+        "--password-stdin",
+        action="store_true",
+        help="Read the backup password from the first line of standard input.",
     )
 
     import_parser = subparsers.add_parser("import", help="Import notes from another store")
@@ -1023,16 +1080,93 @@ def _backup(out: str | None) -> Path:
     ``0600``: this file can act as the hub.
     """
     home = palaia_home()
-    target = Path(out) if out else Path.cwd() / archive_filename()
+    try:
+        # SPEC-705: encrypted from the moment a backup password is set.
+        plan = ArchivePlan(home)
+    except BackupError as exc:
+        print(f"palaia: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
+    target = Path(out) if out else Path.cwd() / plan.filename()
     if target.is_dir():
-        target = target / archive_filename()
+        target = target / plan.filename()
     target.parent.mkdir(parents=True, exist_ok=True)
-    written = write_archive_file(home, target, mode=0o600)
-    print(
-        f"Wrote {target} ({written} bytes). This file can act as your hub — anyone who "
-        "has it can read everything in it, so store it like a password."
-    )
+    written = write_archive_file(home, target, mode=0o600, plan=plan)
+    if plan.encrypted:
+        print(
+            f"Wrote {target} ({written} bytes), encrypted with your backup password. "
+            "Only that password opens it: `palaia restore`, or the age tool."
+        )
+    else:
+        print(
+            f"Wrote {target} ({written} bytes). This file can act as your hub — anyone who "
+            "has it can read everything in it, so store it like a password."
+        )
     return target
+
+
+def _ask_new_backup_password() -> str:
+    print(
+        "Choose a backup password. Every backup from now on is encrypted with it, and "
+        "nothing can open those backups without it, palaia included: if you lose it, "
+        "they cannot be restored. Write it down somewhere safe."
+    )
+    password = getpass.getpass("New backup password: ")
+    confirm = getpass.getpass("Repeat it: ")
+    if password != confirm:
+        print("palaia: the two passwords do not match.", file=sys.stderr)
+        raise SystemExit(1)
+    return password
+
+
+def _backup_password_command(args: argparse.Namespace) -> None:
+    """``palaia backup-password`` (SPEC-705): set, change or replace the
+    backup password on the host, for a hub whose dashboard has no sign-in."""
+    home = palaia_home()
+    if args.status:
+        state = backup_crypto.status(home)
+        print("A backup password is set." if state["set"] else "No backup password is set.")
+        return
+    try:
+        if args.change:
+            current = getpass.getpass("Current backup password: ")
+            backup_crypto.change_password(home, current, _ask_new_backup_password())
+            print("Backup password changed. Backups written before keep needing the old one.")
+        elif args.forgot:
+            backup_crypto.replace_password(home, _ask_new_backup_password())
+            print(
+                "New backup password set. It protects new backups only; backups written "
+                "before still need the old password."
+            )
+        else:
+            if backup_crypto.password_is_set(home):
+                raise backup_crypto.BackupPasswordAlreadySetError(
+                    "A backup password is already set. Use --change, or --forgot if it is lost."
+                )
+            backup_crypto.set_password(home, _ask_new_backup_password())
+            print("Backup password set. Every backup from now on is encrypted with it.")
+    except (backup_crypto.BackupPasswordError, backup_crypto.BackupKeyFileError) as exc:
+        print(f"palaia: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
+
+
+def _restore_command(args: argparse.Namespace) -> None:
+    """``palaia restore`` (SPEC-705): unpack a backup, decrypting it first
+    when it is encrypted. Nothing is written before the password is
+    accepted."""
+    archive = Path(args.archive)
+
+    def _password() -> str:
+        if args.password_stdin:
+            return sys.stdin.readline().rstrip("\r\n")
+        return getpass.getpass("Backup password: ")
+
+    try:
+        report = restore_archive(archive, Path(args.into), password=_password, replace=args.replace)
+    except (RestoreError, backup_crypto.BackupPasswordError) as exc:
+        print(f"palaia: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
+    kind = "encrypted backup" if report.encrypted else "backup"
+    print(f"Restored the {kind} {archive.name} into {report.into} ({report.members} entries).")
 
 
 def _backup_command(args: argparse.Namespace) -> None:
@@ -1205,6 +1339,10 @@ def _dispatch(args: argparse.Namespace) -> None:
         _update_compose(args.channel, args.file)
     elif args.command == "backup":
         _backup_command(args)
+    elif args.command == "backup-password":
+        _backup_password_command(args)
+    elif args.command == "restore":
+        _restore_command(args)
 
 
 if __name__ == "__main__":

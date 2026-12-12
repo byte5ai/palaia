@@ -29,7 +29,9 @@
 | **The owner password hash** | `<home>/oauth/oauth.sqlite3`, argon2id | Offline cracking → the whole hub |
 | **A browser add-on's profile** (issue #493) | The add-on's own Docker volume `palaia-addon-<key>-data`, at `/data/profile` inside it — outside the hub home, so never in a backup; removed with the add-on | The owner's signed-in sessions on other websites, often stronger than an API token: whoever holds the profile, or the screen, acts as the owner on those sites |
 | **Device keys** (`pld_…`, SPEC-705) | Only on the device (OS keychain or a `0600` file); the hub keeps an argon2id digest in `<home>/devices.sqlite3` | Use the credential gateway with that device's grants, until the owner revokes it. Nothing else: no memory, no tools, no admin |
-| **A downloaded backup archive** | Wherever the owner saved it after `GET /api/backup` (SPEC-604) — outside the hub's control from that point on | Everything in every row above, in one file. Restoring it onto another host impersonates this hub completely |
+| **A backup archive** | Wherever the owner saved it after `GET /api/backup` (SPEC-604), or a backup target's folder — outside the hub's control from that point on | Everything in every row above, in one file. Restoring it onto another host impersonates this hub completely. With a backup password set (SPEC-705, §7.7) it is encrypted and worth nothing without that password |
+| **The backup key pair** (SPEC-705) | `<home>/backup-key.json`: the public key, and the private key encrypted with the backup password (age scrypt); the same encrypted private key travels as `key.age` inside every encrypted archive | The private key opens every archive written under it. Locked by the password, so the file alone is an offline guessing target, not a key |
+| **The backup password** (SPEC-705) | Nowhere: typed into the dashboard or `palaia backup-password`, used once to lock the private key, then forgotten | Opens every archive written under it, wherever copies of those went |
 
 The first two rows are the reason the product exists; the rest are the doors
 to them.
@@ -496,6 +498,47 @@ to the hub the installer line is fetched from). The confirm link a device
 shows points at the address the owner last opened the Devices screen at,
 because the hub cannot know its private address otherwise; the screen also
 lists waiting sign-ins, so the owner can approve there without the link.
+
+### 7.7 Backup encryption (SPEC-705)
+
+**Boundary:** an archive leaves the hub (download, a target folder on a
+share, a copy someone makes of either). From that point the hub controls
+nothing, so the archive has to protect itself.
+
+- **Without a password**, an archive is SPEC-604's plain `tar.gz`: the
+  secret store and its key in one file. Unchanged, and the reason SPEC-705
+  makes the first credential wait for a backup password.
+- **With one**, every path (`GET /api/backup`, every backup target, the
+  schedule, `palaia backup`, `palaia_backup_run`) goes through
+  `palaia_hub.backup.ArchivePlan` and writes an age-encrypted archive to the
+  public key. A key file that exists but cannot be read refuses the archive;
+  it never falls back to plain.
+- **The hub cannot read its own archives.** It keeps the private key only
+  under the password (scrypt), and never stores the password; a stolen hub
+  home therefore does not open old archives copied elsewhere either, short
+  of guessing the password. Minimum length 12, as for the owner password.
+- **The password never reaches MCP, a log or an event.** The three routes
+  that take it are admin-session only (403 on a hub without sign-in), read
+  their bodies by hand so no error echoes it, and have no admin tool
+  (`ROUTE_EXCEPTIONS`, kept by the parity test). MCP sees only
+  `backup_password_set`. `backup.password_set` carries `{change}` only.
+- **Restore checks the password before it touches anything** (`palaia
+  restore`): a wrong password exits without creating or clearing the target
+  folder. age authenticates every chunk, so a changed payload fails.
+- **Not protected:** an attacker who has the archive and the password; and
+  an attacker with control of the running hub, who can write later archives
+  to a key of their own (they already hold everything such an archive
+  would). age has no sender authentication: anyone with the public key could
+  build an archive that restores; restoring a file of unknown origin is the
+  owner's decision.
+
+*Enforced by* `server/src/palaia_hub/backup_crypto.py`,
+`server/src/palaia_hub/backup.py` (`ArchivePlan`),
+`server/src/palaia_hub/backup_api.py`, `server/src/palaia_hub/restore.py`.
+*Proven by* `server/tests/backup/test_encrypted_backups.py` (every path,
+restore with and without the password, the real `age` command, MCP) and
+`server/tests/backup/test_backup_password.py` (change, forgot, damaged key
+file, routes, the password never echoed or logged).
 
 ---
 
