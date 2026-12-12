@@ -28,6 +28,7 @@
 | **Stash entries** | `<home>/stash.db` | Hand-off payloads between agents — often the most recent, most specific working context |
 | **The owner password hash** | `<home>/oauth/oauth.sqlite3`, argon2id | Offline cracking → the whole hub |
 | **A browser add-on's profile** (issue #493) | The add-on's own Docker volume `palaia-addon-<key>-data`, at `/data/profile` inside it — outside the hub home, so never in a backup; removed with the add-on | The owner's signed-in sessions on other websites, often stronger than an API token: whoever holds the profile, or the screen, acts as the owner on those sites |
+| **Device keys** (`pld_…`, SPEC-705) | Only on the device (OS keychain or a `0600` file); the hub keeps an argon2id digest in `<home>/devices.sqlite3` | Use the credential gateway with that device's grants, until the owner revokes it. Nothing else: no memory, no tools, no admin |
 | **A downloaded backup archive** | Wherever the owner saved it after `GET /api/backup` (SPEC-604) — outside the hub's control from that point on | Everything in every row above, in one file. Restoring it onto another host impersonates this hub completely |
 
 The first two rows are the reason the product exists; the rest are the doors
@@ -70,7 +71,7 @@ that door in every mode, and in `locked` mode every cloud-entry request is
 refused (403), so a tunnel prepared by the installer leads nowhere until the
 owner turns on Cloud mode.
 
-Seven boundaries, and what each one is:
+Eight boundaries, and what each one is:
 
 | # | Boundary | Who is on the far side | What crosses it |
 |---|---|---|---|
@@ -80,6 +81,7 @@ Seven boundaries, and what each one is:
 | B4 | **Upstreams** | Someone else's MCP server, reached over http or spawned as a `stdio` child | The hub's own credentials go out; that server's tool results come back |
 | B5 | **Marketplace installs** | A container image from a registry | Code that runs on the user's machine |
 | B6 | **The curator** | A model with a narrowed tool profile | Vault content out, proposed vault edits back in |
+| B8 | **The device gateway** (`/gateway/*`, SPEC-705) | A computer that runs `palaia run`, or anyone who can reach the private door or (in Cloud/Open mode) the cloud entry | **In:** sign-in requests with no credential yet, polled device codes, installer downloads, requests carrying a device key. **Out:** one device key per approved sign-in, exactly once; the installers (§7.6) |
 | B7 | **The Telegram connector** (issue #411) | Telegram's servers, and through them anyone who can write into a chat a configured bot is in | **In:** third-party text aimed at an agent, plus (in webhook mode) unauthenticated HTTP from the internet. **Out:** whatever an agent sends to a person's phone, under the hub's bot identity |
 
 The **modes table** (MASTERPLAN §5.5) decides how much of B1–B3 is reachable
@@ -168,6 +170,7 @@ See [§8](#8-accepted-risks-and-open-gaps).
 | `/api/exposure` | tunnel guidance, the public-URL self-test, the hardening checklist | the self-test fetches a caller-supplied address, so it fetches only `https` whose host resolves to public (or Tailscale) addresses — never loopback, private, link-local or metadata ones — connects to the address it checked, reads at most 64 KiB per answer and stops after 20 s in all (`modes/selftest.py`) |
 | `/api/gateway` | tool profiles: which vaults and tools a client sees | |
 | `/api/secrets` | upstream credentials — **write-only**, no read path exists | |
+| `/api/devices` | the Devices screen (SPEC-705): signed-in devices (name, platform, signed in, last use), revoking one, and the confirm page a device's sign-in link opens (approve / deny a pending sign-in by its user code) | gated and CSRF-protected like everything else, so approving a device needs the owner's session; no route returns a device key or a device code (§7.6) |
 | `/api/market` | the marketplace and its install/uninstall flows; the screen of a container add-on that has one (`/api/market/installed/{key}/screen`, a WebSocket, issue #493) | runs containers; the screen is the owner's signed-in browser |
 | `/api/ws-tickets` | one-time tickets that open a WebSocket under `/api/*` (issue #493) | a ticket opens one path once within 30 s; issuing one is a JSON `POST`, gated and held to the cross-site rule like every change |
 | `/api/stash` | the stash mirror | |
@@ -464,6 +467,35 @@ siblings were created under the process umask (world-readable) next to
 `parse_note` never raises on user content (format spec invariant 3). That is
 fuzzed with hypothesis, seeded from the golden conformance corpus, inside a
 stated time budget: `server/tests/security/test_parser_fuzz.py`.
+
+### 7.6 Device sign-in and device keys (B8)
+
+A device signs in once with the RFC 8628 device-authorization flow
+(`server/src/palaia_hub/devices/`): `POST /gateway/v1/device/authorize`
+opens a sign-in for ten minutes, the owner approves or denies it on the
+dashboard's confirm page (`/api/devices/sign-ins/{code}`, owner session and
+CSRF token required), and the device's polls of `POST
+/gateway/v1/device/token` get the key in exactly one answer.
+
+| Threat | Control | Enforced by / proven by |
+|---|---|---|
+| A stranger signs a device in | Only the owner's dashboard session approves; the user code shown on the device and on the confirm page lets the owner compare | `devices/api.py`; `server/tests/devices/test_api.py` (confirm page needs the session and CSRF) |
+| A device code is guessed or replayed | 256-bit random, stored as SHA-256 only, single use, ten minutes; an unknown or used code is a counted failure in the SPEC-205 `gateway-device` bucket | `devices/registry.py`, `modes/rate_limit.py`; `test_registry.py`, `test_api.py` |
+| A device key is guessed | 256-bit random; a refused key is a 401 the `gateway-device` bucket counts, for every route under `/gateway/` | `modes/rate_limit.py`; `test_api.py` |
+| Timing tells which keys exist or were revoked | Every presented value costs one argon2id run: malformed, unknown, revoked or valid (deterministic digest under a per-hub salt is the lookup key, `auth/hashing.py::lookup_hash`); argon2 runs off the event loop on a bounded pool | `devices/registry.py`; `test_registry.py::test_every_kind_of_miss_costs_one_argon2_run` |
+| A stolen hub disk or backup yields device keys | Only the salted argon2id digest is stored | `test_registry.py::test_only_a_digest_of_the_key_is_stored` |
+| A revoked device keeps working | The device row is read on every request, also when the key was remembered as verified; revocation clears the digest | `test_registry.py`, `test_api.py::test_the_owner_revokes_a_device_and_its_key_is_refused_at_once` |
+| The key leaks into logs, events or other responses | It appears only in the one token answer (`Cache-Control: no-store`); events carry the device id, name and platform only | `server/tests/devices/test_canary.py` |
+| Anonymous sign-in requests fill the hub | At most 20 sign-ins wait at once; bodies over 4 KiB are refused | `test_api.py` |
+| A tampered installer download | The installers pin the hub's version, download from that GitHub release (or `PALAIA_DEVICE_DOWNLOAD`), check SHA-256 against the release's checksum list and install nothing on a mismatch; user-level install, no administrator rights; the hub address is quoted so it cannot break out of its string | `devices/install.py`, `devices/scripts/`; `test_install_scripts.py` (sh, dash), `install_ps1_check.ps1` (PowerShell 5.1 and 7, CI) |
+
+Accepted: the checksum list comes from the same release as the file it
+checks, so it proves the download is intact and is the published file, not
+who published it; the trust anchor is the HTTPS connection to GitHub (and
+to the hub the installer line is fetched from). The confirm link a device
+shows points at the address the owner last opened the Devices screen at,
+because the hub cannot know its private address otherwise; the screen also
+lists waiting sign-ins, so the owner can approve there without the link.
 
 ---
 

@@ -1,0 +1,405 @@
+"""Device sign-in over HTTP, the Devices screen's REST, revocation (SPEC-705).
+
+The whole RFC 8628 flow as the device program and the dashboard drive it:
+authorize → pending → slow_down → the owner approves (or denies) on the
+confirm page → the key, once → reuse refused; expiry; sign-out; a revoked
+key refused at once; the events; the SPEC-205 failure limit; and the
+owner session the confirm page needs where sign-in is on.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+from palaia_hub.devices import verify_device_key
+from palaia_hub.devices.registry import MAX_PENDING_SIGN_INS
+from palaia_hub.modes.rate_limit import DEFAULT_LIMIT, FAILED_ATTEMPT_HEADER
+from palaia_hub.oauth.login import CSRF_COOKIE, CSRF_HEADER
+
+from .conftest import OWNER, PASSWORD, PUBLIC_URL, DeviceHub, build_device_hub
+
+AUTHORIZE = "/gateway/v1/device/authorize"
+TOKEN = "/gateway/v1/device/token"
+SIGNOUT = "/gateway/v1/device/signout"
+
+
+def authorize(client: TestClient, name: str = "work laptop", platform: str = "linux-amd64") -> Any:
+    response = client.post(AUTHORIZE, json={"name": name, "platform": platform})
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def poll(client: TestClient, device_code: str) -> Any:
+    return client.post(TOKEN, json={"device_code": device_code})
+
+
+def code_path(user_code: str) -> str:
+    return f"/api/devices/sign-ins/{user_code}"
+
+
+def sign_in_device(hub: DeviceHub, client: TestClient, name: str = "work laptop") -> Any:
+    started = authorize(client, name)
+    assert client.post(code_path(started["user_code"]) + "/approve", json={}).status_code == 200
+    hub.clock.now += 5
+    response = poll(client, started["device_code"])
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+# ----------------------------------------------------------------- authorize
+
+
+def test_authorize_answers_in_the_rfc_8628_shape(hub: DeviceHub) -> None:
+    with TestClient(hub.app, base_url="http://palaia.local:8080") as client:
+        started = authorize(client)
+    assert set(started) == {
+        "device_code",
+        "user_code",
+        "verification_uri",
+        "verification_uri_complete",
+        "expires_in",
+        "interval",
+    }
+    assert started["expires_in"] == 600 and started["interval"] == 5
+    assert len(started["user_code"]) == 9 and started["user_code"][4] == "-"
+    assert started["verification_uri"] == "http://palaia.local:8080/devices/confirm"
+    assert started["verification_uri_complete"] == (
+        f"http://palaia.local:8080/devices/confirm?code={started['user_code']}"
+    )
+
+
+def test_the_confirm_link_points_where_the_owner_opened_the_dashboard(hub: DeviceHub) -> None:
+    with TestClient(hub.app, base_url="http://192.168.1.20") as owner:
+        assert owner.get("/api/devices").status_code == 200
+    with TestClient(hub.app, base_url="http://100.64.0.7") as device:
+        started = authorize(device)
+    assert started["verification_uri"].startswith("http://192.168.1.20/")
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {},
+        {"name": "", "platform": "linux-amd64"},
+        {"name": "x" * 65, "platform": "linux-amd64"},
+        {"name": "bad\x00name", "platform": "linux-amd64"},
+        {"name": "laptop", "platform": "Linux AMD64"},
+        {"name": "laptop"},
+        ["not", "an", "object"],
+    ],
+)
+def test_authorize_refuses_malformed_requests(hub: DeviceHub, body: Any) -> None:
+    with TestClient(hub.app) as client:
+        response = client.post(AUTHORIZE, json=body)
+    assert response.status_code == 400
+    assert response.json()["error"] == "invalid_request"
+
+
+def test_authorize_refuses_an_oversized_body(hub: DeviceHub) -> None:
+    with TestClient(hub.app) as client:
+        response = client.post(
+            AUTHORIZE,
+            content=b'{"name": "' + b"x" * 10_000 + b'"}',
+            headers={"content-type": "application/json"},
+        )
+    assert response.status_code == 400
+
+
+def test_too_many_waiting_sign_ins_are_refused(hub: DeviceHub) -> None:
+    with TestClient(hub.app) as client:
+        for i in range(MAX_PENDING_SIGN_INS):
+            authorize(client, f"device {i}")
+        response = client.post(AUTHORIZE, json={"name": "one more", "platform": "linux-amd64"})
+    assert response.status_code == 429
+    assert response.json()["error"] == "too_many_sign_ins"
+
+
+# ------------------------------------------------------------- the whole flow
+
+
+def test_the_whole_sign_in_flow(hub: DeviceHub) -> None:
+    with TestClient(hub.app) as client:
+        started = authorize(client, "work laptop", "darwin-arm64")
+        code = started["device_code"]
+
+        pending = poll(client, code)
+        assert pending.status_code == 400
+        assert pending.json()["error"] == "authorization_pending"
+
+        hub.clock.now += 1
+        assert poll(client, code).json()["error"] == "slow_down"
+
+        shown = client.get(code_path(started["user_code"])).json()
+        assert shown["name"] == "work laptop" and shown["platform"] == "darwin-arm64"
+        assert shown["state"] == "pending" and shown["requested_at"] == hub.clock.now - 1
+        listed = client.get("/api/devices").json()
+        assert [p["user_code"] for p in listed["pending"]] == [started["user_code"]]
+
+        approved = client.post(code_path(started["user_code"]) + "/approve", json={})
+        assert approved.status_code == 200 and approved.json()["state"] == "approved"
+        assert hub.events == []  # signed in only once the device has its key
+
+        hub.clock.now += 5
+        issued = poll(client, code)
+        assert issued.status_code == 200
+        assert issued.headers["cache-control"] == "no-store"
+        body = issued.json()
+        assert body["device_key"].startswith("pld_") and len(body["device_key"]) == 47
+        device = body["device"]
+        assert device["name"] == "work laptop" and device["platform"] == "darwin-arm64"
+        assert device["id"].startswith("dev_")
+
+        hub.clock.now += 5
+        reused = poll(client, code)
+        assert reused.status_code == 400 and reused.json()["error"] == "expired_token"
+
+        listed = client.get("/api/devices").json()
+    assert listed["pending"] == []
+    assert [(d["id"], d["name"]) for d in listed["devices"]] == [(device["id"], "work laptop")]
+    assert listed["devices"][0]["signed_in_at"] == hub.clock.now - 5
+    assert listed["devices"][0]["last_used_at"] is None
+    assert [e.event for e in hub.events] == ["device.signed_in"]
+    assert hub.events[0].data == {
+        "device": device["id"],
+        "name": "work laptop",
+        "platform": "darwin-arm64",
+    }
+    identity = verify_device_key(hub.home, body["device_key"])
+    assert identity is not None and identity.id == device["id"]
+
+
+def test_a_denied_sign_in(hub: DeviceHub) -> None:
+    with TestClient(hub.app) as client:
+        started = authorize(client)
+        denied = client.post(code_path(started["user_code"]) + "/deny", json={})
+        assert denied.status_code == 200 and denied.json()["state"] == "denied"
+        response = poll(client, started["device_code"])
+        assert response.status_code == 400 and response.json()["error"] == "access_denied"
+        again = client.post(code_path(started["user_code"]) + "/approve", json={})
+        assert again.status_code == 409
+        listed = client.get("/api/devices").json()
+    assert listed["devices"] == [] and hub.events == []
+
+
+def test_an_expired_sign_in(hub: DeviceHub) -> None:
+    with TestClient(hub.app) as client:
+        started = authorize(client)
+        hub.clock.now += 600
+        assert client.get(code_path(started["user_code"])).status_code == 404
+        assert client.post(code_path(started["user_code"]) + "/approve", json={}).status_code == 404
+        response = poll(client, started["device_code"])
+    assert response.status_code == 400 and response.json()["error"] == "expired_token"
+
+
+def test_the_confirm_page_accepts_the_code_as_people_type_it(hub: DeviceHub) -> None:
+    with TestClient(hub.app) as client:
+        started = authorize(client)
+        typed = started["user_code"].replace("-", "").lower()
+        assert client.get(code_path(typed)).status_code == 200
+        assert client.get(code_path("not-a-code")).status_code == 404
+
+
+def test_a_device_code_works_for_its_own_sign_in_only(hub: DeviceHub) -> None:
+    with TestClient(hub.app) as client:
+        first = authorize(client, "first")
+        second = authorize(client, "second")
+        client.post(code_path(first["user_code"]) + "/approve", json={})
+        assert poll(client, second["device_code"]).json()["error"] == "authorization_pending"
+        assert poll(client, first["device_code"]).json()["device"]["name"] == "first"
+
+
+@pytest.mark.parametrize(
+    "body", [{}, {"device_code": ""}, {"device_code": 5}, {"device_code": "x" * 300}]
+)
+def test_token_refuses_malformed_requests(hub: DeviceHub, body: Any) -> None:
+    with TestClient(hub.app) as client:
+        response = client.post(TOKEN, json=body)
+    assert response.status_code == 400 and response.json()["error"] == "invalid_request"
+
+
+# ------------------------------------------------------- sign-out, revocation
+
+
+def test_a_device_signs_itself_out(hub: DeviceHub) -> None:
+    with TestClient(hub.app) as client:
+        key = sign_in_device(hub, client)["device_key"]
+        hub.events.clear()
+        response = client.post(SIGNOUT, headers={"X-Palaia-Device": key})
+        assert response.status_code == 204
+        assert client.post(SIGNOUT, headers={"X-Palaia-Device": key}).status_code == 401
+        assert client.get("/api/devices").json()["devices"] == []
+    assert verify_device_key(hub.home, key) is None
+    assert [(e.event, e.data["by"]) for e in hub.events] == [("device.revoked", "device")]
+
+
+@pytest.mark.parametrize("header", [None, "", "pld_" + "A" * 43, "Bearer something"])
+def test_sign_out_without_a_valid_key_is_refused(hub: DeviceHub, header: str | None) -> None:
+    headers = {} if header is None else {"X-Palaia-Device": header}
+    with TestClient(hub.app) as client:
+        response = client.post(SIGNOUT, headers=headers)
+    assert response.status_code == 401 and response.json()["error"] == "unauthenticated"
+
+
+def test_the_owner_revokes_a_device_and_its_key_is_refused_at_once(hub: DeviceHub) -> None:
+    with TestClient(hub.app) as client:
+        issued = sign_in_device(hub, client)
+        key, device_id = issued["device_key"], issued["device"]["id"]
+        assert verify_device_key(hub.home, key) is not None
+        hub.events.clear()
+        assert client.delete(f"/api/devices/{device_id}").status_code == 204
+        assert verify_device_key(hub.home, key) is None
+        assert client.post(SIGNOUT, headers={"X-Palaia-Device": key}).status_code == 401
+        assert client.delete(f"/api/devices/{device_id}").status_code == 404
+    assert [(e.event, e.data) for e in hub.events] == [
+        (
+            "device.revoked",
+            {"device": device_id, "name": "work laptop", "platform": "linux-amd64", "by": "owner"},
+        )
+    ]
+
+
+def test_last_use_shows_on_the_devices_screen(hub: DeviceHub) -> None:
+    with TestClient(hub.app) as client:
+        device_id = sign_in_device(hub, client)["device"]["id"]
+        hub.clock.now += 100
+        hub.registry.touch(device_id)
+        listed = client.get("/api/devices").json()["devices"]
+    assert listed[0]["last_used_at"] == hub.clock.now
+
+
+# --------------------------------------------------------- "Add a device"
+
+
+def test_add_a_device_shows_one_line_per_system_for_this_address(hub: DeviceHub) -> None:
+    with TestClient(hub.app, base_url="http://palaia.local:8080") as client:
+        add = client.get("/api/devices").json()["add"]
+    assert add == {
+        "hub_url": "http://palaia.local:8080",
+        "unix": "curl -fsSL http://palaia.local:8080/gateway/v1/install.sh | sh",
+        "windows": "irm http://palaia.local:8080/gateway/v1/install.ps1 | iex",
+    }
+
+
+def test_in_cloud_mode_devices_get_the_public_address(tmp_path: Path) -> None:
+    hub = build_device_hub(tmp_path, mode="cloud")
+    try:
+        with TestClient(hub.app, base_url="https://testserver") as client:
+            _sign_in(client)
+            add = client.get("/api/devices").json()["add"]
+            script = client.get("/gateway/v1/install.sh").text
+    finally:
+        assert hub.server is not None
+        hub.server.store.close()
+    assert add["unix"] == f"curl -fsSL {PUBLIC_URL}/gateway/v1/install.sh | sh"
+    assert f"PALAIA_HUB='{PUBLIC_URL}'" in script
+
+
+# ------------------------------------------------- owner session, rate limit
+
+
+def _sign_in(client: TestClient) -> None:
+    client.get("/oauth/login")
+    response = client.post(
+        "/oauth/login",
+        data={
+            "username": OWNER,
+            "password": PASSWORD,
+            "csrf_token": client.cookies[CSRF_COOKIE],
+            "next": "",
+        },
+        follow_redirects=False,
+    )
+    assert response.status_code in (302, 303), response.text
+
+
+def test_the_confirm_page_needs_the_owner_session(tmp_path: Path) -> None:
+    hub = build_device_hub(tmp_path, mode="cloud")
+    try:
+        with TestClient(hub.app, base_url="https://testserver") as client:
+            started = authorize(client)
+            path = code_path(started["user_code"])
+            assert client.get(path).status_code == 401
+            assert client.post(path + "/approve", json={}).status_code == 401
+            assert client.get("/api/devices").status_code == 401
+            _sign_in(client)
+            assert client.post(path + "/approve", json={}).status_code == 403  # no CSRF header
+            csrf = {CSRF_HEADER: client.cookies[CSRF_COOKIE]}
+            assert client.post(path + "/approve", json={}, headers=csrf).status_code == 200
+            hub.clock.now += 5
+            assert poll(client, started["device_code"]).status_code == 200
+    finally:
+        assert hub.server is not None
+        hub.server.store.close()
+
+
+def test_guessing_device_codes_is_throttled_in_its_own_bucket(tmp_path: Path) -> None:
+    hub = build_device_hub(tmp_path, mode="cloud")
+    try:
+        with TestClient(hub.app, base_url="https://testserver") as client:
+            guesses = [poll(client, f"guess-{i}") for i in range(DEFAULT_LIMIT + 2)]
+            # The marker never leaves the hub.
+            assert all(FAILED_ATTEMPT_HEADER.decode() not in g.headers for g in guesses)
+            statuses = [g.status_code for g in guesses]
+            # Same bucket for a refused key on any other gateway route.
+            signout = client.post(SIGNOUT, headers={"X-Palaia-Device": "pld_" + "A" * 43})
+            # The admin surface has its own bucket and is untouched.
+            admin = client.get("/api/devices")
+    finally:
+        assert hub.server is not None
+        hub.server.store.close()
+    assert statuses[:DEFAULT_LIMIT] == [400] * DEFAULT_LIMIT
+    assert set(statuses[DEFAULT_LIMIT:]) == {429}
+    assert signout.status_code == 429
+    assert admin.status_code == 401
+
+
+def test_a_waiting_device_is_never_throttled(tmp_path: Path) -> None:
+    hub = build_device_hub(tmp_path, mode="cloud")
+    try:
+        with TestClient(hub.app, base_url="https://testserver") as client:
+            started = authorize(client)
+            answers = []
+            for _ in range(DEFAULT_LIMIT * 2):
+                answers.append(poll(client, started["device_code"]).json()["error"])
+                hub.clock.now += 0.5
+    finally:
+        assert hub.server is not None
+        hub.server.store.close()
+    assert set(answers) == {"authorization_pending", "slow_down"}
+
+
+def test_refused_device_keys_are_throttled(tmp_path: Path) -> None:
+    hub = build_device_hub(tmp_path, mode="cloud")
+    try:
+        with TestClient(hub.app, base_url="https://testserver") as client:
+            statuses = [
+                client.post(SIGNOUT, headers={"X-Palaia-Device": f"pld_{i:043d}"}).status_code
+                for i in range(DEFAULT_LIMIT + 1)
+            ]
+    finally:
+        assert hub.server is not None
+        hub.server.store.close()
+    assert statuses == [401] * DEFAULT_LIMIT + [429]
+
+
+def test_locked_mode_sends_no_marker(hub: DeviceHub) -> None:
+    with TestClient(hub.app) as client:
+        response = poll(client, "never-issued")
+    assert response.status_code == 400
+    assert FAILED_ATTEMPT_HEADER.decode() not in response.headers
+
+
+def test_the_cloud_entry_refuses_the_devices_screen(tmp_path: Path) -> None:
+    hub = build_device_hub(tmp_path, mode="cloud")
+    try:
+        with TestClient(hub.app, base_url="https://testserver") as client:
+            _sign_in(client)
+            response = client.get("/api/devices", headers={"X-Palaia-Entry": "cloud"})
+    finally:
+        assert hub.server is not None
+        hub.server.store.close()
+    assert response.status_code == 404

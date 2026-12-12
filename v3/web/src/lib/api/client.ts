@@ -780,6 +780,38 @@ export interface EnvelopeDetailResult {
   item: InboxItem;
 }
 
+/** SPEC-705's Devices screen and confirm page — hand-written like the
+ * Telegram types above; mirrors `palaia_hub.devices.api`. No field here can
+ * carry a device key or a device code: the hub never sends either to the
+ * dashboard. Times are epoch seconds. */
+export interface DeviceRow {
+  id: string;
+  name: string;
+  /** `<os>-<arch>`, e.g. `darwin-arm64`. */
+  platform: string;
+  signed_in_at: number;
+  last_used_at: number | null;
+}
+
+export type DeviceSignInState = "pending" | "approved" | "denied" | "used";
+
+export interface DeviceSignIn {
+  /** `ABCD-EFGH`, as the device shows it. */
+  user_code: string;
+  name: string;
+  platform: string;
+  requested_at: number;
+  expires_at: number;
+  state: DeviceSignInState;
+}
+
+export interface DevicesView {
+  devices: DeviceRow[];
+  pending: DeviceSignIn[];
+  /** "Add a device": one line per system, for this hub's address. */
+  add: { hub_url: string; unix: string; windows: string };
+}
+
 /** Issue 439's Telegram panel and issue 463's editor — hand-written for
  * the same reason as the directory/messenger types above. Mirrors
  * `palaia_hub.telegram.dashboard_api` and the `BotCheck`/`RecentMessage`/
@@ -1937,6 +1969,17 @@ export const api = {
   model: () => getJson<ModelView>("/api/model"),
   /** 409 with a plain reason when the tool is not usable or the key is missing. */
   updateModel: (body: ModelUpdate) => putJson<ModelView>("/api/model", body),
+  /** SPEC-705: signed-in devices, sign-ins waiting for the owner, and the
+   * "Add a device" lines. */
+  devices: () => getJson<DevicesView>("/api/devices"),
+  /** Sign a device out at once; its key is refused from the next request. */
+  revokeDevice: (id: string) => deleteRequest(`/api/devices/${seg(id)}`),
+  /** The confirm page: one sign-in by the code the device shows. */
+  deviceSignIn: (code: string) => getJson<DeviceSignIn>(`/api/devices/sign-ins/${seg(code)}`),
+  approveDeviceSignIn: (code: string) =>
+    postJson<DeviceSignIn>(`/api/devices/sign-ins/${seg(code)}/approve`, {}),
+  denyDeviceSignIn: (code: string) =>
+    postJson<DeviceSignIn>(`/api/devices/sign-ins/${seg(code)}/deny`, {}),
   /** The write-only secret store (SPEC-302): the one place a credential
    * travels inbound. The answer confirms *that* it was stored, never what. */
   storeSecret: (name: string, value: string) =>

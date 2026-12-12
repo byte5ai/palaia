@@ -13,6 +13,8 @@ import {
   Automations,
   Backups,
   Clients,
+  DeviceConfirm,
+  Devices,
   Explorer,
   Exposure,
   ImportMemories,
@@ -114,6 +116,14 @@ export const routes: RouteObject[] = [
             ...page("Add-on screen"),
           },
           {
+            // SPEC-705: where a device's sign-in link points. Outside
+            // Settings, so the link stays short and Settings' navigation
+            // lists only its areas.
+            path: "devices/confirm",
+            element: <DeviceConfirm />,
+            ...page("Sign in a device"),
+          },
+          {
             path: "automations",
             element: <Automations />,
             ...page("Automations"),
@@ -127,6 +137,11 @@ export const routes: RouteObject[] = [
                 path: "access",
                 element: <Exposure />,
                 ...page("Access & sign-in"),
+              },
+              {
+                path: "devices",
+                element: <Devices />,
+                ...page("Devices"),
               },
               {
                 path: "backups",
