@@ -103,6 +103,18 @@ capability a user would notice.
   import (for example because the server ran out of memory), it no longer
   starts that import again by itself: the import shows as stopped until you
   continue it. (#911)
+- **Imports pick up cleanly after a full disk or a stop.** An import that
+  stopped after writing some notes keeps the files it had, so starting it
+  again brings in exactly those; more files go into a new import. A full
+  disk while an upload was being unpacked, or while the final report was
+  saved, no longer leaves an import that can never go on: free some space
+  and start it again. (#PRNUM)
+- **Imported files keep their own date, or none.** A file your AI sends
+  without a date, or a zip entry without one, no longer takes the time of
+  the upload as its date, and a single file uploaded in the dashboard keeps
+  the date your computer shows for it. So Mem0 memories with an expiry date
+  are judged as in a direct import instead of being left out as expired.
+  (#PRNUM)
 - **Large OpenViking packages stay within the server's memory.**
   Importing one no longer holds the whole package in memory while the
   links between its memories are worked out. (#914)

@@ -144,6 +144,7 @@ describe("Memories › Import (issue 739, 782)", () => {
       source: "auto",
       filename: "export.zip",
       size: FILE.size,
+      last_modified: FILE.lastModified,
     });
     expect(calls.chunks).toEqual([0, 2, 4]);
     const preview = card.closest(".card") as HTMLElement;

@@ -1720,7 +1720,14 @@ export const api = {
    * the cap, 507 when the hub's disk has no room for it. */
   createImportJob: (
     vaultKey: string,
-    body: { source: string; filename: string; size: number; exported_at?: string },
+    body: {
+      source: string;
+      filename: string;
+      size: number;
+      /** `File.lastModified`: the time a single export file keeps as its own. */
+      last_modified?: number;
+      exported_at?: string;
+    },
   ) => postJson<ImportJob>(`/api/vaults/${seg(vaultKey)}/import/jobs`, body),
   /** Issue 782: one chunk of the upload at `offset`. 409 carries the job,
    * whose `upload_received` says where the upload stands. */
