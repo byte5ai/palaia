@@ -11,9 +11,8 @@ import pytest
 from pydantic import ValidationError
 
 from palaia_hub.app import create_app
-from palaia_hub.config import HubConfig
+from palaia_hub.config import ConfigError, HubConfig, load_config
 from palaia_hub.credentials import CredentialService
-from palaia_hub.credentials.engine import credential_test_seam
 from palaia_hub.credentials.models import Grant
 from palaia_hub.credentials.store import value_secret_name
 from palaia_hub.upstream.secrets import SecretStore, SecretStoreError
@@ -87,19 +86,22 @@ async def test_the_cloud_entry_still_refuses_the_credentials_admin_surface(
     assert response.status_code == 404
 
 
-def test_the_test_seam_is_refused_in_cloud_and_open_mode(tmp_path: Path) -> None:
-    seam = {"host_overrides": {API_HOST: "127.0.0.1:1"}}
-    assert HubConfig(mode="locked", credential_gateway_test=seam).credential_gateway_test
-    for mode in ("cloud", "open"):
-        with pytest.raises(ValidationError, match="credential_gateway_test"):
-            HubConfig(mode=mode, credential_gateway_test=seam)
-    assert credential_test_seam(HubConfig()) is None
-    # Even a config object that slipped past validation gets no seam.
-    config = HubConfig(mode="locked", credential_gateway_test=seam).model_copy(
-        update={"mode": "cloud"}
+@pytest.mark.parametrize("mode", ["locked", "cloud", "open"])
+def test_the_test_seam_is_refused_from_config_in_every_mode(mode: str, tmp_path: Path) -> None:
+    """A test target copied into a real hub's config.yaml must never take effect.
+
+    The seam exists only as a keyword of ``build_production_app``, passed by
+    the test entry point (``tests/credentials/seam_hub.py``); ``palaia
+    serve`` refuses to start with it in its configuration.
+    """
+    seam = {"host_overrides": {API_HOST: "127.0.0.1:1"}, "extra_ca_file": "/tmp/ca.pem"}
+    with pytest.raises(ValidationError, match="credential_gateway_test"):
+        HubConfig(mode=mode, credential_gateway_test=seam)
+    (tmp_path / "config.yaml").write_text(
+        f"mode: {mode}\ncredential_gateway_test:\n  host_overrides:\n    {API_HOST}: 127.0.0.1:1\n"
     )
-    with pytest.raises(ValueError):
-        credential_test_seam(config)
+    with pytest.raises(ConfigError, match="credential_gateway_test"):
+        load_config(tmp_path, create_if_missing=False)
 
 
 # ------------------------------------------------------------ the dashboard surface

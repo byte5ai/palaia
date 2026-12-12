@@ -477,18 +477,34 @@ Controls, in the order a request meets them:
    profile, never on the curator's.
 3. **Binding.** A value is sent only over HTTPS with certificate check, port
    443, to an exact bound host name (no wildcard, no address literal), under
-   a bound path prefix. Dot segments, encoded slashes and userinfo are
-   refused, so an upstream that normalizes paths cannot be walked out of the
-   binding or past a rule.
+   a bound path prefix. The path is first brought to one spelling (escaped
+   unreserved characters decoded, other escapes in upper-case hex, RFC 3986
+   §6.2.2), and that spelling is what binding, rules, daily limits and the
+   service all see, so `/v1/%61dmin` is `/v1/admin` everywhere. Dot
+   segments, encoded slashes and userinfo are refused, so an upstream that
+   normalizes paths cannot be walked out of the binding or past a rule.
+   A test-only seam that redirects bound hosts exists only in code, passed
+   by the tests' own entry point; `palaia serve` refuses a `config.yaml`
+   that names it, in every mode.
 4. **Insertion replaces, never appends.** Every incoming copy of the
    credential's headers is removed and the real value inserted; hop-by-hop
-   headers, `Host` and `X-Palaia-*` are dropped.
+   headers, `Host` and `X-Palaia-*` are dropped. The hub's HTTP client keeps
+   no cookies: one client serves every caller, so a provider's session
+   cookie for one caller can never ride along on another's request.
 5. **Redirects are never followed** with the value; a redirect goes back to
    the caller, and its target gets nothing unless it is bound.
-6. **Echoes are masked** — the exact values, the rendered header values and
-   their base64 and URL-encoded forms, in response headers and body, across
-   chunk boundaries (`Accept-Encoding: identity` is requested so a
-   compressed body cannot hide one).
+6. **Echoes are masked** — every value however short, the rendered header
+   values, each with any of its bytes percent-escaped in either hex case,
+   and their base64 forms, in response header values and body, across chunk
+   boundaries; a response header whose name carries one is dropped.
+   `Accept-Encoding: identity` is requested so a compressed body cannot hide
+   one; gzip and deflate are undone before masking, and an answer in any
+   other encoding is refused (`upstream_encoding`).
+   A response whose `Content-Length` is over the credential's size limit is
+   refused before its headers; one that passes the limit without a length,
+   or breaks off upstream, is cut off with the downstream connection closed
+   and no final chunk, so the caller sees a broken answer, never a short
+   one that looks complete.
 7. **Rules and the journal** — block, allow up to N per day, pause; every use
    and refusal journaled and published (`credential.used`,
    `credential.refused`), metadata only.
@@ -522,7 +538,8 @@ or a device it controls. Rules (block what an agent never needs, limit
 volume) and the journal are the answer, and the docs page says so in plain
 words. A device that is compromised can use its credentials until the owner
 revokes its key. A bound service that echoes a value in a form not listed
-above (another encoding, a substring) is not masked.
+above (a substring, another transformation such as JSON `\u` escapes or
+base64 at another offset) is not masked.
 
 ### 7.4 Everything on disk (A3)
 

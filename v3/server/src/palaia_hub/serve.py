@@ -53,7 +53,7 @@ from .automations import AutomationOutbox, AutomationStore
 from .automations.outbox import OUTBOX_RELATIVE_PATH as AUTOMATIONS_OUTBOX_RELATIVE_PATH
 from .config import HubConfig, config_file_path, palaia_home
 from .credentials import CredentialService, HubDevices
-from .credentials.engine import credential_test_seam
+from .credentials.engine import TestSeam
 from .curator.wiring import STASH_FILENAME, CuratorWiring, build_curator
 from .directory.service import DirectoryService
 from .directory.store import DirectoryStore
@@ -220,6 +220,7 @@ async def build_production_app(
     home: Path | None = None,
     oauth_server: AuthorizationServer | None = None,
     telegram_api: BotApi | None = None,
+    credential_test_seam: TestSeam | None = None,
 ) -> ProductionApp:
     """Assemble the hub's real ``FastAPI`` app: registry, indexes, gateway.
 
@@ -238,6 +239,10 @@ async def build_production_app(
             :class:`~palaia_hub.telegram.api.HttpBotApi`, which opens no
             connection until a bot first needs one; one passed in is the
             caller's to close.
+        credential_test_seam: **tests only** — redirects the credential
+            gateway's bound hosts to a local fake API (SPEC-705). Passed
+            only by the test entry point ``tests/credentials/seam_hub.py``;
+            ``palaia serve`` never passes it, and no configuration can.
     """
     # SPEC-201: the registry's own vault.events.EventBus is what create_app()
     # bridges onto the public event bus — every vault this registry opens
@@ -537,8 +542,8 @@ async def build_production_app(
     )
 
     # SPEC-705: credentials and the gateway, on the same secret store. The
-    # values live there under names no other reader can use; the test-only
-    # seam (`credential_gateway_test`) is refused by HubConfig in cloud/open.
+    # values live there under names no other reader can use. The test-only
+    # seam comes only from the test entry point, never from configuration.
     def _publish_credential_event(event: str, data: dict[str, Any]) -> None:
         publish_from_hook(event_bus, event, data, origin="credentials")
 
@@ -548,7 +553,7 @@ async def build_production_app(
         devices=HubDevices(stash_home),
         publish=_publish_credential_event,
         dashboard_base=dashboard_link_base(config),
-        test_seam=credential_test_seam(config),
+        test_seam=credential_test_seam,
     )
     dynamic_gateway = DynamicGateway(
         gateway_config,
