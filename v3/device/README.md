@@ -1,0 +1,82 @@
+# `palaia` on a device
+
+The program people install on their own machines (laptops, servers, CI
+runners) to use the credentials kept in their palaia hub without ever
+holding them (SPEC-705, "Programs on a device"; language: ADR-009).
+
+```
+palaia signin [--hub URL]      sign this device in (browser or one-time code)
+palaia signout                 sign out and remove the device key
+palaia status                  hub, device, granted credentials (never values)
+palaia run -- COMMAND [ARG…]   run a command that can use the credentials
+palaia version
+```
+
+## How `palaia run` works
+
+1. Fetches `GET /gateway/v1/config` with the device key (`X-Palaia-Device`).
+2. Loads or creates the device CA in the config folder (`ca.pem`,
+   `ca-key.pem` with mode `0600`, `ca.json`). Its X.509 name constraints
+   permit exactly the config's `intercept_hosts` and exclude every IP
+   address; it is replaced when that host set changes or 30 days before it
+   expires.
+3. Starts the helper on `127.0.0.1` on a random port, for as long as the
+   child runs. The proxy URL carries a random per-run password, so other
+   users of the machine cannot use it.
+   - `CONNECT` to an intercepted host: TLS under a leaf from the device CA,
+     HTTP/1.1 only (ALPN), every request sent to `/gateway/v1/forward` with
+     `X-Palaia-Target`; hop-by-hop headers and any `X-Palaia-*` header the
+     program sent are removed. Redirects come back to the program as they
+     are. A refusal (`X-Palaia-Gateway`) also prints one line on stderr.
+   - `CONNECT` to any other host: a plain tunnel, never looked into.
+4. Writes the per-run trust files into a fresh temporary folder (removed
+   after the run): the system's roots plus the device CA, and the device CA
+   alone.
+5. Starts the child with exactly these variables set, everything else
+   inherited:
+   `HTTPS_PROXY`, `https_proxy`, `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`,
+   `CURL_CA_BUNDLE` (roots + CA), `NODE_EXTRA_CA_CERTS` (CA),
+   `NODE_USE_ENV_PROXY=1`, and each granted credential's `env` names with
+   their placeholders.
+6. Passes `SIGINT`, `SIGTERM`, `SIGHUP`, `SIGQUIT`, `SIGUSR1`, `SIGUSR2` on
+   to the child (a Ctrl+C typed at the terminal already reaches it, so it is
+   not sent twice); on Windows the console delivers Ctrl+C to both. Exits
+   with the child's exit code (`128 + n` when a signal ended it); `125` when
+   palaia could not prepare the run, `126`/`127` when the command cannot run
+   or does not exist.
+
+The "system roots" are the file `SSL_CERT_FILE` already names, if set;
+otherwise the OS bundle (Linux: the same files Go's `crypto/x509` reads;
+macOS: `/etc/ssl/cert.pem`, else the system root keychain; Windows: the
+`ROOT` certificate store).
+
+## Where the device key is kept
+
+The OS keychain where one is usable: the macOS Keychain (through
+`/usr/bin/security`, the key never on a command line), Windows Credential
+Manager, the Secret Service of a Linux desktop session (only when the
+default keyring is unlocked; palaia never pops up an unlock prompt).
+Otherwise the file `device-key` (mode `0600`) in the config folder.
+`PALAIA_KEYSTORE=file` or `=keychain` forces one.
+
+Config folder: `PALAIA_DEVICE_DIR`, else the OS's user config folder
+(`~/.config/palaia`, `~/Library/Application Support/palaia`,
+`%AppData%\palaia`).
+
+## Development
+
+```bash
+cd v3/device
+go test -race ./...                    # unit tests, incl. the built binary against the fake hub
+go test -tags e2e -v ./e2e/            # end to end: real clients through `palaia run`
+./build-release.sh 3.1.0 /tmp/out      # the six release binaries + checksums
+```
+
+The e2e suite needs Python (uv), Node, curl, Go and Rust; pick a subset with
+`PALAIA_E2E_CLIENTS=curl,python,node`. It runs against the fake hub in
+`e2e/fakehub` (written from the SPEC-705 build contract) or, with
+`PALAIA_E2E_HUB=real`, against the hub from this checkout.
+
+Dependencies: `github.com/godbus/dbus/v5` (BSD-2-Clause, Secret Service) and
+its `golang.org/x/sys` (BSD-3-Clause). Everything else is the standard
+library.

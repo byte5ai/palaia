@@ -1,0 +1,136 @@
+package run
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"os"
+	"os/exec"
+	"path/filepath"
+
+	"github.com/byte5ai/palaia/v3/device/internal/devca"
+	"github.com/byte5ai/palaia/v3/device/internal/helper"
+	"github.com/byte5ai/palaia/v3/device/internal/hub"
+)
+
+// Exit codes palaia itself uses, as env(1) and shells do.
+const (
+	ExitSetupFailed = 125 // palaia could not prepare the run
+	ExitNotRunnable = 126 // the command exists but cannot run
+	ExitNotFound    = 127 // the command does not exist
+)
+
+// Runner holds what one `palaia run` needs.
+type Runner struct {
+	Hub    *hub.Client
+	Stderr io.Writer
+	// BeforeStart, when set, is called with the child's environment and
+	// trust files; tests use it to look at them.
+	BeforeStart func(env []string, files Files)
+}
+
+// SetupError is a failure before the child started.
+type SetupError struct{ Err error }
+
+func (e *SetupError) Error() string { return e.Err.Error() }
+func (e *SetupError) Unwrap() error { return e.Err }
+
+// Run starts args[0] with args[1:] and returns its exit code.
+func (r *Runner) Run(ctx context.Context, args []string) (int, error) {
+	if len(args) == 0 {
+		return ExitSetupFailed, &SetupError{errors.New("no command given: palaia run -- <command> [arguments]")}
+	}
+	cfg, err := r.Hub.Config(ctx)
+	if err != nil {
+		var apiErr *hub.APIError
+		if errors.As(err, &apiErr) && apiErr.Status == 401 {
+			err = fmt.Errorf("your hub no longer accepts this device's key (it may have been removed in the dashboard); run `palaia signin` again: %w", err)
+		}
+		return ExitSetupFailed, &SetupError{err}
+	}
+	ca, _, err := devca.LoadOrCreate(cfg.InterceptHosts)
+	if err != nil {
+		return ExitSetupFailed, &SetupError{fmt.Errorf("cannot prepare the device certificate: %w", err)}
+	}
+	roots, err := SystemRootsPEM()
+	if err != nil {
+		return ExitSetupFailed, &SetupError{err}
+	}
+	tokenBytes := make([]byte, 24)
+	if _, err := rand.Read(tokenBytes); err != nil {
+		return ExitSetupFailed, &SetupError{err}
+	}
+	h := &helper.Helper{
+		CA:    ca,
+		Hub:   r.Hub,
+		Token: hex.EncodeToString(tokenBytes),
+		Log:   log.New(r.Stderr, "", 0),
+	}
+	if err := h.Start(); err != nil {
+		return ExitSetupFailed, &SetupError{err}
+	}
+	defer h.Close()
+
+	dir, err := os.MkdirTemp("", "palaia-run-")
+	if err != nil {
+		return ExitSetupFailed, &SetupError{err}
+	}
+	defer os.RemoveAll(dir)
+	files := Files{Bundle: filepath.Join(dir, "trust-bundle.pem"), CA: filepath.Join(dir, "palaia-ca.pem")}
+	if err := os.WriteFile(files.Bundle, joinPEM(roots, ca.CertPEM), 0o600); err != nil {
+		return ExitSetupFailed, &SetupError{err}
+	}
+	if err := os.WriteFile(files.CA, ca.CertPEM, 0o600); err != nil {
+		return ExitSetupFailed, &SetupError{err}
+	}
+
+	env := ChildEnv(os.Environ(), h.URL(), files, cfg.Credentials)
+	if r.BeforeStart != nil {
+		r.BeforeStart(env, files)
+	}
+	path, err := lookPath(args[0], env)
+	if err != nil {
+		code := ExitNotFound
+		if errors.Is(err, os.ErrPermission) {
+			code = ExitNotRunnable
+		}
+		return code, &SetupError{fmt.Errorf("cannot run %s: %w", args[0], err)}
+	}
+	cmd := exec.Command(path, args[1:]...)
+	cmd.Args[0] = args[0]
+	cmd.Env = env
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	stop := relaySignals(cmd)
+	defer stop()
+	if err := cmd.Start(); err != nil {
+		code := ExitNotRunnable
+		if errors.Is(err, exec.ErrNotFound) || errors.Is(err, os.ErrNotExist) {
+			code = ExitNotFound
+		}
+		return code, &SetupError{fmt.Errorf("cannot run %s: %w", args[0], err)}
+	}
+	started(cmd)
+	err = cmd.Wait()
+	return exitCode(cmd, err), nil
+}
+
+// lookPath finds the command on the child's PATH.
+func lookPath(name string, env []string) (string, error) {
+	if filepath.Base(name) != name {
+		return name, nil
+	}
+	for _, kv := range env {
+		if len(kv) > 5 && (kv[:5] == "PATH=" || kv[:5] == "Path=") {
+			old := os.Getenv("PATH")
+			_ = os.Setenv("PATH", kv[5:])
+			p, err := exec.LookPath(name)
+			_ = os.Setenv("PATH", old)
+			return p, err
+		}
+	}
+	return exec.LookPath(name)
+}

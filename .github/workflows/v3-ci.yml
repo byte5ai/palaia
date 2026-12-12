@@ -57,6 +57,7 @@ jobs:
       docs_site: ${{ steps.filter.outputs.docs_site }}
       mcpb: ${{ steps.filter.outputs.mcpb }}
       sdk: ${{ steps.filter.outputs.sdk }}
+      device: ${{ steps.filter.outputs.device }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -87,6 +88,13 @@ jobs:
               - '.github/workflows/v3-*.yml'
             sdk:
               - 'v3/sdk/**'
+              - '.github/workflows/v3-*.yml'
+            # SPEC-705: the `palaia` device program (Go) and the hub code its
+            # end-to-end run talks to.
+            device:
+              - 'v3/device/**'
+              - 'v3/server/src/palaia_hub/credentials/**'
+              - 'v3/server/src/palaia_hub/devices/**'
               - '.github/workflows/v3-*.yml'
 
   python:
@@ -286,6 +294,103 @@ jobs:
       # deliverable #3) scans the committed Markdown directly, so it runs in
       # the `python` lane above, via server/tests/docs_site/.
 
+  device:
+    # SPEC-705: the `palaia` device program's own tests on every OS it ships
+    # for. On macOS and Windows the real keychain round trip runs too.
+    needs: changes
+    if: ${{ needs.changes.outputs.device == 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macrunner, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: v3/device
+    env:
+      PALAIA_TEST_OS_KEYCHAIN: ${{ matrix.os != 'ubuntu-24.04' && '1' || '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: v3/device/go.mod
+          cache-dependency-path: v3/device/go.sum
+
+      - name: gofmt
+        if: runner.os == 'Linux'
+        run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: go test
+        # The race detector needs cgo, which the Windows runner lacks.
+        run: go test ${{ runner.os != 'Windows' && '-race' || '' }} -count=1 ./...
+
+      - name: the release build works for every OS and CPU
+        if: runner.os == 'Linux'
+        run: ./build-release.sh 0.0.0-ci "${RUNNER_TEMP}/palaia-release"
+
+  device-e2e:
+    # SPEC-705 acceptance criteria for programs on a device: the built
+    # `palaia` binary, a hub and real HTTP clients (Python SDK and requests,
+    # Node SDK and fetch, curl, Go; Rust on Linux), the unbound host
+    # that bypasses the hub and the forged certificate the clients refuse.
+    # Runs only when the device program or the hub code it talks to changed.
+    needs: changes
+    if: ${{ needs.changes.outputs.device == 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            clients: all
+          - os: macrunner
+            clients: curl,python,node,go
+          - os: windows-2025
+            clients: curl,python,node,go
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: v3/device/go.mod
+          cache-dependency-path: v3/device/go.sum
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        with:
+          version: "0.8.x"
+          enable-cache: true
+          cache-dependency-glob: "v3/uv.lock"
+
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '26'
+
+      - name: e2e (clients ${{ matrix.clients }})
+        working-directory: v3/device
+        env:
+          PALAIA_E2E_CLIENTS: ${{ matrix.clients }}
+          PALAIA_E2E_STRICT: '1'
+          PALAIA_E2E_CACHE: ${{ runner.temp }}/palaia-e2e
+        run: go test -tags e2e -count=1 -v ./e2e/
+
+      - name: what Gatekeeper does with a downloaded binary (macOS)
+        # SPEC-705 ships the macOS binaries unsigned and not notarized. This
+        # step downloads one the way the install script does (curl) and
+        # records what macOS does with it, so the PR's claim stays checked.
+        if: runner.os == 'macOS'
+        working-directory: v3/device
+        run: ./gatekeeper-check.sh "${RUNNER_TEMP}/gatekeeper"
+
   # Issue #487: the required check on `main`. It always reports, whatever
   # the paths: it fails if any lane failed or was cancelled, and passes when
   # every lane passed or was skipped because its area was untouched.
@@ -297,7 +402,7 @@ jobs:
   # test_release_workflow.py checks that.
   required:
     name: v3-ci-required
-    needs: [changes, python, sdk, mcpb, web, docs-site]
+    needs: [changes, python, sdk, mcpb, web, docs-site, device, device-e2e]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

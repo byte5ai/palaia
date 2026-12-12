@@ -1,0 +1,432 @@
+//go:build e2e
+
+// Package e2e runs the real `palaia` binary against a hub (the fake from
+// the build contract, or the real hub with PALAIA_E2E_HUB=real) and real
+// HTTP clients: SPEC-705's acceptance criteria for programs on a device.
+//
+//	go test -tags e2e ./e2e/ -v
+//
+// PALAIA_E2E_CLIENTS=curl,python,node picks clients (default all: python,
+// node, curl, go, rust); PALAIA_E2E_STRICT=1 fails instead of skipping a
+// client whose runtime is missing; PALAIA_E2E_LINUX_ONLY tests (unbound
+// storage host, forged certificate) need *.localhost to resolve to
+// loopback, which they check first.
+package e2e
+
+import (
+	"bufio"
+	"bytes"
+	"crypto/x509"
+	"io/fs"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/byte5ai/palaia/v3/device/internal/devca"
+	"github.com/byte5ai/palaia/v3/device/internal/state"
+)
+
+var palaiaBin string
+
+func TestMain(m *testing.M) {
+	dir, err := os.MkdirTemp("", "palaia-e2e-bin-")
+	if err != nil {
+		panic(err)
+	}
+	palaiaBin = filepath.Join(dir, exe("palaia"))
+	build := exec.Command("go", "build", "-o", palaiaBin, "../cmd/palaia")
+	build.Stdout, build.Stderr = os.Stdout, os.Stderr
+	if err := build.Run(); err != nil {
+		panic("building palaia: " + err.Error())
+	}
+	code := m.Run()
+	_ = os.RemoveAll(dir)
+	os.Exit(code)
+}
+
+func poolOf(t *testing.T, caPEM []byte) *x509.CertPool {
+	p := x509.NewCertPool()
+	if !p.AppendCertsFromPEM(caPEM) {
+		t.Fatal("bad CA PEM")
+	}
+	return p
+}
+
+// device is one signed-in device: its own HOME and config folder.
+type device struct {
+	home, cfg string
+	env       []string
+}
+
+func newDevice(t *testing.T, rootsFile string) *device {
+	home := t.TempDir()
+	d := &device{home: home, cfg: filepath.Join(home, "palaia-config")}
+	keep := []string{"PATH", "Path", "SYSTEMROOT", "SystemRoot", "TEMP", "TMP", "TMPDIR", "COMSPEC", "PATHEXT",
+		"WINDIR", "LANG", "LC_ALL", "PROGRAMFILES", "LOCALAPPDATA", "USERPROFILE", "GOCACHE", "GOPATH", "GOMODCACHE",
+		"CARGO_HOME", "RUSTUP_HOME", "UV_CACHE_DIR", "XDG_RUNTIME_DIR"}
+	for _, k := range keep {
+		if v, ok := os.LookupEnv(k); ok {
+			d.env = append(d.env, k+"="+v)
+		}
+	}
+	d.env = append(d.env,
+		"HOME="+home, "XDG_CONFIG_HOME="+filepath.Join(home, ".config"), "APPDATA="+filepath.Join(home, "AppData"),
+		state.DirEnv+"="+d.cfg, "PALAIA_KEYSTORE=file", "PALAIA_NO_BROWSER=1",
+		// The device's "system roots" are the test PKI's root.
+		"SSL_CERT_FILE="+rootsFile,
+	)
+	return d
+}
+
+func (d *device) cmd(args ...string) *exec.Cmd {
+	c := exec.Command(palaiaBin, args...)
+	c.Env = d.env
+	c.Dir = d.home
+	return c
+}
+
+var codeRE = regexp.MustCompile(`enter the code ([A-Z0-9]{4}-[A-Z0-9]{4})`)
+
+func (d *device) signin(t *testing.T, hub hubUnderTest) {
+	t.Helper()
+	c := d.cmd("signin", "--hub", hub.URL(), "--name", "e2e-device")
+	out, err := c.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var errBuf bytes.Buffer
+	c.Stderr = &errBuf
+	if err := c.Start(); err != nil {
+		t.Fatal(err)
+	}
+	var all strings.Builder
+	sc := bufio.NewScanner(out)
+	approved := false
+	for sc.Scan() {
+		line := sc.Text()
+		all.WriteString(line + "\n")
+		if m := codeRE.FindStringSubmatch(line); m != nil && !approved {
+			hub.Approve(t, m[1])
+			approved = true
+		}
+	}
+	done := make(chan error, 1)
+	go func() { done <- c.Wait() }()
+	select {
+	case err := <-done:
+		if err != nil || !approved {
+			t.Fatalf("signin failed (%v):\n%s\n%s", err, all.String(), errBuf.String())
+		}
+	case <-time.After(60 * time.Second):
+		_ = c.Process.Kill()
+		t.Fatalf("signin hung:\n%s", all.String())
+	}
+	if !strings.Contains(all.String(), "This device is signed in") {
+		t.Fatalf("signin output:\n%s", all.String())
+	}
+}
+
+type result struct {
+	code           int
+	stdout, stderr string
+}
+
+func (d *device) run(t *testing.T, dir string, extraEnv []string, args ...string) result {
+	t.Helper()
+	c := d.cmd(append([]string{"run", "--"}, args...)...)
+	c.Env = append(c.Env, extraEnv...)
+	if dir != "" {
+		c.Dir = dir
+	}
+	var o, e bytes.Buffer
+	c.Stdout, c.Stderr = &o, &e
+	if err := c.Start(); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- c.Wait() }()
+	select {
+	case <-done:
+	case <-time.After(120 * time.Second):
+		_ = c.Process.Kill()
+		t.Fatalf("palaia run hung: %v\n%s\n%s", args, o.String(), e.String())
+	}
+	return result{c.ProcessState.ExitCode(), o.String(), e.String()}
+}
+
+// noCanary fails when a real value shows up in text.
+func noCanary(t *testing.T, where, text string) {
+	t.Helper()
+	for _, v := range []string{realKeyID, realSecret} {
+		if strings.Contains(text, v) {
+			t.Errorf("%s contains the real credential value %q", where, v)
+		}
+	}
+}
+
+func localhostResolves(name string) bool {
+	addrs, err := net.LookupHost(name)
+	if err != nil {
+		return false
+	}
+	for _, a := range addrs {
+		if ip := net.ParseIP(a); ip != nil && ip.IsLoopback() {
+			return true
+		}
+	}
+	return false
+}
+
+func TestDeviceProgram(t *testing.T) {
+	pki := newTestCA(t)
+	rootsFile := filepath.Join(t.TempDir(), "roots.pem")
+	if err := os.WriteFile(rootsFile, pki.pem, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	api, apiSeen := fakeAPI(t, pki, boundHost)
+	hub := startHub(t, api.Listener.Addr().String(), pki.pem)
+
+	clients := allClients(t)
+	if len(clients) == 0 {
+		t.Fatal("no client could be set up")
+	}
+
+	dev := newDevice(t, rootsFile)
+	dev.signin(t, hub)
+
+	t.Run("environment shows only placeholders", func(t *testing.T) {
+		var args []string
+		if runtime.GOOS == "windows" {
+			args = []string{"cmd", "/c", "set"}
+		} else {
+			args = []string{"env"}
+		}
+		r := dev.run(t, "", nil, args...)
+		if r.code != 0 {
+			t.Fatalf("exit %d: %s", r.code, r.stderr)
+		}
+		env := map[string]string{}
+		for _, line := range strings.Split(strings.ReplaceAll(r.stdout, "\r\n", "\n"), "\n") {
+			k, v, _ := strings.Cut(line, "=")
+			env[strings.ToUpper(k)] = v
+		}
+		for k, want := range map[string]string{
+			"HF_KEY": placeholder, "HF_CREDENTIALS": placeholder,
+			"HF_API_KEY": "palaia-higgsfield-api", "HF_API_SECRET": "palaia", "NODE_USE_ENV_PROXY": "1",
+		} {
+			if env[k] != want {
+				t.Errorf("%s=%q, want %q", k, env[k], want)
+			}
+		}
+		proxy := env["HTTPS_PROXY"]
+		if !regexp.MustCompile(`^http://palaia:[0-9a-f]{48}@127\.0\.0\.1:\d+$`).MatchString(proxy) {
+			t.Errorf("HTTPS_PROXY=%q", proxy)
+		}
+		if runtime.GOOS != "windows" && !strings.Contains(r.stdout, "\nhttps_proxy="+proxy) {
+			t.Errorf("https_proxy missing or different:\n%s", r.stdout)
+		}
+		bundle := env["SSL_CERT_FILE"]
+		if bundle == "" || env["REQUESTS_CA_BUNDLE"] != bundle || env["CURL_CA_BUNDLE"] != bundle {
+			t.Errorf("trust bundle variables differ: %q %q %q", bundle, env["REQUESTS_CA_BUNDLE"], env["CURL_CA_BUNDLE"])
+		}
+		if env["NODE_EXTRA_CA_CERTS"] == "" || env["NODE_EXTRA_CA_CERTS"] == bundle {
+			t.Errorf("NODE_EXTRA_CA_CERTS=%q", env["NODE_EXTRA_CA_CERTS"])
+		}
+		// The trust files exist only while the run lasts.
+		for _, f := range []string{bundle, env["NODE_EXTRA_CA_CERTS"]} {
+			if _, err := os.Stat(f); !os.IsNotExist(err) {
+				t.Errorf("%s still exists after the run (%v)", f, err)
+			}
+		}
+		noCanary(t, "the environment", r.stdout)
+	})
+
+	for _, c := range clients {
+		t.Run("api/"+c.name, func(t *testing.T) {
+			before := apiSeen.count()
+			r := dev.run(t, c.dir, nil, c.api("https://"+boundHost+"/v1/motions")...)
+			noCanary(t, "the program's output", r.stdout+r.stderr)
+			if r.code != 0 {
+				t.Fatalf("exit %d\nstdout:\n%s\nstderr:\n%s", r.code, r.stdout, r.stderr)
+			}
+			if !strings.Contains(r.stdout, "ENV HF_KEY="+placeholder) {
+				t.Errorf("the program did not see the placeholder:\n%s", r.stdout)
+			}
+			if !strings.Contains(r.stdout, apiMarker) {
+				t.Errorf("the program did not get the fake API's answer:\n%s", r.stdout)
+			}
+			got := apiSeen.all()[before:]
+			if len(got) == 0 {
+				t.Fatal("the fake API saw no request")
+			}
+			for _, s := range got {
+				for name, vals := range s.Header {
+					for _, v := range vals {
+						if strings.Contains(v, "palaia") {
+							t.Errorf("the fake API got a placeholder in %s: %q", name, v)
+						}
+					}
+				}
+				switch c.header {
+				case "authorization":
+					if want := "Key " + realKeyID + ":" + realSecret; s.Header.Get("Authorization") != want {
+						t.Errorf("%s %s: Authorization=%q, want the real value", s.Method, s.Path, s.Header.Get("Authorization"))
+					}
+				case "hf-headers":
+					if s.Header.Get("hf-api-key") != realKeyID || s.Header.Get("hf-secret") != realSecret {
+						t.Errorf("%s %s: hf-api-key/hf-secret not the real values: %v", s.Method, s.Path, s.Header)
+					}
+				}
+			}
+		})
+	}
+
+	// The two Linux criteria need host names that resolve to this machine
+	// without touching /etc/hosts; *.localhost does (RFC 6761).
+	const storageHost, controlHost, evilHost = "storage.palaia-e2e.localhost", "control.palaia-e2e.localhost", "evil.palaia-e2e.localhost"
+	localOK := localhostResolves(storageHost)
+
+	t.Run("unbound host bypasses the gateway", func(t *testing.T) {
+		if !localOK {
+			t.Skip("*.localhost does not resolve to loopback here")
+		}
+		storage, storageSeen := plainTLSServer(t, pki.leaf(t, storageHost), "storage-answer-77")
+		url := "https://" + storageHost + ":" + port(storage) + "/bucket/object"
+		for _, c := range clients {
+			if c.get == nil || !c.trustsBundle {
+				continue
+			}
+			t.Run(c.name, func(t *testing.T) {
+				before, apiBefore := storageSeen.count(), apiSeen.count()
+				r := dev.run(t, c.dir, nil, c.get(url)...)
+				if r.code != 0 || !strings.Contains(r.stdout, "storage-answer-77") {
+					t.Fatalf("exit %d\n%s\n%s", r.code, r.stdout, r.stderr)
+				}
+				got := storageSeen.all()[before:]
+				if len(got) != 1 {
+					t.Fatalf("storage saw %d requests", len(got))
+				}
+				host, _, _ := net.SplitHostPort(got[0].RemoteAddr)
+				if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() {
+					t.Errorf("storage saw the request from %s", got[0].RemoteAddr)
+				}
+				for name := range got[0].Header {
+					if strings.HasPrefix(strings.ToLower(name), "x-palaia") {
+						t.Errorf("storage got hub header %s", name)
+					}
+				}
+				// Untouched: the program's own header, placeholder and all.
+				if got[0].Header.Get("Authorization") != "Key "+placeholder {
+					t.Errorf("storage got Authorization=%q", got[0].Header.Get("Authorization"))
+				}
+				if apiSeen.count() != apiBefore {
+					t.Error("the bound API saw a request meant for storage")
+				}
+				if fh, ok := hub.(fakeHub); ok {
+					for _, f := range fh.Forwards() {
+						if strings.Contains(f.Target, storageHost) {
+							t.Errorf("the hub forwarded %s", f.Target)
+						}
+					}
+				}
+			})
+		}
+	})
+
+	t.Run("forged certificate outside the name constraints is rejected", func(t *testing.T) {
+		if !localOK {
+			t.Skip("*.localhost does not resolve to loopback here")
+		}
+		// Load the device's own CA (and key) from its config folder.
+		t.Setenv(state.DirEnv, dev.cfg)
+		ca, created, err := devca.LoadOrCreate([]string{boundHost})
+		if err != nil || created {
+			t.Fatalf("device CA: created=%v err=%v", created, err)
+		}
+		forgedLeaf, err := ca.Sign(evilHost, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		forged, forgedSeen := plainTLSServer(t, *forgedLeaf, "forged-answer")
+		control, _ := plainTLSServer(t, pki.leaf(t, controlHost), "control-answer")
+		for _, c := range clients {
+			if c.get == nil {
+				continue
+			}
+			t.Run(c.name, func(t *testing.T) {
+				if c.trustsBundle {
+					// Control: the same route with a certificate from a
+					// trusted root works, so a refusal below is the
+					// name constraint and nothing else.
+					r := dev.run(t, c.dir, nil, c.get("https://"+controlHost+":"+port(control)+"/")...)
+					if r.code != 0 || !strings.Contains(r.stdout, "control-answer") {
+						t.Fatalf("control failed: exit %d\n%s\n%s", r.code, r.stdout, r.stderr)
+					}
+				}
+				before := forgedSeen.count()
+				r := dev.run(t, c.dir, nil, c.get("https://"+evilHost+":"+port(forged)+"/")...)
+				if r.code == 0 || strings.Contains(r.stdout, "forged-answer") || forgedSeen.count() != before {
+					t.Fatalf("the forged certificate was accepted: exit %d\n%s\n%s", r.code, r.stdout, r.stderr)
+				}
+				why := firstLine(r.stdout, "ERROR", "ANSWER")
+				if !regexp.MustCompile(`(?i)subtree|constraint|not permitted`).MatchString(why) {
+					t.Errorf("refused, but not for the name constraint: %s", why)
+				}
+				t.Logf("refused as expected: %s", why)
+			})
+		}
+	})
+
+	t.Run("no real value on the device", func(t *testing.T) {
+		var scanned int
+		_ = filepath.WalkDir(dev.home, func(p string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return nil
+			}
+			raw, err := os.ReadFile(p)
+			if err == nil {
+				scanned++
+				noCanary(t, p, string(raw))
+			}
+			return nil
+		})
+		if scanned == 0 {
+			t.Fatal("scanned no files")
+		}
+		if runtime.GOOS != "windows" {
+			info, err := os.Stat(filepath.Join(dev.cfg, "ca-key.pem"))
+			if err != nil || info.Mode().Perm() != 0o600 {
+				t.Errorf("ca-key.pem mode: %v %v", info, err)
+			}
+			info, err = os.Stat(filepath.Join(dev.cfg, "device-key"))
+			if err != nil || info.Mode().Perm() != 0o600 {
+				t.Errorf("device-key mode: %v %v", info, err)
+			}
+		}
+	})
+
+	t.Run("a revoked device is refused at once", func(t *testing.T) {
+		hub.RevokeDevices(t)
+		r := dev.run(t, "", nil, "go", "version")
+		if r.code != 125 || !strings.Contains(r.stderr, "palaia signin") {
+			t.Fatalf("exit %d\n%s", r.code, r.stderr)
+		}
+	})
+}
+
+func firstLine(s string, prefixes ...string) string {
+	for _, line := range strings.Split(s, "\n") {
+		for _, p := range prefixes {
+			if strings.HasPrefix(line, p) {
+				return line
+			}
+		}
+	}
+	return strings.TrimSpace(s)
+}

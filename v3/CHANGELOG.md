@@ -12,6 +12,19 @@ capability a user would notice.
 
 ## Unreleased
 
+### Credentials
+
+- **Use your hub's credentials from programs on your own machines.** The
+  new `palaia` command for macOS, Linux and Windows signs a machine in to
+  your hub once (approve it in the dashboard, in the browser or with a
+  short code). After that, `palaia run -- <command>` starts any script or
+  tool so that it can call the services your hub keeps credentials for:
+  the program sees only a stand-in value, and your hub puts the real key
+  into each request on its way out. Calls to every other address go out
+  directly, as before. The command is a single download with nothing to
+  install first; its key is kept in the system's keychain where there is
+  one. (#PR_DEVICE)
+
 ### Add-ons
 
 - **A second official add-on: Finance.** Add-ons › Browse offers it. It
