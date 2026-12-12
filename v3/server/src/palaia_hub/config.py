@@ -1127,6 +1127,24 @@ class BackupSettings(BaseModel):
         return self
 
 
+class CredentialGatewayTestSettings(BaseModel):
+    """**Test-only** redirection of the credential gateway (SPEC-705).
+
+    Lets end-to-end tests run the gateway against a local fake API with a
+    real certificate, without DNS or the internet: ``host_overrides`` maps a
+    bound host name to the ``address:port`` the gateway connects to instead
+    (the host name still goes into TLS and the ``Host`` header), and
+    ``extra_ca_file`` is trusted next to the system's CAs. Off unless set,
+    and refused in ``cloud`` and ``open`` mode — a hub reachable from the
+    internet must send credentials to the real hosts only.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    host_overrides: dict[str, str] = Field(default_factory=dict)
+    extra_ca_file: str | None = None
+
+
 class HubConfig(BaseModel):
     """Validated hub configuration, merged from defaults/file/env."""
 
@@ -1197,6 +1215,18 @@ class HubConfig(BaseModel):
     #: its token, exactly as an upstream does. See
     #: :class:`palaia_hub.telegram.models.TelegramSettings`.
     telegram: TelegramSettings | None = None
+    #: Test-only (SPEC-705): see :class:`CredentialGatewayTestSettings`.
+    credential_gateway_test: CredentialGatewayTestSettings | None = None
+
+    @model_validator(mode="after")
+    def _check_credential_gateway_test(self) -> HubConfig:
+        if self.credential_gateway_test is not None and self.mode in ("cloud", "open"):
+            raise ValueError(
+                "credential_gateway_test is for automated tests only and would send "
+                f"credentials to other addresses; it is refused in mode '{self.mode}'. "
+                "Fix: remove credential_gateway_test from config.yaml."
+            )
+        return self
 
     @model_validator(mode="after")
     def _check_telegram_references(self) -> HubConfig:

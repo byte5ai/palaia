@@ -16,6 +16,10 @@ Now it checks what Cloud mode promises, each with its own result:
   token gets 401 with a ``Bearer`` challenge, as every MCP client expects. A
   redirect there fails: Claude's connector check does not follow one
   (issue #705).
+* **gateway** — the credential gateway for devices (SPEC-705) answers:
+  ``/gateway/v1/config`` without a device key gets 401 with the gateway's
+  own ``unauthenticated`` refusal, so a device outside the owner's network
+  reaches it through this address.
 * **admin_private** / **dashboard_private** — ``/api/info`` and ``/`` are
   refused (404 or 403, as the cloud entry answers them). A redirect, a
   sign-in prompt, an error or no answer does not prove they stay private, so
@@ -72,7 +76,9 @@ Resolver = Callable[[str, int], Awaitable[list[str]]]
 #: What a check found, or why the whole test stopped, as a stable code. Its
 #: ``params`` (all strings) carry the values the sentence names:
 #:
-#: * ``signin_found`` — issuer; ``ai_connection_answers``; ``stays_private``.
+#: * ``signin_found`` — issuer; ``ai_connection_answers``; ``stays_private``;
+#:   ``gateway_answers``.
+#: * ``gateway_not_answering`` — url, status.
 #: * ``redirected`` — url, location; ``cloud_access_off``;
 #:   ``wrong_status`` — url, status; ``not_signin_details`` — url;
 #:   ``other_issuer`` — url, seen (may be empty), issuer.
@@ -89,6 +95,8 @@ Resolver = Callable[[str, int], Awaitable[list[str]]]
 SelfTestCode = Literal[
     "signin_found",
     "ai_connection_answers",
+    "gateway_answers",
+    "gateway_not_answering",
     "stays_private",
     "redirected",
     "cloud_access_off",
@@ -188,6 +196,7 @@ async def check_public_url(
     issuer: str | None = None,
     profile: str | None = "default",
     mode: str = "cloud",
+    gateway: bool = False,
     client: httpx.AsyncClient | None = None,
     timeout: float = _DEFAULT_TIMEOUT_SECONDS,
     overall_timeout: float = _OVERALL_TIMEOUT_SECONDS,
@@ -201,6 +210,8 @@ async def check_public_url(
         profile: the profile whose MCP endpoint to probe.
         mode: in ``open`` the dashboard is public by design, so the two
             "stays private" checks are skipped.
+        gateway: check that the credential gateway for devices answers
+            (SPEC-705).
         client: an existing :class:`httpx.AsyncClient` (tests wire one to a
             mock or in-process transport); omitted, one is opened for this call.
         resolve: how the host name is looked up (tests pass a fixed answer).
@@ -329,6 +340,13 @@ async def check_public_url(
                 checks.append(SelfTestCheck("mcp", False, got.detail, got.code, got.params))
                 return _result(base, checks, first_status, latency_ms)
             checks.append(_check_mcp(url, got))
+        if gateway:
+            url = f"{base}/gateway/v1/config"
+            got = await fetch(url)
+            if isinstance(got, _NoAnswer):
+                checks.append(SelfTestCheck("gateway", False, got.detail, got.code, got.params))
+            else:
+                checks.append(_check_gateway(url, got))
         if mode != "open":
             url = f"{base}/api/info"
             got = await fetch(url)
@@ -440,6 +458,27 @@ def _check_mcp(url: str, response: httpx.Response) -> SelfTestCheck:
         False,
         f"{url} answered HTTP {response.status_code} instead of asking an AI app to sign in.",
         "no_sign_in_request",
+        {"url": url, "status": str(response.status_code)},
+    )
+
+
+def _check_gateway(url: str, response: httpx.Response) -> SelfTestCheck:
+    if response.status_code == 401 and response.headers.get("x-palaia-gateway") == "refused":
+        return SelfTestCheck(
+            "gateway",
+            True,
+            "the credential gateway answers and asks devices to sign in.",
+            "gateway_answers",
+        )
+    if response.status_code == 403 and "cloud_access_off" in response.text:
+        return _cloud_access_off("gateway")
+    return SelfTestCheck(
+        "gateway",
+        False,
+        f"{url} answered HTTP {response.status_code} instead of palaia's credential gateway. "
+        "Fix: point the tunnel at palaia's cloud entry (port 8422 on the server), which "
+        "passes /gateway to the hub.",
+        "gateway_not_answering",
         {"url": url, "status": str(response.status_code)},
     )
 

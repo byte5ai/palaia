@@ -167,6 +167,16 @@ def test_an_unfilled_user_template_is_reported_a_filled_one_imported() -> None:
     assert isinstance(mapped["b/USER.md"], MappedNote)
 
 
+def test_a_user_file_with_real_content_below_the_untouched_example_is_imported() -> None:
+    template = (HOME / "workspace-ops" / "USER.md").read_text(encoding="utf-8")
+    added = template + "\n- Prefer short answers in German.\n"
+    crlf = template.replace("\n", "\r\n")
+    mapped = _map("openclaw", {"a/USER.md": added, "b/USER.md": "\ufeff" + crlf})
+    assert isinstance(mapped["a/USER.md"], MappedNote)
+    assert "Prefer short answers in German." in mapped["a/USER.md"].body
+    assert mapped["b/USER.md"] == SkippedItem("b/USER.md", USER_TEMPLATE_REASON)
+
+
 def test_a_personal_user_file_is_a_person_note_of_its_profile() -> None:
     path = "workspace/users/0b7f2c8e/USER.md"
     note = _map("openclaw", {path: "- Prefer tables.\n"})[path]

@@ -35,6 +35,19 @@ from pydantic import BaseModel, ConfigDict, Field
 EntryKind = Literal["remote", "container", "mcpb", "skill", "plugin"]
 Provenance = Literal["curated", "manual"]
 SourceLocatorType = Literal["image", "url"]
+#: The source locator rc15 and earlier accepted for a registry listing. A
+#: stored entry (a manual row, a curated index or its last verified copy on
+#: disk) may still carry it; such an entry is left out on read rather than
+#: failing the whole marketplace (rc16 review).
+ABOLISHED_LOCATOR = "registry_ref"
+
+
+def is_abolished_entry(raw: Any) -> bool:
+    """Whether a stored entry points at a listing of the official MCP
+    registry, which palaia no longer offers (owner decision 2026-12-12,
+    SPEC-303)."""
+    source = raw.get("source") if isinstance(raw, dict) else None
+    return isinstance(source, dict) and source.get("type") == ABOLISHED_LOCATOR
 
 
 class SourceLocator(BaseModel):
@@ -100,6 +113,7 @@ class ManualEntryCreate(BaseModel):
 
 
 __all__ = [
+    "ABOLISHED_LOCATOR",
     "ContainerRuntime",
     "EntryKind",
     "ManualEntryCreate",
@@ -107,4 +121,5 @@ __all__ = [
     "Provenance",
     "SourceLocator",
     "SourceLocatorType",
+    "is_abolished_entry",
 ]

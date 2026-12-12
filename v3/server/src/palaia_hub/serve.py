@@ -44,7 +44,7 @@ from .aitools.runner import (
     runner_override,
 )
 from .aitools.spending import SpendingLedger
-from .app import create_app
+from .app import create_app, dashboard_link_base
 from .auth import TokenStore
 from .auth.attribution import client_attribution
 from .auth.scopes import vault_scope
@@ -52,6 +52,8 @@ from .auth.usage import ClientUsageStore
 from .automations import AutomationOutbox, AutomationStore
 from .automations.outbox import OUTBOX_RELATIVE_PATH as AUTOMATIONS_OUTBOX_RELATIVE_PATH
 from .config import HubConfig, config_file_path, palaia_home
+from .credentials import CredentialService, HubDevices
+from .credentials.engine import credential_test_seam
 from .curator.wiring import STASH_FILENAME, CuratorWiring, build_curator
 from .directory.service import DirectoryService
 from .directory.store import DirectoryStore
@@ -169,6 +171,9 @@ class ProductionApp:
     #: 2026-12-09) — the one instance the dashboard routes use, also on
     #: ``app.state.update_service`` for the admin tools over MCP (SPEC-703).
     update_service: UpdateService | None = None
+    #: Credentials and the credential gateway (SPEC-705). Closed by the
+    #: app's own lifespan, before the secret store it reads values from.
+    credential_service: CredentialService | None = None
 
 
 def _index_event_hook(event_bus: EventBus, vault_key: str) -> HubEventHook:
@@ -530,6 +535,21 @@ async def build_production_app(
         oauth_server=oauth_server,
         secret_store=secret_store,
     )
+
+    # SPEC-705: credentials and the gateway, on the same secret store. The
+    # values live there under names no other reader can use; the test-only
+    # seam (`credential_gateway_test`) is refused by HubConfig in cloud/open.
+    def _publish_credential_event(event: str, data: dict[str, Any]) -> None:
+        publish_from_hook(event_bus, event, data, origin="credentials")
+
+    credential_service = CredentialService(
+        stash_home,
+        secret_store,
+        devices=HubDevices(stash_home),
+        publish=_publish_credential_event,
+        dashboard_base=dashboard_link_base(config),
+        test_seam=credential_test_seam(config),
+    )
     dynamic_gateway = DynamicGateway(
         gateway_config,
         vault_services,
@@ -544,6 +564,7 @@ async def build_production_app(
         telegram_service=telegram_runtime.service,
         client_usage=client_usage,
         admin_server=admin_toolkit.server,
+        credential_service=credential_service,
     )
     upstream_monitor = UpstreamHealthMonitor(
         upstream_service, on_change=dynamic_gateway.refresh_upstreams
@@ -612,6 +633,7 @@ async def build_production_app(
         home=home,
         admin_toolkit=admin_toolkit,
         update_service=update_service,
+        credential_service=credential_service,
     )
     return ProductionApp(
         app=app,
@@ -634,6 +656,7 @@ async def build_production_app(
         helper_client=helper_client,
         admin_toolkit=admin_toolkit,
         update_service=update_service,
+        credential_service=credential_service,
     )
 
 

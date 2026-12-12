@@ -629,13 +629,18 @@ export interface MarketSearchResult {
 /** What installing an entry would actually run or connect to (issue 349) —
  * the consent screen shows it before asking, and the token the hub issues
  * is bound to `plan_hash`: an install whose plan no longer matches is
- * refused with a 409. */
+ * refused with a 409. The hash covers the target, the permissions and which
+ * settings are secrets, so the consent screen renders all three from here. */
 export interface PlanPreview {
   kind: "http" | "container";
   /** `http`: the address the hub will connect to. */
   url: string | null;
   /** `container`: the image that will be pulled and run. */
   image: string | null;
+  /** The permissions the entry declares. */
+  permissions: string[];
+  /** The settings form to show. */
+  config_schema: MarketConfigSchema | null;
   plan_hash: string;
 }
 
@@ -778,6 +783,38 @@ export interface InboxItem {
 
 export interface EnvelopeDetailResult {
   item: InboxItem;
+}
+
+/** SPEC-705's Devices screen and confirm page — hand-written like the
+ * Telegram types above; mirrors `palaia_hub.devices.api`. No field here can
+ * carry a device key or a device code: the hub never sends either to the
+ * dashboard. Times are epoch seconds. */
+export interface DeviceRow {
+  id: string;
+  name: string;
+  /** `<os>-<arch>`, e.g. `darwin-arm64`. */
+  platform: string;
+  signed_in_at: number;
+  last_used_at: number | null;
+}
+
+export type DeviceSignInState = "pending" | "approved" | "denied" | "used";
+
+export interface DeviceSignIn {
+  /** `ABCD-EFGH`, as the device shows it. */
+  user_code: string;
+  name: string;
+  platform: string;
+  requested_at: number;
+  expires_at: number;
+  state: DeviceSignInState;
+}
+
+export interface DevicesView {
+  devices: DeviceRow[];
+  pending: DeviceSignIn[];
+  /** "Add a device": one line per system, for this hub's address. */
+  add: { hub_url: string; unix: string; windows: string };
 }
 
 /** Issue 439's Telegram panel and issue 463's editor — hand-written for
@@ -961,6 +998,15 @@ export interface BackupTargetsResponse {
   targets: BackupTargetInfo[];
   /** `null` when `backup.interval_hours` is not set. */
   schedule: BackupSchedule | null;
+  /** SPEC-705: whether a backup password is set (archives are encrypted). */
+  password_set?: boolean;
+}
+
+/** SPEC-705: what the hub says about the backup password — whether one is
+ * set and since when, never the password or a key. */
+export interface BackupPasswordStatus {
+  set: boolean;
+  set_at: string | null;
 }
 
 /** Issue 438: a vault pushed to a git repository the owner names. Mirrors
@@ -1397,6 +1443,110 @@ function queryString(
  * stale. */
 let infoInFlight: Promise<InfoResponse> | null = null;
 
+/** SPEC-705: `/api/credentials` (`palaia_hub.credentials.api`). Hand-written
+ * like the Telegram types: the schema generator's hub has no credential
+ * service. No field here can carry a credential's value: the one place a
+ * value travels is `setCredentialValue`'s request body, and nothing returns
+ * it. */
+export interface CredentialField {
+  key: string;
+  label: string;
+}
+
+export interface CredentialRule {
+  id: string;
+  method: string;
+  path_prefix: string;
+  action: "allow" | "block" | "limit";
+  per_day: number | null;
+  used_today: number;
+}
+
+export type CredentialRuleInput = Omit<CredentialRule, "used_today" | "id"> & { id?: string };
+
+export interface CredentialGrant {
+  kind: "device" | "profile";
+  id: string;
+}
+
+export interface Credential {
+  name: string;
+  purpose: string;
+  preset: string;
+  fields: CredentialField[];
+  hosts: string[];
+  path_prefixes: string[];
+  headers: { name: string; template: string }[];
+  query_param: string | null;
+  env: { name: string; placeholder: string }[];
+  rules: CredentialRule[];
+  grants: CredentialGrant[];
+  paused: boolean;
+  size_limit_mb: number;
+  has_value: boolean;
+  value_set_at: number | null;
+  created_at: number;
+  updated_at: number;
+  dashboard_url: string;
+}
+
+export interface CredentialPreset {
+  id: string;
+  label: string;
+  description: string;
+  fields: CredentialField[];
+  hosts: string[] | null;
+  header: string;
+  editable_header: boolean;
+  editable_env: boolean;
+  env: string[];
+}
+
+export interface CredentialDevice {
+  id: string;
+  name: string;
+  platform: string;
+}
+
+export interface CredentialsOverview {
+  credentials: Credential[];
+  presets: CredentialPreset[];
+  devices: CredentialDevice[];
+  backup_password_set: boolean;
+  backup_password_url: string;
+  max_size_limit_mb: number;
+}
+
+export interface CreateCredentialRequest {
+  name: string;
+  preset: string;
+  purpose?: string;
+  hosts?: string[];
+  path_prefixes?: string[];
+  header_name?: string;
+  env?: string[];
+  size_limit_mb?: number;
+}
+
+export type UpdateCredentialRequest = Partial<Omit<CreateCredentialRequest, "name" | "preset">>;
+
+export interface CredentialJournalEntry {
+  ts: number;
+  credential: string;
+  caller_kind: string;
+  caller_id: string;
+  caller_name: string;
+  method: string;
+  host: string;
+  path: string;
+  status: number | null;
+  outcome: "used" | "refused" | "failed";
+  reason: string;
+  bytes_sent: number;
+  bytes_received: number;
+  via: "device" | "mcp";
+}
+
 export const api = {
   health: () => getJson<HealthResponse>("/api/health"),
   info: (): Promise<InfoResponse> => {
@@ -1470,6 +1620,22 @@ export const api = {
    * written; 500 with the reason when the folder could not take it. */
   runBackupTarget: (name: string) =>
     postJson<BackupRunResult>(`/api/backup/targets/${seg(name)}/run`, {}),
+  /** SPEC-705: whether a backup password is set. */
+  backupPassword: () => getJson<BackupPasswordStatus>("/api/backup/password"),
+  /** SPEC-705: the first backup password. 409 when one is set. */
+  setBackupPassword: (password: string) =>
+    putJson<BackupPasswordStatus>("/api/backup/password", { password }),
+  /** SPEC-705: a new password for the same key; 400 when the current one is wrong. */
+  changeBackupPassword: (currentPassword: string, newPassword: string) =>
+    postJson<BackupPasswordStatus>("/api/backup/password/change", {
+      current_password: currentPassword,
+      new_password: newPassword,
+    }),
+  /** SPEC-705: a lost password, replaced by a new key for new backups only. */
+  replaceBackupPassword: (newPassword: string) =>
+    postJson<BackupPasswordStatus>("/api/backup/password/replace", {
+      new_password: newPassword,
+    }),
   /** Issue 438: every vault and the git repository it is pushed to, if any.
    * 404 on a hub without a secret store (nowhere to keep the token). */
   listVaultRemotes: () =>
@@ -1884,6 +2050,23 @@ export const api = {
    * can refetch it on every `telegram.*` event. 404 only from a hub older
    * than issue 463, which mounted the panel only with a `telegram:`
    * section. */
+  // SPEC-705: credentials. Values go in through `setCredentialValue` only.
+  credentials: () => getJson<CredentialsOverview>("/api/credentials"),
+  createCredential: (body: CreateCredentialRequest) =>
+    postJson<Credential>("/api/credentials", body),
+  updateCredential: (name: string, body: UpdateCredentialRequest) =>
+    patchJson<Credential>(`/api/credentials/${seg(name)}`, body),
+  setCredentialValue: (name: string, values: Record<string, string>) =>
+    putJson<Credential>(`/api/credentials/${seg(name)}/value`, { values }),
+  setCredentialGrants: (name: string, grants: CredentialGrant[]) =>
+    putJson<Credential>(`/api/credentials/${seg(name)}/grants`, { grants }),
+  setCredentialRules: (name: string, rules: CredentialRuleInput[]) =>
+    putJson<Credential>(`/api/credentials/${seg(name)}/rules`, { rules }),
+  setCredentialPaused: (name: string, paused: boolean) =>
+    putJson<Credential>(`/api/credentials/${seg(name)}/paused`, { paused }),
+  deleteCredential: (name: string) => deleteRequest(`/api/credentials/${seg(name)}`),
+  credentialJournal: (limit = 100) =>
+    getJson<CredentialJournalEntry[]>(`/api/credentials/journal?limit=${limit}`),
   telegramStatus: () => getJson<TelegramStatus>("/api/telegram/status"),
   /** The panel's one outbound call: ask Telegram whether this bot's token
    * works. A refused token is a 200 with `last_check.ok === false`. */
@@ -1937,6 +2120,17 @@ export const api = {
   model: () => getJson<ModelView>("/api/model"),
   /** 409 with a plain reason when the tool is not usable or the key is missing. */
   updateModel: (body: ModelUpdate) => putJson<ModelView>("/api/model", body),
+  /** SPEC-705: signed-in devices, sign-ins waiting for the owner, and the
+   * "Add a device" lines. */
+  devices: () => getJson<DevicesView>("/api/devices"),
+  /** Sign a device out at once; its key is refused from the next request. */
+  revokeDevice: (id: string) => deleteRequest(`/api/devices/${seg(id)}`),
+  /** The confirm page: one sign-in by the code the device shows. */
+  deviceSignIn: (code: string) => getJson<DeviceSignIn>(`/api/devices/sign-ins/${seg(code)}`),
+  approveDeviceSignIn: (code: string) =>
+    postJson<DeviceSignIn>(`/api/devices/sign-ins/${seg(code)}/approve`, {}),
+  denyDeviceSignIn: (code: string) =>
+    postJson<DeviceSignIn>(`/api/devices/sign-ins/${seg(code)}/deny`, {}),
   /** The write-only secret store (SPEC-302): the one place a credential
    * travels inbound. The answer confirms *that* it was stored, never what. */
   storeSecret: (name: string, value: string) =>

@@ -107,6 +107,28 @@ http {
             proxy_read_timeout 300s;
         }
 
+        # SPEC-705: the credential gateway for devices (`palaia run` on a
+        # laptop or server). Its own location because its bodies are uploads
+        # and downloads of the APIs it calls: the body limit is the largest a
+        # credential can allow (MAX_SIZE_LIMIT_MB in
+        # palaia_hub.credentials.models; the hub enforces each credential's
+        # own, smaller limit), and neither direction is buffered, so a large
+        # file streams through instead of piling up in nginx's temp files.
+        location ~ ^/gateway(/|$) {
+            proxy_pass http://${PALAIA_HOST}:${PALAIA_PORT};
+            proxy_http_version 1.1;
+            proxy_set_header Host $http_host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto $palaia_forwarded_proto;
+            proxy_set_header X-Palaia-Entry "";
+            proxy_buffering off;
+            proxy_request_buffering off;
+            proxy_read_timeout 300s;
+            proxy_send_timeout 300s;
+            client_max_body_size 1024m;
+        }
+
         location ~ ^/(api|mcp|oauth|telegram/webhook|\.well-known)(/|$) {
             proxy_pass http://${PALAIA_HOST}:${PALAIA_PORT};
             proxy_http_version 1.1;
@@ -179,7 +201,9 @@ http {
     # The cloud entry (issues #566, #567): the one door a public tunnel —
     # Tailscale Funnel, cloudflared, a reverse proxy — points at in Cloud
     # mode. It answers only what a cloud AI app needs: the MCP endpoints,
-    # their sign-in pages, the discovery documents and the Telegram webhook.
+    # their sign-in pages, the discovery documents and the Telegram webhook;
+    # and, for devices outside the owner's network, the credential gateway
+    # (SPEC-705).
     # The dashboard and every /api route answer 404 here, so the tunnel can
     # forward everything without a path list of its own, and the hub itself
     # refuses this door entirely until cloud access is turned on (it sees
@@ -215,6 +239,26 @@ http {
             proxy_buffering off;
             proxy_read_timeout 300s;
             client_max_body_size 16m;
+        }
+
+        # SPEC-705: devices outside the owner's network use their credentials
+        # here. The hub refuses every request without a valid device key
+        # before it looks at any credential, counts those refusals against
+        # its failed-attempt limit, and refuses this door entirely in Locked
+        # mode. Body limit and streaming as on the private door's /gateway.
+        location ~ ^/(gateway)(/|$) {
+            proxy_pass http://${PALAIA_HOST}:${PALAIA_PORT};
+            proxy_http_version 1.1;
+            proxy_set_header Host $http_host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto https;
+            proxy_set_header X-Palaia-Entry cloud;
+            proxy_buffering off;
+            proxy_request_buffering off;
+            proxy_read_timeout 300s;
+            proxy_send_timeout 300s;
+            client_max_body_size 1024m;
         }
 
         location / {

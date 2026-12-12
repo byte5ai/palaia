@@ -18,6 +18,7 @@ export const cloudStepMessages = defineMessages("cloudStep", {
   en: {
     checkDiscovery: "Sign-in details",
     checkMcp: "AI connection",
+    checkGateway: "Credentials for your devices",
     checkAdminPrivate: "Admin stays private",
     checkDashboardPrivate: "Dashboard stays private",
     addressError: "Use the https:// address only, without a path.",
@@ -86,6 +87,10 @@ export const cloudStepMessages = defineMessages("cloudStep", {
     dashboardArea: "the dashboard",
     signinFound: (issuer: string) => `Sign-in details found for ${issuer}.`,
     aiConnectionAnswers: "The AI connection answers and asks for sign-in.",
+    gatewayAnswers: "Your devices can reach palaia's credentials here and must sign in.",
+    gatewayNotAnswering: (url: string, status: string) =>
+      `${url} answered with HTTP ${status} instead of palaia. Point the tunnel at palaia's ` +
+      "cloud entry (port 8422 on the server).",
     staysPrivate: (what: string) => `${sentence(what)} stays private.`,
     redirected: (url: string, location: string) =>
       `${url} redirects to ${location} instead of answering, so the address does not lead to ` +
@@ -137,6 +142,7 @@ export const cloudStepMessages = defineMessages("cloudStep", {
   de: {
     checkDiscovery: "Anmeldedaten",
     checkMcp: "KI-Verbindung",
+    checkGateway: "Zugangsdaten für deine Geräte",
     checkAdminPrivate: "Verwaltung bleibt privat",
     checkDashboardPrivate: "Dashboard bleibt privat",
     addressError: "Nimm nur die https://-Adresse, ohne Pfad.",
@@ -204,6 +210,11 @@ export const cloudStepMessages = defineMessages("cloudStep", {
     dashboardArea: "das Dashboard",
     signinFound: (issuer: string) => `Anmeldedaten für ${issuer} gefunden.`,
     aiConnectionAnswers: "Die KI-Verbindung antwortet und verlangt eine Anmeldung.",
+    gatewayAnswers:
+      "Deine Geräte erreichen palaias Zugangsdaten hier und müssen sich anmelden.",
+    gatewayNotAnswering: (url: string, status: string) =>
+      `${url} hat mit HTTP ${status} geantwortet statt palaia. Richte den Tunnel auf ` +
+      "palaias Cloud-Eingang (Port 8422 auf dem Server).",
     staysPrivate: (what: string) => `${sentence(what)} bleibt privat.`,
     redirected: (url: string, location: string) =>
       `${url} leitet auf ${location} weiter, statt zu antworten. Die Adresse führt also ` +

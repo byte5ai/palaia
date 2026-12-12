@@ -81,8 +81,10 @@ class SPAStaticFiles(StaticFiles):
     #: reload or bookmark of it must get the SPA, not a blank 404.
     #: ".well-known" holds the discovery documents (RFC 8414/9728), which
     #: the cloud entry lets through whole: an unknown path there must 404,
-    #: not hand the dashboard shell to the internet.
-    _BACKEND_PREFIXES = ("api", "mcp", "oauth", "telegram/webhook", ".well-known")
+    #: not hand the dashboard shell to the internet. "gateway" is the
+    #: credential gateway for devices (SPEC-705, ``/gateway/v1/...``), which
+    #: the cloud entry admits too.
+    _BACKEND_PREFIXES = ("api", "mcp", "oauth", "telegram/webhook", ".well-known", "gateway")
 
     @classmethod
     def is_backend_path(cls, path: str) -> bool:

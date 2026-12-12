@@ -12,14 +12,67 @@ capability a user would notice.
 
 ## 3.0.0-rc16 — 2026-12-12 (release candidate)
 
-Every update offer now comes with what to do, a button or the one command
-for your kind of install; the setup secures a new server after one
-question; imports run on the hub until they are done, take exports of
+Keep the API keys your AI apps and scripts need in palaia, which adds them
+to each request so that no agent ever holds them; sign your computers in
+once with the new `palaia` command; and encrypt your backups with a
+password. Every update offer now comes with what to do, a button or the
+one command for your kind of install; the setup secures a new server after
+one question; imports run on the hub until they are done, take exports of
 several GB and come from many more tools, and recognise what came in
 before, also when you renamed or moved it; the marketplace offers palaia's
 own add-ons, now with Finance, instead of the public MCP registry; and
 backups and the files palaia writes once survive a power cut. Still a
 pre-release — the `:beta` channel.
+
+### Credentials
+
+- **Enter an API key once; your AI apps and scripts use it without seeing
+  it.** Settings › Credentials keeps the keys your agents need. You enter a
+  key once, choose which computers and AI app connections may use it, and
+  where it may be sent; palaia adds it to each request on the way out, so
+  no agent, script, file or chat ever holds it. Rules block requests or
+  allow only so many a day, a key can be paused, and the screen lists every
+  use and refusal. A connected AI app gets two tools to list its keys and
+  call a service with one; scripts on your computers use it through
+  `palaia run`. Higgsfield's API is ready to pick. Before the first key,
+  palaia asks for a backup password, so a copied backup gives nothing away.
+  With cloud access on, your computers can use their keys from anywhere.
+  (#919)
+
+### Devices
+
+- **Sign your computers in to palaia.** Settings › Devices shows one line
+  to paste into a computer's terminal, for Mac and Linux or for Windows.
+  It installs the palaia command of your hub's version, checks that the
+  download is the published file, and signs the computer in once you
+  approve it in the dashboard, where you compare the code it shows. The
+  screen lists your computers with when they were last used; signing one
+  out takes effect at once. (#918)
+- **Use your hub's credentials from programs on your own machines.** The
+  new `palaia` command for macOS, Linux and Windows signs a machine in to
+  your hub once (approve it in the dashboard, in the browser or with a
+  short code). After that, `palaia run -- <command>` starts any script or
+  tool so that it can call the services your hub keeps credentials for:
+  the program sees only a stand-in value, and your hub puts the real key
+  into each request on its way out. Calls to every other address go out
+  directly, as before. The command is a single download with nothing to
+  install first; its key is kept in the system's keychain where there is
+  one. (#917)
+
+### Backups
+
+- **Encrypt your backups with a password.** Settings › Backups has a new
+  **Backup password**: type one twice and from then on every backup is
+  encrypted with it, whether you download it, palaia writes it into a
+  folder by itself, or you run `palaia backup` on the server. A copy of
+  such a file is useless without the password, and palaia does not keep
+  the password either: if you lose it, those backups cannot be opened. You
+  can change it (earlier backups keep needing the old one) or replace a
+  lost one (new backups only). An encrypted backup is a `.zip`;
+  `palaia restore` opens it with the password, and so does the free `age`
+  tool; it changes the folder you restore into only once the whole backup
+  has been checked and unpacked, so a damaged backup leaves your data as it
+  was. Without a backup password, backups stay as they were. (#920, #950)
 
 ### Install and update
 
@@ -323,6 +376,12 @@ pre-release — the `:beta` channel.
   when an AI app asks. Such a server can still be added by hand: give its
   address to an AI app you allowed to manage palaia. Browse says what it
   offers and how to add a tool by hand.
+- **A tool you added from the public MCP registry under rc15 no longer
+  breaks the Add-ons page.** Browse and search show everything else again;
+  that one entry is answered like any add-on palaia does not offer, and you
+  can add the server again by its address under the same name. A reviewed
+  add-on list this server follows is taken over only once all its entries
+  can be read; until then the last list that worked stays. (#946)
 - **A second official add-on: Finance.** Add-ons › Browse offers it. It
   gives your AI apps prices, history and indicators for stocks, ETFs,
   currencies and crypto from market data services you choose, and keeps your
@@ -331,10 +390,12 @@ pre-release — the `:beta` channel.
   (#902)
 - **The Add-ons page speaks German** when your browser asks for German,
   like the other pages that already do.
-- **The dashboard installs only the add-on it showed you.** An add-on whose
-  listing or container build changed after you opened it is shown again
-  with what it would run now, and nothing is installed until you agree
-  again. (#768)
+- **The dashboard installs only the add-on it showed you.** If an add-on's
+  listing, container build, address, version, access or which of its
+  settings are kept secret changed while its install panel was open,
+  palaia installs nothing, shows the new details and asks you to agree
+  and to type keys in again. An update shows the access the new version
+  gets. (#768, #946)
 
 ### Fixed
 

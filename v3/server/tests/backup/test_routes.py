@@ -174,6 +174,7 @@ def test_the_configured_targets_are_listed(tmp_path: Path) -> None:
             }
         ],
         "schedule": None,
+        "password_set": False,
     }
 
 
@@ -231,7 +232,11 @@ def test_a_hub_with_no_backup_section_lists_nothing_and_runs_nothing(tmp_path: P
     app.include_router(build_backup_router(home=home, session_gated=True))
     client = TestClient(app)
 
-    assert client.get(BACKUP_TARGETS_PATH).json() == {"targets": [], "schedule": None}
+    assert client.get(BACKUP_TARGETS_PATH).json() == {
+        "targets": [],
+        "schedule": None,
+        "password_set": False,
+    }
     missing = client.post(f"{BACKUP_TARGETS_PATH}/nas/run", json={})
     assert missing.status_code == 404
     assert "none are configured" in missing.json()["detail"]

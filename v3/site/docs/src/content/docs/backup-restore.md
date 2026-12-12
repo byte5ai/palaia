@@ -15,11 +15,12 @@ A memory you created in a folder of its own (the **Folder** option when you
 create one) is not in that file. Settings › Backups names each such memory
 and its folder; back those folders up yourself.
 
-**Store that file like a password.** It includes private data and access
-keys: anyone who has it can read everything in it and, if they restore it
-somewhere, use those keys. Keep it in a password manager or an encrypted
-drive, never in a plain, shared, or public place, and never send it casually
-over email or chat.
+**Without a backup password, store that file like a password.** It includes
+private data and access keys: anyone who has it can read everything in it
+and, if they restore it somewhere, use those keys. Keep it in a password
+manager or an encrypted drive, never in a plain, shared, or public place,
+and never send it casually over email or chat. With a backup password (next
+section) the file is encrypted, and a copy is useless without the password.
 
 You need to be signed in to the dashboard to download one. If the dashboard
 doesn't ask anyone to sign in (the default when palaia only runs on your own
@@ -30,6 +31,9 @@ a plain install, or for the Docker install
 ```sh
 docker exec palaia sh -c 'palaia backup --out /tmp/palaia-backup.tar.gz >&2 && cat /tmp/palaia-backup.tar.gz && rm /tmp/palaia-backup.tar.gz' > palaia-backup.tar.gz
 ```
+
+With a backup password set, the file is a `.zip`: use
+`palaia-backup.zip` in place of `palaia-backup.tar.gz` in all four places.
 
 The file comes out through the command's output because the container's
 `/tmp` lives in memory, where `docker cp` cannot read it.
@@ -43,6 +47,35 @@ Leaving them out costs you nothing.
 
 <!-- screenshot: Settings › Backups with the Download backup button and its
      security note visible -->
+
+## Encrypt your backups with a password
+
+In **Settings › Backups › Backup password**, choose a password and type it
+twice. From then on every backup is encrypted with it: the download, the
+backups palaia writes into folders by itself, and `palaia backup` on the
+server. A copy of such a file is useless to anyone without the password.
+
+- **If you lose the password, its backups are lost.** Nobody can open them
+  without it, palaia included. Keep it in your password manager.
+- **palaia does not keep the password.** It keeps a key that only the
+  password unlocks, which is why it can write encrypted backups at night
+  without you. Every backup carries that locked key inside it, so the file
+  and the password are all you need to restore, on any machine.
+- **Change password** asks for the current one. Backups made before the
+  change still need the old password.
+- **I forgot it** sets a new password with a new key. It protects new
+  backups only; the ones made before still need the old password.
+- palaia asks for a backup password before it keeps keys for other
+  services, because those keys are in every backup.
+
+On a server whose dashboard has no sign-in, `palaia backup-password` sets it
+in the terminal (`--change` to change it, `--forgot` to replace a lost one;
+in Docker put `docker exec -it palaia` in front).
+
+An encrypted backup is a `.zip` file with three files in it: `key.age` (the
+locked key), `backup.tar.gz.age` (your data) and a `README.txt` that
+explains how to open it. Without a backup password, nothing changes: the
+backup is the same `.tar.gz` as before.
 
 ## Have palaia write the file for you
 
@@ -122,7 +155,8 @@ scheduler (a `cron` entry or a timer), remove it once `interval_hours` is
 set — two schedulers writing into one folder at the same moment can get in
 each other's way.
 
-**The same warning applies, and more so:** that file can act as your hub.
+**Without a backup password, the same warning applies, and more so:** that
+file can act as your hub.
 Only point this at a place you'd be comfortable storing a password — an
 encrypted drive, or a share only you can read. A folder inside palaia's own
 saved data is refused outright: every backup would contain every earlier
@@ -180,6 +214,43 @@ deliberately than to trigger by accident from a web page.
 
 The idea in three steps: **stop palaia, replace its saved data with what's
 in your download, start it again.**
+
+### An encrypted backup (`.zip`)
+
+palaia's own `restore` command asks for the backup password, checks it
+before it touches anything, and unpacks the backup into palaia's data. Run
+these from the folder the file is in:
+
+```bash
+docker rm -f palaia
+
+docker run --rm -it \
+  -v palaia_home:/data \
+  -v "$PWD":/backup \
+  --entrypoint palaia \
+  ghcr.io/byte5ai/palaia:stable \
+  restore /backup/palaia-backup-YOUR-FILE.zip --into /data --replace
+```
+
+`--replace` deletes palaia's current data first, and only after the
+password was accepted: a wrong password changes nothing. Then start palaia
+again the way you installed it: `curl -fsSL https://get.palaia.ai | sh` for
+the installer, the `docker run -d …` command below for the one-line
+install, or `docker compose up -d` for the compose file. With the compose
+file, stop it with `docker compose down` instead of `docker rm -f palaia`.
+
+**Without palaia**, the free tool [age](https://age-encryption.org) opens
+the file on any computer, with the backup password:
+
+```bash
+unzip palaia-backup-YOUR-FILE.zip
+age -d -i key.age -o backup.tar.gz backup.tar.gz.age
+```
+
+age asks for the backup password. `backup.tar.gz` is then a plain backup,
+and the steps below restore it, with `backup.tar.gz` as the file's name.
+
+### A backup without a password (`.tar.gz`)
 
 If you installed on a server with `curl -fsSL https://get.palaia.ai | sh`:
 
@@ -280,5 +351,6 @@ A full backup can only go to a folder (a local drive or a mounted share).
 Other kinds of destination, such as a cloud storage bucket, are not built.
 
 To restore from a folder palaia wrote to, use the newest
-`palaia-backup-*.tar.gz` file in it — it is byte-for-byte the same file the
-**Back up** button hands you, and the steps above work unchanged.
+`palaia-backup-*` file in it (`.zip` with a backup password, `.tar.gz`
+without) — it is the same kind of file the **Download backup** button hands
+you, and the steps above work unchanged.

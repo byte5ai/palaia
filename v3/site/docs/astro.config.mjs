@@ -117,6 +117,7 @@ export default defineConfig({
         { label: "Let your AI manage palaia", slug: "manage-palaia" },
         { label: "Agents & messages", slug: "agents-messages" },
         { label: "Telegram", slug: "telegram" },
+        { label: "Credentials", slug: "credentials" },
         { label: "Automations", slug: "automations" },
         { label: "AI tools on your server", slug: "ai-tools" },
         { label: "Back up & restore", slug: "backup-restore" },

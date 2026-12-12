@@ -103,6 +103,7 @@ import time
 from collections.abc import Generator, Iterator
 from pathlib import Path
 
+from . import backup_crypto
 from .index.db import INDEX_RELATIVE_PATH
 from .index.embeddings import FASTEMBED_CACHE_RELATIVE_PATH, HF_HOME_RELATIVE_PATH
 from .vault.atomic import fsync_dir
@@ -112,6 +113,14 @@ logger = logging.getLogger("palaia_hub.backup")
 #: The filename the download offers, timestamped so successive backups from
 #: the same hub never collide in a browser's downloads folder.
 ARCHIVE_MEDIA_TYPE = "application/gzip"
+
+#: The encrypted archive (SPEC-705, :mod:`palaia_hub.backup_crypto`) is a zip.
+SEALED_ARCHIVE_MEDIA_TYPE = "application/zip"
+
+#: The two suffixes an archive's name ends in: SPEC-604's plain ``tar.gz``,
+#: and the encrypted zip of a hub with a backup password.
+PLAIN_SUFFIX = ".tar.gz"
+SEALED_SUFFIX = ".zip"
 
 #: Ends the name of an archive's file while it is still being written
 #: (:func:`write_archive_file`). A half-written file never ends in
@@ -168,10 +177,60 @@ class BackupError(RuntimeError):
     never file contents."""
 
 
-def archive_filename(*, now: float | None = None) -> str:
-    """The download's suggested filename, timestamped to the second (UTC)."""
+def archive_filename(*, now: float | None = None, encrypted: bool = False) -> str:
+    """The download's suggested filename, timestamped to the second (UTC).
+
+    ``.tar.gz`` for SPEC-604's plain archive, ``.zip`` for the encrypted one
+    (SPEC-705).
+    """
     stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(now))
-    return f"palaia-backup-{stamp}.tar.gz"
+    suffix = SEALED_SUFFIX if encrypted else PLAIN_SUFFIX
+    return f"palaia-backup-{stamp}{suffix}"
+
+
+class ArchivePlan:
+    """Which archive one backup run writes, decided once at its start.
+
+    SPEC-705: from the moment a backup password is set, every archive is
+    encrypted — the dashboard download, every backup target, ``palaia
+    backup`` and ``palaia_backup_run`` all build theirs through this class.
+    Without a password it is SPEC-604's plain ``tar.gz``, unchanged. A key
+    file that exists but cannot be read raises
+    :class:`~palaia_hub.backup_crypto.BackupKeyFileError` (a
+    :class:`BackupError` here): an archive is then refused, never written
+    unencrypted. So does a missing key file on a hub that stores
+    credentials (:func:`~palaia_hub.backup_crypto.credentials_stored`).
+
+    A plain archive checks the decision again when it starts reading the
+    home, under :func:`~palaia_hub.backup_crypto.plain_archive_lease`, and
+    holds that lease until the last file is read: a password set in between
+    refuses the archive, and one set while it is written waits for it.
+    """
+
+    def __init__(self, home: Path) -> None:
+        self.home = home
+        try:
+            self.sealing = backup_crypto.load_sealing(home)
+        except backup_crypto.BackupKeyFileError as exc:
+            raise BackupError(str(exc)) from exc
+        if self.sealing is None and backup_crypto.credentials_stored(home):
+            raise BackupError(str(backup_crypto.plain_archive_refusal(home)))
+
+    @property
+    def encrypted(self) -> bool:
+        return self.sealing is not None
+
+    @property
+    def media_type(self) -> str:
+        return SEALED_ARCHIVE_MEDIA_TYPE if self.encrypted else ARCHIVE_MEDIA_TYPE
+
+    def filename(self, *, now: float | None = None) -> str:
+        return archive_filename(now=now, encrypted=self.encrypted)
+
+    def iter_bytes(self) -> Iterator[bytes]:
+        if self.sealing is None:
+            return _iter_plain_archive_bytes(self.home, leased=True)
+        return _iter_sealed_archive_bytes(self.home, self.sealing)
 
 
 def _strip_sqlite_sibling_suffix(name: str) -> str:
@@ -422,6 +481,9 @@ def _add_member(tar: tarfile.TarFile, home: Path, path: Path, sqlite_bases: set[
     rel_posix = path.relative_to(home).as_posix()
     if _is_excluded_index_path(rel_posix) or _is_model_cache_path(rel_posix):
         return
+    if rel_posix == backup_crypto.LOCK_FILE_NAME:
+        # The empty lock file of the archive running right now.
+        return
     if path.is_dir():
         info = tar.gettarinfo(str(path), arcname=rel_posix)
         tar.addfile(info)
@@ -546,12 +608,21 @@ def archive_holds(home: Path, path: Path) -> bool:
 
 
 def _build_in_thread(
-    home: Path, sink: queue.Queue[bytes | BaseException | None], cancelled: threading.Event
+    home: Path,
+    sink: queue.Queue[bytes | BaseException | None],
+    cancelled: threading.Event,
+    leased: bool,
 ) -> None:
     writer = _QueueWriter(sink, cancelled)
     try:
-        with tarfile.open(fileobj=writer, mode="w|gz") as tar:  # type: ignore[call-overload]
-            _add_tree(tar, home)
+        with contextlib.ExitStack() as stack:
+            if leased:
+                try:
+                    stack.enter_context(backup_crypto.plain_archive_lease(home))
+                except backup_crypto.PlainArchiveRefusedError as exc:
+                    raise BackupError(str(exc)) from exc
+            with tarfile.open(fileobj=writer, mode="w|gz") as tar:  # type: ignore[call-overload]
+                _add_tree(tar, home)
         writer.close_out()
     except _BuildCancelled:
         logger.debug("backup archive build abandoned: the download was cancelled")
@@ -566,8 +637,22 @@ def _build_in_thread(
 
 
 def iter_archive_bytes(home: Path) -> Iterator[bytes]:
+    """Yield this hub's backup archive in chunks: the encrypted zip when a
+    backup password is set (SPEC-705), else SPEC-604's ``tar.gz``.
+
+    Callers that also name the file use :class:`ArchivePlan` directly, so
+    the name and the bytes come from the same decision.
+    """
+    return ArchivePlan(home).iter_bytes()
+
+
+def _iter_plain_archive_bytes(home: Path, *, leased: bool) -> Iterator[bytes]:
     """Yield the ``tar.gz`` of ``home`` in chunks, building it on a worker
     thread as it goes.
+
+    ``leased``: the ``tar.gz`` is the archive itself (no backup password),
+    so the build holds :func:`~palaia_hub.backup_crypto.plain_archive_lease`
+    while it reads the home. Inside an encrypted archive it needs none.
 
     A synchronous generator on purpose: FastAPI/Starlette hand a sync
     generator's ``content`` to
@@ -583,7 +668,7 @@ def iter_archive_bytes(home: Path) -> Iterator[bytes]:
     cancelled = threading.Event()
     builder = threading.Thread(
         target=_build_in_thread,
-        args=(home, sink, cancelled),
+        args=(home, sink, cancelled, leased),
         daemon=True,
         name="palaia-backup-build",
     )
@@ -607,7 +692,60 @@ def iter_archive_bytes(home: Path) -> Iterator[bytes]:
         builder.join(timeout=5.0)
 
 
-def write_archive_file(home: Path, target: Path, *, mode: int) -> int:
+def _iter_sealed_archive_bytes(home: Path, sealing: backup_crypto.Sealing) -> Iterator[bytes]:
+    """Yield the encrypted archive (:mod:`palaia_hub.backup_crypto`) of
+    ``home`` in chunks.
+
+    The plain ``tar.gz`` stream is encrypted as it is built, on one more
+    worker thread, through the same bounded queue and cancellation as the
+    plain archive: nothing is buffered whole and nothing touches disk.
+    """
+    sink: queue.Queue[bytes | BaseException | None] = queue.Queue(maxsize=_QUEUE_DEPTH)
+    cancelled = threading.Event()
+
+    def _seal() -> None:
+        writer = _QueueWriter(sink, cancelled)
+        plain = _iter_plain_archive_bytes(home, leased=False)
+        try:
+            backup_crypto.write_sealed_archive(plain, sealing, writer)  # type: ignore[arg-type]
+            writer.close_out()
+        except _BuildCancelled:
+            logger.debug("encrypted backup abandoned: the download was cancelled")
+            return
+        except BaseException as exc:  # noqa: BLE001 - handed to the consumer
+            if cancelled.is_set():
+                return
+            logger.exception("encrypted backup archive build failed")
+            with contextlib.suppress(_BuildCancelled):
+                writer.put(exc)
+            return
+        finally:
+            closer = getattr(plain, "close", None)
+            if closer is not None:
+                closer()
+        with contextlib.suppress(_BuildCancelled):
+            writer.put(None)
+
+    sealer = threading.Thread(target=_seal, daemon=True, name="palaia-backup-seal")
+    sealer.start()
+    try:
+        while True:
+            item = sink.get()
+            if item is None:
+                return
+            if isinstance(item, BaseException):
+                raise item
+            yield item
+    finally:
+        cancelled.set()
+        with contextlib.suppress(queue.Empty):
+            sink.get_nowait()
+        sealer.join(timeout=5.0)
+
+
+def write_archive_file(
+    home: Path, target: Path, *, mode: int, plan: ArchivePlan | None = None
+) -> int:
     """Write the archive of ``home`` to the file ``target``; return its size.
 
     The archive streams into a new file next to ``target`` whose name ends in
@@ -636,7 +774,8 @@ def write_archive_file(home: Path, target: Path, *, mode: int) -> int:
     written = 0
     try:
         with os.fdopen(fd, "wb") as handle:
-            for chunk in iter_archive_bytes(home):
+            chunks = (plan if plan is not None else ArchivePlan(home)).iter_bytes()
+            for chunk in chunks:
                 handle.write(chunk)
                 written += len(chunk)
             handle.flush()
@@ -662,6 +801,10 @@ def write_archive_file(home: Path, target: Path, *, mode: int) -> int:
 __all__ = [
     "ARCHIVE_MEDIA_TYPE",
     "PARTIAL_SUFFIX",
+    "PLAIN_SUFFIX",
+    "SEALED_ARCHIVE_MEDIA_TYPE",
+    "SEALED_SUFFIX",
+    "ArchivePlan",
     "BackupError",
     "archive_filename",
     "archive_holds",

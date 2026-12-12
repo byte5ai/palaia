@@ -36,6 +36,7 @@ import {
   BackupIcon,
   DownloadIcon,
   InfoIcon,
+  KeyIcon,
   LockIcon,
   PalaiaMark,
   SlidersIcon,
@@ -198,6 +199,12 @@ export function SettingsHub() {
           icon={<BackupIcon className="icon" />}
           title="Backups"
           description={backupSummary(backups)}
+        />
+        <ListRow
+          to="/settings/credentials"
+          icon={<KeyIcon className="icon" />}
+          title="Credentials"
+          description="API keys your AI apps and devices use without seeing them"
         />
         <ListRow
           to="/settings/telegram"
