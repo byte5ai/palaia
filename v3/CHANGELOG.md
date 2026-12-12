@@ -179,6 +179,13 @@ capability a user would notice.
   the report always matches the notes in the memory. A start that met a
   full disk no longer leaves an import that says "queued" and never runs:
   free some space and start it again. (#959)
+- **A full disk during an import leaves nothing half-done.** Files your AI
+  sends count only once palaia has saved that it took them: a batch that
+  met a full disk is left out of the import entirely, instead of being
+  imported although it was refused. An import that stopped on a full disk
+  can always be started or cancelled again once there is room, and an
+  import's leftover files that palaia may not delete no longer keep palaia
+  from starting; the other imports carry on.
 - **Imported files keep their own date, or none.** A file your AI sends
   without a date, or a zip entry without one, no longer takes the time of
   the upload as its date, and a single file uploaded in the dashboard keeps
