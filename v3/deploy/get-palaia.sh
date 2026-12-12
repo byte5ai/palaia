@@ -5332,7 +5332,37 @@ DIGEST="$($DOCKER image inspect --format '{{range .RepoDigests}}{{println .}}{{e
 # Nothing else is touched: the server's Tailscale connection, palaia's
 # address and its cloud address stay. The file restores the way palaia's
 # backup guide describes under "Restore".
+#
+# The backup is palaia's own (`palaia backup`, run from the image just
+# pulled), never one put together here: that is the one place that decides
+# whether an archive is encrypted. With a backup password set (SPEC-705)
+# every archive is encrypted, this one too; a plain copy of the data would
+# hand anyone who gets the file every credential, password or not. So the
+# file is checked to be of the kind the data asks for before anything is
+# deleted, and one that is not is removed again at once.
 FRESH_BACKUP_DIR="/var/backups/palaia"
+# Run with the image's own Python, as `python3 -I -c` <file> <sealed|plain>:
+# fails unless the file is complete and of that kind. Encrypted: palaia's
+# zip with the key and the age payload, every member read back against its
+# checksum. Plain: SPEC-604's tar.gz, read to its end like `tar -tzf`.
+FRESH_CHECK_PY='
+import sys, tarfile, zipfile
+path, kind = sys.argv[1], sys.argv[2]
+if kind == "sealed":
+    from palaia_hub import backup_crypto as c
+    if not c.is_sealed_archive(c.Path(path)):
+        sys.exit("not an encrypted palaia backup")
+    with zipfile.ZipFile(path) as z:
+        if z.testzip() is not None:
+            sys.exit("damaged")
+        with z.open(c.PAYLOAD_MEMBER) as payload:
+            if payload.read(21) != b"age-encryption.org/v1":
+                sys.exit("the payload is not encrypted")
+else:
+    with tarfile.open(path, "r:gz") as t:
+        for _ in t:
+            pass
+'
 start_fresh() {
     data="$(palaia_data)"
     if [ -z "$data" ]; then
@@ -5341,29 +5371,67 @@ start_fresh() {
     fi
     source_dir="$($DOCKER volume inspect --format '{{.Mountpoint}}' "$data" 2>/dev/null)" || source_dir=""
     [ -n "$source_dir" ] || die "could not find where the volume '${data}' keeps its files; nothing was changed."
-    backup="${FRESH_BACKUP_DIR}/palaia-$(date -u +%Y%m%d-%H%M%S).tar.gz"
-    log "PALAIA_FRESH=1: stopping palaia and backing up its data '${data}' to ${backup} ..."
+    # palaia's backup runs as the owner of the data, as the hub does.
+    owner="$($SUDO stat -c '%u:%g' "$source_dir" 2>/dev/null)" || owner=""
+    [ -n "$owner" ] || die "could not read who owns palaia's data '${data}'; nothing was changed."
+    kind="plain"
+    suffix=".tar.gz"
+    if $SUDO test -e "${source_dir}/backup-key.json"; then
+        kind="sealed"
+        suffix=".zip"
+    fi
+    log "PALAIA_FRESH=1: stopping palaia and backing up its data '${data}' into ${FRESH_BACKUP_DIR} ..."
     $DOCKER stop "${CONTAINER_NAME}" >/dev/null 2>&1 || true
     $SUDO mkdir -p "$FRESH_BACKUP_DIR"
     $SUDO chmod 700 "$FRESH_BACKUP_DIR"
-    # The backup is on the disk before anything is deleted (issue #861):
-    # `tar -tzf` reads it back from memory and passes while none of it may
-    # have reached the disk yet, and a power cut right after the deletion
-    # could then bring it back empty. So the file, its folder and the folder
-    # above (which `mkdir -p` may just have made) are synced, and a sync that
-    # fails stops here like a failed backup.
-    # shellcheck disable=SC2016
-    if ! $SUDO sh -c 'umask 077; tar -C "$1" -czf "$2" .' palaia "$source_dir" "$backup" \
-        || ! $SUDO tar -tzf "$backup" >/dev/null 2>&1 \
-        || ! $SUDO sync "$backup" "$FRESH_BACKUP_DIR" "$(dirname "$FRESH_BACKUP_DIR")"; then
-        $SUDO rm -f "$backup"
+    # palaia writes into a folder of its own inside the root-only one; the
+    # finished file is then made root's and moved next to it.
+    staging="$($SUDO mktemp -d "${FRESH_BACKUP_DIR}/.writing-XXXXXX")" || staging=""
+    backup=""
+    if [ -n "$staging" ] && $SUDO chown "$owner" "$staging" \
+        && $DOCKER run --rm --network none --cap-drop ALL \
+            --security-opt no-new-privileges:true --user "$owner" \
+            --entrypoint palaia -v "${data}:/data" -v "${staging}:/backup" \
+            "${IMAGE}" backup --out /backup >/dev/null; then
+        name="$($SUDO ls "$staging")" || name=""
+        case "$name" in
+            palaia-backup-*"$suffix")
+                # The backup, its folder and the folder above are on the disk
+                # before anything is deleted (issue #861): a check that reads
+                # it back passes while none of it may have reached the disk
+                # yet, and a power cut right after the deletion could then
+                # bring it back empty. A sync that fails stops here like a
+                # failed backup.
+                if $DOCKER run --rm --network none --cap-drop ALL \
+                        --security-opt no-new-privileges:true --user "$owner" \
+                        --entrypoint python3 -v "${staging}:/backup:ro" \
+                        "${IMAGE}" -I -c "$FRESH_CHECK_PY" "/backup/${name}" "$kind" >/dev/null \
+                    && $SUDO chown 0:0 "${staging}/${name}" \
+                    && $SUDO chmod 600 "${staging}/${name}" \
+                    && $SUDO mv "${staging}/${name}" "${FRESH_BACKUP_DIR}/${name}" \
+                    && $SUDO sync "${FRESH_BACKUP_DIR}/${name}" "$FRESH_BACKUP_DIR" "$(dirname "$FRESH_BACKUP_DIR")"; then
+                    backup="${FRESH_BACKUP_DIR}/${name}"
+                else
+                    $SUDO rm -f "${FRESH_BACKUP_DIR}/${name}"
+                fi ;;
+        esac
+    fi
+    [ -z "$staging" ] || $SUDO rm -rf "$staging"
+    if [ -z "$backup" ]; then
         $DOCKER start "${CONTAINER_NAME}" >/dev/null 2>&1 || true
+        if [ "$kind" = "sealed" ]; then
+            die "the backup did not work, so nothing was deleted; palaia runs on with its data. A backup password is set, so the backup must be encrypted, and this palaia could not write an encrypted one. The disk may also be full: make room on it, then run this again."
+        fi
         die "the backup did not work, so nothing was deleted; palaia runs on with its data. The disk may be full: make room on it, then run this again."
     fi
     $DOCKER rm -f "${CONTAINER_NAME}" >/dev/null 2>&1 || true
     $DOCKER volume rm "$data" >/dev/null || die "palaia's data '${data}' could not be deleted (does another container use it?). The backup is ${backup}; run this again without PALAIA_FRESH to start palaia with its data."
     VOLUME="$data"
-    log "  backed up to ${backup}, then deleted palaia's container and its data '${data}'; palaia starts new."
+    if [ "$kind" = "sealed" ]; then
+        log "  backed up to ${backup}, encrypted with your backup password; then deleted palaia's container and its data '${data}'; palaia starts new."
+    else
+        log "  backed up to ${backup}, then deleted palaia's container and its data '${data}'; palaia starts new."
+    fi
 }
 [ "${PALAIA_FRESH:-0}" != "1" ] || start_fresh
 

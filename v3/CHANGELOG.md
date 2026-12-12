@@ -35,6 +35,11 @@ capability a user would notice.
   lost one (new backups only). An encrypted backup is a `.zip`;
   `palaia restore` opens it with the password, and so does the free `age`
   tool. Without a backup password, backups stay as they were. (#920)
+- **Starting fresh keeps your backup password.** With a backup password
+  set, the backup the installer makes before `PALAIA_FRESH=1` deletes
+  palaia's data is encrypted too; it used to be a plain copy that held your
+  credentials. If the installed palaia cannot write an encrypted backup,
+  nothing is deleted and no plain copy is kept.
 
 ### Credentials
 

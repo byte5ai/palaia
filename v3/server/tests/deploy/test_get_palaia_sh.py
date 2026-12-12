@@ -12,14 +12,19 @@ import os
 import re
 import shutil
 import signal
+import sqlite3
 import stat
 import subprocess
 import sys
+import tarfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
+
+from palaia_hub import backup_crypto
+from palaia_hub.restore import restore_archive
 
 SCRIPT = Path(__file__).resolve().parents[3] / "deploy" / "get-palaia.sh"
 
@@ -1561,7 +1566,8 @@ case "$1" in
       *) rm -f "$FAKE/state.txt" ;;
     esac
     exit 0 ;;
-  stop|start|run) log "$@"; exit 0 ;;
+  run) log "$@"; [ ! -x "$FAKE/run" ] || exec "$FAKE/run" "$@"; exit 0 ;;
+  stop|start) log "$@"; exit 0 ;;
 esac
 exit 0
 """
@@ -2385,25 +2391,121 @@ def test_only_palaias_own_hub_is_ever_replaced(tmp_path: Path) -> None:
     assert _docker_calls(tmp_path) == ["docker rm -f palaia"]
 
 
+#: `docker run` for start_fresh, run for real: the image's `palaia backup`
+#: and `python3` are this checkout's, with the container's paths (``-v``)
+#: mapped to the test's folders and a volume to the folder it names.
+_FAKE_RUN = """\
+import os, subprocess, sys
+from pathlib import Path
+
+fake = Path(os.environ["FAKE"])
+args = sys.argv[2:]  # after "run"
+mounts, entrypoint, user = {}, None, None
+while args[0].startswith("-"):
+    flag = args.pop(0)
+    if flag == "--rm":
+        continue
+    value = args.pop(0)
+    if flag == "-v":
+        source, target = value.split(":")[:2]
+        if not source.startswith("/"):
+            source = (fake / f"volume-{source}").read_text().strip()
+        mounts[target] = source
+    elif flag == "--entrypoint":
+        entrypoint = value
+    elif flag == "--user":
+        user = value
+args.pop(0)  # the image
+
+def host(arg):
+    for target, source in mounts.items():
+        if arg == target or arg.startswith(target + "/"):
+            return source + arg[len(target):]
+    return arg
+
+(fake / "run-users.log").open("a").write(f"{entrypoint} {user}\\n")
+if (fake / "run-fails").exists():
+    sys.exit(1)
+env = {**os.environ, "PALAIA_HOME": mounts.get("/data", "/nonexistent")}
+if entrypoint == "palaia":
+    if (fake / "image-plain").exists():
+        # An image whose `palaia backup` cannot encrypt: a plain tar.gz.
+        out = Path(host(args[-1])) / "palaia-backup-20261212T120000Z.tar.gz"
+        subprocess.run(["tar", "-C", mounts["/data"], "-czf", str(out), "."], check=True)
+        sys.exit(0)
+    command = [sys.executable, "-m", "palaia_hub.cli", *[host(a) for a in args]]
+elif entrypoint == "python3":
+    command = [sys.executable, *[host(a) for a in args]]
+else:
+    sys.exit(f"unexpected entrypoint {entrypoint}")
+sys.exit(subprocess.run(command, env=env, check=False).returncode)
+"""
+
+_SECRET = "s3cret-value-palaia-test"
+_BACKUP_PASSWORD = "correct horse battery staple"
+
+
 def _fresh(
-    tmp_path: Path, *, tar_ok: bool = True, sync_ok: bool = True
+    tmp_path: Path,
+    *,
+    run_ok: bool = True,
+    sync_ok: bool = True,
+    password: bool = False,
+    image_plain: bool = False,
 ) -> tuple[subprocess.CompletedProcess[str], Path]:
     data = tmp_path / "volume-data"
     data.mkdir(exist_ok=True)
     (data / "config.yaml").write_text("owner: me\n", encoding="utf-8")
+    # A secret store and its key, as SPEC-705 keeps them.
+    (data / "secrets.key").write_text(_SECRET, encoding="utf-8")
+    with sqlite3.connect(data / "secrets.sqlite3") as db:
+        db.execute("create table secrets (value text)")
+        db.execute("insert into secrets values (?)", (_SECRET,))
+    if password:
+        backup_crypto.set_password(data, _BACKUP_PASSWORD)
     fake = _server(
         tmp_path,
         palaia={"mounts": "palaia_home\n", "state": "running x\n", "bindings": ""},
     )
     (fake / "volume-palaia_home").write_text(f"{data}\n", encoding="utf-8")
-    if not tar_ok:
-        _stub(tmp_path, "tar", "exit 2\n")
+    run = fake / "run"
+    run.write_text(f"#!{sys.executable}\n" + _FAKE_RUN, encoding="utf-8")
+    run.chmod(0o755)
+    if not run_ok:
+        (fake / "run-fails").touch()
+    if image_plain:
+        (fake / "image-plain").touch()
     # `sync` goes into the same log as Docker's changes, to see the order.
     log_sync = f'echo "sync $*" >> "{fake / "calls.log"}"\n'
     _stub(tmp_path, "sync", log_sync + ("" if sync_ok else "exit 1\n"))
+    # A test is not root: `chown` only says what it would have changed.
+    _stub(tmp_path, "chown", f'echo "chown $*" >> "{fake / "chown.log"}"\n')
     backups = tmp_path / "backups"
     body = _function("start_fresh") + 'start_fresh\necho "volume=$VOLUME"\n'
-    return _sh(tmp_path, body, DOCKER="docker", FRESH_BACKUP_DIR=str(backups)), backups
+    env = {"DOCKER": "docker", "FRESH_BACKUP_DIR": str(backups), "IMAGE": "palaia:new"}
+    env["FRESH_CHECK_PY"] = _fresh_check_py()
+    return _sh(tmp_path, body, **env), backups
+
+
+def _fresh_check_py() -> str:
+    """The installer's own check of the backup, as the script sets it."""
+    text = SCRIPT.read_text(encoding="utf-8")
+    match = re.search(r"^FRESH_CHECK_PY='(.*?)'$", text, re.S | re.M)
+    return match.group(1) if match else ""
+
+
+def _docker_steps(tmp_path: Path) -> list[str]:
+    """The Docker calls and syncs, each `docker run` cut to its entrypoint
+    (the check's Python, logged with it, spans lines of its own)."""
+    steps = []
+    for call in _docker_calls(tmp_path):
+        if not call.startswith(("docker ", "sync ")):
+            continue
+        if call.startswith("docker run "):
+            entry = call.split("--entrypoint ", 1)[1].split(" ", 1)[0]
+            call = f"docker run {entry}"
+        steps.append(call)
+    return steps
 
 
 def _docker_calls(tmp_path: Path) -> list[str]:
@@ -2415,30 +2517,96 @@ def test_a_fresh_start_backs_up_first_then_deletes_only_palaias_data(tmp_path: P
     result, backups = _fresh(tmp_path)
     assert result.returncode == 0, result.stderr
     files = list(backups.iterdir())
-    assert len(files) == 1 and files[0].name.startswith("palaia-")
+    assert len(files) == 1 and files[0].name.startswith("palaia-backup-")
+    assert files[0].name.endswith(".tar.gz")
     assert stat.S_IMODE(backups.stat().st_mode) == 0o700
     assert stat.S_IMODE(files[0].stat().st_mode) == 0o600
     listing = subprocess.run(
         ["tar", "-tzf", str(files[0])], capture_output=True, text=True, check=True
     ).stdout
-    assert "./config.yaml" in listing
-    # The backup, its folder and the folder above are on the disk before
+    assert "config.yaml" in listing
+    # palaia's own backup, run as the owner of the data, then checked; the
+    # backup, its folder and the folder above are on the disk before
     # palaia's container and data are deleted (#861).
-    assert _docker_calls(tmp_path) == [
+    assert _docker_steps(tmp_path) == [
         "docker stop palaia",
+        "docker run palaia",
+        "docker run python3",
         f"sync {files[0]} {backups} {tmp_path}",
         "docker rm -f palaia",
         "docker volume rm palaia_home",
     ]
+    owner = f"{os.getuid()}:{os.getgid()}"
+    users = (tmp_path / "fake" / "run-users.log").read_text(encoding="utf-8")
+    assert users == f"palaia {owner}\npython3 {owner}\n"
+    # palaia writes into a folder of the data's owner; the file is root's.
+    chowns = (tmp_path / "fake" / "chown.log").read_text(encoding="utf-8").splitlines()
+    assert chowns[0].startswith(f"chown {owner} {backups}/.writing-")
+    assert chowns[1].startswith("chown 0:0 ") and chowns[1].endswith(files[0].name)
     assert f"backed up to {files[0]}" in result.stdout
     assert result.stdout.strip().endswith("volume=palaia_home")
 
 
+def test_a_fresh_start_with_a_backup_password_leaves_only_an_encrypted_backup(
+    tmp_path: Path,
+) -> None:
+    """SPEC-705: with a backup password set every archive is encrypted, the
+    one a fresh start leaves behind too. It holds no readable secret, opens
+    with the password, and a wrong password opens nothing."""
+    result, backups = _fresh(tmp_path, password=True)
+    assert result.returncode == 0, result.stderr
+    files = list(backups.iterdir())
+    assert len(files) == 1
+    archive = files[0]
+    # Not readable without the password: not a tar of the data, compressed
+    # or not, and the secret appears nowhere in it.
+    assert not tarfile.is_tarfile(archive)
+    assert backup_crypto.is_sealed_archive(archive)
+    assert _SECRET.encode() not in archive.read_bytes()
+    assert archive.name.startswith("palaia-backup-") and archive.name.endswith(".zip")
+    assert stat.S_IMODE(archive.stat().st_mode) == 0o600
+    assert "encrypted with your backup password" in result.stdout
+    assert _docker_steps(tmp_path)[-2:] == ["docker rm -f palaia", "docker volume rm palaia_home"]
+
+    restored = tmp_path / "restored"
+    report = restore_archive(archive, restored, password=lambda: _BACKUP_PASSWORD)
+    assert report.encrypted
+    assert (restored / "secrets.key").read_text(encoding="utf-8") == _SECRET
+    with sqlite3.connect(restored / "secrets.sqlite3") as db:
+        assert db.execute("select value from secrets").fetchall() == [(_SECRET,)]
+    with pytest.raises(backup_crypto.WrongBackupPasswordError):
+        restore_archive(archive, tmp_path / "wrong", password=lambda: "not the password!")
+    assert not (tmp_path / "wrong" / "secrets.key").exists()
+
+
+def test_a_fresh_start_never_keeps_a_plain_backup_when_a_password_is_set(
+    tmp_path: Path,
+) -> None:
+    """An image whose backup cannot encrypt (an older version) writes a
+    plain archive: it is removed at once, nothing is deleted, palaia runs
+    on."""
+    result, backups = _fresh(tmp_path, password=True, image_plain=True)
+    assert result.returncode == 1
+    assert "A backup password is set, so the backup must be encrypted" in result.stderr
+    assert list(backups.iterdir()) == []
+    assert _docker_steps(tmp_path) == [
+        "docker stop palaia",
+        "docker run palaia",
+        "docker start palaia",
+    ]
+    assert (tmp_path / "volume-data" / "secrets.key").exists()
+
+
 def test_a_failed_backup_deletes_nothing_and_palaia_runs_on(tmp_path: Path) -> None:
-    result, _ = _fresh(tmp_path, tar_ok=False)
+    result, backups = _fresh(tmp_path, run_ok=False)
     assert result.returncode == 1
     assert "the backup did not work, so nothing was deleted" in result.stderr
-    assert _docker_calls(tmp_path) == ["docker stop palaia", "docker start palaia"]
+    assert _docker_steps(tmp_path) == [
+        "docker stop palaia",
+        "docker run palaia",
+        "docker start palaia",
+    ]
+    assert list(backups.iterdir()) == []
 
 
 def test_a_backup_that_cannot_be_put_on_the_disk_deletes_nothing(tmp_path: Path) -> None:
@@ -2451,8 +2619,13 @@ def test_a_backup_that_cannot_be_put_on_the_disk_deletes_nothing(tmp_path: Path)
         "palaia: ERROR: the backup did not work, so nothing was deleted; palaia runs on with "
         "its data. The disk may be full: make room on it, then run this again.\n"
     )
-    stop, synced, start = _docker_calls(tmp_path)
-    assert (stop, start) == ("docker stop palaia", "docker start palaia")
+    stop, backup, check, synced, start = _docker_steps(tmp_path)
+    assert (stop, backup, check, start) == (
+        "docker stop palaia",
+        "docker run palaia",
+        "docker run python3",
+        "docker start palaia",
+    )
     assert synced.startswith("sync ")
     assert list(backups.iterdir()) == []
 
