@@ -319,6 +319,16 @@ capability a user would notice.
 
 ### Fixed
 
+- **A deleted tool set takes every key and sign-in with it, on every
+  path.** Access keys, sign-ins and sign-in codes now belong to one tool set
+  as it was created, not to its name: deleted in the dashboard, by your AI,
+  or removed from `config.yaml`, and later created again under the same
+  name, the new tool set accepts none of what was issued to the old one,
+  even in the same second. Creating or deleting a tool set when the disk is
+  full now says so and changes nothing, instead of leaving a tool set that
+  is listed but cannot be reached. If palaia's record of tool sets is
+  damaged, every app connection stays closed and the log says how to fix it.
+
 - **Securing a server no longer leaves your AI tools unusable without a
   word.** On a secured server the AI tools run under palaia's own user. A
   server set up before that ran them under your account, so after securing

@@ -64,6 +64,9 @@ class GrantRow:
     scopes: tuple[str, ...]
     created_at: int
     revoked_at: int | None = None
+    #: SPEC-705: the generation of the profile the grant was given to;
+    #: ``None`` for one from before generations (a legacy profile only).
+    generation: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,6 +83,8 @@ class CodeRow:
     created_at: int
     expires_at: int
     consumed_at: int | None = None
+    #: SPEC-705: the generation of the profile the code was issued for.
+    generation: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

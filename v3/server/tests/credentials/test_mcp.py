@@ -447,6 +447,8 @@ async def test_a_profile_created_again_under_a_deleted_ones_path_inherits_no_gra
     service = production.credential_service
     assert service is not None
     await production.dynamic_gateway.remove_profile("other")
+    # The dashboard forgets the grants once the deletion is saved (J3).
+    production.dynamic_gateway.forget_profile_grants("other")
     assert service.store.require("hf").grants == []
     await production.dynamic_gateway.upsert_profile("other", ["work"])
     token = production.token_store.create("new app", "other", VAULT_SCOPES).token
