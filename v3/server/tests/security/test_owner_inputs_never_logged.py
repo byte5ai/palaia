@@ -37,6 +37,7 @@ import uvicorn
 from fastapi.routing import APIRoute
 
 from palaia_hub.admin.invoker import walk_routes
+from palaia_hub.admin_session import GUARDED_PREFIX
 
 sys.path.insert(0, str(Path(__file__).parent))
 from test_owner_only_grants import (  # noqa: E402 - the walk's own helpers
@@ -50,6 +51,8 @@ from test_owner_only_grants import (  # noqa: E402 - the walk's own helpers
 )
 
 CANARY = "tok3n-CANARY-5e1f0a"
+#: The loggers of this test's own HTTP client, which is not the server.
+CLIENT_LOGGERS = ("httpx", "httpcore")
 
 #: Shapes that break a parser, each carrying the canary: the reported one
 #: (an international '@' in front of the host), the other separators Python
@@ -171,7 +174,9 @@ async def _owner_only_routes(home: Path) -> set[tuple[str, str]]:
                 )
             except TimeoutError:
                 continue  # a stream (the event feed) — not a refusal
-            if response.status_code == 403:
+            # Under the admin surface only: the sign-in pages' own 403 (a
+            # sign-out without a session) is no owner check.
+            if response.status_code == 403 and path.startswith(GUARDED_PREFIX):
                 for template in templates:
                     if _fills(template, path):
                         found.add((method, template))
@@ -265,6 +270,10 @@ async def test_no_input_of_an_owner_only_route_reaches_the_log(tmp_path: Path, k
     running: Running = await _start(home, GateState(True, True, True, True))
     try:
         app = running.production.app
+        created = await running.client.post(
+            "/api/vaults", json={"key": "work"}, headers=running.headers
+        )
+        assert created.status_code in (200, 201), created.text
         vaults = sorted(running.production.registry.names())
         assert vaults, "the hub has no vault to push"
         samples = {"vault": vaults[0], "name": "new"}
@@ -294,10 +303,21 @@ async def test_no_input_of_an_owner_only_route_reaches_the_log(tmp_path: Path, k
                         )
                         if response.status_code >= 500:
                             failures.append(f"{method} {template} {which}: {response.status_code}")
+                        # The same caller for every probe: a cookie a route set
+                        # is dropped.
+                        client.cookies.clear()
+                        for name, value in running.cookies.items():
+                            client.cookies.set(name, value)
                         for logger_name, line in kept.lines:
-                            if logger_name == "uvicorn.access" and which.startswith("path"):
-                                # The access log records the path asked for, by
-                                # design; a path names a thing, it carries no key.
+                            if logger_name.startswith(CLIENT_LOGGERS):
+                                continue  # this test's own HTTP client
+                            if logger_name == "uvicorn.access" and which.startswith(
+                                ("path", "query")
+                            ):
+                                # The access log records the address asked
+                                # for, by design: a path or query names a
+                                # thing on these routes, the owner types no
+                                # key into it.
                                 continue
                             if CANARY in line:
                                 failures.append(f"{method} {template} {which}: {line[:300]}")
