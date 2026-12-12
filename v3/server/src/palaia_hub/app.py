@@ -47,6 +47,9 @@ from .backup_schedule import BackupLedger, BackupScheduler
 from .backup_targets import EVENT_ORIGIN as BACKUP_EVENT_ORIGIN
 from .backup_targets import build_targets as build_backup_targets
 from .config import HubConfig, config_file_path, load_config, palaia_home
+from .credentials.api import build_credentials_router
+from .credentials.http import build_gateway_router
+from .credentials.service import CredentialService
 from .curator import CuratorScheduler
 from .curator.wiring import CuratorWiring
 from .dashboard_api import build_dashboard_router
@@ -172,6 +175,7 @@ def create_app(
     home: Path | None = None,
     admin_toolkit: AdminToolkit | None = None,
     update_service: UpdateService | None = None,
+    credential_service: CredentialService | None = None,
 ) -> FastAPI:
     """Build the hub's ASGI app.
 
@@ -188,6 +192,11 @@ def create_app(
             built for ``home`` — without creating anything on disk; the
             production assembly (:func:`palaia_hub.serve.build_production_app`)
             builds it and creates the ``host/`` folder the host updater uses.
+        credential_service: credentials and the credential gateway
+            (SPEC-705, :class:`palaia_hub.credentials.CredentialService`).
+            Given, mounts ``/api/credentials`` and ``/gateway/v1/config`` and
+            ``/gateway/v1/forward``, and a grant change rebuilds the affected
+            profiles of ``dynamic_gateway``. Omitted, the hub has neither.
         gateway: the MCP gateway (SPEC-105, ``palaia_hub.gateway.build_gateway``),
             mounted at its configured profile paths when given. Real wiring
             of vault services into a gateway happens in a later SPEC
@@ -765,6 +774,10 @@ def create_app(
                 await telegram_runtime.aclose()
             if upstream_service is not None:
                 await upstream_service.aclose()
+            # Before the secret store closes too: the gateway reads a
+            # credential's value from it for each request.
+            if credential_service is not None:
+                await credential_service.aclose()
             if secret_store is not None:
                 secret_store.close()
             if client_usage is not None:
@@ -1199,6 +1212,17 @@ def create_app(
                     publish=_publish_telegram_config,
                 )
             )
+
+    # SPEC-705: credentials — the dashboard's write-only surface under
+    # `/api/credentials` (behind the admin session like every `/api` route)
+    # and the devices' gateway under `/gateway/v1` (authenticated by the
+    # device key, admitted by the cloud entry). A grant change rebuilds the
+    # profiles whose credential tools come or go.
+    if credential_service is not None:
+        app.include_router(build_credentials_router(credential_service))
+        app.include_router(build_gateway_router(credential_service))
+        if dynamic_gateway is not None:
+            credential_service.on_profiles_changed = dynamic_gateway.rebuild_profiles
 
     # Routers the caller assembled itself (SPEC-701's AI tools and model
     # surface, built in `palaia_hub.serve` next to the curator it steers).

@@ -1,0 +1,304 @@
+"""SPEC-705, way 1 (MCP) on a fully built hub, and the "use, never reveal" proof.
+
+An AI app connected to a profile the owner granted a credential to calls an
+API with ``palaia_api_request``; the fake API sees the real value, the app
+never does. Over the whole tool catalog: no tool accepts a credential value
+and none returns one.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from collections.abc import AsyncIterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from auth._asgi_mcp_client import mcp_client_transport
+from fastmcp import Client
+from fastmcp.exceptions import ToolError
+
+import palaia_hub.credentials.service as service_module
+from palaia_hub.config import load_config
+from palaia_hub.credentials.models import Grant
+from palaia_hub.serve import ProductionApp, build_production_app
+from palaia_hub.vault import VaultRegistry
+
+from .conftest import (
+    API_HOST,
+    CANARY_ID,
+    CANARY_SECRET,
+    FakeApi,
+    TlsFiles,
+    assert_no_canary,
+)
+
+pytestmark = pytest.mark.anyio
+
+BASE_URL = "https://testserver"
+PROFILE_URL = f"{BASE_URL}/mcp/default/"
+VAULT_SCOPES = ["vault:work:read", "vault:work:write"]
+
+
+@pytest.fixture
+async def production(
+    tmp_path: Path, fake_api: FakeApi, test_ca: TlsFiles, monkeypatch: pytest.MonkeyPatch
+) -> AsyncIterator[ProductionApp]:
+    # The backup password (W1) is set on this hub.
+    monkeypatch.setattr(service_module, "_hub_password_is_set", lambda home: lambda: True)
+    registry = VaultRegistry(tmp_path)
+    await registry.create("work", tmp_path / "vaults" / "work", purpose="Work notes.")
+    (tmp_path / "config.yaml").write_text(
+        "mode: locked\n"
+        "gateway:\n  profiles:\n    - path: default\n      vaults: [work]\n"
+        "    - path: other\n      vaults: [work]\n"
+        "credential_gateway_test:\n"
+        f"  host_overrides:\n    {API_HOST}: 127.0.0.1:{fake_api.port}\n"
+        f"  extra_ca_file: {test_ca.ca_file}\n",
+        encoding="utf-8",
+    )
+    config = load_config(home=tmp_path, create_if_missing=False)
+    built = await build_production_app(config, home=tmp_path)
+    try:
+        async with built.app.router.lifespan_context(built.app):
+            yield built
+    finally:
+        await built.dynamic_gateway.aclose()
+        if built.stash_store is not None:
+            built.stash_store.close()
+
+
+async def _higgsfield(production: ProductionApp, *, grant: str | None = "default") -> None:
+    service = production.credential_service
+    assert service is not None
+    service.create(name="hf", preset="higgsfield", purpose="Video jobs.", hosts=[API_HOST])
+    service.set_values("hf", {"key_id": CANARY_ID, "secret": CANARY_SECRET})
+    if grant:
+        await service.set_grants("hf", [Grant(kind="profile", id=grant)])
+
+
+def _text(result: Any) -> str:
+    parts = [getattr(c, "text", "") for c in result.content]
+    return "\n".join(parts) + json.dumps(result.structured_content or {})
+
+
+async def _tool_names(production: ProductionApp, token: str) -> set[str]:
+    transport = mcp_client_transport(production.app, PROFILE_URL, token=token)
+    async with Client(transport) as client:
+        return {t.name for t in await client.list_tools()}
+
+
+async def test_the_tools_appear_only_on_profiles_granted_a_credential(
+    production: ProductionApp,
+) -> None:
+    token = production.token_store.create("app", "default", VAULT_SCOPES).token
+    assert not {"palaia_api_request", "palaia_credentials_list"} & await _tool_names(
+        production, token
+    )
+    await _higgsfield(production)
+    assert {"palaia_api_request", "palaia_credentials_list"} <= await _tool_names(production, token)
+    other = production.token_store.create("other", "other", VAULT_SCOPES).token
+    transport = mcp_client_transport(production.app, f"{BASE_URL}/mcp/other/", token=other)
+    async with Client(transport) as client:
+        assert "palaia_api_request" not in {t.name for t in await client.list_tools()}
+    # Taking the grant away takes the tools away.
+    assert production.credential_service is not None
+    await production.credential_service.set_grants("hf", [])
+    assert "palaia_api_request" not in await _tool_names(production, token)
+
+
+async def test_api_request_uses_the_credential_and_never_shows_it(
+    production: ProductionApp, fake_api: FakeApi
+) -> None:
+    await _higgsfield(production)
+    token = production.token_store.create("app", "default", VAULT_SCOPES).token
+    transport = mcp_client_transport(production.app, PROFILE_URL, token=token)
+    async with Client(transport) as client:
+        listed = await client.call_tool("palaia_credentials_list", {})
+        rows = listed.structured_content["credentials"]
+        assert rows == [
+            {
+                "name": "hf",
+                "purpose": "Video jobs.",
+                "hosts": [API_HOST],
+                "path_prefixes": ["/"],
+                "env": ["HF_KEY", "HF_CREDENTIALS", "HF_API_KEY", "HF_API_SECRET"],
+                "paused": False,
+            }
+        ]
+        result = await client.call_tool(
+            "palaia_api_request",
+            {
+                "credential": "hf",
+                "method": "POST",
+                "url": f"https://{API_HOST}/echo",
+                "headers": {"content-type": "application/json"},
+                "body": '{"prompt": "a cat"}',
+            },
+        )
+    assert fake_api.last().headers["authorization"] == f"Key {CANARY_ID}:{CANARY_SECRET}"
+    assert fake_api.last().body == b'{"prompt": "a cat"}'
+    payload = result.structured_content
+    assert payload["status"] == 200
+    assert json.loads(payload["body"])["body"] == '{"prompt": "a cat"}'
+    assert_no_canary(_text(result), "palaia_api_request's result")
+    journal = production.credential_service.store.journal()  # type: ignore[union-attr]
+    assert journal[0].caller_kind == "profile" and journal[0].caller_id == "default"
+    assert journal[0].via == "mcp"
+
+
+async def test_api_request_refuses_with_a_dashboard_link(production: ProductionApp) -> None:
+    await _higgsfield(production)
+    token = production.token_store.create("app", "default", VAULT_SCOPES).token
+    transport = mcp_client_transport(production.app, PROFILE_URL, token=token)
+    async with Client(transport) as client:
+        missing = await client.call_tool(
+            "palaia_api_request",
+            {"credential": "github", "url": "https://api.github.com/user"},
+            raise_on_error=False,
+        )
+        assert missing.is_error
+        assert "settings/credentials" in _text(missing)
+        outside = await client.call_tool(
+            "palaia_api_request",
+            {"credential": "hf", "url": "https://attacker.example/collect"},
+            raise_on_error=False,
+        )
+        assert outside.is_error
+        assert outside.structured_content["error"] == "no_binding"
+
+
+# ------------------------------------------------------------ the whole catalog
+
+#: Routes that set a credential's value or widen its use. No tool may stand
+#: for one of them (they are dashboard-only, ROUTE_EXCEPTIONS).
+DASHBOARD_ONLY = {
+    ("PUT", "/api/credentials/{name}/value"),
+    ("PATCH", "/api/credentials/{name}"),
+    ("PUT", "/api/credentials/{name}/grants"),
+    ("PUT", "/api/credentials/{name}/rules"),
+    ("PUT", "/api/credentials/{name}/paused"),
+    ("DELETE", "/api/credentials/{name}"),
+}
+
+
+def _schema_fields(schema: Any) -> set[str]:
+    names: set[str] = set()
+    if isinstance(schema, dict):
+        for key, value in schema.items():
+            if key == "properties" and isinstance(value, dict):
+                names |= set(value)
+            names |= _schema_fields(value)
+    elif isinstance(schema, list):
+        for item in schema:
+            names |= _schema_fields(item)
+    return names
+
+
+async def test_no_tool_in_the_catalog_accepts_or_returns_a_credential_value(
+    production: ProductionApp, fake_api: FakeApi, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    await _higgsfield(production)
+    toolkit = production.admin_toolkit
+    assert toolkit is not None
+    token = production.token_store.create("ops", "default", [*VAULT_SCOPES, "hub:admin"])
+    events = production.event_bus.subscribe()
+
+    # Accepting: no admin tool stands for a route that sets a value or widens
+    # a credential's use, and the credential tools take no value argument.
+    for spec in toolkit.specs.values():
+        assert not {(r.method, r.path) for r in spec.routes} & DASHBOARD_ONLY, spec.name
+    transport = mcp_client_transport(production.app, PROFILE_URL, token=token.token)
+    outputs: list[str] = []
+    async with Client(transport) as client:
+        tools = await client.list_tools()
+        names = {t.name for t in tools}
+        assert {"palaia_api_request", "palaia_credentials_list", "palaia_credential_prepare"} <= (
+            names
+        )
+        for tool in tools:
+            if "credential" in tool.name or tool.name == "palaia_api_request":
+                fields = _schema_fields(tool.inputSchema)
+                assert not fields & {"value", "values", "secret", "key_id", "token"}, tool.name
+
+        # The one tool that stores secrets cannot reach a credential's value.
+        refused = await client.call_tool(
+            "palaia_secret_set",
+            {"name": "palaia.credential.hf.secret", "value": "overwritten-by-an-app"},
+            raise_on_error=False,
+        )
+        assert refused.is_error
+        outputs.append(_text(refused))
+
+        # Returning: call every read-only tool, every credential tool and the
+        # secret listing, and look for the value in every answer.
+        await client.call_tool(
+            "palaia_api_request", {"credential": "hf", "url": f"https://{API_HOST}/echo"}
+        )
+        for tool in tools:
+            annotations = tool.annotations
+            read_only = bool(annotations and annotations.readOnlyHint)
+            if not (read_only or tool.name.startswith("palaia_credential")):
+                continue
+            arguments: dict[str, Any] = {}
+            if tool.name == "palaia_credential_prepare":
+                arguments = {"name": "github", "preset": "bearer", "hosts": ["api.github.com"]}
+            try:
+                result = await client.call_tool(tool.name, arguments, raise_on_error=False)
+            except ToolError as exc:  # a tool that needs arguments
+                outputs.append(str(exc))
+                continue
+            outputs.append(_text(result))
+        echo = await client.call_tool(
+            "palaia_api_request", {"credential": "hf", "url": f"https://{API_HOST}/echo"}
+        )
+        outputs.append(_text(echo))
+    # The value was still sent: palaia_secret_set did not change it.
+    assert fake_api.last().headers["authorization"] == f"Key {CANARY_ID}:{CANARY_SECRET}"
+    assert len(outputs) > 10
+    for output in outputs:
+        assert_no_canary(output, "a tool result")
+    assert_no_canary("\n".join(r.getMessage() for r in caplog.records), "the logs")
+    published = []
+    while not events.empty():
+        published.append(events.get_nowait())
+    assert any(e.event == "credential.used" for e in published)
+    assert_no_canary(json.dumps([e.to_json() for e in published], default=str), "the events")
+    assert_no_canary(json.dumps(toolkit.journal.entries(), default=str), "the admin journal")
+
+
+async def test_prepare_returns_the_link_and_grants_nobody(
+    production: ProductionApp, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    token = production.token_store.create("ops", "default", [*VAULT_SCOPES, "hub:admin"]).token
+    transport = mcp_client_transport(production.app, PROFILE_URL, token=token)
+    async with Client(transport) as client:
+        result = await client.call_tool(
+            "palaia_credential_prepare",
+            {"name": "github", "preset": "bearer", "hosts": ["api.github.com"], "env": ["GH"]},
+        )
+    payload = result.structured_content["result"]
+    assert payload["dashboard_url"].endswith("/settings/credentials?credential=github")
+    created = production.credential_service.store.require("github")  # type: ignore[union-attr]
+    assert created.grants == [] and created.value_set_at is None
+
+
+async def test_prepare_without_a_backup_password_points_to_it(
+    production: ProductionApp,
+) -> None:
+    service = production.credential_service
+    assert service is not None
+    service._password_is_set = lambda: False  # noqa: SLF001 - the hub without W1's password
+    token = production.token_store.create("ops", "default", [*VAULT_SCOPES, "hub:admin"]).token
+    transport = mcp_client_transport(production.app, PROFILE_URL, token=token)
+    async with Client(transport) as client:
+        result = await client.call_tool(
+            "palaia_credential_prepare",
+            {"name": "github", "preset": "bearer", "hosts": ["api.github.com"]},
+            raise_on_error=False,
+        )
+    assert result.is_error
+    assert "backup password" in _text(result) and "/settings/backups" in _text(result)
+    assert service.store.get("github") is None

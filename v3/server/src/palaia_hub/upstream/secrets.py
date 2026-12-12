@@ -72,6 +72,21 @@ SECRETS_KEY_NAME = "secrets.key"
 #: vault keys and profile paths).
 _NAME_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$")
 
+#: Names under this prefix hold the values of credentials (SPEC-705). They
+#: live in this store, under its key, but belong to
+#: :mod:`palaia_hub.credentials` alone: the ordinary API (:meth:`SecretStore.
+#: put`, :meth:`~SecretStore.get`, :meth:`~SecretStore.delete`,
+#: :meth:`~SecretStore.names`) neither lists, reads, writes nor deletes them,
+#: so no other reader in the hub (an outside server's auth header, a bot, a
+#: ``git push``, ``PUT /api/secrets``, ``palaia_secret_set``) can send a
+#: credential anywhere but to the hosts it is bound to.
+RESERVED_PREFIX = "palaia.credential."
+
+
+def is_reserved_secret_name(name: str) -> bool:
+    """Whether ``name`` belongs to the credential store (SPEC-705)."""
+    return name.lower().startswith(RESERVED_PREFIX)
+
 
 class SecretStoreError(RuntimeError):
     """A secret could not be stored or read back.
@@ -224,8 +239,22 @@ class SecretStore:
         """Store (or replace) the secret called ``name``.
 
         Returns the metadata a caller may safely echo back — never the
-        value it just wrote.
+        value it just wrote. A name under :data:`RESERVED_PREFIX` is refused.
         """
+        if is_reserved_secret_name(name):
+            raise SecretStoreError(
+                f"{name!r} is kept for palaia's credentials. Fix: choose another name, or "
+                "enter a credential under Credentials in the dashboard."
+            )
+        return self._put(name, value)
+
+    def put_reserved(self, name: str, value: str) -> SecretInfo:
+        """Store a credential value (SPEC-705). For :mod:`palaia_hub.credentials` only."""
+        if not is_reserved_secret_name(name):
+            raise SecretStoreError(f"{name!r} is not a credential value's name.")
+        return self._put(name, value)
+
+    def _put(self, name: str, value: str) -> SecretInfo:
         validate_secret_name(name)
         if not value:
             raise SecretStoreError(
@@ -246,7 +275,7 @@ class SecretStore:
                 (name, ciphertext, now, now),
             )
         logger.info("stored secret %r (%d bytes of ciphertext)", name, len(ciphertext))
-        info = self.info(name)
+        info = self._info(name)
         assert info is not None  # just written
         return info
 
@@ -260,7 +289,23 @@ class SecretStore:
         :mod:`palaia_hub.telegram.service` (a bot token for the duration of
         one Bot API call, a webhook secret for one comparison) and
         :mod:`palaia_hub.vault_remote` (an access token for one ``git push``).
+        A credential value (:data:`RESERVED_PREFIX`) reads as absent here.
         """
+        if is_reserved_secret_name(name):
+            return None
+        return self._get(name)
+
+    def get_reserved(self, name: str) -> str | None:
+        """Decrypt a credential value (SPEC-705), for the gateway's one request.
+
+        For :mod:`palaia_hub.credentials` only, which puts it into a request
+        to a host the credential is bound to and nowhere else.
+        """
+        if not is_reserved_secret_name(name):
+            return None
+        return self._get(name)
+
+    def _get(self, name: str) -> str | None:
         row = self._conn.execute(
             "SELECT ciphertext FROM secrets WHERE name = ?", (name,)
         ).fetchone()
@@ -276,7 +321,21 @@ class SecretStore:
             ) from exc
 
     def delete(self, name: str) -> bool:
-        """Remove the secret called ``name``. ``True`` if it existed."""
+        """Remove the secret called ``name``. ``True`` if it existed.
+
+        A credential value (:data:`RESERVED_PREFIX`) is never deleted here.
+        """
+        if is_reserved_secret_name(name):
+            return False
+        return self._delete(name)
+
+    def delete_reserved(self, name: str) -> bool:
+        """Remove a credential value (SPEC-705). For :mod:`palaia_hub.credentials` only."""
+        if not is_reserved_secret_name(name):
+            return False
+        return self._delete(name)
+
+    def _delete(self, name: str) -> bool:
         with self._conn:
             cursor = self._conn.execute("DELETE FROM secrets WHERE name = ?", (name,))
         deleted = cursor.rowcount > 0
@@ -285,14 +344,32 @@ class SecretStore:
         return deleted
 
     def names(self) -> list[SecretInfo]:
-        """Every stored secret's name and timestamps, sorted by name."""
+        """Every stored secret's name and timestamps, sorted by name.
+
+        Credential values (:data:`RESERVED_PREFIX`) are not listed.
+        """
         rows = self._conn.execute(
             "SELECT name, created_at, updated_at FROM secrets ORDER BY name"
         ).fetchall()
-        return [SecretInfo(name=r[0], created_at=r[1], updated_at=r[2]) for r in rows]
+        return [
+            SecretInfo(name=r[0], created_at=r[1], updated_at=r[2])
+            for r in rows
+            if not is_reserved_secret_name(r[0])
+        ]
 
     def info(self, name: str) -> SecretInfo | None:
         """One secret's metadata, or ``None`` — never its value."""
+        if is_reserved_secret_name(name):
+            return None
+        return self._info(name)
+
+    def reserved_info(self, name: str) -> SecretInfo | None:
+        """A credential value's timestamps (SPEC-705) — never the value."""
+        if not is_reserved_secret_name(name):
+            return None
+        return self._info(name)
+
+    def _info(self, name: str) -> SecretInfo | None:
         row = self._conn.execute(
             "SELECT name, created_at, updated_at FROM secrets WHERE name = ?", (name,)
         ).fetchone()
@@ -319,11 +396,13 @@ class SecretStore:
 
 
 __all__ = [
+    "RESERVED_PREFIX",
     "SECRETS_DB_NAME",
     "SECRETS_KEY_NAME",
     "SecretInfo",
     "SecretStore",
     "SecretStoreError",
+    "is_reserved_secret_name",
     "load_or_create_key",
     "validate_secret_name",
 ]

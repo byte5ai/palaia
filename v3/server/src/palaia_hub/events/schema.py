@@ -183,6 +183,11 @@ EventName = Literal[
     # which connection, which tool, the arguments with every secret hidden,
     # the outcome. Never a secret's value.
     "admin.action",
+    # SPEC-705: one per use or refusal of a credential by the gateway —
+    # metadata only (credential, caller, method, host, path, status, sizes),
+    # never a value, a header, a body or a query string.
+    "credential.used",
+    "credential.refused",
     "health",
 ]
 

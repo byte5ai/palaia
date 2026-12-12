@@ -19,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
+import dataclasses
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
@@ -33,6 +34,7 @@ from ..automations.routes import (
     UpdateAutomationRequest,
 )
 from ..automations.routes import SetEnabledRequest as AutomationEnabledRequest
+from ..credentials.api import CreateCredentialRequest
 from ..dashboard_api import CreateVaultRequest, PromoteRequest, ReviewDecisionRequest
 from ..gateway.api import (
     CreateGatewayProfileRequest,
@@ -107,6 +109,46 @@ ROUTE_EXCEPTIONS: dict[tuple[str, str], str] = {
         "(an add-on's screen, an AI tool's sign-in terminal); it changes nothing, and an "
         "app has no screen to open. An app signs an AI tool in with "
         "palaia_ai_tool_sign_in, which answers with the link and the code."
+    ),
+    ("PUT", "/api/credentials/{name}/value"): (
+        "SPEC-705: a credential's value is typed only into the dashboard's form; no MCP tool "
+        "accepts or returns one. palaia_credential_prepare answers with the link to that form."
+    ),
+    ("PATCH", "/api/credentials/{name}"): (
+        "SPEC-705: a credential's value, where it may be sent, who may use it, its rules "
+        "and pausing are set only in the dashboard, so no AI app, even one with admin "
+        "rights, can widen what it may use. palaia_credential_prepare creates the shape."
+    ),
+    ("PUT", "/api/credentials/{name}/grants"): (
+        "SPEC-705: a credential's value, where it may be sent, who may use it, its rules "
+        "and pausing are set only in the dashboard, so no AI app, even one with admin "
+        "rights, can widen what it may use. palaia_credential_prepare creates the shape."
+    ),
+    ("PUT", "/api/credentials/{name}/rules"): (
+        "SPEC-705: a credential's value, where it may be sent, who may use it, its rules "
+        "and pausing are set only in the dashboard, so no AI app, even one with admin "
+        "rights, can widen what it may use. palaia_credential_prepare creates the shape."
+    ),
+    ("PUT", "/api/credentials/{name}/paused"): (
+        "SPEC-705: a credential's value, where it may be sent, who may use it, its rules "
+        "and pausing are set only in the dashboard, so no AI app, even one with admin "
+        "rights, can widen what it may use. palaia_credential_prepare creates the shape."
+    ),
+    ("DELETE", "/api/credentials/{name}"): (
+        "SPEC-705: a credential's value, where it may be sent, who may use it, its rules "
+        "and pausing are set only in the dashboard, so no AI app, even one with admin "
+        "rights, can widen what it may use. palaia_credential_prepare creates the shape."
+    ),
+    ("POST", "/gateway/v1/forward"): (
+        "SPEC-705: the device protocol (a signed-in device's key, not an admin session); "
+        "an AI app calls an API with palaia_api_request."
+    ),
+    ("PUT", "/gateway/v1/forward"): "SPEC-705: the device protocol, as POST /gateway/v1/forward.",
+    ("PATCH", "/gateway/v1/forward"): (
+        "SPEC-705: the device protocol, as POST /gateway/v1/forward."
+    ),
+    ("DELETE", "/gateway/v1/forward"): (
+        "SPEC-705: the device protocol, as POST /gateway/v1/forward."
     ),
     ("POST", "/telegram/webhook/{bot}"): (
         "Telegram's own delivery address for incoming messages, checked by Telegram's "
@@ -1849,6 +1891,37 @@ def ai_tools_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
     ]
 
 
+def credentials_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
+    """SPEC-705: create a credential's shape; the owner types its value."""
+    prepare = route_tool(
+        "palaia_credential_prepare",
+        "credentials",
+        "Prepare a credential (an API key or token) for the owner to enter: its name, purpose, "
+        "preset (bearer, header, higgsfield), the hosts it may be sent to, optional paths and "
+        "environment variable names. Returns the dashboard link where the owner types the "
+        "value; this tool never takes a value, and the new credential is granted to no one "
+        "until the owner chooses.",
+        "POST",
+        "/api/credentials",
+        body=CreateCredentialRequest,
+    )
+    route_handler = prepare.handler
+
+    async def handler(context: CallContext, arguments: dict[str, Any]) -> Any:
+        created = await route_handler(context, arguments)
+        link = created.get("dashboard_url", "") if isinstance(created, dict) else ""
+        return {
+            "credential": created,
+            "dashboard_url": link,
+            "next_step": (
+                "Ask the owner to open this link, type the value and choose which devices and "
+                f"AI apps may use it: {link}"
+            ),
+        }
+
+    return [dataclasses.replace(prepare, handler=handler)]
+
+
 def build_catalog(
     toolkit: AdminToolkit, extra_settings: Sequence[Setting] = ()
 ) -> list[AdminToolSpec]:
@@ -1869,6 +1942,7 @@ def build_catalog(
         *telegram_family(toolkit),
         *automations_family(toolkit),
         *ai_tools_family(toolkit),
+        *credentials_family(toolkit),
     ]
 
 
