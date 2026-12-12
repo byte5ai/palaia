@@ -572,8 +572,11 @@ export interface NotificationRecord {
  * `palaia_hub.market.models.MarketEntry`. */
 export type MarketEntryKind =
   "remote" | "container" | "mcpb" | "skill" | "plugin";
-export type MarketProvenance = "registry" | "curated" | "manual";
-export type MarketSourceType = "registry_ref" | "image" | "url";
+/** `curated`: palaia's official add-ons (bundled with the release) or the
+ * signed index this hub follows; `manual`: added here by hand. The official
+ * MCP registry is no source (owner decision 2026-12-12, SPEC-303). */
+export type MarketProvenance = "curated" | "manual";
+export type MarketSourceType = "image" | "url";
 
 export interface MarketSourceLocator {
   type: MarketSourceType;
@@ -628,13 +631,7 @@ export interface MarketSearchResult {
  * is bound to `plan_hash`: an install whose plan no longer matches is
  * refused with a 409. */
 export interface PlanPreview {
-  kind: "stdio" | "http" | "container";
-  /** `stdio`: the exact executable and its arguments. */
-  command: string | null;
-  args: string[];
-  /** `stdio`: the settings (environment values) the listing passes to the
-   * program — bound to `plan_hash` like the command (rc16 review). */
-  env: Record<string, string>;
+  kind: "http" | "container";
   /** `http`: the address the hub will connect to. */
   url: string | null;
   /** `container`: the image that will be pulled and run. */

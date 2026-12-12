@@ -13,18 +13,11 @@ from a marketplace entry's ``kind``/``source``/``config_schema`` — plus the
 consent gate deliverable #3 requires, and the small amount of bookkeeping
 (:mod:`palaia_hub.market.installed_store`) the update surface needs.
 
-**The four install shapes** (deliverable #1):
+**The install shapes** (deliverable #1):
 
 - ``remote`` with ``source.type == "url"`` — a straight ``http`` upstream.
-- ``remote`` with ``source.type == "registry_ref"`` — the official
-  registry's ``server.json`` for that id is fetched (never cached from the
-  merged entry, which never carries ``remotes``/``packages`` — see
-  :mod:`palaia_hub.market.service`); a ``remotes[]`` entry there resolves to
-  ``http`` the same as above, otherwise its first ``packages[]`` entry (an
-  npm/pypi/nuget package — the "stdio command entries" the SPEC names) is
-  resolved to a ``stdio`` upstream running ``npx``/``uvx``/``dnx``. Any
-  other package kind is refused with a plain-language reason rather than a
-  guess.
+  The official MCP registry is no marketplace source (owner decision
+  2026-12-12, SPEC-303), so nothing here runs a package a listing names.
 - ``container`` — the add-on supervisor (ADR-008, :mod:`palaia_hub.supervisor`)
   pins the declared image to its registry digest, which the consent screen
   shows, then runs it as a long-running MCP server under its fixed rules;
@@ -58,7 +51,7 @@ import json
 import logging
 import secrets as secrets_module
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Literal
@@ -73,7 +66,6 @@ from ..gateway.build import GatewayConfigError
 from ..gateway.config import CURATOR_PROFILE_PATH
 from ..gateway.dynamic import DynamicGateway
 from ..gateway.settings_bridge import persist_gateway_settings, snapshot_gateway_settings
-from ..registry.client import RegistryOfflineError
 from ..supervisor.policy import AddonSpec
 from ..supervisor.service import AddonStatus
 from ..upstream.models import UpstreamAuthConfig, UpstreamConfig, UpstreamConflictError
@@ -82,14 +74,6 @@ from ..upstream.service import UpstreamNotConfiguredError, UpstreamService
 from .curated import CuratedIndexResult
 from .installed_store import InstalledAddonRecord, InstalledAddonStore
 from .models import ContainerRuntime, EntryKind, MarketEntry
-from .registry_compat import (
-    RegistryTargetError,
-    check_listing,
-    choose_remote,
-    declared_env,
-    server_body,
-    stdio_command,
-)
 from .screen import (
     CLOSE_NO_SCREEN,
     CLOSE_UNREACHABLE,
@@ -97,7 +81,7 @@ from .screen import (
     relay_screen,
     websockify_url,
 )
-from .service import MarketService
+from .service import MarketService, unknown_entry_message
 from .supervisor_client import (
     AddonRuntime,
     SupervisorClient,
@@ -291,98 +275,6 @@ class InstallPlan:
     #: persisted so an update starts the new image with the same settings.
     plain_env: dict[str, str] = field(default_factory=dict)
     secret_env: dict[str, str] = field(default_factory=dict)
-    #: For a registry package: the environment its listing sets, part of
-    #: what the owner consented to (rc16 review). What the owner types is
-    #: not part of it; it is theirs and wins over the listing's value.
-    declared_env: dict[str, str] = field(default_factory=dict)
-
-
-@dataclass(frozen=True, slots=True)
-class _RegistryTarget:
-    """What a ``registry_ref`` resolves to: a remote address, or a command."""
-
-    url: str | None = None
-    command: str | None = None
-    args: tuple[str, ...] = ()
-    #: Variables the listing declares with a value or default.
-    env: tuple[tuple[str, str], ...] = ()
-
-
-async def _resolve_registry_target(
-    entry: MarketEntry, *, market_service: MarketService
-) -> _RegistryTarget:
-    """Fetch the registry's ``server.json`` and derive what would run.
-
-    Shared by the consent preview and the install itself (issue #349), so
-    what the owner is shown is derived by the very code that installs it.
-    """
-    registry_id = entry.source.value
-    try:
-        server = await market_service.registry_client.detail(registry_id)
-    except RegistryOfflineError as exc:
-        raise MarketInstallError(
-            f"could not reach the registry to resolve {registry_id!r}: {exc}"
-        ) from exc
-    if server is None:
-        raise MarketInstallError(f"the registry no longer lists {registry_id!r}.")
-    # Issue #735: the same check that decides whether the marketplace lists
-    # this entry decides whether it installs, and picks the same target.
-    verdict = check_listing(server.raw, have_runner=market_service.have_runner)
-    if verdict.blocker:
-        raise MarketInstallError(f"{entry.name!r} cannot be installed: {verdict.blocker}")
-    body = server_body(server.raw)
-    remote = choose_remote(body)
-    if remote is not None:
-        return _RegistryTarget(url=str(remote["url"]))
-    package = (body.get("packages") or [])[0]
-    try:
-        command, args = stdio_command(package)
-        env = declared_env(package)
-    except RegistryTargetError as exc:
-        raise MarketInstallError(str(exc)) from exc
-    return _RegistryTarget(command=command, args=tuple(args), env=tuple(env.items()))
-
-
-async def _resolve_registry_ref_plan(
-    entry: MarketEntry,
-    config: dict[str, Any],
-    *,
-    key: str,
-    display_name: str,
-    market_service: MarketService,
-    secret_store: SecretStore,
-) -> InstallPlan:
-    target = await _resolve_registry_target(entry, market_service=market_service)
-    if target.url is not None:
-        return _build_http_plan(
-            entry,
-            config,
-            key=key,
-            display_name=display_name,
-            url=target.url,
-            secret_store=secret_store,
-        )
-    command, args = target.command or "", list(target.args)
-    plain, secret_values, _mounts = _split_config(entry.config_schema, config)
-    # What the person typed wins over what the listing declares.
-    env = {**dict(target.env), **{k.upper(): v for k, v in plain.items()}}
-    env_secrets = {
-        field_name.upper(): _secret_name(entry.id, field_name) for field_name in secret_values
-    }
-    upstream = _upstream_config(
-        key=key,
-        kind="stdio",
-        display_name=display_name,
-        command=command,
-        args=args,
-        env=env,
-        env_secrets=env_secrets,
-        untrusted_content=_reads_the_internet(entry),
-    )
-    # Only a config that validated stores anything (issue #397).
-    for field_name, value in secret_values.items():
-        secret_store.put(_secret_name(entry.id, field_name), value)
-    return InstallPlan(upstream=upstream, declared_env=dict(target.env))
 
 
 def _build_http_plan(
@@ -584,7 +476,6 @@ async def _build_plan(
     *,
     key: str,
     display_name: str,
-    market_service: MarketService,
     secret_store: SecretStore,
     runtime: AddonRuntime,
     pinned_image: str | None = None,
@@ -597,15 +488,6 @@ async def _build_plan(
                 key=key,
                 display_name=display_name,
                 url=entry.source.value,
-                secret_store=secret_store,
-            )
-        if entry.source.type == "registry_ref":
-            return await _resolve_registry_ref_plan(
-                entry,
-                config,
-                key=key,
-                display_name=display_name,
-                market_service=market_service,
                 secret_store=secret_store,
             )
         raise MarketInstallError(
@@ -640,94 +522,51 @@ def _derive_upstream_key(entry_id: str) -> str:
 # ------------------------------------------------------------------- REST
 
 
+PlanKind = Literal["http", "container"]
+
+
 class PlanPreview(BaseModel):
     """What installing an entry would actually run or connect to (issue #349).
 
     ``GET /api/market/entry/{id}/plan`` renders it on the consent screen;
     the consent token is bound to ``plan_hash``, and the install re-derives
-    the same hash from the plan it built — a registry listing that changed
-    between the two is refused rather than run.
+    the same hash from the plan it built — an entry that changed between the
+    two (a new image digest, another address) is refused rather than run.
     """
 
     model_config = ConfigDict(extra="forbid")
 
-    kind: Literal["stdio", "http", "container"]
-    #: For ``stdio``: the exact executable and arguments, e.g. ``npx`` and
-    #: ``["-y", "@acme/tool@1.2.0"]``.
-    command: str | None = None
-    args: list[str] = Field(default_factory=list)
-    #: For ``stdio``: the environment values the listing sets for the
-    #: program (rc16 review). Values the owner types into the add-on's own
-    #: form come on top and win; they are the owner's, not the listing's.
-    env: dict[str, str] = Field(default_factory=dict)
+    kind: PlanKind
     #: For ``http``: the address the hub will connect to.
     url: str | None = None
     #: For ``container``: the image that will be pulled and run, pinned
-    #: to the digest the registry reports now.
+    #: to the digest its image registry reports now.
     image: str | None = None
     plan_hash: str
 
 
-def _plan_hash(
-    kind: str,
-    *,
-    command: str | None,
-    args: Sequence[str],
-    url: str | None,
-    image: str | None,
-    env: Mapping[str, str],
-) -> str:
+def _plan_hash(kind: PlanKind, *, url: str | None, image: str | None) -> str:
     canonical = json.dumps(
-        {
-            "kind": kind,
-            "command": command,
-            "args": list(args),
-            "url": url,
-            "image": image,
-            "env": dict(env),
-        },
-        sort_keys=True,
-        separators=(",", ":"),
+        {"kind": kind, "url": url, "image": image}, sort_keys=True, separators=(",", ":")
     )
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:32]
 
 
-def _preview(kind: str, **fields: Any) -> PlanPreview:
-    command = fields.get("command")
-    args = list(fields.get("args") or [])
-    url = fields.get("url")
-    image = fields.get("image")
-    env = dict(fields.get("env") or {})
+def _preview(kind: PlanKind, *, url: str | None = None, image: str | None = None) -> PlanPreview:
     return PlanPreview(
-        kind=kind,  # type: ignore[arg-type]
-        command=command,
-        args=args,
-        env=env,
-        url=url,
-        image=image,
-        plan_hash=_plan_hash(kind, command=command, args=args, url=url, image=image, env=env),
+        kind=kind, url=url, image=image, plan_hash=_plan_hash(kind, url=url, image=image)
     )
 
 
 def _container_hash(image: str) -> str:
-    return _plan_hash("container", command=None, args=(), url=None, image=image, env={})
+    return _plan_hash("container", url=None, image=image)
 
 
 def _plan_identity(plan: InstallPlan) -> str:
     """The hash of what ``plan`` runs — the same function the preview used."""
     if plan.image is not None:
         return _container_hash(plan.image)
-    upstream = plan.upstream
-    if upstream.kind == "stdio":
-        return _plan_hash(
-            "stdio",
-            command=upstream.command,
-            args=upstream.args,
-            url=None,
-            image=None,
-            env=plan.declared_env,
-        )
-    return _plan_hash("http", command=None, args=(), url=upstream.url, image=None, env={})
+    return _plan_hash("http", url=plan.upstream.url, image=None)
 
 
 class ConsentTokenOut(BaseModel):
@@ -797,8 +636,7 @@ class InstallService:
     """Ties entry resolution to the existing upstream/gateway machinery.
 
     Args:
-        market_service: where an entry (and, for a ``registry_ref``, the
-            official registry's raw ``server.json``) comes from.
+        market_service: where an entry comes from.
         dynamic_gateway: the live gateway an install connects to and a
             profile is mounted on — the exact same instance SPEC-302's
             ``/api/gateway/upstreams`` router uses.
@@ -854,18 +692,7 @@ class InstallService:
         """What installing ``entry`` would run — without installing, pulling
         or storing anything (issue #349)."""
         if entry.kind == "remote" and entry.source.type == "url":
-            # Issue #735: a public-registry server that wants a sign-in
-            # cannot work (no OAuth client for upstreams yet). Checked here,
-            # when the owner opens the entry, and so again before consent.
-            reach = await self.market_service.check_remote(entry)
-            if not reach.usable:
-                raise MarketInstallError(f"{entry.name!r} cannot be installed: {reach.reason}")
             return _preview("http", url=entry.source.value)
-        if entry.kind == "remote" and entry.source.type == "registry_ref":
-            target = await _resolve_registry_target(entry, market_service=self.market_service)
-            if target.url is not None:
-                return _preview("http", url=target.url)
-            return _preview("stdio", command=target.command, args=target.args, env=dict(target.env))
         if entry.kind == "container":
             _container_runtime_of(entry)
             _refuse_host_folders(entry)
@@ -883,7 +710,7 @@ class InstallService:
     async def preview(self, entry_id: str) -> PlanPreview:
         entry = await self.market_service.get_entry(entry_id)
         if entry is None:
-            raise HTTPException(status_code=404, detail=f"no marketplace entry {entry_id!r}")
+            raise HTTPException(status_code=404, detail=unknown_entry_message(entry_id))
         try:
             return await self._preview_for(entry)
         except MarketInstallError as exc:
@@ -899,7 +726,7 @@ class InstallService:
     async def install(self, entry_id: str, request: InstallRequest) -> InstalledAddonOut:
         entry = await self.market_service.get_entry(entry_id)
         if entry is None:
-            raise HTTPException(status_code=404, detail=f"no marketplace entry {entry_id!r}")
+            raise HTTPException(status_code=404, detail=unknown_entry_message(entry_id))
         try:
             consented_hash = self.consent.consume(request.consent_token, entry_id)
         except MarketInstallError as exc:
@@ -940,7 +767,6 @@ class InstallService:
                 request.config,
                 key=key,
                 display_name=display_name,
-                market_service=self.market_service,
                 secret_store=self.secret_store,
                 runtime=self.runtime,
                 pinned_image=pinned_image,
@@ -948,8 +774,8 @@ class InstallService:
         except (MarketInstallError, SecretStoreError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         if _plan_identity(plan) != consented_hash:
-            # Issue #349: the registry (or the entry) now says something
-            # else than what the owner reviewed and consented to.
+            # Issue #349: the entry now says something else than what the
+            # owner reviewed and consented to.
             await self._remove_addon(plan)
             raise changed
 

@@ -1,10 +1,10 @@
-"""On-disk TTL cache for registry responses (SPEC-303 deliverable #1).
+"""On-disk TTL cache for the curated add-on index (SPEC-303).
 
 One JSON file per cache key under the hub's data directory. Deliberately
 tiny — this is not the vault/index's storage layer, just "the hub must
-browse the registry fine on a flaky connection and say 'cached N hours
-ago'" made concrete: every read returns both the payload and its age, so a
-caller can decide whether "old but present" is still useful, exactly like
+browse fine on a flaky connection and say 'cached N hours ago'" made
+concrete: every read returns both the payload and its age, so a caller can
+decide whether "old but present" is still useful, exactly like
 :mod:`palaia_hub.stash.store` does for the stash tool family.
 """
 

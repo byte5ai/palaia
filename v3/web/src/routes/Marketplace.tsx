@@ -1,12 +1,14 @@
 /**
  * Add-ons (SPEC-304, redesigned for issues 570 and 571): tools installed once in
- * palaia that every connected AI app can use.
+ * palaia that every connected AI app can use. In English and German
+ * (`Marketplace.messages.ts`).
  *
  * Two tabs, kept in the address: **Installed** (the default — what runs,
  * what has an update) and **Browse** (SPEC-303's merged list: palaia's
- * reviewed index, the public registry and entries added by hand, in one
- * shape). `?install=<id>` — the add-on MCP App's "Install and connect" link —
- * opens Browse with that entry's install panel.
+ * official add-ons or the reviewed index this hub follows, and entries added
+ * by hand, in one shape; the official MCP registry is no source since rc16,
+ * owner decision 2026-12-12). `?install=<id>` — the add-on MCP App's
+ * "Install and connect" link — opens Browse with that entry's install panel.
  *
  * Every install goes through the same two steps regardless of kind: the
  * install panel (kind, source, review state and what it needs — always shown
@@ -16,7 +18,7 @@
  * up in the AI app itself, so this page only lists it and hands off.
  */
 import { useCallback, useEffect, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 
 import {
   Button,
@@ -33,7 +35,6 @@ import {
   ListRow,
   LoadingState,
   PageHeader,
-  Segmented,
   StatusPill,
   TabPanel,
   Tabs,
@@ -46,42 +47,32 @@ import type {
   InstalledAddon,
   MarketEntry,
   MarketEntryKind,
-  MarketProvenance,
   PlanPreview,
 } from "../lib/api/client";
 import { api, ApiError } from "../lib/api/client";
 import { docsUrl } from "../lib/docs";
 import { describeApiError } from "../lib/errors";
-import { count } from "../lib/format";
+import { browserLocale, useMessages } from "../lib/i18n";
+import { LocaleProvider } from "../lib/LocaleProvider";
 import { SEARCH_DEBOUNCE_MS, useDebouncedValue } from "../lib/useDebouncedValue";
 import { MarketplaceIcon, SearchIcon } from "../shell/icons";
+import { marketplaceMessages } from "./Marketplace.messages";
 import "./addons.css";
 
 const HANDED_OFF_KINDS: MarketEntryKind[] = ["skill", "mcpb", "plugin"];
 
-const KIND_LABEL: Record<MarketEntryKind, string> = {
-  remote: "Connects over the internet",
-  container: "Runs on this server",
-  mcpb: "Installs in Claude Desktop",
-  skill: "Skill for an AI app",
-  plugin: "Plugin for an AI app",
-};
-
-const SOURCE_FILTERS: { value: MarketProvenance | "all"; label: string }[] = [
-  { value: "all", label: "All" },
-  { value: "curated", label: "Reviewed" },
-  { value: "registry", label: "Public" },
-  { value: "manual", label: "Added by you" },
-];
+const KIND_KEY = {
+  remote: "kindRemote",
+  container: "kindContainer",
+  mcpb: "kindMcpb",
+  skill: "kindSkill",
+  plugin: "kindPlugin",
+} as const satisfies Record<MarketEntryKind, string>;
 
 type View = "installed" | "browse";
 
-/** What would run changed between showing it and installing it (rc16 review). */
-const PLAN_CHANGED =
-  "What this add-on would run changed since you opened it. Check the details above, then install again.";
-
-/** A publisher worth naming: not the registry's "unknown" placeholder, and
- * a repository address shortened to its host and path. */
+/** A publisher worth naming: not an "unknown" placeholder, and a
+ * repository address shortened to its host and path. */
 function publisherOf(entry: MarketEntry): string | null {
   const raw = (entry.maintainer ?? "").trim();
   if (!raw || raw.toLowerCase() === "unknown") return null;
@@ -94,10 +85,11 @@ function plain(text: string): string {
 }
 
 function ReviewPill({ entry }: { entry: MarketEntry }) {
+  const t = useMessages(marketplaceMessages);
   return entry.verified ? (
-    <StatusPill tone="ok">Reviewed by palaia</StatusPill>
+    <StatusPill tone="ok">{t.reviewed}</StatusPill>
   ) : (
-    <StatusPill tone="neutral">Unreviewed</StatusPill>
+    <StatusPill tone="neutral">{t.unreviewed}</StatusPill>
   );
 }
 
@@ -110,6 +102,7 @@ function InstallPanel({
   profiles: GatewayProfile[];
   onInstalled: () => void;
 }) {
+  const t = useMessages(marketplaceMessages);
   const toast = useToast();
   const [config, setConfig] = useState<ConfigFormValues>(() =>
     configDefaults(entry.config_schema),
@@ -119,18 +112,10 @@ function InstallPanel({
   );
   const [installing, setInstalling] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Issue 349: a community listing resolves to a command only at install
-  // time — show that command *before* asking for consent, derived by the
-  // same code that will run it. Addresses and images are on the entry.
-  // Issue 735: a public-registry address is asked once, when opened,
-  // whether it wants a sign-in palaia cannot do — browsing never asks.
-  const checksSignIn =
-    entry.provenance === "registry" && entry.kind === "remote" && entry.source.type === "url";
-  // ADR-008: a container add-on runs the exact version (digest) shown here.
-  const needsPlan =
-    (entry.kind === "remote" && entry.source.type === "registry_ref") ||
-    checksSignIn ||
-    entry.kind === "container";
+  // ADR-008: a container add-on runs the exact version (digest) shown here,
+  // looked up before asking for consent (issue 349). An address is on the
+  // entry itself.
+  const needsPlan = entry.kind === "container";
   const [plan, setPlan] = useState<PlanPreview | null>(null);
   const [planError, setPlanError] = useState<string | null>(null);
   const missing = missingRequiredFields(entry.config_schema, config);
@@ -180,7 +165,7 @@ function InstallPanel({
       // the person decide again instead of installing it unseen.
       if (needsPlan && plan && consent.preview.plan_hash !== plan.plan_hash) {
         setPlan(consent.preview);
-        setError(PLAN_CHANGED);
+        setError(t.planChanged);
         return;
       }
       await api.installMarketEntry(entry.id, {
@@ -188,12 +173,12 @@ function InstallPanel({
         config,
         profiles: [...selectedProfiles],
       });
-      toast.show(`${entry.name} is installed. Your AI apps can use it now.`);
+      toast.show(t.installedToast(entry.name));
       onInstalled();
     } catch (err) {
       if (needsPlan && err instanceof ApiError && err.status === 409) {
         // It changed between the consent and the install: same as above.
-        setError(PLAN_CHANGED);
+        setError(t.planChanged);
         await refreshPlan();
       } else {
         setError(describeApiError(err));
@@ -206,65 +191,34 @@ function InstallPanel({
   return (
     <div className="stack stack--4 addons-install">
       {!entry.verified ? (
-        <Callout tone="warn" title="Not reviewed by palaia">
-          {entry.provenance === "manual"
-            ? "You added this one yourself."
-            : "It comes from the public registry, where anyone can publish. Check what it needs before you install it."}
+        <Callout tone="warn" title={t.notReviewedTitle}>
+          {entry.provenance === "manual" ? t.addedByYou : t.notReviewedListed}
         </Callout>
       ) : null}
 
       <div className="stack stack--2">
-        <span className="field__label">What it needs</span>
+        <span className="field__label">{t.needsLabel}</span>
         <ul className="addons-needs">
           <li>
             {entry.permissions.length === 0
-              ? "Nothing beyond running."
-              : `Access: ${entry.permissions.join(", ")}`}
+              ? t.needsNothing
+              : t.needsAccess(entry.permissions.join(", "))}
           </li>
           {needsPlan && plan?.kind === "container" ? (
             <li data-testid="install-plan">
-              Runs on this server, exactly this version: <code>{plan.image}</code>
+              {t.runsVersion} <code>{plan.image}</code>
             </li>
           ) : null}
-          {entry.kind === "remote" && entry.source.type === "url" && !needsPlan ? (
+          {entry.kind === "remote" && entry.source.type === "url" ? (
             <li>
-              Connects to <code>{entry.source.value}</code>
+              {t.connectsTo} <code>{entry.source.value}</code>
             </li>
           ) : null}
-          {needsPlan && plan?.kind === "stdio" ? (
-            <li data-testid="install-plan">
-              Runs on this server: <code>{[plan.command, ...plan.args].join(" ")}</code>
-            </li>
-          ) : null}
-          {needsPlan && plan?.kind === "stdio" && Object.keys(plan.env).length > 0 ? (
-            <li data-testid="install-plan-settings">
-              With these settings from its listing:{" "}
-              {Object.entries(plan.env).map(([name, value], index) => (
-                <span key={name}>
-                  {index > 0 ? ", " : null}
-                  <code>{`${name}=${value}`}</code>
-                </span>
-              ))}
-            </li>
-          ) : null}
-          {needsPlan && plan?.kind === "http" ? (
-            <li data-testid="install-plan">
-              Connects to <code>{plan.url}</code>
-            </li>
-          ) : null}
-          {needsPlan && !plan && !planError ? (
-            <li>
-              {checksSignIn
-                ? "Checking whether it needs a sign-in…"
-                : entry.kind === "container"
-                  ? "Looking up the current version…"
-                  : "Looking up what it would run…"}
-            </li>
-          ) : null}
+          {needsPlan && !plan && !planError ? <li>{t.lookingUpVersion}</li> : null}
         </ul>
         {planError ? (
           <p className="field__error" role="alert">
-            Can't install it: {planError}
+            {t.cannotInstall(planError)}
           </p>
         ) : null}
       </div>
@@ -272,7 +226,7 @@ function InstallPanel({
       <ConfigSchemaForm schema={entry.config_schema} values={config} onChange={setConfig} />
 
       {profiles.length > 1 ? (
-        <Disclosure summary="Advanced: which tool sets get it">
+        <Disclosure summary={t.toolSets}>
           <div className="stack stack--2">
             {profiles.map((profile) => (
               <label key={profile.path} className="checkrow">
@@ -301,7 +255,7 @@ function InstallPanel({
           loading={installing}
           disabled={missing.length > 0 || (needsPlan && !plan)}
         >
-          {installing ? "Installing…" : "Install add-on"}
+          {installing ? t.installing : t.install}
         </Button>
       </div>
     </div>
@@ -321,6 +275,7 @@ function EntryCard({
   profiles: GatewayProfile[];
   onInstalled: () => void;
 }) {
+  const t = useMessages(marketplaceMessages);
   const handedOff = HANDED_OFF_KINDS.includes(entry.kind);
   const publisher = publisherOf(entry);
 
@@ -333,26 +288,23 @@ function EntryCard({
           <>
             <ReviewPill entry={entry} />
             <Button size="sm" onClick={onToggle} aria-expanded={open}>
-              {open ? "Close" : "Details"}
+              {open ? t.close : t.details}
             </Button>
           </>
         }
       />
       <CardBody className="stack stack--3">
         <p className="t-sm t-muted">
-          {KIND_LABEL[entry.kind]}
-          {publisher ? ` · by ${publisher}` : ""}
+          {t[KIND_KEY[entry.kind]]}
+          {publisher ? t.byPublisher(publisher) : ""}
         </p>
         {open ? (
           handedOff ? (
             <div className="stack stack--3">
-              <p className="t-sm">
-                This one is set up in the AI app itself, not in palaia. Open the app's page to
-                install it.
-              </p>
+              <p className="t-sm">{t.handedOff}</p>
               <div>
                 <LinkButton variant="primary" to="/apps">
-                  Go to AI apps
+                  {t.goToApps}
                 </LinkButton>
               </div>
             </div>
@@ -366,6 +318,7 @@ function EntryCard({
 }
 
 function InstalledRow({ addon, onChanged }: { addon: InstalledAddon; onChanged: () => void }) {
+  const t = useMessages(marketplaceMessages);
   const toast = useToast();
   const [busy, setBusy] = useState<"update" | "remove" | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -391,7 +344,7 @@ function InstalledRow({ addon, onChanged }: { addon: InstalledAddon; onChanged: 
     setBusy("update");
     try {
       await api.updateInstalledAddon(addon.upstream_key, pendingUpdate.token);
-      toast.show(`${addon.name} is up to date.`);
+      toast.show(t.updatedToast(addon.name));
       setPendingUpdate(null);
       onChanged();
     } catch (err) {
@@ -405,7 +358,7 @@ function InstalledRow({ addon, onChanged }: { addon: InstalledAddon; onChanged: 
     setBusy("remove");
     try {
       await api.uninstallAddon(addon.upstream_key);
-      toast.show(`${addon.name} is removed.`);
+      toast.show(t.removedToast(addon.name));
       setConfirming(false);
       onChanged();
     } catch (err) {
@@ -424,11 +377,11 @@ function InstalledRow({ addon, onChanged }: { addon: InstalledAddon; onChanged: 
         trailing={
           <span className="addons-row__actions">
             <StatusPill tone={addon.up ? "ok" : "error"}>
-              {addon.up ? "Running" : "Not running"}
+              {addon.up ? t.running : t.notRunning}
             </StatusPill>
             {addon.screen ? (
               <LinkButton size="sm" to={`/add-ons/${encodeURIComponent(addon.upstream_key)}/screen`}>
-                Open screen
+                {t.openScreen}
               </LinkButton>
             ) : null}
             {addon.update_available ? (
@@ -438,7 +391,7 @@ function InstalledRow({ addon, onChanged }: { addon: InstalledAddon; onChanged: 
                 loading={busy === "update" && !pendingUpdate}
                 disabled={busy !== null}
               >
-                Update
+                {t.update}
               </Button>
             ) : null}
             <Button
@@ -447,7 +400,7 @@ function InstalledRow({ addon, onChanged }: { addon: InstalledAddon; onChanged: 
               onClick={() => setConfirming(true)}
               disabled={busy !== null}
             >
-              Remove
+              {t.remove}
             </Button>
           </span>
         }
@@ -456,25 +409,24 @@ function InstalledRow({ addon, onChanged }: { addon: InstalledAddon; onChanged: 
         open={pendingUpdate !== null}
         onCancel={() => setPendingUpdate(null)}
         onConfirm={() => void update()}
-        title={`Update ${addon.name}?`}
-        confirmLabel="Update add-on"
+        title={t.updateTitle(addon.name)}
+        confirmLabel={t.updateConfirm}
         busy={busy === "update"}
       >
         <p>
-          It restarts with this version and keeps its settings and stored data:{" "}
-          <code>{pendingUpdate?.image}</code>
+          {t.updateText} <code>{pendingUpdate?.image}</code>
         </p>
       </ConfirmDialog>
       <ConfirmDialog
         open={confirming}
         onCancel={() => setConfirming(false)}
         onConfirm={() => void uninstall()}
-        title={`Remove ${addon.name}?`}
-        confirmLabel="Remove add-on"
+        title={t.removeTitle(addon.name)}
+        confirmLabel={t.removeConfirm}
         destructive
         busy={busy === "remove"}
       >
-        <p>Your AI apps can no longer use its tools. You can install it again later.</p>
+        <p>{t.removeText}</p>
       </ConfirmDialog>
     </>
   );
@@ -493,38 +445,36 @@ function InstalledView({
   onChanged: () => void;
   onBrowse: () => void;
 }) {
+  const t = useMessages(marketplaceMessages);
   if (installed === null) {
     if (error) {
       return (
-        <ErrorState title="Couldn't load your add-ons" details={error} onRetry={onRetry}>
-          palaia didn't answer with the list of installed add-ons.
+        <ErrorState title={t.installedErrorTitle} details={error} onRetry={onRetry}>
+          {t.installedErrorText}
         </ErrorState>
       );
     }
-    return <LoadingState label="Loading your add-ons…" />;
+    return <LoadingState label={t.installedLoading} />;
   }
   if (installed.length === 0) {
     return (
       <EmptyState
         mark={<MarketplaceIcon className="icon icon--xl" />}
-        title="No add-ons installed"
+        title={t.noneInstalledTitle}
         actions={
           <Button variant="primary" onClick={onBrowse}>
-            Browse add-ons
+            {t.browseButton}
           </Button>
         }
       >
-        Add-ons are tools every connected AI app can use, such as reading web pages.
+        {t.noneInstalledText}
       </EmptyState>
     );
   }
   const updates = installed.filter((addon) => addon.update_available).length;
   return (
     <div className="stack stack--3">
-      <p className="t-muted">
-        {count(installed.length, "add-on", "add-ons")} installed
-        {updates > 0 ? ` · ${count(updates, "update", "updates")} available` : ""}
-      </p>
+      <p className="t-muted">{t.installedSummary(installed.length, updates)}</p>
       <Card className="addons-installed">
         {installed.map((addon) => (
           <InstalledRow key={addon.upstream_key} addon={addon} onChanged={onChanged} />
@@ -543,11 +493,11 @@ function BrowseView({
   profiles: GatewayProfile[];
   onInstalled: () => void;
 }) {
+  const t = useMessages(marketplaceMessages);
   // The add-on MCP App's "Install and connect" deep-links here instead of
   // installing anything itself (MASTERPLAN §5.7).
   const [openId, setOpenId] = useState<string | null>(initialOpenId);
   const [query, setQuery] = useState("");
-  const [source, setSource] = useState<MarketProvenance | "all">("all");
   const [entries, setEntries] = useState<MarketEntry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -561,7 +511,7 @@ function BrowseView({
   useEffect(() => {
     const controller = new AbortController();
     api
-      .searchMarket(debouncedQuery, source === "all" ? undefined : source, controller.signal)
+      .searchMarket(debouncedQuery, undefined, controller.signal)
       .then((result) => {
         if (controller.signal.aborted) return;
         setEntries(result.entries);
@@ -573,7 +523,7 @@ function BrowseView({
         if (!controller.signal.aborted) setError(describeApiError(err));
       });
     return () => controller.abort();
-  }, [debouncedQuery, source, attempt]);
+  }, [debouncedQuery, attempt]);
 
   // The deep-linked entry might not be in the current results at all (a
   // reviewed entry reached from outside any query) — fetch it once and fold
@@ -594,64 +544,62 @@ function BrowseView({
         <label className="searchbox">
           <SearchIcon className="icon icon--sm" />
           <input
-            aria-label="Search add-ons"
-            placeholder="Search add-ons"
+            aria-label={t.searchLabel}
+            placeholder={t.searchLabel}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
           />
         </label>
-        <Segmented
-          options={SOURCE_FILTERS}
-          value={source}
-          onChange={setSource}
-          ariaLabel="Where add-ons come from"
-        />
       </div>
 
       {stale ? (
-        <Callout tone="warn" title="Showing a saved copy">
-          palaia couldn't reach every source just now, so some add-ons may be out of date.
-        </Callout>
-      ) : notes.curated ? (
-        // Issue 409: no reviewed index is published yet — say what is shown
-        // instead, and keep the hub's own note for whoever runs the server.
-        <Callout
-          tone="info"
-          title="These add-ons are not reviewed by palaia"
-          actions={
-            <a href={docsUrl("/marketplace/")} target="_blank" rel="noreferrer">
-              Learn more
-            </a>
-          }
-        >
-          <p>
-            The list comes from the public registry, where anyone can publish. It leaves out
-            add-ons palaia can tell it cannot run on this server.
-          </p>
-          <Disclosure summary="For the server admin">
-            <p>{plain(notes.curated)}</p>
-          </Disclosure>
+        <Callout tone="warn" title={t.staleTitle}>
+          {t.staleText}
         </Callout>
       ) : null}
+
+      {/* What Browse offers and how to add a tool it does not list. Issue 409:
+          the hub's note on a missing reviewed index stays for whoever runs
+          the server. */}
+      <Callout
+        tone="info"
+        title={t.offerTitle}
+        actions={
+          <>
+            <Link to="/apps">{t.manageLink}</Link>
+            <a href={docsUrl("/marketplace/")} target="_blank" rel="noreferrer">
+              {t.learnMore}
+            </a>
+          </>
+        }
+      >
+        <p>{notes.curated && !stale ? t.offerOfficial : t.offerIndex}</p>
+        <p>{t.addByHand}</p>
+        {notes.curated && !stale ? (
+          <Disclosure summary={t.forAdmin}>
+            <p>{plain(notes.curated)}</p>
+          </Disclosure>
+        ) : null}
+      </Callout>
 
       {entries === null ? (
         error ? (
           <ErrorState
-            title="Couldn't load add-ons"
+            title={t.loadErrorTitle}
             details={error}
             onRetry={() => {
               setError(null);
               setAttempt((n) => n + 1);
             }}
           >
-            palaia didn't answer with the list of add-ons.
+            {t.loadErrorText}
           </ErrorState>
         ) : (
-          <LoadingState label="Loading add-ons…" />
+          <LoadingState label={t.loading} />
         )
       ) : error ? (
         <ErrorState
-          title="Couldn't search add-ons"
+          title={t.searchErrorTitle}
           details={error}
           onRetry={() => {
             setError(null);
@@ -659,8 +607,8 @@ function BrowseView({
           }}
         />
       ) : entries.length === 0 ? (
-        <EmptyState mark={<MarketplaceIcon className="icon icon--xl" />} title="No add-ons match">
-          Try a different search, or show all sources.
+        <EmptyState mark={<MarketplaceIcon className="icon icon--xl" />} title={t.noMatchTitle}>
+          {t.noMatchText}
         </EmptyState>
       ) : (
         <div className="stack stack--3">
@@ -684,6 +632,16 @@ function BrowseView({
 }
 
 export function Marketplace() {
+  const [locale] = useState(() => browserLocale());
+  return (
+    <LocaleProvider locale={locale}>
+      <AddOns />
+    </LocaleProvider>
+  );
+}
+
+function AddOns() {
+  const t = useMessages(marketplaceMessages);
   const [params, setParams] = useSearchParams();
   const installId = params.get("install");
   const view: View = installId || params.get("view") === "browse" ? "browse" : "installed";
@@ -729,18 +687,15 @@ export function Marketplace() {
 
   return (
     <div className="stack">
-      <PageHeader
-        title="Add-ons"
-        description="Install a tool once and every connected AI app can use it."
-      />
+      <PageHeader title={t.title} description={t.description} />
       <Tabs<View>
-        label="Add-ons"
+        label={t.title}
         idPrefix="addons"
         value={view}
         onChange={setView}
         items={[
-          { id: "installed", label: "Installed", count: updates || undefined },
-          { id: "browse", label: "Browse" },
+          { id: "installed", label: t.tabInstalled, count: updates || undefined },
+          { id: "browse", label: t.tabBrowse },
         ]}
       />
       <TabPanel idPrefix="addons" id={view}>

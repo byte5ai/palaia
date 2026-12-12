@@ -41,8 +41,8 @@ class InstalledAddonRecord:
     name: str
     kind: str
     provenance: str
-    #: The entry's ``source.value`` at install time (an image ref, a
-    #: registry id, or a url) — compared against the *current* entry on
+    #: The entry's ``source.value`` at install time (an image ref or a
+    #: url) — compared against the *current* entry on
     #: every ``GET /api/market/installed`` to decide ``update_available``.
     installed_ref: str
     #: The digest-pinned image a container add-on runs — ``None`` for
