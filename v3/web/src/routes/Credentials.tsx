@@ -51,7 +51,7 @@ import { api } from "../lib/api/client";
 import { docsUrl } from "../lib/docs";
 import { describeApiError } from "../lib/errors";
 import type { EventStreamState } from "../lib/events";
-import { formatAge } from "../lib/format";
+import { formatRelative } from "../lib/format";
 import "./settings.css";
 
 const DOCS_URL = docsUrl("/credentials/");
@@ -237,7 +237,7 @@ function ValueForm({ credential, onSaved }: { credential: Credential; onSaved: (
     <div className="settings-form">
       <p className="t-sm t-muted">
         {credential.has_value && credential.value_set_at
-          ? `Entered ${formatAge(credential.value_set_at * 1000)}. It is never shown again; to change it, enter a new one.`
+          ? `Entered ${formatRelative(credential.value_set_at)}. It is never shown again; to change it, enter a new one.`
           : "Not entered yet. Paste it from the service's settings page; it is stored encrypted and never shown again."}
       </p>
       {credential.fields.map((field) => (
@@ -641,7 +641,7 @@ function CredentialDetail({
 
 function Journal({ entries }: { entries: CredentialJournalEntry[] }) {
   const columns: Column<CredentialJournalEntry & { id: string }>[] = [
-    { key: "when", header: "When", render: (e) => formatAge(e.ts * 1000) },
+    { key: "when", header: "When", render: (e) => formatRelative(e.ts) },
     { key: "credential", header: "Credential", render: (e) => e.credential || "—" },
     {
       key: "who",
