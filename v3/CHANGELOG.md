@@ -52,7 +52,21 @@ capability a user would notice.
   set, the backup the installer makes before `PALAIA_FRESH=1` deletes
   palaia's data is encrypted too; it used to be a plain copy that held your
   credentials. If the installed palaia cannot write an encrypted backup,
-  nothing is deleted and no plain copy is kept.
+  the installer stops before it writes anything and deletes nothing. The
+  same holds when palaia stores credentials but its backup key file is
+  gone: set a backup password first.
+- **A backup never leaves anything out without saying so.** A folder or
+  file of palaia's data that palaia could not read was skipped without a
+  word; now the backup stops and names it. `PALAIA_FRESH=1` checks this
+  before it backs up, names what it cannot read with the command that
+  fixes it, and deletes nothing.
+- **Damage anywhere in a backup is found before anything changes.**
+  `palaia restore` checks every part of a backup, and the installer's
+  `PALAIA_FRESH=1` reads its backup back the same way before it deletes
+  palaia's data. A backup damaged only in one file's header, in its end or
+  in its last checksum used to pass: a restore then replaced your data
+  with part of it, and a fresh start deleted the data behind a backup that
+  could not be restored.
 
 ### Credentials
 
