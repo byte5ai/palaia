@@ -3,7 +3,8 @@
 # suffix — `3.0.0-rc1`, `3.1.0-alpha1`, `3.0.1-dev1`; issue #386) from the
 # committed notes file, then dispatches the `v3 hub image` workflow on that
 # tag so the container images publish, and the `v3 Pi appliance image`
-# workflow so the .img.xz lands on the release. Exists because release cuts are done
+# workflow so the .img.xz lands on the release, and the `v3 device program
+# release` workflow so the `palaia` device binaries land on it. Exists because release cuts are done
 # by an agent session whose git access blocks tag pushes — the repo's own
 # Actions token does what the session cannot (v3/RELEASING.md §3).
 #
@@ -35,7 +36,7 @@ on:
 
 permissions:
   contents: write # create the tag + release
-  actions: write # read the batch run (release gate); dispatch the hub image + Pi appliance image workflows on the new tag
+  actions: write # read the batch run (release gate); dispatch the hub image, Pi appliance image and device program workflows on the new tag
 
 jobs:
   cut:
@@ -171,3 +172,13 @@ jobs:
           TAG: ${{ steps.guard.outputs.tag }}
         run: |
           gh workflow run v3-pi-image.yml --ref "${TAG}" --repo "${GITHUB_REPOSITORY}"
+
+      - name: Dispatch the device program build on the new tag
+        # SPEC-705: the hub's install scripts download `palaia_<version>_*`
+        # and the checksum file from this release. Same token suppression as
+        # above, so the dispatch is explicit.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.guard.outputs.tag }}
+        run: |
+          gh workflow run v3-device-release.yml --ref "${TAG}" --repo "${GITHUB_REPOSITORY}"
