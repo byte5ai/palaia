@@ -264,11 +264,10 @@ def _is_model_cache_path(rel_posix: str) -> bool:
 
 
 def _looks_like_sqlite(path: Path) -> bool:
-    try:
-        with path.open("rb") as handle:
-            header = handle.read(len(_SQLITE_MAGIC))
-    except OSError:
-        return False
+    """Whether ``path`` starts with SQLite's magic header. A file that cannot
+    be read raises, and fails the archive (:func:`_add_tree`)."""
+    with path.open("rb") as handle:
+        header = handle.read(len(_SQLITE_MAGIC))
     return header == _SQLITE_MAGIC
 
 
@@ -303,6 +302,19 @@ def _snapshot_sqlite(path: Path) -> bytes:
         source.close()
 
 
+def _walk_failed(error: OSError) -> None:
+    """A folder of the home that cannot be listed fails the archive.
+
+    ``os.walk`` skips such a folder without a word by default, and the
+    archive would then lack everything in it while it looks complete: the
+    installer's fresh start deletes the data once the backup succeeded.
+    """
+    raise BackupError(
+        f"could not read the folder {error.filename} ({error.strerror}), so a backup "
+        "would leave out what is in it"
+    ) from error
+
+
 def _sorted_walk(home: Path) -> Generator[Path, None, None]:
     """Every directory and file under ``home``, deterministically ordered.
 
@@ -314,7 +326,7 @@ def _sorted_walk(home: Path) -> Generator[Path, None, None]:
     :func:`_git_dir_walk` — metadata first, objects last, under git's gc
     lock — see this module's docstring for why (issue #605).
     """
-    for dirpath, dirnames, filenames in os.walk(home, followlinks=False):
+    for dirpath, dirnames, filenames in os.walk(home, onerror=_walk_failed, followlinks=False):
         dirnames.sort()
         current = Path(dirpath)
         if current != home:
@@ -329,7 +341,7 @@ def _sorted_walk(home: Path) -> Generator[Path, None, None]:
 def _plain_walk(top: Path, *, skip: Path | None = None) -> Iterator[Path]:
     """Directories and files under ``top`` (not ``top`` itself), sorted, never
     following a symlink and never entering ``skip``."""
-    for dirpath, dirnames, filenames in os.walk(top, followlinks=False):
+    for dirpath, dirnames, filenames in os.walk(top, onerror=_walk_failed, followlinks=False):
         current = Path(dirpath)
         dirnames[:] = sorted(d for d in dirnames if current / d != skip)
         if current != top:
@@ -474,7 +486,14 @@ def _add_tree(tar: tarfile.TarFile, home: Path) -> None:
     sqlite_bases: set[Path] = set()
     with contextlib.closing(_sorted_walk(home)) as walk:
         for path in walk:
-            _add_member(tar, home, path, sqlite_bases)
+            try:
+                _add_member(tar, home, path, sqlite_bases)
+            except OSError as exc:
+                # Any file or folder that cannot be read fails the archive,
+                # never leaves it out: the archive must hold the whole home.
+                raise BackupError(
+                    f"could not read {path} ({exc.strerror}), so a backup would leave it out"
+                ) from exc
 
 
 def _add_member(tar: tarfile.TarFile, home: Path, path: Path, sqlite_bases: set[Path]) -> None:

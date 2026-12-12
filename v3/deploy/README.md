@@ -192,7 +192,10 @@ its data. The installer also sets up the host updater behind the dashboard's
 **Update now** button — see [The update button](#the-update-button-installer-and-pi-image). `PALAIA_FRESH=1` starts from scratch instead: it stops palaia, backs
 up its data volume to `/var/backups/palaia/` (palaia's own backup, written by
 the image just pulled: a `tar.gz`, or an encrypted `.zip` once a backup
-password is set; only root can read it, and it is checked to be of that kind
+password is set or palaia stores credentials; only root can read it. Before
+it is written the installer checks that palaia's user can read every file of
+the data and that an encryption-capable image writes it; afterwards it is
+read back to its end with the hub's own check, `palaia_hub/backup_check.py`,
 and synced to the disk before anything is deleted), then deletes
 palaia's container and its data volume, and nothing else; if the backup
 fails, nothing is deleted and palaia runs on. A data folder instead of a
