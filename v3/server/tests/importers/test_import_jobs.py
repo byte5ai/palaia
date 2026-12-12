@@ -11,6 +11,7 @@ import asyncio
 import errno
 import io
 import json
+import threading
 import zipfile
 from collections.abc import Sequence
 from datetime import UTC, datetime
@@ -507,3 +508,398 @@ async def test_a_failed_report_write_leaves_a_job_that_starts_again(
     assert stored == ["done"]
     assert jobs.report(job.id, "apply") is not None
     assert told == ["Import stopped", "Import finished"]
+
+
+# ------------------------------------------------ rc16 review: one change at a time, stored states
+
+
+class _Hold:
+    """Holds the job's first thread work named one of ``names`` (staging a
+    batch, appending a chunk, unpacking an upload) until :meth:`release`,
+    so a second request arrives while it is under way."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, *names: str) -> None:
+        self.entered = threading.Event()
+        self.released = threading.Event()
+        self.used = False
+        original = asyncio.to_thread
+        hold = self
+
+        async def to_thread(fn: Any, /, *args: Any, **kwargs: Any) -> Any:
+            if getattr(fn, "__name__", "") in names and not hold.used:
+                hold.used = True
+
+                def held() -> Any:
+                    hold.entered.set()
+                    hold.released.wait(30)
+                    return fn(*args, **kwargs)
+
+                return await original(held)
+            return await original(fn, *args, **kwargs)
+
+        monkeypatch.setattr(asyncio, "to_thread", to_thread)
+
+    async def overlap(
+        self,
+        jobs: ImportJobManager,
+        job_id: str,
+        first: Any,
+        second: Any,
+        *,
+        cancel_first: bool = False,
+    ) -> tuple[Any, Any, bool]:
+        """Run ``first`` until its held work, then ``second``; release.
+        Returns both outcomes and whether ``second`` finished while
+        ``first``'s work was held (it must wait for it)."""
+        one = asyncio.create_task(first)
+        while not self.entered.is_set():
+            await asyncio.sleep(0.01)
+        if cancel_first:
+            one.cancel()  # the caller went away; its work goes on
+        two = asyncio.create_task(second)
+        try:
+            await asyncio.wait_for(asyncio.shield(two), 1)
+        except TimeoutError:
+            overlapped = False
+        else:
+            overlapped = True
+            await jobs.wait(job_id, 60)  # what it started ran on meanwhile
+        self.released.set()
+        outcomes = await asyncio.gather(one, two, return_exceptions=True)
+        await jobs.wait(job_id, 60)
+        return outcomes[0], outcomes[1], overlapped
+
+
+def _failing_create(monkeypatch: pytest.MonkeyPatch, engine: VaultEngine, call: int) -> None:
+    """The engine's ``call``-th batch write fails as on a full disk."""
+    original = engine.create_notes
+    calls = 0
+
+    async def create_notes(*args: Any, **kwargs: Any) -> Any:
+        nonlocal calls
+        calls += 1
+        if calls == call:
+            raise OSError(errno.ENOSPC, "No space left on device")
+        return await original(*args, **kwargs)
+
+    monkeypatch.setattr(engine, "create_notes", create_notes)
+
+
+def _two_note_session_files() -> LoadResult:
+    return items_from_batch([("a.md", b"# A\n\nay\n", None), ("c.md", b"# C\n\nsea\n", None)])
+
+
+def _consistent(jobs: ImportJobManager, job: ImportJob, engine: VaultEngine, notes: int) -> None:
+    assert job.state == "done", job.error
+    assert job.counts is not None
+    assert job.counts["created"] == notes and job.counts["total"] == notes
+    report = jobs.report(job.id, "apply")
+    assert report is not None
+    assert sorted(item["permalink"] for item in report["items"]) == sorted(_bodies(engine))
+    assert len(_bodies(engine)) == notes
+
+
+async def test_files_added_while_the_import_starts_are_part_of_it(
+    tmp_path: Path, engine: VaultEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """rc16 review: a batch was still being staged when the import
+    started; it landed after the first journal entry, a write error
+    stopped the apply, and the resume reported three notes with two in the
+    memory. A start now waits for a batch under way and freezes the set."""
+    jobs = _manager(tmp_path, engine, batch_size=1)
+    job = await jobs.create(vault="work", source="obsidian", transport="session", origin="t")
+    await jobs.add_files(job.id, _two_note_session_files())
+    _failing_create(monkeypatch, engine, 2)
+    hold = _Hold(monkeypatch, "stage")
+    added, started, overlapped = await hold.overlap(
+        jobs,
+        job.id,
+        jobs.add_files(job.id, items_from_batch([("b.md", b"# B\n\nbee\n", None)])),
+        jobs.start_apply(job.id),
+    )
+    assert not overlapped, "the start went ahead while a batch was being staged"
+    assert isinstance(added, ImportJob) and isinstance(started, ImportJob)
+    assert jobs.get(job.id).state == "failed"
+    monkeypatch.undo()
+
+    with pytest.raises(ImportJobError):
+        await jobs.add_files(job.id, items_from_batch([("d.md", b"# D\n\ndee\n", None)]))
+    await jobs.start_apply(job.id)
+    _consistent(jobs, await _finish(jobs, job), engine, 3)
+
+
+async def test_a_batch_cut_off_by_its_caller_still_ends_before_the_start(
+    tmp_path: Path, engine: VaultEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The caller of a batch goes away while it is staged (a dropped MCP
+    call): its staging thread wrote on after the job's lock would have
+    been free. A start waits for it to end."""
+    jobs = _manager(tmp_path, engine, batch_size=1)
+    job = await jobs.create(vault="work", source="obsidian", transport="session", origin="t")
+    await jobs.add_files(job.id, _two_note_session_files())
+    hold = _Hold(monkeypatch, "stage")
+    added, started, overlapped = await hold.overlap(
+        jobs,
+        job.id,
+        jobs.add_files(job.id, items_from_batch([("b.md", b"# B\n\nbee\n", None)])),
+        jobs.start_apply(job.id),
+        cancel_first=True,
+    )
+    assert not overlapped
+    assert isinstance(added, asyncio.CancelledError) and isinstance(started, ImportJob)
+    _consistent(jobs, await _finish(jobs, job), engine, 3)
+
+
+async def test_a_cancel_waits_for_a_batch_under_way(
+    tmp_path: Path, engine: VaultEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A cancel removed the staged files while a batch was being staged:
+    the batch landed afterwards in the cancelled job and stayed there."""
+    jobs = _manager(tmp_path, engine)
+    job = await jobs.create(vault="work", source="obsidian", transport="session", origin="t")
+    await jobs.add_files(job.id, _two_note_session_files())
+    hold = _Hold(monkeypatch, "stage")
+    _added, cancelled, overlapped = await hold.overlap(
+        jobs,
+        job.id,
+        jobs.add_files(job.id, items_from_batch([("b.md", b"# B\n\nbee\n", None)])),
+        jobs.cancel(job.id),
+    )
+    assert not overlapped
+    assert isinstance(cancelled, ImportJob) and cancelled.state == "cancelled"
+    folder = jobs.root / job.id
+    assert not [path for path in folder.rglob("*") if path.is_file() and _staged(folder, path)]
+    assert json.loads((folder / "job.json").read_text())["state"] == "cancelled"
+    with pytest.raises(ImportJobError):
+        await jobs.add_files(job.id, items_from_batch([("d.md", b"# D\n\ndee\n", None)]))
+
+
+async def test_a_cancel_waits_for_a_chunk_under_way(
+    tmp_path: Path, engine: VaultEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The same for an upload: a chunk written after the cancel stayed."""
+    jobs = _manager(tmp_path, engine)
+    job = await jobs.create(
+        vault="work",
+        source="markdown",
+        transport="upload",
+        origin="n.md",
+        upload_name="n.md",
+        upload_size=len(_TWO_NOTES),
+    )
+    hold = _Hold(monkeypatch, "append")
+    _received, cancelled, overlapped = await hold.overlap(
+        jobs, job.id, jobs.receive_chunk(job.id, 0, _TWO_NOTES), jobs.cancel(job.id)
+    )
+    assert not overlapped
+    assert isinstance(cancelled, ImportJob) and cancelled.state == "cancelled"
+    folder = jobs.root / job.id
+    assert not [path for path in folder.rglob("*") if path.is_file() and _staged(folder, path)]
+
+
+def _staged(folder: Path, path: Path) -> bool:
+    """Whether ``path`` is a staged file or an upload (what a cancel removes)."""
+    return path.name == "upload.part" or (folder / "files") in path.parents
+
+
+def _upload_zip() -> bytes:
+    return _zip_of(
+        {
+            "export/one.md": (b"# One\n\nfirst\n", (2026, 1, 2, 3, 4, 6)),
+            "export/two.md": (b"# Two\n\nsecond\n", (2026, 1, 2, 3, 4, 6)),
+        }
+    )
+
+
+@pytest.mark.parametrize("second", ["preview", "start", "cancel"])
+async def test_a_start_unpacking_its_upload_takes_no_second_request(
+    tmp_path: Path, engine: VaultEngine, monkeypatch: pytest.MonkeyPatch, second: str
+) -> None:
+    """A start unpacks the upload before it queues the job: a preview, a
+    second start or a cancel in between unpacked the same zip a second
+    time, ran next to the apply, or revived a cancelled job."""
+    jobs = _manager(tmp_path, engine)
+    data = _upload_zip()
+    job = await jobs.create(
+        vault="work",
+        source="obsidian",
+        transport="upload",
+        origin="e.zip",
+        upload_name="e.zip",
+        upload_size=len(data),
+    )
+    await jobs.receive_chunk(job.id, 0, data)
+    other = {
+        "preview": lambda: jobs.preview(job.id),
+        "start": lambda: jobs.start_apply(job.id),
+        "cancel": lambda: jobs.cancel(job.id),
+    }[second]()
+    hold = _Hold(monkeypatch, "_stage_upload")
+    started, refused, overlapped = await hold.overlap(jobs, job.id, jobs.start_apply(job.id), other)
+    assert not overlapped
+    assert isinstance(started, ImportJob)
+    assert isinstance(refused, ImportJobError), refused
+    _consistent(jobs, await _finish(jobs, job), engine, 2)
+
+
+async def test_a_running_preview_is_not_cancelled_under_its_reads(
+    tmp_path: Path, engine: VaultEngine
+) -> None:
+    jobs = _manager(tmp_path, engine)
+    job = await jobs.create(vault="work", source="obsidian", transport="session", origin="t")
+    await jobs.add_files(job.id, _two_note_session_files())
+    await jobs.preview(job.id)
+    assert jobs.get(job.id).state == "previewing"
+    with pytest.raises(ImportJobError, match="preview of this import is running"):
+        await jobs.cancel(job.id)
+    job = await _finish(jobs, job)
+    assert job.state == "open" and job.preview_counts is not None
+    assert (await jobs.cancel(job.id)).state == "cancelled"
+
+
+def _fail_stored_state(monkeypatch: pytest.MonkeyPatch, state: str, times: int = 1) -> None:
+    """The next ``times`` writes of ``job.json`` that store ``state`` fail
+    as on a full disk."""
+    original = jobs_module._write_json
+    left = times
+
+    def write(path: Path, payload: Any) -> None:
+        nonlocal left
+        if path.name == "job.json" and payload.get("state") == state and left:
+            left -= 1
+            raise OSError(errno.ENOSPC, "No space left on device", str(path))
+        original(path, payload)
+
+    monkeypatch.setattr(jobs_module, "_write_json", write)
+
+
+def _stored(jobs: ImportJobManager, job_id: str) -> dict[str, Any]:
+    data: dict[str, Any] = json.loads((jobs.root / job_id / "job.json").read_text())
+    return data
+
+
+async def test_a_start_that_cannot_store_queued_leaves_the_job_startable(
+    tmp_path: Path, engine: VaultEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """rc16 review: a full disk exactly when "queued" was stored left the
+    job "queued" in the running hub with no worker, and freeing space did
+    not let it start again."""
+    jobs = _manager(tmp_path, engine)
+    job = await jobs.create(vault="work", source="obsidian", transport="session", origin="t")
+    await jobs.add_files(job.id, _two_note_session_files())
+    _fail_stored_state(monkeypatch, "queued")
+    with pytest.raises(OSError, match="No space left"):
+        await jobs.start_apply(job.id, consolidation="weekly")
+    job = jobs.get(job.id)
+    assert job.state == "open" and job.consolidation is None
+    assert _stored(jobs, job.id)["state"] == "open"
+    assert jobs.list()[0].state == "open"
+
+    await jobs.start_apply(job.id)  # space freed: it starts
+    _consistent(jobs, await _finish(jobs, job), engine, 2)
+
+
+async def test_a_preview_that_cannot_store_its_state_changes_nothing(
+    tmp_path: Path, engine: VaultEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The same for a preview (stuck "previewing", taking no start) and its
+    source change (shown, never stored)."""
+    jobs = _manager(tmp_path, engine)
+    job = await jobs.create(vault="work", source="obsidian", transport="session", origin="t")
+    await jobs.add_files(job.id, _two_note_session_files())
+    _fail_stored_state(monkeypatch, "previewing")
+    with pytest.raises(OSError, match="No space left"):
+        await jobs.preview(job.id, source="markdown")
+    job = jobs.get(job.id)
+    assert job.state == "open" and job.source == "obsidian"
+    assert _stored(jobs, job.id)["source"] == "obsidian"
+    await jobs.preview(job.id)
+    job = await _finish(jobs, job)
+    assert job.state == "open" and job.preview_counts is not None
+
+
+async def test_a_cancel_that_cannot_store_keeps_the_job_and_its_files(
+    tmp_path: Path, engine: VaultEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A cancel removed the staged files, then failed to store "cancelled":
+    the hub showed a cancelled job, the stored one was open without files."""
+    jobs = _manager(tmp_path, engine)
+    job = await jobs.create(vault="work", source="obsidian", transport="session", origin="t")
+    await jobs.add_files(job.id, _two_note_session_files())
+    _fail_stored_state(monkeypatch, "cancelled")
+    with pytest.raises(OSError, match="No space left"):
+        await jobs.cancel(job.id)
+    assert jobs.get(job.id).state == "open"
+    await jobs.start_apply(job.id)
+    _consistent(jobs, await _finish(jobs, job), engine, 2)
+
+
+async def test_a_job_that_cannot_be_stored_is_not_listed(
+    tmp_path: Path, engine: VaultEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    jobs = _manager(tmp_path, engine)
+    _fail_stored_state(monkeypatch, "open")
+    with pytest.raises(OSError, match="No space left"):
+        await jobs.create(vault="work", source="obsidian", transport="session", origin="t")
+    assert jobs.list() == []
+    assert not any(jobs.root.iterdir())
+
+
+@pytest.mark.parametrize("state", ["running", "failed"])
+async def test_a_worker_that_cannot_store_its_state_leaves_the_job_startable(
+    tmp_path: Path, engine: VaultEngine, monkeypatch: pytest.MonkeyPatch, state: str
+) -> None:
+    """The worker's own transitions: "running" not stored ends the run as
+    failed; "failed" not stored (the disk still full) still leaves no job
+    that claims a worker, so it starts again once there is room."""
+    jobs = _manager(tmp_path, engine, batch_size=1)
+    job = await jobs.create(vault="work", source="obsidian", transport="session", origin="t")
+    await jobs.add_files(job.id, _two_note_session_files())
+    if state == "failed":
+        _failing_create(monkeypatch, engine, 2)
+    _fail_stored_state(monkeypatch, state)
+    await jobs.start_apply(job.id)
+    job = await _finish(jobs, job)
+    assert job.state == "failed"
+    assert _stored(jobs, job.id)["state"] == ("failed" if state == "running" else "running")
+    monkeypatch.undo()
+    await jobs.start_apply(job.id)
+    _consistent(jobs, await _finish(jobs, job), engine, 2)
+
+
+async def test_a_resume_that_cannot_store_queued_still_resumes(
+    tmp_path: Path, engine: VaultEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The hub's start: a resume whose "queued" could not be stored stopped
+    the hub's start with the error."""
+    jobs = _manager(tmp_path, engine, batch_size=4)
+    job = await jobs.create(vault="work", source="obsidian", transport="session", origin="t")
+    await jobs.add_files(job.id, items_from_batch(_notes(10)))
+    await _stop_after_commits(monkeypatch, 1, before_record=False)
+    await jobs.start_apply(job.id)
+    await jobs.wait(job.id, 60)
+    monkeypatch.undo()
+    _fail_stored_state(monkeypatch, "queued")
+    restarted = _manager(tmp_path, engine, batch_size=4)
+    await restarted.start()
+    _consistent(restarted, await _finish(restarted, restarted.get(job.id)), engine, 10)
+
+
+async def test_files_left_by_a_stop_after_a_cancel_go_at_the_next_start(
+    tmp_path: Path, engine: VaultEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A cancel stores "cancelled" before it removes the staged files; a
+    stop in between left them behind, so the hub's start removes them."""
+    jobs = _manager(tmp_path, engine)
+    job = await jobs.create(vault="work", source="obsidian", transport="session", origin="t")
+    await jobs.add_files(job.id, _two_note_session_files())
+    monkeypatch.setattr(jobs_module, "_drop_staging", lambda _folder: None)
+    await jobs.cancel(job.id)
+    folder = jobs.root / job.id
+    assert [path for path in folder.rglob("*") if path.is_file() and _staged(folder, path)]
+    monkeypatch.undo()
+
+    restarted = _manager(tmp_path, engine)
+    await restarted.start()
+    assert restarted.get(job.id).state == "cancelled"
+    assert not [path for path in folder.rglob("*") if path.is_file() and _staged(folder, path)]
