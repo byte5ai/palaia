@@ -10,13 +10,16 @@ style of :mod:`palaia_hub.stash.store`.
 from __future__ import annotations
 
 import json
+import logging
 import sqlite3
 import threading
 from pathlib import Path
 
 from ..config import palaia_home
 from ..security.files import harden_sqlite_database
-from .models import ManualEntryCreate, MarketEntry, SourceLocator
+from .models import ManualEntryCreate, MarketEntry, SourceLocator, is_abolished_entry
+
+logger = logging.getLogger("palaia_hub.market.manual")
 
 DB_RELATIVE_PATH = "market_manual.sqlite3"
 
@@ -32,8 +35,18 @@ class ManualEntryError(RuntimeError):
     """A manual-entry request was rejected (e.g. a duplicate id)."""
 
 
-def _row_to_entry(entry_json: str) -> MarketEntry:
+def _row_to_entry(entry_json: str) -> MarketEntry | None:
     raw = json.loads(entry_json)
+    # A row added under rc15 may point at a registry listing (``registry_ref``,
+    # abolished since rc16). It stays on disk but is no longer listed, and its
+    # id is answered like any id the marketplace does not offer.
+    if is_abolished_entry(raw):
+        logger.info(
+            "manual add-on entry %r points at the public MCP registry, which palaia no "
+            "longer offers; it is not listed",
+            raw.get("id"),
+        )
+        return None
     return MarketEntry(
         id=raw["id"],
         name=raw["name"],
@@ -74,16 +87,20 @@ class ManualEntryStore:
         entry_dict = payload.model_dump(mode="json")
         with self._lock:
             existing = self._conn.execute(
-                "SELECT 1 FROM manual_entries WHERE id = ?", (payload.id,)
+                "SELECT entry_json FROM manual_entries WHERE id = ?", (payload.id,)
             ).fetchone()
-            if existing is not None:
+            # An abolished rc15 row is answered as "no such entry", so adding
+            # the server again by its address under the same id replaces it.
+            if existing is not None and not is_abolished_entry(json.loads(existing["entry_json"])):
                 raise ManualEntryError(f"a manual entry with id {payload.id!r} already exists")
             self._conn.execute(
-                "INSERT INTO manual_entries (id, entry_json) VALUES (?, ?)",
+                "INSERT OR REPLACE INTO manual_entries (id, entry_json) VALUES (?, ?)",
                 (payload.id, json.dumps(entry_dict)),
             )
             self._conn.commit()
-        return _row_to_entry(json.dumps(entry_dict))
+        entry = _row_to_entry(json.dumps(entry_dict))
+        assert entry is not None  # ManualEntryCreate admits no abolished locator
+        return entry
 
     def get(self, entry_id: str) -> MarketEntry | None:
         with self._lock:
@@ -97,7 +114,8 @@ class ManualEntryStore:
             rows = self._conn.execute(
                 "SELECT entry_json FROM manual_entries ORDER BY id"
             ).fetchall()
-        return [_row_to_entry(row["entry_json"]) for row in rows]
+        entries = (_row_to_entry(row["entry_json"]) for row in rows)
+        return [entry for entry in entries if entry is not None]
 
 
 __all__ = ["DB_RELATIVE_PATH", "ManualEntryError", "ManualEntryStore"]
