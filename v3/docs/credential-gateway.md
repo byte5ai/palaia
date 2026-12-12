@@ -211,8 +211,10 @@ returns a credential value**; the dashboard routes that set a value, the
 binding, grants, rules or pausing have no admin tool
 (`palaia_hub.admin.catalog.ROUTE_EXCEPTIONS`), so no AI app can widen what
 it may use. `palaia_secret_set` cannot reach a credential's value: values
-live under the secret store's reserved names (`palaia.credential.*`), which
-the ordinary secret API neither lists, reads, writes nor deletes.
+live in the secret store's own table for them (`credential_values`), which
+the ordinary secret API neither lists, reads, writes nor deletes, whatever
+a secret is called. No secret name is reserved: every name SPEC-302 allows
+stays an ordinary secret, as it was before credentials existed.
 
 ## 7. The dashboard (`/api/credentials`, behind the admin session)
 
@@ -236,8 +238,11 @@ encryption", [backup-restore.md](backup-restore.md)).
 
 ## 8. Storage
 
-- Values: the hub's secret store (`secrets.sqlite3`, Fernet, `0600`) under
-  `palaia.credential.<name>.<field>`.
+- Values: the hub's secret store (`secrets.sqlite3`, Fernet, `0600`), in its
+  table `credential_values` (credential, field), apart from the ordinary
+  secrets. A credential's values are replaced together in one transaction,
+  after every field was checked, and read together in one statement, so a
+  key pair is never sent half rotated.
 - Shapes, journal (last 20 000 entries) and daily counters:
   `credentials.sqlite3` in the hub home, `0600`. No value is ever written
   there.
