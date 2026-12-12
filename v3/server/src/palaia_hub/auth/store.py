@@ -440,6 +440,25 @@ class TokenStore:
         logger.info("revoked token %r (id=%s)", updated.name, token_id)
         return TokenInfo.from_record(updated)
 
+    def revoke_profile(self, profile: str) -> list[str]:
+        """Revoke every token bound to ``profile``, short-lived ones included.
+
+        SPEC-705: the profile was deleted. A profile created later under the
+        same path is a new connection; nothing issued for this one may reach
+        it. Returns the ids revoked.
+        """
+        self._refresh()
+        revoked = [
+            r.id for r in self._records.values() if r.profile == profile and not r.is_revoked
+        ]
+        for token_id in revoked:
+            self.revoke(token_id)
+        for token_id, entry in list(self._ephemeral.items()):
+            if entry.record.profile == profile:
+                self.revoke_ephemeral(token_id)
+                revoked.append(token_id)
+        return revoked
+
     # ------------------------------------------------------- short-lived tokens
 
     def issue_ephemeral(

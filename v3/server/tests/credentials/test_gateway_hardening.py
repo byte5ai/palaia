@@ -19,9 +19,9 @@ import urllib.parse
 from collections.abc import AsyncIterator
 
 import httpx
-from httpx import _decoders as httpx_decoders
 import pytest
 import uvicorn
+from httpx import _decoders as httpx_decoders
 
 from palaia_hub.credentials.models import Binding, Credential, Grant, HeaderForm, Rule, ValueField
 from palaia_hub.credentials.paths import canonical_path, path_matches, prefix_rank

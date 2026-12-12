@@ -155,8 +155,7 @@ def validate_url(url: str) -> str:
         )
     if parts.query or parts.fragment:
         raise VaultRemoteError(
-            "the repository URL has a query or fragment. Fix: use the plain "
-            "repository address."
+            "the repository URL has a query or fragment. Fix: use the plain repository address."
         )
     if parts.path in ("", "/"):
         raise VaultRemoteError(

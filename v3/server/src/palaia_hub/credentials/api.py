@@ -90,11 +90,16 @@ class GrantIn(BaseModel):
 
     kind: GrantKind
     id: str = Field(min_length=1, max_length=128)
+    #: For an AI-app connection: the generation the dashboard showed
+    #: (``GET /api/gateway/profiles``), so a form loaded before the
+    #: connection was deleted cannot grant a new one under the same path.
+    generation: str | None = Field(default=None, max_length=64)
 
 
 class GrantOut(BaseModel):
     kind: str
     id: str
+    generation: str | None = None
 
 
 class EnvOut(BaseModel):
@@ -270,7 +275,7 @@ def credential_out(service: CredentialService, credential: Credential) -> Creden
             )
             for r in credential.rules
         ],
-        grants=[GrantOut(kind=g.kind, id=g.id) for g in credential.grants],
+        grants=[GrantOut(kind=g.kind, id=g.id, generation=g.generation) for g in credential.grants],
         paused=credential.paused,
         size_limit_mb=credential.size_limit_mb,
         has_value=service.store.has_values(credential),
@@ -395,7 +400,7 @@ def build_credentials_router(service: CredentialService) -> APIRouter:
     async def set_grants(name: str, body: SetGrantsRequest) -> CredentialOut:
         try:
             updated = await service.set_grants(
-                name, [Grant(kind=g.kind, id=g.id) for g in body.grants]
+                name, [Grant(kind=g.kind, id=g.id, generation=g.generation) for g in body.grants]
             )
         except CredentialError as exc:
             raise _error(exc) from None
@@ -434,7 +439,12 @@ def build_credentials_router(service: CredentialService) -> APIRouter:
 
 def describe_for_tools(service: CredentialService, profile: str) -> list[dict[str, Any]]:
     """The credentials granted to an AI-app profile, as ``palaia_credentials_list`` shows them."""
-    return [service.describe(c) for c in service.store.all() if c.granted_to("profile", profile)]
+    generation = service.profile_generation_of(profile)
+    return [
+        service.describe(c)
+        for c in service.store.all()
+        if c.granted_to("profile", profile, generation)
+    ]
 
 
 __all__ = [

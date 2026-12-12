@@ -1229,6 +1229,7 @@ def create_app(
         if dynamic_gateway is not None:
             credential_service.on_profiles_changed = dynamic_gateway.rebuild_profiles
             credential_service.profile_verified = dynamic_gateway.verifies
+            credential_service.profile_generation = dynamic_gateway.generation_id
 
     # SPEC-705: device sign-in, the installers and the Devices screen.
     # Always mounted, like the modes router: the registry file is opened

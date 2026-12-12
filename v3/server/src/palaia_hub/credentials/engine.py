@@ -209,6 +209,9 @@ class Caller:
     name: str
     #: How the request came in: "device" (``/gateway/v1/forward``) or "mcp".
     via: str
+    #: For a profile: the generation of it that is calling now
+    #: (:mod:`palaia_hub.gateway.generations`); a grant counts only for it.
+    generation: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -534,7 +537,9 @@ class GatewayEngine:
 
     def granted(self, caller: Caller) -> list[Credential]:
         """Credentials granted to ``caller``."""
-        return [c for c in self._store.all() if c.granted_to(caller.kind, caller.id)]
+        return [
+            c for c in self._store.all() if c.granted_to(caller.kind, caller.id, caller.generation)
+        ]
 
     def choose(
         self,
@@ -554,7 +559,7 @@ class GatewayEngine:
                     "in the palaia dashboard under Credentials.",
                     dashboard_url=self._link(""),
                 )
-            if not chosen.granted_to(caller.kind, caller.id):
+            if not chosen.granted_to(caller.kind, caller.id, caller.generation):
                 raise Refusal(
                     "not_granted",
                     f"The credential {credential!r} is not granted to {caller.name}.",

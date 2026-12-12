@@ -158,7 +158,7 @@ async def test_the_dashboard_creates_sets_the_value_grants_and_never_reads_it_ba
     granted = await hub.client.put(
         "/api/credentials/hf/grants", json={"grants": [{"kind": "device", "id": "dev_laptop"}]}
     )
-    assert granted.json()["grants"] == [{"kind": "device", "id": "dev_laptop"}]
+    assert granted.json()["grants"] == [{"kind": "device", "id": "dev_laptop", "generation": None}]
     unknown = await hub.client.put(
         "/api/credentials/hf/grants", json={"grants": [{"kind": "device", "id": "dev_nobody"}]}
     )
@@ -254,8 +254,9 @@ async def test_granting_a_profile_asks_for_its_rebuild(hub: Hub) -> None:
 
     hub.service.on_profiles_changed = changed
     await hub.higgsfield(grant_device=None)
-    await hub.service.set_grants("hf", [Grant(kind="profile", id="default")])
-    await hub.service.set_grants("hf", [Grant(kind="profile", id="default")])
+    default = Grant(kind="profile", id="default", generation="gen-default")
+    await hub.service.set_grants("hf", [default])
+    await hub.service.set_grants("hf", [default])
     await hub.service.set_grants("hf", [Grant(kind="device", id="dev_laptop")])
     assert rebuilt == [{"default"}, {"default"}]
     assert isinstance(hub.service, CredentialService)

@@ -15,9 +15,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from signed_in_owner import SignedInOwner
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from signed_in_owner import SignedInOwner
 
 from palaia_hub import vault_remote
 from palaia_hub.app import create_app

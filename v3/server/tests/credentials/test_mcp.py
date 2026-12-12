@@ -78,7 +78,8 @@ async def _higgsfield(production: ProductionApp, *, grant: str | None = "default
     service.create(name="hf", preset="higgsfield", purpose="Video jobs.", hosts=[API_HOST])
     service.set_values("hf", {"key_id": CANARY_ID, "secret": CANARY_SECRET})
     if grant:
-        await service.set_grants("hf", [Grant(kind="profile", id=grant)])
+        generation = production.dynamic_gateway.generation_id(grant)
+        await service.set_grants("hf", [Grant(kind="profile", id=grant, generation=generation)])
 
 
 def _text(result: Any) -> str:
@@ -408,8 +409,9 @@ async def test_an_anonymous_profile_never_gets_the_credential_tools(
     assert fake_api.seen == []
     # And the dashboard cannot grant it one.
     await service.set_grants("hf", [])
+    generation = unverified.dynamic_gateway.generation_id("default")
     with pytest.raises(CredentialError, match="without an access key"):
-        await service.set_grants("hf", [Grant(kind="profile", id="default")])
+        await service.set_grants("hf", [Grant(kind="profile", id="default", generation=generation)])
 
 
 async def test_the_tools_refuse_a_call_without_a_verified_token(

@@ -300,6 +300,42 @@ describe("Credentials", () => {
     await waitFor(() => expect(grant).toHaveBeenCalledWith("higgsfield-api", []));
   });
 
+  it("binds a connection grant to the connection as it is now (SPEC-705 B3)", async () => {
+    // The stored grant was given to an earlier "claude" connection, since
+    // deleted and created again: the new one is not shown as allowed, and
+    // allowing it sends the generation this page shows.
+    stubApi({
+      ...OVERVIEW,
+      credentials: [{ ...HF, grants: [{ kind: "profile", id: "claude", generation: "old" }] }],
+    });
+    vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([
+      {
+        path: "claude",
+        label: "Claude",
+        vaults: [],
+        stash: false,
+        telegram: false,
+        hidden_tools: [],
+        semantic_routing: false,
+        tool_count: 0,
+        upstreams: [],
+        managed: false,
+        generation: "new",
+      },
+    ]);
+    const grant = vi.spyOn(api, "setCredentialGrants").mockResolvedValue({ ...HF, grants: [] });
+    mount("/?credential=higgsfield-api");
+    const box = await screen.findByLabelText("Claude");
+    expect(box).not.toBeChecked();
+    fireEvent.click(box);
+    fireEvent.click(screen.getAllByRole("button", { name: "Save" })[0]);
+    await waitFor(() =>
+      expect(grant).toHaveBeenCalledWith("higgsfield-api", [
+        { kind: "profile", id: "claude", generation: "new" },
+      ]),
+    );
+  });
+
   it("sets up a key that goes into the address as a query parameter (SPEC-705 B18)", async () => {
     stubApi({ ...OVERVIEW, credentials: [] });
     const create = vi.spyOn(api, "createCredential").mockResolvedValue({

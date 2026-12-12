@@ -57,7 +57,6 @@ def _sent_path(path: str) -> str:
     return url.raw_path.decode("ascii")
 
 
-
 def path_matches(path: str, prefix: str) -> bool:
     """Whether ``path`` is ``prefix`` or below it (``/v1`` matches ``/v1/x``, not ``/v1x``).
 
@@ -65,12 +64,12 @@ def path_matches(path: str, prefix: str) -> bool:
     so a prefix the owner wrote with an escape, or with an international
     character raw, means what it says.
     """
-    prefix = _canonical_prefix(prefix)
-    if prefix is None:
+    canonical = _canonical_prefix(prefix)
+    if canonical is None:
         return False
-    if prefix == "/" or path == prefix:
+    if canonical == "/" or path == canonical:
         return True
-    return path.startswith(prefix if prefix.endswith("/") else prefix + "/")
+    return path.startswith(canonical if canonical.endswith("/") else canonical + "/")
 
 
 def _canonical_prefix(prefix: str) -> str | None:

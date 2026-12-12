@@ -252,12 +252,14 @@ async def test_a_signed_out_device_in_the_grants_does_not_block_other_changes(hu
         json={
             "grants": [
                 {"kind": "device", "id": "dev_laptop"},
-                {"kind": "profile", "id": "default"},
+                {"kind": "profile", "id": "default", "generation": "gen-default"},
             ]
         },
     )
     assert response.status_code == 200, response.text
-    assert hub.service.store.require("hf").grants == [Grant(kind="profile", id="default")]
+    assert hub.service.store.require("hf").grants == [
+        Grant(kind="profile", id="default", generation="gen-default")
+    ]
     # A device that was never granted and is not signed in is still refused.
     never = await hub.client.put(
         "/api/credentials/hf/grants", json={"grants": [{"kind": "device", "id": "dev_ghost"}]}

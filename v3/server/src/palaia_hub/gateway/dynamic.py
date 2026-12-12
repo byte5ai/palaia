@@ -106,6 +106,7 @@ from .build import (
     _build_vault_servers,
 )
 from .config import GatewayConfig, ProfileConfig, VaultMountConfig
+from .generations import Generation, ProfileGenerations
 from .mounts import McpMount
 from .vault_protocol import VaultService
 
@@ -273,8 +274,14 @@ class DynamicGateway:
         client_usage: ClientUsageStore | None = None,
         admin_server: FastMCP | None = None,
         credential_service: CredentialService | None = None,
+        profile_generations: ProfileGenerations | None = None,
     ) -> None:
         self._config = config
+        #: SPEC-705: which generation of each profile path is current. In
+        #: memory when the caller keeps none (tests); the hub keeps it in its
+        #: home. Paths that are no profile any more are forgotten here.
+        self._profile_generations = profile_generations or ProfileGenerations(None)
+        self._profile_generations.retain(p.path for p in config.profiles)
         self._upstream_service = upstream_service
         self._vault_services: dict[str, VaultService] = dict(vault_services)
         self._vault_servers: dict[str, FastMCP] = _build_vault_servers(config, self._vault_services)
@@ -537,6 +544,7 @@ class DynamicGateway:
                     f"configured under {unknown_upstreams}. Fix: connect the "
                     "server first."
                 )
+            is_new = path not in profiles_by_path
             new_profile = ProfileConfig(
                 path=path,
                 label=label,
@@ -553,6 +561,10 @@ class DynamicGateway:
             self._config = self._config.model_copy(
                 update={"profiles": list(profiles_by_path.values())}
             )
+            if is_new:
+                # A new connection, even under a path used before: nothing
+                # issued or granted to an earlier one reaches it.
+                self._profile_generations.begin(path)
             await self._request_mount(new_profile)
         check_gateway_auth_policy(self._mode, self._profile_servers)
 
@@ -592,12 +604,31 @@ class DynamicGateway:
         )
 
     def verifies(self, path: str) -> bool:
-        """Whether the profile at ``path`` checks its callers' access tokens.
+        """Whether the profile at ``path`` exists and checks its callers' access tokens.
 
         SPEC-705: a credential is granted only to a profile that does — its
         tools call as the profile, so the profile must know who is calling.
         """
-        return path in self._token_verifiers
+        return self._configured(path) and path in self._token_verifiers
+
+    def generation(self, path: str) -> Generation | None:
+        """The current generation of the profile at ``path``, ``None`` if there is none."""
+        if not self._configured(path):
+            return None
+        return self._profile_generations.current(path)
+
+    def generation_id(self, path: str) -> str | None:
+        """:meth:`generation`'s id: what a credential grant to ``path`` is bound to."""
+        generation = self.generation(path)
+        return generation.id if generation is not None else None
+
+    def _configured(self, path: str) -> bool:
+        return any(p.path == path for p in self._config.profiles)
+
+    def _born(self, path: str) -> float | None:
+        """When the profile at ``path`` was created; ``None`` once it is gone."""
+        generation = self.generation(path)
+        return generation.born if generation is not None else None
 
     async def rebuild_profiles(self, paths: Iterable[str]) -> None:
         """Rebuild existing profiles whose tool set changed outside their config.
@@ -696,6 +727,12 @@ class DynamicGateway:
                 update={"profiles": [p for p in self._config.profiles if p.path != path]}
             )
             await self._request_unmount(path)
+            # SPEC-705: what belonged to this connection goes with it — its
+            # verifier (a later profile under this path brings its own), its
+            # generation (tokens issued for it stop verifying) and, through
+            # the tool servers, its credential grants.
+            self._token_verifiers.pop(path, None)
+            self._profile_generations.end(path)
             self._tool_servers.forget_profile(path)
 
     async def register_upstream(self, upstream: UpstreamConfig) -> None:
@@ -818,6 +855,10 @@ class DynamicGateway:
         caller's own task), start its generation's owner task, and swap the
         route to it. Caller holds ``self._lock``."""
         auth = self._token_verifiers.get(profile.path)
+        bind = getattr(auth, "bind_generation", None)
+        if callable(bind):
+            path = profile.path
+            bind(lambda: self._born(path))
         middleware = self._profile_middleware.get(profile.path, ())
         upstream_mounts = await self._upstream_mounts_for(profile)
         # The optional services by keyword: this call once passed them

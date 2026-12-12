@@ -294,11 +294,23 @@ function GrantsForm({
   // Only grants this form can show start out chosen: a device that signed
   // out (or a connection that was deleted) would otherwise stay invisibly
   // selected and be sent back with every save. Connections are checked
-  // only once their list has loaded.
+  // only once their list has loaded, and only in the generation the grant
+  // was given to: a connection deleted and created again under the same
+  // path is a new one (SPEC-705).
   const shown = (grant: CredentialGrant) =>
     grant.kind === "device"
       ? overview.devices.some((d) => d.id === grant.id)
-      : profiles === null || profiles.some((p) => p.path === grant.id);
+      : profiles === null ||
+        profiles.some(
+          (p) => p.path === grant.id && (p.generation ?? null) === (grant.generation ?? null),
+        );
+  // The generation a profile grant is sent with: the one this page shows.
+  // The hub refuses it if the connection has since been deleted and created
+  // again, so a page loaded before that cannot grant the new one.
+  const generationOf = (path: string) =>
+    profiles?.find((p) => p.path === path)?.generation ??
+    credential.grants.find((g) => g.kind === "profile" && g.id === path)?.generation ??
+    null;
   const [chosen, setChosen] = useState<Set<string>>(
     new Set(credential.grants.filter(shown).map(key)),
   );
@@ -320,7 +332,10 @@ function GrantsForm({
     try {
       const grants = [...chosen].map((item) => {
         const [kind, ...rest] = item.split(":");
-        return { kind: kind as CredentialGrant["kind"], id: rest.join(":") };
+        const id = rest.join(":");
+        return kind === "profile"
+          ? { kind: "profile" as const, id, generation: generationOf(id) }
+          : { kind: kind as CredentialGrant["kind"], id };
       });
       onSaved(await api.setCredentialGrants(credential.name, grants));
       toast.show("Saved who may use it.");

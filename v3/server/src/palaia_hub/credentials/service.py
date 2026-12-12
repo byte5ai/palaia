@@ -54,6 +54,7 @@ ProfilesChanged = Callable[[set[str]], Awaitable[None]]
 #: Whether a profile path checks its callers' access tokens (SPEC-705
 #: "Safety": the credential tools exist only where the caller is verified).
 ProfileVerified = Callable[[str], bool]
+ProfileGeneration = Callable[[str], str | None]
 
 
 def _hub_password_is_set(home: Path) -> Callable[[], bool]:
@@ -96,6 +97,11 @@ class CredentialService:
         #: verifies its callers. ``None`` (no gateway) checks nothing here;
         #: the tools themselves never run for an unverified caller.
         self.profile_verified: ProfileVerified | None = None
+        #: Set by the app once the MCP gateway exists: the current generation
+        #: of the AI-app connection at a path, ``None`` when there is none
+        #: (:mod:`palaia_hub.gateway.generations`). Without a gateway there
+        #: is no connection, so no profile can be granted anything.
+        self.profile_generation: ProfileGeneration | None = None
 
     # -------------------------------------------------------------- links
 
@@ -232,12 +238,21 @@ class CredentialService:
         nothing anyway. A device id that was never granted and is not signed
         in is refused. A profile that does not verify its callers cannot be
         granted anything (SPEC-705 "Safety").
+
+        A profile grant is checked against the connection as it is *now*
+        (SPEC-705 "Grants"): it must exist, and a grant that is not held
+        already must name the generation of it the owner saw. A grant held
+        for an earlier generation, or sent by a form loaded before the
+        connection was deleted and created again, is refused — the new
+        connection under the same path is someone else. Every stored profile
+        grant carries the current generation.
         """
         current = self.store.require(name)
         unique: list[Grant] = []
         for grant in grants:
-            if grant not in unique:
+            if not any(grant.names(u) for u in unique):
                 unique.append(grant)
+        unique = self._current_profile_grants(current, unique)
         known = (
             {d.id for d in self.devices.list_devices()}
             if any(g.kind == "device" for g in unique)
@@ -250,7 +265,11 @@ class CredentialService:
             raise CredentialError(
                 "invalid", "'grants': one of the devices is not signed in. Reload the page."
             )
-        before = {g.id for g in current.grants if g.kind == "profile"}
+        before = {
+            g.id
+            for g in current.grants
+            if g.kind == "profile" and g.generation == self.profile_generation_of(g.id)
+        }
         verified = self.profile_verified
         unverified = [
             g.id
@@ -294,6 +313,38 @@ class CredentialService:
         await self._profiles_changed({g.id for g in current.grants if g.kind == "profile"})
         return True
 
+    def profile_generation_of(self, path: str) -> str | None:
+        """The current generation of the connection at ``path``, or ``None``."""
+        lookup = self.profile_generation
+        return lookup(path) if lookup is not None else None
+
+    def _current_profile_grants(self, current: Credential, grants: list[Grant]) -> list[Grant]:
+        """``grants`` with every profile grant stamped with, and checked
+        against, the connection's current generation (see :meth:`set_grants`)."""
+        held = {g.id: g.generation for g in current.grants if g.kind == "profile"}
+        out: list[Grant] = []
+        for grant in grants:
+            if grant.kind != "profile":
+                out.append(grant)
+                continue
+            now = self.profile_generation_of(grant.id)
+            if now is None:
+                raise CredentialError(
+                    "invalid",
+                    "'grants': one of the AI app connections does not exist any more. "
+                    "Reload the page and choose again.",
+                )
+            seen = grant.generation if grant.generation is not None else held.get(grant.id)
+            if seen != now:
+                raise CredentialError(
+                    "invalid",
+                    "'grants': one of the AI app connections was deleted and created again "
+                    "since this page was loaded; it is a new connection. Reload the page "
+                    "and choose again.",
+                )
+            out.append(Grant(kind="profile", id=grant.id, generation=now))
+        return out
+
     def forget_profile(self, path: str) -> list[str]:
         """Remove every grant to the AI-app connection ``path``, which was deleted.
 
@@ -316,8 +367,8 @@ class CredentialService:
     def _forget(self, grant: Grant) -> list[str]:
         changed: list[str] = []
         for credential in self.store.all():
-            if grant in credential.grants:
-                kept = [g for g in credential.grants if g != grant]
+            if any(grant.names(g) for g in credential.grants):
+                kept = [g for g in credential.grants if not grant.names(g)]
                 self.store.save(credential.model_copy(update={"grants": kept}))
                 changed.append(credential.name)
         return changed
@@ -329,7 +380,15 @@ class CredentialService:
     # -------------------------------------------------------------- reading
 
     def profiles_with_grants(self) -> set[str]:
-        return {g.id for c in self.store.all() for g in c.grants if g.kind == "profile"}
+        """The connections that hold a grant in their current generation."""
+        return {
+            g.id
+            for c in self.store.all()
+            for g in c.grants
+            if g.kind == "profile"
+            and g.generation == self.profile_generation_of(g.id)
+            and g.generation is not None
+        }
 
     def describe(self, credential: Credential) -> dict[str, Any]:
         """What a listing may show about a credential: never its value."""
@@ -413,7 +472,7 @@ def plain_error(exc: ValueError) -> str:
                 what = str(error.get("msg", "")).removeprefix("Value error, ").rstrip(".")
             else:
                 what = "does not have the expected form"
-            sentence = (f"'{field}': {what}." if field else f"{what[:1].upper()}{what[1:]}.")
+            sentence = f"'{field}': {what}." if field else f"{what[:1].upper()}{what[1:]}."
             if sentence not in sentences:
                 sentences.append(sentence)
     except Exception:  # noqa: BLE001 - never fall back to the library's text
@@ -438,6 +497,7 @@ __all__ = [
     "BACKUP_PASSWORD_PATH",
     "CREDENTIALS_PATH",
     "CredentialService",
+    "ProfileGeneration",
     "ProfileVerified",
     "ProfilesChanged",
 ]

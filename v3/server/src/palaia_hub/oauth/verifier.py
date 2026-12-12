@@ -151,6 +151,8 @@ class ProfileAuth(MultiAuth):
     carry. Nothing else about ``MultiAuth`` changes.
     """
 
+    _born: Callable[[], float | None] | None = None
+
     def _get_resource_url(self, path: str | None = None) -> AnyHttpUrl | None:
         """Ignore ``path``; the resource URL is the configured audience.
 
@@ -158,6 +160,33 @@ class ProfileAuth(MultiAuth):
         HTTP app calls to build the ``resource_metadata`` pointer.
         """
         return super()._get_resource_url(None)
+
+    def bind_generation(self, born: Callable[[], float | None]) -> None:
+        """Accept only tokens issued for the profile as it is now (SPEC-705).
+
+        ``born`` answers when the profile at this path was created, ``None``
+        once it is deleted (:mod:`palaia_hub.gateway.generations`). A path is
+        only a name: deleted and created again it is a new connection, and a
+        token issued before that — an access key, an OAuth access token —
+        was issued to the old one. The gateway binds every profile it mounts.
+        """
+        self._born = born
+
+    async def verify_token(self, token: str) -> AccessToken | None:
+        access = await super().verify_token(token)
+        if access is None or self._born is None:
+            return access
+        born = self._born()
+        if born is None:
+            return None
+        if born <= 0:
+            return access  # a profile older than the record: everything stays valid
+        iat = access.claims.get("iat") if access.claims else None
+        # Whole seconds on both sides: `iat` has no fraction, and a token
+        # issued in the second the profile was created belongs to it.
+        if not isinstance(iat, int | float) or int(iat) < int(born):
+            return None
+        return access
 
 
 def build_jwt_verifier(

@@ -48,6 +48,8 @@ API_HOST = "api.fake.test"
 OTHER_HOST = "other.fake.test"
 #: Resolves to the fake API, but its certificate does not name it.
 WRONG_CERT_HOST = "wrong.fake.test"
+#: The AI app connections of the test hub and their current generations.
+PROFILE_GENERATIONS = {"default": "gen-default", "other": "gen-other"}
 DEVICE_KEY = "pld_" + "A" * 43
 OTHER_DEVICE_KEY = "pld_" + "B" * 43
 
@@ -492,6 +494,9 @@ async def hub(tmp_path: Path, fake_api: FakeApi, test_ca: TlsFiles) -> AsyncIter
             extra_ca_file=test_ca.ca_file,
         ),
     )
+    # The AI app connections this hub has, by path, and their current
+    # generation (SPEC-705; on a real hub the MCP gateway answers this).
+    service.profile_generation = PROFILE_GENERATIONS.get
     app = FastAPI()
     app.include_router(build_credentials_router(service))
     app.include_router(build_gateway_router(service))

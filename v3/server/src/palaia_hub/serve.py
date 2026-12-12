@@ -61,6 +61,7 @@ from .events import EventBus, publish_from_hook
 from .events.schema import HubEventHook
 from .gateway import DynamicGateway, VaultService
 from .gateway.config import DEFAULT_GATEWAY_PROFILE, GatewayConfig, VaultMountConfig
+from .gateway.generations import ProfileGenerations
 from .gateway.settings_bridge import (
     apply_vault_overrides,
     resolve_full_gateway_profiles,
@@ -570,6 +571,7 @@ async def build_production_app(
         client_usage=client_usage,
         admin_server=admin_toolkit.server,
         credential_service=credential_service,
+        profile_generations=ProfileGenerations(stash_home),
     )
     upstream_monitor = UpstreamHealthMonitor(
         upstream_service, on_change=dynamic_gateway.refresh_upstreams

@@ -187,7 +187,7 @@ See [§8](#8-accepted-risks-and-open-gaps).
 | `/api/notifications` | the dashboard notification centre | |
 | `/api/connect` | the connect page's client bundles (MCPB) | |
 | `/api/backup` | downloads the whole hub home as one `tar.gz` (SPEC-604) — config, every vault, the OAuth store, **the upstream secret store and its encryption key** | the single highest-value response in this table: a full-home archive can impersonate the hub outright; **always mounted, gated like everything else in this section, streamed, never written to disk** |
-| `/api/backup/vault-remotes` | every vault and the git repository it is pushed to (issue #438) — `GET` lists, `PUT`/`DELETE …/{vault}` configures or stops it, `POST …/{vault}/push` pushes now | carries the notes of one vault, never the archive; the access token is write-only (stored in the secret store, answered only as `has_token`). Same admin gate as the rest of `/api/backup`, 403 on an ungated hub |
+| `/api/backup/vault-remotes` | every vault and the git repository it is pushed to (issue #438) — `GET` lists, `PUT`/`DELETE …/{vault}` configures or stops it, `POST …/{vault}/push` pushes now | carries the notes of one vault, never the archive; the access token is write-only (stored in the secret store, answered only as `has_token`). Like the rest of `/api/backup`, each request needs a signed-in owner (`require_owner_session`), never a flag from the hub's start: 403 on an ungated hub and in the first-start window before the owner account exists |
 | `/api/backup/targets` | lists the destinations this hub writes that same archive to itself — with each one's last outcome and the schedule (issue #438) — and runs one on demand (issue #297) — `GET` lists, `POST /api/backup/targets/{name}/run` writes | the response never carries archive bytes (they go hub → the operator's own directory), but naming a destination is naming where the keys go: same admin gate, and the same 403-with-the-CLI-named refusal on an ungated hub. The schedule itself is set only in `config.yaml` — nothing on this route changes it |
 | `/api/update` | release-channel update check against GHCR (SPEC-501) — read-only, outbound fetch is size/time-capped, "cannot check" is a state not an error | makes one outbound registry request |
 | `/api/funnel` | local-only first-run funnel status — wizard-step timestamps, time-to-first-memory (SPEC-504) — **read-only**, never accepts a caller-supplied timestamp | every value it returns was set from a real server-side event, never from a request; `server/tests/funnel/test_no_egress.py` proves the whole path never opens a socket |
@@ -480,13 +480,21 @@ Controls, in the order a request meets them:
    verified token (a token is valid for one profile only); a profile
    without a token check cannot be granted a credential. Grants follow
    who they name: deleting a profile or signing a device out removes its
-   grants, so a profile re-created under the same path inherits nothing.
+   grants. A profile grant and the profile's tokens are bound to the
+   profile's generation (new each time a profile is created at a path):
+   deleting it revokes its access keys and OAuth sign-ins and drops its
+   verifier, a grant counts only in its own generation, a token issued
+   before the profile was created is refused, and a grants form loaded
+   before the delete cannot save the path again — so a profile re-created
+   under the same path inherits nothing.
 3. **Binding.** A value is sent only over HTTPS with certificate check, port
    443, to an exact bound host name (no wildcard, no address literal), under
    a bound path prefix. The path is first brought to one spelling (escaped
    unreserved characters decoded, other escapes in upper-case hex, RFC 3986
-   §6.2.2), and that spelling is what binding, rules, daily limits and the
-   service all see, so `/v1/%61dmin` is `/v1/admin` everywhere. Dot
+   §6.2.2) and encoded exactly as the HTTP client sends it (`/v1/ä` and
+   `/v1/%c3%a4` are both `/v1/%C3%A4`); that spelling is what binding,
+   rules, daily limits, their ranking and the service all see, so
+   `/v1/%61dmin` is `/v1/admin` everywhere. Dot
    segments, encoded slashes and userinfo are refused, so an upstream that
    normalizes paths cannot be walked out of the binding or past a rule.
    A test-only seam that redirects bound hosts exists only in code, passed
@@ -504,8 +512,10 @@ Controls, in the order a request meets them:
    and their base64 forms, in response header values and body, across chunk
    boundaries; a response header whose name carries one is dropped.
    `Accept-Encoding: identity` is requested so a compressed body cannot hide
-   one; gzip and deflate are undone before masking, and an answer in any
-   other encoding is refused (`upstream_encoding`).
+   one; the encodings the pinned HTTP client decodes are undone before
+   masking (the list comes from the client), and an answer in any other
+   encoding, aliases such as `x-gzip` included, is refused
+   (`upstream_encoding`).
    A response whose `Content-Length` is over the credential's size limit is
    refused before its headers; one that passes the limit without a length,
    or breaks off upstream, is cut off with the downstream connection closed

@@ -89,9 +89,7 @@ class ValueField(BaseModel):
     @classmethod
     def _check_key(cls, value: str) -> str:
         if not FIELD_RE.match(value):
-            raise ValueError(
-                "this is not a usable field name: use lowercase letters, digits and _"
-            )
+            raise ValueError("this is not a usable field name: use lowercase letters, digits and _")
         return value
 
 
@@ -257,12 +255,24 @@ class Rule(BaseModel):
 
 
 class Grant(BaseModel):
-    """One caller allowed to use a credential."""
+    """One caller allowed to use a credential.
+
+    A grant to an AI-app connection (``kind="profile"``) names the connection
+    by its path *and* the generation of it the owner granted
+    (:mod:`palaia_hub.gateway.generations`): a connection deleted and created
+    again under the same path is a new one, and the old grant does not reach
+    it. A grant without a generation never counts for a profile.
+    """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     kind: GrantKind
     id: str = Field(min_length=1, max_length=128)
+    generation: str | None = Field(default=None, max_length=64)
+
+    def names(self, other: Grant) -> bool:
+        """Whether ``other`` is a grant to the same caller, whatever its generation."""
+        return self.kind == other.kind and self.id == other.id
 
 
 class Credential(BaseModel):
@@ -315,8 +325,19 @@ class Credential(BaseModel):
             raise ValueError("each rule needs its own id")
         return self
 
-    def granted_to(self, kind: str, caller_id: str) -> bool:
-        return any(g.kind == kind and g.id == caller_id for g in self.grants)
+    def granted_to(self, kind: str, caller_id: str, generation: str | None = None) -> bool:
+        """Whether the caller may use this credential.
+
+        A profile counts only in the generation it was granted in:
+        ``generation`` is the profile's current one, ``None`` when it does
+        not exist (then nothing matches).
+        """
+        return any(
+            g.kind == kind
+            and g.id == caller_id
+            and (kind != "profile" or (g.generation is not None and g.generation == generation))
+            for g in self.grants
+        )
 
 
 __all__ = [

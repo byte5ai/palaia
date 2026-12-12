@@ -119,9 +119,17 @@ def _refusal_result(refusal: Refusal) -> ToolResult:
 def build_credentials_server(service: CredentialService, *, profile: str) -> FastMCP:
     """The two credential tools for one profile."""
     server = FastMCP(name="palaia-credentials", instructions=CREDENTIALS_IDENTITY)
-    caller = Caller(
-        kind="profile", id=profile, name=f"the AI app connection {profile!r}", via="mcp"
-    )
+
+    def caller() -> Caller:
+        """The connection as it is now: its generation is read per call, so a
+        connection deleted and created again does not act on old grants."""
+        return Caller(
+            kind="profile",
+            id=profile,
+            name=f"the AI app connection {profile!r}",
+            via="mcp",
+            generation=service.profile_generation_of(profile),
+        )
 
     def desc(detail: str) -> str:
         return f"{CREDENTIALS_IDENTITY}\n\n{detail}"
@@ -140,7 +148,9 @@ def build_credentials_server(service: CredentialService, *, profile: str) -> Fas
         if (refused := _unverified_result()) is not None:
             return refused
         rows = [
-            service.describe(c) for c in service.store.all() if c.granted_to("profile", profile)
+            service.describe(c)
+            for c in service.store.all()
+            if c.granted_to("profile", profile, service.profile_generation_of(profile))
         ]
         if not rows:
             return ToolResult(
@@ -215,7 +225,7 @@ def build_credentials_server(service: CredentialService, *, profile: str) -> Fas
         sent_headers = list((headers or {}).items())
         try:
             answer = await service.engine.forward(
-                caller,
+                caller(),
                 method,
                 url,
                 sent_headers,
