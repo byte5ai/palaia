@@ -103,10 +103,7 @@ is streamed; send `Content-Length` when it is known (it is passed on as is),
 otherwise chunked.
 
 The answer is the upstream response: status, headers minus hop-by-hop ones,
-body streamed. If the upstream answer breaks off after it started, the hub
-ends its own answer without a clean end (the connection closes before the
-last chunk, or short of `Content-Length`), and the device program passes it
-on to the program the same way, so a partial body never looks complete.
+body streamed (an answer that breaks off: §4.1).
 
 ### 4.1 What the hub does
 

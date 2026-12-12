@@ -417,6 +417,7 @@ var fallbackMessages = map[string]string{
 	"too_large":            "the request is larger than the credential's size limit",
 	"upstream_unreachable": "your hub could not reach the service",
 	"upstream_tls":         "the service's certificate was not valid, so your hub sent nothing",
+	"upstream_encoding":    "the service answered in an encoding your hub cannot read, so the answer was not passed on",
 }
 
 // GatewayMessage turns a refusal or error the hub wrote itself into one

@@ -367,7 +367,8 @@ func TestGatewayMessages(t *testing.T) {
 	cases := map[string]string{
 		`{"error":"no_value","message":""}`: "the credential has no value yet; enter it in your dashboard [no_value]",
 		`{"error":"daily_limit","message":"Today's 100 requests are used up.","dashboard_url":"https://hub/x"}`: "Today's 100 requests are used up. https://hub/x [daily_limit]",
-		`not json`: "your hub answered 409 (refused)",
+		`not json`:                      "your hub answered 409 (refused)",
+		`{"error":"upstream_encoding"}`: "the service answered in an encoding your hub cannot read, so the answer was not passed on [upstream_encoding]",
 	}
 	for raw, want := range cases {
 		if got := GatewayMessage("refused", 409, []byte(raw)); got != want {
