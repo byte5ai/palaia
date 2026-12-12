@@ -142,6 +142,21 @@ capability a user would notice.
   change a rule's bot and chat too, as the dashboard can, instead of
   failing to find the rule. (#806)
 
+### Add-ons
+
+- **The marketplace offers palaia's own add-ons and the tools you add, no
+  longer the public MCP registry.** Browse lists palaia's official
+  add-ons, such as the managed browser, and the tools you added by hand; a
+  server set up to follow a reviewed add-on list shows that list instead.
+  The public MCP registry holds tens of thousands of entries that nobody
+  can find their way through, and most are not worth installing, so palaia
+  no longer lists or installs servers from it, neither in the dashboard nor
+  when an AI app asks. Such a server can still be added by hand: give its
+  address to an AI app you allowed to manage palaia. Browse says what it
+  offers and how to add a tool by hand.
+- **The Add-ons page speaks German** when your browser asks for German,
+  like the other pages that already do.
+
 ### Fixed
 
 - **Securing a server no longer leaves your AI tools unusable without a
@@ -179,26 +194,9 @@ capability a user would notice.
   paths), palaia imports it once. A link to the other copy pointed at a
   note that does not exist; now it leads to the note that was imported.
 
-- **Registry add-ons start with the settings their listing declares.** A
-  listed add-on that names a setting with a fixed value or a default (for
-  example a mode) now gets it; before, the add-on started without it and
-  failed. What you type still wins. (#768)
-- **A registry add-on starts only with the settings you were shown.** The
-  settings a public-registry listing passes to its program are now shown
-  next to its command before you install it, in the dashboard and when an
-  AI app installs it for you, and they are part of what you agree to. If
-  the listing changes them after you looked, palaia installs nothing, shows
-  what it would run now and lets you decide again. A listing whose settings
-  could make its program run other code than the package it names (such as
-  `NODE_OPTIONS` or `LD_PRELOAD`) is no longer offered.
 - **The setup-key password window on KDE closes by itself after five minutes**
   on computers that have neither `zenity` nor `timeout`, and where it cannot be
   limited the password is asked in the terminal instead. (#768)
-- **Add-ons from the public registry can be checked behind an outgoing
-  proxy.** With `FASTMCP_SSRF_TRUST_PROXY=1` and `HTTPS_PROXY` set, palaia
-  now asks the proxy for the server's name, as it does for sign-ins, instead
-  of reporting every https server as unreachable. A server with several
-  unreachable addresses no longer hides its reachable one. (#772)
 - **The check and securing name what someone added to palaia's firewall.**
   On a server palaia secured, `PALAIA_CHECK=1` and `PALAIA_HARDEN=prepare` run
   again said the firewall lets in only Tailscale and SSH, even when someone

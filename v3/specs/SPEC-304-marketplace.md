@@ -11,7 +11,10 @@ status: ready
 # SPEC-304: Marketplace v1
 
 ## Goal
-The P3 pillar's first shippable slice: browse (SPEC-303's merged model),
+The P3 pillar's first shippable slice: browse (SPEC-303's merged model:
+the curated index with palaia's official add-ons, and manual entries; the
+official MCP registry is no source since the owner decision of 2026-12-12,
+see SPEC-303),
 install with one click, configure through a generated form, see health and
 updates — in the dashboard AND as a marketplace MCP App. "Like Home
 Assistant's add-on store."
@@ -36,7 +39,10 @@ Assistant's add-on store."
      list offers "Open screen", and the dashboard's own VNC client shows it
      through the hub's relay (`/api/market/installed/{key}/screen`, session
      plus one-time ticket);
-   - `stdio` command entries → SPEC-302 `stdio` upstream;
+   - ~~`stdio` command entries → SPEC-302 `stdio` upstream~~ (withdrawn
+     2026-12-12 with the registry, SPEC-303: no marketplace entry names a
+     package for a runner to fetch and start; a stdio server is still
+     connected directly through SPEC-302);
    - `skill`/`mcpb` → hand off to the connect page (SPEC-207's skill panel /
      SPEC-306's bundle download) — the marketplace lists them, it does not
      reinvent their delivery.
@@ -49,6 +55,10 @@ Assistant's add-on store."
    source, `verified` flag, declared permissions, and — for containers —
    the image pinned to its digest (ADR-008); the confirm button names the action ("Install and
    connect"). An unverified/manual entry gets a visibly stronger warning.
+   The consent token is bound to the hash of what would run (the address or
+   the pinned image); an install whose plan changed in between is refused.
+   Browse says in plain words what it offers and how to add a tool by hand
+   (an AI app allowed to manage palaia, SPEC-703), in English and German.
 4. Update surface: `addon.update_available` event (curated index version vs
    installed), one-click update for containers after the owner confirmed
    the newly pinned image (ADR-008), dashboard badge. No auto-update in v1.

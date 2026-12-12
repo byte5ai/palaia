@@ -21,19 +21,20 @@ it comes from, and, for anything that runs its own program rather than just
 connecting to an address, exactly what it can touch on your machine. You
 confirm before anything is added.
 
-Besides palaia's reviewed add-ons, Browse lists tools from the public MCP
-registry, where anyone can publish. From there it leaves out what palaia can
-tell from the listing it cannot run: a tool that needs a key palaia cannot
-ask for yet, a program your server cannot start, or a listing whose settings
-could make its program run other code than the package it names. For a
-program from there, the confirmation shows the exact command and the
-settings its listing passes to it; if the listing changes either after you
-looked, palaia installs nothing and shows you what it would run now.
-Browsing contacts none of the listed tools. Whether a tool on the internet
-wants a sign-in, which palaia cannot do for it yet, shows only when you open
-it: your server then sends that one tool a test request, and if it wants a
-sign-in, palaia says so and does not offer to install it. Addresses inside
-your own network are never contacted this way.
+Browse lists palaia's official add-ons, such as the managed
+[browser](#the-browser), and the tools you added by hand (see [If nothing
+here fits](#if-nothing-here-fits)). If whoever runs your server set it up to
+follow a reviewed add-on list, Browse shows the add-ons of that list
+instead of palaia's own.
+
+palaia does not list servers from the public MCP registry. The registry
+holds tens of thousands of entries, nobody can find their way through them,
+and most of them are not worth installing. A tool from there can still be
+added by hand.
+
+For a tool that runs in a container, the confirmation shows the exact build
+it would run; if that changes after you looked, palaia installs nothing and
+shows you the new one.
 
 <!-- screenshot: the install confirmation screen for a container-based tool,
      showing its declared permissions -->
@@ -88,8 +89,7 @@ again with the same settings and says so.
 **Browser** is palaia's first own add-on (the second is [Finance](#finance)). It gives your AI apps a real
 browser that stays signed in to your websites, so an AI app can look
 something up, fill in a form or read a page behind your login. Find it under
-**Add-ons › Browse** (also under **Reviewed**) and install it like any other
-add-on.
+**Add-ons › Browse** and install it like any other add-on.
 
 - **Which websites.** The install form asks which websites the browser may
   open: all websites (the default), or only the ones you list, such as
@@ -147,7 +147,20 @@ other add-on.
 
 ## If nothing here fits
 
-Anyone can package their own tool as an add-on; see [For
-developers](/developers/) for where that process starts. Until it's listed
-there, a tool can still be added by hand from its address — the catalog is
-a convenience for discovery and one-click setup, not the only way in.
+Any tool with an address on the internet can be added by hand. The way in
+is an AI app you allowed to [manage palaia](/manage-palaia/) (**AI apps ›
+Manage palaia**): give it the tool's address and ask it to add the tool to
+palaia's add-ons, for example
+
+```text
+Add the MCP server at https://tools.example.com/mcp to palaia's add-ons and install it.
+```
+
+The app adds the tool, tells you what palaia would connect to and asks you
+before it installs anything. Afterwards the tool is listed under **Browse**
+as one you added yourself, marked "Unreviewed", and works like any other
+add-on. palaia cannot sign in to a tool for you yet, so a tool that asks
+for a sign-in in the browser does not work this way.
+
+Anyone can also package their own tool as an add-on; see [For
+developers](/developers/) for where that process starts.

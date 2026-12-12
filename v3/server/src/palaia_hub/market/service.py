@@ -1,10 +1,15 @@
 """The one merged marketplace read model (SPEC-303 deliverable #4).
 
-:class:`MarketService` is the single place that knows about all three
-sources — the official registry, the curated index, and manual entries —
-and the only thing SPEC-304's UI/install flows talk to. Every result is a
+:class:`MarketService` is the single place that knows about the sources —
+the curated index (palaia's official add-ons bundled with the release, or
+the signed index an operator configured) and manual entries — and the only
+thing SPEC-304's UI/install flows talk to. Every result is a
 :class:`~palaia_hub.market.models.MarketEntry`, whichever source it came
 from.
+
+The official MCP registry is not a source (owner decision 2026-12-12,
+SPEC-303): too many listings to find anything in, most of them unusable,
+and its listings could steer what the package runner loads.
 """
 
 from __future__ import annotations
@@ -12,38 +17,13 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Any
 
-from ..registry.client import RegistryClient, RegistryOfflineError
-from ..registry.models import RegistryServer
 from .curated import CuratedIndexClient, CuratedIndexResult
 from .manual import ManualEntryStore
-from .models import ManualEntryCreate, MarketEntry, Provenance, SourceLocator
-from .reachability import ReachResult
-from .registry_compat import (
-    check_listing,
-    choose_remote,
-    field,
-    runner_available,
-    server_body,
-)
+from .models import ManualEntryCreate, MarketEntry, Provenance
 
 logger = logging.getLogger("palaia_hub.market.service")
-
-#: Issue #735: how many runnable registry listings one search aims to show,
-#: how many listings it reads per registry page, and how many pages at most.
-REGISTRY_TARGET = 30
-REGISTRY_PAGE_SIZE = 100
-REGISTRY_MAX_PAGES = 3
-
-
-class ReachabilityCheck(Protocol):
-    """What :class:`MarketService` needs from
-    :class:`~palaia_hub.market.reachability.RemoteReachability`: the
-    sign-in check of one address, run only for an entry the owner opened."""
-
-    async def check(self, url: str) -> ReachResult: ...
-
 
 #: A hub subsystem that cannot depend on the event bus directly reports
 #: through this narrow hook instead, same pattern as
@@ -53,48 +33,16 @@ class ReachabilityCheck(Protocol):
 PublishHook = Callable[[str, dict[str, Any]], None]
 
 
-def _market_entry_from_registry(server: RegistryServer) -> MarketEntry:
-    """Map a raw registry ``server.json`` payload onto the shared shape.
-
-    The registry declares no permissions and is not palaia-verified by
-    definition (deliverable #4's ``verified`` is always ``False`` here) —
-    curation, per MASTERPLAN §5.3, is what the palaia index adds on top.
-    """
-    raw = server_body(server.raw)
-    remote = choose_remote(raw)
-    packages = raw.get("packages") or []
-    if remote is not None:
-        kind: str = "remote"
-        source = SourceLocator(type="url", value=str(remote.get("url", "")))
-    elif packages:
-        first_package = packages[0]
-        registry_type = str(field(first_package, "registryType", "registry_type") or "").lower()
-        if registry_type in ("oci", "docker"):
-            kind = "container"
-            source = SourceLocator(type="image", value=str(first_package.get("identifier", "")))
-        else:
-            kind = "remote"
-            source = SourceLocator(type="registry_ref", value=server.id)
-    else:
-        kind = "remote"
-        source = SourceLocator(type="registry_ref", value=server.id)
-
-    # `"repository": null` is a shape the registry does send (issue #397).
-    repository = raw.get("repository") or {}
-    maintainer = (
-        str(repository.get("url", "") or "unknown") if isinstance(repository, dict) else "unknown"
-    )
-    return MarketEntry(
-        id=server.id,
-        name=server.name,
-        one_liner=server.description[:200],
-        kind=kind,  # type: ignore[arg-type]
-        source=source,
-        config_schema=None,
-        permissions=[],
-        maintainer=maintainer,
-        verified=False,
-        provenance="registry",
+def unknown_entry_message(entry_id: str) -> str:
+    """What palaia says about an id no source lists — a typo, an entry that
+    was removed, or a server from the public MCP registry, which palaia no
+    longer offers."""
+    return (
+        f"palaia's marketplace has no add-on {entry_id!r}. It offers palaia's official "
+        "add-ons, the reviewed list this server follows if it has one, and servers "
+        "added here by hand; it does not offer servers from the public MCP registry. "
+        "To use another MCP server, add it by hand with its address: an AI app you "
+        "allowed to manage palaia (AI apps › Manage palaia) can do that for you."
     )
 
 
@@ -103,27 +51,21 @@ class MarketSearchResult:
     entries: tuple[MarketEntry, ...]
     stale: bool
     #: Per-source honest notes (empty string when that source had none),
-    #: e.g. {"registry": "cached 3h ago (offline)"}.
+    #: e.g. {"curated": "serving last verified copy"}.
     notes: dict[str, str]
 
 
 class MarketService:
-    """Merges registry + curated index + manual entries into one API."""
+    """Merges the curated index and manual entries into one API."""
 
     def __init__(
         self,
         *,
-        registry_client: RegistryClient,
         curated_client: CuratedIndexClient,
         manual_store: ManualEntryStore,
-        reachability: ReachabilityCheck,
-        have_runner: Callable[[str], bool] = runner_available,
     ) -> None:
-        self.registry_client = registry_client
         self.curated_client = curated_client
         self.manual_store = manual_store
-        self.reachability = reachability
-        self.have_runner = have_runner
         #: Set by ``app.py`` to bridge ``market.index.updated`` onto the
         #: hub's real event bus; a no-op default keeps this service usable
         #: standalone (tests, scripts) with no bus at all.
@@ -132,22 +74,11 @@ class MarketService:
     async def search(
         self, query: str = "", *, source: Provenance | None = None
     ) -> MarketSearchResult:
-        """Search across whichever sources ``source`` selects (all three
+        """Search across whichever sources ``source`` selects (all of them
         when omitted), merged into one list, one shape."""
         entries: list[MarketEntry] = []
         stale = False
         notes: dict[str, str] = {}
-
-        if source in (None, "registry"):
-            try:
-                runnable, registry_stale, note = await self._runnable_registry(query)
-            except RegistryOfflineError as exc:
-                notes["registry"] = f"registry unavailable: {exc}"
-            else:
-                entries.extend(_market_entry_from_registry(s) for s in runnable)
-                if registry_stale:
-                    stale = True
-                    notes["registry"] = note or "serving cached results"
 
         if source in (None, "curated"):
             curated = await self.curated_client.fetch()
@@ -170,60 +101,13 @@ class MarketService:
 
         return MarketSearchResult(entries=tuple(entries), stale=stale, notes=notes)
 
-    async def _runnable_registry(self, query: str) -> tuple[list[RegistryServer], bool, str]:
-        """Registry listings palaia can run on this hub (issue #735).
-
-        The registry is open and many listings need something palaia cannot
-        supply; :func:`~palaia_hub.market.registry_compat.check_listing`
-        judges each from its listing alone — no listed server is contacted
-        while browsing. Whether a remote one wants a sign-in is checked only
-        when the owner opens it (:meth:`check_remote`). Pages are read until
-        :data:`REGISTRY_TARGET` listings pass or the bounded page count runs
-        out. Raises :class:`RegistryOfflineError` only when the first page
-        cannot be served at all.
-        """
-        runnable: list[RegistryServer] = []
-        stale = False
-        note = ""
-        cursor: str | None = None
-        for page in range(REGISTRY_MAX_PAGES):
-            try:
-                result = await self.registry_client.search(
-                    query, limit=REGISTRY_PAGE_SIZE, cursor=cursor
-                )
-            except RegistryOfflineError:
-                if page == 0:
-                    raise
-                break
-            if result.stale:
-                stale = True
-                note = note or result.note
-            runnable.extend(
-                server
-                for server in result.servers
-                if not check_listing(server.raw, have_runner=self.have_runner).blocker
-            )
-            cursor = result.next_cursor
-            if len(runnable) >= REGISTRY_TARGET or not cursor:
-                break
-        return runnable[:REGISTRY_TARGET], stale, note
-
-    async def check_remote(self, entry: MarketEntry) -> ReachResult:
-        """Whether a public-registry remote answers palaia without a sign-in.
-
-        Only the one server the owner opened is contacted (issue #735);
-        reviewed and hand-added entries are not checked.
-        """
-        if entry.provenance != "registry" or entry.kind != "remote" or entry.source.type != "url":
-            return ReachResult(usable=True)
-        return await self.reachability.check(entry.source.value)
-
     async def get_entry(
         self, entry_id: str, *, curated: CuratedIndexResult | None = None
     ) -> MarketEntry | None:
-        """Look up one entry by id, checking manual, then curated, then
-        the registry (a REST-created override could in principle shadow a
-        registry id; checking manual first makes that deterministic).
+        """Look up one entry by id, checking manual, then curated (a
+        REST-created override could in principle shadow a curated id;
+        checking manual first makes that deterministic). ``None`` for an id
+        no source lists — :func:`unknown_entry_message` says why.
 
         ``curated`` lets a caller resolving *many* ids in one request
         (``GET /api/market/installed``) hand over one already-fetched
@@ -238,14 +122,7 @@ class MarketService:
         for entry in curated.entries:
             if entry.id == entry_id:
                 return entry
-
-        try:
-            server = await self.registry_client.detail(entry_id)
-        except RegistryOfflineError:
-            return None
-        if server is None:
-            return None
-        return _market_entry_from_registry(server)
+        return None
 
     async def refresh_curated_index(self) -> None:
         """Force a curated-index fetch and emit ``market.index.updated``
@@ -266,4 +143,4 @@ class MarketService:
         return self.manual_store.add(payload)
 
 
-__all__ = ["MarketSearchResult", "MarketService", "PublishHook"]
+__all__ = ["MarketSearchResult", "MarketService", "PublishHook", "unknown_entry_message"]

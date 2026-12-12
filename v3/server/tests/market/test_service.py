@@ -1,5 +1,6 @@
-"""SPEC-303 acceptance: merged search returns all three sources in one
-shape (contract test)."""
+"""SPEC-303 acceptance: merged search returns every source in one shape
+(contract test). The official MCP registry is no source (owner decision
+2026-12-12)."""
 
 from __future__ import annotations
 
@@ -14,33 +15,13 @@ from palaia_hub.market.curated import CuratedIndexClient
 from palaia_hub.market.manual import ManualEntryStore
 from palaia_hub.market.models import ManualEntryCreate, MarketEntry, SourceLocator
 from palaia_hub.market.service import MarketService
-from palaia_hub.registry.client import RegistryClient
 
-from .conftest import AllReachable, dump, make_document
+from .conftest import dump, make_document
 
-_REGISTRY_PAGE = {
-    "servers": [
-        {
-            "server": {
-                "name": "io.example/weather",
-                "description": "A weather MCP server.",
-                "remotes": [{"url": "https://weather.example.com/mcp"}],
-            },
-            "_meta": {"io.modelcontextprotocol.registry/official": {"id": "weather-123"}},
-        }
-    ]
-}
+INDEX_URL = "https://index.example.test/market-index.json"
 
-
-_REGISTRY_DETAIL = _REGISTRY_PAGE["servers"][0]
-
-
-def _registry_handler(request: httpx.Request) -> httpx.Response:
-    if request.url.path == "/v0/servers":
-        return httpx.Response(200, json=_REGISTRY_PAGE)
-    if request.url.path == "/v0/servers/weather-123/versions/latest":
-        return httpx.Response(200, json=_REGISTRY_DETAIL)
-    return httpx.Response(404)
+#: How an official-registry listing was addressed until rc16.
+REGISTRY_ID = "io.github.acme/weather"
 
 
 @pytest.fixture
@@ -53,12 +34,8 @@ def market_service(
     def curated_handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, content=dump(document))
 
-    registry_client = RegistryClient(
-        client=httpx.AsyncClient(transport=httpx.MockTransport(_registry_handler)),
-        cache_dir=tmp_path / "registry_cache",
-    )
     curated_client = CuratedIndexClient(
-        index_url="https://index.example.test/market-index.json",
+        index_url=INDEX_URL,
         client=httpx.AsyncClient(transport=httpx.MockTransport(curated_handler)),
         public_key_b64=public_key_b64,
         last_good_path=tmp_path / "last_good.json",
@@ -74,22 +51,17 @@ def market_service(
             maintainer="someone",
         )
     )
-    return MarketService(
-        registry_client=registry_client,
-        curated_client=curated_client,
-        manual_store=manual_store,
-        reachability=AllReachable(),
-    )
+    return MarketService(curated_client=curated_client, manual_store=manual_store)
 
 
 @pytest.mark.anyio
-async def test_merged_search_returns_all_three_sources_in_one_shape(
+async def test_merged_search_returns_every_source_in_one_shape(
     market_service: MarketService,
 ) -> None:
     result = await market_service.search()
 
     by_provenance = {e.provenance: e for e in result.entries}
-    assert set(by_provenance) == {"registry", "curated", "manual"}
+    assert set(by_provenance) == {"curated", "manual"}
     for entry in result.entries:
         # Every entry, regardless of source, is the same pydantic shape
         # with `source` (locator) and `verified` always present.
@@ -97,7 +69,6 @@ async def test_merged_search_returns_all_three_sources_in_one_shape(
         assert entry.source is not None
         assert isinstance(entry.verified, bool)
 
-    assert by_provenance["registry"].verified is False
     assert by_provenance["curated"].verified is True
     assert by_provenance["manual"].verified is False
     assert by_provenance["manual"].provenance == "manual"
@@ -113,22 +84,46 @@ async def test_search_can_be_filtered_to_one_source(market_service: MarketServic
 
 @pytest.mark.anyio
 async def test_search_query_filters_by_name_or_one_liner(market_service: MarketService) -> None:
-    result = await market_service.search("weather")
+    result = await market_service.search("hand-typed")
 
-    assert {e.id for e in result.entries} == {"weather-123"}
+    assert {e.id for e in result.entries} == {"manual.one"}
 
 
 @pytest.mark.anyio
-async def test_get_entry_finds_across_all_three_sources(market_service: MarketService) -> None:
+async def test_get_entry_finds_across_every_source(market_service: MarketService) -> None:
     manual = await market_service.get_entry("manual.one")
     curated = await market_service.get_entry("acme.tool")
-    registry = await market_service.get_entry("weather-123")
     missing = await market_service.get_entry("does-not-exist")
 
     assert manual is not None and manual.provenance == "manual"
     assert curated is not None and curated.provenance == "curated"
-    assert registry is not None and registry.provenance == "registry"
     assert missing is None
+
+
+@pytest.mark.anyio
+async def test_browsing_and_opening_never_ask_the_mcp_registry(
+    market_service: MarketService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Owner decision 2026-12-12: the marketplace offers no server from the
+    official MCP registry. Search and a lookup by a registry-style id ask no
+    host but the configured index, and the id is simply not listed."""
+    asked: list[str] = []
+    send = httpx.AsyncClient.send
+
+    async def recording_send(
+        self: httpx.AsyncClient, request: httpx.Request, **kwargs: object
+    ) -> httpx.Response:
+        asked.append(request.url.host)
+        return await send(self, request, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(httpx.AsyncClient, "send", recording_send)
+
+    found = await market_service.search("weather")
+    entry = await market_service.get_entry(REGISTRY_ID)
+
+    assert found.entries == ()
+    assert entry is None
+    assert set(asked) <= {httpx.URL(INDEX_URL).host}
 
 
 @pytest.mark.anyio
