@@ -71,7 +71,9 @@ every one of them.
 Restart palaia. The dashboard's **Settings › Backups** page now lists that folder, when palaia last
 backed up into it and whether that worked, with a **Back up now** button
 next to it. The file goes straight from palaia into the folder, never
-through your browser.
+through your browser. Only you can read it, from its first byte on, and
+it is fully on the disk before `keep_last` deletes an older one, so a
+power cut right after a backup never leaves you without one.
 
 On the machine palaia runs on, the same thing from the command line:
 
