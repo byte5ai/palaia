@@ -272,10 +272,20 @@ during the first install, run it the same way again
 
 Started palaia fresh with `PALAIA_FRESH=1` (see
 [Install it](/install/#update-or-start-fresh))? Its backup of the old data
-is in `/var/backups/palaia/`, named `palaia-<date>-<time>.tar.gz`, and only
-root can read it. It restores with the same steps: run them as root
+is in `/var/backups/palaia/`, named `palaia-backup-<date>T<time>Z.tar.gz`, and
+only root can read it. It restores with the same steps: run them as root
 (`sudo -i`) from that folder, with that file's name in place of
-`palaia-backup-YOUR-FILE.tar.gz`.
+`palaia-backup-YOUR-FILE.tar.gz`. With a backup password set it is a `.zip`
+instead, encrypted like every other backup, and restores as described under
+[An encrypted backup](#an-encrypted-backup-zip), with the password. palaia's
+`restore` runs as palaia's own user, which cannot read that folder, so copy
+the file out for it first and run those steps from `/tmp`:
+
+```bash
+sudo install -o 1000 -g 1000 -m 600 \
+  /var/backups/palaia/palaia-backup-YOUR-FILE.zip /tmp/
+cd /tmp
+```
 
 If you installed with the one-line command from [Install it](/install/):
 

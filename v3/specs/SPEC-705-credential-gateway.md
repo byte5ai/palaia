@@ -82,21 +82,28 @@ no runtime dependency on it.
 1. Identify the caller (device key, AI-app token, agent run token) and
    check the grant.
 2. Match host and path against the credential's binding; anything else is
-   refused, never forwarded with a credential.
+   refused, never forwarded with a credential. Paths are compared, ruled on
+   and sent in one spelling (RFC 3986 §6.2.2: escaped unreserved characters
+   decoded, other escapes in upper-case hex).
 3. Apply the rules; a daily limit counts per credential and rule.
 4. Remove any incoming value of the credential's header, insert the real
    one, send the request, stream the response back.
 5. Never follow a redirect with the credential: a redirect is returned to
    the caller as it is.
-6. Mask the credential's exact values (and their base64 and URL-encoded
-   forms) if a response echoes them.
+6. Mask the credential's values (however short, with any percent-escape
+   of them, and their base64 forms) if a response echoes them; drop a
+   header whose name carries one, and refuse an answer in an encoding the
+   hub cannot undo.
 7. Journal every use (time, credential, caller, method, host, path,
    status, size; never bodies or headers) and publish
    `credential.used` / `credential.refused` on the event bus (SPEC-201),
    so automations can notify on refusals or unusual volume.
 
 Request and response bodies are streamed, with a size limit per
-credential (default 100 MB). Hosts without a credential never pass
+credential (default 100 MB). A response known to be over it is refused
+before its headers; one that passes it unannounced, or breaks off, reaches
+the caller as a broken stream, never a clean end. The gateway's HTTP client
+keeps no cookies between requests. Hosts without a credential never pass
 through the gateway at all (see the local helper), so large up- and
 downloads to storage hosts go directly.
 
@@ -131,8 +138,10 @@ command runs):
   the request over HTTPS to the hub's gateway endpoint, authenticated with
   the device key; the hub inserts the credential;
 - its CA is created per device, carries X.509 name constraints limited to
-  the bound hosts, is renewed when bindings change, and is trusted only by
-  processes started through `palaia run`, never system-wide.
+  exactly the bound hosts (each host permitted, every name below it
+  excluded; hosts where one is below the other get separate CAs), is
+  renewed when bindings change, and is trusted only by processes started
+  through `palaia run`, never system-wide.
 
 If a program ignores the proxy, it sends only the placeholder to the
 provider and fails; the credential is never on the device, so nothing
@@ -153,7 +162,9 @@ through the tools it was given" of SPEC-704's safety rules.
 - The resulting **device key** is the only palaia secret on the device. It
   is kept in the OS keychain where one exists (macOS Keychain, Windows
   Credential Manager, Secret Service on a Linux desktop), otherwise in a
-  file readable only by the user (`0600`, like an SSH key).
+  file readable only by the user (`0600`, like an SSH key; on Windows a
+  DACL that lets only the user in, since mode bits do not keep others out
+  there).
 - A device key can use the gateway with that device's grants, nothing
   else: no memory, no tools, no admin. The dashboard lists devices with
   last use; revoking one is immediate.

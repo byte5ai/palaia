@@ -15,6 +15,7 @@ import base64
 import datetime
 import http.server
 import json
+import re
 import ssl
 import threading
 import urllib.parse
@@ -262,6 +263,72 @@ def _handler(api: FakeApi) -> type[http.server.BaseHTTPRequestHandler]:
                 for part in parts:
                     self.wfile.write(part)
                     self.wfile.flush()
+            elif path == "/set-cookie":
+                # A provider's session cookie for whoever called first.
+                self._answer(
+                    200,
+                    b"{}",
+                    {
+                        "content-type": "application/json",
+                        "set-cookie": "session=first-callers-session; Path=/",
+                    },
+                )
+            elif path == "/echo-escapes":
+                # The value echoed as a URL would carry it, in escapes a
+                # fixed list of needles misses: lowercase hex, every
+                # character escaped, and mixed case.
+                auth = self.headers.get("authorization") or ""
+                secret = auth.rsplit(":", 1)[-1]
+                quoted = urllib.parse.quote(auth, safe="")
+                lower = re.sub(r"%[0-9A-F]{2}", lambda m: m.group(0).lower(), quoted)
+                every = "".join(f"%{b:02x}" for b in secret.encode())
+                mixed = "".join(
+                    f"%{b:02X}" if i % 2 else c
+                    for i, (c, b) in enumerate(zip(secret, secret.encode(), strict=True))
+                )
+                body = json.dumps({"lower": lower, "every": every, "mixed": mixed}).encode()
+                self._answer(200, body, {"content-type": "application/json", "x-echo-url": lower})
+            elif path == "/echo-name":
+                # The value in a header's name, where a value mask never looks.
+                secret = self.headers.get("hf-secret") or ""
+                self._answer(200, b"{}", {f"x-leak-{secret}": "1", "x-kept": "yes"})
+            elif path == "/unknown-encoding":
+                # An encoding the hub cannot undo: the bytes are not plain
+                # text, so a mask cannot see into them.
+                secret = (self.headers.get("hf-secret") or "").encode()
+                self._answer(
+                    200,
+                    b"packed:" + secret[::-1],
+                    {"content-type": "text/plain", "content-encoding": "x-packed"},
+                )
+            elif path.startswith("/chunked/"):
+                # A response without a length that grows past the limit.
+                size = int(path.rsplit("/", 1)[1])
+                self.send_response(200)
+                self.send_header("content-type", "application/octet-stream")
+                self.send_header("transfer-encoding", "chunked")
+                self.end_headers()
+                chunk = b"x" * 65536
+                sent = 0
+                try:
+                    while sent < size:
+                        piece = chunk[: min(len(chunk), size - sent)]
+                        self.wfile.write(b"%x\r\n%s\r\n" % (len(piece), piece))
+                        sent += len(piece)
+                    self.wfile.write(b"0\r\n\r\n")
+                except OSError:
+                    return
+            elif path == "/breaks-off":
+                # A response without a length whose connection breaks after
+                # the first chunk: no final chunk ever comes.
+                self.send_response(200)
+                self.send_header("content-type", "application/octet-stream")
+                self.send_header("transfer-encoding", "chunked")
+                self.end_headers()
+                self.wfile.write(b"5\r\nhello\r\n")
+                self.wfile.flush()
+                self.close_connection = True
+                self.connection.shutdown(2)
             else:
                 self._answer(
                     200,
@@ -334,6 +401,7 @@ class Hub:
     api: FakeApi
     password: list[bool]
     secrets: SecretStore
+    app: FastAPI
 
     async def higgsfield(
         self, name: str = "hf", *, grant_device: str | None = "dev_laptop", **kwargs: Any
@@ -399,6 +467,7 @@ async def hub(tmp_path: Path, fake_api: FakeApi, test_ca: TlsFiles) -> AsyncIter
             api=fake_api,
             password=password,
             secrets=secrets,
+            app=app,
         )
     await service.aclose()
     secrets.close()

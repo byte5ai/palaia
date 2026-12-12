@@ -19,13 +19,15 @@ import (
 	"time"
 )
 
-// realHub is the hub from this checkout (`palaia serve` through uv), in a
-// throwaway PALAIA_HOME, with the credential gateway's test-only seam
-// pointing the bound host at the fake API. Locked mode on loopback with
-// dashboard sign-in on and an owner account: credentials and devices are
-// managed only by a signed-in owner (SPEC-705 "Safety"), so the test signs
-// in through the hub's own password form and sends the CSRF token on every
-// change, as the dashboard does.
+// realHub is the hub from this checkout, in a throwaway PALAIA_HOME, started
+// through the hub's test entry point (server/tests/credentials/seam_hub.py):
+// the production app as `palaia serve` builds it, with the credential
+// gateway's test-only seam pointing the bound host at the fake API. The seam
+// is never configuration; `palaia serve` refuses a config.yaml naming it.
+// Locked mode on loopback with dashboard sign-in on and an owner account:
+// credentials and devices are managed only by a signed-in owner (SPEC-705
+// "Safety"), so the test signs in through the hub's own password form and
+// sends the CSRF token on every change, as the dashboard does.
 type realHub struct {
 	url, home, log string
 	deviceID       string
@@ -152,11 +154,7 @@ oauth:
   issuer: %q
 dashboard:
   require_sign_in: true
-credential_gateway_test:
-  host_overrides:
-    %s: %q
-  extra_ca_file: %q
-`, port, hubURL, boundHost, apiAddr, caFile)
+`, port, hubURL)
 	if err := os.WriteFile(filepath.Join(home, "config.yaml"), []byte(config), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +181,9 @@ credential_gateway_test:
 	if err != nil {
 		t.Fatal(err)
 	}
-	serve := exec.Command(uv, append(uvRun, "palaia", "serve")...)
+	serve := exec.Command(uv, append(uvRun, "python",
+		filepath.Join(v3, "server", "tests", "credentials", "seam_hub.py"),
+		"--override", boundHost+"="+apiAddr, "--extra-ca", caFile)...)
 	serve.Env, serve.Dir = env, v3
 	serve.Stdout, serve.Stderr = logFile, logFile
 	if err := serve.Start(); err != nil {
