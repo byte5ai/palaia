@@ -137,7 +137,7 @@ func (e *env) client(t *testing.T, proxy string, extraRoots ...*x509.Certificate
 
 func TestInterceptedRequestGoesThroughTheHubWithTheRealValue(t *testing.T) {
 	e := setup(t)
-	req, _ := http.NewRequest("GET", "https://"+bound+"/v1/things?q=1&r=two", nil)
+	req, _ := http.NewRequest("GET", "https://API.Test.Example/v1/things?q=1&r=two", nil)
 	req.Header.Set("Authorization", "Key palaia-t:palaia")
 	req.Header.Set("X-Palaia-Device", "pld_spoofed")
 	req.Header.Set("X-Palaia-Target", "https://evil.example/")

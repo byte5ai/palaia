@@ -131,6 +131,8 @@ func (h *Helper) serveProxy(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		host, port = r.Host, "443"
 	}
+	// One spelling of the host from here on (the hub matches bindings on it).
+	host = strings.TrimSuffix(strings.ToLower(host), ".")
 	if h.CA.Covers(host) {
 		h.intercept(w, host, port)
 		return
