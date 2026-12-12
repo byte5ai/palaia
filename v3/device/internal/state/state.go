@@ -7,9 +7,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 )
 
 // DirEnv overrides the config folder. Meant for tests and for people who
@@ -29,13 +31,15 @@ type Device struct {
 // ErrNotSignedIn means no sign-in is recorded on this device.
 var ErrNotSignedIn = errors.New("this device is not signed in to palaia")
 
-// Dir returns the folder, creating it when create is set. Whenever the
-// folder exists, it and everything in it are made readable only by the user
-// before Dir returns: 0700 and 0600, and on Windows a protected DACL for the
-// user alone (private_windows.go). A folder or file from an earlier version,
-// or one put there by hand, may allow more; palaia never reads it so, and a
-// folder or file it cannot restrict is refused with an error.
-func Dir(create bool) (string, error) {
+// ownFiles are the names of palaia's own files in the folder: the sign-in
+// record, the fallback device key and the device CA. Only these, and the
+// folder itself, are ever restricted or read; anything else in the folder
+// (the palaia program itself when it was installed there, files the user
+// keeps there) is left exactly as it is.
+var ownFiles = []string{"device.json", "device-key", "ca-key.pem", "ca.pem", "ca.json"}
+
+// dirPath returns the folder's path without touching it.
+func dirPath() (string, error) {
 	dir := os.Getenv(DirEnv)
 	if dir == "" {
 		base, err := os.UserConfigDir()
@@ -43,6 +47,24 @@ func Dir(create bool) (string, error) {
 			return "", fmt.Errorf("cannot find your config folder: %w", err)
 		}
 		dir = filepath.Join(base, "palaia")
+	}
+	return dir, nil
+}
+
+// Dir returns the folder, creating it when create is set. Whenever the
+// folder exists, it and palaia's own files in it (ownFiles) are made readable
+// only by the user before Dir returns: 0700 and 0600 without an extended
+// ACL (macOS), and on Windows a protected DACL for the user alone
+// (private_windows.go). A folder or file from an earlier version, or one put
+// there by hand, may allow more; palaia never reads it so, and one it cannot
+// restrict is refused with an error. A link (symbolic or hard) or anything
+// but a plain file under one of these names is refused too: palaia changes
+// and reads only its own files, never what a link points to. Nothing else
+// in the folder is touched.
+func Dir(create bool) (string, error) {
+	dir, err := dirPath()
+	if err != nil {
+		return "", err
 	}
 	if create {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -54,39 +76,52 @@ func Dir(create bool) (string, error) {
 	if err := secureDir(dir); err != nil {
 		return "", err
 	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return "", err
-	}
-	for _, e := range entries {
-		p := filepath.Join(dir, e.Name())
-		if e.IsDir() {
-			err = secureDir(p)
-		} else {
-			err = secureFile(p)
+	for _, name := range ownFiles {
+		f, err := openOwn(filepath.Join(dir, name))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
 		}
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		if err != nil {
 			return "", err
 		}
+		_ = f.Close()
 	}
 	return dir, nil
 }
 
-// ReadFile reads the file name from the folder. The folder and the file are
-// made readable only by the user first (Dir, secureFile), so a secret in a
-// file that allowed more is never read as it is; a file palaia cannot
+// ReadFile reads palaia's own file name (one of ownFiles) from the folder. The
+// folder and the file are made readable only by the user first (Dir,
+// openOwn), and the file is read through the handle that was checked and
+// restricted, so a secret in a file that allowed more is never read as it
+// is, and a link put in its place is never followed; a file palaia cannot
 // restrict is not read. A missing file gives an error matching
 // fs.ErrNotExist.
 func ReadFile(name string) ([]byte, error) {
+	if !slices.Contains(ownFiles, name) {
+		return nil, fmt.Errorf("%s is not one of palaia's own files", name)
+	}
 	dir, err := Dir(false)
 	if err != nil {
 		return nil, err
 	}
-	path := filepath.Join(dir, name)
-	if err := secureFile(path); err != nil {
+	f, err := openOwn(filepath.Join(dir, name))
+	if err != nil {
 		return nil, err
 	}
-	return os.ReadFile(path)
+	defer f.Close()
+	return io.ReadAll(f)
+}
+
+// notOwnFile explains why palaia refuses path under one of its own names.
+func notOwnFile(path, what string) error {
+	return fmt.Errorf("%s is %s, not a file palaia wrote; palaia does not read or change it. "+
+		"Remove it, then run the command again (you may need `palaia signin` again)", path, what)
+}
+
+// cannotRestrict is the refusal for a file or folder palaia cannot make
+// readable only by the user.
+func cannotRestrict(path string, err error) error {
+	return fmt.Errorf("cannot make %s readable only by you: %w", path, err)
 }
 
 // MkdirTemp creates a new folder for one run's files in the system's
@@ -146,7 +181,9 @@ func Save(d *Device) error {
 
 // Clear forgets the sign-in and everything derived from it (the CA).
 func Clear() error {
-	dir, err := Dir(false)
+	// Removing needs no restricting, and it removes a link itself, never
+	// what it points to; so a folder Dir refuses can still be cleared.
+	dir, err := dirPath()
 	if err != nil {
 		return err
 	}
@@ -163,7 +200,8 @@ func Clear() error {
 // given mode and renames it into place, so a reader never sees half a file
 // and a secret file (a mode without group or other bits) is never readable
 // by others, not even for a moment; on Windows such a file is created with
-// a DACL for the user alone.
+// a DACL for the user alone, on macOS without an extended ACL it might have
+// inherited from its folder.
 func WriteFileAtomic(path string, data []byte, mode os.FileMode) error {
 	var tmp *os.File
 	var err error
