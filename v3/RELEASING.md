@@ -73,7 +73,8 @@ no dates filled in before the release.
 - [ ] Write `v3/docs/release-notes/3.0.0.md`, saying plainly that the
       marketplace lists the official MCP registry, manually added entries
       and the add-ons bundled with the release (the managed Browser,
-      `ghcr.io/byte5ai/palaia-browser`, issues #803 and #818), and no
+      `ghcr.io/byte5ai/palaia-browser`, issues #803 and #818, and Finance,
+      `ghcr.io/byte5ai/palaia-finance`, issue #902), and no
       others unless an operator configures a published index
       (`market.index_url` + `market.public_key`) — palaia publishes none
       for 3.0.0 (issue #409; the owner steps to change that are in

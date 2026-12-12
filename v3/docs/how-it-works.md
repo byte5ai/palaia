@@ -115,6 +115,10 @@ ships in `3.0.0-rc15` unless it says it is planned; the full list is in
   ones you list (the browser enforces the list), and everything it reads reaches
   your AI labelled as third-party content, not instructions
   ([the browser](../site/docs/src/content/docs/marketplace.md#the-browser)).
+- **Finance for your AI.** palaia's second own add-on, in the bundled catalog:
+  prices, history and indicators for stocks, ETFs, currencies and crypto from
+  market data services you choose, plus your portfolio and watchlists, kept on your
+  palaia host ([finance](../site/docs/src/content/docs/marketplace.md#finance)).
 - **Add-ons in their own containers.** An add-on that comes as a container image
   runs in a container of its own, pinned to the build you agreed to, with its own
   storage and network and no open port. A separate add-on helper starts and stops
