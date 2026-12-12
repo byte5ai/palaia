@@ -1,0 +1,73 @@
+name: v3 device program release
+
+# SPEC-705: builds the `palaia` device program for linux/darwin/windows ×
+# amd64/arm64 and attaches the binaries plus palaia_<version>_checksums.txt
+# to the GitHub release of a v3 tag. The hub's install scripts
+# (/gateway/v1/install.sh, /gateway/v1/install.ps1) download exactly these
+# files for the hub's own version and check their SHA-256.
+#
+# v3-cut-release.yml creates the release and then dispatches this workflow
+# on the new tag: a tag created with the Actions token does not fire the
+# `push: tags:` trigger below (#341). The trigger stays for a tag pushed by
+# hand. Manual dispatch on a tag re-attaches the files (recovery).
+on:
+  workflow_dispatch: {}
+  push:
+    tags: ['v3.*']
+
+permissions:
+  contents: write # attach the release assets
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: v3/device/go.mod
+          cache-dependency-path: v3/device/go.sum
+
+      - name: Version from the tag (must equal v3/VERSION)
+        id: version
+        run: |
+          set -euo pipefail
+          version="$(cat v3/VERSION)"
+          if [[ "${GITHUB_REF}" == refs/tags/v3.* ]]; then
+            tag_version="${GITHUB_REF#refs/tags/v3.}"
+            if [[ "${tag_version}" != "${version}" ]]; then
+              echo "tag says ${tag_version}, v3/VERSION says ${version}" >&2
+              exit 1
+            fi
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+      - name: Build
+        working-directory: v3/device
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: ./build-release.sh "${VERSION}" "${RUNNER_TEMP}/palaia-device"
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: palaia-device-${{ steps.version.outputs.version }}
+          path: ${{ runner.temp }}/palaia-device/
+          retention-days: 14
+
+      - name: Attach to the GitHub release of this tag
+        if: startsWith(github.ref, 'refs/tags/v3.')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          if ! gh release view "${tag}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            echo "::error::No GitHub release exists for ${tag}. v3-cut-release.yml creates it before it dispatches this workflow; after a tag pushed by hand, create the release and re-run this workflow on ${tag}."
+            exit 1
+          fi
+          gh release upload "${tag}" "${RUNNER_TEMP}"/palaia-device/palaia_* \
+            --repo "${GITHUB_REPOSITORY}" --clobber
