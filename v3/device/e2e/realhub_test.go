@@ -86,6 +86,10 @@ func startRealHub(t *testing.T, apiAddr string, caPEM []byte) hubUnderTest {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The Python the hub's CI and image use (v3-ci.yml `uv python install
+	// 3.12`); a runner's newest Python may have no wheels for every
+	// dependency yet.
+	uvRun := []string{"run", "--python", "3.12", "--project", v3}
 	home := t.TempDir()
 	caFile := filepath.Join(home, "e2e-public-root.pem")
 	if err := os.WriteFile(caFile, caPEM, 0o600); err != nil {
@@ -106,9 +110,9 @@ credential_gateway_test:
 	env := append(os.Environ(), "PALAIA_HOME="+home)
 
 	// The first credential needs a backup password (SPEC-705).
-	setPw := exec.Command(uv, "run", "--project", v3, "python", "-c",
+	setPw := exec.Command(uv, append(uvRun, "python", "-c",
 		"import sys; from pathlib import Path; from palaia_hub import backup_crypto; "+
-			"backup_crypto.set_password(Path(sys.argv[1]), 'e2e backup password, long enough 7!')", home)
+			"backup_crypto.set_password(Path(sys.argv[1]), 'e2e backup password, long enough 7!')", home)...)
 	setPw.Env, setPw.Dir = env, v3
 	if out, err := setPw.CombinedOutput(); err != nil {
 		t.Fatalf("setting the backup password: %v\n%s", err, out)
@@ -119,7 +123,7 @@ credential_gateway_test:
 	if err != nil {
 		t.Fatal(err)
 	}
-	serve := exec.Command(uv, "run", "--project", v3, "palaia", "serve")
+	serve := exec.Command(uv, append(uvRun, "palaia", "serve")...)
 	serve.Env, serve.Dir = env, v3
 	serve.Stdout, serve.Stderr = logFile, logFile
 	if err := serve.Start(); err != nil {
