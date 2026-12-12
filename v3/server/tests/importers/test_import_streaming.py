@@ -47,6 +47,38 @@ async def _engine(root: Path) -> VaultEngine:
 
 
 @pytest.mark.anyio
+async def test_a_batch_ends_at_its_byte_budget_before_its_note_count(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A batch holds at most BATCH_BYTES of note text: large notes are
+    written in more, smaller batches instead of BATCH_SIZE of them at once."""
+    from palaia_hub.importers import runner
+
+    monkeypatch.setattr(runner, "BATCH_BYTES", 1000)
+    export = tmp_path / "export"
+    export.mkdir()
+    for index in range(6):
+        (export / f"note {index}.md").write_text(f"# Note {index}\n\n" + "a" * 600 + "\n")
+    engine = await _engine(tmp_path / "vault")
+
+    async def engine_for(_name: str) -> VaultEngine:
+        return engine
+
+    report = await ImportService(engine_for, limits=CLI_LIMITS).run(
+        items_from_directory(export, limits=CLI_LIMITS),
+        source="auto",
+        vault="t",
+        options=ImportOptions(),
+        origin="export",
+        dry_run=False,
+        workdir=tmp_path / "work",
+    )
+
+    assert [item.outcome for item in report.items] == ["created"] * 6
+    assert len({item.commit for item in report.items}) == 3
+
+
+@pytest.mark.anyio
 async def test_a_batch_is_one_commit_and_a_refused_note_keeps_its_place(tmp_path: Path) -> None:
     engine = await _engine(tmp_path / "vault")
     await engine.write_note("notes/taken.md", body="# Taken\n", title="Taken", must_create=True)

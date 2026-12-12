@@ -208,7 +208,9 @@ def build_import_router(jobs: ImportJobManager) -> APIRouter:
                 )
         try:
             job = await jobs.receive_chunk(job_id, offset, bytes(body))
-        except UnknownImportJobError as exc:
+        except (UnknownImportJobError, InsufficientDiskError) as exc:
+            # A full disk is a 507, never the 409 a browser answers by
+            # sending from where the upload stands again.
             raise http_error(exc) from exc
         except ImportJobError as exc:
             current = jobs.get(job_id)
