@@ -155,6 +155,12 @@ capability a user would notice.
   disk while an upload was being unpacked, or while the final report was
   saved, no longer leaves an import that can never go on: free some space
   and start it again. (#947)
+- **Starting an import takes every file sent before it.** Files your AI
+  was still sending when the import started are now part of it, and files
+  sent after the start are refused with a note to open a new import, so
+  the report always matches the notes in the memory. A start that met a
+  full disk no longer leaves an import that says "queued" and never runs:
+  free some space and start it again. (#959)
 - **Imported files keep their own date, or none.** A file your AI sends
   without a date, or a zip entry without one, no longer takes the time of
   the upload as its date, and a single file uploaded in the dashboard keeps

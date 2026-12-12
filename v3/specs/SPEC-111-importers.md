@@ -224,7 +224,15 @@ states: `open` → `previewing` → `open` → `queued` → `running` → `done`
 `failed` (`cancelled` by the user). `start()` at hub start resumes `queued`
 and `running` jobs through the journal (no duplicates) and puts back a
 preview that was running; one bad item is reported and never fails the
-job; the end is a notification (`notify(title, body)`). A job carries
+job; the end is a notification (`notify(title, body)`). Changes from
+outside (`receive_chunk`, `add_files`, `preview`, `start_apply`, `cancel`)
+run one at a time per job and to their end even when their caller goes
+away, so a start reads exactly the files the job took before it and a file
+sent while it starts is refused; `cancel` is refused while a preview or an
+apply runs. A state is shown only once `job.json` stores it: a failed
+write puts the job back to its stored state and raises; a worker that ends
+leaves its job at rest in the hub even when that cannot be stored (the
+stored state then resumes it at the next start). A job carries
 `consolidation`, the hook for SPEC-702's consolidation question (SPEC-702
 is not implemented; the field stays empty).
 
