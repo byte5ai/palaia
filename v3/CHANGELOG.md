@@ -64,6 +64,9 @@ capability a user would notice.
   import (for example because the server ran out of memory), it no longer
   starts that import again by itself: the import shows as stopped until you
   continue it. (#911)
+- **Large OpenViking packages stay within the server's memory.**
+  Importing one no longer holds the whole package in memory while the
+  links between its memories are worked out. (#914)
 - **Your AI can import a whole note library.** An import session takes
   any number of batches as one import, so links between notes, Notion
   databases with their pages and Logseq or Letta libraries come out as if
