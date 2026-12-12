@@ -184,7 +184,7 @@ Everything is managed from a dashboard in your browser:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="v3/docs/assets/readme/dashboard-add-ons-dark.png">
-  <img src="v3/docs/assets/readme/dashboard-add-ons-light.png" alt="Add-ons: tools from the public MCP registry, installed once for every AI app">
+  <img src="v3/docs/assets/readme/dashboard-add-ons-light.png" alt="Add-ons: palaia's official add-ons and tools you add yourself, installed once for every AI app">
 </picture>
 
 <p align="center"><b>Add-ons</b></p>
