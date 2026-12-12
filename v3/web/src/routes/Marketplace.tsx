@@ -93,6 +93,27 @@ function ReviewPill({ entry }: { entry: MarketEntry }) {
   );
 }
 
+/** The form values to keep when another plan replaces the one shown: no
+ * secret typed for the old one is carried over (rc16 review: a key typed for
+ * one address must not go to another), and the new form's defaults fill in. */
+function valuesForPlan(
+  values: ConfigFormValues,
+  previous: PlanPreview | null,
+  next: PlanPreview,
+): ConfigFormValues {
+  const secret = new Set(
+    [previous?.config_schema, next.config_schema].flatMap((schema) =>
+      Object.entries(schema?.properties ?? {})
+        .filter(([, prop]) => prop.type === "secret")
+        .map(([key]) => key),
+    ),
+  );
+  const kept = Object.fromEntries(
+    Object.entries(values).filter(([key]) => previous === null || !secret.has(key)),
+  );
+  return { ...configDefaults(next.config_schema), ...kept };
+}
+
 function InstallPanel({
   entry,
   profiles,
@@ -104,29 +125,32 @@ function InstallPanel({
 }) {
   const t = useMessages(marketplaceMessages);
   const toast = useToast();
-  const [config, setConfig] = useState<ConfigFormValues>(() =>
-    configDefaults(entry.config_schema),
-  );
+  const [config, setConfig] = useState<ConfigFormValues>({});
   const [selectedProfiles, setSelectedProfiles] = useState<Set<string>>(
     new Set(profiles.some((p) => p.path === "default") ? ["default"] : []),
   );
   const [installing, setInstalling] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // ADR-008: a container add-on runs the exact version (digest) shown here,
-  // looked up before asking for consent (issue 349). An address is on the
-  // entry itself.
-  const needsPlan = entry.kind === "container";
+  // Issue 349, ADR-008 and the rc16 review: everything this panel shows
+  // about what would be installed — the address or the exact version (digest),
+  // the access it gets and the settings form — comes from the hub's plan,
+  // and the consent is bound to that plan. The list entry may be older.
   const [plan, setPlan] = useState<PlanPreview | null>(null);
   const [planError, setPlanError] = useState<string | null>(null);
-  const missing = missingRequiredFields(entry.config_schema, config);
+  const schema = plan?.config_schema ?? null;
+  const missing = missingRequiredFields(schema, config);
+
+  const showPlan = useCallback((previous: PlanPreview | null, next: PlanPreview) => {
+    setConfig((values) => valuesForPlan(values, previous, next));
+    setPlan(next);
+  }, []);
 
   useEffect(() => {
-    if (!needsPlan) return;
     let cancelled = false;
     api
       .getMarketPlan(entry.id)
       .then((preview) => {
-        if (!cancelled) setPlan(preview);
+        if (!cancelled) showPlan(null, preview);
       })
       .catch((err: unknown) => {
         if (!cancelled) setPlanError(describeApiError(err));
@@ -134,7 +158,7 @@ function InstallPanel({
     return () => {
       cancelled = true;
     };
-  }, [entry.id, needsPlan]);
+  }, [entry.id, showPlan]);
 
   function toggleProfile(path: string, on: boolean) {
     setSelectedProfiles((prev) => {
@@ -145,26 +169,28 @@ function InstallPanel({
     });
   }
 
-  async function refreshPlan() {
+  async function refreshPlan(previous: PlanPreview | null) {
     setPlan(null);
     setPlanError(null);
     try {
-      setPlan(await api.getMarketPlan(entry.id));
+      showPlan(previous, await api.getMarketPlan(entry.id));
     } catch (err) {
       setPlanError(describeApiError(err));
     }
   }
 
   async function install() {
+    if (!plan) return;
     setInstalling(true);
     setError(null);
     try {
       const consent = await api.issueMarketConsent(entry.id);
-      // rc16 review: the consent is bound to what the hub would run now.
-      // If that is not what this panel showed, show the new plan and let
-      // the person decide again instead of installing it unseen.
-      if (needsPlan && plan && consent.preview.plan_hash !== plan.plan_hash) {
-        setPlan(consent.preview);
+      // rc16 review: the consent is bound to what the hub would install now.
+      // If that is not what this panel showed — another address, another
+      // version, other access or settings — show the new plan and let the
+      // person decide again instead of installing it unseen.
+      if (consent.preview.plan_hash !== plan.plan_hash) {
+        showPlan(plan, consent.preview);
         setError(t.planChanged);
         return;
       }
@@ -176,10 +202,10 @@ function InstallPanel({
       toast.show(t.installedToast(entry.name));
       onInstalled();
     } catch (err) {
-      if (needsPlan && err instanceof ApiError && err.status === 409) {
+      if (err instanceof ApiError && err.status === 409) {
         // It changed between the consent and the install: same as above.
         setError(t.planChanged);
-        await refreshPlan();
+        await refreshPlan(plan);
       } else {
         setError(describeApiError(err));
       }
@@ -199,22 +225,26 @@ function InstallPanel({
       <div className="stack stack--2">
         <span className="field__label">{t.needsLabel}</span>
         <ul className="addons-needs">
-          <li>
-            {entry.permissions.length === 0
-              ? t.needsNothing
-              : t.needsAccess(entry.permissions.join(", "))}
-          </li>
-          {needsPlan && plan?.kind === "container" ? (
-            <li data-testid="install-plan">
-              {t.runsVersion} <code>{plan.image}</code>
-            </li>
+          {plan ? (
+            <>
+              <li data-testid="install-permissions">
+                {plan.permissions.length === 0
+                  ? t.needsNothing
+                  : t.needsAccess(plan.permissions.join(", "))}
+              </li>
+              {plan.kind === "container" ? (
+                <li data-testid="install-plan">
+                  {t.runsVersion} <code>{plan.image}</code>
+                </li>
+              ) : (
+                <li data-testid="install-target">
+                  {t.connectsTo} <code>{plan.url}</code>
+                </li>
+              )}
+            </>
+          ) : !planError ? (
+            <li>{entry.kind === "container" ? t.lookingUpVersion : t.lookingUpAddress}</li>
           ) : null}
-          {entry.kind === "remote" && entry.source.type === "url" ? (
-            <li>
-              {t.connectsTo} <code>{entry.source.value}</code>
-            </li>
-          ) : null}
-          {needsPlan && !plan && !planError ? <li>{t.lookingUpVersion}</li> : null}
         </ul>
         {planError ? (
           <p className="field__error" role="alert">
@@ -223,7 +253,7 @@ function InstallPanel({
         ) : null}
       </div>
 
-      <ConfigSchemaForm schema={entry.config_schema} values={config} onChange={setConfig} />
+      {plan ? <ConfigSchemaForm schema={schema} values={config} onChange={setConfig} /> : null}
 
       {profiles.length > 1 ? (
         <Disclosure summary={t.toolSets}>
@@ -253,7 +283,7 @@ function InstallPanel({
           variant="primary"
           onClick={() => void install()}
           loading={installing}
-          disabled={missing.length > 0 || (needsPlan && !plan)}
+          disabled={missing.length > 0 || !plan}
         >
           {installing ? t.installing : t.install}
         </Button>
@@ -323,15 +353,21 @@ function InstalledRow({ addon, onChanged }: { addon: InstalledAddon; onChanged: 
   const [busy, setBusy] = useState<"update" | "remove" | null>(null);
   const [confirming, setConfirming] = useState(false);
   // ADR-008: the new version runs only after the owner saw it and agreed.
-  const [pendingUpdate, setPendingUpdate] = useState<{ token: string; image: string } | null>(
-    null,
-  );
+  const [pendingUpdate, setPendingUpdate] = useState<{
+    token: string;
+    image: string;
+    permissions: string[];
+  } | null>(null);
 
   async function reviewUpdate() {
     setBusy("update");
     try {
       const consent = await api.issueMarketConsent(addon.entry_id);
-      setPendingUpdate({ token: consent.token, image: consent.preview.image ?? "" });
+      setPendingUpdate({
+        token: consent.token,
+        image: consent.preview.image ?? "",
+        permissions: consent.preview.permissions,
+      });
     } catch (err) {
       toast.show(describeApiError(err));
     } finally {
@@ -416,6 +452,13 @@ function InstalledRow({ addon, onChanged }: { addon: InstalledAddon; onChanged: 
         <p>
           {t.updateText} <code>{pendingUpdate?.image}</code>
         </p>
+        {pendingUpdate ? (
+          <p data-testid="update-permissions">
+            {pendingUpdate.permissions.length === 0
+              ? t.needsNothing
+              : t.needsAccess(pendingUpdate.permissions.join(", "))}
+          </p>
+        ) : null}
       </ConfirmDialog>
       <ConfirmDialog
         open={confirming}
