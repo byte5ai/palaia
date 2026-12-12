@@ -151,10 +151,11 @@ class OpenVikingSource:
         yield from option_problems(options)
         packages = self._packages(items)
         summaries: dict[str, int] = {}
-        # Every memory's record first, so that a link can point at where its
-        # target lands: a record's permalink comes from its key and title,
-        # never from its text.
-        planned: list[SkippedItem | tuple[SourceItem, Record]] = []
+        # Only the planning metadata (item, URI, path match) first, so the
+        # memories' bodies are read one at a time when the link index needs
+        # them and again when each note is written: a record's permalink comes
+        # from its key and title, never from its linked text.
+        planned: list[SkippedItem | tuple[SourceItem, str, re.Match[str]]] = []
         for item in items:
             if not self.wants(item.path):
                 continue
@@ -180,14 +181,15 @@ class OpenVikingSource:
             if match["path"] in _INSTRUCTIONS:
                 planned.append(SkippedItem(item.path, INSTRUCTIONS_REASON))
                 continue
-            planned.append((item, _record(item, uri, match)))
+            planned.append((item, uri, match))
         index = self._link_index(planned, options)
         seen: set[str] = set()
         for entry in planned:
             if isinstance(entry, SkippedItem):
                 yield entry
                 continue
-            item, record = entry
+            item, uri, match = entry
+            record = _record(item, uri, match)
             text = _linked(record.text, record.key, index)
             yield from map_records(
                 NAME,
@@ -206,7 +208,8 @@ class OpenVikingSource:
 
     @staticmethod
     def _link_index(
-        planned: Sequence[SkippedItem | tuple[SourceItem, Record]], options: ImportOptions
+        planned: Sequence[SkippedItem | tuple[SourceItem, str, re.Match[str]]],
+        options: ImportOptions,
     ) -> LinkIndex:
         """Where each memory this import brings lands, by its URI."""
         index = LinkIndex()
@@ -214,7 +217,8 @@ class OpenVikingSource:
         for entry in planned:
             if isinstance(entry, SkippedItem):
                 continue
-            item, record = entry
+            item, uri, match = entry
+            record = _record(item, uri, match)
             for out in map_records(
                 NAME, label=LABEL, item=item, records=[record], options=options, seen=seen
             ):
