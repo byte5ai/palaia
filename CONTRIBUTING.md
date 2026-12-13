@@ -41,6 +41,45 @@ Open a [GitHub Issue](https://github.com/byte5ai/palaia/issues). Include:
 - Steps to reproduce
 - Expected vs actual behavior
 
+## Issues
+
+Every issue has exactly one **Type**. Every open issue has exactly one
+**Progress** value. An issue may have one **Priority** (Urgent, High, Medium,
+Low) and any number of labels as tags.
+
+- **Type:** Bug when something behaves differently than intended, regressions
+  included (add the `regression` tag). Feature when it changes what the product
+  can do. Task for everything else: docs, maintenance, refactoring, research.
+  The issue templates set the type; set it yourself on an issue opened any other
+  way.
+- **Progress:**
+
+  | Value | Meaning |
+  |---|---|
+  | Needs triage | Opened from outside, not yet looked at by a maintainer |
+  | Accepted | Accepted, work not started |
+  | Needs info | Waiting for an answer from the person who reported it |
+  | In progress | Being worked on |
+  | Needs maintainer | Waiting for a maintainer's decision or approval |
+  | Blocked | Blocked by something outside this repository |
+
+  New issues get their first value automatically (`issue-progress.yml`):
+  Accepted for owners, members, collaborators and anyone with at least triage
+  access, Needs triage for everyone else and for any issue without a type.
+- Whoever sets Needs info, Needs maintainer or Blocked says in a comment what
+  exactly is missing or awaited.
+- Blocked by another issue: add the "blocked by" relationship and keep Progress
+  at the real state (for example Accepted). Blocked is only for external
+  blockers.
+- Epics are parent issues with sub-issues.
+- Declining: close as "Not planned" or as a duplicate, always with a comment.
+- Setting field values through the API: only `POST …/issue-field-values`, never
+  `PUT`. `PUT` replaces all of an issue's field values, so it would also clear
+  Priority.
+
+Every issue and PR also carries one track label, `v2` or `v3` (see
+[CI Workflows](#ci-workflows)).
+
 ## Branch Policy
 
 **`main` and `v2-maintenance` are protected.** Direct pushes are not allowed. All changes go through pull requests.
@@ -54,7 +93,7 @@ Open a [GitHub Issue](https://github.com/byte5ai/palaia/issues). Include:
 | Force push | Blocked |
 | Admin bypass | No — the rules apply to admins too |
 
-The repo follows the engineering-standards, tier **team** (marker
+The repo follows byte5's engineering standards, tier **team** (marker
 `.github/engineering-standards.yml`). Every change lands in a worktree, never in the main
 clone (the pre-commit hook refuses commits there); `script/prune-worktrees` lists
 worktrees whose branch is merged or gone (`--yes` removes them).
@@ -154,7 +193,7 @@ ClawHub, npm) live in `CONTRIBUTING.md` on `v2-maintenance`.
 
 | Workflow | Trigger | What it does |
 |----------|---------|-------------|
-| `ci-lint.yml` | Every PR, manual dispatch | Checks the workflows against the engineering-standards CI standard (`script/ci-lint`, copied from engineering-standards 1.11.0). Team tier: findings are hints, the check stays green |
+| `ci-lint.yml` | Every PR, manual dispatch | Checks the workflows against the CI standard (`script/ci-lint`, a copy of the standards' linter at version 1.14.0). Team tier: findings are hints, the check stays green |
 | `release-tag-guard.yml` | `v*` tags except `v2.*` | Fails when a stable tag does not point at a commit on `main`; pre-release tags (`-rc`, `-beta`, …) are exempt |
 | `v3-ci.yml` | Every PR; lanes run only when `v3/**` or a `v3-*` workflow changed (per area) | Light checks: lockfile, ruff, mypy, server unit tests (`-m "not integration"`), web/docs-site lint, typecheck and unit tests, SDK, bundle proxy tests; gate check `v3-ci-required` |
 | `v3-ci-batch.yml` | Manual dispatch on `main`, after a series of merges and before every release | Everything: full server suite, e2e scenarios, dashboard and docs-site builds, signed MCP bundle, dependency audits. A red batch is fixed or reverted before further merges |
@@ -177,11 +216,10 @@ PRs into `v2-maintenance` (that branch has no copy of the workflow) and PRs from
 forks (their workflow token may not add labels). Label those by hand, or run
 `track-label.yml` manually to sweep everything still unlabelled.
 
-Every issue also carries exactly one type label: `bug`, `enhancement`,
-`documentation` or `chore`. The issue templates set it; set it by hand on an issue
-opened any other way. Labels such as `epic`, `security`, `ci`, `release-blocker`,
-`intel-review` and `priority:*` qualify the type, they never replace it. PRs need no
-type label — their title prefix (`feat:`, `fix:`, `docs:`, `chore:`, …) says it.
+An issue's type, progress and priority are the fields described under
+[Issues](#issues), not labels. Labels such as `documentation`, `epic`,
+`security`, `ci`, `release-blocker` and `intel-review` are tags. PRs need no
+type — their title prefix (`feat:`, `fix:`, `docs:`, `chore:`, …) says it.
 
 ## Architecture
 
