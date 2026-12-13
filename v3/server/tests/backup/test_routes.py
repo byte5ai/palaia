@@ -19,6 +19,7 @@ from typing import Any
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from signed_in_owner import SignedInOwner
 
 from palaia_hub.admin_session import CSRF_HEADER
 from palaia_hub.app import create_app
@@ -71,12 +72,12 @@ def test_backup_headers_and_body(tmp_path: Path) -> None:
     vault.mkdir(parents=True)
     (vault / "note.md").write_text("# Hello\n\nBody.\n", encoding="utf-8")
 
-    # The archive itself, exercised through the router with the gate on —
-    # `session_gated=True` is what `create_app` passes once the admin
-    # session middleware wraps `/api/*`; here the router is mounted alone.
+    # The archive itself, exercised through the router as a signed-in owner
+    # (what the admin session gate records once it admitted one); here the
+    # router is mounted alone.
     app = FastAPI()
-    app.include_router(build_backup_router(home=tmp_path, session_gated=True))
-    client = TestClient(app)
+    app.include_router(build_backup_router(home=tmp_path))
+    client = TestClient(SignedInOwner(app))
 
     response = client.get(BACKUP_PATH)
 
@@ -144,14 +145,13 @@ def _target_client(
     app.include_router(
         build_backup_router(
             home=home,
-            session_gated=True,
             targets=build_targets(settings),
             publish=None
             if published is None
             else lambda event, data: published.append((event, data)),
         )
     )
-    return TestClient(app)
+    return TestClient(SignedInOwner(app))
 
 
 def test_the_configured_targets_are_listed(tmp_path: Path) -> None:
@@ -211,7 +211,8 @@ def test_running_an_unknown_target_names_the_configured_ones(tmp_path: Path) -> 
 
     assert response.status_code == 404
     detail = response.json()["detail"]
-    assert "nope" in detail
+    # SPEC-705 B8: the name sent is never repeated; the configured ones are.
+    assert "nope" not in detail
     assert "configured targets: nas" in detail
 
 
@@ -229,8 +230,8 @@ def test_a_failing_target_answers_500_with_the_reason(tmp_path: Path) -> None:
 def test_a_hub_with_no_backup_section_lists_nothing_and_runs_nothing(tmp_path: Path) -> None:
     home = _hub_home(tmp_path)
     app = FastAPI()
-    app.include_router(build_backup_router(home=home, session_gated=True))
-    client = TestClient(app)
+    app.include_router(build_backup_router(home=home))
+    client = TestClient(SignedInOwner(app))
 
     assert client.get(BACKUP_TARGETS_PATH).json() == {
         "targets": [],
@@ -303,8 +304,8 @@ def test_a_target_already_being_written_answers_409_and_writes_nothing(
     )
     ledger = BackupLedger(home, build_targets(settings))
     app = FastAPI()
-    app.include_router(build_backup_router(home=home, session_gated=True, ledger=ledger))
-    client = TestClient(app)
+    app.include_router(build_backup_router(home=home, ledger=ledger))
+    client = TestClient(SignedInOwner(app))
     lock = ledger._run_locks["nas"]  # noqa: SLF001 - hold it as a run in progress would
 
     with lock:
@@ -327,11 +328,9 @@ def test_the_schedule_is_listed_when_the_hub_has_one(tmp_path: Path) -> None:
     ledger = BackupLedger(home, build_targets(settings))
     scheduler = BackupScheduler(ledger, interval_seconds=24 * 3600)
     app = FastAPI()
-    app.include_router(
-        build_backup_router(home=home, session_gated=True, ledger=ledger, scheduler=scheduler)
-    )
+    app.include_router(build_backup_router(home=home, ledger=ledger, scheduler=scheduler))
 
-    schedule = TestClient(app).get(BACKUP_TARGETS_PATH).json()["schedule"]
+    schedule = TestClient(SignedInOwner(app)).get(BACKUP_TARGETS_PATH).json()["schedule"]
 
     assert schedule == {
         "interval_hours": 24,

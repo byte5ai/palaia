@@ -1015,26 +1015,27 @@ def create_app(
 
     # SPEC-604: always mounted, same posture as the two routers just above —
     # every hub has a home directory to archive from its first boot. Issue
-    # #317: the route is told whether the admin session gate (added above)
-    # actually wraps it — without the gate it refuses outright, because the
-    # archive is key material, not "the vault" the locked-mode LAN posture
-    # was written for.
+    # #317: each route asks per request whether the admin session gate
+    # (added above) admitted a signed-in owner, and refuses outright
+    # otherwise, because the archive is key material, not "the vault" the
+    # locked-mode LAN posture was written for (SPEC-705: that includes the
+    # first-start window, in which the gate lets every caller through).
     # Issue #297: the same router carries the configured backup targets —
     # run through the ledger built above, next to the lifespan that starts
     # the schedule (issue #438).
     app.include_router(
         build_backup_router(
             home=hub_home,
-            session_gated=admin_session_enforced,
             publish=_publish_backup,
             ledger=backup_ledger,
             scheduler=backup_scheduler,
         )
     )
     if vault_remotes is not None:
-        app.include_router(
-            build_vault_remote_router(vault_remotes, session_gated=admin_session_enforced)
-        )
+        # Issue #438, SPEC-705 B1: a signed-in owner per request, like the
+        # backup router above — never the start-time `admin_session_enforced`,
+        # which is true in the first-start window too.
+        app.include_router(build_vault_remote_router(vault_remotes))
 
     if token_store is not None:
         app.include_router(
@@ -1217,7 +1218,8 @@ def create_app(
             )
 
     # SPEC-705: credentials — the dashboard's write-only surface under
-    # `/api/credentials` (behind the admin session like every `/api` route)
+    # `/api/credentials` (only for a signed-in owner, in every mode: its
+    # router requires the session the admin gate resolved)
     # and the devices' gateway under `/gateway/v1` (authenticated by the
     # device key, admitted by the cloud entry). A grant change rebuilds the
     # profiles whose credential tools come or go.
@@ -1226,16 +1228,20 @@ def create_app(
         app.include_router(build_gateway_router(credential_service))
         if dynamic_gateway is not None:
             credential_service.on_profiles_changed = dynamic_gateway.rebuild_profiles
+            credential_service.profile_verified = dynamic_gateway.verifies
+            credential_service.profile_generation = dynamic_gateway.generation_id
 
     # SPEC-705: device sign-in, the installers and the Devices screen.
     # Always mounted, like the modes router: the registry file is opened
     # only on the first request that needs it. The sign-in's failure marker
     # is set only where the SPEC-205 limiter is mounted to remove it.
+    # A signed-out device's grants go with it (SPEC-705).
     for router in build_devices_routers(
         config,
         hub_home,
         event_bus=event_bus,
         mark_failures=config.mode in ("cloud", "open"),
+        on_revoked=credential_service.forget_device if credential_service is not None else None,
     ):
         app.include_router(router)
 

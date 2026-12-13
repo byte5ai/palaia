@@ -28,7 +28,6 @@ of the hub until it is done.
 from __future__ import annotations
 
 import contextlib
-import gzip
 import shutil
 import tarfile
 import tempfile
@@ -37,7 +36,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import IO
 
-from . import backup_crypto
+from . import backup_check, backup_crypto
 
 
 class RestoreError(RuntimeError):
@@ -64,6 +63,10 @@ def _is_plain_archive(path: Path) -> bool:
         return False
 
 
+#: What a damaged, changed or cut-off archive (or a full disk) raises while
+#: it is unpacked.
+_UNPACK_ERRORS = (tarfile.TarError, backup_check.ArchiveDamaged, *backup_check.GZIP_ERRORS)
+
 #: The private folders a restore keeps inside the target while it runs.
 _STAGING_PREFIX = ".palaia-restore-"
 _OLD_PREFIX = ".palaia-restore-old-"
@@ -80,22 +83,27 @@ def _unpack(source: IO[bytes], staging: Path, *, encrypted: bool) -> int:
     """Unpack the ``tar.gz`` stream ``source`` into ``staging``; how many
     members it held.
 
-    The stream is read to its very end, past the tar's end marker: gzip
-    checks its CRC and length there, and age (``encrypted``) authenticates
-    its last chunk, so a changed or cut-off archive fails here, before the
-    target is touched.
+    Damage anywhere in the archive fails here, before the target is touched.
+    The archive is read by :func:`~palaia_hub.backup_check.read_archive`,
+    the very reader the installer runs on a backup before it deletes
+    palaia's data, and the backup on every archive before it is encrypted:
+    tarfile on its own ends an archive without an error at the first
+    damaged, cut-off or empty header after the first member, and would
+    restore only the members before it. The stream is read to its very end
+    there, past the tar's end marker: gzip checks its CRC and length, and
+    age (``encrypted``) authenticates its last chunk here.
     """
-    members = 0
-    with gzip.GzipFile(fileobj=source, mode="rb") as unzipped:
-        with tarfile.open(fileobj=unzipped, mode="r|") as tar:
-            for member in tar:
-                # "data": no absolute paths, nothing outside `staging`, no
-                # device files, no set-uid bits; files belong to whoever
-                # runs the restore.
-                tar.extract(member, staging, filter="data")
-                members += 1
-        while unzipped.read(1 << 16):
-            pass
+
+    def extract(tar: tarfile.TarFile, member: tarfile.TarInfo) -> None:
+        # The installer's check of each member first (a hard link to a member
+        # that is not before it would otherwise end the restore in a
+        # KeyError), then "data": no absolute paths, nothing outside
+        # `staging`, no device files, no set-uid bits; files belong to
+        # whoever runs the restore.
+        backup_check.check_member(tar, member)
+        tar.extract(member, staging, filter="data")
+
+    members = backup_check.read_archive(source, extract)
     if encrypted:
         while source.read(1 << 16):
             pass
@@ -192,7 +200,7 @@ def restore_archive(
         try:
             try:
                 members = _unpack(source, staging, encrypted=encrypted)
-            except (tarfile.TarError, OSError, EOFError, gzip.BadGzipFile) as exc:
+            except _UNPACK_ERRORS as exc:
                 raise RestoreError(
                     f"The backup could not be unpacked completely ({exc}). Nothing in {into} "
                     "was changed."

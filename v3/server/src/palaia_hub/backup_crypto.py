@@ -67,7 +67,6 @@ import io
 import json
 import logging
 import os
-import sqlite3
 import threading
 import time
 import zipfile
@@ -80,8 +79,9 @@ import pyrage
 from pyrage import passphrase as age_passphrase
 from pyrage import x25519
 
+from . import backup_check
 from .security.files import harden_sqlite_database
-from .upstream.secrets import holds_credential_values
+from .upstream.secrets import SECRETS_DB_NAME
 from .vault.atomic import atomic_write_bytes
 
 logger = logging.getLogger("palaia_hub.backup_crypto")
@@ -203,28 +203,18 @@ def credentials_stored(home: Path) -> bool:
     must be encrypted, whatever happened to the key file. Anything that
     cannot be read counts as "stored", so a damaged file never lets a plain
     archive through.
+
+    The reading itself is :func:`palaia_hub.backup_check.credentials_stored`,
+    the one the installer runs before a fresh start writes a backup.
     """
     from .credentials.store import DB_NAME  # noqa: PLC0415 - the package imports this module
 
-    if holds_credential_values(home):
-        return True
-    path = home / DB_NAME
-    if not path.exists():
-        return False
     try:
-        # Not ``mode=ro``, for the reason ``holds_credential_values`` gives.
-        conn = sqlite3.connect(path)
-        try:
-            row = conn.execute("SELECT 1 FROM credentials LIMIT 1").fetchone()
-        finally:
-            conn.close()
-    except sqlite3.OperationalError as exc:
-        return "no such table" not in str(exc)
-    except sqlite3.Error:
-        return True
+        return backup_check.credentials_stored(home)
     finally:
-        harden_sqlite_database(path)
-    return row is not None
+        for name in (SECRETS_DB_NAME, DB_NAME):
+            if (home / name).exists():
+                harden_sqlite_database(home / name)
 
 
 def plain_archive_refusal(home: Path) -> str | None:

@@ -33,9 +33,20 @@ keeps its tokens in a plaintext ``dict`` and says so in its own docstring
 
 from __future__ import annotations
 
+from datetime import datetime
+
 from fastmcp.server.auth import AccessToken, TokenVerifier
 
+from ..profile_generations import GENERATION_CLAIM
 from .store import TokenStore
+
+
+def issued_at(created_at: str) -> int | None:
+    """A token record's ``created_at`` (ISO 8601, UTC) as epoch seconds."""
+    try:
+        return int(datetime.fromisoformat(created_at.replace("Z", "+00:00")).timestamp())
+    except ValueError:
+        return None
 
 
 class PalaiaTokenVerifier(TokenVerifier):
@@ -59,11 +70,21 @@ class PalaiaTokenVerifier(TokenVerifier):
         record = await self._store.averify(token)
         if record is None or record.profile != self._profile:
             return None
+        # SPEC-705: the generation the key was issued to lets the profile's
+        # auth refuse a key of an earlier profile under the same path
+        # (`ProfileAuth`); `iat` is for the record.
+        claims: dict[str, object] = {}
+        iat = issued_at(record.created_at)
+        if iat is not None:
+            claims["iat"] = iat
+        if record.generation is not None:
+            claims[GENERATION_CLAIM] = record.generation
         return AccessToken(
             token=token,
             client_id=record.id,
             scopes=list(record.scopes),
             subject=record.name,
+            claims=claims,
         )
 
 
@@ -93,6 +114,10 @@ class HubTokenVerifier(TokenVerifier):
         record = await self._store.averify(token)
         if record is None or self._store.is_ephemeral(record.id):
             return None
+        # SPEC-705: a key of a deleted connection opens no hub-wide mount
+        # either, revoked or not.
+        if self._store.issued_to_ended(record):
+            return None
         return AccessToken(
             token=token,
             client_id=record.id,
@@ -101,4 +126,4 @@ class HubTokenVerifier(TokenVerifier):
         )
 
 
-__all__ = ["HubTokenVerifier", "PalaiaTokenVerifier"]
+__all__ = ["HubTokenVerifier", "PalaiaTokenVerifier", "issued_at"]

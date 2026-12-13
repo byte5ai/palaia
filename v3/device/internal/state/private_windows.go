@@ -1,0 +1,203 @@
+//go:build windows
+
+package state
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
+)
+
+// On Windows a file's mode bits do not decide who may read it: a new file
+// inherits its folder's DACL. The config folder therefore gets a protected
+// DACL that lets only the user in (and passes that on to what is created
+// inside), and every one of palaia's own files gets or is created with such
+// a DACL of its own, so a key is never readable by others, whatever the
+// folder allowed. Nothing else in the folder is changed.
+
+// userOnly is a protected DACL with one entry: full access for the user
+// running palaia, inherited by files and folders inside when inherit is set.
+func userOnly(inherit bool) (*windows.SECURITY_DESCRIPTOR, error) {
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		return nil, err
+	}
+	flags := ""
+	if inherit {
+		flags = "OICI"
+	}
+	return windows.SecurityDescriptorFromString(fmt.Sprintf("D:P(A;%s;FA;;;%s)", flags, user.User.Sid))
+}
+
+// secureDir gives the folder itself the user-only DACL, inherited by what
+// is created inside from now on. It is set on the folder's handle with
+// SetKernelObjectSecurity, which, unlike SetNamedSecurityInfo and
+// SetSecurityInfo, does not propagate the new ACEs to what is already
+// inside: other entries in the folder (the palaia program when it was
+// installed there, files the user keeps there) stay as they are; palaia's
+// own files get their own DACL (openOwn). palaia refuses a folder whose
+// DACL it cannot set.
+func secureDir(dir string) error {
+	h, err := openHandle(dir, windows.READ_CONTROL|windows.WRITE_DAC|windows.FILE_READ_ATTRIBUTES, true)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		return cannotRestrict(dir, err)
+	}
+	defer windows.CloseHandle(h)
+	var info windows.ByHandleFileInformation
+	if err := windows.GetFileInformationByHandle(h, &info); err != nil {
+		return cannotRestrict(dir, err)
+	}
+	if info.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY == 0 {
+		return fmt.Errorf("%s is not a folder", dir)
+	}
+	return setUserOnly(h, dir, true)
+}
+
+// openOwn opens one of palaia's own files for reading after giving it the
+// protected user-only DACL, replacing whatever it allowed before. It never
+// follows a link: the name is opened itself (FILE_FLAG_OPEN_REPARSE_POINT),
+// and a symbolic link or junction, a file with a second name (a hard link,
+// whose DACL is shared with that name) or a folder is refused before palaia
+// changes or reads anything. The file is read through a second handle that
+// must be the same file. A missing file gives an error matching
+// fs.ErrNotExist.
+func openOwn(path string) (*os.File, error) {
+	h, err := openHandle(path, windows.READ_CONTROL|windows.WRITE_DAC|windows.FILE_READ_ATTRIBUTES, false)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, err
+		}
+		return nil, cannotRestrict(path, err)
+	}
+	defer windows.CloseHandle(h)
+	var info windows.ByHandleFileInformation
+	if err := windows.GetFileInformationByHandle(h, &info); err != nil {
+		return nil, cannotRestrict(path, err)
+	}
+	switch {
+	case info.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0:
+		return nil, notOwnFile(path, "a link")
+	case info.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY != 0:
+		return nil, notOwnFile(path, "not a plain file")
+	case info.NumberOfLinks > 1:
+		return nil, notOwnFile(path, "a file with another name elsewhere (a hard link)")
+	}
+	if err := setUserOnly(h, path, false); err != nil {
+		return nil, err
+	}
+	r, err := openHandle(path, windows.GENERIC_READ, false)
+	if err != nil {
+		return nil, err
+	}
+	var again windows.ByHandleFileInformation
+	if err := windows.GetFileInformationByHandle(r, &again); err != nil ||
+		again.VolumeSerialNumber != info.VolumeSerialNumber ||
+		again.FileIndexHigh != info.FileIndexHigh || again.FileIndexLow != info.FileIndexLow {
+		_ = windows.CloseHandle(r)
+		return nil, fmt.Errorf("%s changed while palaia restricted it; run the command again", path)
+	}
+	return os.NewFile(uintptr(r), path), nil
+}
+
+// openHandle opens path itself, never what a link at it points to, with
+// the given access; a folder only when folder is set. A missing path gives
+// an error matching fs.ErrNotExist.
+func openHandle(path string, access uint32, folder bool) (windows.Handle, error) {
+	p, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return 0, err
+	}
+	flags := uint32(windows.FILE_FLAG_OPEN_REPARSE_POINT | windows.FILE_FLAG_BACKUP_SEMANTICS)
+	if folder {
+		// The folder itself may be a link the user made; it is followed.
+		flags = windows.FILE_FLAG_BACKUP_SEMANTICS
+	}
+	h, err := windows.CreateFile(p, access,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil,
+		windows.OPEN_EXISTING, flags, 0)
+	if err != nil {
+		return 0, &os.PathError{Op: "open", Path: path, Err: err}
+	}
+	return h, nil
+}
+
+// setUserOnly gives the object behind h the protected user-only DACL with
+// SetKernelObjectSecurity: the object alone, never anything inside it.
+func setUserOnly(h windows.Handle, path string, inherit bool) error {
+	sd, err := userOnly(inherit)
+	if err != nil {
+		return err
+	}
+	if err := windows.SetKernelObjectSecurity(h,
+		windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, sd); err != nil {
+		return cannotRestrict(path, err)
+	}
+	return nil
+}
+
+// mkdirTempPrivate creates a new folder in the temporary folder with the
+// user-only DACL (inherited by what is created inside) from the first
+// moment it exists, so nobody else can open it or put a file into it.
+func mkdirTempPrivate(prefix string) (string, error) {
+	sd, err := userOnly(true)
+	if err != nil {
+		return "", err
+	}
+	sa := &windows.SecurityAttributes{SecurityDescriptor: sd}
+	sa.Length = uint32(unsafe.Sizeof(*sa))
+	for range 100 {
+		rnd := make([]byte, 8)
+		if _, err := rand.Read(rnd); err != nil {
+			return "", err
+		}
+		name := filepath.Join(os.TempDir(), prefix+hex.EncodeToString(rnd))
+		p, err := windows.UTF16PtrFromString(name)
+		if err != nil {
+			return "", err
+		}
+		err = windows.CreateDirectory(p, sa)
+		if err == nil {
+			return name, nil
+		}
+		if !errors.Is(err, windows.ERROR_ALREADY_EXISTS) {
+			return "", &os.PathError{Op: "mkdir", Path: name, Err: err}
+		}
+	}
+	return "", errors.New("cannot create a private temporary folder")
+}
+
+// createPrivate creates a new temporary file in dir that only the user may
+// open, from the first moment it exists.
+func createPrivate(dir string) (*os.File, error) {
+	sd, err := userOnly(false)
+	if err != nil {
+		return nil, err
+	}
+	sa := &windows.SecurityAttributes{SecurityDescriptor: sd}
+	sa.Length = uint32(unsafe.Sizeof(*sa))
+	rnd := make([]byte, 8)
+	if _, err := rand.Read(rnd); err != nil {
+		return nil, err
+	}
+	name := filepath.Join(dir, ".tmp-"+hex.EncodeToString(rnd))
+	p, err := windows.UTF16PtrFromString(name)
+	if err != nil {
+		return nil, err
+	}
+	h, err := windows.CreateFile(p, windows.GENERIC_READ|windows.GENERIC_WRITE, 0, sa,
+		windows.CREATE_NEW, windows.FILE_ATTRIBUTE_NORMAL, 0)
+	if err != nil {
+		return nil, &os.PathError{Op: "create", Path: name, Err: err}
+	}
+	return os.NewFile(uintptr(h), name), nil
+}

@@ -103,7 +103,7 @@ import time
 from collections.abc import Generator, Iterator
 from pathlib import Path
 
-from . import backup_crypto
+from . import backup_check, backup_crypto
 from .index.db import INDEX_RELATIVE_PATH
 from .index.embeddings import FASTEMBED_CACHE_RELATIVE_PATH, HF_HOME_RELATIVE_PATH
 from .vault.atomic import fsync_dir
@@ -264,11 +264,10 @@ def _is_model_cache_path(rel_posix: str) -> bool:
 
 
 def _looks_like_sqlite(path: Path) -> bool:
-    try:
-        with path.open("rb") as handle:
-            header = handle.read(len(_SQLITE_MAGIC))
-    except OSError:
-        return False
+    """Whether ``path`` starts with SQLite's magic header. A file that cannot
+    be read raises, and fails the archive (:func:`_add_tree`)."""
+    with path.open("rb") as handle:
+        header = handle.read(len(_SQLITE_MAGIC))
     return header == _SQLITE_MAGIC
 
 
@@ -303,6 +302,19 @@ def _snapshot_sqlite(path: Path) -> bytes:
         source.close()
 
 
+def _walk_failed(error: OSError) -> None:
+    """A folder of the home that cannot be listed fails the archive.
+
+    ``os.walk`` skips such a folder without a word by default, and the
+    archive would then lack everything in it while it looks complete: the
+    installer's fresh start deletes the data once the backup succeeded.
+    """
+    raise BackupError(
+        f"could not read the folder {error.filename} ({error.strerror}), so a backup "
+        "would leave out what is in it"
+    ) from error
+
+
 def _sorted_walk(home: Path) -> Generator[Path, None, None]:
     """Every directory and file under ``home``, deterministically ordered.
 
@@ -314,7 +326,7 @@ def _sorted_walk(home: Path) -> Generator[Path, None, None]:
     :func:`_git_dir_walk` — metadata first, objects last, under git's gc
     lock — see this module's docstring for why (issue #605).
     """
-    for dirpath, dirnames, filenames in os.walk(home, followlinks=False):
+    for dirpath, dirnames, filenames in os.walk(home, onerror=_walk_failed, followlinks=False):
         dirnames.sort()
         current = Path(dirpath)
         if current != home:
@@ -329,7 +341,7 @@ def _sorted_walk(home: Path) -> Generator[Path, None, None]:
 def _plain_walk(top: Path, *, skip: Path | None = None) -> Iterator[Path]:
     """Directories and files under ``top`` (not ``top`` itself), sorted, never
     following a symlink and never entering ``skip``."""
-    for dirpath, dirnames, filenames in os.walk(top, followlinks=False):
+    for dirpath, dirnames, filenames in os.walk(top, onerror=_walk_failed, followlinks=False):
         current = Path(dirpath)
         dirnames[:] = sorted(d for d in dirnames if current / d != skip)
         if current != top:
@@ -474,10 +486,24 @@ def _add_tree(tar: tarfile.TarFile, home: Path) -> None:
     sqlite_bases: set[Path] = set()
     with contextlib.closing(_sorted_walk(home)) as walk:
         for path in walk:
-            _add_member(tar, home, path, sqlite_bases)
+            try:
+                _add_member(tar, home, path, sqlite_bases)
+            except OSError as exc:
+                # Any file or folder that cannot be read fails the archive,
+                # never leaves it out: the archive must hold the whole home.
+                raise BackupError(
+                    f"could not read {path} ({exc.strerror}), so a backup would leave it out"
+                ) from exc
 
 
 def _add_member(tar: tarfile.TarFile, home: Path, path: Path, sqlite_bases: set[Path]) -> None:
+    """Add ``path`` as a folder or a regular file, never as anything else.
+
+    A file with a second name (a hard link) is stored whole under each
+    name: tarfile would store the second name as a link, and a SQLite
+    snapshot under such a name as a link that carries data, which no reader
+    can unpack (extra round J1.2).
+    """
     rel_posix = path.relative_to(home).as_posix()
     if _is_excluded_index_path(rel_posix) or _is_model_cache_path(rel_posix):
         return
@@ -496,8 +522,7 @@ def _add_member(tar: tarfile.TarFile, home: Path, path: Path, sqlite_bases: set[
         # The live file's owner, like every other member: a restore that
         # keeps ownership (tar run as root, the documented way) must hand
         # the database back to the user palaia runs as, not to root.
-        info = tar.gettarinfo(str(path), arcname=rel_posix)
-        info.size = len(data)
+        info = _regular(tar.gettarinfo(str(path), arcname=rel_posix), len(data))
         info.mode = 0o600
         tar.addfile(info, _BytesReader(data))
         sqlite_bases.add(path)
@@ -507,9 +532,25 @@ def _add_member(tar: tarfile.TarFile, home: Path, path: Path, sqlite_bases: set[
         # Represented by the snapshot above — its pages are exactly what
         # this write-ahead/journal file holds.
         return
-    info = tar.gettarinfo(str(path), arcname=rel_posix)
     with path.open("rb") as handle:
+        # The size of the file that is read, not of the name a moment ago.
+        info = _regular(
+            tar.gettarinfo(arcname=rel_posix, fileobj=handle), os.fstat(handle.fileno()).st_size
+        )
         tar.addfile(info, handle)
+
+
+def _regular(info: tarfile.TarInfo, size: int) -> tarfile.TarInfo:
+    """``info`` as a regular file of ``size`` bytes: tarfile describes the
+    second name of a file as a hard link to the first (``TarFile.inodes``),
+    with no data."""
+    if info.islnk():
+        info.type = tarfile.REGTYPE
+        info.linkname = ""
+    if not info.isreg():
+        raise BackupError(f"{info.name} is neither a folder nor a regular file")
+    info.size = size
+    return info
 
 
 class _BytesReader:
@@ -590,6 +631,105 @@ class _QueueWriter:
             self._buffer.clear()
 
 
+#: This palaia reads every archive it writes with restore's reader before
+#: it is finished (:class:`_ReadBack`). The installer's fresh start lets an
+#: image write an encrypted backup only when it says so
+#: (:func:`palaia_hub.backup_check.writer_encrypts`).
+ARCHIVE_READ_BACK = True
+
+#: How many written pieces the read-back (:class:`_ReadBack`) may lag
+#: behind the writer before the writer waits for it.
+_READBACK_DEPTH = 64
+
+
+class _ReadBack:
+    """Reads the ``tar.gz`` while it is written, with
+    :func:`~palaia_hub.backup_check.read_archive`: the reader ``palaia
+    restore`` unpacks with and the installer checks with.
+
+    An archive that reader would refuse is never handed on as finished: not
+    encrypted to its end, not saved under its name, not reported as a
+    backup. A plain archive is checked again later by whoever reads it; an
+    encrypted one cannot be, without its password, so this is where its
+    inside is checked: before encryption, on the same bytes.
+
+    The reader runs on a thread of its own and is fed through a bounded
+    queue, so nothing is held whole. Whatever happens, :meth:`close` ends
+    that thread: a reader that already refused keeps draining, so the
+    writer never waits on it.
+    """
+
+    def __init__(self) -> None:
+        self._chunks: queue.Queue[bytes | None] = queue.Queue(maxsize=_READBACK_DEPTH)
+        self._pending = b""
+        self._ended = False
+        self._closed = False
+        self._verdict: BaseException | None = None
+        self._thread = threading.Thread(
+            target=self._run, daemon=True, name="palaia-backup-readback"
+        )
+        self._thread.start()
+
+    # The reading side, on the read-back thread.
+    def read(self, size: int = -1) -> bytes:
+        while not self._pending:
+            if self._ended:
+                return b""
+            chunk = self._chunks.get()
+            if chunk is None:
+                self._ended = True
+                return b""
+            self._pending = chunk
+        if size < 0 or size >= len(self._pending):
+            data, self._pending = self._pending, b""
+        else:
+            data, self._pending = self._pending[:size], self._pending[size:]
+        return data
+
+    def _run(self) -> None:
+        try:
+            backup_check.read_archive(self)
+        except BaseException as exc:  # noqa: BLE001 - the verdict, raised by finish()
+            self._verdict = exc
+        while not self._ended:
+            if self._chunks.get() is None:
+                self._ended = True
+
+    # The writing side, on the builder thread.
+    def write(self, data: bytes) -> None:
+        self._chunks.put(bytes(data))
+
+    def close(self) -> None:
+        if not self._closed:
+            self._closed = True
+            self._chunks.put(None)
+        self._thread.join()
+
+    def finish(self) -> None:
+        """Wait for the reader's verdict on everything written."""
+        self.close()
+        if self._verdict is not None:
+            raise BackupError(
+                f"the archive just written would not restore ({self._verdict}), so it is not kept"
+            ) from self._verdict
+
+
+class _Tee:
+    """What tarfile writes the compressed archive to: the queue that streams
+    it out, and the read-back."""
+
+    def __init__(self, writer: _QueueWriter, readback: _ReadBack) -> None:
+        self._writer = writer
+        self._readback = readback
+
+    def write(self, data: bytes) -> int:
+        self._readback.write(data)
+        return self._writer.write(data)
+
+    def flush(self) -> None:  # pragma: no cover - gzip calls this; no-op
+        pass
+
+
 def archive_holds(home: Path, path: Path) -> bool:
     """Whether a backup of ``home`` holds the directory at ``path``.
 
@@ -621,8 +761,14 @@ def _build_in_thread(
                     stack.enter_context(backup_crypto.plain_archive_lease(home))
                 except backup_crypto.PlainArchiveRefusedError as exc:
                     raise BackupError(str(exc)) from exc
-            with tarfile.open(fileobj=writer, mode="w|gz") as tar:  # type: ignore[call-overload]
+            readback = _ReadBack()
+            stack.callback(readback.close)
+            out = _Tee(writer, readback)
+            with tarfile.open(fileobj=out, mode="w|gz") as tar:  # type: ignore[call-overload]
                 _add_tree(tar, home)
+            # Before the last piece goes out: an archive the reader refuses
+            # never reaches its end, encrypted or not.
+            readback.finish()
         writer.close_out()
     except _BuildCancelled:
         logger.debug("backup archive build abandoned: the download was cancelled")

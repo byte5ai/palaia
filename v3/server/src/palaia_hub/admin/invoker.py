@@ -41,6 +41,8 @@ from starlette.middleware.exceptions import ExceptionMiddleware
 from starlette.routing import Route
 from starlette.types import ASGIApp, Message
 
+from ..admin_session import ADMIN_TOOL_OWNER, OWNER_SCOPE_KEY
+
 #: ``{name}`` or ``{name:converter}`` in a route template.
 _PARAM_RE = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)(?::([A-Za-z_]+))?\}")
 _CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
@@ -239,6 +241,9 @@ class RouteInvoker:
             "server": (_INTERNAL_HOST, 80),
             "app": self._app,
             "state": {},
+            # The admin guard admitted this call (module docstring); routes
+            # that need an owner session accept that admission instead.
+            OWNER_SCOPE_KEY: ADMIN_TOOL_OWNER,
         }
         finished = asyncio.Event()
         sent_body = False

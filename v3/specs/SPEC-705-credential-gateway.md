@@ -67,8 +67,11 @@ shown again; replacing it is the only edit. Over MCP an agent can create
 the entry's shape (name, binding, env, rules) and gets back a dashboard
 link where the person types the value; no MCP tool accepts or returns a
 credential value. Presets fill binding and env for common forms (bearer,
-custom header) and for known services; the Higgsfield API is the first
-preset, because it is the reference case of this SPEC.
+custom header, a key in a URL query parameter for services that take it
+only there) and for known services; the Higgsfield API is the first
+preset, because it is the reference case of this SPEC. The header or
+query parameter name of the custom forms is set when the credential is
+created (dashboard, REST or MCP) and can be changed in the dashboard.
 
 ## The gateway (hub)
 One component in the hub, built in the hub's own stack (Python, ADR-004)
@@ -79,21 +82,28 @@ no runtime dependency on it.
 1. Identify the caller (device key, AI-app token, agent run token) and
    check the grant.
 2. Match host and path against the credential's binding; anything else is
-   refused, never forwarded with a credential.
+   refused, never forwarded with a credential. Paths are compared, ruled on
+   and sent in one spelling (RFC 3986 §6.2.2: escaped unreserved characters
+   decoded, other escapes in upper-case hex).
 3. Apply the rules; a daily limit counts per credential and rule.
 4. Remove any incoming value of the credential's header, insert the real
    one, send the request, stream the response back.
 5. Never follow a redirect with the credential: a redirect is returned to
    the caller as it is.
-6. Mask the credential's exact values (and their base64 and URL-encoded
-   forms) if a response echoes them.
+6. Mask the credential's values (however short, with any percent-escape
+   of them, and their base64 forms) if a response echoes them; drop a
+   header whose name carries one, and refuse an answer in an encoding the
+   hub cannot undo.
 7. Journal every use (time, credential, caller, method, host, path,
    status, size; never bodies or headers) and publish
    `credential.used` / `credential.refused` on the event bus (SPEC-201),
    so automations can notify on refusals or unusual volume.
 
 Request and response bodies are streamed, with a size limit per
-credential (default 100 MB). Hosts without a credential never pass
+credential (default 100 MB). A response known to be over it is refused
+before its headers; one that passes it unannounced, or breaks off, reaches
+the caller as a broken stream, never a clean end. The gateway's HTTP client
+keeps no cookies between requests. Hosts without a credential never pass
 through the gateway at all (see the local helper), so large up- and
 downloads to storage hosts go directly.
 
@@ -128,8 +138,10 @@ command runs):
   the request over HTTPS to the hub's gateway endpoint, authenticated with
   the device key; the hub inserts the credential;
 - its CA is created per device, carries X.509 name constraints limited to
-  the bound hosts, is renewed when bindings change, and is trusted only by
-  processes started through `palaia run`, never system-wide.
+  exactly the bound hosts (each host permitted, every name below it
+  excluded; hosts where one is below the other get separate CAs), is
+  renewed when bindings change, and is trusted only by processes started
+  through `palaia run`, never system-wide.
 
 If a program ignores the proxy, it sends only the placeholder to the
 provider and fails; the credential is never on the device, so nothing
@@ -150,7 +162,9 @@ through the tools it was given" of SPEC-704's safety rules.
 - The resulting **device key** is the only palaia secret on the device. It
   is kept in the OS keychain where one exists (macOS Keychain, Windows
   Credential Manager, Secret Service on a Linux desktop), otherwise in a
-  file readable only by the user (`0600`, like an SSH key).
+  file readable only by the user (`0600`, like an SSH key; on Windows a
+  DACL that lets only the user in, since mode bits do not keep others out
+  there).
 - A device key can use the gateway with that device's grants, nothing
   else: no memory, no tools, no admin. The dashboard lists devices with
   last use; revoking one is immediate.
@@ -179,6 +193,32 @@ through the tools it was given" of SPEC-704's safety rules.
    once credentials exist every archive is encrypted with the owner's
    backup password (next section). A copied archive without that password
    grants nothing.
+6. **These features need dashboard sign-in.** Managing credentials
+   (create, value, where it may go, grants, rules, pause, delete, the
+   list and journal), confirming, denying or signing out a device, and
+   setting, changing or replacing the backup password need a signed-in
+   owner in every mode — also in Locked mode, where the rest of the
+   dashboard trusts the private network, and while no owner account
+   exists yet (the first-start window, in which the dashboard's sign-in
+   gate lets every caller through so the setup wizard stays reachable).
+   Without one the hub refuses those requests (403), and the dashboard
+   explains why and offers to turn sign-in on, or to create the owner
+   account first, like SPEC-604's backup download. The one other caller
+   is the admin tool that prepares a credential's shape, whose connection
+   holds `hub:admin`.
+7. **The MCP tools call only for a verified connection.** They act as the
+   AI-app connection (profile) they are mounted on, so they are mounted
+   only on a profile that checks access tokens (a token is valid for one
+   profile only), and each call needs a verified token. A profile anyone
+   can reach without a token gets no credential tools and cannot be
+   granted a credential.
+8. **Grants follow who they name.** Deleting an AI-app connection removes
+   its grants (a connection created later under the same path starts with
+   none); signing a device out removes its grants. A grant the dashboard
+   still sends for a device that has signed out is dropped, not an error.
+9. **Errors never repeat what was sent.** A request to these routes that
+   does not have the expected form is refused naming only the field, never
+   the value or a field name the caller made up.
 
 ## Backup encryption (extends SPEC-604)
 palaia writes archives without a person present (scheduled backups to a

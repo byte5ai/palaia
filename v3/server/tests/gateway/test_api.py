@@ -34,6 +34,10 @@ def test_list_profiles_reports_the_live_shape(tmp_path: Path) -> None:
 
     assert response.status_code == 200
     body = response.json()
+    # SPEC-705: which generation of the connection is current — a random id,
+    # new whenever a profile is created at this path.
+    generation = body[0].pop("generation")
+    assert isinstance(generation, str) and generation
     assert body == [
         {
             "path": "default",

@@ -29,8 +29,8 @@
 | **Stash entries** | `<home>/stash.db` | Hand-off payloads between agents — often the most recent, most specific working context |
 | **The owner password hash** | `<home>/oauth/oauth.sqlite3`, argon2id | Offline cracking → the whole hub |
 | **A browser add-on's profile** (issue #493) | The add-on's own Docker volume `palaia-addon-<key>-data`, at `/data/profile` inside it — outside the hub home, so never in a backup; removed with the add-on | The owner's signed-in sessions on other websites, often stronger than an API token: whoever holds the profile, or the screen, acts as the owner on those sites |
-| **Device keys** (`pld_…`, SPEC-705) | Only on the device (OS keychain or a `0600` file); the hub keeps an argon2id digest in `<home>/devices.sqlite3` | Use the credential gateway with that device's grants, until the owner revokes it. Nothing else: no memory, no tools, no admin |
-| **A device CA key** (SPEC-705) | `<config>/palaia/ca-key.pem` (`0600`) on each device | Sign TLS certificates that programs started through `palaia run` on that device accept — but only for the hosts in the CA's name constraints, and only in those programs |
+| **Device keys** (`pld_…`, SPEC-705) | Only on the device (OS keychain, or a file only the user can read: `0600`, on Windows a DACL for the user alone); the hub keeps an argon2id digest in `<home>/devices.sqlite3` | Use the credential gateway with that device's grants, until the owner revokes it. Nothing else: no memory, no tools, no admin |
+| **A device CA key** (SPEC-705) | `<config>/palaia/ca-key.pem` (`0600`; on Windows a DACL for the user alone) on each device | Sign TLS certificates that programs started through `palaia run` on that device accept — but only for exactly the hosts in the CA's name constraints (each bound host, no name below it), and only in those programs |
 | **A backup archive** | Wherever the owner saved it after `GET /api/backup` (SPEC-604), or a backup target's folder — outside the hub's control from that point on | Everything in every row above, in one file. Restoring it onto another host impersonates this hub completely. With a backup password set (SPEC-705, §7.7) it is encrypted and worth nothing without that password |
 | **The backup key pair** (SPEC-705) | `<home>/backup-key.json`: the public key, and the private key encrypted with the backup password (age scrypt); the same encrypted private key travels as `key.age` inside every encrypted archive | The private key opens every archive written under it. Locked by the password, so the file alone is an offline guessing target, not a key |
 | **The backup password** (SPEC-705) | Nowhere: typed into the dashboard or `palaia backup-password`, used once to lock the private key, then forgotten | Opens every archive written under it, wherever copies of those went |
@@ -110,7 +110,7 @@ scoping). *Proven by* `server/tests/modes/test_policy.py`,
 | Profile | Reaches | Realistic goal |
 |---|---|---|
 | **A1 — the internet at large** | Whatever the mode exposes | Credential stuffing, scanning, spraying the OAuth endpoints |
-| **A2 — another device on the LAN** | Everything under `/api/*` in `locked` mode except the backup archive; `/mcp/*` only with a token | Read the vault of a hub that assumed the LAN was safe; mint a client token on it. The one thing it cannot fetch is `GET /api/backup` — the signing key, the secret-store key and the password hash — which refuses without a signed-in owner in every mode (issue #317) |
+| **A2 — another device on the LAN** | Everything under `/api/*` in `locked` mode except the backup routes and the SPEC-705 owner-only routes; `/mcp/*` only with a token | Read the vault of a hub that assumed the LAN was safe; mint a client token on it. What it cannot reach: `GET /api/backup` — the signing key, the secret-store key and the password hash — which refuses without a signed-in owner in every mode (issue #317), and, the same way, the backup password, credentials and their grants, and approving or signing out devices (SPEC-705 "Safety" 6) — also during the first-start window, in which the session gate lets every caller through |
 | **A3 — another local account** on the same machine | The filesystem | Read `secrets.key`, the signing key, the databases |
 | **A4 — a connected AI client** with a valid token | Its profile's tools | Reach a vault it was not scoped to; escalate through a tool argument |
 | **A5 — a hostile upstream** the user installed | Tool results the hub relays | Prompt-inject the user's assistant; exfiltrate through a tool result |
@@ -175,7 +175,7 @@ See [§8](#8-accepted-risks-and-open-gaps).
 | `/api/exposure` | tunnel guidance, the public-URL self-test, the hardening checklist | the self-test fetches a caller-supplied address, so it fetches only `https` whose host resolves to public (or Tailscale) addresses — never loopback, private, link-local or metadata ones — connects to the address it checked, reads at most 64 KiB per answer and stops after 20 s in all (`modes/selftest.py`) |
 | `/api/gateway` | tool profiles: which vaults and tools a client sees | |
 | `/api/secrets` | upstream credentials — **write-only**, no read path exists | |
-| `/api/devices` | the Devices screen (SPEC-705): signed-in devices (name, platform, signed in, last use), revoking one, and the confirm page a device's sign-in link opens (approve / deny a pending sign-in by its user code) | gated and CSRF-protected like everything else, so approving a device needs the owner's session; no route returns a device key or a device code (§7.6) |
+| `/api/devices` | the Devices screen (SPEC-705): signed-in devices (name, platform, signed in, last use), revoking one, and the confirm page a device's sign-in link opens (approve / deny a pending sign-in by its user code) | **only for a signed-in owner, in every mode** (SPEC-705 "Safety" 6; `admin_session.require_owner_session`), also in `locked` mode without dashboard sign-in and during the first-start window; CSRF-protected like every change; no route returns a device key or a device code (§7.6) |
 | `/api/market` | the marketplace and its install/uninstall flows; the screen of a container add-on that has one (`/api/market/installed/{key}/screen`, a WebSocket, issue #493) | runs containers; the screen is the owner's signed-in browser |
 | `/api/ws-tickets` | one-time tickets that open a WebSocket under `/api/*` (issue #493) | a ticket opens one path once within 30 s; issuing one is a JSON `POST`, gated and held to the cross-site rule like every change |
 | `/api/stash` | the stash mirror | |
@@ -187,7 +187,7 @@ See [§8](#8-accepted-risks-and-open-gaps).
 | `/api/notifications` | the dashboard notification centre | |
 | `/api/connect` | the connect page's client bundles (MCPB) | |
 | `/api/backup` | downloads the whole hub home as one `tar.gz` (SPEC-604) — config, every vault, the OAuth store, **the upstream secret store and its encryption key** | the single highest-value response in this table: a full-home archive can impersonate the hub outright; **always mounted, gated like everything else in this section, streamed, never written to disk** |
-| `/api/backup/vault-remotes` | every vault and the git repository it is pushed to (issue #438) — `GET` lists, `PUT`/`DELETE …/{vault}` configures or stops it, `POST …/{vault}/push` pushes now | carries the notes of one vault, never the archive; the access token is write-only (stored in the secret store, answered only as `has_token`). Same admin gate as the rest of `/api/backup`, 403 on an ungated hub |
+| `/api/backup/vault-remotes` | every vault and the git repository it is pushed to (issue #438) — `GET` lists, `PUT`/`DELETE …/{vault}` configures or stops it, `POST …/{vault}/push` pushes now | carries the notes of one vault, never the archive; the access token is write-only (stored in the secret store, answered only as `has_token`). Like the rest of `/api/backup`, each request needs a signed-in owner (`require_owner_session`), never a flag from the hub's start: 403 on an ungated hub and in the first-start window before the owner account exists |
 | `/api/backup/targets` | lists the destinations this hub writes that same archive to itself — with each one's last outcome and the schedule (issue #438) — and runs one on demand (issue #297) — `GET` lists, `POST /api/backup/targets/{name}/run` writes | the response never carries archive bytes (they go hub → the operator's own directory), but naming a destination is naming where the keys go: same admin gate, and the same 403-with-the-CLI-named refusal on an ungated hub. The schedule itself is set only in `config.yaml` — nothing on this route changes it |
 | `/api/update` | release-channel update check against GHCR (SPEC-501) — read-only, outbound fetch is size/time-capped, "cannot check" is a state not an error | makes one outbound registry request |
 | `/api/funnel` | local-only first-run funnel status — wizard-step timestamps, time-to-first-memory (SPEC-504) — **read-only**, never accepts a caller-supplied timestamp | every value it returns was set from a real server-side event, never from a request; `server/tests/funnel/test_no_egress.py` proves the whole path never opens a socket |
@@ -473,28 +473,61 @@ Controls, in the order a request meets them:
    memory, no tools, no admin.
 2. **Grants are explicit and default-deny.** A new credential is granted to
    nobody. Devices and AI-app connections (profiles) are picked in the
-   dashboard; an AI app gets the two credential tools only on a granted
-   profile, never on the curator's.
+   dashboard by a signed-in owner — the credential routes need that session
+   in every mode, `locked` without sign-in included (SPEC-705 "Safety" 6).
+   An AI app gets the two credential tools only on a granted profile that
+   verifies access tokens, never on the curator's, and each call needs a
+   verified token (a token is valid for one profile only); a profile
+   without a token check cannot be granted a credential. Grants follow
+   who they name: deleting a profile or signing a device out removes its
+   grants. A profile grant and the profile's tokens are bound to the
+   profile's generation (new each time a profile is created at a path):
+   deleting it revokes its access keys and OAuth sign-ins and drops its
+   verifier, a grant counts only in its own generation, a token issued
+   before the profile was created is refused, and a grants form loaded
+   before the delete cannot save the path again — so a profile re-created
+   under the same path inherits nothing.
 3. **Binding.** A value is sent only over HTTPS with certificate check, port
    443, to an exact bound host name (no wildcard, no address literal), under
-   a bound path prefix. Dot segments, encoded slashes and userinfo are
-   refused, so an upstream that normalizes paths cannot be walked out of the
-   binding or past a rule.
+   a bound path prefix. The path is first brought to one spelling (escaped
+   unreserved characters decoded, other escapes in upper-case hex, RFC 3986
+   §6.2.2) and encoded exactly as the HTTP client sends it (`/v1/ä` and
+   `/v1/%c3%a4` are both `/v1/%C3%A4`); that spelling is what binding,
+   rules, daily limits, their ranking and the service all see, so
+   `/v1/%61dmin` is `/v1/admin` everywhere. Dot
+   segments, encoded slashes and userinfo are refused, so an upstream that
+   normalizes paths cannot be walked out of the binding or past a rule.
+   A test-only seam that redirects bound hosts exists only in code, passed
+   by the tests' own entry point; `palaia serve` refuses a `config.yaml`
+   that names it, in every mode.
 4. **Insertion replaces, never appends.** Every incoming copy of the
    credential's headers is removed and the real value inserted; hop-by-hop
-   headers, `Host` and `X-Palaia-*` are dropped.
+   headers, `Host` and `X-Palaia-*` are dropped. The hub's HTTP client keeps
+   no cookies: one client serves every caller, so a provider's session
+   cookie for one caller can never ride along on another's request.
 5. **Redirects are never followed** with the value; a redirect goes back to
    the caller, and its target gets nothing unless it is bound.
-6. **Echoes are masked** — the exact values, the rendered header values and
-   their base64 and URL-encoded forms, in response headers and body, across
-   chunk boundaries (`Accept-Encoding: identity` is requested so a
-   compressed body cannot hide one).
+6. **Echoes are masked** — every value however short, the rendered header
+   values, each with any of its bytes percent-escaped in either hex case,
+   and their base64 forms, in response header values and body, across chunk
+   boundaries; a response header whose name carries one is dropped.
+   `Accept-Encoding: identity` is requested so a compressed body cannot hide
+   one; the encodings the pinned HTTP client decodes are undone before
+   masking (the list comes from the client), and an answer in any other
+   encoding, aliases such as `x-gzip` included, is refused
+   (`upstream_encoding`).
+   A response whose `Content-Length` is over the credential's size limit is
+   refused before its headers; one that passes the limit without a length,
+   or breaks off upstream, is cut off with the downstream connection closed
+   and no final chunk, so the caller sees a broken answer, never a short
+   one that looks complete.
 7. **Rules and the journal** — block, allow up to N per day, pause; every use
    and refusal journaled and published (`credential.used`,
    `credential.refused`), metadata only.
 8. **No tool takes or returns a value.** Values are typed only into the
-   dashboard's write-only form (`PUT /api/credentials/{name}/value`, behind
-   the admin session); the routes that set a value, binding, grants, rules
+   dashboard's write-only form (`PUT /api/credentials/{name}/value`, only
+   for a signed-in owner; a body that does not fit is refused without
+   quoting it, `security.quiet_validation`); the routes that set a value, binding, grants, rules
    or pausing have no admin tool, so even a `hub:admin` connection cannot
    widen its own access — it can only prepare a credential's shape
    (`palaia_credential_prepare`). Values sit in the secret store's own
@@ -523,7 +556,8 @@ or a device it controls. Rules (block what an agent never needs, limit
 volume) and the journal are the answer, and the docs page says so in plain
 words. A device that is compromised can use its credentials until the owner
 revokes its key. A bound service that echoes a value in a form not listed
-above (another encoding, a substring) is not masked.
+above (a substring, another transformation such as JSON `\u` escapes or
+base64 at another offset) is not masked.
 
 ### 7.4 Everything on disk (A3)
 
@@ -622,7 +656,7 @@ local helper for the program `palaia run` starts. Its boundaries:
 | # | Boundary | Who is on the far side | What crosses it |
 |---|---|---|---|
 | D1 | The helper's listener (`127.0.0.1`, random port, only while the child runs) | The child, and any other process on the machine | Proxy requests; for bound hosts, whole HTTP requests the hub then sends with a credential |
-| D2 | Device ↔ hub (`/gateway/v1/*`) | The hub, over HTTPS (plain HTTP only to loopback, private or tailnet addresses) | The device key on every request; forwarded requests and their answers |
+| D2 | Device ↔ hub (`/gateway/v1/*`) | The hub, over HTTPS (plain HTTP only directly to loopback, private or tailnet addresses, control 9) | The device key on every request; forwarded requests and their answers |
 | D3 | The device CA | Every TLS client started by `palaia run` | Trust: certificates the helper issues for bound hosts |
 
 Controls, each with its test (`v3/device/…`):
@@ -638,7 +672,7 @@ Controls, each with its test (`v3/device/…`):
    random per-run password; a request without it gets `407` and never
    reaches the hub (`internal/helper/helper_test.go`,
    `TestTheHelperServesOnlyWithTheRunToken`). The one exception is
-   `GET /palaia-ca.crl` (control 8). A process running as the
+   `GET /palaia-ca.crl` and its siblings (control 8). A process running as the
    same user can read the child's environment and the device key anyway;
    that user is trusted, as with an SSH key.
 3. **The program cannot speak for the device or pick the target.** Every
@@ -650,16 +684,26 @@ Controls, each with its test (`v3/device/…`):
    the device's own connection with the program's own headers and the hub
    sees nothing.
 5. **The device CA vouches for the bound hosts only (D3).** Critical X.509
-   name constraints permit exactly `intercept_hosts` and exclude every IP
-   address; the CA cannot sign sub-CAs (path length 0); it is replaced when
-   the host set changes and trusted only through the per-run trust files
-   (`SSL_CERT_FILE` etc.), never system-wide. A certificate forged with the
-   device CA's own key for another host is refused by every client in the
-   e2e suite with a name-constraint error (`internal/devca/ca_test.go`,
-   e2e "forged certificate").
+   name constraints permit exactly `intercept_hosts` and exclude every name
+   below each of them (a permitted DNS name alone also permits its
+   subdomains, RFC 5280 §4.2.1.10; the excluded `.host` form means
+   "subdomains only") and every IP address. Hosts where one is below the
+   other cannot share such a CA, so they get one each, under names of their
+   own. The CA cannot sign sub-CAs (path length 0); it is replaced when the
+   host set or its constraints change (a CA from before the subdomain
+   exclusion is replaced on the next run) and trusted only through the
+   per-run trust files (`SSL_CERT_FILE` etc.), never system-wide. A
+   certificate forged with the device CA's own key for another host, or for
+   a subdomain of a bound host, is refused by every client in the e2e suite
+   on Linux, macOS and Windows with a name-constraint error
+   (`internal/devca/ca_test.go`, e2e "forged certificate").
 6. **The device key stays where only the user can read it.** OS keychain,
    else a `0600` file; the macOS key is passed to `security` on stdin, never
-   on a command line. `palaia signout` revokes it on the hub and removes it
+   on a command line. On Windows mode bits do not keep others out (a file
+   inherits its folder's DACL), so the config folder gets a protected DACL
+   for the user alone, and the key file and the CA key are created with
+   one, whatever the folder allowed before
+   (`internal/state/userdacl_windows_test.go`, Windows CI lane). `palaia signout` revokes it on the hub and removes it
    and the CA from the device (`cmd/palaia/main_test.go`).
 7. **Redirects are not followed** by the helper's hub client; the program
    gets the redirect as the upstream sent it
@@ -679,9 +723,22 @@ Controls, each with its test (`v3/device/…`):
    revoked because it lives for one run; revoking access is the hub's job
    (device revocation, rules). The CRL is signed with the same key as the
    leaves, so it adds no trust the CA did not already have
-   (`TestLeavesNameARevocationListTheHelperServes`). On Windows the same run
+   (`TestLeavesNameARevocationListTheHelperServes`). With several CAs
+   (control 5) each signs its own list, `/palaia-ca-2.crl` and on. On Windows the same run
    sets `CURL_HOME` to its per-run folder, whose `.curlrc` names the trust
    bundle and repeats the person's own curlrc; it is removed with the run.
+9. **Plain HTTP stays inside the private network (D2).** For a hub on
+   `http://`, the device connects only to addresses it checks are loopback
+   or private on every connection, and never through a proxy from the
+   environment; a name that now resolves elsewhere is refused before the
+   device key is sent (`internal/hub/client_test.go`,
+   `TestAPlainHTTPHubIsReachedOnlyAtAnAddressCheckedPrivate`,
+   `TestAPlainHTTPHubIsNeverReachedThroughAProxy`).
+10. **A broken answer stays broken.** When the service's answer breaks off,
+    the hub ends its stream without a clean end and the helper closes the
+    program's connection the same way, so no program takes a partial body
+    for a whole one (`TestABrokenAnswerReachesTheProgramBroken`, e2e "an
+    answer that breaks off", against the real hub).
 
 Accepted on the device side:
 

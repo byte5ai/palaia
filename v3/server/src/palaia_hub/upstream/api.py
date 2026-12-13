@@ -30,7 +30,7 @@ import logging
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from ..config import HubConfig, config_file_path
@@ -40,10 +40,35 @@ from ..gateway.config import CURATOR_PROFILE_PATH
 from ..gateway.dynamic import DynamicGateway
 from ..gateway.settings_bridge import persist_gateway_settings, snapshot_gateway_settings
 from .models import UpstreamConfig, UpstreamConflictError
-from .secrets import SecretStore, SecretStoreError, validate_secret_name
+from .secrets import SecretStore, SecretStoreError, is_owner_only_secret, validate_secret_name
 from .service import UpstreamNotConfiguredError, UpstreamService
 
 logger = logging.getLogger("palaia_hub.upstream.api")
+
+#: The refusal of a change to an owner-only feature's secret
+#: (:func:`~palaia_hub.upstream.secrets.is_owner_only_secret`) without a
+#: signed-in owner — in every mode, the first-start window included.
+OWNER_ONLY_SECRET_DETAIL = (
+    "Only a signed-in owner can change this secret: it is the access token of a "
+    "vault's git push. Fix: sign in to the dashboard, or turn on sign-in in "
+    "Settings › Access & sign-in."
+)
+
+
+def _owner_only(request: Request, name: str) -> bool:
+    """``True`` for an owner-only secret once the owner's session is proven.
+
+    403 for such a name without one; ``False`` for every other name, which
+    this surface keeps open as before.
+    """
+    if not is_owner_only_secret(name):
+        return False
+    # Deferred: `palaia_hub.admin_session` imports the OAuth package, which
+    # imports the auth package this module's callers load first.
+    from ..admin_session import refuse_without_owner
+
+    refuse_without_owner(request, OWNER_ONLY_SECRET_DETAIL)
+    return True
 
 
 class UpstreamOut(BaseModel):
@@ -183,15 +208,17 @@ def build_secrets_router(
         ]
 
     @router.put("/api/secrets/{name}", response_model=SecretOut)
-    async def put_secret(name: str, body: SecretPutRequest) -> SecretOut:
+    async def put_secret(name: str, body: SecretPutRequest, request: Request) -> SecretOut:
         """Store a value under ``name``, replacing any previous one.
 
         The response confirms *that* it was stored, never *what* was
-        stored — there is nowhere in :class:`SecretOut` to put it.
+        stored — there is nowhere in :class:`SecretOut` to put it. A secret
+        of an owner-only feature needs a signed-in owner.
         """
+        owner_only = _owner_only(request, name)
         try:
             validate_secret_name(name)
-            info = secret_store.put(name, body.value)
+            info = secret_store.put(name, body.value, owner_only=owner_only)
         except SecretStoreError as exc:
             # `str(exc)` is safe: every SecretStoreError message names the
             # secret and the fix, and none of them interpolates a value.
@@ -201,8 +228,13 @@ def build_secrets_router(
         return SecretOut(name=info.name, created_at=info.created_at, updated_at=info.updated_at)
 
     @router.delete("/api/secrets/{name}", status_code=204)
-    async def delete_secret(name: str) -> None:
-        if not secret_store.delete(name):
+    async def delete_secret(name: str, request: Request) -> None:
+        owner_only = _owner_only(request, name)
+        try:
+            deleted = secret_store.delete(name, owner_only=owner_only)
+        except SecretStoreError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        if not deleted:
             raise HTTPException(status_code=404, detail=f"no secret stored under {name!r}")
         if on_secret_changed is not None:
             await on_secret_changed(name)
@@ -422,6 +454,7 @@ def build_upstreams_router(
 
 
 __all__ = [
+    "OWNER_ONLY_SECRET_DETAIL",
     "ConnectUpstreamRequest",
     "SecretOut",
     "SecretPutRequest",

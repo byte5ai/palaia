@@ -16,7 +16,12 @@ gateway puts the real value in its place on the way out.
   sends the halves as ``hf-api-key`` and ``hf-secret``.
 
 A preset fills a credential's value fields, binding and environment
-variables. The owner can still change hosts, paths and variable names.
+variables. The owner can still change hosts, paths and variable names, and
+the header or query parameter name where the preset leaves it open.
+
+The ``query`` preset is for a service that takes its key only in the URL
+(``?api_key=…``): the gateway puts the value into that parameter on the way
+out, replacing the placeholder a program sent there, or adding it.
 """
 
 from __future__ import annotations
@@ -24,7 +29,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from .models import Binding, EnvVar, HeaderForm, ValueField
+from .models import Binding, EnvVar, HeaderForm, QueryForm, ValueField
 
 
 def single_placeholder(name: str) -> str:
@@ -63,6 +68,11 @@ class Preset:
     editable_env: bool
     #: Whether the owner chooses the header name (custom header).
     editable_header: bool
+    #: The query parameter the value goes into, for a service that takes it
+    #: only in the URL. ``None``: the value goes into a header.
+    query: QueryForm | None = None
+    #: Whether the owner chooses the query parameter's name.
+    editable_query_param: bool = False
 
 
 def _single_env(names: tuple[str, ...]) -> Callable[[str], list[EnvVar]]:
@@ -106,6 +116,22 @@ PRESETS: dict[str, Preset] = {
         editable_env=True,
         editable_header=True,
     ),
+    "query": Preset(
+        id="query",
+        label="Key in the URL",
+        description=(
+            "A key sent as a query parameter in the address, like '?api_key=<key>', for "
+            "services that take it only there."
+        ),
+        fields=(ValueField(key="key", label="Key"),),
+        hosts=None,
+        headers=(),
+        env=_single_env(()),
+        editable_env=True,
+        editable_header=False,
+        query=QueryForm(param="api_key", template="{key}"),
+        editable_query_param=True,
+    ),
     "higgsfield": Preset(
         id="higgsfield",
         label="Higgsfield API",
@@ -136,15 +162,20 @@ def preset_binding(
     hosts: list[str] | None,
     path_prefixes: list[str] | None,
     header_name: str | None,
+    query_param: str | None = None,
 ) -> Binding:
-    """The binding a preset gives, with the owner's hosts, paths and header."""
+    """The binding a preset gives, with the owner's hosts, paths, header or parameter."""
     headers = list(preset.headers)
     if preset.editable_header and header_name:
         headers = [HeaderForm(name=header_name, template=headers[0].template)]
+    query = preset.query
+    if query is not None and preset.editable_query_param and query_param:
+        query = QueryForm(param=query_param, template=query.template)
     return Binding(
         hosts=list(hosts) if hosts else list(preset.hosts or ()),
         path_prefixes=list(path_prefixes) if path_prefixes else ["/"],
         headers=headers,
+        query=query,
     )
 
 

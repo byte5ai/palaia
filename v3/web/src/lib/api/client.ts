@@ -423,6 +423,10 @@ export interface GatewayProfile {
   /** External servers (SPEC-302) this profile mounts, by key. */
   upstreams: string[];
   managed: boolean;
+  /** Which generation of this connection is current (SPEC-705). Deleted and
+   * created again under the same path, it is a new connection with a new
+   * one; a credential grant names the generation it was given to. */
+  generation?: string | null;
 }
 
 /** SPEC-302's external-server registry, as the profile editor reads it to
@@ -665,6 +669,9 @@ export interface InstalledAddon {
   installed_at: number;
   /** Whether the add-on has a screen the dashboard can show (issue 493). */
   screen: boolean;
+  /** The settings it was installed with, by environment name, and how each
+   * is kept — names only, never a value (rc16 review H4.2). */
+  settings: Record<string, "plain" | "secret">;
 }
 
 /** A one-time ticket that opens one WebSocket under `/api/` (issue 493). */
@@ -1467,6 +1474,8 @@ export type CredentialRuleInput = Omit<CredentialRule, "used_today" | "id"> & { 
 export interface CredentialGrant {
   kind: "device" | "profile";
   id: string;
+  /** For an AI app connection: the generation of it this grant is for. */
+  generation?: string | null;
 }
 
 export interface Credential {
@@ -1496,8 +1505,12 @@ export interface CredentialPreset {
   description: string;
   fields: CredentialField[];
   hosts: string[] | null;
-  header: string;
+  /** The header the key goes into; `null` for the query-parameter preset. */
+  header: string | null;
   editable_header: boolean;
+  /** The URL query parameter the key goes into; `null` for header presets. */
+  query_param: string | null;
+  editable_query_param: boolean;
   editable_env: boolean;
   env: string[];
 }
@@ -1524,6 +1537,7 @@ export interface CreateCredentialRequest {
   hosts?: string[];
   path_prefixes?: string[];
   header_name?: string;
+  query_param?: string;
   env?: string[];
   size_limit_mb?: number;
 }
@@ -1725,7 +1739,14 @@ export const api = {
    * the cap, 507 when the hub's disk has no room for it. */
   createImportJob: (
     vaultKey: string,
-    body: { source: string; filename: string; size: number; exported_at?: string },
+    body: {
+      source: string;
+      filename: string;
+      size: number;
+      /** `File.lastModified`: the time a single export file keeps as its own. */
+      last_modified?: number;
+      exported_at?: string;
+    },
   ) => postJson<ImportJob>(`/api/vaults/${seg(vaultKey)}/import/jobs`, body),
   /** Issue 782: one chunk of the upload at `offset`. 409 carries the job,
    * whose `upload_received` says where the upload stands. */

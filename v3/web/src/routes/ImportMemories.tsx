@@ -235,7 +235,12 @@ function ImportScreen() {
         job.upload_size === file.size &&
         job.source === source
           ? job
-          : await api.createImportJob(vault, { source, filename: file.name, size: file.size });
+          : await api.createImportJob(vault, {
+              source,
+              filename: file.name,
+              size: file.size,
+              last_modified: file.lastModified,
+            });
       setJob(current);
       current = await upload(current, file, choices.sources.chunk_bytes);
       setJob(await api.previewImportJob(current.id));

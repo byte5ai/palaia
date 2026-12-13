@@ -17,7 +17,9 @@ registry, :func:`palaia_hub.app.create_app`):
 * ``GET /api/vaults/import-sources`` — the sources (plus ``auto``), the
   largest import and the chunk size.
 * ``POST /api/vaults/{vault}/import/jobs`` — a new job for an upload:
-  ``{source, exported_at, destination, filename, size}``. Checks the size
+  ``{source, exported_at, destination, filename, size, last_modified}``
+  (``last_modified``: the file's ``File.lastModified``, the time a single
+  export file keeps as its own; without it the file has none). Checks the size
   against the cap and the free disk space first (413 over the cap, 507
   without the space).
 * ``GET /api/vaults/{vault}/import/jobs`` — the memory's jobs, newest first.
@@ -91,6 +93,8 @@ class ImportJobIn(BaseModel):
     destination: Literal["note", "capture"] | None = None
     filename: str = ""
     size: int = Field(ge=0)
+    #: The file's ``File.lastModified``: milliseconds since the epoch.
+    last_modified: int | None = Field(default=None, ge=0, le=253_402_300_799_000)
 
 
 class ImportJobOut(BaseModel):
@@ -180,6 +184,9 @@ def build_import_router(jobs: ImportJobManager) -> APIRouter:
                 destination=body.destination,
                 upload_name=body.filename.strip(),
                 upload_size=body.size,
+                upload_modified=(
+                    body.last_modified / 1000 if body.last_modified is not None else None
+                ),
             )
         except caller_errors as exc:
             raise http_error(exc) from exc

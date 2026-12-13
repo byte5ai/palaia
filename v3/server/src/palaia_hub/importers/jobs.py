@@ -14,8 +14,13 @@ Layout under the jobs root (``<hub home>/import-jobs/<id>/``):
   rewritten atomically after each change;
 - ``upload.part`` — a dashboard upload as it arrives, chunk by chunk;
 - ``files/`` — the staged files, as the import source names them;
+- ``incoming/<n>/`` — batch ``n`` of an import session on its way into
+  ``files/``: its files and ``batch.json``, their records (see below);
 - ``staged-skipped.json`` — entries of an uploaded zip that were not
   unpacked, with the reason, for the report;
+- ``staged-untimed.json`` — the staged files whose source gave no time of
+  their own (a file on disk always has one: the time it was staged, which
+  must not pass for the export's, rc15 review);
 - ``items.jsonl`` and ``pending.json`` — the apply's journal
   (:class:`~.runner.ImportJournal`): the outcomes of the batches written so
   far and the permalinks of the batch being written;
@@ -27,13 +32,60 @@ Layout under the jobs root (``<hub home>/import-jobs/<id>/``):
 update) is started again when the hub starts and continues after the last
 batch it recorded; imports are idempotent by permalink, and the batch that
 was being written is counted as this job's, so nothing is duplicated and
-the final counts equal those of a run that never stopped.
+the final counts equal those of a run that never stopped. The journal
+records outcomes by their position among the mapped notes, so once an
+apply has written notes the job's files and source stay as they are
+(rc15 review: a file added after a failed apply took the place of one
+already written); more files go into a new import.
+
+**Staging is stored before the upload goes** (rc15 review): an uploaded
+zip is removed only after the job records its staged files, and a single
+file is moved into ``files/`` after its records are written, so a stop or
+a full disk anywhere in between leaves either the upload or complete
+staged files, and the job starts again from them. A job ends ``done`` only
+once its report is stored, and its staged files go after that; a failure
+on the way leaves it ``failed``, and starting it again finishes it from
+its journal without writing anything twice.
 
 A job that keeps the hub from running (it stopped while the job ran, again
 and again, without the job getting further: the server running out of
 memory, say) is not started again by itself: after
 :data:`MAX_STALLED_RESTARTS` such restarts it ends as failed, with a
 message, and the user starts it again when the cause is gone.
+
+**A batch counts once it is stored** (rc16 review): a session's batch
+is written aside into ``incoming/<n>/`` first, files and records, and the
+job takes it over by storing ``n`` as its last accepted batch in
+``job.json``; only then are its files moved into ``files/`` and its records
+merged. A batch whose ``n`` the job never stored (a full disk on
+``job.json``, a stop) is removed and never read; one it stored is moved in
+before anything reads the staged files, also after a stop half-way. So an
+import reads exactly the files the job's status counts, replacements
+included.
+
+**One change at a time** (rc16 review): everything that changes a job
+from outside — a chunk of its upload, a batch of its files, its source, a
+preview, a start, a cancel — runs under the job's own lock and to its end,
+even when the caller goes away in between. So the files and the source a
+start reads are the whole set the job took before it, a file sent while
+it starts is either in that set or refused (the job is no longer open),
+and a cancel never meets a staging still writing.
+
+**A state is shown only once it is stored** (rc16 review): every change
+of a job is written to ``job.json`` first; when that write fails (a full
+disk), or the change is refused half-way, the job is put back to its last
+published state and the caller gets the error, so a start that could not
+store "queued" leaves the job as it was, to be started again once there
+is room. A worker that ends always leaves its job at rest (open, failed,
+done); if even that cannot be stored, the job is still at rest in this
+hub — that rest is its published state, the one a later failed change
+returns to — while the stored state still says the import is under way,
+so the hub's next start continues it.
+
+**One job never stops the hub**: the hub's start takes up each job on its
+own; a job whose folder cannot be read or cleaned up (leftover files the
+hub may not delete, say) is logged, put at rest, and the hub starts with
+the others.
 
 **One bad item never stops the job.** The import core reports an item it
 cannot map or write as skipped, with its reason, and goes on; the job
@@ -65,6 +117,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import copy
 import dataclasses
 import json
 import logging
@@ -74,7 +127,7 @@ import shutil
 import threading
 import time
 import zipfile
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -85,8 +138,10 @@ from .items import (
     ImportLimitError,
     ImportLimits,
     LoadResult,
+    UnsafePathError,
     extract_zip,
     items_from_directory,
+    normalize_item_path,
 )
 from .models import Destination, ImportedItem, ImportOptions, ImportReport, SkippedItem
 from .registry import AUTO, AmbiguousSourceError, LoaderFilter, get_source
@@ -130,12 +185,15 @@ MAX_CHUNK_BYTES = 8 * 1024 * 1024
 _UPLOAD = "upload.part"
 _FILES = "files"
 _STAGED_SKIPPED = "staged-skipped.json"
+_UNTIMED = "staged-untimed.json"
 _ITEMS = "items.jsonl"
 _PENDING = "pending.json"
 _PREVIEW = "preview.json"
 _REPORT = "report.json"
 _WORK = "work"
 _JOB = "job.json"
+_INCOMING = "incoming"
+_BATCH = "batch.json"
 
 
 class ImportJobError(ValueError):
@@ -153,6 +211,23 @@ class InsufficientDiskError(ImportJobError):
 
 #: Reports the end of a job to the user: ``(title, body)``.
 Notify = Callable[[str, str], object]
+
+
+async def _to_end[T](work: Awaitable[T]) -> T:
+    """Await ``work`` to its end even when the caller is cancelled (the
+    cancellation is raised once it ended): a change of a job or a write to
+    its folder never stops half-way, and a thread is never left writing
+    after its lock was released."""
+    task = asyncio.ensure_future(work)
+    cancelled = False
+    while not task.done():
+        try:
+            await asyncio.wait({task})
+        except asyncio.CancelledError:
+            cancelled = True
+    if cancelled:
+        raise asyncio.CancelledError
+    return task.result()
 
 
 @dataclass
@@ -178,10 +253,19 @@ class ImportJob:
     upload_name: str = ""
     upload_size: int = 0
     upload_received: int = 0
+    #: When the uploaded file last changed, in seconds since the epoch, as
+    #: the browser knows it (``File.lastModified``); ``None`` when unknown.
+    #: A single uploaded file has this time as its own; a zip's entries
+    #: carry theirs.
+    upload_modified: float | None = None
     #: Files staged (unpacked upload, or session batches) and their bytes.
     staged: bool = False
     staged_files: int = 0
     staged_bytes: int = 0
+    #: The last batch of an import session the job took over: a batch
+    #: ``incoming/<n>`` counts only while ``n`` is at most this (see the
+    #: module doc).
+    batches: int = 0
     #: Progress of the running preview or apply: items decided / total.
     done: int = 0
     total: int = 0
@@ -314,6 +398,13 @@ class ImportJobManager:
         self.batch_size = batch_size
         self._free_bytes = free_bytes or (lambda path: shutil.disk_usage(path).free)
         self._jobs: dict[str, ImportJob] = {}
+        #: Each job's last published state: what :meth:`_save` stored, or
+        #: the rest :meth:`_rest` put it at when that could not be stored.
+        #: A change that fails puts the job back to it (``job.json`` may
+        #: still hold an earlier state, the one the hub's next start reads).
+        self._published: dict[str, ImportJob] = {}
+        #: One lock per job: changes from outside run one at a time.
+        self._locks: dict[str, asyncio.Lock] = {}
         self._tasks: dict[str, asyncio.Task[None]] = {}
         self._apply_lock = asyncio.Lock()
         self._loaded = False
@@ -326,20 +417,52 @@ class ImportJobManager:
     # ------------------------------------------------------------ lifecycle
 
     async def start(self) -> None:
-        """Load the stored jobs and resume the ones the hub stopped in."""
+        """Load the stored jobs and resume the ones the hub stopped in.
+
+        Each job is taken up on its own: one that fails here (its folder
+        cannot be read or cleaned up) is logged and put at rest, and the
+        hub starts with the others."""
         self._load()
         for job in list(self._jobs.values()):
-            if job.state == "previewing":
-                # A preview writes nothing: it is simply asked for again.
-                job.state = "open"
-                self._save(job)
-            elif job.state in ("queued", "running"):
-                if job.state == "running" and self._stalled(job):
-                    continue
-                job.state = "queued"
-                self._save(job)
-                logger.info("resuming import job %s into %r", job.id, job.vault)
-                self._spawn(job, dry_run=False)
+            try:
+                await self._take_up(job)
+            except Exception as exc:  # noqa: BLE001 - one job never stops the hub
+                logger.exception(
+                    "could not take up import job %s at the hub's start; starting without it",
+                    job.id,
+                )
+                if job.state in ("previewing", "queued", "running") and job.id not in self._tasks:
+                    # No worker runs for it: at rest, for the user to start again.
+                    job.state = "open" if job.state == "previewing" else "failed"
+                    job.error = (
+                        f"palaia could not take this import up again when it started: "
+                        f"{exc}. Fix: start it again in Memories › Import; it continues "
+                        f"where it stopped."
+                    )
+                    self._rest(job)
+
+    async def _take_up(self, job: ImportJob) -> None:
+        """What the hub's start does for ``job`` (see :meth:`start`)."""
+        if job.state in FINAL_STATES:
+            # The hub stopped between storing the end and removing the
+            # staged files: they only take room.
+            await self._drop_leftovers(job)
+            return
+        # A batch the job took over is moved in, one it never took goes.
+        await asyncio.to_thread(self._settle, job)
+        if job.state == "previewing":
+            # A preview writes nothing: it is simply asked for again.
+            job.state = "open"
+            self._rest(job)
+        elif job.state in ("queued", "running"):
+            if job.state == "running" and self._stalled(job):
+                return
+            job.state = "queued"
+            # Not stored (a full disk): the job still resumes, and its
+            # worker ends it as failed if the disk is still full.
+            self._rest(job)
+            logger.info("resuming import job %s into %r", job.id, job.vault)
+            self._spawn(job, dry_run=False)
 
     def _stalled(self, job: ImportJob) -> bool:
         """Count a restart of the hub during ``job``'s apply; end the job as
@@ -365,7 +488,7 @@ class ImportJobManager:
             f"start the import again by itself."
         )
         job.finished_at = _now()
-        self._save(job)
+        self._rest(job)
         self._tell(
             "Import stopped",
             f"The import of {job.origin} into the memory {job.vault!r} stopped: {job.error} "
@@ -390,14 +513,15 @@ class ImportJobManager:
         self.root.mkdir(parents=True, exist_ok=True)
         for folder in sorted(self.root.iterdir()):
             path = folder / _JOB
-            if not path.is_file():
-                continue
             try:
+                if not path.is_file():
+                    continue
                 job = ImportJob.from_json(json.loads(path.read_text(encoding="utf-8")))
             except (OSError, ValueError, TypeError):
                 logger.warning("ignoring unreadable import job %s", folder.name)
                 continue
             self._jobs[job.id] = job
+            self._published[job.id] = copy.deepcopy(job)
 
     # ------------------------------------------------------------- queries
 
@@ -449,6 +573,7 @@ class ImportJobManager:
         consolidation: str | None = None,
         upload_name: str = "",
         upload_size: int = 0,
+        upload_modified: float | None = None,
     ) -> ImportJob:
         """A new open job; for an upload, after checking its size against
         the caps and the free disk space."""
@@ -482,11 +607,17 @@ class ImportJobManager:
             created_at=_now(),
             upload_name=upload_name,
             upload_size=upload_size,
+            upload_modified=upload_modified,
         )
         folder = self._folder(job)
         (folder / _FILES).mkdir(parents=True)
+        try:
+            self._save(job)
+        except BaseException:
+            # Never stored, so never shown: nothing of it stays.
+            shutil.rmtree(folder, ignore_errors=True)
+            raise
         self._jobs[job.id] = job
-        self._save(job)
         if transport == "upload":
             self._claim(job.id, upload_size, lapses=True)
         return job
@@ -500,6 +631,9 @@ class ImportJobManager:
         (the answer names where it stands, so the browser resumes there); a
         chunk sent again that is already in is acknowledged.
         """
+        return await _to_end(self._locked(job_id, self._receive_chunk, offset, data))
+
+    async def _receive_chunk(self, job_id: str, offset: int, data: bytes) -> ImportJob:
         job = self.get(job_id)
         if job.transport != "upload" or job.state not in OPEN_STATES or job.staged:
             raise ImportJobError(f"import job {job_id} takes no more upload data")
@@ -537,13 +671,29 @@ class ImportJobManager:
 
     async def add_files(self, job_id: str, load: LoadResult) -> ImportJob:
         """Stage one batch of an import session (files already checked by
-        the batch loader). A file sent again replaces its earlier copy."""
+        the batch loader). A file sent again replaces its earlier copy.
+
+        A start that comes while the batch is staged waits for it; a batch
+        that comes once the job started is refused."""
+        return await _to_end(self._locked(job_id, self._add_files, load))
+
+    async def _add_files(self, job_id: str, load: LoadResult) -> ImportJob:
         job = self.get(job_id)
         if job.transport != "session" or job.state not in OPEN_STATES:
             raise ImportJobError(
                 f"import job {job_id} takes no more files (it is {job.state}). Fix: open a "
                 f"new import session for more files."
             )
+        if self._has_written(job):
+            raise ImportJobError(
+                f"import job {job_id} has written notes into the memory already, so its files "
+                f"cannot change any more. Fix: start it again to finish it (it continues where "
+                f"it stopped), then open a new import session for the other files."
+            )
+        folder = self._folder(job)
+        # A batch taken over before is in ``files/`` before this one is
+        # weighed against it.
+        await asyncio.to_thread(self._settle, job)
         incoming = sum(item.size for item in load.items)
         if job.staged_bytes + incoming > self.limits.max_total_bytes:
             raise ImportLimitError(
@@ -552,37 +702,35 @@ class ImportJobManager:
             )
         # The batch itself, and what a run of the whole session will write.
         self._check_disk(incoming + (job.staged_bytes + incoming) * _RUN_FACTOR, job)
-        folder = self._folder(job)
+        number = job.batches + 1
+        batch = folder / _INCOMING / str(number)
 
         def stage() -> tuple[int, int]:
-            files = folder / _FILES
-            for item in load.items:
-                target = files / item.path
-                target.parent.mkdir(parents=True, exist_ok=True)
-                temp = target.with_name(f".{target.name}.part")
-                with item.open() as source, temp.open("wb") as out:
-                    shutil.copyfileobj(source, out)
-                if item.mtime is not None:
-                    stamp = item.mtime.timestamp()
-                    os.utime(temp, (stamp, stamp))
-                temp.replace(target)
-            if load.skipped:
-                skipped = _read_skipped(folder)
-                known = {entry.source_path for entry in skipped}
-                skipped.extend(entry for entry in load.skipped if entry.source_path not in known)
-                _write_json(folder / _STAGED_SKIPPED, [dataclasses.asdict(s) for s in skipped])
-            count = 0
-            size = 0
-            for path in files.rglob("*"):
-                if path.is_file():
-                    count += 1
-                    size += path.stat().st_size
-            return count, size
+            # Aside first (see the module doc): nothing of the batch is read
+            # before the job stored it as taken over.
+            shutil.rmtree(batch, ignore_errors=True)  # an attempt never taken over
+            try:
+                return _stage_batch(folder, batch, load)
+            except BaseException:
+                _discard_batch(batch)
+                raise
 
         job.staged_files, job.staged_bytes = await asyncio.to_thread(stage)
+        job.batches = number
         job.staged = True
         job.preview_counts = None
-        self._save(job)
+        try:
+            self._save(job)
+        except BaseException:
+            # Not taken over: the batch goes, the job counts what it had.
+            await asyncio.to_thread(_discard_batch, batch)
+            raise
+        try:
+            await asyncio.to_thread(self._settle, job)
+        except OSError:
+            # Taken over all the same: it is moved in before the staged
+            # files are read next (that read fails while this does).
+            logger.exception("could not move batch %d of import job %s into place", number, job.id)
         return job
 
     def _stage_upload(self, job: ImportJob) -> None:
@@ -592,6 +740,13 @@ class ImportJobManager:
         the disk, and every piece is checked again as it is written; a zip
         that does not fit leaves nothing unpacked behind (the upload stays,
         so the job can be started again once there is room).
+
+        The staging's records are written first, then the job records the
+        staged files, and only then does the upload go (a single file is
+        moved into ``files/`` before the job records it: the move is
+        atomic, and a job that finds no upload but staged files takes them
+        as staged). A stop or a failed write anywhere in between therefore
+        leaves the upload or complete staged files, never neither.
         """
         if job.staged or job.transport != "upload":
             return
@@ -603,9 +758,32 @@ class ImportJobManager:
         folder = self._folder(job)
         upload = folder / _UPLOAD
         files = folder / _FILES
+        if upload.exists():
+            self._unpack_upload(job, upload, files)
+        elif not any(path.is_file() for path in files.rglob("*")):
+            raise ImportJobError(
+                "the uploaded file is no longer on the palaia server. Fix: start a new import "
+                "and upload the file again."
+            )
+        count = 0
+        size = 0
+        for path in files.rglob("*"):
+            if path.is_file():
+                count += 1
+                size += path.stat().st_size
+        job.staged, job.staged_files, job.staged_bytes = True, count, size
+        self._save(job)
+        upload.unlink(missing_ok=True)
+
+    def _unpack_upload(self, job: ImportJob, upload: Path, files: Path) -> None:
+        """Stage the upload's files and their records (see :meth:`_stage_upload`)."""
+        folder = self._folder(job)
         wants = None if job.source == AUTO else LoaderFilter(get_source(job.source))
         skipped: list[SkippedItem] = []
-        if zipfile.is_zipfile(upload):
+        untimed: list[str] = []
+        name = Path(job.upload_name or "upload").name or "upload"
+        is_zip = zipfile.is_zipfile(upload)
+        if is_zip:
 
             def budget(declared: int) -> None:
                 self._check_disk(declared, job)
@@ -615,9 +793,18 @@ class ImportJobManager:
                 self._check_disk(remaining, job)
                 self._claim(job.id, remaining)
 
+            # What an earlier attempt unpacked before it stopped goes first.
+            shutil.rmtree(files, ignore_errors=True)
+            files.mkdir(parents=True, exist_ok=True)
             try:
                 skipped = extract_zip(
-                    upload, files, limits=self.limits, wants=wants, budget=budget, guard=guard
+                    upload,
+                    files,
+                    limits=self.limits,
+                    wants=wants,
+                    budget=budget,
+                    guard=guard,
+                    untimed=untimed,
                 )
             except BaseException:
                 # Nothing half-unpacked stays: it would only take room.
@@ -626,35 +813,35 @@ class ImportJobManager:
                 raise
             finally:
                 self._claim(job.id, 0)
-            upload.unlink()
-        else:
-            name = Path(job.upload_name or "upload").name or "upload"
-            upload.replace(files / name)
+        elif job.upload_modified is None:
+            untimed.append(name)
         if wants is not None:
             skipped.extend(wants.add_left_out(LoadResult()).skipped)
         _write_json(folder / _STAGED_SKIPPED, [dataclasses.asdict(s) for s in skipped])
-        count = 0
-        size = 0
-        for path in files.rglob("*"):
-            if path.is_file():
-                count += 1
-                size += path.stat().st_size
-        job.staged, job.staged_files, job.staged_bytes = True, count, size
+        _write_json(folder / _UNTIMED, sorted(untimed))
+        if not is_zip:
+            if job.upload_modified is not None:
+                os.utime(upload, (job.upload_modified, job.upload_modified))
+            upload.replace(files / name)
 
     # ---------------------------------------------------------- run control
 
     async def preview(self, job_id: str, *, source: str | None = None) -> ImportJob:
         """Start a dry run of the whole staged set (in the background);
         ``source`` replaces the job's source first."""
+        return await _to_end(self._locked(job_id, self._preview, source))
+
+    async def _preview(self, job_id: str, source: str | None) -> ImportJob:
         job = self.get(job_id)
         self._require_open(job)
-        self._set_source(job, source)
-        self._require_files(job)
-        job.state = "previewing"
-        job.error = None
-        job.candidates = None
-        job.done = job.total = 0
-        self._save(job)
+        with self._published_on_failure(job):
+            self._set_source(job, source)
+            self._require_files(job)
+            job.state = "previewing"
+            job.error = None
+            job.candidates = None
+            job.done = job.total = 0
+            self._save(job)
         self._spawn(job, dry_run=True)
         return job
 
@@ -662,20 +849,26 @@ class ImportJobManager:
         self, job_id: str, *, source: str | None = None, consolidation: str | None = None
     ) -> ImportJob:
         """Queue the job's apply; it runs in the background and survives a
-        hub restart."""
+        hub restart. The job's files and source are frozen from here on."""
+        return await _to_end(self._locked(job_id, self._start_apply, source, consolidation))
+
+    async def _start_apply(
+        self, job_id: str, source: str | None, consolidation: str | None
+    ) -> ImportJob:
         job = self.get(job_id)
         self._require_open(job)
-        self._set_source(job, source)
-        self._require_files(job)
-        if job.transport == "upload":
-            await asyncio.to_thread(self._stage_upload, job)
-        need = self._run_need(job, dry_run=False)
-        self._check_disk(need, job)
-        if consolidation is not None:
-            job.consolidation = consolidation
-        job.state = "queued"
-        job.error = None
-        self._save(job)
+        with self._published_on_failure(job):
+            self._set_source(job, source)
+            self._require_files(job)
+            if job.transport == "upload":
+                await asyncio.to_thread(self._stage_upload, job)
+            need = self._run_need(job, dry_run=False)
+            self._check_disk(need, job)
+            if consolidation is not None:
+                job.consolidation = consolidation
+            job.state = "queued"
+            job.error = None
+            self._save(job)
         self._claim(job.id, need)
         self._spawn(job, dry_run=False)
         return job
@@ -685,23 +878,38 @@ class ImportJobManager:
 
         Notes an apply wrote stay in the memory (they are ordinary notes,
         and deleting is the user's call)."""
+        return await _to_end(self._locked(job_id, self._cancel))
+
+    async def _cancel(self, job_id: str) -> ImportJob:
         job = self.get(job_id)
+        if job.state == "previewing":
+            # Its worker reads the files and writes its spill in threads
+            # that a cancel cannot stop: they would meet the removal.
+            raise ImportJobError(
+                "a preview of this import is running. Fix: cancel the import once the "
+                "preview is done."
+            )
         if job.state in ("queued", "running"):
             raise ImportJobError(
                 "an import that is running cannot be cancelled; it stops by itself when it "
                 "is done, and what it wrote can be deleted afterwards."
             )
-        task = self._tasks.pop(job.id, None)
-        if task is not None:
-            task.cancel()
-        self._claim(job.id, 0)
-        folder = self._folder(job)
-        await asyncio.to_thread(_drop_staging, folder)
         if job.state not in FINAL_STATES:
+            # Stored before the files go: a failed write leaves the job as
+            # it was, with its files.
             job.state = "cancelled"
             job.finished_at = _now()
-        self._save(job)
+            self._save(job)
+        self._claim(job.id, 0)
+        await self._drop_leftovers(job)
         return job
+
+    async def _locked[T](self, job_id: str, change: Callable[..., Awaitable[T]], *args: Any) -> T:
+        """Run ``change(job_id, *args)`` under the job's lock."""
+        self.get(job_id)  # an unknown job fails here, before a lock is made
+        lock = self._locks.setdefault(job_id, asyncio.Lock())
+        async with lock:
+            return await change(job_id, *args)
 
     def _set_source(self, job: ImportJob, source: str | None) -> None:
         if source is None or source == job.source:
@@ -713,8 +921,21 @@ class ImportJobManager:
                 "the upload is unpacked already, so its source cannot change. Fix: start a "
                 "new import with the source chosen."
             )
+        if self._has_written(job):
+            raise ImportJobError(
+                "this import has written notes into the memory already, so its source cannot "
+                "change. Fix: start it again with its source to finish it, then open a new "
+                "import for the other source."
+            )
         job.source = source
         job.preview_counts = None
+
+    def _has_written(self, job: ImportJob) -> bool:
+        """Whether an apply of ``job`` recorded or began a batch: from then
+        on its resume relies on the same files and source (see the module
+        doc)."""
+        folder = self._folder(job)
+        return (folder / _ITEMS).exists() or (folder / _PENDING).exists()
 
     def _require_files(self, job: ImportJob) -> None:
         if job.transport == "upload" and job.upload_received < job.upload_size:
@@ -754,7 +975,10 @@ class ImportJobManager:
         folder = self._folder(job)
         try:
             if job.transport == "upload":
-                await asyncio.to_thread(self._stage_upload, job)
+                # To its end even when the run is cancelled (the hub
+                # stopping): the staging thread goes on regardless, and the
+                # run's state is stored only once it ended.
+                await _to_end(asyncio.to_thread(self._stage_upload, job))
             # Checked again when the run really starts: an apply may have
             # waited for another one, a resumed one was checked by nobody.
             need = self._run_need(job, dry_run=dry_run)
@@ -802,11 +1026,28 @@ class ImportJobManager:
                 journal=None if dry_run else _Journal(folder),
                 disk_guard=guard,
             )
+            job.detected_source = report.source
+            if dry_run:
+                await asyncio.to_thread(_write_json, folder / _PREVIEW, report.to_json())
+                job.preview_counts = _counts(report)
+                job.done = job.total
+                job.state = "open"
+                self._rest(job)
+                return
+            # The report, then "done", then the staged files go: a failed
+            # write before "done" is stored leaves a failed job, and starting
+            # it again finishes it from its journal (rc15 review).
+            await asyncio.to_thread(_write_json, folder / _REPORT, report.to_json())
+            job.counts = _counts(report)
+            job.done = job.total
+            job.state = "done"
+            job.finished_at = _now()
+            self._save(job)
         except asyncio.CancelledError:
             # The hub is stopping: an apply resumes at the next start, a
             # preview is asked for again.
             job.state = "open" if dry_run else "queued"
-            self._save(job)
+            self._rest(job)
             raise
         except Exception as exc:  # noqa: BLE001 - every failure ends up in the job
             logger.exception("import job %s into %r failed", job.id, job.vault)
@@ -819,7 +1060,9 @@ class ImportJobManager:
                 ]
             if not dry_run:
                 job.finished_at = _now()
-            self._save(job)
+            # No worker runs any more, whether this is stored or not (when
+            # not, the stored state resumes the import at the next start).
+            self._rest(job)
             if not dry_run:
                 self._tell(
                     "Import stopped",
@@ -830,21 +1073,11 @@ class ImportJobManager:
             return
         finally:
             self._claim(job.id, 0)
-        job.detected_source = report.source
-        job.done = job.total
         if dry_run:
-            await asyncio.to_thread(_write_json, folder / _PREVIEW, report.to_json())
-            job.preview_counts = _counts(report)
-            job.state = "open"
-            self._save(job)
             return
-        await asyncio.to_thread(_write_json, folder / _REPORT, report.to_json())
-        await asyncio.to_thread(_drop_staging, folder)
-        job.counts = _counts(report)
-        job.state = "done"
-        job.finished_at = _now()
-        self._save(job)
+        await self._drop_leftovers(job)
         counts = job.counts
+        assert counts is not None
         self._tell(
             "Import finished",
             f"{job.origin} into the memory {job.vault!r}: {counts['created']} new, "
@@ -854,11 +1087,19 @@ class ImportJobManager:
         )
 
     def _load_staged(self, job: ImportJob, folder: Path) -> LoadResult:
+        self._settle(job)  # the batches the job took over, all of them
         wants = None if job.source == AUTO else LoaderFilter(get_source(job.source))
         load = items_from_directory(folder / _FILES, limits=self.limits, wants=wants, lazy=True)
         if wants is not None:
             wants.add_left_out(load)
         load.skipped[:0] = _read_skipped(folder)
+        untimed = _read_untimed(folder)
+        if untimed:
+            # Its staging time is no time of the file's own.
+            load.items = [
+                dataclasses.replace(item, mtime=None) if item.path in untimed else item
+                for item in load.items
+            ]
         return load
 
     # --------------------------------------------------------------- helpers
@@ -911,8 +1152,77 @@ class ImportJobManager:
         return self.root / job.id
 
     def _save(self, job: ImportJob) -> None:
+        """Store ``job``; when that fails, put it back to its last published
+        state and raise: a change is shown only once it is stored (see the
+        module doc)."""
+        before = job.updated_at
         job.updated_at = _now()
-        _write_json(self._folder(job) / _JOB, job.to_json())
+        try:
+            _write_json(self._folder(job) / _JOB, job.to_json())
+        except BaseException:
+            if job.id in self._published:
+                self._restore(job)
+            else:
+                job.updated_at = before
+            raise
+        self._published[job.id] = copy.deepcopy(job)
+
+    def _restore(self, job: ImportJob) -> None:
+        """Put ``job`` back to its last published state."""
+        published = self._published[job.id]
+        for item in dataclasses.fields(ImportJob):
+            setattr(job, item.name, copy.deepcopy(getattr(published, item.name)))
+
+    @contextlib.contextmanager
+    def _published_on_failure(self, job: ImportJob) -> Iterator[None]:
+        """A change of an open job that is refused or fails half-way (a
+        source set, then the files found incomplete, say) leaves the job as
+        last published, with what it stored on the way."""
+        try:
+            yield
+        except BaseException:
+            self._restore(job)
+            raise
+
+    def _rest(self, job: ImportJob) -> None:
+        """Store ``job`` at rest, as a worker leaves it or the hub's start
+        finds it: when that fails, the job still is at rest in this hub (no
+        worker runs for it) — its published state, the one a later failed
+        change returns to — and the error is logged."""
+        wanted = copy.copy(job)
+        try:
+            self._save(job)
+        except Exception:  # noqa: BLE001 - the stored state stays as it was
+            logger.exception("could not store the state of import job %s", job.id)
+            for item in dataclasses.fields(ImportJob):
+                setattr(job, item.name, getattr(wanted, item.name))
+            self._published[job.id] = copy.deepcopy(job)
+
+    def _settle(self, job: ImportJob) -> None:
+        """Move the session batches ``job`` took over into ``files/`` and
+        remove the ones it never took (see the module doc). Safe to repeat:
+        a move cut off half-way is finished by the next call."""
+        incoming = self._folder(job) / _INCOMING
+        if not incoming.is_dir():
+            return
+        for batch in sorted(incoming.iterdir(), key=_batch_order):
+            number = _batch_number(batch.name)
+            if number is None or number > job.batches:
+                if batch.is_dir() and not batch.is_symlink():
+                    shutil.rmtree(batch)
+                else:
+                    batch.unlink()
+                continue
+            _take_over(self._folder(job), batch)
+        incoming.rmdir()
+
+    async def _drop_leftovers(self, job: ImportJob) -> None:
+        """Remove what only the run needed; a file the hub cannot remove is
+        logged and left (it only takes room)."""
+        try:
+            await asyncio.to_thread(_drop_staging, self._folder(job))
+        except OSError:
+            logger.exception("could not remove the staged files of import job %s", job.id)
 
     def _tell(self, title: str, body: str) -> None:
         if self._notify is None:
@@ -931,11 +1241,121 @@ def _read_skipped(folder: Path) -> list[SkippedItem]:
     return [SkippedItem(**entry) for entry in raw]
 
 
+def _read_untimed(folder: Path) -> set[str]:
+    """The staged files recorded without a time of their own, as item paths."""
+    try:
+        raw = json.loads((folder / _UNTIMED).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return set()
+    paths: set[str] = set()
+    for path in raw:
+        with contextlib.suppress(UnsafePathError):
+            paths.add(normalize_item_path(str(path)))
+    return paths
+
+
 def _drop_staging(folder: Path) -> None:
     """Remove what only the run needed; the job, journal and reports stay."""
-    for name in (_FILES, _WORK):
+    for name in (_FILES, _WORK, _INCOMING):
         shutil.rmtree(folder / name, ignore_errors=True)
     (folder / _UPLOAD).unlink(missing_ok=True)
+
+
+def _discard_batch(batch: Path) -> None:
+    """Remove a batch the job did not take over (and ``incoming/`` once empty)."""
+    shutil.rmtree(batch, ignore_errors=True)
+    with contextlib.suppress(OSError):
+        batch.parent.rmdir()
+
+
+def _batch_number(name: str) -> int | None:
+    return int(name) if name.isdigit() else None
+
+
+def _batch_order(path: Path) -> tuple[int, str]:
+    number = _batch_number(path.name)
+    return (-1 if number is None else number, path.name)
+
+
+def _staged_sizes(files: Path) -> dict[str, int]:
+    """Every staged file under ``files`` as item path -> size."""
+    sizes: dict[str, int] = {}
+    if files.is_dir():
+        for path in files.rglob("*"):
+            if path.is_file():
+                sizes[path.relative_to(files).as_posix()] = path.stat().st_size
+    return sizes
+
+
+def _stage_batch(folder: Path, batch: Path, load: LoadResult) -> tuple[int, int]:
+    """Write ``load`` aside into ``batch`` (its files and records) and return
+    the job's staged files and bytes once it is taken over."""
+    sizes = _staged_sizes(folder / _FILES)
+    paths = set(sizes) | {item.path for item in load.items}
+    parents: set[str] = set()
+    for path in paths:
+        parts = path.split("/")
+        parents.update("/".join(parts[:end]) for end in range(1, len(parts)))
+    clash = sorted(parents & paths)
+    if clash:
+        raise ImportJobError(
+            f"the file {clash[0]!r} and a folder of the same name are both in this import. "
+            f"Fix: leave one of them out or rename it, then send the batch again."
+        )
+    files = batch / _FILES
+    for item in load.items:
+        target = files / item.path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with item.open() as source, target.open("wb") as out:
+            shutil.copyfileobj(source, out)
+        if item.mtime is not None:
+            stamp = item.mtime.timestamp()
+            os.utime(target, (stamp, stamp))
+        sizes[item.path] = target.stat().st_size
+    _write_json(
+        batch / _BATCH,
+        {
+            "untimed": sorted({item.path for item in load.items if item.mtime is None}),
+            "timed": sorted({item.path for item in load.items if item.mtime is not None}),
+            "skipped": [dataclasses.asdict(entry) for entry in load.skipped],
+        },
+    )
+    return len(sizes), sum(sizes.values())
+
+
+def _take_over(folder: Path, batch: Path) -> None:
+    """Move a batch the job took over into ``files/`` and merge its records;
+    the batch folder goes last, so a stop half-way is finished by the next
+    call. A batch whose records cannot be read counts as without times."""
+    moved = batch / _FILES
+    try:
+        record = json.loads((batch / _BATCH).read_text(encoding="utf-8"))
+        untimed_in = {normalize_item_path(str(path)) for path in record.get("untimed", [])}
+        timed_in = {normalize_item_path(str(path)) for path in record.get("timed", [])}
+        skipped_in = [SkippedItem(**entry) for entry in record.get("skipped", [])]
+    except (OSError, ValueError, TypeError, AttributeError, UnsafePathError):
+        untimed_in = set(_staged_sizes(moved))
+        timed_in = set()
+        skipped_in = []
+    untimed = _read_untimed(folder)
+    merged = (untimed | untimed_in) - timed_in
+    if merged != untimed:
+        _write_json(folder / _UNTIMED, sorted(merged))
+    if skipped_in:
+        skipped = _read_skipped(folder)
+        known = {entry.source_path for entry in skipped}
+        fresh = [entry for entry in skipped_in if entry.source_path not in known]
+        if fresh:
+            skipped.extend(fresh)
+            _write_json(folder / _STAGED_SKIPPED, [dataclasses.asdict(s) for s in skipped])
+    files = folder / _FILES
+    if moved.is_dir():
+        for path in sorted(moved.rglob("*")):
+            if path.is_file() and not path.is_symlink():
+                target = files / path.relative_to(moved)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                path.replace(target)
+    shutil.rmtree(batch)
 
 
 __all__ = [

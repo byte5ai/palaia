@@ -84,6 +84,33 @@ SECRETS_DB_NAME = "secrets.sqlite3"
 #: The Fernet key that store is encrypted under, in the same home.
 SECRETS_KEY_NAME = "secrets.key"
 
+#: Name prefixes of the secrets an owner-only feature keeps here: the access
+#: token of each vault's git push (issue #438, ``vault-remote.<vault>``),
+#: entered only through the owner-only Backups screen. Everything else in
+#: this store (an external server's key, a Telegram bot token, an add-on's
+#: setting) belongs to a surface the ``locked`` posture opens to everyone on
+#: the private network; these do not. So the store itself keeps them apart:
+#: :meth:`SecretStore.put`, :meth:`~SecretStore.get` and
+#: :meth:`~SecretStore.delete` touch one only when the caller says it acts
+#: for the owner (``owner_only=True``) — the vault push, and ``/api/secrets``
+#: after it has checked the owner's session. Any other reader (an external
+#: server or a bot configured to name such a secret) finds nothing.
+OWNER_ONLY_SECRET_PREFIXES: tuple[str, ...] = ("vault-remote.",)
+
+
+def is_owner_only_secret(name: str) -> bool:
+    """Whether ``name`` belongs to an owner-only feature."""
+    return name.startswith(OWNER_ONLY_SECRET_PREFIXES)
+
+
+def _refuse_owner_only(name: str, owner_only: bool) -> None:
+    if is_owner_only_secret(name) and not owner_only:
+        raise SecretStoreError(
+            f"{name!r} is the access token of a vault's git push. Only a signed-in "
+            "owner changes it, on the Backups screen."
+        )
+
+
 #: Secret names are operator-chosen identifiers that travel through URLs
 #: (``PUT /api/secrets/{name}``) and into ``config.yaml`` as plain
 #: references. Narrow, boring charset — a bad name is a loud error, never
@@ -294,13 +321,15 @@ class SecretStore:
 
     # ------------------------------------------------------------------ API
 
-    def put(self, name: str, value: str) -> SecretInfo:
+    def put(self, name: str, value: str, *, owner_only: bool = False) -> SecretInfo:
         """Store (or replace) the secret called ``name``.
 
         Returns the metadata a caller may safely echo back — never the
-        value it just wrote.
+        value it just wrote. A name of an owner-only feature
+        (:data:`OWNER_ONLY_SECRET_PREFIXES`) needs ``owner_only=True``.
         """
         validate_secret_name(name)
+        _refuse_owner_only(name, owner_only)
         if not value:
             raise SecretStoreError(
                 f"secret {name!r} would be empty. Fix: send the actual value, or "
@@ -324,8 +353,12 @@ class SecretStore:
         assert info is not None  # just written
         return info
 
-    def get(self, name: str) -> str | None:
+    def get(self, name: str, *, owner_only: bool = False) -> str | None:
         """Decrypt and return the secret called ``name``, or ``None``.
+
+        A secret of an owner-only feature (:data:`OWNER_ONLY_SECRET_PREFIXES`)
+        is ``None`` unless the caller is that feature (``owner_only=True``):
+        an external server or bot that names one gets nothing to send.
 
         **In-process callers only** — see this module's docstring. The only
         consumers in this repository are
@@ -337,6 +370,8 @@ class SecretStore:
         A credential's values are not secrets in this sense and never read
         here (:meth:`credential_values`).
         """
+        if is_owner_only_secret(name) and not owner_only:
+            return None
         with self._lock:
             row = self._conn.execute(
                 "SELECT ciphertext FROM secrets WHERE name = ?", (name,)
@@ -355,8 +390,12 @@ class SecretStore:
                 "database was copied without its key)."
             ) from exc
 
-    def delete(self, name: str) -> bool:
-        """Remove the secret called ``name``. ``True`` if it existed."""
+    def delete(self, name: str, *, owner_only: bool = False) -> bool:
+        """Remove the secret called ``name``. ``True`` if it existed.
+
+        A name of an owner-only feature needs ``owner_only=True``.
+        """
+        _refuse_owner_only(name, owner_only)
         with self._lock, self._conn:
             cursor = self._conn.execute("DELETE FROM secrets WHERE name = ?", (name,))
         deleted = cursor.rowcount > 0
@@ -484,12 +523,14 @@ class SecretStore:
 
 __all__ = [
     "CREDENTIAL_VALUES_TABLE",
+    "OWNER_ONLY_SECRET_PREFIXES",
     "SECRETS_DB_NAME",
     "SECRETS_KEY_NAME",
     "SecretInfo",
     "SecretStore",
     "SecretStoreError",
     "holds_credential_values",
+    "is_owner_only_secret",
     "load_or_create_key",
     "validate_secret_name",
 ]

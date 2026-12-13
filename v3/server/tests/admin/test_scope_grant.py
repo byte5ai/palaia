@@ -19,6 +19,7 @@ import pytest
 from auth._asgi_mcp_client import mcp_client_transport
 from fastapi.testclient import TestClient
 from fastmcp import Client
+from signed_in_owner import SignedInOwner
 
 from palaia_hub.app import create_app
 from palaia_hub.auth.store import TokenError, TokenRevokedError, TokenStore
@@ -32,8 +33,11 @@ PROFILE_URL = "https://testserver/mcp/default/"
 
 
 def _client(tmp_path: Path) -> tuple[TestClient, TokenStore]:
+    """The token routes as the signed-in owner uses them: granting
+    ``hub:admin`` needs that session (``tests/security/test_owner_only_grants.py``
+    proves who else is refused)."""
     store = TokenStore(home=tmp_path)
-    return TestClient(create_app(HubConfig(), token_store=store)), store
+    return TestClient(SignedInOwner(create_app(HubConfig(), token_store=store))), store
 
 
 @pytest.mark.parametrize(

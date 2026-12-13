@@ -17,7 +17,11 @@ Everything for devices is under `/gateway/v1/`, with JSON bodies. In Cloud
 and Open mode a device reaches it through the cloud entry over HTTPS
 (`/gateway` is one route of the cloud entry, see
 [exposure.md](exposure.md) §5c); plain HTTP is allowed only where `/mcp` is
-(loopback, LAN, tailnet). Locked mode refuses the cloud entry.
+(loopback, LAN, tailnet). Locked mode refuses the cloud entry. Over plain
+HTTP the device program connects only to an address it has just checked is
+loopback or private, on every connection, and never through a proxy (one
+from `HTTP_PROXY` sits outside that network); a name that now points
+elsewhere is refused, not followed.
 
 Every device request carries its device key in the header
 `X-Palaia-Device: pld_…` — never in `Authorization`, which belongs to the
@@ -99,14 +103,23 @@ is streamed; send `Content-Length` when it is known (it is passed on as is),
 otherwise chunked.
 
 The answer is the upstream response: status, headers minus hop-by-hop ones,
-body streamed.
+body streamed (an answer that breaks off: §4.1).
 
 ### 4.1 What the hub does
 
 1. **Caller and grant.** Only credentials granted to this device count.
 2. **Binding.** The target must be `https`, port 443, and a host the
    credential is bound to (exact name), under one of its path prefixes
-   (`/v1` covers `/v1` and `/v1/x`, not `/v1x`). A path with `.` or `..`
+   (`/v1` covers `/v1` and `/v1/x`, not `/v1x`). The path is first brought
+   to one spelling (RFC 3986 §6.2.2): an escaped unreserved character
+   (letters, digits, `-._~`) is decoded and every other escape gets
+   upper-case hex, so `/v1/%61dmin` is `/v1/admin`; then it is encoded
+   exactly as the hub's HTTP client puts it on the wire, so `/v1/ä` and
+   `/v1/%c3%a4` are both `/v1/%C3%A4`. Binding, rules, daily limits, the
+   journal and the service all get that spelling, and the most specific
+   prefix or rule is the longest in that spelling, however it was typed. A
+   prefix that could never be sent (a raw `?`, `#` or space) is refused when
+   it is saved. The query is passed on as it came. A path with `.` or `..`
    segments (raw or percent-encoded), an encoded slash or backslash, or
    `//` is refused. **Choosing the credential:** among the granted
    credentials whose binding matches host and path, the longest path prefix
@@ -123,14 +136,23 @@ body streamed.
    inserted. A query form replaces its parameter. Hop-by-hop headers,
    `Host` and every `X-Palaia-*` are removed; `Accept-Encoding: identity`
    is set so an echoed value can be masked. A placeholder is never sent
-   upstream in a credential's header.
+   upstream in a credential's header. The hub keeps no cookies: a
+   `Set-Cookie` goes back to the caller, and only the caller's own `Cookie`
+   header goes out.
 5. **Redirects are never followed.** A `3xx` goes back as it came; the
    device program follows it itself, and the target host gets nothing
    unless a credential is bound to it.
-6. **Echoes are masked.** The credential's exact values, the rendered
-   header values and their base64 and URL-encoded forms are replaced with
-   `*` of the same length, in response headers and body (across chunk
-   boundaries), so `Content-Length` stays right.
+6. **Echoes are masked.** Every value of the credential (however short)
+   and every rendered header value — as itself or with any of its bytes
+   percent-escaped in either hex case (`+` for a space), and in base64 — is
+   replaced with `*` of the same length, in response header values and body
+   (across chunk boundaries), so `Content-Length` stays right. A response
+   header whose name carries one is dropped. A body in an encoding the
+   hub's pinned HTTP client decodes (`gzip`, `deflate`, and `br`/`zstd` when
+   their libraries are installed — taken from the client, not listed by
+   hand) is decoded first and sent on without `Content-Encoding`; a body in
+   any other encoding, aliases such as `x-gzip` included, is refused with
+   `upstream_encoding`, since a mask cannot see into it.
 7. **Journal and events.** Every use and refusal is journaled — time,
    credential, caller, method, host, path, status, sizes; never a body, a
    header or a query — and published as `credential.used` /
@@ -139,6 +161,15 @@ body streamed.
 Bodies in both directions are limited per credential (default 100 MB, at
 most 1024 MB). A request whose `Content-Length` is over the limit is refused
 before anything is sent; a streamed one is cut off when it passes it.
+
+A response whose `Content-Length` is over the limit is refused with
+`too_large` before any of its headers go back. A response without a length
+that passes the limit, or that breaks off upstream, has already sent its
+status and headers; the hub then **aborts the downstream stream**: the
+connection is closed without the final chunk (or short of the announced
+length), so the client sees a broken answer and never a clean end. The
+journal records it as `failed` (`too_large` or `upstream_unreachable`). The
+device program passes that break on to the program it serves.
 
 ### 4.2 Refusals and failures
 
@@ -161,6 +192,7 @@ A response without that header is the upstream's own.
 | `too_large` | 413 | The body is over the credential's size limit |
 | `upstream_unreachable` | 502 | The service could not be reached (`error`) |
 | `upstream_tls` | 502 | The service's certificate was not valid; nothing was sent (`error`) |
+| `upstream_encoding` | 502 | The service answered in an encoding the hub's HTTP client does not decode (`x-gzip` and other aliases included), so it was not passed on (`error`) |
 
 `not_found` (404) exists only for AI apps, whose `palaia_api_request` names
 a credential.
@@ -185,8 +217,19 @@ service's format so the service's SDK accepts it:
 ## 6. AI apps (MCP)
 
 On every profile (AI-app connection) the owner granted at least one
-credential to — never on the curator's — two tools appear; a grant change
-rebuilds the profile:
+credential to — never on the curator's, and never on one that checks no
+access token — two tools appear; a grant change rebuilds the profile. The
+tools call as their profile, so they need a verified caller: they are
+mounted only where the profile has a token verifier (its tokens are pinned
+to that one path), each call needs a verified access token (without one
+the tool is neither listed nor run), and a profile without a verifier
+cannot be granted a credential. A profile path is only a name: each
+profile has a *generation*, new whenever a profile is created at that path
+(`server/src/palaia_hub/gateway/generations.py`). Deleting a profile ends
+it: its grants, token verifier, access keys and OAuth sign-ins go with it,
+a grant counts only for the generation it was given to, and a token issued
+before the profile was created is refused on it. A profile created again
+under the same path starts with nothing.
 
 - `palaia_credentials_list` — name, purpose, hosts, path prefixes,
   environment variable names, paused. Never a value.
@@ -209,15 +252,28 @@ the ordinary secret API neither lists, reads, writes nor deletes, whatever
 a secret is called. No secret name is reserved: every name SPEC-302 allows
 stays an ordinary secret, as it was before credentials existed.
 
-## 7. The dashboard (`/api/credentials`, behind the admin session)
+## 7. The dashboard (`/api/credentials`, only for a signed-in owner)
+
+Every route here, and the device routes under `/api/devices` (list,
+confirm, deny, sign out) and the backup-password routes, need a signed-in
+owner in every mode: also in Locked mode without dashboard sign-in, and
+while no owner account exists yet (the dashboard's sign-in gate then lets
+every caller through so the setup wizard stays reachable). Without one they
+answer `403`, and the dashboard explains that and offers to turn sign-in
+on. The admin session gate records the owner it admitted on the request
+(`palaia_hub.admin_session.require_owner_session`); the one other caller is
+`palaia_credential_prepare`, run in-process for a connection that holds
+`hub:admin`. A body that does not fit is refused with `422` and a plain
+sentence that names the field only — never the value sent, never a field
+name the caller made up (`palaia_hub.security.quiet_validation`).
 
 | Route | What it does |
 |---|---|
 | `GET /api/credentials` | Credentials (shape, `has_value`, never a value), presets, signed-in devices, whether a backup password is set |
-| `POST /api/credentials` | Create a shape from a preset (`bearer`, `header`, `higgsfield`); granted to nobody |
-| `PATCH /api/credentials/{name}` | Purpose, hosts, paths, header name, environment names, size limit |
+| `POST /api/credentials` | Create a shape from a preset (`bearer`, `header`, `query`, `higgsfield`); `header_name` for `header`, `query_param` (default `api_key`) for `query`; granted to nobody |
+| `PATCH /api/credentials/{name}` | Purpose, hosts, paths, header name, query parameter name, environment names, size limit |
 | `PUT /api/credentials/{name}/value` | `{"values": {field: value}}` — the one place a value travels in; every field at once |
-| `PUT /api/credentials/{name}/grants` | `{"grants": [{"kind": "device" \| "profile", "id"}]}` |
+| `PUT /api/credentials/{name}/grants` | `{"grants": [{"kind": "device" \| "profile", "id", "generation"}]}`; a device that has signed out since is dropped, an unknown one refused. A connection (`profile`) must exist, and a new grant to it names the `generation` that `GET /api/gateway/profiles` shows: a connection deleted and created again under the same path has a new one, so a page loaded before cannot grant it |
 | `PUT /api/credentials/{name}/rules` | `{"rules": [{"method", "path_prefix", "action", "per_day"}]}` |
 | `PUT /api/credentials/{name}/paused` | `{"paused": true \| false}` |
 | `DELETE /api/credentials/{name}` | Shape and values |
@@ -242,9 +298,15 @@ encryption", [backup-restore.md](backup-restore.md)).
 
 ## 9. Test seam (tests only)
 
-`credential_gateway_test` in `config.yaml` — `host_overrides` (bound host →
-`address:port`, the host name still used for TLS and `Host`) and
-`extra_ca_file` (trusted next to the system CAs) — lets end-to-end tests
-run the gateway against a local fake HTTPS API without DNS or the internet.
-Off unless set, logged loudly when on, and refused in Cloud and Open mode
-(by `HubConfig` and again when the gateway is built).
+A `TestSeam` — `host_overrides` (bound host → `address:port`, the host
+name still used for TLS and `Host`) and `extra_ca_file` (trusted next to the
+system CAs) — lets end-to-end tests run the gateway against a local fake
+HTTPS API without DNS or the internet. It is **never configuration**: only
+code passes it in, through `build_production_app(credential_test_seam=…)`.
+The tests do so directly; end-to-end runs start the hub through the test
+entry point `server/tests/credentials/seam_hub.py` (`--override
+HOST=ADDRESS:PORT`, `--extra-ca FILE`), which is not part of the installed
+package, refuses any mode but Locked and any address but loopback, and says
+loudly that it is a test hub. `palaia serve` refuses to start when
+`config.yaml` names `credential_gateway_test`, in every mode, so a test
+target copied by mistake can never receive a credential.

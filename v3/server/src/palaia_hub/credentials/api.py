@@ -11,6 +11,18 @@ pausing and its value are set here and nowhere else: the admin tools stand
 only for creating a credential's *shape* (``palaia_credential_prepare``), so
 no AI app — even one with admin rights — can widen what it may use
 (``palaia_hub.admin.catalog.ROUTE_EXCEPTIONS``).
+
+**Only for a signed-in owner** (SPEC-705 "Safety"). Every route here needs a
+real owner session (:func:`palaia_hub.admin_session.require_owner_session`),
+also in Locked mode without dashboard sign-in and during the first-start
+window, where the admin session gate lets everyone on the private network
+through: who may use a credential is not a setting anyone on the network may
+change. The one other caller is ``palaia_credential_prepare``, an admin tool
+whose connection holds ``hub:admin``. Without sign-in the routes answer 403
+and the dashboard offers to turn sign-in on. A request that does not fit its
+model is answered without quoting it (:mod:`palaia_hub.security.
+quiet_validation`): a value sent in the wrong type would otherwise come back
+in the 422.
 """
 
 from __future__ import annotations
@@ -21,10 +33,19 @@ from typing import Any, Literal
 from fastapi import APIRouter, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
 
+from ..admin_session import require_owner_session
+from ..security.quiet_validation import QuietValidationRoute
 from .models import MAX_SIZE_LIMIT_MB, Credential, Grant, GrantKind, Rule
 from .presets import PRESETS
 from .service import CredentialService, plain_error
-from .store import CredentialError, JournalEntry
+from .store import NOT_FOUND_DETAIL, CredentialError, JournalEntry
+
+#: The 403 every route here answers without an owner session.
+OWNER_ONLY_DETAIL = (
+    "Only a signed-in owner can manage credentials, and nobody is signed in to this "
+    "dashboard: without sign-in, anyone on your network could decide who may use your "
+    "keys. Fix: turn on sign-in in Settings › Access & sign-in, then sign in."
+)
 
 _ERROR_STATUS = {
     "not_found": 404,
@@ -69,11 +90,16 @@ class GrantIn(BaseModel):
 
     kind: GrantKind
     id: str = Field(min_length=1, max_length=128)
+    #: For an AI-app connection: the generation the dashboard showed
+    #: (``GET /api/gateway/profiles``), so a form loaded before the
+    #: connection was deleted cannot grant a new one under the same path.
+    generation: str | None = Field(default=None, max_length=64)
 
 
 class GrantOut(BaseModel):
     kind: str
     id: str
+    generation: str | None = None
 
 
 class EnvOut(BaseModel):
@@ -111,8 +137,12 @@ class PresetOut(BaseModel):
     description: str
     fields: list[FieldOut]
     hosts: list[str] | None
-    header: str
+    #: The header the value goes into; ``None`` for a query-parameter preset.
+    header: str | None
     editable_header: bool
+    #: The query parameter the value goes into; ``None`` for a header preset.
+    query_param: str | None
+    editable_query_param: bool
     editable_env: bool
     env: list[str]
 
@@ -138,7 +168,7 @@ class CreateCredentialRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str = Field(description="Lowercase letters, digits and -, e.g. 'higgsfield-api'.")
-    preset: str = Field(default="bearer", description="One of: bearer, header, higgsfield.")
+    preset: str = Field(default="bearer", description="One of: bearer, header, query, higgsfield.")
     purpose: str = Field(default="", max_length=300, description="What it is for, shown to agents.")
     hosts: list[str] | None = Field(
         default=None, description="Exact host names it may be sent to (https only)."
@@ -148,6 +178,11 @@ class CreateCredentialRequest(BaseModel):
     )
     header_name: str | None = Field(
         default=None, description="For the 'header' preset: the header the key goes into."
+    )
+    query_param: str | None = Field(
+        default=None,
+        description="For the 'query' preset: the URL query parameter the key goes into, "
+        "like api_key.",
     )
     env: list[str] | None = Field(
         default=None, description="Environment variable names programs read it from."
@@ -162,6 +197,7 @@ class UpdateCredentialRequest(BaseModel):
     hosts: list[str] | None = None
     path_prefixes: list[str] | None = None
     header_name: str | None = None
+    query_param: str | None = None
     env: list[str] | None = None
     size_limit_mb: int | None = Field(default=None, ge=1, le=MAX_SIZE_LIMIT_MB)
 
@@ -239,7 +275,7 @@ def credential_out(service: CredentialService, credential: Credential) -> Creden
             )
             for r in credential.rules
         ],
-        grants=[GrantOut(kind=g.kind, id=g.id) for g in credential.grants],
+        grants=[GrantOut(kind=g.kind, id=g.id, generation=g.generation) for g in credential.grants],
         paused=credential.paused,
         size_limit_mb=credential.size_limit_mb,
         has_value=service.store.has_values(credential),
@@ -271,7 +307,11 @@ def _rules(rules: list[RuleIn]) -> list[Rule]:
 
 
 def build_credentials_router(service: CredentialService) -> APIRouter:
-    router = APIRouter(tags=["credentials"])
+    router = APIRouter(
+        tags=["credentials"],
+        dependencies=[require_owner_session(OWNER_ONLY_DETAIL)],
+        route_class=QuietValidationRoute,
+    )
 
     @router.get("/api/credentials", response_model=CredentialsOverview)
     async def list_credentials() -> CredentialsOverview:
@@ -284,8 +324,10 @@ def build_credentials_router(service: CredentialService) -> APIRouter:
                     description=p.description,
                     fields=[FieldOut(key=f.key, label=f.label) for f in p.fields],
                     hosts=list(p.hosts) if p.hosts is not None else None,
-                    header=p.headers[0].name,
+                    header=p.headers[0].name if p.headers else None,
                     editable_header=p.editable_header,
+                    query_param=p.query.param if p.query is not None else None,
+                    editable_query_param=p.editable_query_param,
                     editable_env=p.editable_env,
                     env=[e.name for e in p.env("name")],
                 )
@@ -310,6 +352,7 @@ def build_credentials_router(service: CredentialService) -> APIRouter:
                 hosts=body.hosts,
                 path_prefixes=body.path_prefixes,
                 header_name=body.header_name,
+                query_param=body.query_param,
                 env=body.env,
                 size_limit_mb=body.size_limit_mb,
             )
@@ -337,6 +380,7 @@ def build_credentials_router(service: CredentialService) -> APIRouter:
                 hosts=body.hosts,
                 path_prefixes=body.path_prefixes,
                 header_name=body.header_name,
+                query_param=body.query_param,
                 env=body.env,
                 size_limit_mb=body.size_limit_mb,
             )
@@ -356,7 +400,7 @@ def build_credentials_router(service: CredentialService) -> APIRouter:
     async def set_grants(name: str, body: SetGrantsRequest) -> CredentialOut:
         try:
             updated = await service.set_grants(
-                name, [Grant(kind=g.kind, id=g.id) for g in body.grants]
+                name, [Grant(kind=g.kind, id=g.id, generation=g.generation) for g in body.grants]
             )
         except CredentialError as exc:
             raise _error(exc) from None
@@ -381,7 +425,7 @@ def build_credentials_router(service: CredentialService) -> APIRouter:
     @router.delete("/api/credentials/{name}", status_code=204)
     async def delete_credential(name: str) -> Response:
         if not await service.delete(name):
-            raise HTTPException(status_code=404, detail=f"There is no credential called {name!r}.")
+            raise HTTPException(status_code=404, detail=NOT_FOUND_DETAIL)
         return Response(status_code=204)
 
     @router.get("/api/credentials/{name}/journal", response_model=list[JournalEntryOut])
@@ -395,10 +439,16 @@ def build_credentials_router(service: CredentialService) -> APIRouter:
 
 def describe_for_tools(service: CredentialService, profile: str) -> list[dict[str, Any]]:
     """The credentials granted to an AI-app profile, as ``palaia_credentials_list`` shows them."""
-    return [service.describe(c) for c in service.store.all() if c.granted_to("profile", profile)]
+    generation = service.profile_generation_of(profile)
+    return [
+        service.describe(c)
+        for c in service.store.all()
+        if c.granted_to("profile", profile, generation)
+    ]
 
 
 __all__ = [
+    "OWNER_ONLY_DETAIL",
     "CreateCredentialRequest",
     "CredentialOut",
     "build_credentials_router",

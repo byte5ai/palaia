@@ -62,6 +62,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from ..auth.hashing import spend_constant_time_miss, verify_secret
 from ..auth.scopes import HUB_ADMIN_SCOPE
 from ..config import HubConfig, OAuthSettings, palaia_home
+from ..profile_generations import GENERATION_CLAIM, Generation
 from . import pkce
 from .cimd import CimdFetcher, match_redirect_uri
 from .clients import register_dcr_client, resolve_client
@@ -69,7 +70,7 @@ from .errors import OAuthError
 from .idp import HttpxIdpHttp, IdpHttp, IdpProvider, build_idp_provider, is_allowed_user
 from .keys import ALGORITHM, SigningKey, now_seconds
 from .login import LoginThrottle, verify_owner_password
-from .models import ClientRow, IssuedTokens, SignedInApp
+from .models import ClientRow, GrantRow, IssuedTokens, SignedInApp
 from .resources import ResourceRegistry
 from .secrets_util import hash_secret, new_secret
 from .store import OAuthStore
@@ -147,6 +148,14 @@ MANAGE_PALAIA_FIELD = "manage_palaia"
 AuthorizeOutcome = AuthorizeRedirect | LoginRequired | ConsentRequired
 
 
+@dataclass(frozen=True)
+class ServedProfiles:
+    """The profiles an :class:`AuthorizationServer` serves, and their scopes."""
+
+    profiles: tuple[str, ...]
+    scopes: dict[str, tuple[str, ...]]
+
+
 class AuthorizationServer:
     """palaia as an OAuth 2.1 authorization server.
 
@@ -196,6 +205,12 @@ class AuthorizationServer:
         self.cimd = cimd_fetcher or CimdFetcher()
         self.throttle = throttle or LoginThrottle()
         self._clock = clock
+        #: SPEC-705: the current generation of a profile path, set by the hub
+        #: to its gateway's (:mod:`palaia_hub.profile_generations`). A code,
+        #: its grant and every access token minted from it carry the
+        #: generation they were issued to, and count only while it is
+        #: current. Unset (a server without a gateway), nothing is checked.
+        self.profile_generation: Callable[[str], Generation | None] | None = None
         # Built once, for the process's lifetime: an OIDC provider caches its
         # discovery document on this instance, so it is fetched at most once
         # per restart rather than once per sign-in.
@@ -241,9 +256,49 @@ class AuthorizationServer:
         return self._clock()
 
     def grantable_scopes(self) -> dict[str, tuple[str, ...]]:
-        """``{profile: scopes}`` this server can grant — fixed at construction,
-        so a vault created afterwards only joins it after a restart."""
+        """``{profile: scopes}`` this server can grant now.
+
+        Read from config.yaml at construction, then kept in step with the
+        gateway's profiles while the hub runs (issue #971):
+        :meth:`serve_profile` and :meth:`withdraw_profile`.
+        """
         return dict(self._profile_scopes)
+
+    # ------------------------------------------------- profiles while running
+
+    def served_profiles(self) -> ServedProfiles:
+        """What this server serves now, for :meth:`restore_served_profiles`."""
+        return ServedProfiles(profiles=self.resources.profiles, scopes=dict(self._profile_scopes))
+
+    def restore_served_profiles(self, served: ServedProfiles) -> None:
+        """Serve exactly what :meth:`served_profiles` returned (a rollback)."""
+        self.resources.replace_profiles(served.profiles)
+        self._profile_scopes = dict(served.scopes)
+
+    def serve_profile(self, profile: str, scopes: Sequence[str]) -> None:
+        """Issue tokens for ``profile`` from now on, granting up to ``scopes``.
+
+        Issue #971: the gateway calls this for a profile created while the
+        hub runs (the dashboard, an admin tool, the first memory) and for
+        one whose memories or tools changed. A profile already served keeps
+        what it could be granted before as well — what config.yaml reserved
+        for memories not created yet (#273) included; what a token may
+        actually do is decided by the mount it reaches. In memory only, so
+        nothing here can fail half-way.
+        """
+        merged = tuple(dict.fromkeys([*self._profile_scopes.get(profile, ()), *scopes]))
+        self.resources.replace_profiles([*self.resources.profiles, profile])
+        self._profile_scopes = {**self._profile_scopes, profile: merged}
+
+    def withdraw_profile(self, profile: str) -> None:
+        """Issue nothing more for ``profile``: it was deleted (issue #971).
+
+        Its audience stops resolving, so no code, refresh or token is issued
+        for it, its metadata document is gone, and the hub-wide mounts stop
+        accepting its access tokens.
+        """
+        self.resources.replace_profiles([p for p in self.resources.profiles if p != profile])
+        self._profile_scopes = {k: v for k, v in self._profile_scopes.items() if k != profile}
 
     def scopes_for(self, audience: str) -> tuple[str, ...]:
         """The scope ceiling for ``audience`` (a canonical resource string)."""
@@ -408,6 +463,7 @@ class AuthorizationServer:
                 params.get("code_challenge"), params.get("code_challenge_method")
             )
             audience = self.resources.resolve(params.get("resource"))
+            generation = self._generation_of(audience)
             requested_scope, admin_requested = _split_hub_admin(params.get("scope"))
             scopes = self._resolve_scopes(requested_scope, audience)
 
@@ -445,6 +501,7 @@ class AuthorizationServer:
                 scopes=scopes,
                 now=now,
                 ttl=self.settings.authorization_code_ttl,
+                generation=generation.id if generation is not None else None,
             )
             logger.info(
                 "issued an authorization code to client %s for %s",
@@ -753,6 +810,9 @@ class AuthorizationServer:
             raise OAuthError("invalid_request", "client_id is required.")
 
         code_row, grant = self.store.exchange_code(code, now)
+        # SPEC-705: the code was issued for one generation of the profile;
+        # deleted (or created anew) since, it opens nothing.
+        self._require_current(grant, now)
         # Bind the code to the client and redirect_uri it was issued for. Both
         # checks are OAuth 2.1 §4.1.3 requirements; without the first, one
         # client could redeem another's code.
@@ -793,6 +853,7 @@ class AuthorizationServer:
             audience=grant.audience,
             scopes=grant.scopes,
             now=now,
+            generation=grant.generation,
         )
         logger.info(
             "issued tokens to client %s for %s (grant %s)",
@@ -839,6 +900,7 @@ class AuthorizationServer:
             grace_window=self.settings.refresh_grace_window,
         )
         grant = outcome.grant
+        self._require_current(grant, now)
         client_id = form.get("client_id")
         if client_id and client_id != grant.client_id:
             raise OAuthError("invalid_grant", "the refresh token is not valid.")
@@ -850,6 +912,7 @@ class AuthorizationServer:
             audience=grant.audience,
             scopes=scopes,
             now=now,
+            generation=grant.generation,
         )
         logger.info(
             "refreshed tokens for client %s (grant %s%s)",
@@ -921,6 +984,7 @@ class AuthorizationServer:
                     "this machine client is pinned to a different resource.",
                 )
         scopes = self._narrow_scopes(form.get("scope"), client.scopes)
+        generation = self._generation_of(client.pinned_audience)
         self.store.touch_client(client.client_id, now)
         access_token = self._mint_access_token(
             subject=f"machine:{client.client_id}",
@@ -928,6 +992,7 @@ class AuthorizationServer:
             audience=client.pinned_audience,
             scopes=scopes,
             now=now,
+            generation=generation.id if generation is not None else None,
         )
         logger.info(
             "issued a machine access token to %s for %s",
@@ -964,6 +1029,7 @@ class AuthorizationServer:
         audience: str,
         scopes: Sequence[str],
         now: int,
+        generation: str | None = None,
     ) -> str:
         """Sign one short-lived access token.
 
@@ -986,7 +1052,53 @@ class AuthorizationServer:
             "exp": now + self.settings.access_token_ttl,
             "jti": new_secret(),
         }
+        if generation is not None:
+            # SPEC-705: the profile generation it was issued to; the
+            # resource side refuses it once that generation is over.
+            claims[GENERATION_CLAIM] = generation
         return self.key.sign(claims)
+
+    def _generation_of(self, audience: str) -> Generation | None:
+        """The current generation of ``audience``'s profile.
+
+        Raises ``invalid_target`` when there is none (the profile is gone,
+        or the generation record is damaged). ``None`` when nothing is
+        checked (no gateway).
+        """
+        lookup = self.profile_generation
+        if lookup is None:
+            return None
+        profile = self.resources.profile_for_audience(audience)
+        generation = lookup(profile) if profile is not None else None
+        if generation is None:
+            raise OAuthError(
+                "invalid_target",
+                "this tool set does not exist on this hub any more. Fix: connect the "
+                "app to a tool set that does.",
+            )
+        return generation
+
+    def _require_current(self, grant: GrantRow, now: int) -> None:
+        """Refuse a grant given to a generation that is not current (SPEC-705).
+
+        The grant is revoked with its refresh tokens: the connection it was
+        given to is gone, and a profile at the same path now is another one.
+        """
+        if self.profile_generation is None:
+            return
+        try:
+            current = self._generation_of(grant.audience)
+        except OAuthError:
+            current = None
+        if current is not None and current.admits(grant.generation):
+            return
+        self.store.revoke_grant(grant.grant_id, now)
+        logger.info(
+            "refused grant %s of client %s: its tool set was deleted or created anew",
+            grant.grant_id[:8],
+            grant.client_id,
+        )
+        raise OAuthError("invalid_grant", "the grant is not valid any more.")
 
     # ------------------------------------------------------------------ revoke
 
@@ -1197,4 +1309,5 @@ __all__ = [
     "AuthorizeOutcome",
     "AuthorizeRedirect",
     "LoginRequired",
+    "ServedProfiles",
 ]

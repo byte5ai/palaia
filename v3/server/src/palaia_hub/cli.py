@@ -59,7 +59,12 @@ from .doctor import (
     render_repairs,
     render_report,
 )
-from .gateway.config import DEFAULT_GATEWAY_PROFILE, ProfileConfig, VaultMountConfig
+from .gateway.config import (
+    DEFAULT_GATEWAY_PROFILE,
+    ProfileConfig,
+    VaultMountConfig,
+    profile_scopes,
+)
 from .gateway.settings_bridge import GatewaySettingsError, resolve_full_gateway_profiles
 from .importers import AUTO as IMPORT_AUTO
 from .importers import (
@@ -527,21 +532,7 @@ def _profile_scopes(profiles: Sequence[ProfileConfig]) -> dict[str, list[str]]:
     all, only a ``plt_`` token could (found during SPEC-403).
     """
 
-    def scopes_for(profile: ProfileConfig) -> list[str]:
-        scopes = [
-            scope for key in profile.vaults for scope in (f"vault:{key}:read", f"vault:{key}:write")
-        ]
-        if profile.stash:
-            scopes += ["stash:read", "stash:write"]
-        if profile.directory:
-            scopes += ["directory:read", "directory:write"]
-        if profile.messenger:
-            scopes += ["messenger:read", "messenger:send"]
-        if profile.telegram:
-            scopes += ["telegram:read", "telegram:send"]
-        return scopes
-
-    return {profile.path: scopes_for(profile) for profile in profiles}
+    return {profile.path: profile_scopes(profile) for profile in profiles}
 
 
 def _gateway_profiles_for_oauth(
@@ -593,7 +584,8 @@ def _maybe_oauth_server(config: HubConfig) -> AuthorizationServer | None:
     It also serves the owner's sign-in, which the admin session gate
     (:mod:`palaia_hub.admin_session`) resolves every dashboard call against,
     so it starts even with zero profiles: AI apps then have nothing to be
-    granted until the first memory exists and the hub restarts, but the
+    granted until the first memory exists (its profile joins the server
+    then, issue #971), but the
     owner's sign-in — and with it the admin API's protection — never
     depends on memories existing. Issue #273 still applies upstream, in
     ``_gateway_profiles_for_oauth``: a ``gateway.profiles`` entry that

@@ -119,12 +119,10 @@ func writeFile(key string) error {
 	return state.WriteFileAtomic(p, []byte(key+"\n"), 0o600)
 }
 
+// readFile reads the fallback file; state.ReadFile first makes it and its
+// folder readable only by the user and refuses it when it cannot.
 func readFile() (string, error) {
-	p, err := FilePath()
-	if err != nil {
-		return "", err
-	}
-	raw, err := os.ReadFile(p)
+	raw, err := state.ReadFile("device-key")
 	if errors.Is(err, fs.ErrNotExist) {
 		return "", ErrNotFound
 	}

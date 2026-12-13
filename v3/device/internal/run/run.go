@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 	"github.com/byte5ai/palaia/v3/device/internal/devca"
 	"github.com/byte5ai/palaia/v3/device/internal/helper"
 	"github.com/byte5ai/palaia/v3/device/internal/hub"
+	"github.com/byte5ai/palaia/v3/device/internal/state"
 )
 
 // Exit codes palaia itself uses, as env(1) and shells do.
@@ -39,6 +41,10 @@ type SetupError struct{ Err error }
 
 func (e *SetupError) Error() string { return e.Err.Error() }
 func (e *SetupError) Unwrap() error { return e.Err }
+
+// testDial is nil (the helper dials normally) except in the e2e suite's
+// build (dial_e2etest.go).
+var testDial func(ctx context.Context, network, addr string) (net.Conn, error)
 
 // Run starts args[0] with args[1:] and returns its exit code.
 func (r *Runner) Run(ctx context.Context, args []string) (int, error) {
@@ -66,6 +72,7 @@ func (r *Runner) Run(ctx context.Context, args []string) (int, error) {
 		return ExitSetupFailed, &SetupError{err}
 	}
 	h := &helper.Helper{
+		Dial:  testDial,
 		CA:    ca,
 		Hub:   r.Hub,
 		Token: hex.EncodeToString(tokenBytes),
@@ -76,29 +83,12 @@ func (r *Runner) Run(ctx context.Context, args []string) (int, error) {
 	}
 	defer h.Close()
 
-	dir, err := os.MkdirTemp("", "palaia-run-")
+	dir, files, err := writeRunFiles(roots, ca.CertPEM)
+	if dir != "" {
+		defer os.RemoveAll(dir)
+	}
 	if err != nil {
 		return ExitSetupFailed, &SetupError{err}
-	}
-	defer os.RemoveAll(dir)
-	files := Files{Bundle: filepath.Join(dir, "trust-bundle.pem"), CA: filepath.Join(dir, "palaia-ca.pem")}
-	if err := os.WriteFile(files.Bundle, joinPEM(roots, ca.CertPEM), 0o600); err != nil {
-		return ExitSetupFailed, &SetupError{err}
-	}
-	if err := os.WriteFile(files.CA, ca.CertPEM, 0o600); err != nil {
-		return ExitSetupFailed, &SetupError{err}
-	}
-
-	if runtime.GOOS == "windows" {
-		files.CurlHome = dir
-		exeDir := ""
-		if p, err := exec.LookPath("curl"); err == nil {
-			exeDir = filepath.Dir(p)
-		}
-		finder := curlrcFinder{getenv: os.Getenv, exists: fileExists, exeDir: exeDir, windows: true}
-		if err := writeCurlHome(dir, files.Bundle, finder); err != nil {
-			return ExitSetupFailed, &SetupError{fmt.Errorf("cannot prepare curl's settings for this run: %w", err)}
-		}
 	}
 	env := ChildEnv(os.Environ(), h.URL(), files, cfg.Credentials)
 	if r.BeforeStart != nil {
@@ -128,6 +118,39 @@ func (r *Runner) Run(ctx context.Context, args []string) (int, error) {
 	started(cmd)
 	err = cmd.Wait()
 	return exitCode(cmd, err), nil
+}
+
+// writeRunFiles creates the run's own folder and in it the trust files and,
+// on Windows, the CURL_HOME .curlrc (which repeats the person's own curlrc,
+// credentials included). The folder is readable only by the user from the
+// moment it exists (state.MkdirTemp) and every file is written so too
+// (state.WriteFileAtomic), whatever the system's temporary folder allows:
+// nobody else may read them or swap the trust bundle. The caller removes
+// dir, which is set as soon as it exists.
+func writeRunFiles(roots, caPEM []byte) (string, Files, error) {
+	dir, err := state.MkdirTemp("palaia-run-")
+	if err != nil {
+		return "", Files{}, fmt.Errorf("cannot create a folder for this run: %w", err)
+	}
+	files := Files{Bundle: filepath.Join(dir, "trust-bundle.pem"), CA: filepath.Join(dir, "palaia-ca.pem")}
+	if err := state.WriteFileAtomic(files.Bundle, joinPEM(roots, caPEM), 0o600); err != nil {
+		return dir, files, err
+	}
+	if err := state.WriteFileAtomic(files.CA, caPEM, 0o600); err != nil {
+		return dir, files, err
+	}
+	if runtime.GOOS == "windows" {
+		files.CurlHome = dir
+		exeDir := ""
+		if p, err := exec.LookPath("curl"); err == nil {
+			exeDir = filepath.Dir(p)
+		}
+		finder := curlrcFinder{getenv: os.Getenv, exists: fileExists, exeDir: exeDir, windows: true}
+		if err := writeCurlHome(dir, files.Bundle, finder); err != nil {
+			return dir, files, fmt.Errorf("cannot prepare curl's settings for this run: %w", err)
+		}
+	}
+	return dir, files, nil
 }
 
 func fileExists(p string) bool {

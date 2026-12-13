@@ -896,6 +896,131 @@
       "type": "object"
     }
   },
+  "palaia_credential_prepare": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Prepare a credential (an API key or token) for the owner to enter: its name, purpose, preset (bearer, header, query, higgsfield), the hosts it may be sent to, optional paths, the header or query parameter name for the header and query presets, and environment variable names. Returns the dashboard link where the owner types the value; this tool never takes a value, and the new credential is granted to no one until the owner chooses.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "env": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Environment variable names programs read it from.",
+          "title": "Env"
+        },
+        "header_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "For the 'header' preset: the header the key goes into.",
+          "title": "Header Name"
+        },
+        "hosts": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Exact host names it may be sent to (https only).",
+          "title": "Hosts"
+        },
+        "name": {
+          "description": "Lowercase letters, digits and -, e.g. 'higgsfield-api'.",
+          "title": "Name",
+          "type": "string"
+        },
+        "path_prefixes": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional path prefixes, like /v1/. Default: every path.",
+          "title": "Path Prefixes"
+        },
+        "preset": {
+          "default": "bearer",
+          "description": "One of: bearer, header, query, higgsfield.",
+          "title": "Preset",
+          "type": "string"
+        },
+        "purpose": {
+          "default": "",
+          "description": "What it is for, shown to agents.",
+          "maxLength": 300,
+          "title": "Purpose",
+          "type": "string"
+        },
+        "query_param": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "For the 'query' preset: the URL query parameter the key goes into, like api_key.",
+          "title": "Query Param"
+        },
+        "size_limit_mb": {
+          "anyOf": [
+            {
+              "maximum": 1024,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Size Limit Mb"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    }
+  },
   "palaia_exposure_selftest": {
     "annotations": {
       "destructiveHint": false,

@@ -158,6 +158,10 @@ CREATE TABLE IF NOT EXISTS idp_states (
 _LATER_COLUMNS: tuple[tuple[str, str, str], ...] = (
     # issue #345: the browser-binding nonce of an IdP sign-in ticket
     ("idp_states", "nonce_hash", "TEXT"),
+    # SPEC-705: the profile generation a code was issued for and a grant
+    # given to; NULL on rows from before generations (legacy profiles only).
+    ("codes", "generation", "TEXT"),
+    ("grants", "generation", "TEXT"),
 )
 
 
@@ -470,6 +474,37 @@ class OAuthStore:
                 )
         return len(grant_ids)
 
+    def revoke_audience(self, audience: str, now: int) -> int:
+        """Revoke every grant for ``audience``, with its refresh tokens (SPEC-705).
+
+        The profile behind it was deleted: no app may renew a sign-in to it,
+        and a profile created later under the same path is a new resource.
+        Authorization codes issued for it and not yet exchanged go too, in
+        the same transaction. Returns how many grants were revoked.
+        """
+        with self._write() as conn:
+            conn.execute(
+                "DELETE FROM codes WHERE audience = ? AND consumed_at IS NULL", (audience,)
+            )
+            grant_ids = [
+                str(row["grant_id"])
+                for row in conn.execute(
+                    "SELECT grant_id FROM grants WHERE audience = ? AND revoked_at IS NULL",
+                    (audience,),
+                ).fetchall()
+            ]
+            for grant_id in grant_ids:
+                conn.execute(
+                    "UPDATE grants SET revoked_at = ? WHERE grant_id = ? AND revoked_at IS NULL",
+                    (now, grant_id),
+                )
+                conn.execute(
+                    "UPDATE refresh_tokens SET revoked_at = ? "
+                    "WHERE grant_id = ? AND revoked_at IS NULL",
+                    (now, grant_id),
+                )
+        return len(grant_ids)
+
     def grants_hold_scope(self, client_id: str, audience: str, scope: str) -> bool:
         """Does any unrevoked grant of ``client_id`` for ``audience`` carry ``scope``?
 
@@ -525,14 +560,19 @@ class OAuthStore:
         scopes: Sequence[str],
         now: int,
         ttl: int,
+        generation: str | None = None,
     ) -> str:
-        """Mint an authorization code; returns the plaintext (stored hashed)."""
+        """Mint an authorization code; returns the plaintext (stored hashed).
+
+        ``generation`` is the profile generation it is issued for (SPEC-705);
+        the grant it is exchanged for carries it on.
+        """
         code = new_secret()
         with self._write() as conn:
             conn.execute(
                 "INSERT INTO codes(code_hash, client_id, redirect_uri, code_challenge, "
-                "audience, subject, scopes, created_at, expires_at, consumed_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
+                "audience, subject, scopes, created_at, expires_at, consumed_at, generation) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)",
                 (
                     hash_secret(code),
                     client_id,
@@ -543,6 +583,7 @@ class OAuthStore:
                     _dump(scopes),
                     now,
                     now + ttl,
+                    generation,
                 ),
             )
             # Opportunistic housekeeping: codes are single-use and live for a
@@ -616,10 +657,11 @@ class OAuthStore:
                 audience=code_row.audience,
                 scopes=code_row.scopes,
                 created_at=now,
+                generation=code_row.generation,
             )
             conn.execute(
                 "INSERT INTO grants(grant_id, client_id, subject, audience, scopes, "
-                "created_at, revoked_at) VALUES (?, ?, ?, ?, ?, ?, NULL)",
+                "created_at, revoked_at, generation) VALUES (?, ?, ?, ?, ?, ?, NULL, ?)",
                 (
                     grant.grant_id,
                     grant.client_id,
@@ -627,6 +669,7 @@ class OAuthStore:
                     grant.audience,
                     _dump(grant.scopes),
                     grant.created_at,
+                    grant.generation,
                 ),
             )
             conn.execute(
@@ -1057,6 +1100,7 @@ def _grant_from_row(row: sqlite3.Row) -> GrantRow:
         scopes=_load(str(row["scopes"])),
         created_at=int(row["created_at"]),
         revoked_at=None if row["revoked_at"] is None else int(row["revoked_at"]),
+        generation=None if row["generation"] is None else str(row["generation"]),
     )
 
 
@@ -1072,6 +1116,7 @@ def _code_from_row(row: sqlite3.Row) -> CodeRow:
         created_at=int(row["created_at"]),
         expires_at=int(row["expires_at"]),
         consumed_at=None if row["consumed_at"] is None else int(row["consumed_at"]),
+        generation=None if row["generation"] is None else str(row["generation"]),
     )
 
 

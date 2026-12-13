@@ -25,9 +25,10 @@ from __future__ import annotations
 
 import asyncio
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
+from ..auth.routes import refuse_admin_key_without_owner
 from .models import SignedInApp
 from .service import AuthorizationServer
 
@@ -86,8 +87,15 @@ def build_sign_ins_router(server: AuthorizationServer) -> APIRouter:
         return SignOutResult(revoked=revoked)
 
     @router.post(SIGN_IN_ADMIN_PATH, response_model=SignInAdminResult)
-    async def set_sign_in_admin(body: SignInAdminRequest) -> SignInAdminResult:
-        """SPEC-703: the Clients screen's "may manage palaia" for a signed-in app."""
+    async def set_sign_in_admin(body: SignInAdminRequest, request: Request) -> SignInAdminResult:
+        """SPEC-703: the Clients screen's "may manage palaia" for a signed-in app.
+
+        Granting needs a signed-in owner, like a key that may manage palaia
+        (:func:`palaia_hub.auth.routes.refuse_admin_key_without_owner`);
+        taking it back does not.
+        """
+        if body.allowed:
+            refuse_admin_key_without_owner(request)
         held = await asyncio.to_thread(
             server.set_app_hub_admin, body.client_id, body.profile, body.allowed
         )
