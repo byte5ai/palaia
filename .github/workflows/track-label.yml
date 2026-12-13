@@ -26,10 +26,11 @@ permissions:
   pull-requests: write
 
 # A newer run for the same pull request replaces the older one (CI standard,
-# cost rule 5); runs for an issue and a manual sweep are never cancelled, a
-# second one waits.
+# cost rule 5). Runs for an issue and manual sweeps each get a group of their
+# own and are never cancelled, not even while waiting; a run never overrides a
+# track label that is already set, so two runs for one issue agree.
 concurrency:
-  group: track-label-${{ github.event.pull_request.number || github.event.issue.number || 'sweep' }}
+  group: track-label-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:

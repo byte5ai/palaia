@@ -21,10 +21,10 @@ on:
 permissions:
   contents: read
 
-# PR-Laeufe: ein neuer Push bricht den alten Lauf ab. Von Hand gestartete
-# Laeufe (auch auf main) werden nie abgebrochen, ein neuer wartet.
+# PR runs: a new push cancels the superseded run. Runs started by hand get a
+# group of their own and are never cancelled, not even while waiting.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:

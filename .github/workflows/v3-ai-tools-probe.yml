@@ -27,9 +27,11 @@ on:
 permissions:
   contents: read
 
+# A new push to a PR cancels its superseded run; a run started by hand gets a
+# group of its own and is never cancelled.
 concurrency:
-  group: v3-ai-tools-probe-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: v3-ai-tools-probe-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   probe:

@@ -5,11 +5,20 @@ name: CI
 # v3-only PRs skipped this workflow entirely. The workflow now always runs;
 # the `changes` job decides whether the v2 lanes have anything to do, and the
 # `ci-required` gate at the bottom is the one check that always reports.
+#
+# No `branches:` filter on `pull_request`: a PR stacked on another branch gets
+# its checks too (CI standard, trigger rule 1).
 on:
   push:
     branches: [main, v2-maintenance]
   pull_request:
-    branches: [main, v2-maintenance]
+
+# A new push to a PR cancels its superseded run. Every other run (a push to
+# `main` or `v2-maintenance`) gets a group of its own, so it is never
+# cancelled, not even while it is still waiting behind another run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # The old `paths-ignore: ['v3/**']`, as a job: the v2 lanes run unless every
@@ -20,9 +29,12 @@ jobs:
   # v2-maintenance runs its own copy of this file, where `test (3.x)` and
   # `test-plugin` are the required checks. Should this copy ever run there
   # (a head branch forked from `main` by mistake), the filter is not
-  # consulted and every lane runs, exactly as before #487.
+  # consulted and every lane runs, exactly as before #487. A PR into any other
+  # branch (stacked on a feature branch) is filtered like a PR into `main`.
   changes:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    # Hang protection only: the job takes seconds.
+    timeout-minutes: 5
     permissions:
       contents: read
       pull-requests: read
@@ -36,7 +48,7 @@ jobs:
         id: filter
         if: >-
           (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
-          (github.event_name == 'pull_request' && github.base_ref == 'main')
+          (github.event_name == 'pull_request' && github.base_ref != 'v2-maintenance')
         with:
           # 'every': a file counts only if it matches all patterns, i.e. it
           # is anywhere in the repository and not under v3/.
@@ -52,6 +64,8 @@ jobs:
     # Pinned: setup-python has no Python 3.9 for Ubuntu 26.04, which
     # `ubuntu-latest` now is, and v2 still supports 3.9 (pyproject.toml).
     runs-on: ubuntu-24.04
+    # Hang protection only: a lane takes about 1 minute.
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
@@ -81,7 +95,9 @@ jobs:
   test-plugin:
     needs: changes
     if: ${{ needs.changes.outputs.v2 == 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    # Hang protection only: the job takes under a minute.
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-node@v7.2.0
@@ -105,7 +121,8 @@ jobs:
     name: ci-required
     needs: [changes, test, test-plugin]
     if: always()
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
       - name: every lane passed or was skipped
         env:
