@@ -24,21 +24,33 @@ The commands, each exiting 0 only when all is well:
     backup key is there, ``no-key`` when one must be encrypted but the key
     file is missing (no archive may be written then), else ``plain``.
 ``writer``
-    Whether the palaia in this Python writes encrypted archives (SPEC-705).
+    Whether the palaia in this Python writes encrypted archives (SPEC-705)
+    and reads each one with :func:`read_archive` before encrypting it.
 ``readable HOME``
     Whether every folder and file under HOME can be read by whoever runs
     this; a backup would otherwise leave out what it cannot read.
 ``plain FILE`` / ``sealed FILE``
     Whether FILE is a complete, undamaged archive of that kind.
 
+**One reader.** :func:`read_archive` is the only code that reads the
+``tar.gz`` of a backup: ``palaia restore`` runs it to unpack, the installer
+runs it (through ``plain``) before it releases the data for deletion, and
+the backup itself runs it on every archive it writes, before the archive is
+encrypted (:mod:`palaia_hub.backup`). An archive one of them accepts, the
+others accept too.
+
 Why a check of its own: Python ``tarfile`` ends an archive, without an
 error, at the first header after the first member that is damaged, cut off
-or empty, and it stops reading at the end marker, so the gzip checksum
-behind it is never read. GNU tar reports all of these. :class:`TarCheck`
-reads the archive block by block to its required end: every header checksum,
-every size, the two zero blocks that end an archive and only zeros after
-them; the gzip layer is read to its very end, which checks its CRC and
-length.
+or empty (a wrong checksum, but also a number field such as the owner that
+is not a number), and it stops reading at the end marker, so the gzip
+checksum behind it is never read. GNU tar reports all of these.
+:class:`TarCheck` reads the archive block by block to its required end:
+every header checksum, every size, the two zero blocks that end an archive
+and only zeros after them; the gzip layer is read to its very end, which
+checks its CRC and length. :func:`read_archive` then holds what tarfile
+read against what :class:`TarCheck` read, member by member: where each one
+starts and how much data it has. A member tarfile stopped before, or read
+differently, refuses the archive.
 """
 
 from __future__ import annotations
@@ -47,9 +59,10 @@ import gzip
 import os
 import sqlite3
 import sys
+import tarfile
 import zipfile
 import zlib
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import IO, Protocol
 
@@ -153,7 +166,11 @@ class TarCheck:
         self._describes_next = False
         self._ended_at: int | None = None
         self._zeros_after = 0
+        self._starts_at: int | None = None
         self.members = 0
+        #: Every member as (where its first header starts, its data size),
+        #: the way tarfile reports them as ``offset`` and ``size``.
+        self.layout: list[tuple[int, int]] = []
 
     def feed(self, data: bytes) -> None:
         if self._ended_at is not None:
@@ -202,6 +219,8 @@ class TarCheck:
         if kind in _META_TYPES:
             if size > _META_LIMIT:
                 raise ArchiveDamaged(f"the tar header at byte {at} is damaged (a header too long)")
+            if kind != ord("g") and self._starts_at is None:
+                self._starts_at = at
             self._meta = bytearray()
             self._meta_type = kind
             self._meta_size = size
@@ -224,6 +243,8 @@ class TarCheck:
             raise ArchiveDamaged(
                 f"the tar header at byte {at} is damaged (an unknown member type {chr(kind)!r})"
             )
+        self.layout.append((at if self._starts_at is None else self._starts_at, size))
+        self._starts_at = None
         self._next_size = None
         self._describes_next = False
         self.members += 1
@@ -279,19 +300,84 @@ class CheckedReader:
 #: Every error the gzip layer raises for a damaged or cut off stream.
 GZIP_ERRORS = (OSError, EOFError, zlib.error)
 
+#: What :func:`read_archive` does with each member tarfile read: unpack it
+#: (``palaia restore``) or only check it (:func:`check_member`).
+Extract = Callable[[tarfile.TarFile, tarfile.TarInfo], None]
+
+#: Where :func:`check_member` pretends to unpack: never created or written.
+_NOWHERE = "/nonexistent/palaia-restore-check"
+
+
+def check_member(tar: tarfile.TarFile, member: tarfile.TarInfo) -> None:
+    """Refuse a member ``palaia restore`` would refuse to unpack, without
+    unpacking it: what the ``data`` filter refuses (an absolute path, a path
+    or a link out of the folder, a device file), and a hard link to a member
+    that is not before it."""
+    data_filter = getattr(tarfile, "data_filter", None)
+    if data_filter is None:
+        raise ArchiveDamaged("this Python cannot check what an archive would unpack")
+    try:
+        data_filter(member, _NOWHERE)
+    except tarfile.FilterError as exc:
+        raise ArchiveDamaged(f"the archive holds a member that is not restored ({exc})") from exc
+    if member.islnk():
+        target = os.path.normpath(member.linkname)
+        members = tar.members  # type: ignore[attr-defined]  # every member read so far
+        earlier = members[: members.index(member)]
+        if not any(os.path.normpath(m.name) == target and m.isreg() for m in earlier):
+            raise ArchiveDamaged(
+                f"the archive links {member.name} to {member.linkname}, which is not before it"
+            )
+
+
+def read_archive(raw: Readable, extract: Extract = check_member) -> int:
+    """Read the ``tar.gz`` stream ``raw`` to its very end, with tarfile, and
+    hand every member to ``extract``; how many members it holds.
+
+    Every byte tarfile reads passes through :class:`TarCheck`; the gzip
+    layer is read to its end (CRC, length), and what tarfile read is held
+    against what :class:`TarCheck` read, member by member. Raises
+    :class:`ArchiveDamaged` for any damage; what ``extract`` raises (a full
+    disk while unpacking, say) comes out as it is.
+    """
+    check = TarCheck()
+    read: list[tuple[int, int]] = []
+    try:
+        with gzip.GzipFile(fileobj=raw, mode="rb") as unzipped:  # type: ignore[call-overload]
+            checked = CheckedReader(unzipped, check)
+            tar = tarfile.open(  # type: ignore[call-overload]  # noqa: SIM115 - closed below
+                fileobj=checked, mode="r|", encoding="utf-8", errors="surrogateescape"
+            )
+            try:
+                while (member := tar.next()) is not None:
+                    read.append((member.offset, member.size))
+                    extract(tar, member)
+            finally:
+                tar.close()
+            while checked.read(_CHUNK):
+                pass
+    except tarfile.TarError as exc:
+        raise ArchiveDamaged(f"the archive is damaged ({exc})") from exc
+    except ArchiveDamaged:
+        raise
+    except GZIP_ERRORS as exc:
+        if isinstance(exc, OSError) and exc.errno is not None:
+            raise
+        raise ArchiveDamaged(f"the compressed archive is damaged or cut off ({exc})") from exc
+    held = check.finish()
+    if read != check.layout:
+        raise ArchiveDamaged(
+            f"the archive holds {held} members, but only {len(read)} could be read"
+            if len(read) != held
+            else "the archive reads differently than it is laid out"
+        )
+    return held
+
 
 def check_plain_stream(raw: IO[bytes]) -> int:
-    """Read the ``tar.gz`` stream ``raw`` to its very end: the gzip CRC and
-    length of every gzip member, and the whole tar. How many members it
-    holds."""
-    check = TarCheck()
-    try:
-        with gzip.GzipFile(fileobj=raw, mode="rb") as unzipped:
-            while chunk := unzipped.read(_CHUNK):
-                check.feed(chunk)
-    except GZIP_ERRORS as exc:
-        raise ArchiveDamaged(f"the compressed archive is damaged or cut off ({exc})") from exc
-    return check.finish()
+    """Whether the ``tar.gz`` stream ``raw`` restores: :func:`read_archive`,
+    every member checked and none unpacked. How many members it holds."""
+    return read_archive(raw)
 
 
 def check_plain_archive(path: Path) -> int:
@@ -359,12 +445,18 @@ def encryption_duty(home: Path) -> str:
 
 def writer_encrypts() -> bool:
     """Whether the palaia installed next to this Python writes an encrypted
-    archive whenever a backup password is set (SPEC-705)."""
+    archive whenever a backup password is set (SPEC-705), and reads the
+    inside of each with :func:`read_archive` before it encrypts it: nobody
+    can check that inside later without the password."""
     try:
         from palaia_hub import backup, backup_crypto  # noqa: PLC0415 - only in the image
     except ImportError:
         return False
-    return hasattr(backup, "ArchivePlan") and hasattr(backup_crypto, "write_sealed_archive")
+    return (
+        hasattr(backup, "ArchivePlan")
+        and hasattr(backup_crypto, "write_sealed_archive")
+        and getattr(backup, "ARCHIVE_READ_BACK", False) is True
+    )
 
 
 def unreadable(home: Path) -> Iterator[str]:

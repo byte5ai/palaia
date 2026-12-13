@@ -28,7 +28,6 @@ of the hub until it is done.
 from __future__ import annotations
 
 import contextlib
-import gzip
 import shutil
 import tarfile
 import tempfile
@@ -85,36 +84,29 @@ def _unpack(source: IO[bytes], staging: Path, *, encrypted: bool) -> int:
     members it held.
 
     Damage anywhere in the archive fails here, before the target is touched.
-    Every byte tarfile reads passes through
-    :class:`~palaia_hub.backup_check.TarCheck`, the check the installer runs
-    on a backup before it deletes palaia's data: tarfile on its own ends an
-    archive without an error at the first damaged, cut-off or empty header
-    after the first member, and would restore only the members before it.
-    The stream is then read to its very end, past the tar's end marker,
-    through the same check: gzip checks its CRC and length there, and age
-    (``encrypted``) authenticates its last chunk.
+    The archive is read by :func:`~palaia_hub.backup_check.read_archive`,
+    the very reader the installer runs on a backup before it deletes
+    palaia's data, and the backup on every archive before it is encrypted:
+    tarfile on its own ends an archive without an error at the first
+    damaged, cut-off or empty header after the first member, and would
+    restore only the members before it. The stream is read to its very end
+    there, past the tar's end marker: gzip checks its CRC and length, and
+    age (``encrypted``) authenticates its last chunk here.
     """
-    members = 0
-    check = backup_check.TarCheck()
-    with gzip.GzipFile(fileobj=source, mode="rb") as unzipped:
-        checked = backup_check.CheckedReader(unzipped, check)
-        with tarfile.open(fileobj=checked, mode="r|") as tar:  # type: ignore[call-overload]
-            for member in tar:
-                # "data": no absolute paths, nothing outside `staging`, no
-                # device files, no set-uid bits; files belong to whoever
-                # runs the restore.
-                tar.extract(member, staging, filter="data")
-                members += 1
-        while checked.read(1 << 16):
-            pass
+
+    def extract(tar: tarfile.TarFile, member: tarfile.TarInfo) -> None:
+        # The installer's check of each member first (a hard link to a member
+        # that is not before it would otherwise end the restore in a
+        # KeyError), then "data": no absolute paths, nothing outside
+        # `staging`, no device files, no set-uid bits; files belong to
+        # whoever runs the restore.
+        backup_check.check_member(tar, member)
+        tar.extract(member, staging, filter="data")
+
+    members = backup_check.read_archive(source, extract)
     if encrypted:
         while source.read(1 << 16):
             pass
-    held = check.finish()
-    if held != members:
-        raise backup_check.ArchiveDamaged(
-            f"the archive holds {held} members, but only {members} could be read"
-        )
     return members
 
 

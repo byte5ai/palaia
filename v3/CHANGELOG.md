@@ -66,7 +66,20 @@ capability a user would notice.
   palaia's data. A backup damaged only in one file's header, in its end or
   in its last checksum used to pass: a restore then replaced your data
   with part of it, and a fresh start deleted the data behind a backup that
-  could not be restored.
+  could not be restored. The installer and `palaia restore` now read a
+  backup with one and the same reader, so a backup one of them accepts the
+  other restores.
+- **Files with two names are backed up whole.** A file of palaia's data
+  that also had a second name (a hard link), such as a database, made a
+  backup that could not be restored, even with the right password. Each
+  name is now backed up as a whole file, and palaia reads every backup it
+  writes the way a restore would before it calls it done (for an encrypted
+  backup, before it is encrypted).
+- **`PALAIA_FRESH=1` deletes nothing while palaia still runs.** When
+  palaia's container did not stop, the installer used to back up its data
+  anyway, and what palaia wrote after the backup was deleted with the
+  data. Now it stops, names why, and deletes nothing; the same if palaia
+  was started again while its backup was written.
 
 ### Credentials
 
@@ -179,6 +192,13 @@ capability a user would notice.
   the report always matches the notes in the memory. A start that met a
   full disk no longer leaves an import that says "queued" and never runs:
   free some space and start it again. (#959)
+- **A full disk during an import leaves nothing half-done.** Files your AI
+  sends count only once palaia has saved that it took them: a batch that
+  met a full disk is left out of the import entirely, instead of being
+  imported although it was refused. An import that stopped on a full disk
+  can always be started or cancelled again once there is room, and an
+  import's leftover files that palaia may not delete no longer keep palaia
+  from starting; the other imports carry on.
 - **Imported files keep their own date, or none.** A file your AI sends
   without a date, or a zip entry without one, no longer takes the time of
   the upload as its date, and a single file uploaded in the dashboard keeps
