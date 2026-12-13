@@ -35,7 +35,13 @@ import palaia_hub.credentials.service as service_module
 from palaia_hub.config import load_config
 from palaia_hub.credentials import engine as gateway_engine
 from palaia_hub.credentials.models import Grant
-from palaia_hub.gateway.generations import FILE_NAME, ProfileGenerations
+from palaia_hub.gateway.generations import (
+    FILE_NAME,
+    GENERATION_CLAIM,
+    MIGRATED_FILE_NAME,
+    Generation,
+    ProfileGenerations,
+)
 from palaia_hub.oauth.verifier import ProfileAuth
 from palaia_hub.serve import ProductionApp, build_production_app
 from palaia_hub.vault import VaultRegistry
@@ -233,57 +239,65 @@ def _auth_for(production: ProductionApp, path: str) -> Any:
 
 
 class _Fixed(TokenVerifier):
-    def __init__(self, iat: float | None) -> None:
+    def __init__(self, generation: str | None) -> None:
         super().__init__()
-        self._iat = iat
+        self._generation = generation
 
     async def verify_token(self, token: str) -> AccessToken | None:
-        claims = {"iat": self._iat} if self._iat is not None else {}
+        claims = {GENERATION_CLAIM: self._generation} if self._generation is not None else {}
         return AccessToken(token=token, client_id="c", scopes=[], claims=claims)
 
 
+_NOW = Generation(id="g2", born=2_000.5)
+_LEGACY = Generation(id="g1", born=0.0, legacy=True)
+
+
 @pytest.mark.parametrize(
-    ("born", "iat", "accepted"),
+    ("current", "issued_to", "accepted"),
     [
-        (None, 1_000, False),  # the profile is gone
-        (0.0, 1_000, True),  # older than the record: everything stays valid
-        (0.0, None, True),
-        (2_000.5, 1_999, False),  # issued before the profile was created
-        (2_000.5, 2_000, True),  # in the second it was created
-        (2_000.5, 2_500, True),
-        (2_000.5, None, False),  # no issue time: cannot be placed
+        (None, "g2", False),  # the profile is gone, or the record is damaged
+        (_NOW, "g2", True),  # issued to the connection as it is now
+        (_NOW, "g1", False),  # issued to an earlier one, whatever the time
+        (_NOW, None, False),  # from before generations: not this connection's
+        (_LEGACY, None, True),  # from before generations, for the adopted one
+        (_LEGACY, "g1", True),
+        (_LEGACY, "g2", False),
     ],
 )
 async def test_profile_auth_accepts_only_tokens_of_the_current_generation(
-    born: float | None, iat: float | None, accepted: bool
+    current: Generation | None, issued_to: str | None, accepted: bool
 ) -> None:
-    auth = ProfileAuth(verifiers=[_Fixed(iat)])
+    auth = ProfileAuth(verifiers=[_Fixed(issued_to)])
     assert await auth.verify_token("t") is not None
-    auth.bind_generation(lambda: born)
+    auth.bind_generation(lambda: current)
     assert (await auth.verify_token("t") is not None) is accepted
 
 
 def test_generations_are_kept_owner_only_and_survive_a_restart(tmp_path: Path) -> None:
     clock = [100.0]
     generations = ProfileGenerations(tmp_path, clock=lambda: clock[0])
+    assert generations.adopt(["default"]) == []
     legacy = generations.current("default")
-    assert legacy.born == 0.0
+    assert legacy is not None and legacy.legacy
     created = generations.begin("other")
-    assert created.born == 100.0
-    assert stat.S_IMODE((tmp_path / FILE_NAME).stat().st_mode) == 0o600
+    assert created.born == 100.0 and not created.legacy
+    for name in (FILE_NAME, MIGRATED_FILE_NAME):
+        assert stat.S_IMODE((tmp_path / name).stat().st_mode) == 0o600
     again = ProfileGenerations(tmp_path)
+    again.adopt(["default", "other"])
     assert again.current("default") == legacy and again.current("other") == created
     again.end("other")
-    clock[0] = 200.0
-    reborn = ProfileGenerations(tmp_path, clock=lambda: clock[0]).begin("other")
-    assert reborn.id != created.id and reborn.born == 200.0
+    reborn = ProfileGenerations(tmp_path, clock=lambda: clock[0])
+    reborn.adopt(["default"])
+    second = reborn.begin("other")
+    assert second.id != created.id and not second.legacy
     # Gone from the config at a start, then back by hand: a new connection.
-    clock[0] = 300.0
-    ProfileGenerations(tmp_path).retain(["default"])
-    back = ProfileGenerations(tmp_path, clock=lambda: clock[0]).current("other")
-    assert back.id != reborn.id and back.born == 300.0
-    # A path never seen is a profile older than the record.
-    assert ProfileGenerations(tmp_path).current("legacy").born == 0.0
+    gone = ProfileGenerations(tmp_path)
+    assert gone.adopt(["default"]) == ["other"]
+    back = ProfileGenerations(tmp_path)
+    back.adopt(["default", "other"])
+    third = back.current("other")
+    assert third is not None and third.id != second.id and not third.legacy
 
 
 def test_deleting_a_connection_revokes_its_oauth_sign_ins(tmp_path: Path) -> None:
