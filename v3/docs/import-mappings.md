@@ -159,7 +159,8 @@ the largest import and the chunk size.
 **Import jobs** (`importers/jobs.py`, both the dashboard's and the MCP
 sessions') live under `<palaia home>/import-jobs/<id>/`: `job.json` (state
 `open` → `previewing` → `open` → `queued` → `running` → `done` or
-`failed`), the staged files, `items.jsonl` (the outcome of every item
+`failed`), the staged files (a session batch waits in `incoming/<n>/`
+until `job.json` stores it as taken over), `items.jsonl` (the outcome of every item
 written), `pending.json` (the batch being committed) and the reports. The
 runner writes one commit per batch of about 200 notes
 (`VaultEngine.create_notes`) and records each batch in the journal; a job
