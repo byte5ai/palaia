@@ -251,7 +251,7 @@ async def test_a_code_for_a_deleted_profile_is_not_issued(tmp_path: Path) -> Non
         async with _rest(built) as rest:
             assert (await rest.delete("/api/gateway/profiles/other")).status_code == 204
         with pytest.raises(OAuthError, match="does not exist"):
-            server._generation_of(server.resources.audience("other"))
+            server._generation_of(server.resources.canonical_audience("other"))
 
 
 # ------------------------------------------------ finding 2: ids, not seconds
@@ -327,7 +327,7 @@ async def test_a_damaged_record_closes_every_connection(
         )
         # … no code is issued, and the owner is told what to do.
         with pytest.raises(OAuthError):
-            server._generation_of(server.resources.audience("other"))
+            server._generation_of(server.resources.canonical_audience("other"))
         problem = built.dynamic_gateway.generations_problem
         assert problem is not None and "Fix: delete" in problem
         async with _rest(built) as rest:

@@ -148,6 +148,14 @@ MANAGE_PALAIA_FIELD = "manage_palaia"
 AuthorizeOutcome = AuthorizeRedirect | LoginRequired | ConsentRequired
 
 
+@dataclass(frozen=True)
+class ServedProfiles:
+    """The profiles an :class:`AuthorizationServer` serves, and their scopes."""
+
+    profiles: tuple[str, ...]
+    scopes: dict[str, tuple[str, ...]]
+
+
 class AuthorizationServer:
     """palaia as an OAuth 2.1 authorization server.
 
@@ -248,9 +256,49 @@ class AuthorizationServer:
         return self._clock()
 
     def grantable_scopes(self) -> dict[str, tuple[str, ...]]:
-        """``{profile: scopes}`` this server can grant — fixed at construction,
-        so a vault created afterwards only joins it after a restart."""
+        """``{profile: scopes}`` this server can grant now.
+
+        Read from config.yaml at construction, then kept in step with the
+        gateway's profiles while the hub runs (issue #971):
+        :meth:`serve_profile` and :meth:`withdraw_profile`.
+        """
         return dict(self._profile_scopes)
+
+    # ------------------------------------------------- profiles while running
+
+    def served_profiles(self) -> ServedProfiles:
+        """What this server serves now, for :meth:`restore_served_profiles`."""
+        return ServedProfiles(profiles=self.resources.profiles, scopes=dict(self._profile_scopes))
+
+    def restore_served_profiles(self, served: ServedProfiles) -> None:
+        """Serve exactly what :meth:`served_profiles` returned (a rollback)."""
+        self.resources.replace_profiles(served.profiles)
+        self._profile_scopes = dict(served.scopes)
+
+    def serve_profile(self, profile: str, scopes: Sequence[str]) -> None:
+        """Issue tokens for ``profile`` from now on, granting up to ``scopes``.
+
+        Issue #971: the gateway calls this for a profile created while the
+        hub runs (the dashboard, an admin tool, the first memory) and for
+        one whose memories or tools changed. A profile already served keeps
+        what it could be granted before as well — what config.yaml reserved
+        for memories not created yet (#273) included; what a token may
+        actually do is decided by the mount it reaches. In memory only, so
+        nothing here can fail half-way.
+        """
+        merged = tuple(dict.fromkeys([*self._profile_scopes.get(profile, ()), *scopes]))
+        self.resources.replace_profiles([*self.resources.profiles, profile])
+        self._profile_scopes = {**self._profile_scopes, profile: merged}
+
+    def withdraw_profile(self, profile: str) -> None:
+        """Issue nothing more for ``profile``: it was deleted (issue #971).
+
+        Its audience stops resolving, so no code, refresh or token is issued
+        for it, its metadata document is gone, and the hub-wide mounts stop
+        accepting its access tokens.
+        """
+        self.resources.replace_profiles([p for p in self.resources.profiles if p != profile])
+        self._profile_scopes = {k: v for k, v in self._profile_scopes.items() if k != profile}
 
     def scopes_for(self, audience: str) -> tuple[str, ...]:
         """The scope ceiling for ``audience`` (a canonical resource string)."""
@@ -1261,4 +1309,5 @@ __all__ = [
     "AuthorizeOutcome",
     "AuthorizeRedirect",
     "LoginRequired",
+    "ServedProfiles",
 ]
