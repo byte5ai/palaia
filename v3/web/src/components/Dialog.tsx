@@ -152,6 +152,7 @@ export function ConfirmDialog({
   confirmLabel,
   destructive = false,
   busy = false,
+  confirmDisabled = false,
 }: {
   open: boolean;
   onCancel: () => void;
@@ -161,6 +162,8 @@ export function ConfirmDialog({
   confirmLabel: string;
   destructive?: boolean;
   busy?: boolean;
+  /** The dialog explains why it cannot be confirmed (e.g. the update needs a reinstall). */
+  confirmDisabled?: boolean;
 }) {
   const t = useMessages(dialogMessages);
   return (
@@ -175,6 +178,7 @@ export function ConfirmDialog({
             variant={destructive ? "danger" : "primary"}
             onClick={onConfirm}
             loading={busy}
+            disabled={confirmDisabled}
           >
             {confirmLabel}
           </Button>

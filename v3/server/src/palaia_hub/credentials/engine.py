@@ -54,8 +54,10 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+from httpx import _decoders as _httpx_decoders
 
 from .models import Credential, Rule, template_fields
+from .paths import canonical_path, path_matches, prefix_rank
 from .presets import placeholder_markers
 from .store import CredentialStore, JournalEntry
 
@@ -107,11 +109,14 @@ HOP_BY_HOP = frozenset(
         "x-real-ip",
     }
 )
-#: Content encodings the hub undoes itself (``httpx`` decodes them with the
-#: standard library), so a mask sees the plain bytes. Anything else is
-#: refused: its bytes would pass unmasked, and dropping the header would
-#: hand the caller bytes it cannot read.
-DECODABLE_ENCODINGS = frozenset({"identity", "gzip", "x-gzip", "deflate"})
+#: Content encodings the hub undoes itself, so a mask sees the plain bytes:
+#: exactly the names the pinned ``httpx`` has a decoder for, taken from
+#: ``httpx`` itself rather than listed here. ``httpx`` silently passes any
+#: other name through undecoded (``x-gzip`` in 0.28.1, ``br`` without the
+#: brotli package), so a list kept by hand let compressed bytes pass
+#: unmasked. Anything else, aliases included, is refused: dropping the header
+#: would hand the caller bytes it cannot read.
+DECODABLE_ENCODINGS = frozenset(_httpx_decoders.SUPPORTED_DECODERS)
 #: Statuses whose response has no body, whatever its ``Content-Length`` says.
 _NO_BODY_STATUSES = frozenset({204, 304})
 _MB = 1024 * 1024
@@ -204,6 +209,9 @@ class Caller:
     name: str
     #: How the request came in: "device" (``/gateway/v1/forward``) or "mcp".
     via: str
+    #: For a profile: the generation of it that is calling now
+    #: (:mod:`palaia_hub.gateway.generations`); a grant counts only for it.
+    generation: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -266,7 +274,10 @@ def parse_target(target: str) -> _Target:
             "no_binding",
             "Credentials are only sent over https:// to the exact host they are bound to.",
         )
-    path = canonical_path(parts.path or "/")
+    try:
+        path = canonical_path(parts.path or "/")
+    except ValueError:
+        raise Refusal("no_binding", "The target path is not a plain path.") from None
     if not _clean_path(path):
         raise Refusal(
             "no_binding",
@@ -274,28 +285,6 @@ def parse_target(target: str) -> _Target:
             "credentials only to plain paths.",
         )
     return _Target(host=parts.hostname.lower().rstrip("."), port=port, path=path, query=parts.query)
-
-
-#: RFC 3986 §2.3: percent-encoded, these mean the same as themselves.
-_UNRESERVED = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
-_ESCAPE = re.compile(r"%([0-9A-Fa-f]{2})")
-
-
-def canonical_path(path: str) -> str:
-    """The one spelling of ``path`` (RFC 3986 §6.2.2.1–2).
-
-    An escaped unreserved character is decoded (``%61`` → ``a``, ``%7E`` →
-    ``~``); every other escape gets upper-case hex (``%2b`` → ``%2B``). A
-    provider reads ``/v1/%61dmin`` as ``/v1/admin``, so binding, rules and
-    daily limits must see it so too, and the provider gets exactly the path
-    that was checked.
-    """
-
-    def one(match: re.Match[str]) -> str:
-        char = chr(int(match.group(1), 16))
-        return char if char in _UNRESERVED else "%" + match.group(1).upper()
-
-    return _ESCAPE.sub(one, path)
 
 
 def _clean_path(path: str) -> bool:
@@ -311,23 +300,13 @@ def _clean_path(path: str) -> bool:
     return all(segment not in (".", "..") for segment in decoded.split("/"))
 
 
-def path_matches(path: str, prefix: str) -> bool:
-    """Whether ``path`` is ``prefix`` or below it (``/v1`` matches ``/v1/x``, not ``/v1x``).
-
-    ``path`` is canonical (:func:`parse_target`); ``prefix`` is made so here,
-    so a prefix the owner wrote with an escape means what it says.
-    """
-    prefix = canonical_path(prefix)
-    if prefix == "/" or path == prefix:
-        return True
-    return path.startswith(prefix if prefix.endswith("/") else prefix + "/")
-
-
 def _binding_prefix(credential: Credential, target: _Target) -> int | None:
-    """The length of the longest bound prefix ``target`` falls under, or ``None``."""
+    """The rank of the longest bound prefix ``target`` falls under, or ``None``."""
     if target.port != 443 or target.host not in credential.binding.hosts:
         return None
-    lengths = [len(p) for p in credential.binding.path_prefixes if path_matches(target.path, p)]
+    lengths = [
+        prefix_rank(p) for p in credential.binding.path_prefixes if path_matches(target.path, p)
+    ]
     return max(lengths) if lengths else None
 
 
@@ -346,7 +325,7 @@ def choose_rule(rules: Iterable[Rule], method: str, path: str) -> Rule | None:
     for index, rule in enumerate(rules):
         if rule.method not in ("*", method) or not path_matches(path, rule.path_prefix):
             continue
-        rank = (len(rule.path_prefix), 1 if rule.method != "*" else 0, -index)
+        rank = (prefix_rank(rule.path_prefix), 1 if rule.method != "*" else 0, -index)
         if best is None or rank > best:
             best, chosen = rank, rule
     return chosen
@@ -558,7 +537,9 @@ class GatewayEngine:
 
     def granted(self, caller: Caller) -> list[Credential]:
         """Credentials granted to ``caller``."""
-        return [c for c in self._store.all() if c.granted_to(caller.kind, caller.id)]
+        return [
+            c for c in self._store.all() if c.granted_to(caller.kind, caller.id, caller.generation)
+        ]
 
     def choose(
         self,
@@ -574,11 +555,11 @@ class GatewayEngine:
             if chosen is None:
                 raise Refusal(
                     "not_found",
-                    f"There is no credential called {credential!r}. The owner can create it "
+                    "There is no credential with this name. The owner can create it "
                     "in the palaia dashboard under Credentials.",
                     dashboard_url=self._link(""),
                 )
-            if not chosen.granted_to(caller.kind, caller.id):
+            if not chosen.granted_to(caller.kind, caller.id, caller.generation):
                 raise Refusal(
                     "not_granted",
                     f"The credential {credential!r} is not granted to {caller.name}.",
@@ -745,9 +726,11 @@ class GatewayEngine:
         the upstream response is closed and the caller gets the gateway's
         own answer, never a ``200`` that breaks off later.
         """
+        # Split and folded exactly as ``httpx`` reads the header when it
+        # picks its decoders (``Response._get_content_decoder``).
         codings = [
             c.strip().lower()
-            for c in response.headers.get("content-encoding", "").split(",")
+            for c in response.headers.get_list("content-encoding", split_commas=True)
             if c.strip()
         ]
         refusal: Refusal | None = None

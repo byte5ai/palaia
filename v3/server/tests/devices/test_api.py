@@ -15,12 +15,24 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
+from palaia_hub.app import create_app
+from palaia_hub.config import DashboardSettings, HubConfig, OAuthSettings
 from palaia_hub.devices import verify_device_key
-from palaia_hub.devices.registry import MAX_PENDING_SIGN_INS
+from palaia_hub.devices.api import OWNER_ONLY_DETAIL
+from palaia_hub.devices.registry import MAX_PENDING_SIGN_INS, registry_for
 from palaia_hub.modes.rate_limit import DEFAULT_LIMIT, FAILED_ATTEMPT_HEADER
+from palaia_hub.oauth import AuthorizationServer
 from palaia_hub.oauth.login import CSRF_COOKIE, CSRF_HEADER
 
-from .conftest import OWNER, PASSWORD, PUBLIC_URL, DeviceHub, build_device_hub
+from .conftest import (
+    ISSUER,
+    OWNER,
+    PASSWORD,
+    PUBLIC_URL,
+    Clock,
+    DeviceHub,
+    build_device_hub,
+)
 
 AUTHORIZE = "/gateway/v1/device/authorize"
 TOKEN = "/gateway/v1/device/token"
@@ -334,6 +346,56 @@ def test_the_confirm_page_needs_the_owner_session(tmp_path: Path) -> None:
     finally:
         assert hub.server is not None
         hub.server.store.close()
+
+
+def _first_start_hub(home: Path) -> tuple[DeviceHub, AuthorizationServer]:
+    """Locked, sign-in turned on, but no owner account yet: the gate lets everyone in."""
+    config = HubConfig(
+        mode="locked",
+        host="127.0.0.1",
+        oauth=OAuthSettings(enabled=True, issuer=ISSUER),
+        dashboard=DashboardSettings(require_sign_in=True),
+    )
+    server = AuthorizationServer.build(config, {"default": ["vault:work:read"]}, home=home)
+    app = create_app(config, home=home, oauth_server=server)
+    registry = registry_for(home)
+    clock = Clock()
+    registry.clock = clock
+    hub = DeviceHub(app=app, home=home, registry=registry, clock=clock, server=server)
+    return hub, server
+
+
+@pytest.mark.parametrize("state", ["locked without sign-in", "first start"])
+def test_without_an_owner_session_nobody_approves_or_signs_out_a_device(
+    tmp_path: Path, state: str
+) -> None:
+    """Codex review B1: in Locked mode without dashboard sign-in, and while the
+    first-start gate is open, anyone on the network could confirm a device."""
+    if state == "first start":
+        hub, server = _first_start_hub(tmp_path)
+    else:
+        hub, server = build_device_hub(tmp_path), None
+    try:
+        with TestClient(hub.app) as client:
+            started = authorize(client)
+            path = code_path(started["user_code"])
+            refused = [
+                client.post(path + "/approve", json={}),
+                client.post(path + "/deny", json={}),
+                client.get(path),
+                client.get("/api/devices"),
+                client.delete("/api/devices/dev_anything"),
+            ]
+            hub.clock.now += 5
+            still_waiting = poll(client, started["device_code"]).json()["error"]
+    finally:
+        if server is not None:
+            server.store.close()
+    for response in refused:
+        assert response.status_code == 403, response.text
+        assert response.json()["detail"] == OWNER_ONLY_DETAIL
+    assert still_waiting == "authorization_pending"
+    assert hub.registry.list() == []
 
 
 def test_guessing_device_codes_is_throttled_in_its_own_bucket(tmp_path: Path) -> None:

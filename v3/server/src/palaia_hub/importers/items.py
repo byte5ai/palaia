@@ -680,6 +680,7 @@ def extract_zip(
     wants: PathFilter | None = None,
     budget: Callable[[int], None] | None = None,
     guard: Callable[[int], None] | None = None,
+    untimed: list[str] | None = None,
 ) -> list[SkippedItem]:
     """Unpack a zip to ``dest`` under the rules of :func:`items_from_zip`.
 
@@ -697,6 +698,10 @@ def extract_zip(
     header may understate its entry). Either raises to stop the unpacking
     (rc16 review: a small zip must not fill the disk); what was written
     stays for the caller to remove.
+
+    An unpacked file has its entry's time; ``untimed`` hears the path of
+    each one whose entry has none (the file's time is then the time it was
+    unpacked, which is no time of its own).
     """
     skipped: list[SkippedItem] = []
     try:
@@ -786,6 +791,8 @@ def extract_zip(
             if mtime is not None:
                 stamp = mtime.timestamp()
                 os.utime(target, (stamp, stamp))
+            elif untimed is not None:
+                untimed.append(path)
     skipped.sort(key=lambda item: path_sort_key(item.source_path))
     return skipped
 

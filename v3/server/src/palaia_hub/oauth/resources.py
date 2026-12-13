@@ -113,6 +113,17 @@ class ResourceRegistry:
         """Profile paths, in registration order, de-duplicated."""
         return self._profiles
 
+    def replace_profiles(self, profiles: Sequence[str]) -> None:
+        """Serve exactly ``profiles`` from now on (issue #971).
+
+        The hub adds and removes profiles while it runs; the authorization
+        server keeps this registry in step with its gateway
+        (:meth:`palaia_hub.oauth.service.AuthorizationServer.serve_profile`).
+        Changed in place, in one assignment, because the verifiers of the
+        hub-wide mounts hold this very object.
+        """
+        self._profiles = tuple(dict.fromkeys(profiles))
+
     def audience(self, profile: str) -> str:
         """The canonical ``aud`` claim for ``profile``.
 
@@ -121,6 +132,16 @@ class ResourceRegistry:
         """
         if profile not in self._profiles:
             raise KeyError(f"no MCP profile {profile!r} on this hub")
+        return self.canonical_audience(profile)
+
+    def canonical_audience(self, profile: str) -> str:
+        """The ``aud`` claim ``profile`` has whether it is served now or not.
+
+        For a profile's own token check, which is built before the profile
+        is mounted and served (issue #971). Such a check accepts no token
+        until this registry serves the profile: only then are tokens issued
+        for it.
+        """
         return f"{self.issuer}/{profile}"
 
     def resource_url(self, profile: str) -> str:

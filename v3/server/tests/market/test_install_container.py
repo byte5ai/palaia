@@ -80,6 +80,8 @@ class FakeSupervisor:
             port=spec.port,
             web_port=spec.web_port,
             image=spec.image,
+            network=spec.network,
+            spec=spec.fingerprint(),
         )
 
     async def apply(self, key: str, spec: AddonSpec) -> AddonStatus:
@@ -261,8 +263,11 @@ def _listed(entry_body: dict[str, Any]) -> Any:
                 "properties": {"region": {"type": "string"}, "api_key": {"type": "string"}},
             }
         },
+        # A screen on another port, or the MCP server somewhere else: what
+        # the hub opens and connects to is part of the plan too.
+        {"container": {"port": 1, "path": "/mcp", "web_port": 6081}},
     ],
-    ids=["rights", "secret-field"],
+    ids=["rights", "secret-field", "ports"],
 )
 async def test_an_entry_that_changed_what_it_asks_for_after_consent_starts_nothing(
     tmp_path: Path, http_upstream: HttpUpstream, changed: dict[str, Any]
@@ -290,6 +295,8 @@ async def test_an_entry_that_changed_what_it_asks_for_after_consent_starts_nothi
         assert install.status_code == 409, install.text
         assert fake.applied == []
         assert SECRET not in (tmp_path / "config.yaml").read_text()
+        store = production.install_service.secret_store
+        assert [info.name for info in store.names() if info.name.startswith("market.")] == []
 
 
 @pytest.mark.parametrize(
@@ -510,3 +517,252 @@ async def test_startup_reconnects_an_add_on_that_moved(
         assert url is not None and url.startswith("http://localhost:")
         assert "localhost" in (tmp_path / "config.yaml").read_text()
         assert await production.install_service.reconcile_containers() == 0
+
+
+# --------------------------------------------- update: settings and rollback
+
+
+def _follow(production: ProductionApp, body: dict[str, Any]) -> dict[str, Any]:
+    """Make ``body`` the only entry of the reviewed list; returns the holder
+    a test swaps a changed listing into."""
+    assert production.install_service is not None
+    current = {"result": _listed(body)}
+
+    async def fetch(*, force: bool = False) -> Any:
+        return current["result"]
+
+    production.install_service.market_service.curated_client.fetch = fetch  # type: ignore[method-assign]
+    return current
+
+
+def _market_secrets(production: ProductionApp) -> dict[str, str | None]:
+    assert production.install_service is not None
+    store = production.install_service.secret_store
+    return {i.name: store.get(i.name) for i in store.names() if i.name.startswith("market.")}
+
+
+async def _update(http: httpx.AsyncClient, key: str = "acme-tool") -> httpx.Response:
+    consent = await _consent(http, "acme.tool")
+    return await http.post(
+        f"/api/market/installed/{key}/update", json={"consent_token": consent["token"]}
+    )
+
+
+@pytest.mark.parametrize(
+    ("properties", "env"),
+    [
+        ({"region": {"type": "string"}}, {"REGION": "eu"}),
+        ({"api_key": {"type": "secret"}}, {"API_KEY": SECRET}),
+        ({}, {}),
+    ],
+    ids=["secret-dropped", "plain-dropped", "all-dropped"],
+)
+async def test_an_update_passes_only_the_settings_the_new_version_declares(
+    tmp_path: Path, http_upstream: HttpUpstream, properties: dict[str, Any], env: dict[str, str]
+) -> None:
+    """rc16 review H4.2: an update whose listing no longer declares a secret
+    field still handed the old key to the new image. Only settings the new
+    version declares, kept the same way, reach it; a key it no longer uses
+    is deleted once the update is through."""
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    async with _running(production) as http:
+        listing = _follow(production, _entry("acme.tool", http_upstream))
+        consent = await _consent(http, "acme.tool")
+        assert (await _install(http, "acme.tool", consent["token"])).status_code == 200
+        assert list(_market_secrets(production).values()) == [SECRET]
+
+        fake.digest = DIGEST_2
+        schema = {"type": "object", "properties": properties}
+        listing["result"] = _listed(_entry("acme.tool", http_upstream, config_schema=schema))
+        updated = await _update(http)
+        assert updated.status_code == 200, updated.text
+        assert fake.applied[-1][1].image == f"{IMAGE}@{DIGEST_2}"
+        assert fake.applied[-1][1].env == env
+        kept_secret = "API_KEY" in env
+        assert list(_market_secrets(production).values()) == ([SECRET] if kept_secret else [])
+        record = production.install_service.installed_store.get("acme-tool")  # type: ignore[union-attr]
+        assert record is not None
+        assert set(record.plain_env) | set(record.secret_env) == set(env)
+
+        # The next update starts from what this one kept.
+        fake.digest = "sha256:" + "3" * 64
+        again = await _update(http)
+        assert again.status_code == 200, again.text
+        assert fake.applied[-1][1].env == env
+
+
+@pytest.mark.parametrize(
+    "properties",
+    [
+        {"region": {"type": "string"}, "api_key": {"type": "string"}},
+        {"region": {"type": "secret"}, "api_key": {"type": "secret"}},
+    ],
+    ids=["secret-turned-plain", "plain-turned-secret"],
+)
+async def test_an_update_that_keeps_a_setting_differently_is_refused(
+    tmp_path: Path, http_upstream: HttpUpstream, properties: dict[str, Any]
+) -> None:
+    """A setting the new version keeps differently needs the owner to enter
+    it again: the update starts nothing and changes no stored setting."""
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    async with _running(production) as http:
+        listing = _follow(production, _entry("acme.tool", http_upstream))
+        consent = await _consent(http, "acme.tool")
+        assert (await _install(http, "acme.tool", consent["token"])).status_code == 200
+        before = _market_secrets(production)
+        record = production.install_service.installed_store.get("acme-tool")  # type: ignore[union-attr]
+
+        fake.digest = DIGEST_2
+        schema = {"type": "object", "properties": properties}
+        listing["result"] = _listed(_entry("acme.tool", http_upstream, config_schema=schema))
+        refused = await _update(http)
+        assert refused.status_code == 409, refused.text
+        assert "install it again" in refused.json()["detail"]
+        assert SECRET not in refused.text
+        assert len(fake.applied) == 1
+        assert _market_secrets(production) == before
+        assert production.install_service.installed_store.get("acme-tool") == record  # type: ignore[union-attr]
+
+
+async def test_a_failed_update_with_more_rights_restores_exactly_what_was_approved(
+    tmp_path: Path, http_upstream: HttpUpstream
+) -> None:
+    """rc16 review H4.3: a failed update started the old image again with
+    the network, write and port settings of the new listing. The rollback
+    restores the old version's approved runtime exactly, the upstream too."""
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    async with _running(production) as http:
+        old_body = _entry("acme.tool", http_upstream, permissions=[])
+        listing = _follow(production, old_body)
+        consent = await _consent(http, "acme.tool")
+        assert (await _install(http, "acme.tool", consent["token"])).status_code == 200
+        approved = fake.applied[-1][1]
+        upstream_before = production.upstream_service.config("acme-tool")
+        assert approved.network is False and approved.writable_root is False
+        assert upstream_before.untrusted_content is False
+
+        fake.digest = DIGEST_2
+        fake.broken.add(f"{IMAGE}@{DIGEST_2}")
+        port = old_body["container"]["port"]
+        listing["result"] = _listed(
+            _entry(
+                "acme.tool",
+                http_upstream,
+                permissions=["network", "filesystem"],
+                container={"port": port, "path": "/elsewhere", "web_port": 7000},
+            )
+        )
+        failed = await _update(http)
+        assert failed.status_code == 400, failed.text
+        assert "started the previous version again" in failed.json()["detail"]
+
+        attempted = fake.applied[-2][1]
+        assert attempted.network is True and attempted.writable_root is True
+        assert fake.applied[-1][1] == approved
+        assert production.upstream_service.config("acme-tool") == upstream_before
+        installed = (await http.get("/api/market/installed")).json()
+        assert installed[0]["up"] is True
+
+
+async def test_an_update_that_adds_the_network_right_marks_results_untrusted(
+    tmp_path: Path, http_upstream: HttpUpstream
+) -> None:
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    async with _running(production) as http:
+        listing = _follow(production, _entry("acme.tool", http_upstream, permissions=[]))
+        consent = await _consent(http, "acme.tool")
+        assert (await _install(http, "acme.tool", consent["token"])).status_code == 200
+        assert production.upstream_service.config("acme-tool").untrusted_content is False
+
+        fake.digest = DIGEST_2
+        listing["result"] = _listed(_entry("acme.tool", http_upstream, permissions=["network"]))
+        updated = await _update(http)
+        assert updated.status_code == 200, updated.text
+        assert fake.applied[-1][1].network is True
+        assert production.upstream_service.config("acme-tool").untrusted_content is True
+
+
+def _as_installed_by_rc15(tmp_path: Path) -> None:
+    """Strip what rc16 adds to an install record, as rc15 wrote it."""
+    import json
+
+    path = tmp_path / "market_installed.json"
+    records = json.loads(path.read_text())
+    for record in records.values():
+        record.pop("approved", None)
+    path.write_text(json.dumps(records))
+
+
+async def test_a_failed_update_of_an_older_install_restores_its_running_rights(
+    tmp_path: Path, http_upstream: HttpUpstream
+) -> None:
+    """A record written before rc16 does not name the rights its add-on was
+    approved with; they are read off the running container (its spec
+    fingerprint) before the update, and restored from there."""
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    async with _running(production) as http:
+        listing = _follow(production, _entry("acme.tool", http_upstream, permissions=[]))
+        consent = await _consent(http, "acme.tool")
+        assert (await _install(http, "acme.tool", consent["token"])).status_code == 200
+        approved = fake.applied[-1][1]
+        _as_installed_by_rc15(tmp_path)
+
+        fake.digest = DIGEST_2
+        fake.broken.add(f"{IMAGE}@{DIGEST_2}")
+        listing["result"] = _listed(
+            _entry("acme.tool", http_upstream, permissions=["network", "filesystem"])
+        )
+        failed = await _update(http)
+        assert failed.status_code == 400, failed.text
+        assert fake.applied[-1][1] == approved
+
+
+async def test_an_older_install_whose_rights_cannot_be_read_is_not_updated(
+    tmp_path: Path, http_upstream: HttpUpstream
+) -> None:
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    async with _running(production) as http:
+        _follow(production, _entry("acme.tool", http_upstream))
+        consent = await _consent(http, "acme.tool")
+        assert (await _install(http, "acme.tool", consent["token"])).status_code == 200
+        _as_installed_by_rc15(tmp_path)
+        fake.running.clear()  # the container is gone: nothing to read the rights from
+
+        fake.digest = DIGEST_2
+        refused = await _update(http)
+        assert refused.status_code == 409, refused.text
+        assert "install it again" in refused.json()["detail"]
+        assert len(fake.applied) == 1
+
+
+async def test_startup_reconnects_where_the_approved_version_listens(
+    tmp_path: Path, http_upstream: HttpUpstream
+) -> None:
+    """The running container is the approved version: a listing that now
+    names another path or screen port does not move the connection or
+    offer a screen the container does not have."""
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    async with _running(production) as http:
+        body = _entry("acme.tool", http_upstream, container=None)
+        parts = urlsplit(http_upstream.url)
+        body["container"] = {"port": parts.port, "path": parts.path or "/mcp"}
+        listing = _follow(production, body)
+        consent = await _consent(http, "acme.tool")
+        assert (await _install(http, "acme.tool", consent["token"])).status_code == 200
+        url = production.upstream_service.config("acme-tool").url
+
+        listing["result"] = _listed(
+            {**body, "container": {"port": parts.port, "path": "/moved", "web_port": 6080}}
+        )
+        assert production.install_service is not None
+        assert await production.install_service.reconcile_containers() == 0
+        assert production.upstream_service.config("acme-tool").url == url
+        installed = (await http.get("/api/market/installed")).json()
+        assert installed[0]["screen"] is False

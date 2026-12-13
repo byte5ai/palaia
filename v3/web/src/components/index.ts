@@ -19,3 +19,4 @@ export * from "./Tabs";
 export * from "./Table";
 export * from "./Toast";
 export * from "./RestartHub";
+export * from "./SignInRequired";

@@ -272,6 +272,30 @@ class ProfileConfig(BaseModel):
         return self.label or self.path
 
 
+def profile_scopes(profile: ProfileConfig) -> list[str]:
+    """The scopes an access token for ``profile`` may be granted (SPEC-301).
+
+    Exactly what the profile mounts: a read and a write scope per memory,
+    and a pair per built-in tool family it carries (stash SPEC-202,
+    directory SPEC-402, messenger SPEC-403, Telegram issue #411). The same
+    vocabulary SPEC-108 access keys use. The sign-in server's ceiling at a
+    start (``palaia_hub.cli._profile_scopes``) and while the hub runs
+    (issue #971) both come from here.
+    """
+    scopes = [
+        scope for key in profile.vaults for scope in (f"vault:{key}:read", f"vault:{key}:write")
+    ]
+    if profile.stash:
+        scopes += ["stash:read", "stash:write"]
+    if profile.directory:
+        scopes += ["directory:read", "directory:write"]
+    if profile.messenger:
+        scopes += ["messenger:read", "messenger:send"]
+    if profile.telegram:
+        scopes += ["telegram:read", "telegram:send"]
+    return scopes
+
+
 class GatewayConfig(BaseModel):
     """The full gateway shape: configured vaults, mounted under configured profiles."""
 

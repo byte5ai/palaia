@@ -511,11 +511,12 @@ async def test_a_failure_after_registration_rolls_the_registration_back(
 
         monkeypatch.setattr(service, "_persist", _no_disk)
         token = await _consent(http, entry_id)
-        with pytest.raises(OSError):
-            await http.post(
-                f"/api/market/entry/{entry_id}/install",
-                json={"consent_token": token, "profiles": ["default"]},
-            )
+        failed = await http.post(
+            f"/api/market/entry/{entry_id}/install",
+            json={"consent_token": token, "profiles": ["default"]},
+        )
+        assert failed.status_code == 500
+        assert "make room on the server's disk" in failed.json()["detail"]
 
         assert production.dynamic_gateway.config.upstreams == []
         assert dict(production.upstream_service.configs) == {}
@@ -530,3 +531,212 @@ async def test_a_failure_after_registration_rolls_the_registration_back(
             json={"consent_token": token, "profiles": ["default"]},
         )
         assert ok.status_code == 200, ok.text
+
+
+# ------------------------------------- nothing is stored before the consent
+
+
+def _secrets_of(production: ProductionApp) -> dict[str, str | None]:
+    """Every secret in the store, with its value — to prove nothing moved."""
+    assert production.install_service is not None
+    store = production.install_service.secret_store
+    return {info.name: store.get(info.name) for info in store.names()}
+
+
+def _keyed_remote(
+    url: str,
+    *,
+    entry_id: str = "acme-keyed",
+    permissions: list[str] | None = None,
+    properties: dict[str, Any] | None = None,
+) -> Any:
+    from palaia_hub.market.curated import CuratedIndexResult
+    from palaia_hub.market.models import MarketEntry, SourceLocator
+
+    entry = MarketEntry(
+        id=entry_id,
+        name="Keyed Remote",
+        one_liner="A reviewed remote with a key.",
+        kind="remote",
+        source=SourceLocator(type="url", value=url),
+        config_schema={
+            "type": "object",
+            "properties": properties or {"token": {"type": "secret"}},
+        },
+        permissions=permissions or [],
+        maintainer="tests",
+        verified=True,
+        provenance="curated",
+    )
+    return CuratedIndexResult(entries=(entry,), generated_at="2026-12-12T00:00:00Z", stale=False)
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [
+        {"permissions": ["network"]},
+        {"properties": {"token": {"type": "secret"}, "other": {"type": "secret"}}},
+        {"url": "https://elsewhere.example/mcp"},
+    ],
+    ids=["rights", "new-secret-field", "address"],
+)
+async def test_a_remote_entry_that_changed_after_consent_stores_no_secret(
+    tmp_path: Path, http_upstream: HttpUpstream, changed: dict[str, Any]
+) -> None:
+    """rc16 review H4.1: the install answered 409 for a remote entry whose
+    rights changed, but had already written the submitted key into the
+    secret store, over an existing secret of the same name. The plan is
+    checked against the consent before anything is stored."""
+    production = await _hub(tmp_path)
+    async with _running(production) as http:
+        service = production.install_service
+        assert service is not None
+        # A key stored under the very name this install would write to.
+        service.secret_store.put("market.acme-keyed.token", "kept-value")
+        service.secret_store.put("market.acme-keyed.other", "kept-other")
+        before = _secrets_of(production)
+        current = {"result": _keyed_remote(http_upstream.url)}
+
+        async def fetch(*, force: bool = False) -> Any:
+            return current["result"]
+
+        service.market_service.curated_client.fetch = fetch  # type: ignore[method-assign]
+        token = await _consent(http, "acme-keyed")
+        current["result"] = _keyed_remote(
+            changed.get("url", http_upstream.url),
+            permissions=changed.get("permissions"),
+            properties=changed.get("properties"),
+        )
+        install = await http.post(
+            "/api/market/entry/acme-keyed/install",
+            json={
+                "consent_token": token,
+                "profiles": ["default"],
+                "config": {"token": SECRET, "other": SECRET},
+            },
+        )
+
+        assert install.status_code == 409, install.text
+        assert _secrets_of(production) == before
+        assert production.dynamic_gateway.config.upstreams == []
+        assert (await http.get("/api/market/installed")).json() == []
+    assert SECRET not in (tmp_path / "config.yaml").read_text()
+
+
+async def test_a_setting_the_entry_does_not_declare_is_refused(
+    tmp_path: Path, http_upstream: HttpUpstream
+) -> None:
+    """Only the settings the consent screen showed reach the add-on: an
+    undeclared one is refused instead of becoming a header."""
+    production = await _hub(tmp_path)
+    async with _running(production) as http:
+        schema = {"type": "object", "properties": {"api_key": {"type": "secret"}}}
+        await _create_manual_remote(http, "acme.extra", http_upstream.url, config_schema=schema)
+        before = _secrets_of(production)
+        token = await _consent(http, "acme.extra")
+        refused = await http.post(
+            "/api/market/entry/acme.extra/install",
+            json={
+                "consent_token": token,
+                "profiles": [],
+                "config": {"api_key": SECRET, "x_forwarded_for": "10.0.0.1"},
+            },
+        )
+        assert refused.status_code == 400, refused.text
+        assert "x_forwarded_for" in refused.json()["detail"]
+        assert SECRET not in refused.text
+        assert _secrets_of(production) == before
+        assert production.dynamic_gateway.config.upstreams == []
+
+
+async def test_entries_whose_ids_differ_only_in_punctuation_keep_their_own_keys(
+    tmp_path: Path, http_upstream: HttpUpstream
+) -> None:
+    """``acme.keyed`` and ``acme_keyed`` once wrote their key to the same
+    secret name: installing the second replaced the first one's key, even
+    though the gateway then refused the second for its clashing tool
+    names."""
+    production = await _hub(tmp_path)
+    async with _running(production) as http:
+        service = production.install_service
+        assert service is not None
+        schema = {"type": "object", "properties": {"token": {"type": "secret"}}}
+        await _create_manual_remote(http, "acme.keyed", http_upstream.url, config_schema=schema)
+        token = await _consent(http, "acme.keyed")
+        first = await http.post(
+            "/api/market/entry/acme.keyed/install",
+            json={"consent_token": token, "profiles": [], "config": {"token": "sk-first-1111"}},
+        )
+        assert first.status_code == 200, first.text
+        before = _secrets_of(production)
+
+        await _create_manual_remote(http, "acme_keyed", http_upstream.url, config_schema=schema)
+        token = await _consent(http, "acme_keyed")
+        second = await http.post(
+            "/api/market/entry/acme_keyed/install",
+            json={"consent_token": token, "profiles": [], "config": {"token": "sk-second-2222"}},
+        )
+        assert second.status_code == 400, second.text
+        assert "namespace" in second.json()["detail"]
+        assert _secrets_of(production) == before
+        auth = service.upstream_service.config(first.json()["upstream_key"]).auth
+        assert auth is not None and auth.secret_name is not None
+        assert service.secret_store.get(auth.secret_name) == "sk-first-1111"
+
+
+async def test_an_install_that_fails_late_puts_the_old_secrets_back(
+    tmp_path: Path, http_upstream: HttpUpstream, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A secret written for an install that then failed is taken back, and
+    a value it replaced is restored."""
+    production = await _hub(tmp_path)
+    async with _running(production) as http:
+        service = production.install_service
+        assert service is not None
+        schema = {
+            "type": "object",
+            "properties": {"token": {"type": "secret"}, "second": {"type": "secret"}},
+        }
+        await _create_manual_remote(http, "acme-late", http_upstream.url, config_schema=schema)
+        service.secret_store.put("market.acme-late.token", "kept-value")
+        before = _secrets_of(production)
+
+        def _no_disk() -> None:
+            raise OSError("no space left on device")
+
+        monkeypatch.setattr(service, "_persist", _no_disk)
+        token = await _consent(http, "acme-late")
+        failed = await http.post(
+            "/api/market/entry/acme-late/install",
+            json={
+                "consent_token": token,
+                "profiles": [],
+                "config": {"token": SECRET, "second": SECRET},
+            },
+        )
+        assert failed.status_code == 500
+        assert SECRET not in failed.text
+        assert _secrets_of(production) == before
+
+
+async def test_uninstall_deletes_the_keys_the_install_stored(
+    tmp_path: Path, http_upstream: HttpUpstream
+) -> None:
+    production = await _hub(tmp_path)
+    async with _running(production) as http:
+        schema = {
+            "type": "object",
+            "properties": {"token": {"type": "secret"}, "second": {"type": "secret"}},
+        }
+        await _create_manual_remote(http, "acme.gone", http_upstream.url, config_schema=schema)
+        before = _secrets_of(production)
+        token = await _consent(http, "acme.gone")
+        ok = await http.post(
+            "/api/market/entry/acme.gone/install",
+            json={"consent_token": token, "profiles": [], "config": {"token": "a", "second": "b"}},
+        )
+        assert ok.status_code == 200, ok.text
+        assert len(_secrets_of(production)) == len(before) + 2
+        removed = await http.delete(f"/api/market/installed/{ok.json()['upstream_key']}")
+        assert removed.status_code == 204
+        assert _secrets_of(production) == before

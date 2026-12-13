@@ -271,8 +271,12 @@ behind the dashboard's **Update now** button; see
 To start from scratch instead, add `PALAIA_FRESH=1`. The installer stops
 palaia and backs up its data to `/var/backups/palaia/`, in a file only
 root can read. Only when that backup worked and is on the disk does it
-delete palaia's container and data, and nothing else. If the backup fails,
-nothing is deleted and palaia keeps running. To bring that data back later, see
+delete palaia's container and data, and nothing else: the backup must
+hold every file (the installer first checks that palaia can read them
+all), it is read back to its end the way `palaia restore` reads it, and
+with a backup password set it must be encrypted. If any of that fails,
+nothing is deleted and palaia keeps running. To bring that data back
+later, see
 [Back up & restore](/backup-restore/#restore).
 
 ## Finding it on your network: `palaia.local`

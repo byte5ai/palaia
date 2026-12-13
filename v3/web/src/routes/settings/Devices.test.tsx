@@ -211,6 +211,33 @@ describe("Settings › Devices (SPEC-705)", () => {
     expect(await screen.findByText(/no devices yet/i)).toBeInTheDocument();
   });
 
+  it("without dashboard sign-in: says why and offers to turn it on (SPEC-705 B1)", async () => {
+    mockHub({
+      "GET /api/devices": () => json({ detail: "only for a signed-in owner" }, 403),
+      "GET /api/mode": () =>
+        json({
+          active_mode: "locked",
+          configured_mode: "locked",
+          restart_required: false,
+          host: "127.0.0.1",
+          auth_enabled: true,
+          oauth_enabled: false,
+          oauth_issuer: null,
+          dashboard_require_sign_in: null,
+          public_url: null,
+          tunnel: null,
+        }),
+      "GET /api/auth/owner": () => json({ configured: true }),
+    });
+    renderAt("/settings/devices");
+    const blocked = await screen.findByTestId("devices-need-sign-in");
+    expect(blocked).toHaveTextContent("Devices need dashboard sign-in");
+    expect(
+      await screen.findByRole("button", { name: "Turn on dashboard sign-in" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Add a device")).not.toBeInTheDocument();
+  });
+
   it("offers a retry when the hub does not answer", async () => {
     mockHub({ "GET /api/devices": () => json({ detail: "down" }, 503) });
     renderAt("/settings/devices");
@@ -286,6 +313,22 @@ describe("The page a device's sign-in link opens (SPEC-705)", () => {
     expect(
       await screen.findByText("build server wants to sign in"),
     ).toBeInTheDocument();
+  });
+
+  it("asks for dashboard sign-in instead of approving without it (SPEC-705 B1)", async () => {
+    const calls = mockHub({
+      "GET /api/devices/sign-ins/BCDF-GHJK": () =>
+        json({ detail: "only for a signed-in owner" }, 403),
+      "GET /api/auth/owner": () => json({ configured: false }),
+    });
+    renderAt("/devices/confirm?code=BCDF-GHJK");
+    const blocked = await screen.findByTestId("devices-need-sign-in");
+    expect(blocked).toHaveTextContent("Devices need dashboard sign-in");
+    expect(
+      await screen.findByRole("link", { name: "Create the owner account" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();
+    expect(calls.filter((c) => c.method === "POST")).toEqual([]);
   });
 
   it("asks for the code when the link carries none", async () => {

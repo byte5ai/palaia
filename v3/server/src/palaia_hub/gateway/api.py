@@ -21,6 +21,9 @@ restart. An operator who wants to change what the curator sees edits
 
 from __future__ import annotations
 
+import errno
+import logging
+import time
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException
@@ -50,6 +53,7 @@ from .config import (
     VaultMountConfig,
 )
 from .dynamic import DynamicGateway
+from .generations import GenerationsLocked
 from .naming import sanitize_tool_name
 from .settings_bridge import persist_gateway_settings
 
@@ -100,6 +104,11 @@ class GatewayProfileOut(BaseModel):
     #: every write route below refuses to touch it — see the module
     #: docstring.
     managed: bool
+    #: Which generation of this connection is current (SPEC-705): deleted
+    #: and created again under the same path, it gets a new one. The
+    #: credential grants form sends it back, so a form loaded before the
+    #: deletion cannot grant the new connection.
+    generation: str | None = None
 
 
 class GatewayToolOut(BaseModel):
@@ -262,6 +271,54 @@ async def _out(profile: ProfileConfig, dynamic_gateway: DynamicGateway) -> Gatew
         tool_count=tool_count,
         upstreams=list(profile.upstreams),
         managed=profile.path == CURATOR_PROFILE_PATH,
+        generation=dynamic_gateway.generation_id(profile.path),
+    )
+
+
+logger = logging.getLogger(__name__)
+
+
+def revoke_ended_connection(
+    path: str,
+    *,
+    token_store: TokenStore | None,
+    oauth_server: AuthorizationServer | None,
+) -> None:
+    """Revoke what was issued to the deleted connection at ``path`` (SPEC-705).
+
+    Its access keys, its OAuth sign-ins and the codes not yet exchanged for
+    one. Everything issued to it already counts for its generation only,
+    which ended before this runs; revoking also stops an app from renewing
+    a sign-in, and the key list stops showing keys nobody can use. A failure
+    is logged, not raised: the hub runs this again for every ended
+    connection at its next start.
+    """
+    if token_store is not None:
+        try:
+            token_store.revoke_profile(path)
+        except OSError as exc:
+            logger.warning("could not revoke the access keys of %r yet: %s", path, exc)
+    if oauth_server is not None:
+        try:
+            oauth_server.store.revoke_audience(
+                f"{oauth_server.resources.issuer}/{path}", now=int(time.time())
+            )
+        except Exception as exc:  # noqa: BLE001 - sqlite3 errors are not OSErrors
+            logger.warning("could not revoke the sign-ins of %r yet: %s", path, exc)
+
+
+def _not_saved(exc: OSError) -> HTTPException:
+    """The answer for a change palaia could not write; nothing was changed."""
+    if exc.errno in (errno.ENOSPC, errno.EDQUOT):
+        return HTTPException(
+            status_code=507,
+            detail="palaia could not save the change: the disk is full. Nothing was "
+            "changed. Fix: free disk space, then try again.",
+        )
+    return HTTPException(
+        status_code=500,
+        detail=f"palaia could not save the change ({exc.strerror or exc}). Nothing was "
+        "changed. Fix: check that palaia's data folder is writable, then try again.",
     )
 
 
@@ -410,6 +467,9 @@ def build_gateway_profiles_router(
         except ValidationError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+        # SPEC-705: the new generation, the mount and config.yaml are one
+        # change: if any of them cannot be made, none of them stays.
+        snapshot = dynamic_gateway.profile_snapshot()
         try:
             await dynamic_gateway.upsert_profile(
                 body.path,
@@ -428,8 +488,18 @@ def build_gateway_profiles_router(
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         except AuthPolicyError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except GenerationsLocked as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        except OSError as exc:
+            raise _not_saved(exc) from exc
 
-        _persist()
+        try:
+            _persist()
+        except BaseException as exc:
+            await dynamic_gateway.undo_create(body.path, snapshot)
+            if isinstance(exc, OSError):
+                raise _not_saved(exc) from exc
+            raise
         result = next(p for p in dynamic_gateway.config.profiles if p.path == body.path)
         _publish(
             "gateway.profile.created",
@@ -518,11 +588,25 @@ def build_gateway_profiles_router(
                     "create another profile and point clients at it instead."
                 ),
             )
+        # SPEC-705: the generation ends first (everything issued to this
+        # connection stops counting), then config.yaml is written; if that
+        # fails, the profile comes back exactly as it was.
         try:
-            await dynamic_gateway.remove_profile(profile_path)
+            removed = await dynamic_gateway.remove_profile(profile_path)
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
-        _persist()
+        except OSError as exc:
+            raise _not_saved(exc) from exc
+        try:
+            _persist()
+        except BaseException as exc:
+            await dynamic_gateway.restore_profile(removed)
+            if isinstance(exc, OSError):
+                raise _not_saved(exc) from exc
+            raise
+        # Saved: what was issued for this connection and granted to it goes.
+        dynamic_gateway.forget_profile_grants(profile_path)
+        revoke_ended_connection(profile_path, token_store=token_store, oauth_server=oauth_server)
         _publish("gateway.profile.deleted", {"path": profile_path})
 
     @router.get("/api/gateway/vaults", response_model=list[GatewayVaultOut])
@@ -575,6 +659,7 @@ def build_gateway_profiles_router(
 
 __all__ = [
     "CreateGatewayProfileRequest",
+    "revoke_ended_connection",
     "GatewayProfileOut",
     "GatewayToolOut",
     "GatewayVaultOut",
