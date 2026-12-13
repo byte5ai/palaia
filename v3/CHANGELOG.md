@@ -154,6 +154,17 @@ capability a user would notice.
   ports you approved for it. Removing an add-on also deletes the keys you
   entered for it.
 
+- **An add-on install or update that fails halfway leaves nothing
+  half-done.** A full disk, a stopped request or a stored key palaia
+  cannot read no longer leaves a new version running that palaia still
+  lists as the old one, or a container nobody installed; the previous
+  version comes back with exactly the settings it ran with. An update
+  that could not bring the running version back exactly (because one of
+  its keys was changed since it started) is refused before anything
+  changes. A key that an add-on installed by an earlier release candidate
+  keeps is never overwritten or deleted by installing or removing
+  another add-on.
+
 ### Import
 
 - **Bring your memory from OpenViking and Holographic.** OpenViking's

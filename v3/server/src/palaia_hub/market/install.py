@@ -56,6 +56,18 @@ image only the stored settings its version still declares, kept the same
 way; one it keeps differently needs a reinstall. The install record keeps
 the approved runtime (ports, path, rights) of the running version, and a
 failed update starts that version again exactly as approved.
+
+**Nothing half-done** (rc16 review, extra round). Install, update and
+uninstall run one at a time per add-on. Each step that changes something
+is undone in reverse if a later one fails — a full disk on any write, an
+error, or a cancelled request (the undo itself runs to its end). For an
+update, the install record is the commit: until it names the new version,
+a failure puts the old container, upstream and record back; at startup
+the upstream follows the record. An update is refused up front when the
+running container is not exactly what that rollback would start. A secret
+name is owned by whatever references it (an install record, a server's
+auth or environment): no other install writes or deletes it, which keeps
+the unhashed names an rc15 install still uses apart from new ones.
 """
 
 from __future__ import annotations
@@ -66,8 +78,9 @@ import hashlib
 import json
 import logging
 import secrets as secrets_module
+import sqlite3
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Literal
@@ -107,6 +120,29 @@ from .supervisor_client import (
 )
 
 logger = logging.getLogger("palaia_hub.market.install")
+
+
+async def _finish[T](awaitable: Awaitable[T]) -> T:
+    """Run ``awaitable`` to its end even if this task is cancelled meanwhile.
+
+    An undo that stops halfway is worse than none: a cancelled install
+    once left its container running with no record of it. A cancel that
+    arrives during the undo is passed on once the undo is through.
+    """
+    task = asyncio.ensure_future(awaitable)
+    cancelled = False
+    while True:
+        try:
+            result = await asyncio.shield(task)
+        except asyncio.CancelledError:
+            if task.done():
+                raise
+            cancelled = True
+            continue
+        if cancelled:
+            raise asyncio.CancelledError
+        return result
+
 
 #: How long a consent token lives before it must be re-issued (deliverable
 #: #3): long enough to fill in a config form, short enough that a leaked
@@ -258,6 +294,30 @@ def _secret_name(entry_id: str, field_name: str) -> str:
     return f"market.{slug}.{field_name}"
 
 
+def _distinct_secret_name(entry_id: str, field_name: str) -> str:
+    """A second name for a secret setting of ``entry_id``, always hashed.
+
+    Used when :func:`_secret_name` is already referenced by another
+    install: an add-on installed by rc15 kept ``market.<slug>.<field>``
+    without a hash, which is exactly the name a later entry whose id needs
+    no cleaning gets (``acme.keyed`` then, ``acme_keyed`` now).
+    """
+    slug = entry_id.replace(".", "_").replace("/", "_")
+    digest = hashlib.sha256(entry_id.encode("utf-8")).hexdigest()[:16]
+    return f"market.{slug}-{digest}.{field_name}"
+
+
+def _free_secret_name(entry_id: str, field_name: str, taken: frozenset[str]) -> str:
+    """Where to store a secret setting: a name no other install references."""
+    for name in (_secret_name(entry_id, field_name), _distinct_secret_name(entry_id, field_name)):
+        if name not in taken:
+            return name
+    raise MarketInstallError(
+        f"the setting {field_name} of {entry_id!r} would be stored under a name another "
+        "installed add-on already uses. Fix: uninstall that add-on first."
+    )
+
+
 FieldClass = Literal["secret", "path", "plain"]
 
 
@@ -356,10 +416,12 @@ def _plan_http(
     key: str,
     display_name: str,
     url: str,
+    taken: frozenset[str] = frozenset(),
 ) -> InstallPlan:
     plain, secret_values, _mounts = _split_config(entry, config)
     headers = {k.upper(): v for k, v in plain.items()}
-    secrets = {_secret_name(entry.id, name): value for name, value in secret_values.items()}
+    names = {field: _free_secret_name(entry.id, field, taken) for field in secret_values}
+    secrets = {names[field]: value for field, value in secret_values.items()}
     auth: UpstreamAuthConfig | None = None
     if secret_values:
         # The first declared secret field is the bearer/API-key token — the
@@ -368,7 +430,7 @@ def _plan_http(
         # (never lost), just not wired into `auth` — a `remote` upstream has
         # exactly one auth slot (`UpstreamAuthConfig`).
         first_field = next(iter(secret_values))
-        auth = UpstreamAuthConfig(secret_name=_secret_name(entry.id, first_field))
+        auth = UpstreamAuthConfig(secret_name=names[first_field])
     for name in secrets:
         validate_secret_name(name)
     upstream = _upstream_config(
@@ -382,7 +444,7 @@ def _plan_http(
     )
     return InstallPlan(
         secrets=secrets,
-        secret_env={name.upper(): _secret_name(entry.id, name) for name in secret_values},
+        secret_env={field.upper(): names[field] for field in secret_values},
         upstream=upstream,
     )
 
@@ -535,6 +597,7 @@ def _plan_container(
     key: str,
     display_name: str,
     pinned_image: str,
+    taken: frozenset[str] = frozenset(),
 ) -> InstallPlan:
     _refuse_host_folders(entry)
     plain, secret_values, _folders = _split_config(entry, config)
@@ -543,7 +606,8 @@ def _plan_container(
     spec = _addon_spec(
         entry.name, pinned_image, approved, env, {k.upper(): v for k, v in secret_values.items()}
     )
-    secrets = {_secret_name(entry.id, name): value for name, value in secret_values.items()}
+    names = {field: _free_secret_name(entry.id, field, taken) for field in secret_values}
+    secrets = {names[field]: value for field, value in secret_values.items()}
     for name in secrets:
         validate_secret_name(name)
     # The upstream is checked now, with a stand-in address, so a key or name
@@ -551,7 +615,7 @@ def _plan_container(
     _container_upstream(entry, key=key, display_name=display_name, url="http://addon.invalid/mcp")
     return InstallPlan(
         secrets=secrets,
-        secret_env={name.upper(): _secret_name(entry.id, name) for name in secret_values},
+        secret_env={field.upper(): names[field] for field in secret_values},
         spec=spec,
         addon_key=_addon_key(key),
         approved=approved,
@@ -566,14 +630,26 @@ def _plan(
     key: str,
     display_name: str,
     preview: PlanPreview,
+    taken: frozenset[str] = frozenset(),
 ) -> InstallPlan:
-    """The plan for what ``preview`` showed — computed, never carried out."""
+    """The plan for what ``preview`` showed — computed, never carried out.
+
+    ``taken`` are the secret names other installs reference; the plan
+    stores none of its settings under one of them.
+    """
     if preview.kind == "http":
         assert preview.url is not None
-        return _plan_http(entry, config, key=key, display_name=display_name, url=preview.url)
+        return _plan_http(
+            entry, config, key=key, display_name=display_name, url=preview.url, taken=taken
+        )
     assert preview.image is not None
     return _plan_container(
-        entry, config, key=key, display_name=display_name, pinned_image=preview.image
+        entry,
+        config,
+        key=key,
+        display_name=display_name,
+        pinned_image=preview.image,
+        taken=taken,
     )
 
 
@@ -762,6 +838,31 @@ class InstalledAddonOut(BaseModel):
     settings: dict[str, Literal["plain", "secret"]] = Field(default_factory=dict)
 
 
+@dataclass
+class _InstallSteps:
+    """Which steps of an install have run, so a failure undoes exactly those."""
+
+    #: The container was asked for (it may exist even if the request failed).
+    applied: bool = False
+    #: ``{secret name: value before}`` for the secrets about to be written.
+    secrets: dict[str, str | None] = field(default_factory=dict)
+    registered: bool = False
+    recorded: bool = False
+
+
+#: A write to disk failed: a file, or the secret store's database.
+_STORAGE_ERRORS = (OSError, sqlite3.Error)
+
+
+def _not_saved(exc: BaseException, what: str) -> str:
+    """The owner's message for a write that failed (a full disk, mostly)."""
+    reason = (exc.strerror if isinstance(exc, OSError) else None) or str(exc) or type(exc).__name__
+    return (
+        f"palaia could not save the {what} ({reason}). Fix: make room on the server's "
+        "disk, then try again."
+    )
+
+
 class InstallService:
     """Ties entry resolution to the existing upstream/gateway machinery.
 
@@ -815,6 +916,10 @@ class InstallService:
         self._publish = publish or (lambda event, data: None)
         #: Upstream keys whose `addon.update_available` already fired (#397).
         self._update_announced: set[str] = set()
+        #: One install, update or uninstall at a time per upstream key.
+        self._locks: dict[str, asyncio.Lock] = {}
+        #: Secret names a running install is writing, and for which key.
+        self._claimed: dict[str, str] = {}
 
     # ---------------------------------------------------------- consent
 
@@ -863,7 +968,16 @@ class InstallService:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
         key = _derive_upstream_key(entry_id)
-        if key in self.upstream_service.configs:
+        # One job at a time per add-on: two installs of the same entry, or an
+        # install racing an update or uninstall, would each undo the other.
+        async with self._lock_for(key):
+            return await self._install_locked(entry, request, key, consented_hash)
+
+    async def _install_locked(
+        self, entry: MarketEntry, request: InstallRequest, key: str, consented_hash: str
+    ) -> InstalledAddonOut:
+        entry_id = entry.id
+        if key in self.upstream_service.configs or self.installed_store.get(key) is not None:
             raise HTTPException(
                 status_code=400,
                 detail=f"{entry.name!r} is already installed. Uninstall it first, or update it.",
@@ -891,37 +1005,46 @@ class InstallService:
                 "Fix: open the entry again, read the consent screen, and confirm again.",
             )
         try:
-            plan = _plan(entry, request.config, key=key, display_name=display_name, preview=preview)
+            plan = _plan(
+                entry,
+                request.config,
+                key=key,
+                display_name=display_name,
+                preview=preview,
+                taken=self._secrets_in_use(except_key=key),
+            )
+            # What each secret name holds now, read before anything is written:
+            # a value that cannot be read could not be put back (rc16 review).
+            previous = self._previous_secrets(plan.secrets)
         except (MarketInstallError, SecretStoreError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-        upstream = plan.upstream
-        if plan.spec is not None:
-            assert plan.addon_key is not None and plan.approved is not None
-            try:
+        # Every step from here on is undone if a later one fails, or the
+        # request is cancelled (#351): nothing about this install may stay
+        # behind — no container, no secret, no upstream, no record.
+        self._claim(plan.secrets, key)
+        done = _InstallSteps()
+        try:
+            upstream = plan.upstream
+            if plan.spec is not None:
+                assert plan.addon_key is not None and plan.approved is not None
+                # Set before the request: a cancelled apply may still have
+                # created the container on the supervisor's side.
+                done.applied = True
                 status = await _start_and_wait(
                     self.runtime, plan.addon_key, plan.spec, name=entry.name
                 )
-            except MarketInstallError as exc:
-                # A fresh install that did not come up leaves nothing behind.
-                await self._remove_addon(plan)
-                raise HTTPException(status_code=400, detail=str(exc)) from exc
-            upstream = _container_upstream(
-                entry, key=key, display_name=display_name, url=_addon_url(status, plan.approved)
-            )
-        assert upstream is not None
-
-        # Every step from here on is undone if a later one fails (#351):
-        # nothing about this install may stay behind, in memory or on disk.
-        replaced: dict[str, str | None] = {}
-        registered = False
-        try:
-            self._write_secrets(plan.secrets, replaced)
+                upstream = _container_upstream(
+                    entry, key=key, display_name=display_name, url=_addon_url(status, plan.approved)
+                )
+            assert upstream is not None
+            done.secrets = previous
+            self._write_secrets(plan.secrets)
             try:
                 await self.dynamic_gateway.register_upstream(upstream)
             except (UpstreamConflictError, ValidationError, ValueError) as exc:
                 raise HTTPException(status_code=400, detail=_problems(exc)) from exc
-            registered = True
+            done.registered = True
             await self.upstream_service.register(upstream)
             await self._mount_on(key, request.profiles)
             await self.dynamic_gateway.refresh_upstreams([key])
@@ -941,17 +1064,17 @@ class InstallService:
                 secret_env=plan.secret_env,
                 approved=plan.approved,
             )
+            done.recorded = True
             self.installed_store.put(record)
         except BaseException as exc:
-            if registered:
-                await self._forget_registration(key)
-                with contextlib.suppress(Exception):
-                    self._persist()
-            await self._remove_addon(plan)
-            self._restore_secrets(replaced)
-            if isinstance(exc, (GatewayConfigError, SecretStoreError)):
+            await _finish(self._undo_install(key, plan, done))
+            if isinstance(exc, (MarketInstallError, GatewayConfigError, SecretStoreError)):
                 raise HTTPException(status_code=400, detail=str(exc)) from exc
+            if isinstance(exc, _STORAGE_ERRORS):
+                raise HTTPException(status_code=500, detail=_not_saved(exc, "install")) from exc
             raise
+        finally:
+            self._release(plan.secrets, key)
 
         self._publish(
             "addon.installed",
@@ -959,32 +1082,118 @@ class InstallService:
         )
         return await self._out(record)
 
-    def _write_secrets(self, secrets: dict[str, str], replaced: dict[str, str | None]) -> None:
-        """Store ``secrets``, noting in ``replaced`` what each name held before."""
-        for name, value in secrets.items():
+    async def _undo_install(self, key: str, plan: InstallPlan, done: _InstallSteps) -> None:
+        """Take back every step of a failed install, in reverse (best effort)."""
+        if done.recorded:
+            # The install refused a key that already had a record, so one
+            # there now is this install's own.
             try:
-                previous = self.secret_store.get(name)
-            except SecretStoreError:
-                previous = None  # unreadable with this key: nothing to put back
-            replaced[name] = previous
+                self.installed_store.delete(key)
+            except Exception:  # noqa: BLE001 - the original error is what matters
+                logger.exception("could not take back the install record of %s", key)
+        if done.registered:
+            await self._forget_registration(key)
+            try:
+                self._persist()
+            except Exception:  # noqa: BLE001 - the original error is what matters
+                logger.exception("could not write config.yaml back for %s", key)
+        if done.applied:
+            await self._remove_addon(plan)
+        self._restore_secrets(done.secrets)
+
+    def _lock_for(self, key: str) -> asyncio.Lock:
+        lock = self._locks.get(key)
+        if lock is None:
+            lock = self._locks[key] = asyncio.Lock()
+        return lock
+
+    def _secrets_in_use(self, *, except_key: str) -> frozenset[str]:
+        """Every secret name an add-on or server other than ``except_key`` uses.
+
+        rc16 review: an install by rc15 named its secrets without a hash,
+        and its record keeps that name; a later entry can be given the very
+        same name. A name is owned by whatever references it — an install
+        record, a configured server's auth or environment, or a job that is
+        writing it right now — and no other install writes or deletes it.
+        """
+        taken: set[str] = set()
+        for record in self.installed_store.list():
+            if record.upstream_key != except_key:
+                taken.update(record.secret_env.values())
+        for upstream_key, upstream in self.upstream_service.configs.items():
+            if upstream_key == except_key:
+                continue
+            if upstream.auth is not None:
+                taken.add(upstream.auth.secret_name)
+            taken.update(upstream.env_secrets.values())
+        taken.update(name for name, owner in self._claimed.items() if owner != except_key)
+        return frozenset(taken)
+
+    def _claim(self, names: dict[str, str], key: str) -> None:
+        """Mark ``names`` as being written by ``key``'s job.
+
+        Checked and taken without an await in between, so two jobs never
+        both pass the check for one name.
+        """
+        clash = sorted(set(names) & self._secrets_in_use(except_key=key))
+        if clash:
+            raise HTTPException(
+                status_code=409,
+                detail=f"another add-on uses the stored setting {', '.join(clash)}. "
+                "Fix: try again once its install or update is through.",
+            )
+        for name in names:
+            self._claimed[name] = key
+
+    def _release(self, names: dict[str, str], key: str) -> None:
+        for name in names:
+            if self._claimed.get(name) == key:
+                del self._claimed[name]
+
+    def _previous_secrets(self, secrets: dict[str, str]) -> dict[str, str | None]:
+        """What each of ``secrets``' names holds now; ``None`` only when it holds nothing.
+
+        rc16 review: a value that could not be read counted as missing, so
+        a failed install deleted it while putting things back. Now one that
+        cannot be read stops the install before anything is written.
+        """
+        previous: dict[str, str | None] = {}
+        for name in secrets:
+            try:
+                previous[name] = self.secret_store.get(name)
+            except Exception as exc:  # noqa: BLE001 - any read error: the value is unknown
+                raise MarketInstallError(
+                    f"the stored secret {name} cannot be read ({exc.__class__.__name__}), so "
+                    "palaia could not put it back if the install failed. Nothing was changed. "
+                    "Fix: enter that secret again, or delete it, then install again."
+                ) from exc
+        return previous
+
+    def _write_secrets(self, secrets: dict[str, str]) -> None:
+        for name, value in secrets.items():
             self.secret_store.put(name, value)
 
-    def _restore_secrets(self, replaced: dict[str, str | None]) -> None:
-        """Put back what :meth:`_write_secrets` replaced (best effort)."""
-        for name, previous in replaced.items():
+    def _restore_secrets(self, previous: dict[str, str | None]) -> None:
+        """Give each name back what it held before :meth:`_write_secrets` (best effort)."""
+        for name, value in previous.items():
             try:
-                if previous is None:
+                if value is None:
                     self.secret_store.delete(name)
                 else:
-                    self.secret_store.put(name, previous)
+                    self.secret_store.put(name, value)
             except Exception:  # noqa: BLE001 - the original error is what matters
                 logger.exception("could not put back the secret %s", name)
 
-    def _delete_secrets(self, names: list[str]) -> None:
-        """Delete secrets the marketplace stored and no longer needs."""
+    def _delete_secrets(self, names: list[str], *, key: str) -> None:
+        """Delete secrets ``key``'s install stored and no longer needs.
+
+        Only ``market.*`` names, and none another add-on or server still
+        references (an rc15 install may share one, see :meth:`_secrets_in_use`).
+        """
+        in_use = self._secrets_in_use(except_key=key)
         for name in names:
-            if not name.startswith("market."):
-                continue  # never one the owner set up elsewhere
+            if not name.startswith("market.") or name in in_use:
+                continue  # never one the owner set up elsewhere, or another's
             try:
                 self.secret_store.delete(name)
             except Exception:  # noqa: BLE001 - a leftover secret is no reason to fail
@@ -1150,6 +1359,10 @@ class InstallService:
         (``POST /api/market/entry/{id}/consent``), which shows the newly
         pinned image, its rights and settings, and passes that token here.
         """
+        async with self._lock_for(upstream_key):
+            return await self._update_locked(upstream_key, request)
+
+    async def _update_locked(self, upstream_key: str, request: UpdateRequest) -> InstalledAddonOut:
         record = self.installed_store.get(upstream_key)
         if record is None:
             raise HTTPException(
@@ -1224,29 +1437,16 @@ class InstallService:
                 carried.plain_env,
                 {env: old_secrets[env] for env in carried.secret_env},
             )
+            previous_spec = _addon_spec(
+                record.name, record.image, old_approved, record.plain_env, old_secrets
+            )
         except MarketInstallError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-        try:
-            status = await _start_and_wait(self.runtime, record.addon_key, spec, name=entry.name)
-        except MarketInstallError as exc:
-            # The old container is gone by now (#807): start the version
-            # that worked again, exactly as it was approved, so a failed
-            # update leaves the add-on as it was rather than broken.
-            if await self._restore(record, old_approved, old_secrets, current):
-                outcome = "palaia started the previous version again."
-            else:
-                outcome = (
-                    "palaia could not start the previous version again either; "
-                    "see the add-on's log."
-                )
-            raise HTTPException(status_code=400, detail=f"{exc} {outcome}") from exc
-        # The new version's rights decide how its results are marked: one
-        # that now reads the internet hands back untrusted content (#493).
-        await self._point_upstream_at(
-            current,
-            _addon_url(status, new_approved),
-            untrusted_content=_reads_the_internet(entry),
-        )
+        # rc16 review: the rollback builds the previous version from the record
+        # and today's stored settings. A setting changed since that version
+        # started (a rotated key) would bring back something else than what ran,
+        # so the running container must be exactly what the rollback would start.
+        await self._check_restorable(record, previous_spec)
 
         new_record = replace(
             record,
@@ -1256,8 +1456,39 @@ class InstallService:
             secret_env=carried.secret_env,
             approved=new_approved,
         )
-        self.installed_store.put(new_record)
-        self._delete_secrets(carried.dropped_secrets)
+        try:
+            # The old container is replaced by the first request (#807).
+            status = await _start_and_wait(self.runtime, record.addon_key, spec, name=entry.name)
+            # The new version's rights decide how its results are marked: one
+            # that now reads the internet hands back untrusted content (#493).
+            await self._point_upstream_at(
+                current,
+                _addon_url(status, new_approved),
+                untrusted_content=_reads_the_internet(entry),
+            )
+            # The record is the commit: once it names the new version, the
+            # update has happened. Until then every failure goes back.
+            self.installed_store.put(new_record)
+        except BaseException as exc:
+            restored = await _finish(
+                self._undo_update(record, previous_spec, old_approved, current)
+            )
+            if isinstance(exc, asyncio.CancelledError) or not isinstance(exc, Exception):
+                raise
+            outcome = (
+                "palaia started the previous version again."
+                if restored
+                else "palaia could not start the previous version again either; "
+                "see the add-on's log."
+            )
+            if isinstance(exc, MarketInstallError):
+                raise HTTPException(status_code=400, detail=f"{exc} {outcome}") from exc
+            reason = (
+                _not_saved(exc, "update") if isinstance(exc, _STORAGE_ERRORS) else _problems(exc)
+            )
+            raise HTTPException(status_code=500, detail=f"{reason} {outcome}") from exc
+
+        self._delete_secrets(carried.dropped_secrets, key=upstream_key)
         self._publish(
             "addon.updated",
             {
@@ -1267,6 +1498,86 @@ class InstallService:
             },
         )
         return await self._out(new_record)
+
+    async def _check_restorable(self, record: InstalledAddonRecord, previous: AddonSpec) -> None:
+        """Refuse an update the rollback could not undo exactly.
+
+        The supervisor labels every container with the fingerprint of the
+        spec it was started from. If one runs, it must be the spec the
+        rollback would start; otherwise a failed update would bring back the
+        old image with other settings than before.
+        """
+        assert record.addon_key is not None
+        try:
+            status = await self.runtime.status(record.addon_key)
+        except (SupervisorUnavailable, SupervisorRequestError) as exc:
+            raise HTTPException(
+                status_code=503, detail=f"cannot update {record.name!r} now: {exc}"
+            ) from exc
+        if status.state == "missing":
+            return  # nothing runs: the rollback starts the recorded version
+        if status.image != record.image or status.spec != previous.fingerprint():
+            raise HTTPException(
+                status_code=409,
+                detail=f"{record.name!r} runs with other settings than palaia has on record "
+                "(a setting was changed after it started), so palaia could not put it back "
+                "exactly if the update failed. Nothing was changed. "
+                "Fix: uninstall it and install it again.",
+            )
+
+    async def _undo_update(
+        self,
+        record: InstalledAddonRecord,
+        previous: AddonSpec,
+        approved: ApprovedContainer,
+        current: UpstreamConfig,
+    ) -> bool:
+        """Put back record, container and upstream as they were; True if it runs again.
+
+        The record first: it is what the hub trusts at startup (reconcile
+        points the upstream where the recorded version listens), so even if
+        writing ``config.yaml`` fails now, a restart lands on the old version.
+        """
+        assert record.addon_key is not None
+        try:
+            if self.installed_store.get(record.upstream_key) != record:
+                self.installed_store.put(record)
+        except Exception:  # noqa: BLE001 - the original error is what matters
+            logger.exception("could not put back the install record of %s", record.name)
+        url = current.url
+        restored = False
+        try:
+            status = await _start_and_wait(
+                self.runtime, record.addon_key, previous, name=record.name
+            )
+            url = _addon_url(status, approved)
+            restored = True
+        except Exception:  # noqa: BLE001 - the failed update is what the owner is told
+            logger.exception("could not start the previous version of %s again", record.name)
+        try:
+            await self._put_upstream_back(current, url)
+        except Exception:  # noqa: BLE001 - the failed update is what the owner is told
+            logger.exception("could not put back the upstream of %s", record.name)
+        return restored
+
+    async def _put_upstream_back(self, current: UpstreamConfig, url: str | None) -> None:
+        """Make the upstream ``current`` again (at ``url``), in memory and in ``config.yaml``."""
+        restored = current
+        if url is not None and url != current.url:
+            restored = UpstreamConfig.model_validate(
+                current.model_copy(update={"url": url}).model_dump()
+            )
+        try:
+            live = self.upstream_service.config(current.key)
+        except UpstreamNotConfiguredError:
+            live = None
+        if live != restored:
+            await self.dynamic_gateway.register_upstream(restored)
+            await self.upstream_service.register(restored)
+        # Written either way: the failed step may have been this very write,
+        # after the new address had reached the file.
+        self._persist()
+        await self.dynamic_gateway.refresh_upstreams([current.key])
 
     async def _running_rights(
         self,
@@ -1308,25 +1619,6 @@ class InstallService:
                     return candidate
         return None
 
-    async def _restore(
-        self,
-        record: InstalledAddonRecord,
-        approved: ApprovedContainer,
-        secret_values: dict[str, str],
-        current: UpstreamConfig,
-    ) -> bool:
-        """Run the version ``record`` names again, exactly as approved; True if it came up."""
-        if record.image is None or record.addon_key is None:
-            return False
-        try:
-            spec = _addon_spec(record.name, record.image, approved, record.plain_env, secret_values)
-            status = await _start_and_wait(self.runtime, record.addon_key, spec, name=record.name)
-            await self._point_upstream_at(current, _addon_url(status, approved))
-        except Exception:  # noqa: BLE001 - the failed update is what the owner is told
-            logger.exception("could not start the previous version of %s again", record.name)
-            return False
-        return True
-
     async def _point_upstream_at(
         self, current: UpstreamConfig, url: str, *, untrusted_content: bool | None = None
     ) -> None:
@@ -1347,6 +1639,10 @@ class InstallService:
         await self.dynamic_gateway.refresh_upstreams([current.key])
 
     async def uninstall(self, upstream_key: str) -> None:
+        async with self._lock_for(upstream_key):
+            await self._uninstall_locked(upstream_key)
+
+    async def _uninstall_locked(self, upstream_key: str) -> None:
         record = self.installed_store.get(upstream_key)
         if record is None:
             raise HTTPException(
@@ -1375,7 +1671,7 @@ class InstallService:
         await self.upstream_service.unregister(upstream_key)
         self._persist()
         self.installed_store.delete(upstream_key)
-        self._delete_secrets(sorted(set(stored)))
+        self._delete_secrets(sorted(set(stored)), key=upstream_key)
         self._publish(
             "addon.uninstalled", {"entry_id": record.entry_id, "upstream_key": upstream_key}
         )
@@ -1445,8 +1741,12 @@ class InstallService:
                 continue
             # Where the running, approved version listens — not where
             # today's listing says a version listens (rc16 review H4.3).
+            untrusted: bool | None = None
             if record.approved is not None:
                 url = _addon_url(status, record.approved)
+                # The record is what a failed write leaves right (rc16 review):
+                # the marking follows the recorded version's rights too.
+                untrusted = record.approved.network
             elif status.port is not None:
                 path = urlsplit(current.url or "").path or "/mcp"
                 url = f"http://{status.address}:{status.port}{path}"
@@ -1454,7 +1754,7 @@ class InstallService:
                 continue
             if current.url != url:
                 moved += 1
-            await self._point_upstream_at(current, url)
+            await self._point_upstream_at(current, url, untrusted_content=untrusted)
         return moved
 
     def start_reconcile(self) -> None:
