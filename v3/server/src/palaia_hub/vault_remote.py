@@ -55,15 +55,17 @@ from urllib.parse import urlsplit
 
 from .events.schema import HubEventHook
 from .security.files import FILE_MODE, enforce_private_mode
-from .upstream.secrets import SecretStore
+from .upstream.secrets import OWNER_ONLY_SECRET_PREFIXES, SecretStore
 from .vault.atomic import atomic_write_text
 
 logger = logging.getLogger("palaia_hub.vault_remote")
 
 #: The non-secret half of every configured push, in the hub home.
 REMOTES_FILENAME = "vault-remotes.json"
-#: The token for vault ``<key>`` is the secret ``vault-remote.<key>``.
-SECRET_PREFIX = "vault-remote."
+#: The token for vault ``<key>`` is the secret ``vault-remote.<key>``: a name
+#: the secret store keeps for this owner-only feature
+#: (:data:`~palaia_hub.upstream.secrets.OWNER_ONLY_SECRET_PREFIXES`).
+SECRET_PREFIX = OWNER_ONLY_SECRET_PREFIXES[0]
 #: The user name sent with the token when the owner gives none. GitHub
 #: accepts any user name with a personal access token; this is the one its
 #: own documentation uses for tokens.
@@ -138,7 +140,22 @@ def secret_name(vault: str) -> str:
 def validate_url(url: str) -> str:
     """Accept an ``https://host/path`` repository URL and nothing else."""
     value = url.strip()
-    parts = urlsplit(value)
+    try:
+        parts = urlsplit(value)
+        # Both parse the authority on access, and raise for one Python
+        # cannot read (a bracket left open, a port that is no number).
+        hostname = parts.hostname
+        parts.port  # noqa: B018 - read for its check
+    except ValueError:
+        # Never the parser's own message: it quotes the authority as typed —
+        # a token pasted in front of an international '@' ('＠') included —
+        # and from here it would reach the event stream and the server log.
+        # `from None`: not even as the exception's context.
+        raise VaultRemoteError(
+            "the repository URL is not a web address palaia can read. Fix: copy the "
+            "repository's HTTPS address again, e.g. https://github.com/you/notes.git, "
+            "and put the access token in the token field."
+        ) from None
     if parts.scheme != "https":
         raise VaultRemoteError(
             "the repository URL must start with https://. palaia pushes over HTTPS "
@@ -146,7 +163,7 @@ def validate_url(url: str) -> str:
             "client. Fix: use the repository's HTTPS address, e.g. "
             "https://github.com/you/notes.git."
         )
-    if not parts.hostname:
+    if not hostname:
         raise VaultRemoteError("the repository URL has no host name.")
     if parts.username or parts.password or "@" in parts.netloc:
         raise VaultRemoteError(
@@ -359,7 +376,7 @@ class VaultRemotes:
                 "this repository and paste it into the token field."
             )
         if token:
-            self._secrets.put(secret_name(vault), token)
+            self._secrets.put(secret_name(vault), token, owner_only=True)
         with self._lock:
             previous = self._remotes.get(vault)
             self._remotes[vault] = remote
@@ -379,7 +396,7 @@ class VaultRemotes:
             existed = self._remotes.pop(vault, None) is not None
             self._last.pop(vault, None)
             self._save_locked()
-        deleted = self._secrets.delete(secret_name(vault))
+        deleted = self._secrets.delete(secret_name(vault), owner_only=True)
         return existed or deleted
 
     # ------------------------------------------------------------- pushing
@@ -462,7 +479,7 @@ class VaultRemotes:
             raise VaultRemoteError(f"vault {remote.vault!r} is no longer registered on this hub.")
         if not (root / ".git").exists():
             raise VaultRemoteError(f"vault {remote.vault!r} has no git history to push yet.")
-        token = self._secrets.get(secret_name(remote.vault))
+        token = self._secrets.get(secret_name(remote.vault), owner_only=True)
         if not token:
             raise VaultRemoteError(
                 f"no access token is stored for vault {remote.vault!r}. Fix: enter one in "

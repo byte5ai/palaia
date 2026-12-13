@@ -173,3 +173,27 @@ def test_nothing_logged_while_storing_or_reading_contains_the_value(
     assert SECRET not in logged
     # The name, on the other hand, is deliberately loggable.
     assert "linear-token" in logged
+
+
+def test_an_owner_only_secret_is_kept_from_every_other_reader_and_writer(
+    tmp_path: Path,
+) -> None:
+    """Extra round J2: the access token of a vault's git push lives in this
+    store, but only its owner-only feature may touch it. An external server or
+    bot that names it gets nothing to send; a write or delete that does not
+    say it acts for the owner is refused, and the stored value stays."""
+    store = SecretStore(tmp_path)
+    try:
+        store.put("vault-remote.work", "the-owners-token", owner_only=True)
+        assert store.get("vault-remote.work") is None
+        with pytest.raises(SecretStoreError):
+            store.put("vault-remote.work", "attacker")
+        with pytest.raises(SecretStoreError):
+            store.delete("vault-remote.work")
+        assert store.get("vault-remote.work", owner_only=True) == "the-owners-token"
+        # Any other name is as open as before.
+        store.put("vault-remotes-note", "v")
+        assert store.get("vault-remotes-note") == "v"
+        assert store.delete("vault-remotes-note")
+    finally:
+        store.close()
