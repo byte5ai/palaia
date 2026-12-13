@@ -230,9 +230,16 @@ run one at a time per job and to their end even when their caller goes
 away, so a start reads exactly the files the job took before it and a file
 sent while it starts is refused; `cancel` is refused while a preview or an
 apply runs. A state is shown only once `job.json` stores it: a failed
-write puts the job back to its stored state and raises; a worker that ends
-leaves its job at rest in the hub even when that cannot be stored (the
-stored state then resumes it at the next start). A job carries
+write, or a change refused half-way, puts the job back to its last
+published state and raises; a worker that ends leaves its job at rest in
+the hub even when that cannot be stored (that rest is then its published
+state, and the stored state resumes it at the next start). A session batch
+is written aside into `incoming/<n>/` and counts only once `job.json`
+stores `batches = n`; it is then moved into the staged files before
+anything reads them, and a batch never stored is removed, so an import
+reads exactly the files the job counts. `start()` takes up each job on its
+own: one whose folder cannot be read or cleaned up is logged and put at
+rest, and the hub starts with the others. A job carries
 `consolidation`, the hook for SPEC-702's consolidation question (SPEC-702
 is not implemented; the field stays empty).
 

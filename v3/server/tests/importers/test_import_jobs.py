@@ -11,6 +11,7 @@ import asyncio
 import errno
 import io
 import json
+import shutil
 import threading
 import zipfile
 from collections.abc import Sequence
@@ -903,3 +904,352 @@ async def test_files_left_by_a_stop_after_a_cancel_go_at_the_next_start(
     await restarted.start()
     assert restarted.get(job.id).state == "cancelled"
     assert not [path for path in folder.rglob("*") if path.is_file() and _staged(folder, path)]
+
+
+# ------------------------------------------------ extra round J6: published rest, batches, start
+
+
+def _fail_in_turn(monkeypatch: pytest.MonkeyPatch, *states: str) -> None:
+    """The writes of ``job.json`` that store ``states``, in this order, fail
+    once each as on a full disk; every other write goes through."""
+    original = jobs_module._write_json
+    left = list(states)
+
+    def write(path: Path, payload: Any) -> None:
+        if path.name == "job.json" and left and payload.get("state") == left[0]:
+            left.pop(0)
+            raise OSError(errno.ENOSPC, "No space left on device", str(path))
+        original(path, payload)
+
+    monkeypatch.setattr(jobs_module, "_write_json", write)
+
+
+def _store_state(jobs: ImportJobManager, job_id: str, state: str) -> None:
+    """``job.json`` as a hub leaves it that stopped with the job ``state``."""
+    data = _stored(jobs, job_id)
+    data["state"] = state
+    (jobs.root / job_id / "job.json").write_text(json.dumps(data))
+
+
+_NEXT_CHANGE: dict[str, tuple[str, Any]] = {
+    "cancel": ("cancelled", lambda jobs, job_id: jobs.cancel(job_id)),
+    "preview": ("previewing", lambda jobs, job_id: jobs.preview(job_id)),
+    "start": ("queued", lambda jobs, job_id: jobs.start_apply(job_id)),
+    "add_files": (
+        "failed",
+        lambda jobs, job_id: jobs.add_files(
+            job_id, items_from_batch([("b.md", b"# B\n\nbee\n", None)])
+        ),
+    ),
+}
+
+
+@pytest.mark.parametrize("change", list(_NEXT_CHANGE))
+async def test_a_change_after_a_rest_that_was_not_stored_returns_to_that_rest(
+    tmp_path: Path, engine: VaultEngine, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    """Extra round J6: a full disk on "running" and on "failed" left a job
+    failed in the hub but queued on disk; a cancel that could not be stored
+    then copied "queued" back, with no worker, and no start was taken any
+    more once there was room. A failed change returns to the published
+    rest, whatever the next change is."""
+    jobs = _manager(tmp_path, engine)
+    job = await jobs.create(vault="work", source="obsidian", transport="session", origin="t")
+    await jobs.add_files(job.id, _two_note_session_files())
+    state, run = _NEXT_CHANGE[change]
+    _fail_in_turn(monkeypatch, "running", "failed", state)
+    await jobs.start_apply(job.id)
+    job = await _finish(jobs, job)
+    assert job.state == "failed"
+    assert _stored(jobs, job.id)["state"] == "queued"  # resumes at the next start
+
+    with pytest.raises(OSError, match="No space left"):
+        await run(jobs, job.id)
+    job = jobs.get(job.id)
+    assert job.state == "failed" and job.staged_files == 2
+    monkeypatch.undo()
+
+    await jobs.start_apply(job.id)  # space freed: it starts
+    _consistent(jobs, await _finish(jobs, job), engine, 2)
+
+
+async def test_a_rest_the_hubs_start_could_not_store_is_what_a_failed_change_returns_to(
+    tmp_path: Path, engine: VaultEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The same for the rest the hub's start puts a job at: a preview the
+    hub stopped in is open again, also when "open" cannot be stored; a
+    preview that then cannot store "previewing" left it previewing for good."""
+    jobs = _manager(tmp_path, engine)
+    job = await jobs.create(vault="work", source="obsidian", transport="session", origin="t")
+    await jobs.add_files(job.id, _two_note_session_files())
+    _store_state(jobs, job.id, "previewing")
+    _fail_in_turn(monkeypatch, "open", "previewing")
+    restarted = _manager(tmp_path, engine)
+    await restarted.start()
+    assert restarted.get(job.id).state == "open"
+    assert _stored(restarted, job.id)["state"] == "previewing"
+
+    with pytest.raises(OSError, match="No space left"):
+        await restarted.preview(job.id)
+    assert restarted.get(job.id).state == "open"
+    monkeypatch.undo()
+    await restarted.start_apply(job.id)
+    _consistent(restarted, await _finish(restarted, restarted.get(job.id)), engine, 2)
+
+
+@pytest.mark.parametrize(
+    ("change", "refusal"), [("preview", "incomplete"), ("start", "incomplete"), ("start", "disk")]
+)
+async def test_a_refused_change_leaves_the_job_as_it_was(
+    tmp_path: Path, engine: VaultEngine, change: str, refusal: str
+) -> None:
+    """A preview or start that sets the source and is then refused (the
+    upload not complete, too little disk) showed the new source, never
+    stored."""
+    free = [1 << 40]
+    jobs = _manager(tmp_path, engine, free_bytes=lambda _path: free[0])
+    if refusal == "incomplete":
+        job = await jobs.create(
+            vault="work",
+            source="obsidian",
+            transport="upload",
+            origin="n.md",
+            upload_name="n.md",
+            upload_size=len(_TWO_NOTES),
+        )
+        await jobs.receive_chunk(job.id, 0, _TWO_NOTES[:5])
+    else:
+        job = await jobs.create(vault="work", source="obsidian", transport="session", origin="t")
+        await jobs.add_files(job.id, _two_note_session_files())
+        free[0] = 0
+    with pytest.raises(ImportJobError):
+        if change == "preview":
+            await jobs.preview(job.id, source="markdown")
+        else:
+            await jobs.start_apply(job.id, source="markdown", consolidation="weekly")
+    job = jobs.get(job.id)
+    assert (job.state, job.source, job.consolidation) == ("open", "obsidian", None)
+    assert _stored(jobs, job.id)["source"] == "obsidian"
+
+
+def _first_note() -> LoadResult:
+    return items_from_batch([("a.md", b"# A\n\nfirst\n", None)])
+
+
+def _imported_only_the_first(jobs: ImportJobManager, job: ImportJob, engine: VaultEngine) -> None:
+    _consistent(jobs, job, engine, 1)
+    bodies = list(_bodies(engine).values())
+    assert any("first" in body for body in bodies) and not any("refused" in b for b in bodies)
+
+
+@pytest.mark.parametrize("second", ["new", "replacement"])
+async def test_a_batch_the_job_could_not_store_is_never_imported(
+    tmp_path: Path, engine: VaultEngine, monkeypatch: pytest.MonkeyPatch, second: str
+) -> None:
+    """Extra round J6: a second batch whose job.json write met a full disk
+    was already in files/: the status counted one file and the import
+    wrote two notes, the refused one among them (or the refused copy in
+    place of the accepted one)."""
+    jobs = _manager(tmp_path, engine)
+    job = await jobs.create(vault="work", source="obsidian", transport="session", origin="t")
+    await jobs.add_files(job.id, _first_note())
+    path = "b.md" if second == "new" else "a.md"
+    _fail_stored_state(monkeypatch, "open")
+    with pytest.raises(OSError, match="No space left"):
+        await jobs.add_files(job.id, items_from_batch([(path, b"# R\n\nrefused\n", None)]))
+    assert jobs.get(job.id).staged_files == 1
+    monkeypatch.undo()
+    await jobs.start_apply(job.id)
+    _imported_only_the_first(jobs, await _finish(jobs, job), engine)
+
+
+@pytest.mark.parametrize("step", ["copy", "record", "job"])
+async def test_a_batch_cut_off_at_any_step_leaves_the_files_and_records_taken_before(
+    tmp_path: Path, engine: VaultEngine, monkeypatch: pytest.MonkeyPatch, step: str
+) -> None:
+    """Every step of staging a batch fails in turn (a file's copy, the
+    batch's records, the job's state): nothing of the batch counts, neither
+    its files (a replacement of an accepted file included) nor its records
+    of file times and left-out entries."""
+    jobs = _manager(tmp_path, engine)
+    job = await jobs.create(vault="work", source="obsidian", transport="session", origin="t")
+    await jobs.add_files(job.id, _first_note())  # a.md without a time of its own
+    folder = jobs.root / job.id
+    assert json.loads((folder / "staged-untimed.json").read_text()) == ["a.md"]
+    batch = items_from_batch(
+        [
+            ("a.md", b"# A\n\nrefused\n", datetime(2026, 1, 2, tzinfo=UTC)),
+            ("b.md", b"# B\n\nrefused\n", None),
+            ("x.png", b"\x89PNG\x00\x00", None),
+        ]
+    )
+    if step == "copy":
+        original = shutil.copyfileobj
+        copies = 0
+
+        def copy(*args: Any, **kwargs: Any) -> Any:
+            nonlocal copies
+            copies += 1
+            if copies == 2:
+                raise OSError(errno.ENOSPC, "No space left on device")
+            return original(*args, **kwargs)
+
+        monkeypatch.setattr(shutil, "copyfileobj", copy)
+    elif step == "record":
+        _fail_once(monkeypatch, "batch.json")
+    else:
+        _fail_stored_state(monkeypatch, "open")
+    with pytest.raises(OSError, match="No space left"):
+        await jobs.add_files(job.id, batch)
+    monkeypatch.undo()
+    assert jobs.get(job.id).staged_files == 1
+    assert json.loads((folder / "staged-untimed.json").read_text()) == ["a.md"]
+    assert not (folder / "staged-skipped.json").exists()
+    assert [p.name for p in (folder / "files").rglob("*")] == ["a.md"]
+    assert not (folder / "incoming").exists()
+    await jobs.start_apply(job.id)
+    _imported_only_the_first(jobs, await _finish(jobs, job), engine)
+
+
+@pytest.mark.parametrize("restart", [False, True])
+@pytest.mark.parametrize("stop", ["before_the_move", "after_the_move"])
+async def test_a_batch_taken_over_but_not_moved_in_is_imported_once(
+    tmp_path: Path, engine: VaultEngine, monkeypatch: pytest.MonkeyPatch, stop: str, restart: bool
+) -> None:
+    """A batch the job stored as taken over whose move into files/ was cut
+    off (before it began, or after the files moved and before its folder
+    went): it is finished before anything reads the staged files, in the
+    same hub or after a restart, and imported exactly once."""
+    jobs = _manager(tmp_path, engine)
+    job = await jobs.create(vault="work", source="obsidian", transport="session", origin="t")
+    await jobs.add_files(job.id, _first_note())
+    if stop == "before_the_move":
+
+        def take_over(_folder: Path, _batch: Path) -> None:
+            raise OSError(errno.ENOSPC, "No space left on device")
+
+        monkeypatch.setattr(jobs_module, "_take_over", take_over)
+    else:
+        original = shutil.rmtree
+
+        def rmtree(path: Any, *args: Any, **kwargs: Any) -> None:
+            if Path(path).name.isdigit() and not args and not kwargs:
+                raise OSError(errno.EIO, "Input/output error", str(path))
+            original(path, *args, **kwargs)
+
+        monkeypatch.setattr(shutil, "rmtree", rmtree)
+    added = await jobs.add_files(
+        job.id, items_from_batch([("b.md", b"# B\n\nbee\n", None), ("a.md", b"# A2\n\nay\n", None)])
+    )
+    assert added.staged_files == 2
+    assert (jobs.root / job.id / "incoming" / "2").is_dir()
+    monkeypatch.undo()
+    if restart:
+        jobs = _manager(tmp_path, engine)
+        await jobs.start()
+        assert not (jobs.root / job.id / "incoming").exists()
+    await jobs.start_apply(job.id)
+    _consistent(jobs, await _finish(jobs, jobs.get(job.id)), engine, 2)
+    assert not any("first" in body for body in _bodies(engine).values())
+
+
+async def test_a_batch_the_job_never_took_is_removed_and_not_imported(
+    tmp_path: Path, engine: VaultEngine
+) -> None:
+    """A batch written aside when the hub stopped before the job took it
+    over (or anything else found under incoming/) goes at the next start."""
+    jobs = _manager(tmp_path, engine)
+    job = await jobs.create(vault="work", source="obsidian", transport="session", origin="t")
+    await jobs.add_files(job.id, _first_note())
+    incoming = jobs.root / job.id / "incoming"
+    (incoming / "2" / "files").mkdir(parents=True)
+    (incoming / "2" / "files" / "b.md").write_bytes(b"# B\n\nrefused\n")
+    (incoming / "junk").write_bytes(b"x")
+    restarted = _manager(tmp_path, engine)
+    await restarted.start()
+    assert not incoming.exists()
+    await restarted.start_apply(job.id)
+    _imported_only_the_first(restarted, await _finish(restarted, restarted.get(job.id)), engine)
+
+
+async def test_a_file_where_another_has_a_folder_is_refused_before_it_is_taken(
+    tmp_path: Path, engine: VaultEngine
+) -> None:
+    """A batch that could never be moved into files/ (a file named like a
+    folder of the import) is refused before the job takes it over."""
+    jobs = _manager(tmp_path, engine)
+    job = await jobs.create(vault="work", source="obsidian", transport="session", origin="t")
+    await jobs.add_files(job.id, _first_note())
+    with pytest.raises(ImportJobError, match="folder of the same name"):
+        await jobs.add_files(job.id, items_from_batch([("a.md/b.md", b"# R\n\nrefused\n", None)]))
+    assert jobs.get(job.id).staged_files == 1
+    await jobs.start_apply(job.id)
+    _imported_only_the_first(jobs, await _finish(jobs, job), engine)
+
+
+@pytest.mark.parametrize("leftover", ["upload", "journal", "batch"])
+async def test_one_jobs_leftovers_never_stop_the_hubs_start(
+    tmp_path: Path, engine: VaultEngine, monkeypatch: pytest.MonkeyPatch, leftover: str
+) -> None:
+    """Extra round J6: a cancelled upload whose upload.part the hub's user
+    may not delete raised at every start of the hub, so the hub never came
+    up. Each job is taken up on its own: one that fails (its leftovers, its
+    journal, a batch to move in) is logged and at rest, the others resume."""
+    jobs = _manager(tmp_path, engine)
+    if leftover == "upload":
+        bad = await jobs.create(
+            vault="work",
+            source="markdown",
+            transport="upload",
+            origin="n.md",
+            upload_name="n.md",
+            upload_size=len(_TWO_NOTES),
+        )
+        await jobs.receive_chunk(bad.id, 0, _TWO_NOTES[:5])
+        unlink = Path.unlink
+
+        def refuse(self: Path, missing_ok: bool = False) -> None:
+            if self.name == "upload.part":
+                raise PermissionError(errno.EACCES, "Permission denied", str(self))
+            unlink(self, missing_ok=missing_ok)
+
+        monkeypatch.setattr(Path, "unlink", refuse)
+        assert (await jobs.cancel(bad.id)).state == "cancelled"
+        expected = "cancelled"
+    else:
+        bad = await jobs.create(vault="work", source="obsidian", transport="session", origin="t")
+        await jobs.add_files(bad.id, items_from_batch([("x.md", b"# X\n\nex\n", None)]))
+        if leftover == "journal":
+            (jobs.root / bad.id / "items.jsonl").write_text("")
+            _store_state(jobs, bad.id, "running")
+            recorded = _Journal.recorded
+
+            def unreadable(self: _Journal) -> Any:
+                if self._items.parent.name == bad.id:
+                    raise PermissionError(errno.EACCES, "Permission denied")
+                return recorded(self)
+
+            monkeypatch.setattr(_Journal, "recorded", unreadable)
+            expected = "failed"
+        else:
+            original = jobs_module._take_over
+
+            def take_over(folder: Path, batch: Path) -> None:
+                if folder.name == bad.id:
+                    raise PermissionError(errno.EACCES, "Permission denied")
+                original(folder, batch)
+
+            monkeypatch.setattr(jobs_module, "_take_over", take_over)
+            await jobs.add_files(bad.id, items_from_batch([("y.md", b"# Y\n\nwhy\n", None)]))
+            expected = "open"
+    good = await jobs.create(vault="work", source="obsidian", transport="session", origin="t")
+    await jobs.add_files(good.id, _two_note_session_files())
+    _store_state(jobs, good.id, "queued")  # the hub stopped right after the start
+
+    restarted = _manager(tmp_path, engine)
+    await restarted.start()
+    assert restarted.get(bad.id).state == expected
+    if leftover == "journal":
+        assert "could not take this import up again" in (restarted.get(bad.id).error or "")
+        assert _stored(restarted, bad.id)["state"] == "failed"
+    _consistent(restarted, await _finish(restarted, restarted.get(good.id)), engine, 2)
