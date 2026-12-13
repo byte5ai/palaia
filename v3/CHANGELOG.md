@@ -80,6 +80,11 @@ capability a user would notice.
   anyway, and what palaia wrote after the backup was deleted with the
   data. Now it stops, names why, and deletes nothing; the same if palaia
   was started again while its backup was written.
+- **A git push address palaia cannot read gets a plain answer.** An
+  address with a character palaia cannot read (an international `＠` or
+  `／`, a port that is no number) is refused with a note to copy the
+  address again. It used to end in a server error that wrote the whole
+  address, and an access token pasted into it, to the server log.
 
 ### Credentials
 
@@ -118,6 +123,18 @@ capability a user would notice.
   a credential and name the parameter; palaia puts the key there on the
   way out.
 
+### Access & sign-in
+
+- **Only the signed-in owner lets an app manage palaia.** Creating an
+  access key with "Let this app manage palaia", switching it on later for a
+  key or a signed-in app, and changing the access token of a vault's git
+  push under Settings › Secrets now need you signed in to the dashboard —
+  also on a hub that has no owner account yet, and on a Private hub without
+  dashboard sign-in, where these are refused with a note to turn sign-in
+  on. Ordinary keys, switching "manage palaia" off and every other secret
+  work as before. A git push token can no longer be used by an external
+  server or bot that names it.
+
 ### Add-ons
 
 - **A second official add-on: Finance.** Add-ons › Browse offers it. It
@@ -136,6 +153,17 @@ capability a user would notice.
   not start, the previous version runs again with exactly the rights and
   ports you approved for it. Removing an add-on also deletes the keys you
   entered for it.
+
+- **An add-on install or update that fails halfway leaves nothing
+  half-done.** A full disk, a stopped request or a stored key palaia
+  cannot read no longer leaves a new version running that palaia still
+  lists as the old one, or a container nobody installed; the previous
+  version comes back with exactly the settings it ran with. An update
+  that could not bring the running version back exactly (because one of
+  its keys was changed since it started) is refused before anything
+  changes. A key that an add-on installed by an earlier release candidate
+  keeps is never overwritten or deleted by installing or removing
+  another add-on.
 
 ### Import
 

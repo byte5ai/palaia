@@ -129,6 +129,50 @@ def test_only_a_plain_https_repository_url_is_accepted(url: str, fragment: str) 
         validate_url(url)
 
 
+#: Typed in front of an address, as a token pasted into the wrong field is.
+PASTED = "ghp_PASTED-CANARY-0d7e"
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        f"https://{PASTED}＠github.com/you/notes.git",  # the reported one
+        f"https://github.com／{PASTED}/notes.git",
+        f"https://{PASTED}：x@github.com/you/notes.git",
+        f"https://[{PASTED}/you/notes.git",
+        f"https://github.com:{PASTED}/you/notes.git",
+        f"https://github.com:99999/{PASTED}.git",
+    ],
+)
+def test_an_address_python_cannot_read_is_refused_without_quoting_it(url: str) -> None:
+    """J2 finding 2: the parser's own error quotes the authority as typed; the
+    refusal is a fixed message and carries no trace of the parser's error."""
+    with pytest.raises(VaultRemoteError) as raised:
+        validate_url(url)
+    assert "not a web address palaia can read" in str(raised.value)
+    assert PASTED not in str(raised.value)
+    assert raised.value.__cause__ is None
+    assert raised.value.__suppress_context__
+
+
+def test_a_hand_edited_address_python_cannot_read_is_ignored_without_quoting_it(
+    tmp_path: Path, vault_root: Path, secrets: SecretStore, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The same address in ``vault-remotes.json`` (edited by hand, or written
+    before this check) stops nothing: the hub starts without that push and
+    says why, without the address."""
+    home = tmp_path / "home"
+    (home / REMOTES_FILENAME).write_text(
+        json.dumps({"vaults": {"work": {"url": f"https://{PASTED}＠github.com/you/n.git"}}}),
+        encoding="utf-8",
+    )
+    with caplog.at_level(logging.DEBUG):
+        loaded = VaultRemotes(home, secrets, lambda: {"work": vault_root})
+    assert loaded.configured() == []
+    assert "ignoring the push configured for vault 'work'" in caplog.text
+    assert PASTED not in caplog.text
+
+
 def test_a_plain_https_url_is_accepted() -> None:
     assert validate_url(" https://github.com/you/notes.git ") == "https://github.com/you/notes.git"
 
@@ -151,7 +195,7 @@ def test_the_token_goes_to_the_secret_store_and_nowhere_else(
     tmp_path: Path, remotes: VaultRemotes, secrets: SecretStore
 ) -> None:
     remotes.configure("work", url=URL, branch="backup", token=TOKEN)
-    assert secrets.get(secret_name("work")) == TOKEN
+    assert secrets.get(secret_name("work"), owner_only=True) == TOKEN
     stored = (tmp_path / "home" / REMOTES_FILENAME).read_text(encoding="utf-8")
     assert TOKEN not in stored
     assert json.loads(stored)["vaults"]["work"]["branch"] == "backup"
@@ -166,7 +210,7 @@ def test_the_url_can_change_without_re_entering_the_token(
 ) -> None:
     remotes.configure("work", url=URL, token=TOKEN)
     remotes.configure("work", url="https://git.example.test/owner/other.git")
-    assert secrets.get(secret_name("work")) == TOKEN
+    assert secrets.get(secret_name("work"), owner_only=True) == TOKEN
     remote = remotes.get("work")
     assert remote is not None and remote.url.endswith("other.git")
 
@@ -177,7 +221,7 @@ def test_removing_forgets_the_destination_and_deletes_the_token(
     remotes.configure("work", url=URL, token=TOKEN)
     assert remotes.remove("work") is True
     assert remotes.get("work") is None
-    assert secrets.get(secret_name("work")) is None
+    assert secrets.get(secret_name("work"), owner_only=True) is None
 
 
 def test_every_registered_vault_is_listed_configured_or_not(remotes: VaultRemotes) -> None:
@@ -372,7 +416,7 @@ def test_the_routes_configure_push_and_remove(
 
     removed = client.delete(VAULT_REMOTE_PATH.format(vault="work"))
     assert removed.status_code == 200
-    assert secrets.get(secret_name("work")) is None
+    assert secrets.get(secret_name("work"), owner_only=True) is None
     assert client.post(VAULT_REMOTE_PUSH_PATH.format(vault="work"), json={}).status_code == 404
 
 

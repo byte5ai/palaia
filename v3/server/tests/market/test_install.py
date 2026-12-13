@@ -511,11 +511,12 @@ async def test_a_failure_after_registration_rolls_the_registration_back(
 
         monkeypatch.setattr(service, "_persist", _no_disk)
         token = await _consent(http, entry_id)
-        with pytest.raises(OSError):
-            await http.post(
-                f"/api/market/entry/{entry_id}/install",
-                json={"consent_token": token, "profiles": ["default"]},
-            )
+        failed = await http.post(
+            f"/api/market/entry/{entry_id}/install",
+            json={"consent_token": token, "profiles": ["default"]},
+        )
+        assert failed.status_code == 500
+        assert "make room on the server's disk" in failed.json()["detail"]
 
         assert production.dynamic_gateway.config.upstreams == []
         assert dict(production.upstream_service.configs) == {}
@@ -705,15 +706,16 @@ async def test_an_install_that_fails_late_puts_the_old_secrets_back(
 
         monkeypatch.setattr(service, "_persist", _no_disk)
         token = await _consent(http, "acme-late")
-        with pytest.raises(OSError):
-            await http.post(
-                "/api/market/entry/acme-late/install",
-                json={
-                    "consent_token": token,
-                    "profiles": [],
-                    "config": {"token": SECRET, "second": SECRET},
-                },
-            )
+        failed = await http.post(
+            "/api/market/entry/acme-late/install",
+            json={
+                "consent_token": token,
+                "profiles": [],
+                "config": {"token": SECRET, "second": SECRET},
+            },
+        )
+        assert failed.status_code == 500
+        assert SECRET not in failed.text
         assert _secrets_of(production) == before
 
 
