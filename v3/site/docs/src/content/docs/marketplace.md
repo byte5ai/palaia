@@ -79,10 +79,15 @@ When a newer version of an installed tool is published, the dashboard shows
 an update badge on it rather than updating anything on its own — you decide
 when, and the same consent step runs again before anything changes.
 
-For an add-on that runs in its own container, the confirmation shows the
-new version. Before the update the add-on gets ten seconds to save what it is
-doing, and if the new version does not start, palaia starts the previous one
-again with the same settings and says so.
+The confirmation shows the access the new version gets and lists which of
+your settings it keeps, which it no longer uses (palaia deletes them) and
+which it would keep differently; in that last case you reinstall the tool
+instead. For an add-on that runs in its own container, the confirmation also
+shows the new version. Before the update the add-on gets ten seconds to save
+what it is doing, and if the new version does not start, palaia starts the
+previous one again with exactly the rights, ports and settings you approved
+for it, and says so. An install or update that fails halfway puts back what
+it changed, and removing an add-on also deletes the keys you entered for it.
 
 ## The browser
 

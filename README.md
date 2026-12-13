@@ -71,7 +71,8 @@ Think Home Assistant, for your AI tools.
   Settings › Credentials and choose which AI apps and computers may use it; palaia
   adds it to each request on its way out, so no agent, script or chat ever sees it.
   A computer signs in once with the small `palaia` command for Mac, Linux and
-  Windows, and `palaia run` lets any script on it use the keys
+  Windows, and `palaia run` lets any script on it use the keys. This needs the
+  dashboard sign-in turned on
   ([how](v3/site/docs/src/content/docs/credentials.md)).
 - **Your AI can run palaia for you.** Allow an AI app to manage palaia, and it checks
   for and installs updates, changes settings and runs backups over the connection it

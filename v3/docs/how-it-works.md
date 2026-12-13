@@ -143,7 +143,8 @@ ships in `3.0.0-rc16` unless it says it is planned; the full list is in
   it into each request on the way out, with rules, daily limits and a history of
   every use. Computers sign in once with the small `palaia` command for macOS,
   Linux and Windows (Settings › Devices), and `palaia run -- <command>` gives any
-  script a stand-in value instead of the key
+  script a stand-in value instead of the key. Credentials, devices and the
+  backup password need the dashboard sign-in turned on
   ([credentials](../site/docs/src/content/docs/credentials.md),
   [how the gateway works](credential-gateway.md)).
 - **An event bus with a rules editor.** A new note, a capture, a message, an idle
