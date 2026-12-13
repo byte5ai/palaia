@@ -37,7 +37,20 @@ pre-release — the `:beta` channel.
   `palaia run`. Higgsfield's API is ready to pick. Before the first key,
   palaia asks for a backup password, so a copied backup gives nothing away.
   With cloud access on, your computers can use their keys from anywhere.
-  (#919)
+  Only the signed-in owner can change who may use a key, approve a
+  computer or set the backup password, also when palaia runs only on your
+  own network; without dashboard sign-in these screens say so and offer to
+  turn it on (or to create the owner account first). An AI app connection
+  that connects without an access key gets no credential tools; a deleted
+  connection or a signed-out computer loses its permissions with it, also
+  when a connection is created again under the same name; rules and
+  limits treat an address with international characters the same however
+  it is written; and an error never repeats a key you typed. (#919, #949,
+  #962)
+- **Keys that go into the address.** Some services take their key only as
+  a parameter in the URL (`?api_key=…`). Pick "Key in the URL" when you add
+  a credential and name the parameter; palaia puts the key there on the
+  way out. (#949)
 
 ### Devices
 
@@ -72,7 +85,56 @@ pre-release — the `:beta` channel.
   `palaia restore` opens it with the password, and so does the free `age`
   tool; it changes the folder you restore into only once the whole backup
   has been checked and unpacked, so a damaged backup leaves your data as it
-  was. Without a backup password, backups stay as they were. (#920, #950)
+  was. With a backup password set, the backup the installer makes before
+  `PALAIA_FRESH=1` deletes palaia's data is encrypted too; if the installed
+  palaia cannot write an encrypted backup, or palaia stores credentials but
+  its backup key file is gone, the installer stops before it writes
+  anything and deletes nothing. Without a backup password, backups stay as
+  they were. (#920, #945, #950)
+- **A backup never leaves anything out without saying so.** A folder or
+  file of palaia's data that palaia could not read was skipped without a
+  word; now the backup stops and names it. `PALAIA_FRESH=1` checks this
+  before it backs up, names what it cannot read with the command that
+  fixes it, and deletes nothing. (#960)
+- **Damage anywhere in a backup is found before anything changes.**
+  `palaia restore` checks every part of a backup, and the installer's
+  `PALAIA_FRESH=1` reads its backup back the same way before it deletes
+  palaia's data. A backup damaged only in one file's header, in its end or
+  in its last checksum used to pass: a restore then replaced your data
+  with part of it, and a fresh start deleted the data behind a backup that
+  could not be restored. The installer and `palaia restore` now read a
+  backup with one and the same reader, so a backup one of them accepts the
+  other restores. (#960)
+- **Files with two names are backed up whole.** A file of palaia's data
+  that also had a second name (a hard link), such as a database, made a
+  backup that could not be restored, even with the right password. Each
+  name is now backed up as a whole file, and palaia reads every backup it
+  writes the way a restore would before it calls it done (for an encrypted
+  backup, before it is encrypted). (#975)
+- **`PALAIA_FRESH=1` deletes nothing while palaia still runs.** When
+  palaia's container did not stop, the installer used to back up its data
+  anyway, and what palaia wrote after the backup was deleted with the
+  data. Now it stops, names why, and deletes nothing; the same if palaia
+  was started again while its backup was written. (#975)
+- **A git push address palaia cannot read gets a plain answer.** An
+  address with a character palaia cannot read (an international `＠` or
+  `／`, a port that is no number) is refused with a note to copy the
+  address again. It used to end in a server error that wrote the whole
+  address, and an access token pasted into it, to the server log. (#973)
+
+### Access & sign-in
+
+- **Only the signed-in owner lets an app manage palaia.** Creating an
+  access key with "Let this app manage palaia", switching it on later for
+  a key or a signed-in app, and changing the access token of a vault's git
+  push under Settings › Secrets now need you signed in to the dashboard —
+  also on a hub that has no owner account yet, and on a Private hub
+  without dashboard sign-in, where these are refused with a note to turn
+  sign-in on. Ordinary keys, switching "manage palaia" off and every other
+  secret work as before. A git push token can no longer be used by an
+  external server or bot that names it. Copying memories to a git
+  repository needs the signed-in owner too, also before the owner account
+  exists. (#962, #973)
 
 ### Install and update
 
@@ -179,12 +241,26 @@ pre-release — the `:beta` channel.
   import (for example because the server ran out of memory), it no longer
   starts that import again by itself: the import shows as stopped until you
   continue it. An OpenViking package is no longer held in memory as a whole
-  while the links between its memories are worked out. (#911, #914)
+  while the links between its memories are worked out. An import that
+  stopped after writing some notes keeps the files it had, so starting it
+  again brings in exactly those. Files your AI sends count only once
+  palaia has saved that it took them, so a batch that met a full disk is
+  left out entirely; an import that stopped on a full disk, also while an
+  upload was unpacked or the report saved, can always be started or
+  cancelled again once there is room; and an import's leftover files that
+  palaia may not delete no longer keep palaia from starting. (#911, #914,
+  #947, #959)
 - **Your AI can import a whole note library.** An import session takes
   any number of batches as one import, so links between notes, Notion
   databases with their pages and Logseq or Letta libraries come out as if
   imported in one go; no detour through the dashboard or the command line.
-  (#782)
+  Starting the import takes every file sent before it; files sent after
+  the start are refused with a note to open a new import, so the report
+  always matches the notes in the memory. A file sent without a date, or
+  a zip entry without one, keeps no date instead of the upload time, and
+  a single file uploaded in the dashboard keeps the date your computer
+  shows for it, so Mem0 memories with an expiry date are judged as in a
+  direct import. (#782, #947, #959)
 - **Evernote exports of several GB.** An `.enex` file is read one note at a
   time, through the command line and the dashboard, with little memory.
   (#760)
@@ -393,12 +469,43 @@ pre-release — the `:beta` channel.
 - **The dashboard installs only the add-on it showed you.** If an add-on's
   listing, container build, address, version, access or which of its
   settings are kept secret changed while its install panel was open,
-  palaia installs nothing, shows the new details and asks you to agree
-  and to type keys in again. An update shows the access the new version
-  gets. (#768, #946)
+  palaia installs nothing, stores nothing, not even the key you typed,
+  shows the new details and asks you to agree and to type keys in again;
+  an install that fails puts back what it changed. The update dialog
+  shows the access the new version gets and lists which settings it
+  keeps, which it no longer uses (palaia deletes them) and which it would
+  keep differently, in which case you reinstall instead. If an update
+  does not start, the previous version runs again with exactly the rights
+  and ports you approved for it. Removing an add-on also deletes the keys
+  you entered for it. (#768, #946, #961)
+- **An add-on install or update that fails halfway leaves nothing
+  half-done.** A full disk, a stopped request or a stored key palaia
+  cannot read no longer leaves a new version running that palaia still
+  lists as the old one, or a container nobody installed; the previous
+  version comes back with exactly the settings it ran with. An update
+  that could not bring the running version back exactly (because one of
+  its keys was changed since it started) is refused before anything
+  changes. A key that an add-on installed by an earlier release candidate
+  keeps is never overwritten or deleted by installing or removing
+  another add-on. (#972)
 
 ### Fixed
 
+- **Creating a tool set works with sign-in on.** With sign-in turned on
+  (Cloud mode), creating a tool set in the dashboard or through your AI
+  failed with an error. Now an AI app can sign in to a new tool set right
+  away, and to the first memory's tool set without restarting palaia; a
+  deleted tool set can no longer be signed in to. (#971)
+- **A deleted tool set takes every key and sign-in with it, on every
+  path.** Access keys, sign-ins and sign-in codes now belong to one tool
+  set as it was created, not to its name: deleted in the dashboard, by
+  your AI, or removed from `config.yaml`, and later created again under
+  the same name, the new tool set accepts none of what was issued to the
+  old one, even in the same second. Creating or deleting a tool set when
+  the disk is full now says so and changes nothing, instead of leaving a
+  tool set that is listed but cannot be reached. If palaia's record of
+  tool sets is damaged, every app connection stays closed and the log says
+  how to fix it. (#969)
 - **palaia starts again after a power cut right after it was set up.** The
   keys and settings palaia writes once (the key that encrypts your saved
   passwords, the sign-in key, the default settings, the list of installed
