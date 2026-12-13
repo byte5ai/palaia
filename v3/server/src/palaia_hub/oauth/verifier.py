@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Mapping
+from typing import Any
 
 from fastmcp.server.auth import AccessToken, AuthProvider, MultiAuth, TokenVerifier
 from fastmcp.server.auth.providers.jwt import JWTVerifier
@@ -85,7 +86,7 @@ class _ConnectedJWTVerifier(JWTVerifier):
     """
 
     def __init__(
-        self, *args: object, on_verified: OnOAuthVerified, profile: str, **kwargs: object
+        self, *args: object, on_verified: OnOAuthVerified | None, profile: str, **kwargs: object
     ) -> None:
         super().__init__(*args, **kwargs)  # type: ignore[arg-type]
         self._on_verified = on_verified
@@ -94,7 +95,7 @@ class _ConnectedJWTVerifier(JWTVerifier):
 
     async def verify_token(self, token: str) -> AccessToken | None:
         access = await super().verify_token(token)
-        if access is not None:
+        if access is not None and self._on_verified is not None:
             client_key = access.client_id or access.subject or "unknown"
             if client_key not in self._seen_clients:
                 self._seen_clients.add(client_key)
@@ -253,13 +254,13 @@ def build_jwt_verifier(
             public_key=key.public_pem(),
             algorithm=ALGORITHM,
             issuer=resources.issuer,
-            audience=resources.audience(profile),
+            audience=resources.canonical_audience(profile),
         )
     return _ConnectedJWTVerifier(
         public_key=key.public_pem(),
         algorithm=ALGORITHM,
         issuer=resources.issuer,
-        audience=resources.audience(profile),
+        audience=resources.canonical_audience(profile),
         on_verified=on_verified,
         profile=profile,
     )
@@ -318,7 +319,9 @@ def build_profile_auth(
         # MCP client follows to discover this resource's authorization server
         # (RFC 9728 §5.1). Without it a client has nowhere to start.
         resource_base_url = (
-            resources.audience(profile) if key is not None and resources is not None else None
+            resources.canonical_audience(profile)
+            if key is not None and resources is not None
+            else None
         )
         providers[profile] = ProfileAuth(
             verifiers=verifiers,
@@ -333,6 +336,34 @@ def build_profile_auth(
 HUB_MOUNT_LABEL = "hub"
 
 
+class _HubJWTVerifier(_ConnectedJWTVerifier):
+    """The hub-wide mounts' JWT check: any audience the registry serves *now*.
+
+    Issue #971: the registry follows the profiles the hub adds and removes
+    while it runs, so the accepted audiences are read from it at every
+    check rather than fixed when the hub started. With no profile served,
+    no access token passes: fastmcp would skip the audience check for an
+    empty list, so this refuses before asking it.
+    """
+
+    def __init__(self, resources: ResourceRegistry, **kwargs: Any) -> None:
+        self._resources = resources
+        super().__init__(**kwargs)
+
+    @property
+    def audience(self) -> list[str]:
+        return sorted(self._resources.audiences().values())
+
+    @audience.setter
+    def audience(self, _value: object) -> None:
+        """Ignored: ``JWTVerifier.__init__`` assigns one; the registry decides."""
+
+    async def verify_token(self, token: str) -> AccessToken | None:
+        if not self._resources.profiles:
+            return None
+        return await super().verify_token(token)
+
+
 def build_hub_auth(
     *,
     key: SigningKey | None = None,
@@ -345,8 +376,9 @@ def build_hub_auth(
     Same credentials as :func:`build_profile_auth` — an OAuth access JWT or
     a SPEC-108 ``plt_`` token — but not pinned to one profile: the JWT
     verifier accepts every audience this hub's authorization server can
-    issue (``resources.audiences()``, which already includes pre-declared
-    profiles, #273), and the token verifier accepts a live ``plt_`` token
+    issue at the moment of the check (``resources.audiences()``, which
+    includes pre-declared profiles, #273, and follows the profiles added and
+    removed while the hub runs, #971), and the token verifier accepts a live ``plt_`` token
     bound to any profile. What such a token may *do* on those mounts is
     still decided per tool by its hub-level scopes
     (:mod:`palaia_hub.auth.enforcement`) — this only closes the door on
@@ -366,28 +398,16 @@ def build_hub_auth(
         raise ValueError("build_hub_auth needs `key` and `resources` together, or neither")
     verifiers: list[TokenVerifier] = []
     if key is not None and resources is not None:
-        audiences = sorted(resources.audiences().values())
-        if audiences:
-            if on_oauth_verified is None:
-                verifiers.append(
-                    JWTVerifier(
-                        public_key=key.public_pem(),
-                        algorithm=ALGORITHM,
-                        issuer=resources.issuer,
-                        audience=audiences,
-                    )
-                )
-            else:
-                verifiers.append(
-                    _ConnectedJWTVerifier(
-                        public_key=key.public_pem(),
-                        algorithm=ALGORITHM,
-                        issuer=resources.issuer,
-                        audience=audiences,
-                        on_verified=on_oauth_verified,
-                        profile=HUB_MOUNT_LABEL,
-                    )
-                )
+        verifiers.append(
+            _HubJWTVerifier(
+                resources,
+                public_key=key.public_pem(),
+                algorithm=ALGORITHM,
+                issuer=resources.issuer,
+                on_verified=on_oauth_verified,
+                profile=HUB_MOUNT_LABEL,
+            )
+        )
     if token_store is not None:
         verifiers.append(HubTokenVerifier(token_store))
     if not verifiers:

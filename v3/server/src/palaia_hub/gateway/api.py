@@ -469,7 +469,7 @@ def build_gateway_profiles_router(
 
         # SPEC-705: the new generation, the mount and config.yaml are one
         # change: if any of them cannot be made, none of them stays.
-        snapshot = dynamic_gateway.generations_snapshot()
+        snapshot = dynamic_gateway.profile_snapshot()
         try:
             await dynamic_gateway.upsert_profile(
                 body.path,

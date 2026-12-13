@@ -83,7 +83,7 @@ from .messenger.service import MessengerService
 from .messenger.store import MessengerStore
 from .notifications import NotificationStore
 from .notifications.store import NOTIFICATIONS_RELATIVE_PATH
-from .oauth import AuthorizationServer, ResourceRegistry
+from .oauth import AuthorizationServer
 from .oauth.verifier import (
     HubAuth,
     build_hub_auth,
@@ -523,18 +523,14 @@ async def build_production_app(
         `default` profile with no auth check at all, on every fresh
         install, regardless of `auth_enabled`.
 
-        A sign-in server that started before this path existed (it starts
-        with no profile at all on a hub with no memory yet) cannot grant
-        its tokens until a restart; the access-token check is built for it
-        all the same, so the path asks for a token and accepts none of
-        that kind until then."""
-        resources = oauth_server.resources if oauth_server is not None else None
-        if resources is not None and path not in resources.profiles:
-            resources = ResourceRegistry(resources.issuer, [*resources.profiles, path])
+        Issue #971: the gateway also has the sign-in server serve the new
+        path (`oauth_profiles` below), so an AI app can sign in to it
+        without a restart; the check is pinned to the path's audience
+        whether or not it is served yet."""
         return build_profile_auth(
             [path],
             key=oauth_server.key if oauth_server is not None else None,
-            resources=resources,
+            resources=oauth_server.resources if oauth_server is not None else None,
             token_store=token_store if config.auth_enabled else None,
             on_oauth_verified=on_oauth_verified,
         ).get(path)
@@ -578,6 +574,9 @@ async def build_production_app(
         admin_server=admin_toolkit.server,
         credential_service=credential_service,
         profile_generations=ProfileGenerations(stash_home),
+        # Issue #971: a profile added or removed while the hub runs is
+        # served or withdrawn by the sign-in server in the same step.
+        oauth_profiles=oauth_server,
     )
     # SPEC-705: everything issued for a profile carries the generation it
     # was issued to — access keys, OAuth codes, grants and access tokens —

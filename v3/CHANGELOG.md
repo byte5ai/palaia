@@ -354,6 +354,12 @@ capability a user would notice.
 
 ### Fixed
 
+- **Creating a tool set works with sign-in on.** With sign-in turned on
+  (Cloud mode), creating a tool set in the dashboard or through your AI
+  failed with an error. Now an AI app can sign in to a new tool set right
+  away, and to the first memory's tool set without restarting palaia; a
+  deleted tool set can no longer be signed in to. (#971)
+
 - **A deleted tool set takes every key and sign-in with it, on every
   path.** Access keys, sign-ins and sign-in codes now belong to one tool set
   as it was created, not to its name: deleted in the dashboard, by your AI,
