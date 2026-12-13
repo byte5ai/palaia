@@ -200,7 +200,7 @@ ClawHub, npm) live in `CONTRIBUTING.md` on `v2-maintenance`.
 | `v3-release.yml` | `v3.*` tags, manual dispatch | Hub container image (`edge` by dispatch on `main`, `stable`/`beta` on tags) |
 | `v3-cut-release.yml` | Manual dispatch | Tags a v3 release and triggers the image builds; refuses a commit that is not on `main` or has no green `v3-ci-batch.yml` run |
 | `v3-pi-image.yml` | `v3.*` tags, manual dispatch | Raspberry Pi appliance image |
-| `ci.yml` | Every push/PR to `main` or `v2-maintenance`; on `main` the lanes skip when only `v3/**` changed | v2: ruff + pytest (3.9-3.12) + plugin vitest; its `ci-required` is not a required check on `main` (v2 is retired) |
+| `ci.yml` | Every PR; every push to `main` or `v2-maintenance`. The lanes skip when only `v3/**` changed (not on `v2-maintenance`) | v2: ruff + pytest (3.9-3.12) + plugin vitest; its `ci-required` is not a required check on `main` (v2 is retired) |
 | `publish.yml` | `v2.*` tags | v2 PyPI publish (all v2 tags) + npm publish (stable only) |
 | `track-label.yml` | New issues/PRs, manual dispatch | Adds the `v2` or `v3` label to every issue and PR that has neither |
 
