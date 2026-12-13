@@ -390,14 +390,24 @@ def require_owner_session(detail: str) -> Any:
     """
 
     def _owner(request: Request) -> str:
-        owner = session_owner(request.scope)
-        if owner is None:
-            raise HTTPException(
-                status_code=403, detail=detail, headers={"cache-control": "no-store"}
-            )
-        return owner
+        return refuse_without_owner(request, detail)
 
     return Depends(_owner)
+
+
+def refuse_without_owner(request: Request, detail: str) -> str:
+    """The signed-in owner of ``request``, or a 403 with ``detail``.
+
+    :func:`require_owner_session` for a route whose *input* decides whether it
+    needs the owner: a key that may manage palaia (``hub:admin``, SPEC-703)
+    or a secret an owner-only feature keeps (issue #438) — the same route
+    with an ordinary key or secret stays open in the ``locked`` posture.
+    Called before the store is touched, so nothing is granted or written.
+    """
+    owner = session_owner(request.scope)
+    if owner is None:
+        raise HTTPException(status_code=403, detail=detail, headers={"cache-control": "no-store"})
+    return owner
 
 
 def sign_in_url_for(oauth_server: AuthorizationServer) -> str:
@@ -450,6 +460,7 @@ __all__ = [
     "AdminSessionMiddleware",
     "build_admin_session_middleware_kwargs",
     "owner_account_exists",
+    "refuse_without_owner",
     "require_owner_session",
     "session_owner",
     "sign_in_available",

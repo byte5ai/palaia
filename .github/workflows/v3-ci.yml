@@ -105,7 +105,8 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.v3 == 'true' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    # Hang protection only: the unit suite takes ~15 minutes on its own.
+    timeout-minutes: 25
     defaults:
       run:
         working-directory: v3

@@ -35,7 +35,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from .models import CreatedToken, TokenInfo
@@ -59,6 +59,28 @@ if TYPE_CHECKING:
     # CHECKING` sidesteps the question entirely: this name never actually
     # executes at runtime.
     from ..gateway.dynamic import DynamicGateway
+
+
+#: The refusal of a key that may manage palaia without a signed-in owner.
+#: Such a key changes every setting and starts every action the dashboard has
+#: (SPEC-703), so handing one out is the owner's decision in every mode: the
+#: ``locked`` posture "everyone on the private network may use the dashboard"
+#: stops short of it, and so does the first-start window, in which the admin
+#: session gate lets every caller through because no owner account exists.
+OWNER_ONLY_ADMIN_KEY_DETAIL = (
+    "Only a signed-in owner can let an app manage palaia: such a key can change "
+    "every setting. Fix: sign in to the dashboard, or turn on sign-in in "
+    "Settings › Access & sign-in."
+)
+
+
+def refuse_admin_key_without_owner(request: Request) -> None:
+    """403 unless the admin session gate admitted a signed-in owner."""
+    # Deferred: `palaia_hub.admin_session` imports the OAuth package, which
+    # imports this one.
+    from ..admin_session import refuse_without_owner
+
+    refuse_without_owner(request, OWNER_ONLY_ADMIN_KEY_DETAIL)
 
 
 class CreateTokenRequest(BaseModel):
@@ -163,12 +185,16 @@ def build_auth_router(
     router = APIRouter(prefix="/api/auth/tokens", tags=["auth"])
 
     @router.post("", response_model=CreatedToken)
-    async def create_token(body: CreateTokenRequest) -> CreatedToken:
+    async def create_token(body: CreateTokenRequest, request: Request) -> CreatedToken:
         scopes = list(body.scopes)
         if not scopes and dynamic_gateway is not None:
             scopes = _default_scopes_for_profile(dynamic_gateway, body.profile)
         if body.manage_palaia and HUB_ADMIN_SCOPE not in scopes:
             scopes.append(HUB_ADMIN_SCOPE)
+        if HUB_ADMIN_SCOPE in scopes:
+            # Asked of the scopes the key would get, not of the box: the
+            # scope named outright grants the same (issue #806).
+            refuse_admin_key_without_owner(request)
         try:
             return store.create(body.name, body.profile, scopes)
         except TokenError as exc:
@@ -206,8 +232,14 @@ def build_auth_router(
         return out
 
     @router.post("/{token_id}/admin", response_model=TokenInfo)
-    async def set_token_admin(token_id: str, body: HubAdminRequest) -> TokenInfo:
-        """SPEC-703: let this token's app manage palaia, or take it back."""
+    async def set_token_admin(token_id: str, body: HubAdminRequest, request: Request) -> TokenInfo:
+        """SPEC-703: let this token's app manage palaia, or take it back.
+
+        Granting needs a signed-in owner; taking it back does not — it only
+        ever narrows what a key may do.
+        """
+        if body.allowed:
+            refuse_admin_key_without_owner(request)
         try:
             return store.set_hub_admin(token_id, body.allowed)
         except TokenRevokedError as exc:
@@ -225,4 +257,8 @@ def build_auth_router(
     return router
 
 
-__all__ = ["build_auth_router"]
+__all__ = [
+    "OWNER_ONLY_ADMIN_KEY_DETAIL",
+    "build_auth_router",
+    "refuse_admin_key_without_owner",
+]
