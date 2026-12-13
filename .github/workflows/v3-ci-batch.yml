@@ -20,9 +20,12 @@ on:
 permissions:
   contents: read
 
-# A running batch is never cancelled; a second dispatch waits (cost rule 5).
+# A batch is never cancelled (cost rule 5). Every run gets a group of its own:
+# GitHub keeps only one waiting run per group and cancels an older waiting run
+# when a newer one arrives, whatever `cancel-in-progress` says, so a shared
+# group would drop the middle one of three dispatches.
 concurrency:
-  group: v3-ci-batch-${{ github.ref }}
+  group: v3-ci-batch-${{ github.run_id }}
   cancel-in-progress: false
 
 defaults:
@@ -32,7 +35,10 @@ defaults:
 jobs:
   python:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # Hang protection only, about 3x the typical run: this job is the batch's
+    # longest; the batch grew from 8 to 23 minutes over its last ten green
+    # runs, this job alone took 22.6 minutes in the latest.
+    timeout-minutes: 65
     defaults:
       run:
         working-directory: v3

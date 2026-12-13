@@ -105,8 +105,9 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.v3 == 'true' }}
     runs-on: ubuntu-24.04
-    # Hang protection only: the unit suite takes ~15 minutes on its own.
-    timeout-minutes: 25
+    # Hang protection only, about 3x the typical run: the lane took 14-18
+    # minutes in the last 15 green runs (median 16), the unit suite alone 17.
+    timeout-minutes: 55
     defaults:
       run:
         working-directory: v3
@@ -314,6 +315,9 @@ jobs:
       # deliverable #3) scans the committed Markdown directly, so it runs in
       # the `python` lane above, via server/tests/docs_site/.
 
+  # ci-lint: allow-CI005  macOS runs on the owner's own runner macrunner, the owner's rule for macOS jobs in every repo
+  # ci-lint: allow-CI006  Fork-PR approval is "all external contributors" (checked 2026-12-13); macrunner starts a fresh VM per job
+  # ci-lint: allow-CI008  light check: at most about 2 minutes per OS, and only when the device program or its hub code changed
   device:
     # SPEC-705: the `palaia` device program's own tests on every OS it ships
     # for. On macOS and Windows the real keychain round trip runs too.
@@ -354,6 +358,9 @@ jobs:
         if: runner.os == 'Linux'
         run: ./build-release.sh 0.0.0-ci "${RUNNER_TEMP}/palaia-release"
 
+  # ci-lint: allow-CI005  macOS runs on the owner's own runner macrunner, the owner's rule for macOS jobs in every repo
+  # ci-lint: allow-CI006  Fork-PR approval is "all external contributors" (checked 2026-12-13); macrunner starts a fresh VM per job
+  # ci-lint: allow-CI008  light check: 1-5 minutes per OS, and only when the device program or its hub code changed
   device-e2e:
     # SPEC-705 acceptance criteria for programs on a device: the built
     # `palaia` binary, the real hub and real HTTP clients (Python SDK and requests,
@@ -426,6 +433,7 @@ jobs:
   # PowerShell 7 against a fake download server. The hub's rendering of it
   # and the POSIX installer are tested in the `python` lane
   # (server/tests/devices/test_install_scripts.py).
+  # ci-lint: allow-CI008  light check: under half a minute, and only when the installer scripts change
   device-install-windows:
     needs: changes
     if: ${{ needs.changes.outputs.device_install == 'true' }}
