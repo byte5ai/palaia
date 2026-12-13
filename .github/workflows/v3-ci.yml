@@ -89,6 +89,7 @@ jobs:
               - '.github/workflows/v3-*.yml'
             sdk:
               - 'v3/sdk/**'
+              - 'v3/addons/x/**'
               - '.github/workflows/v3-*.yml'
             # SPEC-705: the `palaia` device program (Go) and the hub code its
             # end-to-end run talks to.
@@ -213,6 +214,17 @@ jobs:
 
       - name: pytest
         run: uv run pytest -q
+
+      - name: Check X add-on and container without publishing
+        working-directory: v3/addons/x
+        run: |
+          uv sync --locked --python 3.12
+          uv run --frozen pytest -q
+          uv run --project ../../sdk palaia-addon validate .
+          uv run --project ../../sdk palaia-addon test .
+          docker build --tag palaia-x:test .
+          docker run --rm --network none --read-only --tmpfs /tmp --cap-drop ALL \
+            palaia-x:test /app/.venv/bin/python -c 'from server import build; build()'
 
   mcpb:
     # The bundle proxy's own unit tests. Building, packing and signing the

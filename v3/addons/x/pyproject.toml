@@ -1,0 +1,16 @@
+[project]
+name = "palaia-x"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = ["fastmcp==3.4.11", "xdk==0.16.2", "cryptography==51.0.1", "requests>=2.32"]
+
+[tool.uv]
+package = false
+
+[dependency-groups]
+dev = ["pytest>=8", "httpx>=0.27", "ruff>=0.6"]
+
+[tool.ruff]
+line-length = 100
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]

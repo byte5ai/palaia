@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Approve a post • palaia X</title>
+<style>
+*{box-sizing:border-box}body{max-width:42rem;margin:6vh auto;padding:0 1.25rem;font:1rem/1.5 system-ui;color:#17233a;background:#fafbfc}
+small{font-weight:bold;letter-spacing:.1em;color:#465879}
+textarea,output,pre{display:block;width:100%;padding:1rem;border:1px solid #bac4d2;border-radius:.6rem;background:white;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}
+output{user-select:all;font: .9rem monospace} button{padding:.8rem 1rem;border:0;border-radius:.5rem;color:white;background:#193f94;font:inherit;cursor:pointer}
+button:disabled{opacity:.5} pre{font-size:1.2rem} summary{cursor:pointer} #notice{color:#943300}
+</style>
+<small>PALAIA / X</small>
+<h1>Approve a post</h1>
+<p>Paste the preview from your AI app. Check the account and every word before you approve. Approval lets that app publish this post once.</p>
+<label for="input">Post preview</label>
+<textarea id="input" rows="4" spellcheck="false" autocomplete="off"></textarea>
+<p role="alert" id="notice"></p>
+<section hidden id="review">
+<strong id="account"></strong>
+<pre dir="auto" id="post"></pre>
+<button id="approve">Approve this post</button>
+<p id="result" hidden>Return this approval to the same AI session before it expires.<output id="signature"></output></p>
+</section>
+<hr>
+<details><summary>Set up publishing on this device</summary>
+<p>Copy this public key into the X add-on settings. Your private key stays in this browser. Clearing browser data requires a new setup.</p>
+<output id="publicKey"></output></details>
+<script>
+"use strict";
+const el = id => document.getElementById(id);
+const encode = data => btoa(String.fromCharCode(...new Uint8Array(data)));
+let pair;
+async function setup() {
+  if (self !== top || location.protocol !== "file:") throw Error();
+  const open = indexedDB.open("palaia-x-approval", 1);
+  open.onupgradeneeded = () => open.result.createObjectStore("keys");
+  const read = request => new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  const db = await read(open);
+  const store = mode => db.transaction("keys",mode).objectStore("keys");
+  pair = await read(store("readonly").get("owner"));
+  if (!pair) {
+    const generated = await crypto.subtle.generateKey("Ed25519",false,["sign","verify"]);
+    await read(store("readwrite").add(generated,"owner"));
+    pair = generated;
+  }
+  el("publicKey").textContent = encode(await crypto.subtle.exportKey("raw",pair.publicKey));
+  preview();
+}
+function preview() {
+  el("review").hidden = el("result").hidden = true;
+  el("notice").textContent = "";
+  const raw = el("input").value.trim();
+  if (!raw || !pair) return;
+  try {
+    const p = JSON.parse(raw);
+    if (p.action !== "palaia.x.publish" || !/^\w{1,15}$/.test(p.handle) ||
+        !/^\d{1,20}$/.test(p.id) || typeof p.text !== "string" ||
+        !Number.isInteger(p.expires) || p.expires*1000 <= Date.now()) throw Error();
+    el("account").textContent = "@"+p.handle+" · ID "+p.id+" · Expires "+new Date(p.expires*1000).toLocaleTimeString();
+    el("post").textContent = p.text;
+    el("review").hidden = false;
+    el("approve").disabled = false;
+    el("approve").onclick = async () => {
+      el("approve").disabled = true;
+      if (p.expires*1000 <= Date.now()) return preview();
+      const bytes = new TextEncoder().encode(raw);
+      const signature = await crypto.subtle.sign("Ed25519",pair.privateKey,bytes);
+      if (raw !== el("input").value.trim()) return;
+      el("signature").textContent = encode(signature);
+      el("result").hidden = false;
+    };
+  } catch {
+    el("notice").textContent = "Paste the complete preview or request a fresh one.";
+  }
+}
+el("input").oninput = preview;
+setup().catch(() => {
+  el("notice").textContent = "Open the saved file in a current browser with local storage enabled.";
+});
+</script>
+</html>
