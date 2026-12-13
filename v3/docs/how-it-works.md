@@ -8,7 +8,7 @@ to understand it before they trust it.
 ## What you get, in detail
 
 Grouped by what it does for you, not by what module it lives in. Every item below
-ships in `3.0.0-rc15` unless it says it is planned; the full list is in
+ships in `3.0.0-rc16` unless it says it is planned; the full list is in
 [`CHANGELOG.md`](../CHANGELOG.md).
 
 ### Memory that outlives the session
@@ -52,15 +52,26 @@ ships in `3.0.0-rc15` unless it says it is planned; the full list is in
 - **Bring the memory you already have.** Tell any connected AI "bring my old memory
   into palaia" (German: "Hol mein altes Gedächtnis nach palaia"): it asks which tools
   held it, shows a preview and imports on your go; setup asks about it once at its
-  end. 25 sources: memory files of AI tools (Claude Code, Codex, Gemini CLI, Cline,
-  Cursor, OpenClaw, Hermes Agent, Letta), memory tools (palaia v2, basic-memory,
-  MemPalace, Mem0), what claude.ai, ChatGPT and Gemini remember (through a prompt
-  you paste there), note apps (Obsidian, Logseq, Foam, Dendron, Joplin, Evernote,
-  Roam Research, Notion) and any Markdown folder. The same import runs through the
-  AI's own tools, the dashboard (Memories › Import) and `palaia import`. It only
-  adds, and running it again brings only what is new; attachments are not imported
-  yet. Machine-extracted memories (chat apps, MemPalace facts, Mem0) land in the
-  inbox for the curator
+  end. 38 sources: memory files of AI tools (Claude Code, Codex, Gemini CLI, Cline,
+  Cursor, OpenClaw with its memory-wiki and Knowledge vaults, Hermes Agent, Letta),
+  memory tools and services (palaia v2, basic-memory, MemPalace, Mem0, Zep, Graphiti,
+  Supermemory, Honcho, Hindsight, OpenViking, Holographic, Letta agent files,
+  OpenClaw's LanceDB memory and standing intents; where a service needs a key, a
+  short export script runs on your own computer, so the key stays there), what
+  claude.ai, ChatGPT and Gemini remember (through a prompt you paste there), note
+  apps (Obsidian, Logseq, Foam, Dendron, Joplin, Evernote, Roam Research, Notion,
+  Bear, Apple Notes) and any Markdown folder. The same import runs through the AI's
+  own tools (an import session takes a whole library in batches), the dashboard
+  (Memories › Import, exports of several GB uploaded in pieces) and `palaia import`.
+  An import from the dashboard or an import session is a job of the hub: it goes on
+  with the chat or browser closed and after a restart picks up where it stopped,
+  without importing anything twice. It only adds, and running it again brings only
+  what is new: an item that keeps its own id in the tool (a Notion page, a Mem0
+  memory) is recognised after you renamed or moved it, and one whose text changed is
+  listed with the note to update, never written twice. When the files could come from more than one tool, it asks which one you
+  mean; the report lists every file it did not read. Attachments are not imported
+  yet. Machine-extracted memories (chat apps, MemPalace facts, memory services such
+  as Mem0 and Zep) land in the inbox for the curator
   ([bring your existing memory](../site/docs/src/content/docs/bring-your-memory.md),
   [mappings](import-mappings.md)).
 - **Skills that teach your tools to save and look things up on their own**, so you
@@ -126,6 +137,16 @@ ships in `3.0.0-rc15` unless it says it is planned; the full list is in
   storage and network and no open port. A separate add-on helper starts and stops
   these containers; palaia itself has no access to Docker
   ([ADR-008](../decisions/008-addon-container-runtime.md)).
+- **API keys your agents use without holding them.** Settings › Credentials keeps
+  the keys for the services your agents call. You enter a key once and choose which
+  AI app connections and computers may use it and where it may be sent; palaia puts
+  it into each request on the way out, with rules, daily limits and a history of
+  every use. Computers sign in once with the small `palaia` command for macOS,
+  Linux and Windows (Settings › Devices), and `palaia run -- <command>` gives any
+  script a stand-in value instead of the key. Credentials, devices and the
+  backup password need the dashboard sign-in turned on
+  ([credentials](../site/docs/src/content/docs/credentials.md),
+  [how the gateway works](credential-gateway.md)).
 - **An event bus with a rules editor.** A new note, a capture, a message, an idle
   session: hook any of it to webhooks, notifications, tool runs or memory writes
   ([events](events.md)). Recall is not on the bus — retrieval happens when an agent
@@ -160,14 +181,30 @@ ships in `3.0.0-rc15` unless it says it is planned; the full list is in
   new server or one in use. It shares Docker and the server's Tailscale connection
   and name, never stops, resets or deletes anything else, stops with a free port to
   use when palaia's is taken, and says at the end whether the other services are as
-  before.
+  before. A container named like palaia's that palaia did not start is never
+  removed: the install stops before any change and gives the one command that
+  solves it.
   `PALAIA_CHECK=1` only looks, `PALAIA_FRESH=1` backs palaia's data up and starts
   from scratch, and `PALAIA_TS_HOSTNAME` names palaia in the tailnet
   ([install](../site/docs/src/content/docs/install.md#on-a-server-that-already-runs-other-things)).
+- **A new server secured after one question.** When the check finds a server that
+  ran nothing before, the AI-guided setup asks once and then sets up your own login
+  with your key, switches password logins off, turns on automatic security updates
+  and fail2ban, and a firewall that lets in only SSH and Tailscale; the AI tools'
+  helper runs under palaia's own user. SSH stays reachable by key unless you choose
+  to close it, and closing it is undone after 10 minutes unless a login over
+  Tailscale confirms it. A server set up before stays as it is
+  ([a new server](../site/docs/src/content/docs/install.md#a-new-server)).
 - **One-click backup** of the entire hub home, and a documented offline restore
   ([backup & restore](backup-restore.md)). Backups can also run **on a schedule**
-  into folders you name, shown under Settings › Backups, and a memory can be
-  **pushed to a git repository** you own (notes only, never keys).
+  into folders you name, shown under Settings › Backups, readable only by you from
+  their first byte and on the disk before older ones are deleted, and a memory can
+  be **pushed to a git repository** you own (notes only, never keys).
+- **Backups encrypted with your password.** Set a backup password under
+  Settings › Backups and every backup, downloaded, scheduled or written with
+  `palaia backup`, is encrypted with it; a copied file is useless without it.
+  `palaia restore` (or the free `age` tool) opens it
+  ([backup & restore](backup-restore.md)).
 - **A health check for the whole hub.** `palaia doctor` checks memories,
   search, connected tools, configuration and storage, says what to do about each
   finding, and with `--fix` performs the repairs that cannot lose anything.
@@ -178,7 +215,8 @@ ships in `3.0.0-rc15` unless it says it is planned; the full list is in
   change).
 - **Updates from the dashboard.** You choose "Releases only" or "Test versions too";
   the dashboard checks for the newest version on that choice, and on installer and
-  Raspberry Pi installs updates palaia with one click
+  Raspberry Pi installs updates palaia with one click. Every other install gets the
+  one command for its kind, ready to copy
   ([updates](../deploy/README.md#updates-spec-501)).
 - **Let your AI manage palaia.** An AI app you allow can do what the dashboard does
   over the connection it already has: updates, settings, backups, memories, access
@@ -305,7 +343,9 @@ channel semantics: [`deploy/README.md`](../deploy/README.md#updates-spec-501).
 
 **Back up first.** "Back up" in the dashboard streams a `tar.gz` of the whole hub
 home: config, every vault including its git history, OAuth keys, the encrypted secret
-store, tokens, hooks and automations. Or from the host:
+store, tokens, hooks and automations. With a backup password set, it is an encrypted
+`.zip` instead. Or from the host, as a plain copy that no backup password
+encrypts:
 
 ```bash
 docker run --rm -v palaia_home:/data -v "$(pwd)":/backup alpine \

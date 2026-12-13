@@ -38,6 +38,10 @@ Open **Settings › AI tools**. Each tool has one row:
   latest.
 - **Signed in**: the row shows your plan. *Sign out* runs the tool's own
   sign-out.
+- **Sign-in not checked**: palaia couldn't check the sign-in just now, for
+  example because the check took too long. It may well be signed in.
+  *Check again* asks once more; until that check works, you can't choose
+  the tool as palaia's model.
 - **Checking**: palaia makes sure the tool can be limited before it is
   offered (see below). This takes a minute after the first sign-in and
   after each tool update.
@@ -84,8 +88,12 @@ key there.
 A small helper on the server does this. The installer sets it up (skip it
 with `PALAIA_NO_AI_TOOLS=1`; later runs and updates remember that). It runs as the user who installed palaia, so
 it finds the tools that user has already signed in to; when you install as
-`root`, it runs as its own user without special rights. It has no network
-port; only palaia can talk to it.
+`root`, it runs as its own user without special rights. On a server palaia
+[secured](/install/#a-new-server) it always runs as its own user: tools you
+had installed under your account are installed again for it, and the
+Overview and this page name the ones to sign in to again, since your own
+sign-ins stay with your account. It has no network port; only palaia can
+talk to it.
 
 ## What runs cost
 
@@ -97,7 +105,9 @@ port; only palaia can talk to it.
   when the monthly limit you set is reached. Supported: Anthropic, OpenAI,
   Google Gemini, xAI, and any service that speaks OpenAI's API (a model
   running on your own computer included). The key goes into palaia's
-  encrypted secret store and is never shown again.
+  encrypted secret store and is never shown again. If palaia can't read
+  what the key has spent, it makes no runs with it until it can, and
+  **Settings › Model** says so.
 
 ## If something doesn't work
 
@@ -105,5 +115,8 @@ port; only palaia can talk to it.
   the installer again with `PALAIA_NO_AI_TOOLS=0`, or use an API key.
 - **The sign-in link doesn't work:** sign-in links are short-lived. Close
   the window and start *Sign in* again.
+- **The sign-in window stopped with a message about too much output:** a
+  sign-in that prints far more than any sign-in does is stopped. Start
+  *Sign in* again.
 - **"Can't be limited":** update the tool (*Install* again) and *Check
   again*. If it stays, use another tool or an API key.
