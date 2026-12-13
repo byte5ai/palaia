@@ -66,7 +66,20 @@ capability a user would notice.
   palaia's data. A backup damaged only in one file's header, in its end or
   in its last checksum used to pass: a restore then replaced your data
   with part of it, and a fresh start deleted the data behind a backup that
-  could not be restored.
+  could not be restored. The installer and `palaia restore` now read a
+  backup with one and the same reader, so a backup one of them accepts the
+  other restores.
+- **Files with two names are backed up whole.** A file of palaia's data
+  that also had a second name (a hard link), such as a database, made a
+  backup that could not be restored, even with the right password. Each
+  name is now backed up as a whole file, and palaia reads every backup it
+  writes the way a restore would before it calls it done (for an encrypted
+  backup, before it is encrypted).
+- **`PALAIA_FRESH=1` deletes nothing while palaia still runs.** When
+  palaia's container did not stop, the installer used to back up its data
+  anyway, and what palaia wrote after the backup was deleted with the
+  data. Now it stops, names why, and deletes nothing; the same if palaia
+  was started again while its backup was written.
 - **A git push address palaia cannot read gets a plain answer.** An
   address with a character palaia cannot read (an international `＠` or
   `／`, a port that is no number) is refused with a note to copy the
