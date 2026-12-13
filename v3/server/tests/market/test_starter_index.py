@@ -95,3 +95,19 @@ def test_the_finance_entry_installs_the_finance_add_on() -> None:
     assert key_fields >= {"eodhd_api_key", "massive_api_key", "cointracking_api_secret"}
     assert all(properties[name]["type"] == "secret" for name in key_fields)
     assert {"market_data_tools", "portfolio_tools", "watchlist_tools"} <= set(properties)
+
+
+def test_x_keeps_credentials_secret_and_publishing_optional() -> None:
+    """The form must keep the four user credentials and app bearer out of plain settings."""
+    (entry,) = [e for e in load_starter_index()["entries"] if e["id"] == "palaia.x"]
+    assert entry["source"]["value"].startswith("ghcr.io/byte5ai/palaia-x:")
+    assert entry["container"] == {"port": 8000, "path": "/mcp"}
+    assert entry["permissions"] == ["network"]
+    schema = entry["config_schema"]
+    fields = schema["properties"]
+    for field in ("x_bearer", "x_key", "x_secret", "x_token", "x_token_secret"):
+        assert fields[field]["type"] == "secret"
+    for field in ("x_approval_key", "x_user_id"):
+        assert fields[field]["type"] == "string"
+        assert not fields[field].get("default")
+        assert field not in schema.get("required", [])

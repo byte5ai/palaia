@@ -10,6 +10,15 @@ ADRs, phase-gate records, SPEC index docs, CI and release plumbing) are left
 out on purpose; they moved the project forward but nothing in them is a
 capability a user would notice.
 
+## Unreleased
+
+### Add-ons
+
+- **Research X and approve posts.** Choose X in Add-ons › Browse to read
+  profiles, search posts and follow links to the originals. Publishing is
+  optional. You approve each standalone post on your own device. The
+  add-on cannot reply or change profiles. X charges for requests. (#1005)
+
 ## 3.0.0-rc16 — 2026-12-12 (release candidate)
 
 Keep the API keys your AI apps and scripts need in palaia, which adds them

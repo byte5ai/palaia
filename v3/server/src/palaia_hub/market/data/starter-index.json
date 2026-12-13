@@ -145,8 +145,63 @@
       },
       "maintainer": "palaia",
       "verified": true
+    },
+    {
+      "id": "palaia.x",
+      "name": "X",
+      "one_liner": "Read posts and profiles, research topics and publish standalone posts you approve.",
+      "kind": "container",
+      "source": {
+        "type": "image",
+        "value": "ghcr.io/byte5ai/palaia-x:0.1.0"
+      },
+      "permissions": [
+        "network"
+      ],
+      "container": {
+        "port": 8000,
+        "path": "/mcp"
+      },
+      "maintainer": "palaia",
+      "config_schema": {
+        "type": "object",
+        "properties": {
+          "x_bearer": {
+            "type": "secret",
+            "title": "X app bearer token for public research",
+            "description": "X charges for requests. Set a spending limit in the X Developer Console. Only connect apps allowed to process this content."
+          },
+          "x_key": {
+            "type": "secret",
+            "title": "X app key"
+          },
+          "x_secret": {
+            "type": "secret",
+            "title": "X app key secret"
+          },
+          "x_token": {
+            "type": "secret",
+            "title": "X user access token"
+          },
+          "x_token_secret": {
+            "type": "secret",
+            "title": "X user access token secret"
+          },
+          "x_user_id": {
+            "type": "string",
+            "title": "Account ID for publishing",
+            "description": "Enter your numeric X user ID to lock publishing to this account."
+          },
+          "x_approval_key": {
+            "type": "string",
+            "title": "Public key from the X approval page",
+            "description": "Leave blank for read-only access. Each post requires approval in your browser."
+          }
+        }
+      },
+      "verified": true
     }
   ],
-  "generated_at": "2026-12-09T00:00:00Z",
+  "generated_at": "2026-12-13T17:31:35Z",
   "schema_version": 1
 }

@@ -42,7 +42,8 @@ default.** `DEFAULT_INDEX_URL` is `None`: a hub with no `market.index_url`
 serves `server/src/palaia_hub/market/data/starter-index.json` — the
 add-ons bundled with the release, currently the managed Browser
 (`ghcr.io/byte5ai/palaia-browser`, issues #803 and #818) and Finance
-(`ghcr.io/byte5ai/palaia-finance`, issue #902) — next to the
+(`ghcr.io/byte5ai/palaia-finance`, issue #902), plus X
+(`ghcr.io/byte5ai/palaia-x`, issue #1005) — next to the
 entries added by hand. The starter index carries no signature: it ships inside the package,
 so it is trusted the way the code is, and the key its old signature used
 had no private half anywhere (it was discarded after signing), which made
