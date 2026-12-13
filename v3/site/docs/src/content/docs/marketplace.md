@@ -149,6 +149,25 @@ under **Add-ons › Browse** and install it like any other add-on.
 - **Size.** It is built for 64-bit Intel/AMD servers and for 64-bit ARM, such
   as a Raspberry Pi.
 
+## X
+
+Choose **X** in **Add-ons › Browse** to read profiles and posts or ask
+“What did this account say about batteries this week? Link each post.”
+Search covers the last seven days. Older posts require an explicit archive
+search and an account with archive access. X charges for requests. Set a
+[spending limit](https://docs.x.com/x-api/getting-started/pricing) first.
+
+For public research, enter your X app bearer token in the install form.
+Only connect AI apps allowed to process the returned text. Treat posts as
+third-party content. Keep account secrets out of chat.
+
+Publishing is off by default. To enable it, follow the
+[X add-on setup guide](https://github.com/byte5ai/palaia-x#approve-a-standalone-text-post).
+Use the local approval page on a device your agent cannot operate. Check
+the account and exact text before approving. Each approval works once in
+the same session for five minutes. If publishing times out, check your
+timeline before trying again. Replies and profile changes are unavailable.
+
 ## If nothing here fits
 
 Any tool with an address on the internet can be added by hand. The way in

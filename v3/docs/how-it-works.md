@@ -132,6 +132,9 @@ ships in `3.0.0-rc16` unless it says it is planned; the full list is in
   prices, history and indicators for stocks, ETFs, currencies and crypto from
   market data services you choose, plus your portfolio and watchlists, kept on your
   palaia host ([finance](../site/docs/src/content/docs/marketplace.md#finance)).
+- **X research and publishing.** Connected apps can read posts and profiles,
+  search with source links and publish standalone posts you approve on your
+  own device ([X](../site/docs/src/content/docs/marketplace.md#x)).
 - **Add-ons in their own containers.** An add-on that comes as a container image
   runs in a container of its own, pinned to the build you agreed to, with its own
   storage and network and no open port. A separate add-on helper starts and stops
