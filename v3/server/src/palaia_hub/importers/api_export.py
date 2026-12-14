@@ -170,15 +170,17 @@ def map_records(
     records: Sequence[Record],
     options: ImportOptions,
     seen: set[str],
+    fallback_reference: date | None = None,
 ) -> Iterator[MappedNote | SkippedItem]:
     """Map the records of one export file (see the module docstring).
 
     ``seen`` collects the keys mapped so far in this import: a record that
-    several files carry is imported once.
+    several files carry is imported once. A source's own export date can
+    supply the reference when neither an option nor the file time does.
     """
     expired_mode = options.extra.get(OPTION_EXPIRED, "skip")
     superseded_mode = options.extra.get(OPTION_SUPERSEDED, "skip")
-    reference = reference_day(options, item)
+    reference = reference_day(options, item) or fallback_reference
     for record in records:
         if record.key in seen:
             continue

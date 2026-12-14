@@ -30,10 +30,11 @@ Mapping: each fact's current text is a capture (``--as note``: a note
 under ``<file name>/``), its days and the names it links under ``[raw]``.
 A fact that ended (``status`` ``ended``, ``to`` before the export day) is
 skipped as expired, an earlier text of a fact (a ``changed`` version) as
-superseded, each unless asked for. A corrected version never held and has
-no text; forgotten and screened facts have none in the map either: they
-are counted in the report, not imported. Merged copies are part of the
-fact they were merged into.
+superseded, each unless asked for. With no explicit export date or file
+time, the export day comes from ``SNAP.made``. A corrected version never
+held and has no text; forgotten and screened facts have none in the map
+either: they are counted in the report, not imported. Merged copies are
+part of the fact they were merged into.
 """
 
 from __future__ import annotations
@@ -75,7 +76,24 @@ _HIDDEN_WHY = {
 def _snapshot(document: Any) -> Mapping[str, Any] | None:
     if not isinstance(document, dict) or not _MAP_KEYS <= document.keys():
         return None
-    return document if isinstance(document.get("FACTS"), list) else None
+    if not isinstance(document["SNAP"], dict):
+        return None
+    if not all(isinstance(document[key], list) for key in ("FACTS", "TOMBS", "HIDDEN")):
+        return None
+    if _malformed_list(document, ("ENT", "CONFLICTS")) is not None:
+        return None
+    return document
+
+
+def _malformed_list(container: Mapping[str, Any], keys: Sequence[str]) -> str | None:
+    return next(
+        (
+            key
+            for key in keys
+            if (value := container.get(key)) is not None and not isinstance(value, list)
+        ),
+        None,
+    )
 
 
 def _is_fact(entry: Any) -> bool:
@@ -121,9 +139,22 @@ class HolographicSource:
                         f"{item.path}#{index}", "not a Holographic fact (no numeric 'id'); skipped"
                     )
                     continue
+                malformed = _malformed_list(entry, ("ents", "versions", "mergedFrom"))
+                if malformed is not None:
+                    yield SkippedItem(
+                        f"{item.path}#{index}",
+                        f"Holographic fact has a non-list '{malformed}' field; skipped",
+                    )
+                    continue
                 records.extend(_records(entry, store, snapshot, names, conflicts))
             yield from map_records(
-                NAME, label=LABEL, item=item, records=records, options=options, seen=seen
+                NAME,
+                label=LABEL,
+                item=item,
+                records=records,
+                options=options,
+                seen=seen,
+                fallback_reference=day(snapshot["SNAP"].get("made")),
             )
 
 
