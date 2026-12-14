@@ -242,6 +242,7 @@ question).
 | [703](specs/SPEC-703-admin-over-mcp.md) | palaia administered over MCP (`hub:admin`) | 203, 301, 501, 604 | Opus 5 | high | **cross-provider security review** |
 | [704](specs/SPEC-704-palaia-agents.md) | palaia agents: scheduled, chat-addressable, set up over MCP | 701, 703, 307, 403, 302 | Opus 5 | high | **cross-provider security review** + owner test with Telegram and the browser add-on |
 | [705](specs/SPEC-705-credential-gateway.md) | Credential gateway: API calls with central credentials agents never see; encrypted backups once credentials exist | 302, 203, 205, 604, 703, 704 | Opus 5 | high | **cross-provider security review** (gateway, helper) + owner test on two machines |
+| [706](specs/SPEC-706-upstream-oauth.md) | Sign in to third-party MCP servers: palaia as an OAuth client for its upstreams (issue #752) | 302, 303, 304, 703 | Opus 5 | high | **cross-provider security review** (flow, callback, storage) + owner test against a real server |
 
 Also owner-directed on 2026-12-09: SPEC-501's amendment (update channel
 choice, default `stable`, `beta` = newest of both, update button through a
