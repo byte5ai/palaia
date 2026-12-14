@@ -19,6 +19,16 @@ capability a user would notice.
   optional. You approve each standalone post on your own device. The
   add-on cannot reply or change profiles. X charges for requests. (#1005)
 
+### Fixed
+
+- **Imports survive a power cut and a damaged job.** The files of an
+  import batch reach the disk before palaia counts the batch, so a power
+  cut right after can no longer leave them empty; a read error on a
+  batch's records keeps the batch for the next try instead of losing the
+  files' times; and one damaged import job no longer stops palaia from
+  starting — it is set aside with a message saying what to do. (#998,
+  #999, #1000)
+
 ## 3.0.0-rc16 — 2026-12-12 (release candidate)
 
 Keep the API keys your AI apps and scripts need in palaia, which adds them
