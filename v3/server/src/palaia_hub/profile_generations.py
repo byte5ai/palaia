@@ -43,14 +43,14 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import secrets
-import tempfile
 import threading
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
+
+from .state import write_file
 
 logger = logging.getLogger(__name__)
 
@@ -338,19 +338,8 @@ def _parse(raw: object) -> tuple[dict[str, Generation], set[str]]:
 
 
 def _write_atomic(target: Path, text: str) -> None:
-    """Write ``text`` aside, flush it to disk, and swap it in; owner-only."""
-    target.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}-")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(text)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.chmod(tmp, 0o600)
-        os.replace(tmp, target)
-    except BaseException:
-        Path(tmp).unlink(missing_ok=True)
-        raise
+    """Write ``text`` aside, sync and verify it, swap it in, sync the folder."""
+    write_file(target, text.encode("utf-8"), mode=0o600, what="the profile generation record")
 
 
 def read_generation(home: Path, path: str) -> Generation | None:

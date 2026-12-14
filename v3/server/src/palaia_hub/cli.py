@@ -95,6 +95,8 @@ from .oauth import (
 from .restore import RestoreError, restore_archive
 from .serve import build_production_app
 from .startup import report_problem
+from .state import StateError
+from .state.startup import recover_home
 from .update import update_guidance
 from .upstream.secrets import SecretStore
 from .vault import EventBus, VaultConfigError, VaultNotFoundError, VaultRegistry
@@ -471,6 +473,13 @@ def _add_import_args(parser: argparse.ArgumentParser) -> None:
 
 def serve(host: str | None = None, port: int | None = None) -> None:
     """Load config, build the app, and run it under uvicorn."""
+    # SPEC-707: a change a process end interrupted is finished or undone
+    # before anything reads the state it touched, config.yaml included.
+    try:
+        recover_home(palaia_home())
+    except StateError as exc:
+        print(f"palaia: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
     try:
         config = load_config()
     except ConfigError as exc:
