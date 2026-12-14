@@ -72,7 +72,6 @@ _FENCE_RE = re.compile(r"(`{3,}|~{3,})(.*)$")
 _LIST_MARKER_RE = re.compile(r"( *)([-+*]|\d{1,9}[.)])( +|$)")
 _THEMATIC_BREAK_RE = re.compile(r" {0,3}([-*_])(?: *\1){2,} *$")
 _INLINE_CODE_RE = re.compile(r"`[^`\n]*`")
-_HEADING_RE = re.compile(r"^#\s+(.+?)\s*#*\s*$")
 # Obsidian's tag rule (help.obsidian.md "Tags"): letters, digits, `_`, `-`,
 # `/`, at least one non-digit, no spaces; a tag starts after whitespace.
 _INLINE_TAG_RE = re.compile(r"(?<![^\s(])#(?P<tag>[\w/-]*[^\W\d][\w/-]*)")
@@ -118,7 +117,7 @@ class Doc:
     why: str | None = None
     source_line: str | None = None
     #: Blocks other notes can reference by a source-specific key (a Logseq
-    #: block uuid): key -> (palaia block anchor, the block's text).
+    #: block uuid): key -> (palaia block anchor, what a reference shows of it).
     blocks: dict[str, tuple[str, str]] = field(default_factory=dict)
 
     @property
@@ -185,10 +184,31 @@ def in_hidden_folder(path: str) -> bool:
 def first_heading(body: str) -> str | None:
     """The text of the first level-1 ATX heading outside code, if any."""
     for line in code_free_lines(body):
-        match = _HEADING_RE.match(line)
-        if match:
-            return match.group(1).strip()
+        text = _heading_text(line)
+        if text is not None:
+            return text
     return None
+
+
+def _heading_text(line: str) -> str | None:
+    """The text of ``line`` as a level-1 heading (``# Title ##``), else None.
+
+    String methods instead of ``^#\\s+(.+?)\\s*#*\\s*$``: there the lazy
+    text and the two ``\\s*`` around the closing ``#``s try every split of a
+    run of spaces, which is cubic in its length (issue #909). Same result
+    as that pattern: text is what is left after the leading whitespace and
+    the closing ``#``s with the whitespace around them; a line of only
+    ``#``s after the space keeps one ``#`` as its text.
+    """
+    if not line.startswith("#"):
+        return None
+    rest = line[1:]
+    text = rest.lstrip()
+    if len(text) == len(rest):
+        return None
+    if not text:
+        return "" if len(rest) >= 2 else None
+    return text.rstrip().rstrip("#").rstrip() or text[0]
 
 
 def first_line(text: str, *, limit: int = 80) -> str:
@@ -385,10 +405,14 @@ class _FenceTracker:
     code block, also nested and in ordered lists) and is closed by a fence
     indented under the item. Text outside a fence is not code: an indented
     line, or one inside a list item whose content column it does not reach,
-    is not a fence.
+    is not a fence. With ``indented``, a line indented four columns past its
+    container that continues no paragraph is code too (CommonMark's
+    indented code block); without it such a line is text, as in the note
+    apps that indent to nest (Logseq).
     """
 
-    def __init__(self) -> None:
+    def __init__(self, *, indented: bool = False) -> None:
+        self._indented = indented
         #: Content column of each open list item, outermost first.
         self._items: list[int] = []
         #: The open fence: (marker, container column), or ``None``.
@@ -438,6 +462,8 @@ class _FenceTracker:
         # else: a lazy continuation line keeps its list items open
         if fence:
             self._fence = (fence.group(1), self._items[-1] if self._items else 0)
+            return True
+        if self._indented and not opened and not self._paragraph and lead >= 4:
             return True
         self._paragraph = bool(rest.strip())
         return False
@@ -513,33 +539,40 @@ class LinkIndex:
     (Obsidian's "shortest path when possible", help.obsidian.md "Settings";
     Foam resolves an ambiguous identifier alphabetically), then the
     alphabetically first path. Markdown links resolve as relative paths.
+    Paths compare ignoring case (the note apps run on case-insensitive file
+    systems too) unless ``case_sensitive``: a source whose own addresses
+    tell ``ACME.md`` and ``acme.md`` apart (OpenViking URIs).
     """
 
-    def __init__(self) -> None:
+    def __init__(self, *, case_sensitive: bool = False) -> None:
+        self._case_sensitive = case_sensitive
         self._paths: dict[str, LinkTarget] = {}
         self._names: dict[str, list[LinkTarget]] = {}
         self._blocks: dict[str, tuple[LinkTarget, str, str]] = {}
 
     def add_blocks(self, path: str, blocks: Mapping[str, tuple[str, str]]) -> None:
-        """Register a note's addressable blocks (key -> (anchor, text))."""
+        """Register a note's addressable blocks (key -> (anchor, label))."""
         target = self.note(path)
         if target is None:
             return
-        for key, (anchor, text) in blocks.items():
-            self._blocks.setdefault(key, (target, anchor, text))
+        for key, (anchor, label) in blocks.items():
+            self._blocks.setdefault(key, (target, anchor, label))
 
     def block(self, key: str) -> tuple[LinkTarget, str, str] | None:
-        """``(note, anchor, text)`` of a registered block, or ``None``."""
+        """``(note, anchor, label)`` of a registered block, or ``None``."""
         return self._blocks.get(key)
 
     def note(self, path: str) -> LinkTarget | None:
         """The imported note at source ``path``."""
-        return self._paths.get(path.lower())
+        return self._paths.get(self._key(path))
+
+    def _key(self, path: str) -> str:
+        return path if self._case_sensitive else path.lower()
 
     def add(self, path: str, permalink: str, names: Iterable[str] = ()) -> None:
         target = LinkTarget(path=path, permalink=permalink)
-        self._paths.setdefault(_strip_suffix(path).lower(), target)
-        self._paths.setdefault(path.lower(), target)
+        self._paths.setdefault(self._key(_strip_suffix(path)), target)
+        self._paths.setdefault(self._key(path), target)
         keys = {stem(path).lower(), *(str(name).strip().lower() for name in names)}
         for key in sorted(key for key in keys if key):
             bucket = self._names.setdefault(key, [])
@@ -554,17 +587,17 @@ class LinkIndex:
         if name.startswith(("./", "../")):
             return self.relative(name, from_path)
         name = name.lstrip("/")
-        key = _strip_suffix(name).lower()
+        key = self._key(_strip_suffix(name))
         # The written path first: with an extension it names one file
         # (``a.markdown`` next to ``a.md``); the extension-less key is the
         # fallback for ``[[a]]``.
-        exact = self._paths.get(name.lower()) or self._paths.get(key)
+        exact = self._paths.get(self._key(name)) or self._paths.get(key)
         if exact is not None:
             return exact
         relative = self.relative(name, from_path)
         if relative is not None:
             return relative
-        candidates = self._names.get(key, [])
+        candidates = self._names.get(_strip_suffix(name).lower(), [])
         if not candidates and "/" in key:
             candidates = [
                 hit for path, hit in sorted(self._paths.items()) if path.endswith("/" + key)
@@ -576,7 +609,9 @@ class LinkIndex:
         joined = posixpath.normpath(posixpath.join(folder(from_path), href))
         if joined.startswith("../") or joined == "..":
             return None
-        return self._paths.get(joined.lower()) or self._paths.get(_strip_suffix(joined).lower())
+        return self._paths.get(self._key(joined)) or self._paths.get(
+            self._key(_strip_suffix(joined))
+        )
 
     def markdown(self, href: str, from_path: str) -> tuple[LinkTarget, str | None] | None:
         """The note a Markdown link destination names, plus its ``#anchor``."""
@@ -617,6 +652,7 @@ def rewrite_links(
     wiki: Callable[[str], LinkTarget | None] | None,
     markdown: Callable[[str], tuple[LinkTarget, str | None] | None] | None,
     alias_left: bool = False,
+    indented_code: bool = False,
 ) -> str:
     """Point links between imported notes at the target's new permalink.
 
@@ -627,10 +663,11 @@ def rewrite_links(
     the import is left as written; code is never touched. ``alias_left``
     reads Dendron's ``[[alias|note]]`` order. In a table row the display
     text is dropped (an unescaped ``|`` would split the cell; palaia's link
-    grammar has no ``\\|``).
+    grammar has no ``\\|``). ``indented_code`` also leaves CommonMark's
+    indented code blocks alone, for a source that writes plain CommonMark.
     """
     out: list[str] = []
-    tracker = _FenceTracker()
+    tracker = _FenceTracker(indented=indented_code)
     for line in body.split("\n"):
         out.append(
             line if tracker.in_code(line) else _rewrite_line(line, wiki, markdown, alias_left)
