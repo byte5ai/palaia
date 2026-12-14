@@ -11,6 +11,7 @@ so every transport gives the same result for the same files.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 
@@ -150,7 +151,9 @@ class ImportService:
         # does), so the call itself runs in the worker thread too (#777);
         # the runner consumes what it yields in a worker thread as well, one
         # item at a time (an ENEX file is streamed, #760).
-        mapped = await asyncio.to_thread(chosen.map, items, options or ImportOptions())
+        unread = {skip.source_path: skip.reason for skip in loader_skips}
+        options = dataclasses.replace(options or ImportOptions(), unread=unread)
+        mapped = await asyncio.to_thread(chosen.map, items, options)
         report = await ImportRunner(engine).run(
             chosen.name,
             origin or chosen.label,

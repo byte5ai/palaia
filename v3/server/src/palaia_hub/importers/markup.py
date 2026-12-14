@@ -56,6 +56,12 @@ def outside_code(text: str, transform: Callable[[str], str]) -> str:
     return "\n".join(out)
 
 
+def outside_spans(text: str, transform: Callable[[str], str]) -> str:
+    """``text`` (no fenced code in it) with ``transform`` applied to
+    everything outside its inline code spans."""
+    return _outside_spans(text, transform)
+
+
 def _outside_spans(text: str, transform: Callable[[str], str]) -> str:
     parts: list[str] = []
     position = 0
@@ -96,4 +102,4 @@ def _code_spans(text: str) -> list[tuple[int, int]]:
     return spans
 
 
-__all__ = ["outside_code"]
+__all__ = ["outside_code", "outside_spans"]

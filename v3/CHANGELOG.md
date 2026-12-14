@@ -70,6 +70,17 @@ capability a user would notice.
   no longer counts against the size limit twice, the file limit is checked
   as files arrive, and a batch of attachments only is recorded instead of
   failing. (#930, #980)
+- **The command line reads big exports as the dashboard does.** An Evernote
+  file inside a zip may be as large as on its own, and no folder or zip is
+  read into memory before the import starts. (#925, #926)
+- **Zip caps count every entry.** Damaged entries count with the size they
+  can have reached, and entries the chosen source leaves out count against
+  the file cap. (#880)
+- **Notion re-imports see changed properties.** A row whose status or other
+  property changed is reported as changed instead of already imported, and
+  a database page waits for its CSV when the CSV was too large to read.
+  (#880)
+- **Logseq block references after a list-item code block resolve.** (#880)
 
 ### Install and update
 

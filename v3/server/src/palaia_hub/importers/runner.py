@@ -440,21 +440,30 @@ class ImportRunner:
         """True when ``existing`` was imported from a version of the item that
         said something else; ``False`` when either digest is unknown (a note
         imported before digests were kept, or not by the import at all)."""
-        new = _content_digest(note.frontmatter)
         path = self.engine.path_for_permalink(existing)
-        if new is None or path is None:
+        if path is None or all(_digest(note.frontmatter, key) is None for key in _DIGESTS):
             return False
         try:
             current = await asyncio.to_thread(self.engine.read_note_at, path)
         except (OSError, ValueError):
             return False
-        old = _content_digest(current.frontmatter)
-        return old is not None and old != new
+        # Each digest counts when both versions carry it: a note imported
+        # before properties were digested (rc16) is judged by its text only.
+        for key in _DIGESTS:
+            new, old = _digest(note.frontmatter, key), _digest(current.frontmatter, key)
+            if new is not None and old is not None and new != old:
+                return True
+        return False
 
 
-def _content_digest(frontmatter: Mapping[str, Any]) -> str | None:
+#: What an import note's provenance keeps of what the item said: its text,
+#: and its property values (rc16 review, issue #880).
+_DIGESTS = ("content_digest", "properties_digest")
+
+
+def _digest(frontmatter: Mapping[str, Any], key: str) -> str | None:
     meta = frontmatter.get("import")
-    value = meta.get("content_digest") if isinstance(meta, Mapping) else None
+    value = meta.get(key) if isinstance(meta, Mapping) else None
     return value if isinstance(value, str) and value else None
 
 

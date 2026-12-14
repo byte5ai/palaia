@@ -15,6 +15,7 @@ contract (SPEC-111 "Import core") without restating it.
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 from collections.abc import Mapping, Sequence
 from pathlib import PurePosixPath
@@ -98,6 +99,13 @@ def content_digest(text: str) -> str:
         cursor = link.end
     parts.append(normalized[cursor:])
     return hashlib.sha256("".join(parts).encode()).hexdigest()[:CONTENT_DIGEST_LENGTH]
+
+
+def properties_digest(properties: Mapping[str, Any]) -> str:
+    """A digest of an item's property values (see :func:`build_item`); the
+    order of the properties does not count."""
+    canonical = json.dumps(properties, sort_keys=True, ensure_ascii=False, default=str)
+    return hashlib.sha256(canonical.encode()).hexdigest()[:CONTENT_DIGEST_LENGTH]
 
 
 def clean_slug(text: str, *, limit: int = SLUG_LIMIT) -> str:
@@ -185,6 +193,7 @@ def build_item(
     why: str | None = None,
     source_line: str | None = None,
     content: str | None = None,
+    properties: Mapping[str, Any] | None = None,
 ) -> MappedNote:
     """Map one source item to a :class:`MappedNote` with every guarantee.
 
@@ -203,7 +212,11 @@ def build_item(
     permalink when it differs from ``path``. ``content`` is what counts for
     the content digest (default ``body``): a source whose key is made from
     the item's normalised wording passes that, so a respelling it treats
-    as the same item never counts as a change.
+    as the same item never counts as a change. ``properties`` is what the
+    item says besides its text (a database row's property values, without
+    the export's bookkeeping such as its times): stored as
+    ``import.properties_digest``, so a changed property counts as a change
+    of the item too (rc16 review, issue #880).
     """
     clashing = ENGINE_OWNED_KEYS.intersection(frontmatter or {})
     if clashing:
@@ -221,6 +234,8 @@ def build_item(
         meta.update(times.provenance())
     meta.update(provenance or {})
     meta["content_digest"] = content_digest(body if content is None else content)
+    if properties is not None:
+        meta["properties_digest"] = properties_digest(properties)
 
     created = times.created if times is not None else None
     updated = times.updated if times is not None else None
@@ -320,6 +335,7 @@ __all__ = [
     "capture_permalink",
     "clean_slug",
     "content_digest",
+    "properties_digest",
     "identity_digest",
     "import_folder",
     "import_permalink",

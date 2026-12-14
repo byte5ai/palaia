@@ -28,6 +28,7 @@ from palaia_hub.importers.items import (
     UNDECODABLE_REASON,
     UNSAFE_PATH_REASON,
     UnsafePathError,
+    extract_zip,
     items_from_batch,
     items_from_directory,
     items_from_file,
@@ -400,3 +401,57 @@ def test_one_file_loads_as_an_item_named_by_its_file_name(tmp_path: Path) -> Non
     assert "over the per-file limit" in skipped.reason
     with pytest.raises(FileNotFoundError, match="does not exist"):
         items_from_file(tmp_path / "missing.enex", limits=ROOMY)
+
+
+def _bad_crc_zip(entries: dict[str, bytes]) -> bytes:
+    """A zip of deflated ``entries`` whose stored CRC-32s are all wrong."""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, payload in entries.items():
+            archive.writestr(name, payload)
+        infos = archive.infolist()
+    data = bytearray(buffer.getvalue())
+    central = 0
+    for info in infos:
+        wrong = (info.CRC ^ 0xFFFFFFFF) & 0xFFFFFFFF
+        struct.pack_into("<I", data, info.header_offset + 14, wrong)
+        central = data.index(b"PK\x01\x02", central)
+        struct.pack_into("<I", data, central + 16, wrong)
+        central += 4
+    return bytes(data)
+
+
+def test_entries_that_fail_their_crc_still_count_against_the_size_cap(tmp_path: Path) -> None:
+    """rc16 review (#880): a CRC error is raised before the entry's last
+    piece is returned, so four 900-byte entries passed a 1000-byte cap."""
+    limits = ImportLimits(max_items=10, max_item_bytes=1000, max_total_bytes=1000)
+    data = _bad_crc_zip({f"n{index}.md": b"a" * 900 for index in range(4)})
+    with pytest.raises(ImportLimitError, match="more than"):
+        items_from_zip(data, limits=limits)
+    upload = tmp_path / "e.zip"
+    upload.write_bytes(data)
+    with pytest.raises(ImportLimitError, match="more than"):
+        extract_zip(upload, tmp_path / "out", limits=limits)
+
+    # One damaged entry within the cap is reported, the import goes on.
+    one = _bad_crc_zip({"n.md": b"a" * 900})
+    load = items_from_zip(one, limits=limits)
+    assert not load.items and "cannot read this zip entry" in load.skipped[0].reason
+
+
+def test_entries_a_source_leaves_out_count_against_the_file_cap(tmp_path: Path) -> None:
+    """rc16 review (#880): the source's filter ran before the file count, so
+    a zip of one wanted file and any number of others passed the cap."""
+    limits = ImportLimits(max_items=1, max_item_bytes=1000, max_total_bytes=10_000)
+    entries = {"CLAUDE.md": b"# Rules\n", **{f"other{index}.txt": b"x" for index in range(5)}}
+    data = _zip(entries)
+
+    def wants(path: str) -> bool:
+        return path == "CLAUDE.md"
+
+    with pytest.raises(ImportLimitError, match="more than 1 files"):
+        items_from_zip(data, limits=limits, wants=wants)
+    upload = tmp_path / "e.zip"
+    upload.write_bytes(data)
+    with pytest.raises(ImportLimitError, match="more than 1 files"):
+        extract_zip(upload, tmp_path / "out", limits=limits, wants=wants)
