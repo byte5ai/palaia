@@ -7,16 +7,19 @@ source does to a body goes through :func:`outside_code`.
 
 from __future__ import annotations
 
+import bisect
 import re
 from collections.abc import Callable
 
 #: A code fence, also as the first thing in a list item (Logseq writes a
 #: code block as ``- ```lang`` or indented below its bullet); a backtick
 #: fence's info string holds no backtick (CommonMark), so ``- ```x``` y``
-#: is inline code, not a fence.
-_FENCE_RE = re.compile(r"^[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?(`{3,}(?!.*`)|~{3,})")
-#: An inline code span: a run of backticks, content, the same run again.
-_CODE_SPAN_RE = re.compile(r"(`+)(?!`).*?(?<!`)\1(?!`)", re.DOTALL)
+#: is inline code, not a fence. The run is possessive: a shorter run can
+#: never pass the lookahead the whole run failed, and retrying each shorter
+#: one rescans the line every time (quadratic in a line of backticks).
+_FENCE_RE = re.compile(r"^[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?(`{3,}+(?!.*`)|~{3,})")
+#: A whole run of backticks: an inline code span opens and closes with one.
+_BACKTICK_RUN_RE = re.compile(r"`+")
 
 
 def outside_code(text: str, transform: Callable[[str], str]) -> str:
@@ -56,12 +59,41 @@ def outside_code(text: str, transform: Callable[[str], str]) -> str:
 def _outside_spans(text: str, transform: Callable[[str], str]) -> str:
     parts: list[str] = []
     position = 0
-    for match in _CODE_SPAN_RE.finditer(text):
-        parts.append(transform(text[position : match.start()]))
-        parts.append(match.group(0))
-        position = match.end()
+    for start, end in _code_spans(text):
+        parts.append(transform(text[position:start]))
+        parts.append(text[start:end])
+        position = end
     parts.append(transform(text[position:]))
     return "".join(parts)
+
+
+def _code_spans(text: str) -> list[tuple[int, int]]:
+    """The ``(start, end)`` of each inline code span in ``text``, in order.
+
+    CommonMark's rule: a span opens with a whole run of backticks and
+    closes with the next run of exactly the same length; a run that no such
+    run follows is plain text, and the search goes on after it. Each run is
+    looked up once per length, so the work stays linear (n log n) in the
+    text: a regex that searches for the closing run from every backtick
+    rescans the rest of the text each time (issue #909).
+    """
+    runs = [(match.start(), match.end()) for match in _BACKTICK_RUN_RE.finditer(text)]
+    by_length: dict[int, list[int]] = {}
+    for index, (start, end) in enumerate(runs):
+        by_length.setdefault(end - start, []).append(index)
+    spans: list[tuple[int, int]] = []
+    index = 0
+    while index < len(runs):
+        start, end = runs[index]
+        same = by_length[end - start]
+        later = bisect.bisect_right(same, index)
+        if later == len(same):
+            index += 1
+            continue
+        close = same[later]
+        spans.append((start, runs[close][1]))
+        index = close + 1
+    return spans
 
 
 __all__ = ["outside_code"]
