@@ -446,6 +446,8 @@ export interface GatewayUpstream {
   tools: string[];
   secret_names: string[];
   tool_renames: Record<string, string>;
+  /** SPEC-706: the sign-in of a server that uses one. */
+  sign_in?: UpstreamSignIn | null;
 }
 
 /** `palaia_hub.gateway.api.GatewayToolOut`. */
@@ -645,7 +647,48 @@ export interface PlanPreview {
   permissions: string[];
   /** The settings form to show. */
   config_schema: MarketConfigSchema | null;
+  /** SPEC-706: the server asks for a sign-in, which follows the install. */
+  sign_in?: boolean;
   plan_hash: string;
+}
+
+/** SPEC-706: one outside server's sign-in — mirrors
+ * `palaia_hub.upstream.oauth_api.SignInStateOut`. Never a token. */
+export interface UpstreamSignIn {
+  key: string;
+  state: "signed_in" | "sign_in_needed" | "step_up_needed";
+  issuer: string | null;
+  /** The scopes granted. */
+  scopes: string[];
+  /** Scopes the server asked for that were not granted. */
+  step_up_scopes: string[];
+  expires_at: number | null;
+  /** `pre-registered` (a client ID the owner entered) or `dynamic`. */
+  client: string | null;
+  detail: string;
+  /** Everyone using this server's tools through palaia acts as the owner. */
+  acts_as_owner: boolean;
+}
+
+/** `palaia_hub.upstream.oauth_api.SignInOptionsOut`. */
+export interface UpstreamSignInOptions {
+  key: string;
+  issuer: string;
+  resource: string;
+  offered_scopes: string[];
+  default_scopes: string[];
+  registration: "pre-registered" | "dynamic" | "needs-client";
+  redirect_uri: string;
+  /** Nothing listens at `redirect_uri`: the owner pastes the address. */
+  paste_address: boolean;
+}
+
+/** `palaia_hub.upstream.oauth_api.SignInStartOut`. */
+export interface UpstreamSignInStart {
+  authorization_url: string;
+  redirect_uri: string;
+  paste_address: boolean;
+  expires_at: number;
 }
 
 export interface ConsentToken {
@@ -672,6 +715,8 @@ export interface InstalledAddon {
   /** The settings it was installed with, by environment name, and how each
    * is kept — names only, never a value (rc16 review H4.2). */
   settings: Record<string, "plain" | "secret">;
+  /** SPEC-706: the sign-in of an add-on that uses one. */
+  sign_in?: UpstreamSignIn | null;
 }
 
 /** A one-time ticket that opens one WebSocket under `/api/` (issue 493). */
@@ -2013,6 +2058,29 @@ export const api = {
     ),
   uninstallAddon: (upstreamKey: string) =>
     deleteRequest(`/api/market/installed/${seg(upstreamKey)}`),
+
+  // ---- SPEC-706: signing in to outside servers ----
+  getUpstreamSignIn: (key: string) =>
+    getJson<UpstreamSignIn>(`/api/gateway/upstreams/${seg(key)}/sign-in`),
+  getUpstreamSignInOptions: (key: string) =>
+    postJson<UpstreamSignInOptions>(`/api/gateway/upstreams/${seg(key)}/sign-in/options`, {}),
+  startUpstreamSignIn: (key: string, scopes: string[]) =>
+    postJson<UpstreamSignInStart>(`/api/gateway/upstreams/${seg(key)}/sign-in/start`, {
+      scopes,
+    }),
+  completeUpstreamSignIn: (key: string, address: string) =>
+    postJson<UpstreamSignIn>(`/api/gateway/upstreams/${seg(key)}/sign-in/complete`, {
+      address,
+    }),
+  setUpstreamSignInClient: (key: string, clientId: string, clientSecret: string | null) =>
+    putJson<UpstreamSignIn>(`/api/gateway/upstreams/${seg(key)}/sign-in/client`, {
+      client_id: clientId,
+      client_secret: clientSecret,
+    }),
+  removeUpstreamSignInClient: (key: string) =>
+    deleteRequest(`/api/gateway/upstreams/${seg(key)}/sign-in/client`),
+  signOutOfUpstream: (key: string) =>
+    deleteRequest(`/api/gateway/upstreams/${seg(key)}/sign-in`),
 
   // ---- SPEC-402/405: the session directory ----
   listSessions: (params: { status?: SessionStatus; platform?: string } = {}) =>
