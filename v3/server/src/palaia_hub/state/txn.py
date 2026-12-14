@@ -172,6 +172,7 @@ class Transaction:
             self.journal_path,
             json.dumps(body, sort_keys=True).encode("utf-8"),
             what="the change journal",
+            strict=True,
         )
         self._journaled = True
         self._journaled_parts = [(p.target, p.existed) for p in parts]

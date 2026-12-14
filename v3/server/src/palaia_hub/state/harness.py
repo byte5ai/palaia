@@ -16,7 +16,9 @@ For tests only; production code never imports it.
 The modes:
 
 * ``error`` — the step raises ``ENOSPC``; the operation must roll back in
-  its own process. Before the commit point the state must be ``before``.
+  its own process. A failure it reports before the commit point must leave
+  ``before``; one it does not report (a folder sync after a rename, which
+  is only logged) must leave ``after``.
 * ``crash`` — the process ends at the step: nothing more is done, but what
   was written stays (a kill).
 * ``power-cut`` — the process ends at the step, and the disk keeps only
@@ -192,8 +194,6 @@ def run_matrix[S](
                     raised = exc
             label = f"step {index} ({step.name} {step.path}) in mode {mode}"
             if mode == "error":
-                if index <= commit_at and raised is None:
-                    raise AssertionError(f"{label}: the failure was not reported")
                 if scenario.check_live is not None:
                     scenario.check_live(root)
             if isinstance(injector, PowerCut):
@@ -201,8 +201,13 @@ def run_matrix[S](
             state = restart(root)
             if state not in (before, after):
                 raise AssertionError(f"{label}: inconsistent state {state!r}")
-            if mode == "error" and index <= commit_at and state != before:
-                raise AssertionError(f"{label}: a failed change left {state!r}")
+            if mode == "error":
+                # Reported before the commit point: nothing changed. Not
+                # reported (a step after a rename that only logs): done.
+                if raised is not None and index <= commit_at and state != before:
+                    raise AssertionError(f"{label}: a failed change left {state!r}")
+                if raised is None and state != after:
+                    raise AssertionError(f"{label}: an unreported failure left {state!r}")
             outcomes.append(Outcome(index, step.name, mode, state))
     return Matrix(before, after, steps, outcomes)
 

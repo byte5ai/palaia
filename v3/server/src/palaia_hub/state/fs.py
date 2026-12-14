@@ -13,9 +13,12 @@ blocked the backup; issue #993: a link target's mode was changed).
 from __future__ import annotations
 
 import errno
+import logging
 import os
+import shutil
 import stat
 from pathlib import Path
+from typing import BinaryIO
 
 from . import faults
 from .errors import StateDamaged, StateUnreadable
@@ -26,6 +29,8 @@ from .errors import StateDamaged, StateUnreadable
 NEW_SUFFIX = ".palaia-tmp"
 #: Suffix of the link that keeps the last published version until commit.
 OLD_SUFFIX = ".palaia-old"
+
+logger = logging.getLogger(__name__)
 
 _NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
 _CLOEXEC = getattr(os, "O_CLOEXEC", 0)
@@ -140,6 +145,59 @@ def write_new(path: Path, data: bytes, *, mode: int = 0o600) -> None:
         os.close(fd)
 
 
+def write_new_from(
+    path: Path, source: BinaryIO, *, mode: int = 0o600, mtime: float | None = None
+) -> int:
+    """Create ``path`` from the stream ``source``, set its time, sync it.
+
+    For a large file (an imported note, an attachment) that is copied, not
+    held in memory. Returns the bytes written.
+    """
+    faults.point("stage", path)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _NOFOLLOW | _CLOEXEC, mode)
+    faults.note("created", path)
+    size = 0
+    try:
+        os.fchmod(fd, mode)
+        faults.point("write", path)
+        while chunk := source.read(_CHUNK):
+            view = memoryview(chunk)
+            while view:
+                written = os.write(fd, view)
+                view = view[written:]
+                size += written
+        if mtime is not None:
+            os.utime(fd, (mtime, mtime))
+        faults.point("fsync", path)
+        os.fsync(fd)
+        faults.note("synced", path)
+    finally:
+        os.close(fd)
+    return size
+
+
+def sync_tree(root: Path) -> None:
+    """Sync every file and folder under ``root``, deepest first, and ``root``.
+
+    For files another step wrote (an unpacked archive) before something is
+    stored that relies on them being there after a power cut.
+    """
+    for folder, dirs, names in os.walk(root, topdown=False):
+        base = Path(folder)
+        for name in names:
+            path = base / name
+            faults.point("fsync", path)
+            fd = os.open(path, os.O_RDONLY | _NOFOLLOW | _NONBLOCK | _CLOEXEC)
+            try:
+                if stat.S_ISREG(os.fstat(fd).st_mode):
+                    os.fsync(fd)
+                    faults.note("synced", path)
+            finally:
+                os.close(fd)
+        del dirs
+        fsync_dir(base)
+
+
 def verify(path: Path, data: bytes, what: str) -> None:
     """Read ``path`` back and compare it with what was written."""
     faults.point("verify", path)
@@ -183,6 +241,21 @@ def remove(path: Path) -> None:
     faults.note("removed", path)
 
 
+def remove_tree(path: Path) -> None:
+    """Remove the folder ``path`` and everything in it, if it is there.
+
+    Links inside are removed, never followed. A clean-up step like
+    :func:`remove`: announced, so a modelled process end stops it too.
+    """
+    faults.point("remove", path)
+    if kind_of(path) == "missing":
+        return
+    files = [Path(f) / n for f, _d, names in os.walk(path) for n in names]
+    shutil.rmtree(path)
+    for name in files:
+        faults.note("removed", name)
+
+
 def fsync_dir(path: Path) -> None:
     """Make the entries of the folder ``path`` durable.
 
@@ -204,15 +277,22 @@ def fsync_dir(path: Path) -> None:
     faults.note("dir-synced", path)
 
 
-def write_file(target: Path, data: bytes, *, mode: int = 0o600, what: str | None = None) -> None:
+def write_file(
+    target: Path, data: bytes, *, mode: int = 0o600, what: str | None = None, strict: bool = False
+) -> None:
     """Replace one stand-alone file atomically and durably.
 
     For a file that changes on its own, with no other file that has to
     change with it. Written aside, synced, read back, renamed into place,
     and the folder synced. A link or special file at ``target`` is refused.
+
     The rename is the commit point: an error before it leaves the old
-    version, an error in the final folder sync leaves the new one in place
-    (its durability across a power cut is then unknown, so it is raised).
+    version and is raised. An error in the final folder sync comes after
+    it — the new version is in place and is what every reader sees — so it
+    is logged, not raised: a caller must never undo in memory a change that
+    stands on disk. ``strict`` raises it all the same, for a write whose
+    durability later steps rely on (a transaction's journal).
+
     Several files that must change together go through a
     :class:`~palaia_hub.state.txn.Transaction` instead.
     """
@@ -228,7 +308,17 @@ def write_file(target: Path, data: bytes, *, mode: int = 0o600, what: str | None
     except BaseException:
         faults.quietly(remove, staged)
         raise
-    fsync_dir(target.parent)
+    try:
+        fsync_dir(target.parent)
+    except OSError as exc:
+        if strict:
+            raise
+        logger.error(
+            "%s was saved, but its folder could not be synced (%s); a power cut now could "
+            "bring back the version before",
+            label,
+            exc,
+        )
 
 
 def sweep_staged(target: Path) -> None:
@@ -258,10 +348,13 @@ __all__ = [
     "publish",
     "read_bytes",
     "remove",
+    "remove_tree",
     "require_file_or_missing",
     "staged_name",
     "sweep_staged",
+    "sync_tree",
     "verify",
     "write_file",
     "write_new",
+    "write_new_from",
 ]
