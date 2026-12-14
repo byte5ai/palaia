@@ -929,6 +929,8 @@ with Python 3 only, one file per page:
 ```python
 import json
 import os
+import sys
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -943,8 +945,11 @@ for namespace in ["user_alex"]:  # every namespace (container tag) to bring
             data=b"{}",
             headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
         )
-        with urllib.request.urlopen(request) as response:
-            result = json.load(response)
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response:
+                result = json.load(response)
+        except (urllib.error.URLError, TimeoutError) as error:
+            sys.exit(f"Supermemory did not answer page {page} ({error}); run this script again.")
         with open(f"supermemory-export/{namespace}-{page:03d}.json", "w", encoding="utf-8") as f:
             json.dump({"namespace": namespace, **result}, f, ensure_ascii=False, indent=2)
         cursor = result["pagination"].get("nextCursor")
@@ -997,6 +1002,8 @@ self-hosted server; for Hermes, workspace and peers are in `honcho.json`
 ```python
 import json
 import os
+import sys
+import urllib.error
 import urllib.request
 
 base = os.environ.get("HONCHO_URL", "https://api.honcho.dev")  # self-hosted: its URL
@@ -1015,8 +1022,11 @@ def call(method, path, body=None):
             **({"Authorization": f"Bearer {key}"} if key else {}),
         },
     )
-    with urllib.request.urlopen(request) as response:
-        return json.load(response)
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            return json.load(response)
+    except (urllib.error.URLError, TimeoutError) as error:
+        sys.exit(f"Honcho did not answer {path} ({error}); run this script again.")
 
 
 os.makedirs(f"honcho-export/{workspace}", exist_ok=True)
@@ -1305,10 +1315,13 @@ test), so the export uses HTTP on the user's machine, once per agent:
 mkdir -p openclaw-intents
 token="${OPENCLAW_GATEWAY_TOKEN:-$(node -p 'require(require("os").homedir() + "/.openclaw/openclaw.json").gateway?.auth?.token ?? ""')}"
 for agent in main; do
-  curl -sS -X POST "http://127.0.0.1:${OPENCLAW_GATEWAY_PORT:-18789}/tools/invoke" \
-    -H "Authorization: Bearer $token" -H "Content-Type: application/json" \
-    -d "{\"tool\": \"intent\", \"args\": {\"action\": \"list\"}, \"agentId\": \"$agent\"}" \
-    > "openclaw-intents/$agent.json"
+  printf 'Authorization: Bearer %s\n' "$token" |
+    curl -sS --connect-timeout 10 --max-time 120 -X POST \
+      "http://127.0.0.1:${OPENCLAW_GATEWAY_PORT:-18789}/tools/invoke" \
+      -H @- -H "Content-Type: application/json" \
+      -d "{\"tool\": \"intent\", \"args\": {\"action\": \"list\"}, \"agentId\": \"$agent\"}" \
+      > "openclaw-intents/$agent.json" ||
+    { echo "export of agent $agent failed: start the Gateway, then run these lines again" >&2; break; }
 done
 ```
 
@@ -1722,7 +1735,11 @@ osascript -l JavaScript apple-notes-export.js apple-notes-export
 The script is [`clients/apple-notes/apple-notes-export.js`](../clients/apple-notes/apple-notes-export.js),
 fetched from this repository's `main`; each file it writes names its format
 version, and a hub older than the script reports a newer version instead of
-misreading it.
+misreading it. It writes only into a new or empty folder (an earlier export
+in the same folder would leave notes renamed or deleted since beside the
+new ones, and the older copy could win), and it stops at the first folder,
+note or picture it cannot write; both times it names the path and prints
+the command that exports into a fresh folder.
 
 The folder holds `notes/<account>/<folder>/…/<title> <key>.json` (one per
 note: `format: palaia-apple-notes`, `version: 1`, `id`, `title`, `account`,

@@ -41,7 +41,6 @@ store yet).
 
 from __future__ import annotations
 
-import json
 import re
 from collections.abc import Iterator, Sequence
 from dataclasses import replace
@@ -49,7 +48,7 @@ from typing import Any
 
 from .compose import build_item
 from .enml import Hooks, enml_to_markdown
-from .items import SourceItem
+from .items import SourceItem, parse_json
 from .markdown import in_hidden_folder
 from .models import ImportOptions, MappedNote, SkippedItem
 from .timestamps import source_times
@@ -87,7 +86,7 @@ NO_BODY_REASON = "the note's file holds no 'html' body; export again"
 
 def _load(item: SourceItem) -> dict[str, Any] | None:
     try:
-        data = json.loads(item.text)
+        data = parse_json(item.text)
     except ValueError:
         return None
     if not isinstance(data, dict) or data.get("format") != FORMAT:

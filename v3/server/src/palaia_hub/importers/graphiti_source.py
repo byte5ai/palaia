@@ -51,15 +51,18 @@ def _parse(item: SourceItem) -> GraphExport | str:
     if not isinstance(document, dict) or MARKER not in document:
         return NOT_AN_EXPORT_REASON
     group = document.get("group_id")
-    nodes = records_of(document.get("entity_nodes"))
+    rejected: list[str] = []
+    nodes = records_of(document.get("entity_nodes"), "entity_nodes", rejected)
+    communities = records_of(document.get("communities"), "communities", rejected)
     return GraphExport(
         graph=str(group) if is_text(group) else file_stem(item),
-        edges=records_of(document.get("entity_edges")),
+        edges=records_of(document.get("entity_edges"), "entity_edges", rejected),
         summaries=[
             *(("entity summary", node) for node in nodes),
-            *(("community summary", node) for node in records_of(document.get("communities"))),
+            *(("community summary", node) for node in communities),
         ],
-        episodes=records_of(document.get("episodes")),
+        episodes=records_of(document.get("episodes"), "episodes", rejected),
+        rejected=rejected,
         node_names={
             str(node["uuid"]): str(node["name"]) for node in nodes if is_text(node.get("name"))
         },

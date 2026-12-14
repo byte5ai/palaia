@@ -19,7 +19,6 @@ parses those files into :class:`Record` s and hands them to
 
 from __future__ import annotations
 
-import json
 import re
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -30,7 +29,7 @@ from typing import Any, TypeGuard
 from palaia_hub.vault import permalink as pl
 
 from .compose import build_item
-from .items import SourceItem
+from .items import SourceItem, parse_json
 from .models import ImportOptions, MappedNote, SkippedItem
 from .timestamps import normalize_time, source_times
 
@@ -83,15 +82,21 @@ def load_json(item: SourceItem) -> Any:
     as some tools write their exports) is read through.
     """
     try:
-        document = json.loads(item.text)
+        document = parse_json(item.text)
     except ValueError:
         return None
     if isinstance(document, str):
         try:
-            return json.loads(document)
+            return parse_json(document)
         except ValueError:
             return None
     return document
+
+
+def as_list(value: Any) -> list[Any]:
+    """``value`` when it is a list, else an empty one: a field of the wrong
+    type in a damaged export is read as absent, never iterated (#905)."""
+    return value if isinstance(value, list) else []
 
 
 def file_stem(item: SourceItem) -> str:
@@ -115,12 +120,15 @@ def mode(options: ImportOptions, key: str) -> tuple[str, SkippedItem | None]:
     )
 
 
-def reference_day(options: ImportOptions, item: SourceItem) -> date | None:
-    """The day the export was made: ``--exported-at``, else the file's time."""
-    if options.exported_at:
-        value, _ = normalize_time(options.exported_at)
-        if value is not None:
-            return date.fromisoformat(value[:10])
+def reference_day(options: ImportOptions, item: SourceItem, *, made: Any = None) -> date | None:
+    """The day the export was made: ``--exported-at``, else the time the
+    export itself records (``made``, as a Holographic snapshot's ``SNAP.made``),
+    else the file's time; ``None`` when none is known."""
+    for raw in (options.exported_at, made):
+        if raw:
+            value, _ = normalize_time(raw)
+            if value is not None:
+                return date.fromisoformat(value[:10])
     return item.mtime.date() if item.mtime is not None else None
 
 
@@ -170,15 +178,17 @@ def map_records(
     records: Sequence[Record],
     options: ImportOptions,
     seen: set[str],
+    made: Any = None,
 ) -> Iterator[MappedNote | SkippedItem]:
     """Map the records of one export file (see the module docstring).
 
     ``seen`` collects the keys mapped so far in this import: a record that
-    several files carry is imported once.
+    several files carry is imported once. ``made`` is the time the export
+    records itself, if it does (see :func:`reference_day`).
     """
     expired_mode = options.extra.get(OPTION_EXPIRED, "skip")
     superseded_mode = options.extra.get(OPTION_SUPERSEDED, "skip")
-    reference = reference_day(options, item)
+    reference = reference_day(options, item, made=made)
     for record in records:
         if record.key in seen:
             continue
@@ -228,6 +238,17 @@ def _map_record(
             f"{record.superseded}; skipped as superseded. Fix: import it anyway with the "
             f"option {OPTION_SUPERSEDED}=include (--option {OPTION_SUPERSEDED}=include on "
             f"the command line).",
+        )
+    if record.valid_until is not None and reference is None and not include_expired:
+        # Without the export's day nobody can tell whether the record still
+        # held: it is not imported as if it did (rc16 review, issue #905).
+        return SkippedItem(
+            where,
+            f"{label} {record.kind} {record.key} holds until "
+            f"{record.valid_until.isoformat()}, and the day of the export is unknown (the "
+            f"file has no time); skipped. Fix: give the export's date (exported_at, "
+            f"--exported-at on the command line), or import it anyway with the option "
+            f"{OPTION_EXPIRED}=include (--option {OPTION_EXPIRED}=include on the command line).",
         )
     ended = (
         record.valid_until is not None and reference is not None and record.valid_until < reference
@@ -299,6 +320,7 @@ __all__ = [
     "OPTION_EXPIRED",
     "OPTION_SUPERSEDED",
     "Record",
+    "as_list",
     "day",
     "file_stem",
     "is_text",
