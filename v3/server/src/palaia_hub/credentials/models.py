@@ -23,9 +23,17 @@ from __future__ import annotations
 import re
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 
-from .paths import canonical_path
+from .addresses import is_address_literal
+from .paths import canonical_path, is_plain
 
 #: The largest size limit a credential can have, in MB. The cloud entry's body
 #: limit for ``/gateway`` (``deploy/nginx.conf.template``) is exactly this, so
@@ -70,6 +78,17 @@ FORBIDDEN_FORM_HEADERS = frozenset(
         "cookie",
     }
 )
+
+
+#: Validation context of a credential read back from the store
+#: (:data:`STORED`). Checks added after a release (issues #933, #965) refuse
+#: only what the owner saves from now on: a credential saved before keeps
+#: loading, so one stricter check never takes a hub's credentials away.
+STORED = {"stored": True}
+
+
+def _stored(info: ValidationInfo) -> bool:
+    return isinstance(info.context, dict) and bool(info.context.get("stored"))
 
 
 def template_fields(template: str) -> list[str]:
@@ -120,6 +139,13 @@ class QueryForm(BaseModel):
     template: str = Field(min_length=1, max_length=512)
 
 
+#: Why a prefix that :func:`_check_prefix` refuses can never match.
+_UNPLAIN_PREFIX = (
+    "a path may not contain //, . or .. segments, or an encoded / or \\: palaia never "
+    "sends a credential to such a path, so this one could never match"
+)
+
+
 def _sendable_path(path: str) -> bool:
     """Whether ``path`` starts with ``/`` and can be sent as one (SPEC-705).
 
@@ -135,6 +161,16 @@ def _sendable_path(path: str) -> bool:
     return True
 
 
+def _plain_prefix(path: str) -> bool:
+    """Whether a sendable ``path`` is one the gateway sends credentials to (issue #965).
+
+    The gateway refuses a target with ``//``, a dot segment or an encoded
+    slash (:func:`palaia_hub.credentials.paths.is_plain`); a prefix that
+    holds one is refused when saved, never kept to match nothing.
+    """
+    return is_plain(canonical_path(path))
+
+
 class Binding(BaseModel):
     """Where the credential may be sent, and in which form.
 
@@ -143,6 +179,10 @@ class Binding(BaseModel):
     inserts the first (the service's default form). The Higgsfield preset
     lists ``Authorization: Key {key_id}:{secret}`` (its Python SDK) and
     ``hf-api-key``/``hf-secret`` (its JavaScript SDK).
+
+    ``private_network`` lets the gateway send the credential to a host whose
+    addresses are on a private network (the owner's own service); off, such
+    a host is refused (:mod:`palaia_hub.credentials.addresses`).
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -151,14 +191,22 @@ class Binding(BaseModel):
     path_prefixes: list[str] = Field(default_factory=lambda: ["/"], max_length=32)
     headers: list[HeaderForm] = Field(default_factory=list, max_length=8)
     query: QueryForm | None = None
+    private_network: bool = False
 
     @field_validator("hosts")
     @classmethod
-    def _check_hosts(cls, value: list[str]) -> list[str]:
+    def _check_hosts(cls, value: list[str], info: ValidationInfo) -> list[str]:
         hosts: list[str] = []
         for raw in value:
             host = raw.strip().lower().rstrip(".")
-            if not HOST_RE.match(host) or host.rsplit(".", 1)[-1].isdigit():
+            if (
+                not HOST_RE.match(host)
+                or host.rsplit(".", 1)[-1].isdigit()
+                # ``0x7f.0x0.0x0.0x1`` matches HOST_RE, and a resolver reads
+                # it as 127.0.0.1: an address, not a name (issue #933). One
+                # saved before still loads; the gateway checks its address.
+                or (is_address_literal(host) and not _stored(info))
+            ):
                 raise ValueError(
                     "every entry must be a host name. Enter the exact name, like "
                     "api.example.com (no https://, no path, no *)"
@@ -169,12 +217,14 @@ class Binding(BaseModel):
 
     @field_validator("path_prefixes")
     @classmethod
-    def _check_paths(cls, value: list[str]) -> list[str]:
+    def _check_paths(cls, value: list[str], info: ValidationInfo) -> list[str]:
         paths: list[str] = []
         for raw in value or ["/"]:
             path = raw.strip()
             if not _sendable_path(path) or "\\" in path or ".." in path:
                 raise ValueError("every entry must be a path. A path starts with /, like /v1/")
+            if not _plain_prefix(path) and not _stored(info):
+                raise ValueError(_UNPLAIN_PREFIX)
             if path not in paths:
                 paths.append(path)
         return paths or ["/"]
@@ -240,9 +290,11 @@ class Rule(BaseModel):
 
     @field_validator("path_prefix")
     @classmethod
-    def _check_path(cls, value: str) -> str:
+    def _check_path(cls, value: str, info: ValidationInfo) -> str:
         if not _sendable_path(value):
             raise ValueError("this is not a path. A path starts with /")
+        if not _plain_prefix(value) and not _stored(info):
+            raise ValueError(_UNPLAIN_PREFIX)
         return value
 
     @model_validator(mode="after")
@@ -342,6 +394,7 @@ class Credential(BaseModel):
 
 __all__ = [
     "DEFAULT_SIZE_LIMIT_MB",
+    "STORED",
     "MAX_SIZE_LIMIT_MB",
     "Binding",
     "Credential",

@@ -19,6 +19,25 @@ capability a user would notice.
   optional. You approve each standalone post on your own device. The
   add-on cannot reply or change profiles. X charges for requests. (#1005)
 
+### Credentials
+
+- **A key never goes into your own network by accident.** palaia checks
+  where a service's name points each time it connects, and refuses to send
+  a key to an address on a private network, such as your home or office
+  network or a tailnet, unless you switch on **The service runs on my own
+  network** for that key. (#933)
+- **A service's "not authorized" answer no longer locks out your
+  computers.** Only a computer key palaia itself refuses counts towards the
+  limit on failed attempts. (#936)
+- **Two Higgsfield keys on one computer work with both Higgsfield
+  libraries.** palaia tells them apart from what the JavaScript library
+  sends too. (#937)
+- **Fixed:** an answer whose length looked like a short numeric key broke
+  off (#955); a request could pass on headers meant only for its way to palaia, and AI
+  apps could use unusual request methods (#938); a path rule with `//` or
+  an encoded `/` was saved but never applied, and is now refused when you
+  save it (#965).
+
 ## 3.0.0-rc16 — 2026-12-12 (release candidate)
 
 Keep the API keys your AI apps and scripts need in palaia, which adds them
