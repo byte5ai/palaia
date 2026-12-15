@@ -10,6 +10,23 @@ ADRs, phase-gate records, SPEC index docs, CI and release plumbing) are left
 out on purpose; they moved the project forward but nothing in them is a
 capability a user would notice.
 
+## Unreleased
+
+- **A crash or a full disk never leaves half a state on drives without
+  hard links.** palaia's own files, and a backup written to such a drive,
+  appear under their final name only once they are whole; a cut-off backup
+  no longer counts as one and no longer pushes an older one out. (#1046)
+- **Creating a memory is undone only where it happened.** A creation cut
+  off by a crash is undone at the next start without touching another
+  memory of the same name, or the original memory when a backup of the hub
+  is restored into a second folder. A memory whose registry could not be
+  saved leaves nothing behind, and trying again works. (#1046)
+- **A restore keeps the files an earlier restore set aside.** palaia no
+  longer deletes the `.palaia-restore-old-*` folder in which rc16 kept your
+  original files after a failed restore; it says it is there. (#1046)
+- **Two device programs started at once no longer mix up the device
+  CA.** (#1046)
+
 ## 3.0.0-rc17 — 2026-12-15 (release candidate)
 
 Sign in to tools on the internet that ask for your account instead of a
