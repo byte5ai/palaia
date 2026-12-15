@@ -21,7 +21,7 @@ from pathlib import Path
 
 import pytest
 
-from palaia_hub import backup_check, backup_crypto
+from palaia_hub import backup, backup_check, backup_crypto
 from palaia_hub.backup import ArchivePlan, BackupError, iter_archive_bytes
 from palaia_hub.credentials.models import Binding, Credential, HeaderForm, ValueField
 from palaia_hub.credentials.store import DB_NAME, CredentialStore
@@ -107,6 +107,40 @@ def test_a_sign_in_to_an_outside_server_alone_refuses_a_plain_archive(tmp_path: 
         ArchivePlan(home)
     with pytest.raises(BackupError, match="sign-ins to outside servers"):
         b"".join(iter_archive_bytes(home))
+
+
+@pytest.mark.parametrize("way", ["download", "file"])
+def test_a_sign_in_stored_after_the_check_never_goes_into_a_plain_archive(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, way: str
+) -> None:
+    """The plan and the lease see an empty sign-in table; the owner's first
+    sign-in lands before the secret store is read. The snapshot that would
+    go into the archive decides: the dashboard download, a backup target and
+    ``palaia backup`` (the last two write a file) all refuse it."""
+    home = _home(tmp_path)
+    SecretStore(home).close()  # a secret store with its new, empty table
+    plan = ArchivePlan(home)
+    assert not plan.encrypted
+    real_snapshot = backup._snapshot_sqlite
+
+    def signed_in_meanwhile(path: Path) -> bytes:
+        if path.name == backup_check.SECRETS_DB_NAME:
+            store = SecretStore(home)
+            try:
+                store.put_oauth_record("notes", "https://auth.example", "tokens", VALUE)
+            finally:
+                store.close()
+        return real_snapshot(path)
+
+    monkeypatch.setattr(backup, "_snapshot_sqlite", signed_in_meanwhile)
+    target = tmp_path / "out" / "backup.tar.gz"
+    target.parent.mkdir()
+    with pytest.raises(BackupError, match="stored while this backup"):
+        if way == "download":
+            b"".join(plan.iter_bytes())
+        else:
+            backup.write_archive_file(home, target, mode=0o600, plan=plan)
+    assert list(target.parent.iterdir()) == []
 
 
 def test_an_unreadable_credential_store_counts_as_credentials_stored(tmp_path: Path) -> None:
