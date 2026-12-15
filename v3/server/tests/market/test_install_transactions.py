@@ -34,6 +34,7 @@ from palaia_hub.market import installed_store as store_module
 from palaia_hub.market.install import InstallRequest, UpdateRequest, _secret_name
 from palaia_hub.modes import patch as patch_module
 from palaia_hub.serve import ProductionApp, build_production_app
+from palaia_hub.state import fs as state_fs
 from palaia_hub.supervisor.policy import AddonSpec
 from palaia_hub.supervisor.service import AddonStatus
 from palaia_hub.upstream.models import UpstreamAuthConfig, UpstreamConfig
@@ -66,9 +67,26 @@ def _fail_write(
     monkeypatch: pytest.MonkeyPatch, module: Any, *, at: int = 1, times: int = 1
 ) -> list[int]:
     """Make ``module``'s atomic file write fail with ENOSPC on its ``at``-th
-    call (and the ``times - 1`` after it); returns the call counter."""
-    real = module.atomic_write_text
+    call (and the ``times - 1`` after it); returns the call counter.
+
+    The install record is a SPEC-707 state file: its writes are counted at
+    ``palaia_hub.state.fs.write_file``, for that file only. An install and an
+    update write it twice: the pending change first (#994), then the commit.
+    """
     calls = [0]
+    if module is store_module:
+        real_file = state_fs.write_file
+
+        def write_file(target: Path, data: bytes, **kwargs: Any) -> None:
+            if target.name == "market_installed.json":
+                calls[0] += 1
+                if at <= calls[0] < at + times:
+                    raise ENOSPC
+            real_file(target, data, **kwargs)
+
+        monkeypatch.setattr(state_fs, "write_file", write_file)
+        return calls
+    real = module.atomic_write_text
 
     def write(path: Path, text: str) -> bytes:
         calls[0] += 1
@@ -141,7 +159,13 @@ async def test_a_full_disk_after_the_switch_puts_back_container_upstream_and_rec
         config_before = _config_text(tmp_path)
 
         fake.digest = DIGEST_2
-        _fail_write(monkeypatch, patch_module if step == "config" else store_module)
+        # The record's commit, after the switch (its first write is the
+        # pending change, before it).
+        _fail_write(
+            monkeypatch,
+            patch_module if step == "config" else store_module,
+            at=1 if step == "config" else 2,
+        )
         failed = await _update(http)
 
         assert failed.status_code == 500, failed.text
@@ -153,34 +177,35 @@ async def test_a_full_disk_after_the_switch_puts_back_container_upstream_and_rec
         assert _config_text(tmp_path) == config_before
 
 
-async def test_a_record_write_that_fails_after_its_rename_is_taken_back(
+async def test_a_record_whose_folder_sync_fails_after_its_rename_stands(
     tmp_path: Path, http_upstream: HttpUpstream, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The record file can be in place when its write still reports an error
-    (hardening it afterwards failed): the rollback writes the old one back."""
+    """SPEC-707: the rename is the record's commit. A failure after it (the
+    folder sync) is logged, not reported as a failed update, so memory, the
+    record and the running version never disagree."""
     fake = _fake(http_upstream)
     production = await _hub(tmp_path, fake)
     async with _running(production) as http:
         await _installed_v1(production, http, http_upstream)
-        v1 = fake.running[KEY]
-        record = _service(production).installed_store.get(KEY)
 
-        real = store_module.harden_file
+        real = state_fs.fsync_dir
         calls = [0]
 
-        def harden(path: Path) -> None:
-            calls[0] += 1
-            if calls[0] == 1:
-                raise PermissionError(errno.EPERM, "Operation not permitted")
+        def fsync_dir(path: Path) -> None:
+            if (path / "market_installed.json").exists():
+                calls[0] += 1
+                if calls[0] == 2:  # the commit's
+                    raise ENOSPC
             real(path)
 
-        monkeypatch.setattr(store_module, "harden_file", harden)
+        monkeypatch.setattr(state_fs, "fsync_dir", fsync_dir)
         fake.digest = DIGEST_2
-        failed = await _update(http)
+        done = await _update(http)
 
-        assert failed.status_code == 500, failed.text
-        assert fake.running[KEY] == v1
-        assert _service(production).installed_store.get(KEY) == record
+        assert done.status_code == 200, done.text
+        record = _service(production).installed_store.get(KEY)
+        assert record is not None and record.pending is None
+        assert fake.running[KEY].image == record.image
 
 
 async def test_a_cancelled_update_puts_the_previous_version_back(
@@ -239,7 +264,7 @@ async def test_after_a_double_failure_a_restart_lands_on_the_recorded_version(
         assert upstream.untrusted_content is False
 
         fake.digest = DIGEST_2
-        _fail_write(monkeypatch, store_module)
+        _fail_write(monkeypatch, store_module, at=2)  # the commit, after the switch
         _fail_write(monkeypatch, patch_module, at=2)  # the rollback's write
         failed = await _update(http)
         assert failed.status_code == 500, failed.text
@@ -415,7 +440,7 @@ async def test_a_cancelled_install_leaves_no_container_behind(
         assert fake.removed == [KEY]
 
 
-@pytest.mark.parametrize("step", ["secret", "config", "record"])
+@pytest.mark.parametrize("step", ["secret", "config", "pending", "record"])
 async def test_a_full_disk_at_any_install_write_leaves_nothing_behind(
     tmp_path: Path,
     http_upstream: HttpUpstream,
@@ -439,8 +464,11 @@ async def test_a_full_disk_at_any_install_write_leaves_nothing_behind(
                 return real_put(name, value)
 
             monkeypatch.setattr(store, "put", put)
+        elif step == "config":
+            _fail_write(monkeypatch, patch_module)
         else:
-            _fail_write(monkeypatch, patch_module if step == "config" else store_module)
+            # The pending change (#994), or the record's commit.
+            _fail_write(monkeypatch, store_module, at=1 if step == "pending" else 2)
 
         consent = await _consent(http, "acme.tool")
         failed = await _install(http, "acme.tool", consent["token"])
@@ -495,27 +523,26 @@ def _row(production: ProductionApp, name: str) -> bytes | None:
     return None if row is None else bytes(row[0])
 
 
-async def test_an_unreadable_previous_secret_is_never_deleted(
-    tmp_path: Path, http_upstream: HttpUpstream, monkeypatch: pytest.MonkeyPatch
+async def test_an_unreadable_secret_under_the_name_is_never_touched(
+    tmp_path: Path, http_upstream: HttpUpstream
 ) -> None:
     """Reported: a value that could not be read counted as missing, so when
-    the install failed later its rollback deleted it. The install now stops
-    before writing anything."""
+    the install failed later its rollback deleted it. #997: a name the store
+    holds is never chosen at all; the install takes another one."""
     fake = _fake(http_upstream)
     production = await _hub(tmp_path, fake)
     async with _running(production) as http:
         _follow(production, _entry("acme.tool", http_upstream))
         name = _secret_name("acme.tool", "api_key")
         marker = _plant_unreadable(production, name)
-        _fail_write(monkeypatch, store_module)  # the later failure
 
         consent = await _consent(http, "acme.tool")
-        refused = await _install(http, "acme.tool", consent["token"])
+        done = await _install(http, "acme.tool", consent["token"])
 
-        assert refused.status_code == 400, refused.text
-        assert "cannot be read" in refused.json()["detail"]
+        assert done.status_code == 200, done.text
         assert _row(production, name) == marker
-        assert fake.applied == []
+        record = _service(production).installed_store.get(KEY)
+        assert record is not None and name not in record.secret_env.values()
 
 
 async def test_a_secret_store_read_error_stops_the_install_before_any_write(

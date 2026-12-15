@@ -11,23 +11,25 @@ deliverable #4's update surface), and — for a container — the deterministic
 name its ``docker run`` was given, so uninstall can remove it by name even
 if the upstream registry entry is already gone.
 
-Same atomic-write pattern as
-:meth:`palaia_hub.market.curated.CuratedIndexClient._write_last_good`:
-write to a sibling temp file, then ``rename`` over the real path, so a
-crash mid-write never leaves a half-written file behind.
+The file is a SPEC-707 state file: written aside, synced, read back and
+renamed into place; a read error is never taken as "nothing installed",
+and a file palaia did not write locks the store with a plain message
+instead of being overwritten with fewer records (#995). An install or
+update records what it is about to start (:class:`PendingChange`) before
+it starts it, so a process end is finished or undone at the next start
+instead of leaving an untracked container (#994).
 """
 
 from __future__ import annotations
 
 import json
-import threading
+import math
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from ..config import palaia_home
-from ..security.files import harden_file
-from ..vault.atomic import atomic_write_text
+from ..state import StateFile
 
 INSTALLED_RELATIVE_PATH = "market_installed.json"
 
@@ -72,6 +74,90 @@ class ApprovedContainer:
             return None
 
 
+def _approved(raw: object) -> ApprovedContainer | None:
+    """``approved`` as stored; :class:`ValueError` for one palaia did not write."""
+    if raw is None:
+        return None
+    approved = ApprovedContainer.from_json(raw)
+    if approved is None:
+        raise ValueError("an approved runtime is not one")
+    return approved
+
+
+def _text(data: dict[str, Any], key: str, *, optional: bool = False) -> Any:
+    value = data.get(key)
+    if value is None and optional:
+        return None
+    if not isinstance(value, str):
+        raise ValueError(f"its {key!r} is not text")
+    return value
+
+
+def _names(data: dict[str, Any], key: str) -> dict[str, str]:
+    value = data.get(key) or {}
+    if not isinstance(value, dict) or not all(
+        isinstance(k, str) and isinstance(v, str) for k, v in value.items()
+    ):
+        raise ValueError(f"its {key!r} is not a map of names")
+    return dict(value)
+
+
+@dataclass(frozen=True, slots=True)
+class PendingChange:
+    """An install or update that started and is not committed yet (#994).
+
+    Written into the record before the add-on's container is started, so
+    the hub's next start knows what may be running: the container of an
+    install that never finished is removed, and an update is completed only
+    if the running container is exactly the one it started.
+    """
+
+    #: ``install`` or ``update``.
+    action: str
+    image: str | None
+    #: The fingerprint of the spec it starts (the supervisor's label).
+    spec: str | None
+    approved: ApprovedContainer | None
+    installed_ref: str
+    plain_env: dict[str, str] = field(default_factory=dict)
+    secret_env: dict[str, str] = field(default_factory=dict)
+    #: Install only: the add-on's data was there before this attempt, so an
+    #: undo keeps it (#996).
+    keep_data: bool = True
+
+    def to_json(self) -> dict[str, Any]:
+        return {
+            "action": self.action,
+            "image": self.image,
+            "spec": self.spec,
+            "approved": None if self.approved is None else self.approved.to_json(),
+            "installed_ref": self.installed_ref,
+            "plain_env": dict(self.plain_env),
+            "secret_env": dict(self.secret_env),
+            "keep_data": self.keep_data,
+        }
+
+    @classmethod
+    def from_json(cls, data: object) -> PendingChange | None:
+        if data is None:
+            return None
+        if not isinstance(data, dict) or data.get("action") not in ("install", "update"):
+            raise ValueError("an unfinished change is not one")
+        keep = data.get("keep_data", True)
+        if not isinstance(keep, bool):
+            raise ValueError("an unfinished change is not one")
+        return cls(
+            action=data["action"],
+            image=_text(data, "image", optional=True),
+            spec=_text(data, "spec", optional=True),
+            approved=_approved(data.get("approved")),
+            installed_ref=_text(data, "installed_ref"),
+            plain_env=_names(data, "plain_env"),
+            secret_env=_names(data, "secret_env"),
+            keep_data=keep,
+        )
+
+
 @dataclass(frozen=True, slots=True)
 class InstalledAddonRecord:
     """One installed marketplace entry."""
@@ -103,6 +189,11 @@ class InstalledAddonRecord:
     #: The rest of a container add-on's approved runtime; ``None`` in a
     #: record written before rc16 (read off the running container instead).
     approved: ApprovedContainer | None = None
+    #: The fingerprint of the spec the recorded version runs with (the
+    #: supervisor's label); ``None`` in a record written before #994.
+    spec: str | None = None
+    #: An install or update under way (#994); ``None`` once committed.
+    pending: PendingChange | None = None
 
     def to_json(self) -> dict[str, Any]:
         return {
@@ -119,78 +210,108 @@ class InstalledAddonRecord:
             "plain_env": dict(self.plain_env),
             "secret_env": dict(self.secret_env),
             "approved": None if self.approved is None else self.approved.to_json(),
+            "spec": self.spec,
+            "pending": None if self.pending is None else self.pending.to_json(),
         }
 
     @classmethod
-    def from_json(cls, data: dict[str, Any]) -> InstalledAddonRecord:
+    def from_json(cls, data: object) -> InstalledAddonRecord:
+        """A stored record; :class:`ValueError` for one palaia did not write."""
+        if not isinstance(data, dict):
+            raise ValueError("a record is not an object")
+        installed_at = data.get("installed_at")
+        if (
+            not isinstance(installed_at, int | float)
+            or isinstance(installed_at, bool)
+            or not math.isfinite(installed_at)
+        ):
+            raise ValueError("a record has no valid install time")
         return cls(
-            upstream_key=data["upstream_key"],
-            entry_id=data["entry_id"],
-            name=data["name"],
-            kind=data["kind"],
-            provenance=data["provenance"],
-            installed_ref=data["installed_ref"],
-            image=data.get("image"),
-            container_name=data.get("container_name"),
-            installed_at=data["installed_at"],
-            addon_key=data.get("addon_key"),
-            plain_env={str(k): str(v) for k, v in (data.get("plain_env") or {}).items()},
-            secret_env={str(k): str(v) for k, v in (data.get("secret_env") or {}).items()},
-            approved=ApprovedContainer.from_json(data.get("approved")),
+            upstream_key=_text(data, "upstream_key"),
+            entry_id=_text(data, "entry_id"),
+            name=_text(data, "name"),
+            kind=_text(data, "kind"),
+            provenance=_text(data, "provenance"),
+            installed_ref=_text(data, "installed_ref"),
+            image=_text(data, "image", optional=True),
+            container_name=_text(data, "container_name", optional=True),
+            installed_at=float(installed_at),
+            addon_key=_text(data, "addon_key", optional=True),
+            plain_env=_names(data, "plain_env"),
+            secret_env=_names(data, "secret_env"),
+            approved=_approved(data.get("approved")),
+            spec=_text(data, "spec", optional=True),
+            pending=PendingChange.from_json(data.get("pending")),
         )
 
 
+def _parse(raw: bytes) -> dict[str, InstalledAddonRecord]:
+    data = json.loads(raw.decode("utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError("it is not a JSON object")
+    records: dict[str, InstalledAddonRecord] = {}
+    for key, entry in data.items():
+        record = InstalledAddonRecord.from_json(entry)
+        if record.upstream_key != key:
+            raise ValueError(f"the record under {key!r} names another add-on")
+        records[key] = record
+    return records
+
+
+def _dump(records: dict[str, InstalledAddonRecord]) -> bytes:
+    return json.dumps({k: records[k].to_json() for k in sorted(records)}).encode("utf-8")
+
+
 class InstalledAddonStore:
-    """CRUD for :class:`InstalledAddonRecord`, keyed by ``upstream_key``."""
+    """CRUD for :class:`InstalledAddonRecord`, keyed by ``upstream_key``.
+
+    A missing file is "nothing installed". A file that cannot be read raises
+    :class:`~palaia_hub.state.StateUnreadable`, and one palaia did not write
+    :class:`~palaia_hub.state.StateDamaged` — never an empty list that the
+    next write would then make true (#995).
+    """
 
     def __init__(self, path: Path | None = None) -> None:
         self.path = path or (palaia_home() / INSTALLED_RELATIVE_PATH)
-        self._lock = threading.Lock()
-
-    def _read_all(self) -> dict[str, dict[str, Any]]:
-        try:
-            raw: Any = json.loads(self.path.read_text(encoding="utf-8"))
-        except (FileNotFoundError, json.JSONDecodeError, OSError):
-            return {}
-        return raw if isinstance(raw, dict) else {}
-
-    def _write_all(self, records: dict[str, dict[str, Any]]) -> None:
-        # Synced before the rename (issue #829): after a power cut the file
-        # holds the old records or the new ones, never nothing; an unreadable
-        # file would make the hub forget every installed add-on. The temp
-        # file is 0600 from the start (SPEC-502: never world-readable).
-        atomic_write_text(self.path, json.dumps(records))
-        harden_file(self.path)
+        self._state: StateFile[dict[str, InstalledAddonRecord]] = StateFile(
+            self.path,
+            what="the list of installed add-ons",
+            parse=_parse,
+            dump=_dump,
+            default=dict,
+            fix="Fix: restore the file from a backup, or remove it; palaia then lists no "
+            "add-on as installed, and each one is installed again from Add-ons.",
+        )
 
     def put(self, record: InstalledAddonRecord) -> None:
-        with self._lock:
-            records = self._read_all()
-            records[record.upstream_key] = record.to_json()
-            self._write_all(records)
+        with self._state.lock:
+            records = self._state.load()
+            records[record.upstream_key] = record
+            self._state.save(records)
 
     def get(self, upstream_key: str) -> InstalledAddonRecord | None:
-        with self._lock:
-            raw = self._read_all().get(upstream_key)
-        return InstalledAddonRecord.from_json(raw) if raw is not None else None
+        with self._state.lock:
+            return self._state.load().get(upstream_key)
 
     def list(self) -> list[InstalledAddonRecord]:
-        with self._lock:
-            records = self._read_all()
-        return [InstalledAddonRecord.from_json(records[key]) for key in sorted(records)]
+        with self._state.lock:
+            records = self._state.load()
+        return [records[key] for key in sorted(records)]
 
     def delete(self, upstream_key: str) -> bool:
-        with self._lock:
-            records = self._read_all()
+        with self._state.lock:
+            records = self._state.load()
             if upstream_key not in records:
                 return False
             del records[upstream_key]
-            self._write_all(records)
+            self._state.save(records)
         return True
 
 
 __all__ = [
     "INSTALLED_RELATIVE_PATH",
     "ApprovedContainer",
+    "PendingChange",
     "InstalledAddonRecord",
     "InstalledAddonStore",
 ]

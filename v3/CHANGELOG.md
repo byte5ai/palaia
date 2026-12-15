@@ -195,6 +195,20 @@ capability a user would notice.
   used for neither until you say on the Backups screen whose it is; a key
   only a tool uses works for it again. (#986, #987)
 
+### Add-ons (installing and updating)
+
+- **An install or update cut off halfway is finished or undone at the
+  next start.** palaia notes what it is about to start before it starts
+  it: an install a restart cut off leaves no add-on running that palaia
+  does not know about, and an update is completed only if exactly the new
+  version runs. An add-on whose running version palaia did not approve is
+  not connected, with a message saying what to do. (#994)
+- **A read error never empties the list of installed add-ons.** (#995)
+- **A failed install keeps an add-on's earlier data.** (#996)
+- **An add-on never takes over a stored key of something else**, such as
+  a Telegram bot's token. (#997)
+
+
 ### Devices
 
 - **The `palaia` command never changes a folder its settings folder only

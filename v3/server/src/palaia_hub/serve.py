@@ -223,6 +223,19 @@ def _upstream_event_hook(event_bus: EventBus) -> Callable[[str, dict[str, Any]],
     return _publish
 
 
+def _telegram_secret_names(runtime: Any) -> set[str]:
+    """The secret names the configured Telegram bots use."""
+    service = getattr(runtime, "service", None)
+    if service is None:
+        return set()
+    names: set[str] = set()
+    for bot in service.settings.bots:
+        names.add(bot.token_secret)
+        if bot.webhook_secret:
+            names.add(bot.webhook_secret)
+    return names
+
+
 async def build_production_app(
     config: HubConfig,
     *,
@@ -623,6 +636,8 @@ async def build_production_app(
         publish=_publish_addon_event,
         # SPEC-706: a remote that asks for a sign-in installs with one.
         sign_in_check=asks_for_sign_in,
+        # #997: a Telegram bot's secrets are never an add-on's to take.
+        secret_references=lambda: _telegram_secret_names(telegram_runtime),
     )
 
     ai_tools_router = build_ai_tools_router(

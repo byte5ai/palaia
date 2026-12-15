@@ -44,6 +44,7 @@ class AddonRuntime(Protocol):
     async def apply(self, key: str, spec: AddonSpec) -> AddonStatus: ...
     async def status(self, key: str) -> AddonStatus: ...
     async def remove(self, key: str, *, keep_data: bool = False) -> None: ...
+    async def volume_exists(self, key: str) -> bool | None: ...
     async def attach_hub(self) -> None: ...
 
 
@@ -136,6 +137,16 @@ class SupervisorClient:
             params={"keep_data": "true" if keep_data else "false"},
             timeout=120.0,
         )
+
+    async def volume_exists(self, key: str) -> bool | None:
+        """Whether the add-on's data volume is there; ``None`` when this
+        supervisor cannot say (an older one): then nothing may delete it."""
+        try:
+            response = await self._call("GET", f"/v1/addons/{key}/volume")
+        except SupervisorRequestError:
+            return None
+        exists = response.json().get("exists")
+        return exists if isinstance(exists, bool) else None
 
     async def attach_hub(self) -> None:
         await self._call("POST", "/v1/hub/attach")
