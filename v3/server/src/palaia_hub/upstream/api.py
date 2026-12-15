@@ -412,6 +412,13 @@ def build_upstreams_router(
             updated = UpstreamConfig.model_validate(updated.model_dump())
         except (ValidationError, ValueError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+        # SPEC-706: a sign-in belongs to the address it was made for. A new
+        # address drops it before anything is sent there; the owner signs in
+        # again, and the answer's `sign_in` says so.
+        sign_in_removed = False
+        oauth = upstream_service.oauth
+        if oauth is not None and current.oauth is not None and updated.url != current.url:
+            sign_in_removed = oauth.address_changed(key)
         try:
             await dynamic_gateway.register_upstream(updated)
         except (UpstreamConflictError, ValueError) as exc:
@@ -432,6 +439,7 @@ def build_upstreams_router(
                 "display_name": updated.display_name,
                 "enabled": updated.enabled,
                 "profiles": _profiles_mounting(key),
+                **({"sign_in_removed": True} if sign_in_removed else {}),
             },
         )
         return _out(key)

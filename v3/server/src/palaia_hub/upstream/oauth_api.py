@@ -2,7 +2,11 @@
 
 Every route under ``/api/gateway/upstreams/{key}/sign-in`` is the owner's,
 in the dashboard: the dashboard's sign-in and the cross-site guard protect
-them like every other ``/api/`` route. None of their answers has a field a
+them like every other ``/api/`` route, and every one that starts, completes,
+changes or ends a sign-in needs a signed-in owner in every mode, like the
+credential routes (SPEC-705 "Safety"): in the ``locked`` posture everyone on
+the network may use the dashboard, and must not be able to sign the owner
+out or connect a server to an account of their own. None of their answers has a field a
 token, a refresh token, a code verifier or a client secret could be put in
 (:class:`SignInStateOut`, :class:`SignInOptionsOut`, :class:`SignInStartOut`);
 the one place such a value travels inbound is the client secret in
@@ -10,9 +14,13 @@ the one place such a value travels inbound is the client secret in
 
 ``GET /api/gateway/upstream-oauth/callback`` is where an authorization server
 sends the owner's browser back to a hub whose dashboard has an HTTPS address.
-It completes only a sign-in this hub started (its ``state``), once, and then
-sends the browser to the fixed address ``/add-ons`` — never to an address
-taken from the request, so it cannot be used to redirect anywhere else.
+It completes only a sign-in this hub started (its ``state``), once, and only
+in a browser the owner is signed in on (the session cookie is ``SameSite=Lax``,
+so it comes along on this top-level return from another site); without one it
+leaves the ``state`` untouched and answers with a page that asks the owner to
+sign in to the dashboard. It then sends the browser to the fixed address
+``/add-ons`` — never to an address taken from the request, so it cannot be
+used to redirect anywhere else.
 """
 
 from __future__ import annotations
@@ -27,6 +35,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 
+from ..admin_session import owner_only_route, require_owner_session, session_owner
 from .models import UpstreamConfig, UpstreamOAuthConfig
 from .oauth import CALLBACK_PATH, SignInState, UpstreamOAuth
 from .oauth_protocol import OAuthError
@@ -40,6 +49,23 @@ logger = logging.getLogger("palaia_hub.upstream.oauth_api")
 AFTER_SIGN_IN_PATH = "/add-ons"
 
 _NO_STORE = {"Cache-Control": "no-store"}
+
+#: The 403 of every route that starts, completes, changes or ends a sign-in
+#: without an owner session.
+OWNER_ONLY_SIGN_IN_DETAIL = (
+    "Only a signed-in owner can sign palaia in to an outside server, and nobody is "
+    "signed in to this dashboard: without sign-in, anyone on your network could sign "
+    "you out or connect the server to their own account. Fix: turn on sign-in in "
+    "Settings › Access & sign-in, then sign in."
+)
+
+#: The page of the HTTPS callback when the browser it arrives in is not
+#: signed in to the dashboard. The sign-in it answers stays pending.
+CALLBACK_OWNER_ONLY_DETAIL = (
+    "palaia finishes a sign-in to an outside server only in a browser that is "
+    "signed in to its dashboard. Sign in to the dashboard in this browser, then "
+    "reload this page, or start the sign-in again on the Add-ons page."
+)
 
 
 class SignInStateOut(BaseModel):
@@ -139,6 +165,11 @@ def build_upstream_oauth_router(
             :meth:`~palaia_hub.gateway.dynamic.DynamicGateway.refresh_upstreams`.
     """
     router = APIRouter(tags=["gateway"])
+    owner = APIRouter(
+        tags=["gateway"],
+        dependencies=[require_owner_session(OWNER_ONLY_SIGN_IN_DETAIL)],
+        route_class=owner_only_route(OWNER_ONLY_SIGN_IN_DETAIL),
+    )
     background: set[asyncio.Task[None]] = set()
 
     async def _follow(key: str) -> None:
@@ -190,7 +221,7 @@ def build_upstream_oauth_router(
         _oauth_config(key)
         return state_out(key, oauth.state(key))
 
-    @router.post("/api/gateway/upstreams/{key}/sign-in/options", response_model=SignInOptionsOut)
+    @owner.post("/api/gateway/upstreams/{key}/sign-in/options", response_model=SignInOptionsOut)
     async def sign_in_options(key: str) -> SignInOptionsOut:
         """Ask the server how to sign in, and what to offer the owner."""
         config = _oauth_config(key)
@@ -210,7 +241,7 @@ def build_upstream_oauth_router(
             paste_address=options.loopback,
         )
 
-    @router.post("/api/gateway/upstreams/{key}/sign-in/start", response_model=SignInStartOut)
+    @owner.post("/api/gateway/upstreams/{key}/sign-in/start", response_model=SignInStartOut)
     async def sign_in_start(key: str, body: SignInStartRequest) -> SignInStartOut:
         """Prepare a sign-in with the scopes the owner chose."""
         config = _oauth_config(key)
@@ -226,7 +257,7 @@ def build_upstream_oauth_router(
             expires_at=started.expires_at,
         )
 
-    @router.post("/api/gateway/upstreams/{key}/sign-in/complete", response_model=SignInStateOut)
+    @owner.post("/api/gateway/upstreams/{key}/sign-in/complete", response_model=SignInStateOut)
     async def sign_in_complete(key: str, body: SignInCompleteRequest) -> SignInStateOut:
         """Finish a sign-in from the address the owner pasted."""
         _oauth_config(key)
@@ -237,7 +268,7 @@ def build_upstream_oauth_router(
         await _follow(key)
         return state_out(key, oauth.state(key))
 
-    @router.put("/api/gateway/upstreams/{key}/sign-in/client", response_model=SignInStateOut)
+    @owner.put("/api/gateway/upstreams/{key}/sign-in/client", response_model=SignInStateOut)
     async def sign_in_client(key: str, body: SignInClientRequest) -> SignInStateOut:
         """Keep a client ID (and secret) the owner registered there."""
         config = _oauth_config(key)
@@ -250,7 +281,7 @@ def build_upstream_oauth_router(
             raise _refused(exc) from exc
         return state_out(key, oauth.state(key))
 
-    @router.delete("/api/gateway/upstreams/{key}/sign-in/client", status_code=204)
+    @owner.delete("/api/gateway/upstreams/{key}/sign-in/client", status_code=204)
     async def sign_in_client_remove(key: str) -> Response:
         """Forget the clients palaia uses there, and with them the sign-in."""
         _oauth_config(key)
@@ -258,7 +289,7 @@ def build_upstream_oauth_router(
         await _follow(key)
         return Response(status_code=204)
 
-    @router.delete("/api/gateway/upstreams/{key}/sign-in", status_code=204)
+    @owner.delete("/api/gateway/upstreams/{key}/sign-in", status_code=204)
     async def sign_out(key: str) -> Response:
         """Drop the tokens; the next tool call says sign-in needed."""
         _oauth_config(key)
@@ -269,6 +300,9 @@ def build_upstream_oauth_router(
     @router.get(CALLBACK_PATH, response_model=None)
     async def callback(request: Request) -> Response:
         """The authorization server's answer, on a dashboard with HTTPS."""
+        if session_owner(request.scope) is None:
+            # Before the state is looked at: it stays pending.
+            return _page(403, CALLBACK_OWNER_ONLY_DETAIL)
         params: dict[str, str] = {}
         for name, value in request.query_params.multi_items():
             if name in params:
@@ -283,6 +317,7 @@ def build_upstream_oauth_router(
             f"{AFTER_SIGN_IN_PATH}?signed_in={key}", status_code=303, headers=_NO_STORE
         )
 
+    router.include_router(owner)
     return router
 
 
@@ -311,6 +346,8 @@ def _page(status: int, message: str) -> HTMLResponse:
 
 __all__ = [
     "AFTER_SIGN_IN_PATH",
+    "CALLBACK_OWNER_ONLY_DETAIL",
+    "OWNER_ONLY_SIGN_IN_DETAIL",
     "SignInClientRequest",
     "SignInCompleteRequest",
     "SignInOptionsOut",

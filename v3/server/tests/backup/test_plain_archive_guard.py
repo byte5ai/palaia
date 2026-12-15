@@ -21,7 +21,7 @@ from pathlib import Path
 
 import pytest
 
-from palaia_hub import backup_crypto
+from palaia_hub import backup_check, backup_crypto
 from palaia_hub.backup import ArchivePlan, BackupError, iter_archive_bytes
 from palaia_hub.credentials.models import Binding, Credential, HeaderForm, ValueField
 from palaia_hub.credentials.store import DB_NAME, CredentialStore
@@ -89,6 +89,24 @@ def test_credential_values_alone_are_enough_to_refuse(tmp_path: Path) -> None:
 
     with pytest.raises(BackupError, match="stores credentials"):
         ArchivePlan(home)
+
+
+def test_a_sign_in_to_an_outside_server_alone_refuses_a_plain_archive(tmp_path: Path) -> None:
+    """SPEC-706 keeps a sign-in's tokens and client secret in the secret
+    store: with no credential and no backup password, a plain archive would
+    carry them and the key that opens them."""
+    home = _home(tmp_path)
+    secrets = SecretStore(home)
+    try:
+        secrets.put_oauth_record("notes", "https://auth.example", "tokens", VALUE)
+    finally:
+        secrets.close()
+
+    assert backup_check.encryption_duty(home) == "no-key"
+    with pytest.raises(BackupError, match="sign-ins to outside servers"):
+        ArchivePlan(home)
+    with pytest.raises(BackupError, match="sign-ins to outside servers"):
+        b"".join(iter_archive_bytes(home))
 
 
 def test_an_unreadable_credential_store_counts_as_credentials_stored(tmp_path: Path) -> None:
