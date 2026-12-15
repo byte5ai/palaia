@@ -58,6 +58,49 @@ def test_every_step_of_a_change_leaves_before_or_after(tmp_path: Path) -> None:
     assert {o.state == matrix.before for o in matrix.outcomes} == {True, False}
 
 
+def test_without_hard_links_every_step_still_leaves_before_or_after(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Issue #1046: the copy that replaces a hard link never sits half-written
+    under the name a rollback puts back over the intact original."""
+    import errno
+    import os
+
+    def no_links(*_args: object, **_kwargs: object) -> None:
+        raise OSError(errno.EPERM, "no hard links here")
+
+    monkeypatch.setattr(os, "link", no_links)
+    matrix = run_matrix(tmp_path, Scenario(setup=_setup, operation=_change, observe=_observe))
+
+    assert matrix.after["config.yaml"] == b"profiles: [a, b]\n"
+    assert any(step.name == "keep-old" for step in matrix.steps)
+
+
+def test_a_folder_that_cannot_be_opened_for_its_sync_fails_the_change(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Issue #1046: no file descriptor left is an error, not a durable commit."""
+    import errno
+    import os
+
+    _setup(tmp_path)
+    before = _observe(tmp_path)
+    real_open = os.open
+
+    def open_(path: str | Path, flags: int, *args: int, **kwargs: object) -> int:
+        if Path(path).is_dir():
+            raise OSError(errno.EMFILE, "too many open files")
+        return real_open(path, flags, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(os, "open", open_)
+    with pytest.raises(OSError, match="too many open files"):
+        _change(tmp_path)
+    monkeypatch.undo()
+    recover(tmp_path)
+    assert _observe(tmp_path) == before
+    assert not leftovers(tmp_path)
+
+
 def _naive_change(root: Path) -> None:
     # What the hub did before SPEC-707: each file atomic on its own.
     atomic_write_bytes(root / "config.yaml", b"profiles: [a, b]\n")
