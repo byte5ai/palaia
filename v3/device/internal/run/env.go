@@ -21,16 +21,36 @@ type Files struct {
 	CurlHome string
 }
 
+// Reserved are the variables palaia run sets or that decide where a
+// program's requests go and whom it trusts. A credential's placeholder never
+// replaces one, in any case of its name (issue #942): a placeholder in
+// SSL_CERT_FILE or CURL_HOME would break the program's TLS, one in a proxy
+// variable would send its requests past palaia. The hub refuses these names
+// for a credential (credentials/models.py, RESERVED_ENV); this is the same
+// list, for a hub that did not.
+var Reserved = []string{
+	"HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "NO_PROXY",
+	"SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE",
+	"NODE_EXTRA_CA_CERTS", "NODE_USE_ENV_PROXY", "CURL_HOME",
+	"PATH", "HOME",
+}
+
+// IsReserved reports whether name is one of Reserved, whatever its case.
+func IsReserved(name string) bool {
+	return slices.ContainsFunc(Reserved, func(r string) bool { return strings.EqualFold(r, name) })
+}
+
 // ChildEnv returns base with exactly these set (and nothing else changed):
 // the proxy variables in both cases, the trust variables, NODE_USE_ENV_PROXY
-// and the placeholders of every granted credential.
-func ChildEnv(base []string, proxyURL string, f Files, creds []hub.Credential) []string {
+// and the placeholders of every granted credential. A placeholder named
+// like a Reserved variable is left out; skipped lists those names.
+func ChildEnv(base []string, proxyURL string, f Files, creds []hub.Credential) (env, skipped []string) {
 	return childEnv(base, proxyURL, f, creds, runtime.GOOS == "windows")
 }
 
 // childEnv takes fold (Windows: variable names ignore case) as a parameter
 // so tests cover both rules on any OS.
-func childEnv(base []string, proxyURL string, f Files, creds []hub.Credential, fold bool) []string {
+func childEnv(base []string, proxyURL string, f Files, creds []hub.Credential, fold bool) (env, skipped []string) {
 	set := map[string]string{
 		"HTTPS_PROXY":         proxyURL,
 		"https_proxy":         proxyURL,
@@ -45,11 +65,17 @@ func childEnv(base []string, proxyURL string, f Files, creds []hub.Credential, f
 	}
 	for _, c := range creds {
 		for name, placeholder := range c.Env {
-			if name != "" {
-				set[name] = placeholder
+			if name == "" {
+				continue
 			}
+			if IsReserved(name) {
+				skipped = append(skipped, name)
+				continue
+			}
+			set[name] = placeholder
 		}
 	}
+	sort.Strings(skipped)
 	key := func(s string) string {
 		if fold {
 			return strings.ToUpper(s)
@@ -82,5 +108,5 @@ func childEnv(base []string, proxyURL string, f Files, creds []hub.Credential, f
 		seen[key(name)] = true
 		out = append(out, name+"="+set[name])
 	}
-	return slices.Clip(out)
+	return slices.Clip(out), skipped
 }
