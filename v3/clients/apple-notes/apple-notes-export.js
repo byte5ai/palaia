@@ -1,6 +1,7 @@
 // palaia: export Apple Notes as files for import (format palaia-apple-notes, version 1).
 // Run on the Mac: osascript -l JavaScript apple-notes-export.js apple-notes-export
 // Reads every note through Notes' scripting interface; changes nothing in Notes.
+// Writes into a new or empty folder only, and stops at the first file it cannot write.
 ObjC.import('Foundation');
 
 function run(argv) {
@@ -8,11 +9,35 @@ function run(argv) {
   var Notes = Application('Notes');
   var files = $.NSFileManager.defaultManager;
 
+  function quoted(text) {
+    return "'" + String(text).replace(/'/g, "'\\''") + "'";
+  }
+  // The command that exports again into a folder of its own.
+  function retry() {
+    var stamp = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15);
+    return 'osascript -l JavaScript apple-notes-export.js ' + quoted(out + '-' + stamp);
+  }
+  function fail(what, path) {
+    throw new Error('Could not ' + what + ' ' + path + ': the export is incomplete. ' +
+      'Make room on the disk or pick a folder you can write to, then run: ' + retry());
+  }
   function mkdirs(path) {
-    files.createDirectoryAtPathWithIntermediateDirectoriesAttributesError($(path), true, $(), null);
+    if (!files.createDirectoryAtPathWithIntermediateDirectoriesAttributesError($(path), true, $(), null)) {
+      fail('create the folder', path);
+    }
   }
   function write(path, text) {
-    $(text).writeToFileAtomicallyEncodingError($(path), true, $.NSUTF8StringEncoding, null);
+    if (!$(text).writeToFileAtomicallyEncodingError($(path), true, $.NSUTF8StringEncoding, null)) {
+      fail('write', path);
+    }
+  }
+
+  // An earlier export in the same folder would leave notes renamed or
+  // deleted since then beside the new ones: export into a new folder.
+  var present = ObjC.unwrap(files.contentsOfDirectoryAtPathError($(out), null)) || [];
+  if (present.length > 0) {
+    throw new Error(out + ' is not empty: an earlier export there would mix old notes into ' +
+      'this one. Export into a new folder: ' + retry());
   }
   function safe(name) {
     var text = String(name || '').replace(/[\/\\:*?"<>|\u0000-\u001f]/g, '-');
@@ -64,9 +89,11 @@ function run(argv) {
           var folder = 'attachments/' + key;
           var file = folder + '/image-' + images + '.' + ext;
           mkdirs(out + '/' + folder);
-          $.NSData.alloc
-            .initWithBase64EncodedStringOptions($(data), $.NSDataBase64DecodingIgnoreUnknownCharacters)
-            .writeToFileAtomically($(out + '/' + file), true);
+          var bytes = $.NSData.alloc
+            .initWithBase64EncodedStringOptions($(data), $.NSDataBase64DecodingIgnoreUnknownCharacters);
+          if (!bytes || !bytes.writeToFileAtomically($(out + '/' + file), true)) {
+            fail('write the picture', out + '/' + file);
+          }
           return head + file + '"';
         }
       );

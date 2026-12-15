@@ -100,7 +100,7 @@ from .serve import build_production_app
 from .startup import report_problem
 from .state import StateError
 from .state.startup import recover_home
-from .update import update_guidance
+from .update import COMPOSE_UPDATE_LINE
 from .upstream.secrets import SecretStore
 from .vault import EventBus, VaultConfigError, VaultNotFoundError, VaultRegistry
 from .vault.atomic import replace_file_bytes
@@ -1096,11 +1096,11 @@ def _update_compose(channel: str | None, file_path: str) -> None:
                 file=sys.stderr,
             )
             raise SystemExit(1)
-    # The same one line the dashboard shows a compose install (#822).
-    (command,) = update_guidance("compose").commands
+    # The end of the line the dashboard shows a compose install (#822); the
+    # tag it sets first is this command's --channel.
     print("Next, run this in the folder with your compose file. It downloads the new")
     print("version and restarts palaia with it; your data stays:")
-    print(f"  {command}")
+    print(f"  {COMPOSE_UPDATE_LINE}")
 
 
 def _backup(out: str | None) -> Path:

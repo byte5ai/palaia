@@ -182,8 +182,11 @@ or a capture path with its identity digest, is in the vault's git history —
 the curator deletes filed captures and a re-run must not bring them back.
 An item found so whose `import.content_digest` differs from the earlier
 import's is reported as skipped, naming the note to update, never written
-again; a note without a digest (imported before it existed) counts as
-unchanged. Within one run a second item with the same identity is skipped
+again. Only a note in the vault is compared (issue #883): a note without a
+digest (imported before it existed, rc15 and older) counts as unchanged,
+and a capture found only in the history (the curator filed and deleted it)
+is `already-imported` whatever the source says now. The user checks and
+updates those notes by hand; the guide says so. Within one run a second item with the same identity is skipped
 like a second item with the same permalink, and links to it are pointed at
 the item kept (or at the earlier import, when there is one): where every
 item lands is decided before anything is written. A dry run takes every step but
