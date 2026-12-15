@@ -76,10 +76,12 @@ from .oauth_protocol import (
     discover,
     encode,
     exchange_code,
+    is_loopback_host,
     parse_challenge,
     pkce_pair,
     refresh,
     register_client,
+    resource_matches,
     secret_auth_method,
     server_from_json,
     server_to_json,
@@ -108,6 +110,11 @@ FLOW_TTL_SECONDS = 600.0
 MAX_PENDING_FLOWS = 32
 #: An access token this close to its expiry is refreshed before it is used.
 EXPIRY_MARGIN_SECONDS = 60.0
+
+#: Why an add-on whose address was changed needs a new sign-in.
+ADDRESS_CHANGED_DETAIL = (
+    "The address of this add-on changed, so palaia removed its sign-in. Sign in again."
+)
 
 #: Record kinds in the secret store's sign-in table.
 CLIENT_RECORD = "client"
@@ -272,6 +279,38 @@ class UpstreamOAuth:
 
     def is_signed_in(self, key: str) -> bool:
         return self._load(key) is not None
+
+    def check_target(self, key: str, url: str) -> None:
+        """Refuse to send the sign-in of ``key`` to ``url`` unless ``url`` is
+        the server it was made for.
+
+        The token is bound to the resource it was asked for (RFC 8707): the
+        same origin, and a path the resource covers on a segment boundary
+        (:func:`~palaia_hub.upstream.oauth_protocol.resource_matches`). It
+        travels over HTTPS only, plain HTTP only to a server on this machine.
+        An address changed after the sign-in therefore never receives it.
+
+        Raises:
+            SignInNeededError: ``url`` is not that server, or not HTTPS.
+        """
+        stored = self._load(key)
+        if stored is None:
+            return
+        parts = urlsplit(url)
+        secure = parts.scheme == "https" or (
+            parts.scheme == "http" and is_loopback_host((parts.hostname or "").lower())
+        )
+        if not secure or not resource_matches(stored.resource, url):
+            logger.warning(
+                "did not send the sign-in of %r to %s: it was made for %s",
+                key,
+                f"{parts.scheme}://{parts.netloc}{parts.path}",
+                stored.resource,
+            )
+            raise SignInNeededError(
+                f"the sign-in was made for {stored.resource}, not for this address; "
+                "sign in again on the Add-ons page."
+            )
 
     # ------------------------------------------------------------ storage
 
@@ -592,6 +631,26 @@ class UpstreamOAuth:
         self._reasons[key] = "Signed out."
         return removed
 
+    def address_changed(self, key: str) -> bool:
+        """The address of ``key`` changed: drop its sign-in, its pending
+        sign-ins and the clients palaia registered there itself, so nothing
+        made for the old address is used for the new one. A client the
+        owner entered is kept: it is bound to its authorization server, not
+        to the address. Whether a sign-in was dropped."""
+        signed_in = self._store.delete_oauth_records(key, record=TOKENS_RECORD) > 0
+        for issuer, _when in self._store.oauth_issuers(key, CLIENT_RECORD):
+            registration = self._registration(key, issuer)
+            if registration is None or registration.source != "pre-registered":
+                self._store.delete_oauth_records(key, issuer=issuer, record=CLIENT_RECORD)
+        for state, flow in list(self._flows.items()):
+            if flow.key == key:
+                del self._flows[state]
+        self._step_up.pop(key, None)
+        self._reasons[key] = ADDRESS_CHANGED_DETAIL
+        if signed_in:
+            logger.info("dropped the sign-in to %r: its address changed", key)
+        return signed_in
+
     def forget(self, key: str) -> None:
         """The server is gone: drop everything kept for it."""
         self._store.delete_oauth_records(key)
@@ -742,6 +801,7 @@ class UpstreamOAuthAuth(httpx.Auth):
     async def async_auth_flow(
         self, request: httpx.Request
     ) -> AsyncGenerator[httpx.Request, httpx.Response]:
+        self._oauth.check_target(self._key, str(request.url))
         token = await self._oauth.access_token(self._key)
         request.headers["Authorization"] = f"Bearer {token}"
         response = yield request
@@ -760,6 +820,7 @@ class UpstreamOAuthAuth(httpx.Auth):
 
 
 __all__ = [
+    "ADDRESS_CHANGED_DETAIL",
     "CALLBACK_PATH",
     "FLOW_TTL_SECONDS",
     "LOOPBACK_REDIRECT_URI",

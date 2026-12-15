@@ -178,7 +178,8 @@ def parse_challenge(header_values: Sequence[str]) -> Challenge | None:
 # ------------------------------------------------------------ addresses
 
 
-def _is_loopback_host(host: str) -> bool:
+def is_loopback_host(host: str) -> bool:
+    """Whether ``host`` (lower case) names this machine."""
     if host == "localhost":
         return True
     try:
@@ -206,10 +207,10 @@ def check_endpoint(url: str, *, resource_url: str, what: str) -> str:
     if not host:
         raise OAuthError(f"the {what} {url!r} has no host.")
     resource_host = (urlsplit(resource_url).hostname or "").lower()
-    local_resource = _is_loopback_host(resource_host)
+    local_resource = is_loopback_host(resource_host)
     if parts.scheme == "https":
         pass
-    elif parts.scheme == "http" and local_resource and _is_loopback_host(host):
+    elif parts.scheme == "http" and local_resource and is_loopback_host(host):
         pass
     else:
         raise OAuthError(
@@ -893,6 +894,7 @@ __all__ = [
     "encode",
     "exchange_code",
     "fetch_challenge",
+    "is_loopback_host",
     "parse_challenge",
     "pkce_pair",
     "refresh",

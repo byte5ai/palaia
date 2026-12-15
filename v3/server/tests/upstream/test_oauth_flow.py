@@ -14,11 +14,13 @@ import time
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 
+import httpx
 import pytest
 from fastmcp import Client
 
 from palaia_hub.upstream.models import UpstreamConfig, UpstreamOAuthConfig
 from palaia_hub.upstream.oauth import (
+    ADDRESS_CHANGED_DETAIL,
     LOOPBACK_REDIRECT_URI,
     SignInNeededError,
     UnknownSignInError,
@@ -382,3 +384,92 @@ async def test_tokens_are_encrypted_and_outside_the_ordinary_secrets(
     assert fixture.issued
     for token in fixture.issued:
         assert token.encode() not in raw
+
+
+async def _sent_with_sign_in(oauth: UpstreamOAuth, url: str) -> list[httpx.Request]:
+    """What reaches ``url`` through the sign-in's auth: every request a mock
+    server saw, or ``SignInNeededError`` when nothing was sent."""
+    seen: list[httpx.Request] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={})
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(answer), auth=oauth.auth(KEY)
+    ) as client:
+        await client.post(url, json={})
+    return seen
+
+
+def _bind_to(oauth: UpstreamOAuth, resource: str) -> None:
+    """Rewrite the stored sign-in as if it had been made for ``resource``."""
+    stored = oauth._load(KEY)  # noqa: SLF001 - the stored resource is what is tested
+    assert stored is not None
+    stored.resource = resource
+    oauth._save(KEY, stored)  # noqa: SLF001
+
+
+async def test_the_token_goes_only_to_the_address_it_was_made_for(
+    oauth: UpstreamOAuth, fixture: OAuthFixture
+) -> None:
+    """RFC 8707: the sign-in is bound to its resource. Another port, host or
+    path never receives the owner's token, whatever the config now says."""
+    await _sign_in(oauth, fixture)
+    [sent] = await _sent_with_sign_in(oauth, fixture.mcp_url)
+    assert sent.headers["authorization"].startswith("Bearer ")
+
+    origin = fixture.mcp_url.rsplit("/", 1)[0]
+    port = int(origin.rsplit(":", 1)[1])
+    for elsewhere in (
+        f"http://127.0.0.1:{port + 1}/mcp",
+        "https://attacker.example/mcp",
+        f"{origin}/other",
+        f"{origin}/mcpx",
+    ):
+        with pytest.raises(SignInNeededError, match="sign in again"):
+            await _sent_with_sign_in(oauth, elsewhere)
+    assert oauth.is_signed_in(KEY)
+
+
+async def test_the_token_travels_over_https_only_but_on_this_machine(
+    oauth: UpstreamOAuth, fixture: OAuthFixture
+) -> None:
+    await _sign_in(oauth, fixture)
+
+    _bind_to(oauth, "https://notes.example/mcp")
+    for same in ("https://notes.example/mcp", "https://notes.example/mcp/session?x=1"):
+        [sent] = await _sent_with_sign_in(oauth, same)
+        assert sent.headers["authorization"].startswith("Bearer ")
+    for other in (
+        "https://notes.example:8443/mcp",
+        "https://notes.example/",
+        "http://notes.example/mcp",
+    ):
+        with pytest.raises(SignInNeededError):
+            await _sent_with_sign_in(oauth, other)
+
+    # A sign-in made for a plain-HTTP address elsewhere is never sent in clear text.
+    _bind_to(oauth, "http://notes.example/mcp")
+    with pytest.raises(SignInNeededError):
+        await _sent_with_sign_in(oauth, "http://notes.example/mcp")
+
+
+async def test_a_new_address_drops_the_sign_in_and_palaias_own_client(
+    oauth: UpstreamOAuth, fixture: OAuthFixture, secret_store: SecretStore
+) -> None:
+    """The owner's own client stays: it belongs to its authorization server."""
+    await _sign_in(oauth, fixture)
+    await oauth.start(KEY, fixture.mcp_url, scopes=[READ_SCOPE])
+    assert secret_store.oauth_issuers(KEY, "client")
+
+    assert oauth.address_changed(KEY) is True
+
+    assert not oauth.is_signed_in(KEY)
+    assert secret_store.oauth_issuers(KEY, "client") == []
+    assert oauth.state(KEY).detail == ADDRESS_CHANGED_DETAIL
+    assert oauth.address_changed(KEY) is False
+
+    await oauth.set_client(KEY, fixture.mcp_url, client_id="owner-client", client_secret=None)
+    oauth.address_changed(KEY)
+    assert [issuer for issuer, _ in secret_store.oauth_issuers(KEY, "client")] == [fixture.issuer]
