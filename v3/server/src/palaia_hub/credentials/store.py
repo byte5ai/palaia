@@ -28,7 +28,7 @@ from typing import Any
 
 from ..security.files import harden_directory, harden_sqlite_database
 from ..upstream.secrets import SecretStore, SecretStoreError
-from .models import Credential
+from .models import STORED, Credential
 
 DB_NAME = "credentials.sqlite3"
 #: Journal rows kept; the oldest are dropped beyond this.
@@ -128,14 +128,14 @@ class CredentialStore:
     def all(self) -> list[Credential]:
         with self._lock:
             rows = self._conn.execute("SELECT spec FROM credentials ORDER BY name").fetchall()
-        return [Credential.model_validate_json(row[0]) for row in rows]
+        return [Credential.model_validate_json(row[0], context=STORED) for row in rows]
 
     def get(self, name: str) -> Credential | None:
         with self._lock:
             row = self._conn.execute(
                 "SELECT spec FROM credentials WHERE name = ?", (name,)
             ).fetchone()
-        return Credential.model_validate_json(row[0]) if row else None
+        return Credential.model_validate_json(row[0], context=STORED) if row else None
 
     def require(self, name: str) -> Credential:
         credential = self.get(name)
@@ -163,7 +163,10 @@ class CredentialStore:
     def save(self, credential: Credential) -> Credential:
         """Replace a credential's shape (never its values)."""
         stored = credential.model_copy(update={"updated_at": time.time()})
-        stored = Credential.model_validate(stored.model_dump())
+        # Checked as a stored credential: what the owner changed was checked
+        # in full where it came in (``CredentialService.update``); a shape
+        # saved before a stricter check keeps saving (``models.STORED``).
+        stored = Credential.model_validate(stored.model_dump(), context=STORED)
         with self._lock, self._conn:
             cursor = self._conn.execute(
                 "UPDATE credentials SET spec = ? WHERE name = ?",

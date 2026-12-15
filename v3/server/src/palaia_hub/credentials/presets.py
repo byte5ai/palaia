@@ -29,7 +29,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from .models import Binding, EnvVar, HeaderForm, QueryForm, ValueField
+from .models import Binding, Credential, EnvVar, HeaderForm, QueryForm, ValueField
 
 
 def single_placeholder(name: str) -> str:
@@ -42,13 +42,19 @@ def pair_placeholders(name: str) -> tuple[str, str]:
     return f"palaia-{name}", "palaia"
 
 
-def placeholder_markers(name: str) -> tuple[str, ...]:
-    """Strings that, found in a request, show it was meant for ``name``.
+def field_placeholders(credential: Credential) -> dict[str, str]:
+    """What stands in for each of ``credential``'s values on a device.
 
-    Used to choose between two credentials bound to the same host and path.
+    A Higgsfield key pair: ``palaia-<name>`` for the key ID and ``palaia``
+    for the secret; any other credential has one value, ``palaia:<name>``.
+    Filled into the credential's forms, these are exactly what a program
+    that read the placeholders sends, so the gateway can tell which of two
+    credentials on one host a request was meant for.
     """
-    first, _ = pair_placeholders(name)
-    return (single_placeholder(name), f"{first}:")
+    if credential.preset == "higgsfield" and len(credential.fields) == 2:
+        first, second = pair_placeholders(credential.name)
+        return {credential.fields[0].key: first, credential.fields[1].key: second}
+    return {f.key: single_placeholder(credential.name) for f in credential.fields}
 
 
 @dataclass(frozen=True, slots=True)
@@ -163,6 +169,7 @@ def preset_binding(
     path_prefixes: list[str] | None,
     header_name: str | None,
     query_param: str | None = None,
+    private_network: bool = False,
 ) -> Binding:
     """The binding a preset gives, with the owner's hosts, paths, header or parameter."""
     headers = list(preset.headers)
@@ -176,6 +183,7 @@ def preset_binding(
         path_prefixes=list(path_prefixes) if path_prefixes else ["/"],
         headers=headers,
         query=query,
+        private_network=private_network,
     )
 
 
@@ -189,8 +197,8 @@ def preset_env(preset: Preset, name: str, env_names: list[str] | None) -> list[E
 __all__ = [
     "PRESETS",
     "Preset",
+    "field_placeholders",
     "pair_placeholders",
-    "placeholder_markers",
     "preset_binding",
     "preset_env",
     "single_placeholder",

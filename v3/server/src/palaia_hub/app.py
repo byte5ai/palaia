@@ -1225,7 +1225,9 @@ def create_app(
     # profiles whose credential tools come or go.
     if credential_service is not None:
         app.include_router(build_credentials_router(credential_service))
-        app.include_router(build_gateway_router(credential_service))
+        app.include_router(
+            build_gateway_router(credential_service, mark_failures=config.mode in ("cloud", "open"))
+        )
         if dynamic_gateway is not None:
             credential_service.on_profiles_changed = dynamic_gateway.rebuild_profiles
             credential_service.profile_verified = dynamic_gateway.verifies
