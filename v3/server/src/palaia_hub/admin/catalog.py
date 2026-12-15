@@ -34,6 +34,7 @@ from ..automations.routes import (
     UpdateAutomationRequest,
 )
 from ..automations.routes import SetEnabledRequest as AutomationEnabledRequest
+from ..consolidation.models import ConsolidationSettings
 from ..credentials.api import CreateCredentialRequest
 from ..dashboard_api import CreateVaultRequest, PromoteRequest, ReviewDecisionRequest
 from ..gateway.api import (
@@ -639,6 +640,7 @@ IMPORT_CREATE = RouteRef("POST", "/api/vaults/{vault_key}/import/jobs")
 IMPORT_UPLOAD = RouteRef("PUT", "/api/import/jobs/{job_id}/upload")
 IMPORT_PREVIEW = RouteRef("POST", "/api/import/jobs/{job_id}/preview")
 IMPORT_START = RouteRef("POST", "/api/import/jobs/{job_id}/start")
+CONSOLIDATION_STATUS = RouteRef("GET", "/api/vaults/{vault}/consolidation")
 IMPORT_JOB = RouteRef("GET", "/api/import/jobs/{job_id}")
 #: How long the tool waits for a preview or an import before it answers
 #: with the job as it stands (the import itself goes on in the hub).
@@ -710,8 +712,13 @@ def memories_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
 
     async def import_apply(context: CallContext, arguments: dict[str, Any]) -> Any:
         job_id = await uploaded_job(context, arguments)
+        answer = arguments.get("consolidation")
         await context.route(
-            IMPORT_START.method, IMPORT_START.path, path_params={"job_id": job_id}, json_body={}
+            IMPORT_START.method,
+            IMPORT_START.path,
+            path_params={"job_id": job_id},
+            query={"consolidation": answer} if answer else None,
+            json_body={},
         )
         job = await settled(context, job_id)
         if job["state"] == "failed":
@@ -729,10 +736,30 @@ def memories_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
         job = await settled(context, job_id)
         if job.get("error"):
             raise AdminToolError(str(job["error"]))
-        return (
+        text = (
             f"import into memory {_quoted(arguments['vault_key'])} what this zip holds. "
             f"The dry run found: {job.get('preview_counts')}"
         )
+        # SPEC-702: the import asks whether palaia tidies the memory up after it.
+        status = await context.maybe(
+            CONSOLIDATION_STATUS.method,
+            CONSOLIDATION_STATUS.path,
+            path_params={"vault": arguments["vault_key"]},
+        )
+        if isinstance(status, dict) and not arguments.get("consolidation"):
+            need = (
+                "it is required: this memory has no setting yet"
+                if not status.get("answered")
+                else f"without one the memory's setting ({status['settings']['mode']}) applies"
+            )
+            text += (
+                ". Also ask the user, in their language, whether palaia should tidy the "
+                "memory up after the import (merge duplicates, file the imported notes, mark "
+                "outdated ones as superseded; nothing is deleted, every change can be undone) "
+                "and pass the answer as consolidation: off, suggest or auto ("
+                f"{need}). Never answer for the user"
+            )
+        return text
 
     import_parameters = object_schema(
         {
@@ -751,6 +778,15 @@ def memories_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
                 "description": "Import as notes (default) or into the memory's inbox.",
             },
             "filename": string_param("The zip's file name, for the report."),
+            "consolidation": {
+                "type": "string",
+                "enum": ["off", "suggest", "auto"],
+                "description": (
+                    "The user's answer whether palaia tidies the memory up after the "
+                    "import (SPEC-702). Ask the user; never answer for them. Required "
+                    "while the memory has no consolidation setting yet."
+                ),
+            },
             CONFIRM_ARG: CONFIRM_SCHEMA,
         },
         ["vault_key", "zip_base64"],
@@ -830,6 +866,67 @@ def memories_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
             confirm="always",
             preview=import_preview,
             secret_args=frozenset({"zip_base64"}),
+        ),
+        # SPEC-702: consolidation, the same as Memories › Consolidation.
+        route_tool(
+            "palaia_memory_consolidation_status",
+            "memories",
+            "A memory's consolidation: its setting (whether, when and with which model "
+            "palaia tidies it up), whether a run is going, and the last run.",
+            CONSOLIDATION_STATUS.method,
+            CONSOLIDATION_STATUS.path,
+            params={"vault": "The memory."},
+            read_only=True,
+        ),
+        route_tool(
+            "palaia_memory_consolidation_set",
+            "memories",
+            "Set whether, when and with which model palaia tidies a memory up: mode "
+            "off, suggest (proposals in the review queue) or auto; after_import; a daily "
+            "or weekly schedule. Replaces the whole setting; only with the user's go.",
+            "PUT",
+            CONSOLIDATION_STATUS.path,
+            body=ConsolidationSettings,
+            params={"vault": "The memory."},
+        ),
+        route_tool(
+            "palaia_memory_consolidation_run",
+            "memories",
+            "Tidy a memory up now, in its consolidation mode. Runs in the background; "
+            "refused while its consolidation is off or not set.",
+            "POST",
+            "/api/vaults/{vault}/consolidation/run",
+            params={"vault": "The memory."},
+        ),
+        route_tool(
+            "palaia_memory_consolidation_runs",
+            "memories",
+            "A memory's consolidation runs, newest first, each with its changes.",
+            "GET",
+            "/api/vaults/{vault}/consolidation/runs",
+            params={"vault": "The memory."},
+            read_only=True,
+        ),
+        route_tool(
+            "palaia_memory_consolidation_undo",
+            "memories",
+            "Undo every change of one consolidation run. Refused, changing nothing, when a "
+            "note it changed was edited since.",
+            "POST",
+            "/api/consolidation/runs/{run_id}/undo",
+            params={"run_id": "The run's id, from palaia_memory_consolidation_runs."},
+        ),
+        route_tool(
+            "palaia_memory_consolidation_undo_change",
+            "memories",
+            "Undo one change of a consolidation run. Refused, changing nothing, when its "
+            "note was edited since.",
+            "POST",
+            "/api/consolidation/runs/{run_id}/changes/{index}/undo",
+            params={
+                "run_id": "The run's id, from palaia_memory_consolidation_runs.",
+                "index": "The change's index in the run (from 0).",
+            },
         ),
     ]
 

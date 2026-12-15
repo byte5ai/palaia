@@ -1,0 +1,200 @@
+/**
+ * The setup's tidy-up step (SPEC-702 "The user decides"): per memory nobody
+ * answered for yet — usually the one just created — whether and when it is
+ * tidied up, and which model judges. "Don't tidy up" is an answer; there is
+ * no skipping, because palaia changes nothing in a memory before it knows
+ * what the person wants. The answer is saved even while no model is chosen.
+ */
+import { useEffect, useState } from "react";
+
+import { Button } from "../../components/Button";
+import { Callout } from "../../components/Callout";
+import { StepperPanel } from "../../components/Stepper";
+import type {
+  ConsolidationAnswer,
+  ConsolidationSchedule,
+  ConsolidationStatus,
+  SetupStatus,
+} from "../../lib/api/client";
+import { api } from "../../lib/api/client";
+import { describeApiError } from "../../lib/errors";
+import { useLocale, useMessages } from "../../lib/i18n";
+import { ArrowRightIcon } from "../../shell/icons";
+import { ModeChoice, WhenFields } from "../consolidation/ConsolidationChoice";
+import { consolidationStepMessages } from "./ConsolidationStep.messages";
+
+interface Draft {
+  mode: ConsolidationAnswer | null;
+  after_import: boolean;
+  schedule: ConsolidationSchedule;
+}
+
+function startDraft(status: ConsolidationStatus): Draft {
+  const { mode, schedule } = status.settings;
+  return {
+    mode: mode === "unset" ? null : mode,
+    // A memory that is tidied up after an import is the usual wish; the
+    // person can untick it right here.
+    after_import: true,
+    schedule,
+  };
+}
+
+export function ConsolidationStep({
+  status,
+  onDone,
+}: {
+  status: SetupStatus;
+  onDone: () => Promise<void>;
+}) {
+  const t = useMessages(consolidationStepMessages);
+  const locale = useLocale();
+  const keys = status.consolidation_unanswered ?? [];
+  const wanted = keys.join("\n");
+  const [loaded, setLoaded] = useState<Record<string, ConsolidationStatus>>({});
+  const [drafts, setDrafts] = useState<Record<string, Draft>>({});
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!wanted) return;
+    let cancelled = false;
+    Promise.all(
+      wanted.split("\n").map(async (key) => [key, await api.getConsolidation(key)] as const),
+    )
+      .then((answers) => {
+        if (cancelled) return;
+        setLoaded((before) => ({ ...before, ...Object.fromEntries(answers) }));
+        setDrafts((before) => {
+          const next = { ...before };
+          for (const [key, answer] of answers) next[key] ??= startDraft(answer);
+          return next;
+        });
+        setLoadError(null);
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) setLoadError(describeApiError(err, locale));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [wanted, attempt, locale]);
+
+  if (keys.length === 0) {
+    return (
+      <StepperPanel
+        title={t.answeredTitle}
+        description={t.answeredText}
+        primary={
+          <Button variant="primary" size="lg" onClick={() => void onDone()}>
+            {t.continue}
+            <ArrowRightIcon className="icon--sm" />
+          </Button>
+        }
+      />
+    );
+  }
+
+  const title = keys.length === 1 ? t.titleOne(keys[0]!) : t.titleMany;
+  const ready = keys.every((key) => loaded[key] && drafts[key]);
+  const answered = ready && keys.every((key) => drafts[key]!.mode !== null);
+  const first = loaded[keys[0]!];
+
+  function patch(key: string, change: Partial<Draft>) {
+    setDrafts((before) => ({ ...before, [key]: { ...before[key]!, ...change } }));
+  }
+
+  async function save() {
+    setBusy(true);
+    setError(null);
+    try {
+      for (const key of keys) {
+        const draft = drafts[key]!;
+        const current = loaded[key]!.settings;
+        const mode = draft.mode!;
+        await api.putConsolidation(
+          key,
+          mode === "off"
+            ? {
+                ...current,
+                mode,
+                after_import: false,
+                schedule: { ...current.schedule, kind: "off", weekday: null },
+              }
+            : { ...current, mode, after_import: draft.after_import, schedule: draft.schedule },
+        );
+      }
+      await onDone();
+    } catch (err) {
+      setError(describeApiError(err, locale));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <StepperPanel
+      title={title}
+      description={t.description}
+      primary={
+        <Button variant="primary" size="lg" loading={busy} disabled={!answered} onClick={() => void save()}>
+          {t.save}
+          <ArrowRightIcon className="icon--sm" />
+        </Button>
+      }
+    >
+      <div className="stack stack--4">
+        {loadError ? (
+          <Callout
+            tone="error"
+            title={t.loadFailed}
+            role="alert"
+            actions={
+              <Button
+                size="sm"
+                onClick={() => {
+                  setLoadError(null);
+                  setAttempt((n) => n + 1);
+                }}
+              >
+                {t.tryAgain}
+              </Button>
+            }
+          >
+            <p>{loadError}</p>
+          </Callout>
+        ) : null}
+        {keys.map((key) => {
+          const draft = drafts[key];
+          if (!draft) return null;
+          return (
+            <div key={key} className="stack stack--4">
+              {keys.length > 1 ? <h2 className="t-strong">{t.memoryHeading(key)}</h2> : null}
+              <ModeChoice
+                label={keys.length > 1 ? t.memoryHeading(key) : title}
+                value={draft.mode}
+                onChange={(mode) => patch(key, { mode })}
+              />
+              {draft.mode !== null && draft.mode !== "off" ? (
+                <WhenFields
+                  afterImport={draft.after_import}
+                  schedule={draft.schedule}
+                  onChange={(when) => patch(key, when)}
+                />
+              ) : null}
+            </div>
+          );
+        })}
+        {first ? <p className="t-sm t-muted">{t.modelLine(first.model_label)}</p> : null}
+        {first && !first.model_active ? (
+          <Callout tone="info" title={t.noModelTitle}>
+            <p>{t.noModelText}</p>
+          </Callout>
+        ) : null}
+        {error ? <p className="field__error">{error}</p> : null}
+      </div>
+    </StepperPanel>
+  );
+}

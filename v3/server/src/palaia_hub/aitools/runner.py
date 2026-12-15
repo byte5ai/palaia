@@ -320,6 +320,8 @@ def build_curator_model_runner(
     tokens: TokenStore | None,
     scopes: Callable[[], Sequence[str]],
     default_enabled: bool | None = None,
+    profile: str = CURATOR_PROFILE_PATH,
+    token_name: str = "curator",
 ) -> ModelSessionRunner:
     """The curator's :class:`ModelSessionRunner`, from the hub's config.
 
@@ -330,6 +332,9 @@ def build_curator_model_runner(
         default_enabled: overrides ``curator.enabled`` for the old default
             command — the ``palaia curator run`` command passes ``True``,
             since running it is itself the request.
+        profile / token_name: the gateway profile sessions use and the name
+            their short-lived token carries — consolidation (SPEC-702) passes
+            its own read-only profile.
     """
     settings = config.curator
     timeout = settings.session_timeout
@@ -343,7 +348,7 @@ def build_curator_model_runner(
         api = ApiSessionRunner(lambda: selection.current.api, key_provider, ledger, timeout=timeout)
     return ModelSessionRunner(
         selection=selection,
-        profile=CURATOR_PROFILE_PATH,
+        profile=profile,
         local_base_url=config.curator_endpoint(),
         helper_base_url=helper_hub_url(),
         helper=HelperSessionRunner(client, chosen_tool, timeout=timeout),
@@ -354,6 +359,7 @@ def build_curator_model_runner(
         tokens=tokens,
         scopes=scopes,
         timeout=timeout,
+        token_name=token_name,
     )
 
 

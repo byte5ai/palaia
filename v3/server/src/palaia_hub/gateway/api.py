@@ -48,8 +48,8 @@ from ..oauth.verifier import build_profile_auth, oauth_client_connected_hook
 from ..state import StateError, Transaction
 from .build import GatewayConfigError
 from .config import (
-    CURATOR_PROFILE_PATH,
     DEFAULT_GATEWAY_PROFILE,
+    MODEL_SESSION_PROFILE_PATHS,
     GatewayConfig,
     ProfileConfig,
     VaultMountConfig,
@@ -59,10 +59,11 @@ from .generations import GenerationsLocked
 from .naming import sanitize_tool_name
 from .settings_bridge import persist_gateway_settings, stage_gateway_settings
 
-# `CURATOR_PROFILE_PATH` is imported from `.config` (not from
-# `palaia_hub.curator.profile`): this module has no other reason to pull in
-# the curator package, and the path itself is what matters here — protecting
-# it from the generic CRUD below, see the module docstring.
+# `MODEL_SESSION_PROFILE_PATHS` (the curator's and consolidation's profiles)
+# is imported from `.config` (not from the curator or consolidation
+# packages): this module has no other reason to pull them in, and the paths
+# themselves are what matters here — protecting them from the generic CRUD
+# below, see the module docstring.
 
 
 class GatewayProfileOut(BaseModel):
@@ -272,7 +273,7 @@ async def _out(profile: ProfileConfig, dynamic_gateway: DynamicGateway) -> Gatew
         semantic_routing=profile.semantic_routing,
         tool_count=tool_count,
         upstreams=list(profile.upstreams),
-        managed=profile.path == CURATOR_PROFILE_PATH,
+        managed=profile.path in MODEL_SESSION_PROFILE_PATHS,
         generation=dynamic_gateway.generation_id(profile.path),
     )
 
@@ -383,7 +384,7 @@ def build_gateway_profiles_router(
         # identities do (SPEC-305 deliverable #1). One write path keeps a
         # vault-identity edit and a profile edit from clobbering each other's
         # config.yaml section.
-        profiles = [p for p in gateway_config.profiles if p.path != CURATOR_PROFILE_PATH]
+        profiles = [p for p in gateway_config.profiles if p.path not in MODEL_SESSION_PROFILE_PATHS]
         return GatewaySettings(
             vaults=[
                 GatewayVaultSettings(
@@ -424,11 +425,11 @@ def build_gateway_profiles_router(
             publish_event(event_bus, event, origin="gateway", data=data)
 
     def _require_editable(profile_path: str) -> None:
-        if profile_path == CURATOR_PROFILE_PATH:
+        if profile_path in MODEL_SESSION_PROFILE_PATHS:
             raise HTTPException(
                 status_code=400,
                 detail=(
-                    "the curator profile is managed automatically from "
+                    f"the {profile_path} profile is managed automatically from "
                     "`curator:` settings, not through this API. Fix: edit "
                     "config.yaml's `curator:` section, or add a vault through "
                     "the wizard (it joins the curator profile on its own)."

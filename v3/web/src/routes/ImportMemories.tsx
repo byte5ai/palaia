@@ -37,12 +37,19 @@ import {
   PageHeader,
   Table,
 } from "../components";
-import type { ImportJob, ImportReport, ImportSources, VaultSummary } from "../lib/api/client";
+import type {
+  ConsolidationAnswer,
+  ImportJob,
+  ImportReport,
+  ImportSources,
+  VaultSummary,
+} from "../lib/api/client";
 import { ApiError, api } from "../lib/api/client";
 import { crc32 } from "../lib/crc32";
 import { describeApiError } from "../lib/errors";
 import { browserLocale, type Locale, useLocale, useMessages } from "../lib/i18n";
 import { LocaleProvider } from "../lib/LocaleProvider";
+import { ModeChoice } from "./consolidation/ConsolidationChoice";
 import { importMessages } from "./ImportMemories.messages";
 import "./memories.css";
 
@@ -83,6 +90,17 @@ interface LoadedReport {
   report: ImportReport;
 }
 
+interface TidyState {
+  vault: string;
+  /** The memory's setting: `unset` when nobody answered yet; `null` when
+   * unknown (a hub without consolidation). */
+  standing: "unset" | ConsolidationAnswer | null;
+  /** The answer for this import; `null` until given. */
+  tidy: ConsolidationAnswer | null;
+  /** Whether the hub has the question at all. */
+  asked: boolean;
+}
+
 interface Choices {
   vaults: VaultSummary[];
   sources: ImportSources;
@@ -102,6 +120,8 @@ function ImportScreen() {
   const [loaded, setLoaded] = useState<LoadedReport | null>(null);
   const [uploaded, setUploaded] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
+  /** SPEC-702: the question "after this import" for one memory. */
+  const [tidyState, setTidyState] = useState<TidyState | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   /** Why the last status request failed; the screen asks again (issue 924). */
   const [pollProblem, setPollProblem] = useState<string | null>(null);
@@ -148,6 +168,32 @@ function ImportScreen() {
       cancelled = true;
     };
   }, [vault]);
+
+  // The question "after this import" starts at the memory's own setting;
+  // an unanswered memory (and a failed read) starts with nothing chosen.
+  useEffect(() => {
+    if (!vault) return;
+    let cancelled = false;
+    api
+      .getConsolidation(vault)
+      .then((answer) => {
+        if (cancelled) return;
+        const mode = answer.settings.mode;
+        setTidyState({ vault, standing: mode, tidy: mode === "unset" ? null : mode, asked: true });
+      })
+      .catch((err: unknown) => {
+        // A hub that does not know consolidation has no question to ask;
+        // any other failure still asks, so nothing is answered for the person.
+        if (!cancelled && err instanceof ApiError && err.status === 404) {
+          setTidyState({ vault, standing: null, tidy: null, asked: false });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [vault]);
+  const { tidy, standing, asked } =
+    tidyState?.vault === vault ? tidyState : { tidy: null, standing: null, asked: true };
 
   // The job shown is the chosen memory's; its report is the one loaded for
   // its present state (the apply's once done, else the last preview's).
@@ -296,7 +342,9 @@ function ImportScreen() {
     setBusy(true);
     setProblem(null);
     try {
-        setJob(await api.startImportJob(job.id));
+      // A continued import keeps the answer its job already holds.
+      const answer = job.state === "failed" ? (job.consolidation ?? tidy) : tidy;
+      setJob(await api.startImportJob(job.id, asked && answer ? answer : undefined));
     } catch (err) {
       setProblem(describeApiError(err, locale));
     } finally {
@@ -480,9 +528,30 @@ function ImportScreen() {
           sourceLabel={labels.get(report.source) ?? report.source}
           actions={
             report.created > 0 ? (
-              <Button variant="primary" disabled={busy} onClick={() => void start()}>
-                {t.importButton(report.created)}
-              </Button>
+              <div className="stack stack--4 grow">
+                {asked ? (
+                  <div className="stack stack--2">
+                    <h2 className="t-strong">{t.tidyQuestion}</h2>
+                    <ModeChoice
+                      label={t.tidyQuestion}
+                      value={tidy}
+                      disabled={busy}
+                      onChange={(answer) => setTidyState({ vault, standing, tidy: answer, asked })}
+                    />
+                    {standing === "unset" ? <p className="t-sm t-muted">{t.tidyStanding}</p> : null}
+                  </div>
+                ) : null}
+                <div className="row">
+                  <Button
+                    variant="primary"
+                    disabled={busy || (asked && tidy === null)}
+                    onClick={() => void start()}
+                  >
+                    {t.importButton(report.created)}
+                  </Button>
+                  {asked && tidy === null ? <span className="t-sm t-muted">{t.tidyRequired}</span> : null}
+                </div>
+              </div>
             ) : (
               <p className="t-muted">{t.nothingNew}</p>
             )

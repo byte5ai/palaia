@@ -93,7 +93,7 @@ from ..config import HubConfig, config_file_path
 from ..events import EventBus
 from ..events.schema import Envelope
 from ..gateway.build import GatewayConfigError
-from ..gateway.config import CURATOR_PROFILE_PATH
+from ..gateway.config import MODEL_SESSION_PROFILE_PATHS
 from ..gateway.dynamic import DynamicGateway
 from ..gateway.settings_bridge import persist_gateway_settings, snapshot_gateway_settings
 from ..startup import report_problem
@@ -1321,7 +1321,7 @@ class InstallService:
         """Refuse a profile list :meth:`_mount_on` would refuse — before
         anything has been registered (issue #351)."""
         for path in profile_paths:
-            if path == CURATOR_PROFILE_PATH:
+            if path in MODEL_SESSION_PROFILE_PATHS:
                 raise HTTPException(
                     status_code=400,
                     detail=(

@@ -35,6 +35,9 @@ registry, :func:`palaia_hub.app.create_app`):
 * ``POST /api/import/jobs/{id}/preview`` / ``/start`` — the dry run and the
   apply, both in the background; poll the job. ``?source=`` changes the
   source first (the user's pick after a preview found several candidates).
+  ``/start?consolidation=off|suggest|auto`` answers SPEC-702's question for
+  this import; a memory with no consolidation setting refuses the start
+  (409) without one.
 * ``GET /api/import/jobs/{id}/report?kind=preview|apply`` — the full
   report, the same JSON the CLI prints with ``--json`` and the MCP tools
   return (:class:`~palaia_hub.gateway.vault_protocol.ImportReportResult`).
@@ -57,6 +60,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
+from .consolidation.service import ConsolidationService, ConsolidationUnanswered
 from .gateway.vault_protocol import ImportReportResult
 from .importers import IMPORT_INPUT_ERRORS, sources
 from .importers.items import ImportLimitError
@@ -158,9 +162,18 @@ class UploadOut(BaseModel):
     chunks: list[UploadChunkOut]
 
 
-def build_import_router(jobs: ImportJobManager) -> APIRouter:
-    """The import routes, bound to the hub's import jobs."""
+def build_import_router(
+    jobs: ImportJobManager, *, consolidation: ConsolidationService | None = None
+) -> APIRouter:
+    """The import routes, bound to the hub's import jobs.
+
+    With ``consolidation`` (SPEC-702), starting an import asks the
+    consolidation question first: ``?consolidation=off|suggest|auto``
+    answers it for this import; a memory nobody answered for refuses the
+    start (409) until it is answered, and takes the answer as its setting.
+    """
     router = APIRouter(tags=["dashboard"])
+    consolidation_service = consolidation
 
     def http_error(exc: Exception) -> HTTPException:
         if isinstance(exc, UnknownImportJobError | VaultNotFoundError):
@@ -279,11 +292,27 @@ def build_import_router(jobs: ImportJobManager) -> APIRouter:
         response_model=ImportJobOut,
         responses={507: {"description": "not enough free disk space"}},
     )
-    async def start_job(job_id: str, source: str = "") -> ImportJobOut:
+    async def start_job(job_id: str, source: str = "", consolidation: str = "") -> ImportJobOut:
+        answer: str | None = consolidation.strip() or None
+        if consolidation_service is not None:
+            try:
+                vault = jobs.get(job_id).vault
+                answer = consolidation_service.require_import_answer(vault, answer)
+            except UnknownImportJobError as exc:
+                raise http_error(exc) from exc
+            except ConsolidationUnanswered as exc:
+                raise HTTPException(status_code=409, detail=str(exc)) from exc
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
         try:
-            return ImportJobOut.of(await jobs.start_apply(job_id, source=source.strip() or None))
+            job = await jobs.start_apply(
+                job_id, source=source.strip() or None, consolidation=answer
+            )
         except caller_errors as exc:
             raise http_error(exc) from exc
+        if consolidation_service is not None:
+            consolidation_service.record_import_answer(job.vault, job.consolidation)  # type: ignore[arg-type]
+        return ImportJobOut.of(job)
 
     @router.get("/api/import/jobs/{job_id}/report", response_model=ImportReportResult)
     async def job_report(

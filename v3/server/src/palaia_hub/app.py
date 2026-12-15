@@ -48,6 +48,8 @@ from .backup_schedule import BackupLedger, BackupScheduler
 from .backup_targets import EVENT_ORIGIN as BACKUP_EVENT_ORIGIN
 from .backup_targets import build_targets as build_backup_targets
 from .config import HubConfig, config_file_path, load_config, palaia_home
+from .consolidation.api import build_consolidation_router
+from .consolidation.service import ConsolidationService
 from .credentials.api import build_credentials_router
 from .credentials.http import build_gateway_router
 from .credentials.service import CredentialService
@@ -197,6 +199,7 @@ def create_app(
     admin_toolkit: AdminToolkit | None = None,
     update_service: UpdateService | None = None,
     credential_service: CredentialService | None = None,
+    consolidation: ConsolidationService | None = None,
 ) -> FastAPI:
     """Build the hub's ASGI app.
 
@@ -412,6 +415,10 @@ def create_app(
             stored token waking the bot's poller through the
             ``/api/secrets`` change hook. Omitted (the default), the hub has
             no Telegram surface at all.
+        consolidation: memory consolidation (SPEC-702): its schedule starts
+            and stops with this app, its routes are mounted, the setup
+            status reports memories nobody answered for, and the import's
+            start asks for an answer. Omitted, none of that exists.
         extra_routers: further ``/api`` routers the caller built itself —
             SPEC-701's AI tools and model surface
             (:func:`palaia_hub.aitools.api.build_ai_tools_router`), which
@@ -723,6 +730,8 @@ def create_app(
             tasks.append(asyncio.create_task(automation_dispatcher.run_forever()))
         if curator is not None:
             await curator.start()
+        if consolidation is not None:
+            consolidation.start_schedule()
         # SPEC-302: the first external-server probe pass runs here, in the
         # background — after the gateway has already mounted every profile,
         # so a hub whose upstream is unreachable still starts instantly and
@@ -781,6 +790,8 @@ def create_app(
             await stop_background_tasks(tasks)
             if curator is not None:
                 await curator.aclose()
+            if consolidation is not None:
+                await consolidation.aclose()
             # Stop probing before the gateway goes away, then reap every
             # upstream connection — for a `stdio` upstream that is what
             # kills its child process (SPEC-302 acceptance: "process reaped
@@ -1032,6 +1043,9 @@ def create_app(
             event_bus=event_bus,
             problems=STARTUP_PROBLEMS,
             problem_pages=STARTUP_PROBLEM_PAGES,
+            consolidation_unanswered=(
+                consolidation.unanswered if consolidation is not None else None
+            ),
         )
     )
 
@@ -1113,11 +1127,16 @@ def create_app(
                 curator=curator_wiring,
                 event_bus=event_bus,
                 attribution=client_attribution(token_store),
+                consolidation=consolidation,
             )
         )
         # Issue #739, #782: the dashboard's import, as resumable jobs.
         if import_jobs is not None:
-            app.include_router(build_import_router(import_jobs))
+            app.include_router(build_import_router(import_jobs, consolidation=consolidation))
+
+    # SPEC-702: memory consolidation — settings, run now, journal, undo.
+    if consolidation is not None:
+        app.include_router(build_consolidation_router(consolidation))
 
     # SPEC-301 deliverable #2: the runtime profile-editor REST surface.
     # Needs a live gateway to apply an edit to and `home` to persist it to

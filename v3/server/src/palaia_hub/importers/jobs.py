@@ -114,11 +114,14 @@ and what to do; nothing half-written stays behind.
 them (``items_from_directory(..., lazy=True)``), so the job holds no file's
 content, whatever the size of the export.
 
-**Consolidation** (issue #782 item 5, SPEC-702): asking the user whether
-and when consolidation runs on the imported notes is part of the job
-(:attr:`ImportJob.consolidation`), but SPEC-702 is not implemented yet; the
-field is carried and reported and nothing acts on it. When consolidation
-ships, it reads the answer from here.
+**Consolidation** (issue #782 item 5, SPEC-702): the user's answer to
+"tidy this memory up after the import?" is part of the job
+(:attr:`ImportJob.consolidation`: ``off``, ``suggest`` or ``auto``; ``None``
+when the memory's own setting decides). When an apply ends ``done``,
+:attr:`ImportJobManager.on_done` hears of it — the hub's consolidation
+service, which runs once if the answer (or the memory's ``after_import``
+setting) says so. A job resumed after a restart reports its end the same
+way.
 """
 
 from __future__ import annotations
@@ -256,9 +259,9 @@ class ImportJob:
     exported_at: str | None = None
     destination: Destination | None = None
     options: dict[str, str] = field(default_factory=dict)
-    #: The user's answer to "should consolidation run on these notes, and
-    #: when" (issue #782 item 5). SPEC-702 is not implemented yet: carried,
-    #: never acted on.
+    #: The user's answer to "should consolidation run on these notes"
+    #: (issue #782 item 5, SPEC-702): ``off``, ``suggest`` or ``auto``;
+    #: ``None`` leaves it to the memory's own setting.
     consolidation: str | None = None
     created_at: str = ""
     updated_at: str = ""
@@ -483,6 +486,9 @@ class ImportJobManager:
         self.root = Path(root)
         self._engine_for = engine_for
         self._notify = notify
+        #: Called with a job whose apply just ended ``done`` (SPEC-702: the
+        #: consolidation run after an import). Set by the hub's assembly.
+        self.on_done: Callable[[ImportJob], None] | None = None
         self.limits = limits
         self.batch_size = batch_size
         self._free_bytes = free_bytes or (lambda path: shutil.disk_usage(path).free)
@@ -1189,6 +1195,11 @@ class ImportJobManager:
             job.state = "done"
             job.finished_at = _now()
             self._save(job)
+            if self.on_done is not None:
+                try:
+                    self.on_done(job)
+                except Exception:  # noqa: BLE001 - a listener never fails the import
+                    logger.exception("import job %s: the done listener failed", job.id)
         except asyncio.CancelledError:
             # The hub is stopping: an apply resumes at the next start, a
             # preview is asked for again.

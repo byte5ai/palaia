@@ -163,25 +163,87 @@ proposal (format spec §8) instead of applying.
 6. Docs page (what it does, what it never does, how to undo, what it costs).
 
 ## Acceptance criteria
-- [ ] a fresh memory is `unset`; no consolidation code path writes to it
+- [x] a fresh memory is `unset`; no consolidation code path writes to it
       (test over every trigger)
-- [ ] onboarding cannot be finished without an answer; dashboard import,
+- [x] onboarding cannot be finished without an answer; dashboard import,
       MCP apply and non-interactive CLI import refuse while `unset` and no
       answer is given (table-driven test over the three transports)
-- [ ] check matrix: a plan that drops an observation, a relation or a
+- [x] check matrix: a plan that drops an observation, a relation or a
       source line, breaks a link, deletes, touches a locked, human-edited
       (with `include_human_notes: no`), `inbox/`, `review/`, `meta/` or
       out-of-group note, or exceeds the cap is rejected and changes nothing
-- [ ] the model's session has no write tool (profile test) and its free
+- [x] the model's session has no write tool (profile test) and its free
       text is ignored; only the typed plan is applied
-- [ ] undo restores pre-images and old permalinks; undo after a newer edit
+- [x] undo restores pre-images and old permalinks; undo after a newer edit
       refuses without changing anything
-- [ ] an unchanged memory: a scheduled run makes no model call
-- [ ] e2e with a scripted fake runner: import with duplicates → `auto` run
+- [x] an unchanged memory: a scheduled run makes no model call
+- [x] e2e with a scripted fake runner: import with duplicates → `auto` run
       → merged notes, all facts present, links resolve, journal lists the
       changes → undo → original state
-- [ ] `suggest` mode writes proposals instead of applying (same fixtures)
-- [ ] real-runner smoke test behind an env flag, excluded from CI
+- [x] `suggest` mode writes proposals instead of applying (same fixtures)
+- [x] real-runner smoke test behind an env flag, excluded from CI
+
+## As built (issue #786)
+
+Where the build differs from or settles what is written above:
+
+- **Code.** `palaia_hub/consolidation/`: `models` (settings, plan, journal
+  records), `store` (SQLite `consolidation.db` in the hub's home; a memory
+  without a row is `unset`, so existing memories need no migration),
+  `candidates`, `prompt`, `checks`, `apply` (journal, undo), `service`
+  (runs, triggers, schedule, events), `profile` (the read-only profile's
+  guard), `api` (REST), `wiring` (assembly in `serve.py`), `cli`.
+- **Profile.** The gateway profile `consolidation` sits next to `curator`
+  as a managed model-session profile (`MODEL_SESSION_PROFILE_PATHS`): not
+  editable, not offered to clients. `ReadOnlyProfileMiddleware` lists and
+  allows only `search`, `read`, `list`, `build_context` (fail-closed for
+  every other name); the session token carries read scopes only and the
+  session is started with the same four tools allowed.
+- **Runner.** `runner: null` uses the model from Settings › Model; a tool
+  name (`claude`, `codex`, `agy`, `grok`) runs that AI tool on the palaia
+  server; `api` runs the API configured in Settings › Model, with its key
+  and monthly limit.
+- **Candidates.** Built: exact duplicates, same title or alias, similar
+  content (the index's similar-note search, cosine ≥ 0.92), notes still
+  under `imported/`, broken links. Not built: grouping by `[entity]`
+  observations, folder-vs-`type` contradictions, orphans, and adding linked
+  neighbours to a group (only the changed notes and their similar notes
+  form groups). Groups hold at most 8 notes; the change budget, not a group
+  count, ends a run.
+- **Plan.** The model answers with JSON (`{"action": "plan", "operations":
+  [...]}` or `{"action": "leave"}`); `retire` names its replacement as
+  `replaced_by`. Free text around it is ignored; an answer without a valid
+  plan counts as rejected and the group is left.
+- **Checks.** As listed above; "every fact stays" is checked as the union
+  of observations, relations and `[source]` lines over the group before and
+  after; a retired note counts as keeping what it carries. A rename keeps
+  the old title as an alias, a move or retire the old path.
+- **Apply.** `retire` reuses the curator's new `supersede` operation
+  (`status: superseded`, `superseded_by`, moved under `archive/`). Commits
+  are attributed to `palaia-consolidation` with the run id as session.
+- **Suggest mode** writes one `review/consolidation-<run>-<n>.md` proposal
+  per group in the curator's plan format (a merge becomes `append` plus
+  `supersede`), so the curator's apply pass executes it once approved.
+  Proposals are not undone from the journal; they are decided in the review
+  queue.
+- **Triggers.** Dashboard "Run now", `POST /api/vaults/<m>/consolidation/run`,
+  the MCP tool `<memory>_consolidate_run`, the schedule (checked every
+  minute, each slot once), the end of an import job (its answer, else the
+  memory's `after_import`), and for one-shot MCP import batches 60 seconds
+  after the last batch. `palaia consolidate <memory>` and `palaia import`
+  run outside the hub: they leave a request in the store that the hub's
+  next tick (within a minute) starts. Switching the mode during a run stops
+  it at the next group.
+- **Surfaces for the setting.** Dashboard (setup step, import screen,
+  Memories › Consolidation), REST, CLI (`palaia consolidate <m> --mode`,
+  `--runs`, `--undo <run>`, `palaia import --consolidate`). Over MCP an
+  agent passes the user's answer with an import (`consolidation`) and can
+  start a run; it cannot change the standing setting.
+- **Limits.** A model session that reports its usage limit stops the run
+  (`stopped`), the memory shows "paused" until a session runs again, and
+  the unjudged groups wait for the next run. Three failed sessions in a row
+  fail the run; three failed runs in a row raise the `doctor.finding`
+  `consolidation-failing`.
 
 ## Non-goals (this SPEC)
 - Rewriting the wording of single notes for style.

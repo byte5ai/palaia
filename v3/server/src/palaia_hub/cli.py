@@ -27,6 +27,7 @@ import zipfile
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import uvicorn
 
@@ -49,6 +50,11 @@ from .config import (
     load_config,
     palaia_home,
 )
+from .consolidation import cli as consolidation_cli
+from .consolidation.apply import UndoRefused
+from .consolidation.service import ConsolidationRefused, ConsolidationService, UnknownRun
+from .consolidation.store import FILENAME as CONSOLIDATION_DB
+from .consolidation.store import ConsolidationStore
 from .curator import CURATOR_PROFILE_PATH, ApplyReport, CuratorRunReport, ProposalApplier
 from .curator.wiring import TOKEN_ENV, CuratorWiring, build_curator
 from .doctor import (
@@ -272,6 +278,29 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Read the backup password from the first line of standard input.",
     )
 
+    consolidate_parser = subparsers.add_parser(
+        "consolidate",
+        help="Tidy a memory up: run it now, change the setting, list or undo runs",
+        description=(
+            "Without options: ask the palaia server to tidy MEMORY up now (it starts "
+            "within a minute, with the model chosen in Settings > Model)."
+        ),
+    )
+    consolidate_parser.add_argument("memory", help="The memory's name")
+    consolidate_choice = consolidate_parser.add_mutually_exclusive_group()
+    consolidate_choice.add_argument(
+        "--mode",
+        choices=["off", "suggest", "auto"],
+        default=None,
+        help="Set the memory's consolidation: off, suggest or auto",
+    )
+    consolidate_choice.add_argument(
+        "--runs", action="store_true", help="List the memory's latest runs"
+    )
+    consolidate_choice.add_argument(
+        "--undo", metavar="RUN", default=None, help="Undo every change of the run RUN"
+    )
+
     import_parser = subparsers.add_parser("import", help="Import notes from another store")
     import_subparsers = import_parser.add_subparsers(dest="import_source", required=True)
     # One subcommand per registered import source (importers/registry.py),
@@ -472,6 +501,16 @@ def _add_import_args(parser: argparse.ArgumentParser) -> None:
         default=[],
         metavar="KEY=VALUE",
         help="A source-specific option (see docs/import-mappings.md); repeatable",
+    )
+    parser.add_argument(
+        "--consolidate",
+        choices=["off", "suggest", "auto"],
+        default=None,
+        help=(
+            "Tidy this memory up after the import: off, suggest (proposals to approve) "
+            "or auto. Asked on a terminal; needed without one while the memory has no "
+            "consolidation setting yet"
+        ),
     )
 
 
@@ -1032,6 +1071,19 @@ def _import_options(args: argparse.Namespace) -> ImportOptions:
 
 
 def _import(args: argparse.Namespace) -> None:
+    # SPEC-702: asked before anything is written, for a memory of this hub.
+    memory = None if args.dry_run else consolidation_cli.hub_memory_for(args.vault, palaia_home())
+    store = ConsolidationStore(palaia_home() / CONSOLIDATION_DB) if memory else None
+    answer: str | None = None
+    if memory is not None and store is not None:
+        try:
+            answer = consolidation_cli.ask_import_answer(
+                store, memory, args.consolidate, interactive=sys.stdin.isatty()
+            )
+        except consolidation_cli.ConsolidationCliError as exc:
+            store.close()
+            print(f"palaia: import: {exc}", file=sys.stderr)
+            raise SystemExit(1) from exc
     try:
         options = _import_options(args)
         report, index_status_line = asyncio.run(
@@ -1049,8 +1101,80 @@ def _import(args: argparse.Namespace) -> None:
         # message says what to do; no traceback for a user's input mistake
         # (same one-line boundary as `main`, issue #396).
         print(f"palaia: import: {exc}", file=sys.stderr)
+        if store is not None:
+            store.close()
         raise SystemExit(1) from exc
     _print_report(report, index_status_line, as_json=args.json)
+    if memory is not None and store is not None:
+        if consolidation_cli.record_import(store, memory, answer) and not args.json:
+            print(
+                f"The palaia server tidies {memory!r} up within a minute; its dashboard "
+                "shows the result under Memories > Consolidation."
+            )
+        store.close()
+
+
+def _consolidate(args: argparse.Namespace) -> None:
+    """``palaia consolidate <memory>`` (SPEC-702)."""
+    registry = VaultRegistry()
+    if args.memory not in registry.names():
+        print(f"palaia: consolidate: there is no memory {args.memory!r}", file=sys.stderr)
+        raise SystemExit(1)
+    store = ConsolidationStore(registry.home / CONSOLIDATION_DB)
+    try:
+        if args.mode is not None:
+            settings = consolidation_cli.set_mode(store, args.memory, args.mode)
+            print(f"Consolidation of {args.memory!r} is now {settings.mode}.")
+        elif args.runs:
+            runs = store.runs(args.memory, limit=20)
+            if not runs:
+                print(f"{args.memory!r} has no consolidation runs yet.")
+            for run in runs:
+                print(consolidation_cli.run_line(run))
+        elif args.undo is not None:
+            print(asyncio.run(_consolidate_undo(registry, store, args.memory, args.undo)))
+        else:
+            consolidation_cli.request_run(store, args.memory)
+            print(
+                f"The palaia server tidies {args.memory!r} up within a minute; "
+                f"`palaia consolidate {args.memory} --runs` shows the result."
+            )
+    except (
+        consolidation_cli.ConsolidationCliError,
+        ConsolidationRefused,
+        UndoRefused,
+        UnknownRun,
+    ) as exc:
+        print(f"palaia: consolidate: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
+    finally:
+        store.close()
+
+
+async def _consolidate_undo(
+    registry: VaultRegistry, store: ConsolidationStore, memory: str, run_id: str
+) -> str:
+    run = store.run(run_id)
+    if run is None or run.vault != memory:
+        raise UnknownRun(f"{memory!r} has no consolidation run {run_id!r}.")
+    latest = store.runs(memory, limit=1)
+    if latest and latest[0].state == "running":
+        raise ConsolidationRefused(
+            f"a consolidation run of {memory!r} is running. Fix: undo once it has finished."
+        )
+
+    def no_model(_settings: object) -> Any:
+        raise ConsolidationRefused("undo runs no model")
+
+    service = ConsolidationService(
+        store,
+        registry.get,
+        vault_names=registry.names,
+        runner_for=no_model,
+        model_info=lambda _settings: (False, ""),
+    )
+    undone = await service.undo_run(run_id)
+    return f"Undid run {run_id} of {memory!r}: {undone.summary}."
 
 
 class ImportOptionError(ValueError):
@@ -1377,6 +1501,8 @@ def _dispatch(args: argparse.Namespace) -> None:
         _doctor(args)
     elif args.command == "import":
         _import(args)
+    elif args.command == "consolidate":
+        _consolidate(args)
     elif args.command == "update":
         _update_compose(args.channel, args.file)
     elif args.command == "backup":

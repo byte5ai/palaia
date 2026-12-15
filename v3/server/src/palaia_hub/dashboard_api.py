@@ -53,10 +53,11 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .auth.attribution import AttributionSource
 from .backup import archive_holds
+from .consolidation.service import ConsolidationService
 from .curator.profile import CURATOR_PROFILE_PATH
 from .curator.wiring import CuratorWiring
 from .events.bus import EventBus, publish_event
-from .gateway.config import DEFAULT_GATEWAY_PROFILE, VaultMountConfig
+from .gateway.config import CONSOLIDATION_PROFILE_PATH, DEFAULT_GATEWAY_PROFILE, VaultMountConfig
 from .gateway.dynamic import DynamicGateway
 from .gateway.vault_protocol import (
     NoteRecord,
@@ -426,6 +427,7 @@ def build_dashboard_router(
     curator: CuratorWiring | None = None,
     event_bus: EventBus | None = None,
     attribution: AttributionSource | None = None,
+    consolidation: ConsolidationService | None = None,
 ) -> APIRouter:
     """Build the wizard + explorer router, bound to ``registry``.
 
@@ -459,6 +461,8 @@ def build_dashboard_router(
             vault's inbox after the next hub restart" gap (SPEC-301
             deliverable #4). Omitted, behavior is unchanged: the vault is
             still mounted on :data:`DEFAULT_GATEWAY_PROFILE` alone.
+        consolidation: memory consolidation (SPEC-702); a vault created
+            here asks its import question over MCP like the others.
     """
     router = APIRouter(tags=["dashboard"])
 
@@ -530,7 +534,9 @@ def build_dashboard_router(
             if dynamic_gateway is not None:
                 # The same caller lookup the vaults mounted at startup got,
                 # so a memory created later attributes its writes too.
-                service = EngineVaultService(engine, index, attribution=attribution)
+                service = EngineVaultService(
+                    engine, index, attribution=attribution, consolidation=consolidation
+                )
                 mount = VaultMountConfig(
                     key=body.key,
                     name=body.key,
@@ -546,6 +552,9 @@ def build_dashboard_router(
                 profile_paths = [DEFAULT_GATEWAY_PROFILE]
                 if curator is not None:
                     profile_paths.append(CURATOR_PROFILE_PATH)
+                    # SPEC-702: consolidation's read-only profile, whose
+                    # guard the curator wiring just taught this vault's tools.
+                    profile_paths.append(CONSOLIDATION_PROFILE_PATH)
                 await dynamic_gateway.add_vault(mount, service, profile_paths=profile_paths)
             tx.commit()
         except BaseException as exc:

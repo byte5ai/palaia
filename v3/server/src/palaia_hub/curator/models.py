@@ -196,7 +196,8 @@ class ReplaceBodyOp(_Op):
 
 
 class RetitleOp(_Op):
-    """Change a note's title (its permalink stays, format spec §4.2)."""
+    """Change a note's title (its permalink stays, format spec §4.2; the old
+    title stays an alias, so a link written with it still resolves)."""
 
     op: Literal["retitle"]
     target: str
@@ -204,7 +205,8 @@ class RetitleOp(_Op):
 
 
 class MoveOp(_Op):
-    """Move a note's file into ``folder``; the permalink does not change."""
+    """Move a note's file into ``folder``; the permalink does not change and
+    the old path stays an alias."""
 
     op: Literal["move"]
     target: str
@@ -226,8 +228,22 @@ class MergeOp(_Op):
     target: str
 
 
+class SupersedeOp(_Op):
+    """Archive ``target`` as superseded by ``by`` — never a deletion.
+
+    The note moves to ``archive/`` (its old path stays an alias), gets
+    ``status: superseded``, ``superseded_by`` and a ``superseded_by``
+    relation line. Consolidation proposals (SPEC-702, ``mode: suggest``)
+    use it where the curator's own ``retire`` would delete.
+    """
+
+    op: Literal["supersede"]
+    target: str
+    by: str
+
+
 PlanOperation = Annotated[
-    AppendOp | ReplaceBodyOp | RetitleOp | MoveOp | RetireOp | MergeOp,
+    AppendOp | ReplaceBodyOp | RetitleOp | MoveOp | RetireOp | MergeOp | SupersedeOp,
     Field(discriminator="op"),
 ]
 
@@ -244,6 +260,8 @@ class Plan(BaseModel):
         seen: list[str] = []
         for op in self.operations:
             refs = [op.source, op.target] if isinstance(op, MergeOp) else [op.target]
+            if isinstance(op, SupersedeOp):
+                refs.append(op.by)
             for ref in refs:
                 if ref not in seen:
                     seen.append(ref)
@@ -300,5 +318,6 @@ __all__ = [
     "RetitleOp",
     "SelfReport",
     "SessionResult",
+    "SupersedeOp",
     "parse_self_report",
 ]

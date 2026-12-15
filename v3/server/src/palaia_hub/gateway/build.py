@@ -57,7 +57,7 @@ from .apps.recall_app import RESOURCE_URI as RECALL_EXPLORER_URI
 from .apps.recall_app import render_recall_explorer_html
 from .apps.review_app import RESOURCE_URI as REVIEW_QUEUE_URI
 from .apps.review_app import render_review_queue_html
-from .config import CURATOR_PROFILE_PATH, GatewayConfig, ProfileConfig
+from .config import MODEL_SESSION_PROFILE_PATHS, GatewayConfig, ProfileConfig
 from .directory_tools import build_directory_server
 from .memory_tools import build_vault_server, migration_pointer, vault_identity_block
 from .messenger_tools import build_messenger_server
@@ -266,7 +266,7 @@ def _build_profile_server(
     # already refuses to *hold* upstreams on the curator path, so reaching
     # this line means a caller built the profile some other way. Fail
     # closed and loudly rather than mount anything.
-    if profile.path == CURATOR_PROFILE_PATH and profile.upstreams:
+    if profile.path in MODEL_SESSION_PROFILE_PATHS and profile.upstreams:
         raise GatewayConfigError(
             "refusing to mount an external server on the curator profile: the "
             "curator runs a model over your own notes, and an outside tool in "
@@ -279,13 +279,13 @@ def _build_profile_server(
     # Issue #411, the same fence for the Telegram connector: the curator
     # never gets a channel to a person outside this hub. `ProfileConfig`
     # already refuses to hold the flag on that path; this is the second half.
-    if profile.path == CURATOR_PROFILE_PATH and profile.telegram:
+    if profile.path in MODEL_SESSION_PROFILE_PATHS and profile.telegram:
         raise GatewayConfigError(
             "refusing to mount Telegram tools on the curator profile: it runs a "
             "model over the operator's own notes unattended, and a channel that "
             "reaches people outside this hub is an exfiltration path"
         )
-    if profile.path == CURATOR_PROFILE_PATH and profile.messenger:
+    if profile.path in MODEL_SESSION_PROFILE_PATHS and profile.messenger:
         raise GatewayConfigError(
             "refusing to mount messenger tools on the curator profile: the curator "
             "runs a model over your own notes unattended, and a message channel "
@@ -308,7 +308,7 @@ def _build_profile_server(
     identity_blocks = [vault_identity_block(v) for v in vault_configs]
     # Issue #744: one pointer to the migration guide per profile, not one per
     # vault. Not on the curator's path: its session curates, never imports.
-    if vault_configs and profile.path != CURATOR_PROFILE_PATH:
+    if vault_configs and profile.path not in MODEL_SESSION_PROFILE_PATHS:
         identity_blocks.append(migration_pointer(vault_configs))
     identity_blocks += [upstream_identity_block(m.config) for m in mounted_upstreams]
     instructions = "\n\n".join(identity_blocks) if identity_blocks else None
@@ -335,7 +335,11 @@ def _build_profile_server(
         server.add_middleware(item)
     # Issue #524: count this profile's memory lookups and saves per client,
     # so the owner can see whether agents use their memory at all.
-    if client_usage is not None and vault_configs and profile.path != CURATOR_PROFILE_PATH:
+    if (
+        client_usage is not None
+        and vault_configs
+        and profile.path not in MODEL_SESSION_PROFILE_PATHS
+    ):
         server.add_middleware(
             UsageMiddleware(
                 client_usage,
@@ -352,7 +356,7 @@ def _build_profile_server(
     # Issue #524: one un-namespaced `memory_status` per profile, so an agent
     # can check which memories it may use instead of guessing. Not on the
     # curator profile, whose middleware would refuse it anyway.
-    if vault_configs and profile.path != CURATOR_PROFILE_PATH:
+    if vault_configs and profile.path not in MODEL_SESSION_PROFILE_PATHS:
         register_memory_status(server)
     # `profile.stash` (SPEC-301): mount the stash tool family's five tools
     # (unnamespaced — see gateway/stash_tools.py's module docstring) into
@@ -388,7 +392,7 @@ def _build_profile_server(
     # (`oauth.verifier`'s audience, `auth.verifier`'s token record), and
     # each tool checks a verified token is present on every call as well.
     if (
-        profile.path != CURATOR_PROFILE_PATH
+        profile.path not in MODEL_SESSION_PROFILE_PATHS
         and auth is not None
         and (credentials_server := tools.credentials(profile.path)) is not None
     ):
@@ -420,7 +424,7 @@ def _build_profile_server(
     # one carries its own auth check (`palaia_hub.admin.guard`), so a
     # connection without `hub:admin` neither lists nor calls them; mounted
     # before `hidden_tools`, so the owner can still hide some per profile.
-    if admin_server is not None and profile.path != CURATOR_PROFILE_PATH:
+    if admin_server is not None and profile.path not in MODEL_SESSION_PROFILE_PATHS:
         server.mount(admin_server)
     if profile.hidden_tools:
         server.disable(names=set(profile.hidden_tools))

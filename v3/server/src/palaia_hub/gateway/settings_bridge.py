@@ -32,7 +32,7 @@ from ..config import GatewayProfileSettings, GatewaySettings, GatewayVaultSettin
 from ..modes.patch import config_lock, config_with_section, replace_config_section
 from ..state import StateDamaged, Transaction
 from ..upstream.models import UpstreamConfig
-from .config import CURATOR_PROFILE_PATH, ProfileConfig, VaultMountConfig
+from .config import MODEL_SESSION_PROFILE_PATHS, ProfileConfig, VaultMountConfig
 
 logger = logging.getLogger("palaia_hub.gateway.settings_bridge")
 
@@ -256,9 +256,14 @@ def resolve_full_gateway_profiles(
         # Deferred import: the curator package pulls in fastmcp, which this
         # module otherwise has no need for (it only touches config.py's
         # fastmcp-free settings and gateway.config's plain pydantic models).
+        from ..consolidation.profile import consolidation_profile
         from ..curator.profile import curator_profile
 
-        profiles = [*profiles, curator_profile(list(vault_keys))]
+        profiles = [
+            *profiles,
+            curator_profile(list(vault_keys)),
+            consolidation_profile(list(vault_keys)),
+        ]
     return profiles
 
 
@@ -347,7 +352,9 @@ def snapshot_gateway_settings(dynamic_gateway: Any, config: HubConfig) -> Gatewa
     ]
     live_keys = {v.key for v in live_vaults}
     vaults = [*live_vaults, *(v for v in declared if v.key not in live_keys)]
-    profiles = [p for p in dynamic_gateway.config.profiles if p.path != CURATOR_PROFILE_PATH]
+    profiles = [
+        p for p in dynamic_gateway.config.profiles if p.path not in MODEL_SESSION_PROFILE_PATHS
+    ]
     return GatewaySettings(
         vaults=vaults,
         profiles=[

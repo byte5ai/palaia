@@ -10,6 +10,10 @@ move, import or bring along a memory or notes from another tool or app
 - Ask first (step 1). Several sources are normal: take them one at a time.
 - `import_preview` writes nothing. Call `import_apply` only after the user
   has seen the preview and said yes.
+- The preview also asks whether palaia should tidy the memory up after the
+  import (`off`, `suggest` or `auto`). Ask the user in their language and
+  pass their answer as `consolidation`; never answer for them. While the
+  memory has no setting yet, the import is refused without it.
 - Never delete, move or change anything in the source.
 - Never ask for, paste or send a password, API key or token, and never send
   files that hold one (`.env`, `auth.json`, `settings.json`, credentials).
@@ -104,12 +108,19 @@ because your connection may not write, take the dashboard route.
    every file or line that cannot be imported with its reason, and two or
    three example titles. If it is still previewing when the call returns,
    `import_status` says when it is done; then preview again.
-2. Ask for their go, then call `import_session_apply`. The import runs on
-   the palaia server, also after this chat ends or palaia restarts, never
-   twice; `import_status` shows how far it is, and the user is notified.
-3. Report what landed where (which memory, `imported/<source>/`, entries
-   for review in `inbox/`), what was left out and why, and that running the
-   import again is safe.
+2. Ask the preview's tidy-up question: should palaia tidy the memory up
+   after the import (merge duplicates, file the imported notes where they
+   belong, mark outdated ones as superseded)? `off` leaves them as they
+   are, `suggest` puts proposals in the review queue, `auto` does it;
+   nothing is deleted and every change can be undone. Never answer it
+   yourself.
+3. Ask for their go, then call `import_session_apply` with their answer as
+   `consolidation`. The import runs on the palaia server, also after this
+   chat ends or palaia restarts, never twice; `import_status` shows how far
+   it is, and the user is notified.
+4. Report what landed where (which memory, `imported/<source>/`, entries
+   for review in `inbox/`), what was left out and why, that running the
+   import again is safe, and whether palaia tidies it up next.
 
 ## Sources
 

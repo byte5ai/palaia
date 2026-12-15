@@ -52,6 +52,8 @@ from .auth.usage import ClientUsageStore
 from .automations import AutomationOutbox, AutomationStore
 from .automations.outbox import OUTBOX_RELATIVE_PATH as AUTOMATIONS_OUTBOX_RELATIVE_PATH
 from .config import HubConfig, config_file_path, palaia_home
+from .consolidation.service import ConsolidationService
+from .consolidation.wiring import build_consolidation
 from .credentials import CredentialService, HubDevices
 from .credentials.engine import TestSeam
 from .curator.wiring import STASH_FILENAME, CuratorWiring, build_curator
@@ -183,6 +185,9 @@ class ProductionApp:
     #: Credentials and the credential gateway (SPEC-705). Closed by the
     #: app's own lifespan, before the secret store it reads values from.
     credential_service: CredentialService | None = None
+    #: Memory consolidation (SPEC-702): its schedule is started and stopped
+    #: by the app's own lifespan; its store is closed by the caller.
+    consolidation: ConsolidationService | None = None
 
 
 def _index_event_hook(event_bus: EventBus, vault_key: str) -> HubEventHook:
@@ -208,6 +213,11 @@ def _curator_event_hook(event_bus: EventBus) -> HubEventHook:
         publish_from_hook(event_bus, event, data, origin="curator")
 
     return _hook
+
+
+def _publish_consolidation(event_bus: EventBus, event: str, data: dict[str, Any]) -> None:
+    """Put a consolidation run's events (SPEC-702) on the bus."""
+    publish_from_hook(event_bus, event, data, origin="consolidation")
 
 
 def _upstream_event_hook(event_bus: EventBus) -> Callable[[str, dict[str, Any]], None]:
@@ -456,6 +466,26 @@ async def build_production_app(
         session_runner=model_runner,
         active=model_runner.active,
     )
+    # SPEC-702: consolidation — the model judges groups of notes over the
+    # read-only `consolidation` profile, plain code checks and writes. Idle
+    # per memory until the user answered (setup, import, settings).
+    consolidation = build_consolidation(
+        config,
+        home=stash_home,
+        engine_for=registry.get,
+        vault_names=registry.names,
+        indexes=indexes,
+        import_jobs=import_jobs,
+        selection=model_selection,
+        client=helper_client,
+        key_provider=secret_store.get,
+        ledger=model_ledger,
+        tokens=token_store,
+        publish=lambda event, data: _publish_consolidation(event_bus, event, data),
+    )
+    for vault_service in vault_services.values():
+        if isinstance(vault_service, EngineVaultService):
+            vault_service.consolidation = consolidation
     upstream_service = UpstreamService(
         resolve_upstreams(config.gateway),
         secret_store=secret_store,
@@ -678,6 +708,7 @@ async def build_production_app(
         import_jobs=import_jobs,
         client_usage=client_usage,
         curator_wiring=curator,
+        consolidation=consolidation,
         upstream_service=upstream_service,
         upstream_monitor=upstream_monitor,
         secret_store=secret_store,
@@ -710,6 +741,7 @@ async def build_production_app(
         admin_toolkit=admin_toolkit,
         update_service=update_service,
         credential_service=credential_service,
+        consolidation=consolidation,
     )
 
 

@@ -62,6 +62,9 @@ export const importMessages = defineMessages("importMemories", {
     reasonColumn: "Reason",
     createdList: "What gets created",
     importButton: (n: number) => (n === 1 ? "Import 1 item" : `Import ${n} items`),
+    tidyQuestion: "After this import, should palaia tidy up?",
+    tidyStanding: "This answer also becomes this memory's standing setting. You can change it any time.",
+    tidyRequired: "Answer the question above to import.",
     nothingNew: "Nothing new to import: every file was imported before or can't be imported.",
     importing: "Importing…",
     importingProgress: (done: number, total: number) => `Importing… ${done} of ${total}`,
@@ -129,6 +132,10 @@ export const importMessages = defineMessages("importMemories", {
     reasonColumn: "Grund",
     createdList: "Was angelegt wird",
     importButton: (n: number) => (n === 1 ? "1 Eintrag importieren" : `${n} Einträge importieren`),
+    tidyQuestion: "Soll palaia nach diesem Import aufräumen?",
+    tidyStanding:
+      "Deine Antwort gilt auch als Einstellung dieses Gedächtnisses. Du kannst sie jederzeit ändern.",
+    tidyRequired: "Beantworte oben die Frage, um zu importieren.",
     nothingNew:
       "Nichts Neues zu importieren: Jede Datei ist schon importiert oder nicht importierbar.",
     importing: "Wird importiert …",

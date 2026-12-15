@@ -12,6 +12,20 @@ capability a user would notice.
 
 ## Unreleased
 
+### Memory
+
+- **palaia can tidy up a memory, if you want it to.** It merges duplicate
+  notes, files imported notes where they belong and marks outdated ones as
+  superseded, either as suggestions you approve or fully automatically.
+  Nothing happens until you answer for each memory: setup asks, every
+  import asks before it writes anything (dashboard, your AI or `palaia
+  import`), and Memories › Consolidation changes it any time. Nothing is
+  deleted, notes a person edited stay as they are unless you allow it, and
+  every change is in a journal where you can undo it. The AI model only
+  reads and proposes; palaia checks each proposal and refuses any that
+  would lose a fact, a source or a link. Runs after an import, daily,
+  weekly or by hand (`palaia consolidate`, or ask your AI). (#786)
+
 ### Add-ons
 
 - **Signing in to tools holds up in more cases.** Add-ons offers Sign out

@@ -73,6 +73,8 @@ from . import inbox as inbox_shape
 from .vault_protocol import (
     IMPORT_SESSION_REPORT_LINES,
     CaptureResult,
+    ConsolidateRunResult,
+    ConsolidationQuestion,
     ImportFile,
     ImportJobInfo,
     ImportReportResult,
@@ -95,9 +97,14 @@ from .vault_protocol import (
 )
 
 if TYPE_CHECKING:  # the import core uses this package's `inbox`: no runtime import
+    from palaia_hub.consolidation.service import ConsolidationService
     from palaia_hub.importers.jobs import ImportJob, ImportJobManager
 
 logger = logging.getLogger("palaia_hub.gateway.wiring")
+
+#: SPEC-702: how long after an agent's last one-shot import batch the
+#: memory's "after this import" consolidation run starts.
+AFTER_IMPORT_QUIET_SECONDS = 60.0
 
 # Every caller-facing engine failure this adapter might see, translated to
 # VaultServiceError (see vault_protocol.VaultService's docstring: tool
@@ -260,8 +267,16 @@ class EngineVaultService:
         similar_note_threshold: float | None = DEFAULT_SIMILAR_NOTE_THRESHOLD,
         attribution: Callable[[], Attribution | None] | None = None,
         import_jobs: ImportJobManager | None = None,
+        consolidation: ConsolidationService | None = None,
     ) -> None:
         self._engine = engine
+        #: SPEC-702: asks before an import writes, and runs consolidation
+        #: after it. ``None`` (no hub wiring): imports ask nothing. Public,
+        #: so the hub can attach it after building it from the model choice.
+        self.consolidation = consolidation
+        #: The pending "after this import" run of one-shot batches: each
+        #: batch restarts it, so it runs once the batches stop coming.
+        self._after_import: asyncio.Task[None] | None = None
         #: The hub's import jobs (issue #782); without them this memory
         #: offers the one-shot import tools only.
         self._import_jobs = import_jobs
@@ -899,6 +914,7 @@ class EngineVaultService:
         exported_at: str | None = None,
         destination: Literal["note", "capture"] | None = None,
         options: Mapping[str, str] | None = None,
+        consolidation: str | None = None,
     ) -> ImportReportResult:
         """Issue #739: one agent batch through the import core's service.
 
@@ -919,6 +935,7 @@ class EngineVaultService:
             items_from_batch,
         )
 
+        answer = None if dry_run else self._import_answer(consolidation)
         caller_errors: tuple[type[Exception], ...] = (ImportFileError, *IMPORT_INPUT_ERRORS)
         try:
             load = items_from_batch(
@@ -938,7 +955,52 @@ class EngineVaultService:
             )
         except caller_errors as exc:
             raise VaultServiceError(str(exc)) from exc
-        return ImportReportResult.model_validate(report.to_json())
+        result = ImportReportResult.model_validate(report.to_json())
+        if dry_run:
+            result.consolidation = self._consolidation_question()
+        elif self.consolidation is not None:
+            self.consolidation.record_import_answer(self._engine.name, answer)
+            if result.created:
+                self._schedule_after_import(answer)
+        return result
+
+    # ------------------------------------------ consolidation (SPEC-702)
+
+    def _import_answer(self, consolidation: str | None) -> Any:
+        """The import's answer to SPEC-702's question, checked before any
+        write: an unset memory refuses an apply without one."""
+        if self.consolidation is None:
+            return None
+        from palaia_hub.consolidation.service import ConsolidationUnanswered
+
+        answer = (consolidation or "").strip().lower() or None
+        try:
+            return self.consolidation.require_import_answer(self._engine.name, answer)
+        except (ConsolidationUnanswered, ValueError) as exc:
+            raise VaultServiceError(str(exc)) from exc
+
+    def _consolidation_question(self) -> ConsolidationQuestion | None:
+        if self.consolidation is None:
+            return None
+        return ConsolidationQuestion.model_validate(
+            self.consolidation.import_question(self._engine.name)
+        )
+
+    def _schedule_after_import(self, answer: str | None) -> None:
+        """One-shot batches arrive one call at a time: the run starts once
+        none came for :data:`AFTER_IMPORT_QUIET_SECONDS`."""
+        consolidation = self.consolidation
+        if consolidation is None:
+            return
+        if self._after_import is not None and not self._after_import.done():
+            self._after_import.cancel()
+        vault = self._engine.name
+
+        async def later() -> None:
+            await asyncio.sleep(AFTER_IMPORT_QUIET_SECONDS)
+            await consolidation.after_import(vault, answer)
+
+        self._after_import = asyncio.get_running_loop().create_task(later())
 
     # --------------------------------------------- import sessions (#782)
 
@@ -1020,18 +1082,25 @@ class EngineVaultService:
         job = await jobs.wait(job.id, wait_seconds)
         report = jobs.report(job.id, "preview") if job.preview_counts is not None else None
         return ImportSessionResult(
-            job=_job_info(job), report=_trimmed_report(report) if report else None
+            job=_job_info(job),
+            report=_trimmed_report(report) if report else None,
+            consolidation=self._consolidation_question(),
         )
 
-    async def import_session_apply(self, session: str) -> ImportSessionResult:
+    async def import_session_apply(
+        self, session: str, consolidation: str | None = None
+    ) -> ImportSessionResult:
         from palaia_hub.importers import IMPORT_INPUT_ERRORS
         from palaia_hub.importers.jobs import ImportJobError
 
         job = self._session(session)
+        answer = self._import_answer(consolidation)
         try:
-            job = await self._jobs().start_apply(job.id)
+            job = await self._jobs().start_apply(job.id, consolidation=answer)
         except _session_errors(ImportJobError, IMPORT_INPUT_ERRORS) as exc:
             raise VaultServiceError(str(exc)) from exc
+        if self.consolidation is not None:
+            self.consolidation.record_import_answer(self._engine.name, answer)
         return ImportSessionResult(job=_job_info(job))
 
     async def import_status(self, job: str = "") -> ImportStatusResult:
@@ -1040,6 +1109,17 @@ class EngineVaultService:
         return ImportStatusResult(
             jobs=[_job_info(item) for item in self._jobs().list(self._engine.name)]
         )
+
+    async def consolidate_run(self) -> ConsolidateRunResult:
+        if self.consolidation is None:
+            raise VaultServiceError("consolidation is not available on this connection.")
+        from palaia_hub.consolidation.service import ConsolidationRefused
+
+        try:
+            run = await self.consolidation.start(self._engine.name, "manual")
+        except (ConsolidationRefused, LookupError) as exc:
+            raise VaultServiceError(str(exc)) from exc
+        return ConsolidateRunResult(run=run.id, mode=run.mode, state=run.state)
 
     async def _import_engine(self, name: str) -> VaultEngine:
         if name != self._engine.name:  # pragma: no cover - the service passes ours

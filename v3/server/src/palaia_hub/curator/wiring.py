@@ -16,8 +16,9 @@ from pathlib import Path
 from fastmcp.server.middleware import Middleware
 
 from ..config import HubConfig
+from ..consolidation.profile import ReadOnlyProfileMiddleware
 from ..events.schema import Envelope
-from ..gateway.config import VaultMountConfig
+from ..gateway.config import CONSOLIDATION_PROFILE_PATH, VaultMountConfig
 from ..stash import StashService, StashStore
 from ..vault import VaultEngine
 from .apply import ProposalApplier
@@ -129,6 +130,11 @@ class CuratorWiring:
                 item.add_vault(
                     mount.key, curator_tool_vaults([mount]), EngineMutationTargets(engine)
                 )
+        # SPEC-702: the consolidation profile's read-only guard learns the
+        # new vault's tool names the same way.
+        for item in self.profile_middleware.get(CONSOLIDATION_PROFILE_PATH, []):
+            if isinstance(item, ReadOnlyProfileMiddleware):
+                item.add_tool_actions(curator_tool_actions([mount]))
 
     def remove_vault(self, key: str) -> None:
         """Stop curating ``key``, live — the inverse of :meth:`add_vault`.
@@ -250,9 +256,12 @@ def build_curator(
         runners=runners,
         appliers=appliers,
         active_captures=active_captures,
-        profile_middleware=curator_profile_middleware(
-            mounts, active_captures=active_captures, engines=engines
-        ),
+        profile_middleware={
+            **curator_profile_middleware(mounts, active_captures=active_captures, engines=engines),
+            # SPEC-702: consolidation sessions judge with read-only tools on
+            # a profile of their own (search, read, list, build_context).
+            CONSOLIDATION_PROFILE_PATH: [ReadOnlyProfileMiddleware(curator_tool_actions(mounts))],
+        },
         stash_store=stash_store,
         _session_runner=runner,
         _audit=audit,

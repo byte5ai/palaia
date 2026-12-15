@@ -33,7 +33,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from ..vault import Note, VaultEngine, VaultError
+from ..vault import ENGINE, Attribution, Note, VaultEngine, VaultError
 from .audit import CuratorAudit
 from .models import (
     AppendOp,
@@ -47,6 +47,7 @@ from .models import (
     ReplaceBodyOp,
     RetireOp,
     RetitleOp,
+    SupersedeOp,
 )
 
 logger = logging.getLogger("palaia_hub.curator.apply")
@@ -118,6 +119,65 @@ def render_pre_images(notes: Mapping[str, Note]) -> str:
         lines.append("````")
         lines.append("")
     return "\n".join(lines)
+
+
+#: Where superseded notes go (SPEC-702: retiring never deletes).
+ARCHIVE_PREFIX = "archive/"
+
+
+def _path_alias(path: str) -> str:
+    return path[:-3] if path.endswith(".md") else path
+
+
+def _with_alias(note: Note, alias: str, *, drop: str = "") -> dict[str, Any]:
+    """``note``'s aliases plus ``alias`` (minus ``drop``), as a frontmatter edit."""
+    aliases = [a for a in note.aliases if not drop or a.lower() != drop.lower()]
+    if (
+        alias
+        and alias.lower() != drop.lower()
+        and alias.lower() not in {a.lower() for a in aliases}
+    ):
+        aliases.append(alias)
+    return {"aliases": aliases or None}
+
+
+async def supersede_note(
+    engine: VaultEngine,
+    reference: str,
+    replacement: str,
+    *,
+    attribution: Attribution = ENGINE,
+) -> None:
+    """Archive ``reference`` as superseded by ``replacement`` (never a delete).
+
+    The note keeps its permalink and content, moves to ``archive/`` with its
+    old path as an alias, and gets ``status: superseded``,
+    ``superseded_by`` and a ``- superseded_by [[replacement]]`` line — so a
+    link to it still resolves, and leads on to what replaced it.
+    """
+    note = await engine.read_note(reference)
+    line = f"- superseded_by [[{replacement}]]"
+    body = note.body if line in note.body.splitlines() else f"{note.body.rstrip()}\n\n{line}\n"
+    frontmatter: dict[str, Any] = {
+        "status": "superseded",
+        "superseded_by": replacement,
+        **_with_alias(note, _path_alias(note.path)),
+    }
+    await engine.edit_note(
+        reference,
+        body=body,
+        frontmatter=frontmatter,
+        expected_checksum=note.checksum,
+        attribution=attribution,
+        summary=f"supersede {note.permalink or note.path} by {replacement}",
+    )
+    if not note.path.startswith(ARCHIVE_PREFIX):
+        await engine.move_note(
+            reference,
+            f"{ARCHIVE_PREFIX}{note.path}",
+            attribution=attribution,
+            summary=f"archive {note.permalink or note.path}",
+        )
 
 
 class ProposalApplier:
@@ -233,15 +293,25 @@ class ProposalApplier:
         elif isinstance(operation, RetitleOp):
             note = await self._engine.read_note(operation.target)
             await self._engine.edit_note(
-                operation.target, title=operation.title, expected_checksum=note.checksum
+                operation.target,
+                title=operation.title,
+                frontmatter=_with_alias(note, note.title, drop=operation.title),
+                expected_checksum=note.checksum,
             )
         elif isinstance(operation, MoveOp):
             note = await self._engine.read_note(operation.target)
             filename = note.path.rsplit("/", 1)[-1]
             folder = operation.folder.strip("/")
-            await self._engine.move_note(
-                operation.target, f"{folder}/{filename}" if folder else filename
-            )
+            new_path = f"{folder}/{filename}" if folder else filename
+            if new_path != note.path:
+                await self._engine.edit_note(
+                    operation.target,
+                    frontmatter=_with_alias(note, _path_alias(note.path)),
+                    expected_checksum=note.checksum,
+                )
+            await self._engine.move_note(operation.target, new_path)
+        elif isinstance(operation, SupersedeOp):
+            await supersede_note(self._engine, operation.target, operation.by)
         elif isinstance(operation, RetireOp):
             await self._engine.delete_note(operation.target)
         elif isinstance(operation, MergeOp):
@@ -304,4 +374,5 @@ __all__ = [
     "ProposalApplier",
     "parse_plan",
     "render_pre_images",
+    "supersede_note",
 ]

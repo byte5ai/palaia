@@ -311,6 +311,18 @@ refusals or unusual volume.
 | `credential.used` | `credentials` | `credential`, `caller_kind` (`device` or `profile`), `caller_id`, `caller_name`, `method`, `host`, `path`, `status`, `outcome` (`used`, or `failed` when the response broke off), `reason`, `bytes_sent`, `bytes_received`, `via` (`device` or `mcp`) | A request went out with the credential and its response ended (written when the response body is done, so the sizes are final) |
 | `credential.refused` | `credentials` | the same, with `status: null`, `outcome` `refused` (or `failed` for `upstream_unreachable`/`upstream_tls`) and the refusal code in `reason`; for a request without a valid device key only `credential` (empty), `reason: unauthenticated`, `method`, `host` | The gateway refused or could not complete a request — see the codes in [credential-gateway.md](credential-gateway.md) |
 
+### 3.14 Consolidation events (SPEC-702, additive)
+
+Emitted by `palaia_hub.consolidation.service.ConsolidationService`, one
+pair per run over one memory. A run that keeps failing also raises a
+`doctor.finding` with the code `consolidation-failing`.
+
+| Event | Origin | Data | Fired when |
+|---|---|---|---|
+| `consolidation.run.started` | `consolidation` | `vault`, `run` (its id), `trigger` (`manual`, `schedule` or `import`), `mode` (`suggest` or `auto`), `state`, `summary`, `error` | A run starts |
+| `consolidation.run.finished` | `consolidation` | the same, with the final `state` (`finished` or `stopped`) and `summary` (e.g. `2 merged, 1 moved`); an undo carries `undone` (the change numbers) | A run ends, or a run's changes were undone |
+| `consolidation.run.failed` | `consolidation` | the same, `state: failed`, `error` says why | A run could not finish (no model, the model failed three times, a write failed) |
+
 ## 4. Outbound webhooks
 
 Configured per hook: a target `url`, an event-name filter (`["*"]` for

@@ -33,8 +33,15 @@ export type SelfTestResult =
   paths["/api/exposure/selftest"]["post"]["responses"][200]["content"]["application/json"];
 
 /** issues 559/561: where first-run setup stands, read from the hub. */
-export type SetupStatus =
-  paths["/api/setup"]["get"]["responses"][200]["content"]["application/json"];
+export type SetupStatus = Omit<
+  paths["/api/setup"]["get"]["responses"][200]["content"]["application/json"],
+  "consolidation_unanswered"
+> & {
+  /** SPEC-702: the memories whose consolidation nobody answered yet (mode
+   * "unset"). Setup cannot finish while this is not empty. Absent on a hub
+   * that does not know consolidation: that setup has no such step. */
+  consolidation_unanswered?: string[];
+};
 export type SetupUpdate =
   paths["/api/setup"]["put"]["requestBody"]["content"]["application/json"];
 
@@ -187,6 +194,9 @@ export interface ImportJob {
   resumed: number;
   created_at: string;
   finished_at: string | null;
+  /** SPEC-702: what the person answered for "after this import" (`null`:
+   * not answered, e.g. a job older than the question). */
+  consolidation?: ConsolidationAnswer | null;
 }
 
 /** `palaia_hub.import_api.UploadOut`: what the hub holds of an upload. */
@@ -1227,6 +1237,110 @@ export interface ModelUsage {
   limit_reached: boolean;
 }
 
+/** SPEC-702: what the person decides about tidying up a memory. */
+export type ConsolidationAnswer = "off" | "suggest" | "auto";
+/** `unset` behaves like `off` until somebody answers. */
+export type ConsolidationMode = "unset" | ConsolidationAnswer;
+export type ConsolidationScheduleKind = "off" | "daily" | "weekly";
+
+export interface ConsolidationSchedule {
+  kind: ConsolidationScheduleKind;
+  /** "HH:MM" in the hub's time zone. */
+  time: string;
+  /** 0 = Monday .. 6 = Sunday; only for `weekly`, else `null`. */
+  weekday: number | null;
+}
+
+/** `palaia_hub` consolidation settings of one memory (SPEC-702 "Settings"). */
+export interface ConsolidationSettings {
+  mode: ConsolidationMode;
+  /** Run once when an import into this memory finishes. */
+  after_import: boolean;
+  schedule: ConsolidationSchedule;
+  /** In automatic mode, also change notes a person last edited. */
+  include_human_notes: boolean;
+  /** 1..500. */
+  max_changes_per_run: number;
+  /** `null`: the model chosen in Settings › Model. */
+  runner: string | null;
+}
+
+export interface ConsolidationRunnerOption {
+  /** `null`: "The model from Settings > Model". */
+  value: string | null;
+  label: string;
+}
+
+export type ConsolidationOp =
+  | "merge"
+  | "move"
+  | "retitle"
+  | "append"
+  | "replace_body"
+  | "retire"
+  | "proposal";
+
+export interface ConsolidationChange {
+  /** 0-based within the run. */
+  index: number;
+  op: ConsolidationOp;
+  /** Permalinks of the notes the change touched. */
+  targets: string[];
+  /** The model's reason, shown as given. */
+  reason: string;
+  /** e.g. "Merged “Rate limits (old)” into “Rate limits”" (English, from the hub). */
+  summary: string;
+  undone: boolean;
+  undone_at: string | null;
+}
+
+export interface ConsolidationCounts {
+  merged: number;
+  moved: number;
+  retitled: number;
+  superseded: number;
+  appended: number;
+  rewritten: number;
+  proposals: number;
+  left: number;
+  rejected: number;
+}
+
+export interface ConsolidationRun {
+  id: string;
+  vault: string;
+  trigger: "manual" | "schedule" | "import";
+  mode: "suggest" | "auto";
+  state: "running" | "finished" | "failed" | "stopped";
+  /** ISO, UTC "Z". */
+  started_at: string;
+  finished_at: string | null;
+  /** Which model judged. */
+  model: string;
+  /** One line, in English, from the hub. */
+  summary: string;
+  counts: ConsolidationCounts;
+  error: string | null;
+  /** Empty in the list answer; the run's own answer carries them. */
+  changes: ConsolidationChange[];
+}
+
+/** `GET`/`PUT /api/vaults/{vault}/consolidation`. */
+export interface ConsolidationStatus {
+  vault: string;
+  settings: ConsolidationSettings;
+  /** `mode` is not `unset`. */
+  answered: boolean;
+  running: boolean;
+  /** A model is chosen (Settings › Model); without one a run judges nothing. */
+  model_active: boolean;
+  model_label: string;
+  runner_options: ConsolidationRunnerOption[];
+  /** Plain-language reason runs are paused (e.g. a spending limit). */
+  paused: string | null;
+  last_run: ConsolidationRun | null;
+}
+
 /** `GET`/`PUT /api/model`: which model the curator and consolidation use. */
 export interface ModelView {
   choice: ModelChoice;
@@ -1837,8 +1951,11 @@ export const api = {
       {},
     ),
   /** Issue 782: start the import (it runs on the hub, also with the browser closed). */
-  startImportJob: (jobId: string) =>
-    postJson<ImportJob>(`/api/import/jobs/${seg(jobId)}/start`, {}),
+  startImportJob: (jobId: string, consolidation?: ConsolidationAnswer) =>
+    postJson<ImportJob>(
+      `/api/import/jobs/${seg(jobId)}/start${queryString({ consolidation })}`,
+      {},
+    ),
   importJobReport: (jobId: string, kind: "preview" | "apply") =>
     getJson<ImportReport>(`/api/import/jobs/${seg(jobId)}/report${queryString({ kind })}`),
   cancelImportJob: (jobId: string) =>
@@ -2249,6 +2366,33 @@ export const api = {
   model: () => getJson<ModelView>("/api/model"),
   /** 409 with a plain reason when the tool is not usable or the key is missing. */
   updateModel: (body: ModelUpdate) => putJson<ModelView>("/api/model", body),
+  /** SPEC-702: a memory's consolidation settings and state. */
+  getConsolidation: (vaultKey: string, signal?: AbortSignal) =>
+    getJson<ConsolidationStatus>(`/api/vaults/${seg(vaultKey)}/consolidation`, signal),
+  /** 400 with a plain sentence for `unset` or an invalid value. */
+  putConsolidation: (vaultKey: string, settings: ConsolidationSettings) =>
+    putJson<ConsolidationStatus>(`/api/vaults/${seg(vaultKey)}/consolidation`, settings),
+  /** Starts a run (202). 409 when the mode is off/unset or a run is going. */
+  runConsolidation: (vaultKey: string) =>
+    postJson<ConsolidationRun>(`/api/vaults/${seg(vaultKey)}/consolidation/run`, {}),
+  /** The journal, newest first, without the runs' changes. */
+  listConsolidationRuns: (vaultKey: string, limit = 20, signal?: AbortSignal) =>
+    getJson<ConsolidationRun[]>(
+      `/api/vaults/${seg(vaultKey)}/consolidation/runs${queryString({ limit })}`,
+      signal,
+    ),
+  /** One run with its changes. */
+  getConsolidationRun: (runId: string, signal?: AbortSignal) =>
+    getJson<ConsolidationRun>(`/api/consolidation/runs/${seg(runId)}`, signal),
+  /** Undo a whole run. 409 names the later change in the way; nothing changed then. */
+  undoConsolidationRun: (runId: string) =>
+    postJson<ConsolidationRun>(`/api/consolidation/runs/${seg(runId)}/undo`, {}),
+  /** Undo one change of a run (409 as above). */
+  undoConsolidationChange: (runId: string, index: number) =>
+    postJson<ConsolidationRun>(
+      `/api/consolidation/runs/${seg(runId)}/changes/${seg(index)}/undo`,
+      {},
+    ),
   /** SPEC-705: signed-in devices, sign-ins waiting for the owner, and the
    * "Add a device" lines. */
   devices: () => getJson<DevicesView>("/api/devices"),

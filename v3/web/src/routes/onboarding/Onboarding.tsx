@@ -34,7 +34,7 @@ import { RestartButton, RestartCallout } from "../../components/RestartHub";
 import { StatusPill } from "../../components/StatusPill";
 import { Stepper, StepperPanel, type StepperStep } from "../../components/Stepper";
 import type { ModelView, SetupStatus } from "../../lib/api/client";
-import { api } from "../../lib/api/client";
+import { ApiError, api } from "../../lib/api/client";
 import { nearbyCode } from "../../lib/clipboard";
 import { describeApiError } from "../../lib/errors";
 import { browserLocale, useLocale, useMessages } from "../../lib/i18n";
@@ -46,11 +46,14 @@ import { useCopy } from "../../lib/useCopy";
 import { ArrowRightIcon, CopyIcon } from "../../shell/icons";
 import { CloudStep } from "./CloudStep";
 import { ConnectStep } from "./ConnectStep";
+import { ConsolidationStep } from "./ConsolidationStep";
+import { consolidationStepMessages } from "./ConsolidationStep.messages";
 import { ModelStep } from "./ModelStep";
 import { onboardingMessages } from "./Onboarding.messages";
 import { RestartByHand } from "./RestartByHand";
 import "./onboarding.css";
 import {
+  consolidationOpen,
   firstOpenStep,
   goalOf,
   type Goal,
@@ -124,13 +127,33 @@ function Setup() {
     const asked = params.get("step");
     setPinned(isStepOf(views, asked) ? asked : (open ?? "done"));
   }
-  const current: StepId | "done" = pinned ?? open ?? "done";
+  // Setup cannot be finished while a memory's tidy-up is unanswered, so the
+  // last screen is not shown then (the hub refuses `completed` as well).
+  const mustAnswer = status !== null && consolidationOpen(status);
+  const pinnedOrOpen: StepId | "done" = pinned ?? open ?? "done";
+  const current: StepId | "done" =
+    pinnedOrOpen === "done" && mustAnswer ? "consolidation" : pinnedOrOpen;
+  /** Why the hub refused to finish the setup (409), in its own words. */
+  const [finishRefusal, setFinishRefusal] = useState<string | null>(null);
+  const tConsolidation = useMessages(consolidationStepMessages);
 
   /** Setup is finished once the hub says so: the app shell sends anyone
    * whose setup is not finished back here, so this is saved before leaving
    * for any page of the app. */
   async function finish(to = "/") {
-    await api.updateSetup({ completed: true });
+    try {
+      await api.updateSetup({ completed: true });
+    } catch (err) {
+      // 409: a memory's tidy-up is still unanswered. Say what the hub says
+      // and go to the step that needs the answer.
+      if (err instanceof ApiError && err.status === 409) {
+        setFinishRefusal(describeApiError(err, locale));
+        const latest = await refresh();
+        if (latest && consolidationOpen(latest)) setPinned("consolidation");
+        return;
+      }
+      throw err;
+    }
     navigate(to, { replace: true });
   }
 
@@ -155,6 +178,7 @@ function Setup() {
     cloud: t.stepCloud,
     connect: t.stepConnect,
     model: t.stepModel,
+    consolidation: t.stepConsolidation,
   };
   const steps: StepperStep[] = [
     ...views.map((view, i) => ({
@@ -180,7 +204,7 @@ function Setup() {
       currentIndex={index}
       onSelect={(i) => setPinned(i < views.length ? views[i]!.id : "done")}
       barEnd={
-        status ? (
+        status && !mustAnswer ? (
           <Button variant="plain" size="sm" onClick={() => void finish()}>
             {t.leaveSetup}
           </Button>
@@ -204,6 +228,13 @@ function Setup() {
                   <p>{problem}</p>
                 </Callout>
               ))}
+            </div>
+          ) : null}
+          {finishRefusal ? (
+            <div className="ob__problems">
+              <Callout tone="warn" title={tConsolidation.finishRefused} role="alert">
+                <p>{finishRefusal}</p>
+              </Callout>
             </div>
           ) : null}
           {restartHere ? (
@@ -239,6 +270,15 @@ function Setup() {
               onDone={async (saved) => {
                 setModel(saved);
                 await next(saved);
+              }}
+            />
+          ) : null}
+          {current === "consolidation" ? (
+            <ConsolidationStep
+              status={status}
+              onDone={async () => {
+                setFinishRefusal(null);
+                await next();
               }}
             />
           ) : null}

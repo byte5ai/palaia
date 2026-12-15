@@ -186,8 +186,12 @@ what its journal holds, commits a batch written before the crash
 item is reported and never stops the job. The free disk space is checked
 before the upload (the file plus a margin) and before the import (twice the
 staged files). The end, done or failed, is a notification. A job carries a
-`consolidation` field for the consolidation question of SPEC-702 (not
-implemented yet; the field stays empty until it is).
+`consolidation` field: the user's answer to SPEC-702's question whether
+palaia tidies the memory up after the import (`off`, `suggest` or `auto`).
+Every transport asks it before anything is written and refuses while the
+memory has no consolidation setting and no answer is given; when the job
+ends, the hub starts the run the answer (or the memory's setting) asks
+for.
 In any zip (dashboard or CLI), only stored and deflated files are unpacked,
 the compression every zip tool uses by default; a file packed with bzip2
 or LZMA is reported with a fix, because Python unpacks those without a

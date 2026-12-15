@@ -111,6 +111,7 @@ export default defineConfig({
           ],
         },
         { label: "Your memory", slug: "memory" },
+        { label: "Tidy up your memory", slug: "tidy-up" },
         { label: "Edit in Obsidian", slug: "edit-in-obsidian" },
         { label: "Add-ons", slug: "marketplace" },
         { label: "Profiles & access", slug: "access" },

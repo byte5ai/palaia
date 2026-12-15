@@ -68,6 +68,11 @@ EventName = Literal[
     "curator.proposal.applied",
     "curator.proposal.apply_failed",
     "curator.proposal.manual",
+    # SPEC-702 (consolidation): one event when a run starts and one when it
+    # ends, finished or failed. Additive to the v1 vocabulary.
+    "consolidation.run.started",
+    "consolidation.run.finished",
+    "consolidation.run.failed",
     "stash.set",
     "stash.get",
     "stash.del",

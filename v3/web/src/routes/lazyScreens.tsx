@@ -32,6 +32,9 @@ export const Backups = lazy(() =>
 export const Clients = lazy(() =>
   import("./Clients").then((m) => ({ default: m.Clients })),
 );
+export const Consolidation = lazy(() =>
+  import("./consolidation/Consolidation").then((m) => ({ default: m.Consolidation })),
+);
 export const Devices = lazy(() =>
   import("./settings/Devices").then((m) => ({ default: m.Devices })),
 );

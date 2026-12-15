@@ -1,0 +1,88 @@
+---
+title: Tidy up your memory
+description: How palaia merges duplicates, files imported notes and marks outdated ones, what it never does, and how to undo it.
+---
+
+A memory frays over time. The same fact ends up in three notes, imported
+notes stay in `imported/<source>/` instead of where they belong, and an old
+note says something a newer one contradicts. palaia can tidy that up for
+you. It only does so after you said whether and how, for each memory.
+
+## You decide, per memory
+
+palaia asks in three places, and changes nothing until you answered:
+
+- when you set palaia up (the **When to tidy up** step),
+- before every import (the dashboard's import screen, your AI in the chat,
+  or `palaia import` on the command line),
+- any time under **Memories › Consolidation**.
+
+There are three answers:
+
+| Answer | What happens |
+|---|---|
+| **Don't tidy up** | palaia never changes your notes on its own. |
+| **Suggest changes for me to approve** | palaia proposes what to do; each proposal waits under **Memories › Needs review** until you approve or reject it. |
+| **Tidy up automatically** | palaia makes the changes itself and lists every one of them in the journal, where you can undo it. |
+
+You also choose when: after every import into the memory, every day or
+every week at a time you pick, or only when you press **Run now**. Your AI
+can start a run too when you ask it to (`<memory>_consolidate_run`), and on
+the command line `palaia consolidate <memory>` does the same.
+
+## What a run does
+
+palaia looks for notes that belong together: exact duplicates, notes with
+the same title, notes with very similar content, notes still under
+`imported/` and links that lead nowhere. It only looks at notes that changed
+since the last run, so a run over a memory that did not change costs
+nothing.
+
+For each group, an AI model judges what to do. It can propose to:
+
+- **merge** two notes into one (every fact and link of both is kept),
+- **move** a note into the folder where it belongs,
+- **rename** a note,
+- **add** a missing line to a note,
+- **rewrite** a note's text, as long as every fact, link and source stays,
+- **mark a note as superseded** by a newer one.
+
+The model only reads; it cannot write anything. palaia checks every
+proposal in plain code before it changes a note and refuses it when it
+would lose a fact, a link or a source, break a link to the note, touch
+something outside the group, or go into `inbox/`, `review/` or `meta/`.
+What the model leaves alone it is not asked about again until one of those
+notes changes.
+
+## What it never does
+
+- **It never deletes a note.** A merged or outdated note is marked
+  `superseded` and moves to `archive/`, with a link to the note that
+  replaces it. Links to the old note keep working.
+- **It doesn't touch notes you wrote yourself.** A note a person edited
+  last stays as it is, unless you allow it under **Memories ›
+  Consolidation**. A note with `consolidation: locked` in its frontmatter
+  is never changed.
+- **It doesn't touch your inbox.** Entries under **To file** are the
+  curator's work, see [Your memory](/memory/).
+- **It makes at most 50 changes per run** (you can set from 1 to 500). The
+  rest waits for the next run.
+
+## The journal and undo
+
+Every run appears in the journal under **Memories › Consolidation**, newest
+first, and as a note in `meta/consolidation/`. Open a run to see each change
+with the model's reason. **Undo** reverts one change or the whole run.
+
+palaia undoes a change only if nobody edited the note since. If you or an
+AI app changed it afterwards, the undo is refused and tells you which later
+change is in the way, so nothing you did later is lost.
+
+## Which model, and what it costs
+
+A run uses the model you chose under **Settings › Model** (see [AI tools on
+your server](/ai-tools/)); a memory can also use a model of its own. Without
+a model, nothing is tidied up, whatever you answered. With an API key, the
+monthly spending limit you set there applies: when it is reached, runs pause
+until the next month and the journal says so. Each group of notes is one
+short model call; an unchanged memory makes none.

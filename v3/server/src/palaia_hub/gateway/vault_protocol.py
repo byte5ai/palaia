@@ -87,6 +87,10 @@ IMPORT_TOOL_ACTIONS: tuple[str, ...] = (
     "import_status",
 )
 
+# SPEC-702: start a consolidation run of this memory by hand. Write scope
+# (the fail-closed default): the run changes notes in `auto` mode.
+CONSOLIDATE_TOOL_ACTIONS: tuple[str, ...] = ("consolidate_run",)
+
 
 class NoteSummary(BaseModel):
     """Enough to list, browse, or pick a note without fetching its body."""
@@ -368,6 +372,21 @@ class ImportSkip(BaseModel):
     reason: str
 
 
+class ConsolidationQuestion(BaseModel):
+    """SPEC-702: asked before an import writes anything — should palaia tidy
+    this memory up after the import? The agent asks the user in the user's
+    language and passes the answer as ``consolidation``; it never answers
+    on the user's behalf."""
+
+    question: str
+    #: ``off``, ``suggest``, ``auto`` and what each means.
+    options: dict[str, str]
+    #: The memory's standing setting: ``unset``, ``off``, ``suggest`` or ``auto``.
+    current: str
+    #: True while the memory is ``unset``: the apply refuses without an answer.
+    required: bool
+
+
 class ImportReportResult(BaseModel):
     """What an import preview or apply answers: the import core's report
     (``ImportReport.to_json()``, SPEC-111), the same for every transport."""
@@ -387,6 +406,8 @@ class ImportReportResult(BaseModel):
     total: int
     items: list[ImportReportEntry] = Field(default_factory=list)
     skipped: list[ImportSkip] = Field(default_factory=list)
+    #: SPEC-702's question, on a preview when the hub runs consolidation.
+    consolidation: ConsolidationQuestion | None = None
 
 
 class ImportJobInfo(BaseModel):
@@ -428,6 +449,18 @@ class ImportSessionResult(BaseModel):
 
     job: ImportJobInfo
     report: ImportReportResult | None = None
+    #: SPEC-702's question, on a preview when the hub runs consolidation.
+    consolidation: ConsolidationQuestion | None = None
+
+
+class ConsolidateRunResult(BaseModel):
+    """A consolidation run started by hand (SPEC-702)."""
+
+    #: The run's id (its journal is ``meta/consolidation/<run>.md``).
+    run: str
+    #: ``suggest`` (proposals in the review queue) or ``auto``.
+    mode: str
+    state: str
 
 
 class ImportStatusResult(BaseModel):
@@ -639,6 +672,7 @@ class VaultService(Protocol):
         exported_at: str | None = None,
         destination: Literal["note", "capture"] | None = None,
         options: Mapping[str, str] | None = None,
+        consolidation: str | None = None,
     ) -> ImportReportResult:
         """Preview (``dry_run``) or apply an import of ``files`` into this vault.
 
@@ -646,7 +680,10 @@ class VaultService(Protocol):
         SPEC-111's import core). Raises :class:`VaultServiceError` for the
         caller's input — an unreadable file entry, a cap, an unknown,
         undetectable or ambiguous source — always before anything is
-        written; the message says what to do.
+        written; the message says what to do. ``consolidation`` is the
+        user's answer to SPEC-702's question (``off``/``suggest``/``auto``);
+        an apply into a memory whose consolidation is unset refuses without
+        it.
         """
         ...
 
@@ -675,10 +712,19 @@ class VaultService(Protocol):
         report (a large session keeps going in the background)."""
         ...
 
-    async def import_session_apply(self, session: str) -> ImportSessionResult:
-        """Start the session's import as a hub job; returns at once."""
+    async def import_session_apply(
+        self, session: str, consolidation: str | None = None
+    ) -> ImportSessionResult:
+        """Start the session's import as a hub job; returns at once.
+        ``consolidation`` as for :meth:`import_files`."""
         ...
 
     async def import_status(self, job: str = "") -> ImportStatusResult:
         """One import job of this vault, or all of them (``job`` empty)."""
+        ...
+
+    async def consolidate_run(self) -> ConsolidateRunResult:
+        """Start a consolidation run of this memory (SPEC-702) in the
+        background, in the memory's mode. Raises :class:`VaultServiceError`
+        while consolidation is off or unset, or a run is already going."""
         ...

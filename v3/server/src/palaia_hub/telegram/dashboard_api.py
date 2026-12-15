@@ -60,7 +60,7 @@ import yaml
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from ..gateway.config import CURATOR_PROFILE_PATH
+from ..gateway.config import MODEL_SESSION_PROFILE_PATHS
 from ..modes.patch import replace_config_section
 from ..upstream.secrets import SecretStoreError, validate_secret_name
 from .models import (
@@ -575,7 +575,7 @@ def build_telegram_dashboard_router(
         ahead of the profile, the same pre-declaration ``gateway:`` allows
         for a vault.
         """
-        if profile == CURATOR_PROFILE_PATH:
+        if profile in MODEL_SESSION_PROFILE_PATHS:
             raise HTTPException(
                 status_code=400,
                 detail="the curator profile can never send to Telegram, so it "

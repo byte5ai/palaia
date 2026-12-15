@@ -48,7 +48,7 @@ from .admin_session import owner_account_exists
 from .config import HubConfig, config_file_path
 from .events import EventBus, publish_event
 from .funnel import FunnelStore
-from .gateway.config import CURATOR_PROFILE_PATH
+from .gateway.config import MODEL_SESSION_PROFILE_PATHS
 from .security.files import harden_file
 from .vault import VaultRegistry
 from .vault.atomic import atomic_write_text
@@ -112,6 +112,9 @@ class SetupStatus(BaseModel):
     #: The dashboard page each of ``problems`` is fixed on, by its message;
     #: a problem with no page there is fixed outside the dashboard.
     problem_pages: dict[str, str]
+    #: Memories nobody has answered the consolidation question for yet
+    #: (SPEC-702): setup cannot be finished while any is left.
+    consolidation_unanswered: list[str] = []
 
 
 class SetupUpdate(BaseModel):
@@ -196,6 +199,7 @@ def build_setup_router(
     event_bus: EventBus | None = None,
     problems: Sequence[str] = (),
     problem_pages: Mapping[str, str] | None = None,
+    consolidation_unanswered: Callable[[Sequence[str]], list[str]] | None = None,
 ) -> APIRouter:
     """Build the setup-status router.
 
@@ -206,6 +210,9 @@ def build_setup_router(
         problems: start-up problems worth showing the owner (for example a
             sign-in server that could not start).
         problem_pages: the dashboard page each problem is fixed on, by message.
+        consolidation_unanswered: the memories (of those given) whose
+            consolidation setting nobody chose yet (SPEC-702). Given, setup
+            cannot be marked finished while it names any.
     """
     router = APIRouter(tags=["setup"])
     pages: Mapping[str, str] = problem_pages if problem_pages is not None else {}
@@ -219,7 +226,9 @@ def build_setup_router(
         # (SPEC-701), but no AI app connects to it: curation sessions sign in
         # with the hub's own short-lived tokens, never through the sign-in
         # server. It is neither a profile to list nor one to wait a restart for.
-        return {name: value for name, value in scopes.items() if name != CURATOR_PROFILE_PATH}
+        return {
+            name: value for name, value in scopes.items() if name not in MODEL_SESSION_PROFILE_PATHS
+        }
 
     def _profiles(configured: HubConfig, keys: list[str]) -> list[str]:
         # Lazy: palaia_hub.cli imports the app that mounts this router.
@@ -311,6 +320,9 @@ def build_setup_router(
             first_memory_saved=bool(funnel and funnel.first_memory_at),
             problems=list(problems),
             problem_pages={message: pages[message] for message in problems if message in pages},
+            consolidation_unanswered=(
+                consolidation_unanswered(keys) if consolidation_unanswered is not None else []
+            ),
         )
 
     @router.get("/api/setup", response_model=SetupStatus)
@@ -319,6 +331,20 @@ def build_setup_router(
 
     @router.put("/api/setup", response_model=SetupStatus)
     async def put_setup(body: SetupUpdate) -> SetupStatus:
+        if body.completed and consolidation_unanswered is not None:
+            # SPEC-702 "Asked at setup": the step cannot be passed without
+            # an answer ("don't tidy up" is one).
+            open_memories = consolidation_unanswered(sorted(vault_keys()))
+            if open_memories:
+                raise HTTPException(
+                    status_code=409,
+                    detail=(
+                        "setup is not finished: nobody chose yet whether palaia tidies up "
+                        f"the memory {', '.join(repr(m) for m in open_memories)}. Fix: "
+                        'answer the tidy-up step ("don\'t tidy up" is an answer too).'
+                    ),
+                )
+
         def change(choices: dict[str, object]) -> None:
             if body.goal is not None:
                 choices["goal"] = body.goal

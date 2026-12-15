@@ -100,6 +100,17 @@ DEFAULT_GATEWAY_PROFILE = "default"
 #: schema is the one direction that adds no cycle.
 CURATOR_PROFILE_PATH = "curator"
 
+#: The consolidation profile (SPEC-702): read-only tools for the session
+#: that judges one candidate group. Fenced exactly like the curator's.
+CONSOLIDATION_PROFILE_PATH = "consolidation"
+
+#: Profiles the hub builds itself for its unattended model sessions. They
+#: carry no external server, messenger, Telegram, credential or admin tool,
+#: no client connects to them, and no editor changes them.
+MODEL_SESSION_PROFILE_PATHS: frozenset[str] = frozenset(
+    {CURATOR_PROFILE_PATH, CONSOLIDATION_PROFILE_PATH}
+)
+
 
 class ProfileConfig(BaseModel):
     """One addressable profile: a URL path segment and which vaults it exposes.
@@ -203,7 +214,7 @@ class ProfileConfig(BaseModel):
         refuses to mount an upstream onto this path even if a future caller
         ever constructed the profile some other way.
         """
-        if self.path == CURATOR_PROFILE_PATH and self.upstreams:
+        if self.path in MODEL_SESSION_PROFILE_PATHS and self.upstreams:
             raise ValueError(
                 "the curator profile never mounts an external server: it runs a "
                 "model over your own notes, and an outside tool in that session "
@@ -229,7 +240,7 @@ class ProfileConfig(BaseModel):
         instructions into a session whose whole safety argument is that its
         tool surface is fixed and small.
         """
-        if self.path == CURATOR_PROFILE_PATH and self.messenger:
+        if self.path in MODEL_SESSION_PROFILE_PATHS and self.messenger:
             raise ValueError(
                 "the curator profile never carries messenger tools: it runs a model "
                 "over your own notes unattended, and a message channel there is "
@@ -249,7 +260,7 @@ class ProfileConfig(BaseModel):
         operator's own notes must not have an outbound channel to the
         outside world.
         """
-        if self.path == CURATOR_PROFILE_PATH and self.telegram:
+        if self.path in MODEL_SESSION_PROFILE_PATHS and self.telegram:
             raise ValueError(
                 "the curator profile never carries Telegram tools: it runs a model "
                 "over your own notes unattended, and a channel that reaches people "
