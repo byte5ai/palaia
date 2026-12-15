@@ -48,6 +48,7 @@ from fastmcp.server import create_proxy
 from fastmcp.server.providers.proxy import FastMCPProxy, StatefulProxyClient
 from mcp.shared.exceptions import McpError
 
+from ..i18n import Text, define_messages
 from .models import UpstreamConfig
 from .oauth import UpstreamOAuth
 from .secrets import SecretStore, SecretStoreError
@@ -59,11 +60,151 @@ logger = logging.getLogger("palaia_hub.upstream.service")
 EVENT_UP = "gateway.upstream.up"
 EVENT_DOWN = "gateway.upstream.down"
 
-#: What a status looks like before the first probe has run.
-UNKNOWN_DETAIL = "Not checked yet."
+_T = define_messages(
+    "upstream_service",
+    {
+        "en": {
+            "not_configured": "no external server configured under {key!r}",
+            "not_checked": "Not checked yet.",
+            "switched_off": "Switched off — nothing is connected.",
+            "sign_in_needed": "Sign-in needed — sign in to it on the Add-ons page.",
+            "no_answer": (
+                "Did not answer within {seconds} seconds. Check that it is running and reachable."
+            ),
+            "connected_one": "Connected — 1 tool ({ms} ms).",
+            "connected_many": "Connected — {count} tools ({ms} ms).",
+            "no_sign_in_store": (
+                "{name} needs a sign-in, but this hub keeps no "
+                "sign-ins. Fix: run the hub with a home directory it can write to."
+            ),
+            "no_secret_store": (
+                "{name} needs the stored secret {secret!r}, but this "
+                "hub has no secret store. Fix: run the hub with a home directory "
+                "it can write to."
+            ),
+            "secret_missing": (
+                "{name} needs a secret called {secret!r}, which is "
+                "not stored yet. Fix: add it under Settings (it is written once "
+                "and never shown again)."
+            ),
+        },
+        "de": {
+            "not_configured": "Unter {key!r} ist kein externer Server eingerichtet.",
+            "not_checked": "Noch nicht geprüft.",
+            "switched_off": "Ausgeschaltet — nichts ist verbunden.",
+            "sign_in_needed": "Anmeldung nötig — melde dich auf der Seite Add-ons dort an.",
+            "no_answer": (
+                "Keine Antwort innerhalb von {seconds} Sekunden. Prüf, ob er läuft und "
+                "erreichbar ist."
+            ),
+            "connected_one": "Verbunden — 1 Tool ({ms} ms).",
+            "connected_many": "Verbunden — {count} Tools ({ms} ms).",
+            "no_sign_in_store": (
+                "{name} braucht eine Anmeldung, aber dieser Hub speichert keine Anmeldungen. "
+                "Starte den Hub mit einem Home-Verzeichnis, in das er schreiben kann."
+            ),
+            "no_secret_store": (
+                "{name} braucht das gespeicherte Geheimnis {secret!r}, aber dieser Hub hat "
+                "keinen Geheimnisspeicher. Starte den Hub mit einem Home-Verzeichnis, in das "
+                "er schreiben kann."
+            ),
+            "secret_missing": (
+                "{name} braucht ein Geheimnis namens {secret!r}, das noch nicht gespeichert "
+                "ist. Lege es unter Einstellungen an (es wird einmal geschrieben und nie "
+                "wieder angezeigt)."
+            ),
+        },
+        "es": {
+            "not_configured": "No hay ningún servidor externo configurado bajo {key!r}.",
+            "not_checked": "Aún sin comprobar.",
+            "switched_off": "Apagado: no hay nada conectado.",
+            "sign_in_needed": (
+                "Hace falta iniciar sesión: inicia sesión en él en la página Complementos."
+            ),
+            "no_answer": (
+                "No respondió en {seconds} segundos. Comprueba que esté en marcha y se "
+                "pueda alcanzar."
+            ),
+            "connected_one": "Conectado: 1 herramienta ({ms} ms).",
+            "connected_many": "Conectado: {count} herramientas ({ms} ms).",
+            "no_sign_in_store": (
+                "{name} necesita un inicio de sesión, pero este hub no guarda inicios de "
+                "sesión. Ejecuta el hub con un directorio de usuario en el que pueda escribir."
+            ),
+            "no_secret_store": (
+                "{name} necesita el secreto guardado {secret!r}, pero este hub no tiene "
+                "almacén de secretos. Ejecuta el hub con un directorio de usuario en el que "
+                "pueda escribir."
+            ),
+            "secret_missing": (
+                "{name} necesita un secreto llamado {secret!r}, que aún no está guardado. "
+                "Añádelo en Ajustes (se escribe una vez y no se vuelve a mostrar)."
+            ),
+        },
+        "fr": {
+            "not_configured": "Aucun serveur externe n'est configuré sous {key!r}.",
+            "not_checked": "Pas encore vérifié.",
+            "switched_off": "Désactivé : rien n'est connecté.",
+            "sign_in_needed": ("Connexion nécessaire : connecte-toi-y sur la page Modules."),
+            "no_answer": (
+                "Pas de réponse en {seconds} secondes. Vérifie qu'il tourne et qu'il est joignable."
+            ),
+            "connected_one": "Connecté : 1 outil ({ms} ms).",
+            "connected_many": "Connecté : {count} outils ({ms} ms).",
+            "no_sign_in_store": (
+                "{name} nécessite une connexion, mais ce hub ne conserve aucune connexion. "
+                "Lance le hub avec un répertoire personnel où il peut écrire."
+            ),
+            "no_secret_store": (
+                "{name} nécessite le secret enregistré {secret!r}, mais ce hub n'a pas de "
+                "stockage de secrets. Lance le hub avec un répertoire personnel où il peut "
+                "écrire."
+            ),
+            "secret_missing": (
+                "{name} nécessite un secret nommé {secret!r}, qui n'est pas encore "
+                "enregistré. Ajoute-le dans Réglages (il est écrit une fois et jamais "
+                "réaffiché)."
+            ),
+        },
+        "it": {
+            "not_configured": "Nessun server esterno configurato con {key!r}.",
+            "not_checked": "Non ancora controllato.",
+            "switched_off": "Spento: nulla è collegato.",
+            "sign_in_needed": ("Serve l'accesso: accedi sulla pagina Componenti aggiuntivi."),
+            "no_answer": (
+                "Nessuna risposta entro {seconds} secondi. Controlla che sia in esecuzione e "
+                "raggiungibile."
+            ),
+            "connected_one": "Connesso: 1 strumento ({ms} ms).",
+            "connected_many": "Connesso: {count} strumenti ({ms} ms).",
+            "no_sign_in_store": (
+                "{name} richiede un accesso, ma questo hub non conserva accessi. Avvia l'hub "
+                "con una home directory in cui può scrivere."
+            ),
+            "no_secret_store": (
+                "{name} richiede il segreto salvato {secret!r}, ma questo hub non ha un "
+                "archivio dei segreti. Avvia l'hub con una home directory in cui può "
+                "scrivere."
+            ),
+            "secret_missing": (
+                "{name} richiede un segreto chiamato {secret!r}, che non è ancora salvato. "
+                "Aggiungilo in Impostazioni (viene scritto una volta e non viene più "
+                "mostrato)."
+            ),
+        },
+    },
+)
+
+_NOT_CHECKED = _T.later("not_checked")
+_SWITCHED_OFF = _T.later("switched_off")
+_SIGN_IN_NEEDED = _T.later("sign_in_needed")
+
+#: What a status looks like before the first probe has run (English; the
+#: status itself also keeps a :class:`~palaia_hub.i18n.Text` for the dashboard).
+UNKNOWN_DETAIL = _NOT_CHECKED.render("en")
 
 #: The status of a server that wants a sign-in palaia does not have (SPEC-706).
-SIGN_IN_NEEDED_DETAIL = "Sign-in needed — sign in to it on the Add-ons page."
+SIGN_IN_NEEDED_DETAIL = _SIGN_IN_NEEDED.render("en")
 
 
 class UpstreamNotConfiguredError(KeyError):
@@ -74,8 +215,12 @@ class UpstreamCredentialError(RuntimeError):
     """An upstream references a secret that is missing or unreadable.
 
     Its message names the *secret's name* and what to do about it — never
-    the value.
+    the value. ``text`` says the same in the language the dashboard asks for.
     """
+
+    def __init__(self, text: Text) -> None:
+        super().__init__(text.render("en"))
+        self.text = text
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,6 +242,14 @@ class UpstreamStatus:
     detail: str
     checked_at: float | None = None
     tools: tuple[str, ...] = ()
+    #: ``detail`` for a person reading the dashboard, in their language, where
+    #: palaia wrote it (a probe's own error words are not translated).
+    detail_text: Text | None = None
+
+    @property
+    def localized_detail(self) -> str:
+        """``detail`` in the language of the request being served."""
+        return str(self.detail_text) if self.detail_text is not None else self.detail
 
     @property
     def tool_count(self) -> int:
@@ -278,9 +431,7 @@ class UpstreamService:
         try:
             return self._configs[key]
         except KeyError as exc:
-            raise UpstreamNotConfiguredError(
-                f"no external server configured under {key!r}"
-            ) from exc
+            raise UpstreamNotConfiguredError(_T("not_configured", key=key)) from exc
 
     def statuses(self) -> list[UpstreamStatus]:
         """Every upstream's last known status, ordered by key."""
@@ -323,22 +474,20 @@ class UpstreamService:
         """
         config = self.config(key)
         if not config.enabled:
-            status = self._replace_status(
-                key, up=False, detail="Switched off — nothing is connected.", tools=()
-            )
+            status = self._replace_status(key, up=False, detail=_SWITCHED_OFF, tools=())
             return status
         if config.oauth is not None and (
             self._oauth is None or not self._oauth.is_signed_in(config.key)
         ):
             # SPEC-706: nothing to send without a sign-in, so nothing is sent.
-            return self._replace_status(key, up=False, detail=SIGN_IN_NEEDED_DETAIL, tools=())
+            return self._replace_status(key, up=False, detail=_SIGN_IN_NEEDED, tools=())
         started = time.time()
         try:
             client = await self._client_for(config)
         except SecretStoreError as exc:
             return self._replace_status(key, up=False, detail=_one_line(exc), tools=())
         except UpstreamCredentialError as exc:
-            return self._replace_status(key, up=False, detail=_one_line(exc), tools=())
+            return self._replace_status(key, up=False, detail=exc.text, tools=())
         try:
             async with asyncio.timeout(config.connect_timeout + 2):
                 async with client:
@@ -347,23 +496,22 @@ class UpstreamService:
             return self._replace_status(
                 key,
                 up=False,
-                detail=(
-                    f"Did not answer within {config.connect_timeout:g} seconds. "
-                    "Check that it is running and reachable."
-                ),
+                detail=_T.later("no_answer", seconds=f"{config.connect_timeout:g}"),
                 tools=(),
             )
         except Exception as exc:  # noqa: BLE001 — every failure is "down", with a reason
             if config.oauth is not None and (
                 self._oauth is None or not self._oauth.is_signed_in(config.key)
             ):
-                return self._replace_status(key, up=False, detail=SIGN_IN_NEEDED_DETAIL, tools=())
+                return self._replace_status(key, up=False, detail=_SIGN_IN_NEEDED, tools=())
             return self._replace_status(key, up=False, detail=_one_line(exc), tools=())
         names = tuple(sorted(tool.name for tool in tools))
         elapsed = time.time() - started
+        ms = f"{elapsed * 1000:.0f}"
         detail = (
-            f"Connected — {len(names)} tool{'' if len(names) == 1 else 's'} "
-            f"({elapsed * 1000:.0f} ms)."
+            _T.later("connected_one", ms=ms)
+            if len(names) == 1
+            else _T.later("connected_many", count=len(names), ms=ms)
         )
         return self._replace_status(key, up=True, detail=detail, tools=names)
 
@@ -424,13 +572,16 @@ class UpstreamService:
             enabled=config.enabled,
             target=config.target,
             up=False,
-            detail=UNKNOWN_DETAIL if config.enabled else "Switched off — nothing is connected.",
+            detail=_NOT_CHECKED.render("en") if config.enabled else _SWITCHED_OFF.render("en"),
+            detail_text=_NOT_CHECKED if config.enabled else _SWITCHED_OFF,
         )
 
     def _replace_status(
-        self, key: str, *, up: bool, detail: str, tools: tuple[str, ...]
+        self, key: str, *, up: bool, detail: str | Text, tools: tuple[str, ...]
     ) -> UpstreamStatus:
         config = self._configs[key]
+        detail_text = detail if isinstance(detail, Text) else None
+        detail = detail.render("en") if isinstance(detail, Text) else detail
         previous = self._status.get(key)
         status = UpstreamStatus(
             key=config.key,
@@ -443,6 +594,7 @@ class UpstreamService:
             detail=detail,
             checked_at=time.time(),
             tools=tools,
+            detail_text=detail_text,
         )
         self._status[key] = status
         changed = previous is None or previous.up != up or previous.checked_at is None
@@ -507,8 +659,7 @@ class UpstreamService:
             if config.oauth is not None:
                 if self._oauth is None:
                     raise UpstreamCredentialError(
-                        f"{config.display_name} needs a sign-in, but this hub keeps no "
-                        "sign-ins. Fix: run the hub with a home directory it can write to."
+                        _T.later("no_sign_in_store", name=config.display_name)
                     )
                 # SPEC-706: the token is looked up (and renewed) per request,
                 # so a sign-in or renewal needs no new connection.
@@ -553,16 +704,12 @@ class UpstreamService:
     def _require_secret(self, config: UpstreamConfig, name: str) -> str:
         if self._secret_store is None:
             raise UpstreamCredentialError(
-                f"{config.display_name} needs the stored secret {name!r}, but this "
-                "hub has no secret store. Fix: run the hub with a home directory "
-                "it can write to."
+                _T.later("no_secret_store", name=config.display_name, secret=name)
             )
         value = self._secret_store.get(name)
         if value is None:
             raise UpstreamCredentialError(
-                f"{config.display_name} needs a secret called {name!r}, which is "
-                "not stored yet. Fix: add it under Settings (it is written once "
-                "and never shown again)."
+                _T.later("secret_missing", name=config.display_name, secret=name)
             )
         return value
 

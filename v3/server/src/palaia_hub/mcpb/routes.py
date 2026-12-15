@@ -29,6 +29,7 @@ from fastapi.responses import Response
 from .. import __version__
 from ..auth.scopes import vault_scope
 from ..auth.store import CreatedToken, TokenError, TokenStore
+from ..i18n import define_messages
 from ..oauth import AuthorizationServer
 from ..vault import VaultRegistry
 from .builder import BundleBuildError, BundleRequest, build_bundle
@@ -59,6 +60,73 @@ def _full_scopes(registry: VaultRegistry) -> list[str]:
 #: accepts it — the query parameter is interpolated into the bundle's URL,
 #: so anything else is refused up front (issue #397).
 _PROFILE_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+
+
+_T = define_messages(
+    "mcpb_routes",
+    {
+        "en": {
+            "no_auth": (
+                "no client-authentication method is configured (neither OAuth nor "
+                "token auth) — a downloaded bundle would have no way to authenticate. "
+                "Fix: enable OAuth (Settings › Access & sign-in) or token auth."
+            ),
+            "bad_profile": (
+                "profile {profile!r} is not a profile path (lowercase letters, "
+                "digits, '-' and '_'). Fix: pick one from the connect page."
+            ),
+            "no_profile": "no profile at path {profile!r}",
+        },
+        "de": {
+            "no_auth": (
+                "Es ist keine Anmeldemethode für Clients eingerichtet (weder OAuth noch "
+                "Token) — ein heruntergeladenes Paket könnte sich nirgends anmelden. Schalte "
+                "OAuth (Einstellungen › Zugang & Anmeldung) oder die Token-Anmeldung ein."
+            ),
+            "bad_profile": (
+                "{profile!r} ist kein Profilpfad (Kleinbuchstaben, Ziffern, '-' und '_'). "
+                "Wähl eines auf der Verbindungsseite aus."
+            ),
+            "no_profile": "Es gibt kein Profil mit dem Pfad {profile!r}.",
+        },
+        "es": {
+            "no_auth": (
+                "No hay ningún método de autenticación de clientes configurado (ni OAuth ni "
+                "tokens): un paquete descargado no tendría cómo autenticarse. Activa OAuth "
+                "(Ajustes › Acceso e inicio de sesión) o la autenticación con token."
+            ),
+            "bad_profile": (
+                "{profile!r} no es una ruta de perfil (letras minúsculas, dígitos, '-' y "
+                "'_'). Elige una en la página de conexión."
+            ),
+            "no_profile": "No hay ningún perfil en la ruta {profile!r}.",
+        },
+        "fr": {
+            "no_auth": (
+                "Aucune méthode d'authentification des clients n'est configurée (ni OAuth ni "
+                "jeton) : un paquet téléchargé n'aurait aucun moyen de s'authentifier. Active "
+                "OAuth (Réglages › Accès et connexion) ou l'authentification par jeton."
+            ),
+            "bad_profile": (
+                "{profile!r} n'est pas un chemin de profil (lettres minuscules, chiffres, "
+                "'-' et '_'). Choisis-en un sur la page de connexion."
+            ),
+            "no_profile": "Aucun profil au chemin {profile!r}.",
+        },
+        "it": {
+            "no_auth": (
+                "Nessun metodo di autenticazione dei client è configurato (né OAuth né token): "
+                "un pacchetto scaricato non avrebbe modo di autenticarsi. Attiva OAuth "
+                "(Impostazioni › Accesso e login) o l'autenticazione con token."
+            ),
+            "bad_profile": (
+                "{profile!r} non è un percorso di profilo (lettere minuscole, cifre, '-' e "
+                "'_'). Scegline uno dalla pagina di collegamento."
+            ),
+            "no_profile": "Nessun profilo al percorso {profile!r}.",
+        },
+    },
+)
 
 
 def build_mcpb_router(
@@ -104,23 +172,16 @@ def build_mcpb_router(
         if oauth_server is None and token_store is None:
             raise HTTPException(
                 status_code=501,
-                detail=(
-                    "no client-authentication method is configured (neither OAuth nor "
-                    "token auth) — a downloaded bundle would have no way to authenticate. "
-                    "Fix: enable OAuth (Settings › Access & sign-in) or token auth."
-                ),
+                detail=_T("no_auth"),
             )
 
         if not _PROFILE_RE.match(profile):
             raise HTTPException(
                 status_code=400,
-                detail=(
-                    f"profile {profile!r} is not a profile path (lowercase letters, "
-                    "digits, '-' and '_'). Fix: pick one from the connect page."
-                ),
+                detail=_T("bad_profile", profile=profile),
             )
         if known_profiles is not None and profile not in known_profiles():
-            raise HTTPException(status_code=404, detail=f"no profile at path {profile!r}")
+            raise HTTPException(status_code=404, detail=_T("no_profile", profile=profile))
 
         origin = (public_url or str(request.base_url)).rstrip("/")
         hub_url = f"{origin}/mcp/{profile}"

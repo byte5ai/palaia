@@ -197,7 +197,7 @@ def test_one_malformed_job_never_stops_the_start(tmp_path: Path) -> None:
         return [job.id for job in jobs.list()]
 
     assert asyncio.run(run()) == [good_id]
-    joined = "\n".join(PROBLEMS)
+    joined = "\n".join(str(p) for p in PROBLEMS)
     for name in ("0-list", "1-id-list", "2-utf8", "3-type", "4-elsewhere"):
         assert name in joined
     PROBLEMS.clear()
@@ -217,7 +217,7 @@ def test_a_jobs_folder_that_cannot_be_listed_never_stops_the_start(tmp_path: Pat
             return [job.id for job in jobs.list()]
 
         assert asyncio.run(run()) == []
-        assert any("import" in p and "Fix:" in p for p in PROBLEMS)
+        assert any("import" in str(p) and "Fix:" in str(p) for p in PROBLEMS)
     finally:
         jobs_root.chmod(stat.S_IRWXU)
         PROBLEMS.clear()

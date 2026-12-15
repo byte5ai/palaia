@@ -49,6 +49,7 @@ from .config import HubConfig, config_file_path
 from .events import EventBus, publish_event
 from .funnel import FunnelStore
 from .gateway.config import CURATOR_PROFILE_PATH
+from .i18n import define_messages
 from .security.files import harden_file
 from .startup import Problem
 from .vault import VaultRegistry
@@ -58,6 +59,35 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
     from .oauth import AuthorizationServer
 
 logger = logging.getLogger("palaia_hub.setup_api")
+
+_T = define_messages(
+    "setup_api",
+    {
+        "en": {
+            "cannot_restart": "this hub cannot restart itself here. Fix: restart it "
+            "where it runs (for the container: `docker restart palaia`).",
+        },
+        "de": {
+            "cannot_restart": "Dieser Hub kann sich hier nicht selbst neu starten. "
+            "Lösung: starte ihn dort neu, wo er läuft (beim Container: `docker restart "
+            "palaia`).",
+        },
+        "es": {
+            "cannot_restart": "Este hub no puede reiniciarse a sí mismo aquí. "
+            "Solución: reinícialo donde se ejecuta (en el contenedor: `docker restart "
+            "palaia`).",
+        },
+        "fr": {
+            "cannot_restart": "Ce hub ne peut pas se redémarrer lui-même ici. Solution "
+            ": redémarre-le là où il tourne (pour le conteneur : `docker restart "
+            "palaia`).",
+        },
+        "it": {
+            "cannot_restart": "Questo hub non può riavviarsi da solo qui. Soluzione: "
+            "riavvialo dove gira (per il container: `docker restart palaia`).",
+        },
+    },
+)
 
 SETUP_FILE = "setup.json"
 
@@ -339,8 +369,7 @@ def build_setup_router(
         if os.environ.get(SELF_RESTART_ENV) != "1":
             raise HTTPException(
                 status_code=409,
-                detail="this hub cannot restart itself here. Fix: restart it where it runs "
-                "(for the container: `docker restart palaia`).",
+                detail=_T("cannot_restart"),
             )
         if event_bus is not None:
             publish_event(event_bus, "hub.restarting", origin="hub", data={})

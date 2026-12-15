@@ -10,8 +10,30 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException
 
+from ..i18n import define_messages
 from .models import NotificationRecord
 from .store import NotificationStore
+
+_T = define_messages(
+    "notifications.routes",
+    {
+        "en": {
+            "no_notification": "no notification with id {notification_id!r}",
+        },
+        "de": {
+            "no_notification": "Es gibt keine Benachrichtigung mit der ID {notification_id!r}.",
+        },
+        "es": {
+            "no_notification": "No hay ninguna notificación con el id {notification_id!r}.",
+        },
+        "fr": {
+            "no_notification": "Aucune notification n'a l'identifiant {notification_id!r}.",
+        },
+        "it": {
+            "no_notification": "Nessuna notifica ha l'id {notification_id!r}.",
+        },
+    },
+)
 
 
 def build_notifications_router(store: NotificationStore) -> APIRouter:
@@ -30,7 +52,7 @@ def build_notifications_router(store: NotificationStore) -> APIRouter:
         record = store.mark_read(notification_id)
         if record is None:
             raise HTTPException(
-                status_code=404, detail=f"no notification with id {notification_id!r}"
+                status_code=404, detail=_T("no_notification", notification_id=notification_id)
             )
         return record
 

@@ -37,6 +37,7 @@ from starlette.concurrency import run_in_threadpool
 
 from .admin_session import owner_only_route, require_owner_session
 from .backup_schedule import MANUAL_TRIGGER
+from .i18n import define_messages
 from .upstream.secrets import SecretStoreError
 from .vault_remote import VaultRemoteBusyError, VaultRemoteError, VaultRemotes
 
@@ -45,11 +46,62 @@ VAULT_REMOTE_PATH = "/api/backup/vault-remotes/{vault}"
 VAULT_REMOTE_PUSH_PATH = "/api/backup/vault-remotes/{vault}/push"
 VAULT_REMOTE_LEGACY_PATH = "/api/backup/vault-remotes/{vault}/legacy-secret"
 
-UNGATED_VAULT_REMOTES_DETAIL = (
-    "Only a signed-in owner can copy memories to a git repository: the access "
-    "token entered here can write to your repository. Fix: sign in to the "
-    "dashboard, or turn on sign-in in Settings › Access & sign-in."
+_T = define_messages(
+    "vault_remote_api",
+    {
+        "en": {
+            "ungated": "Only a signed-in owner can copy memories to a git repository: "
+            "the access token entered here can write to your repository. Fix: sign in "
+            "to the dashboard, or turn on sign-in in Settings › Access & sign-in.",
+            "no_vault": "There is no vault with this name on this hub.",
+            "not_pushed": "This vault is not pushed to a git repository.",
+            "not_pushed_fix": "This vault is not pushed to a git repository. Fix: set "
+            "one up on the Backups screen first.",
+        },
+        "de": {
+            "ungated": "Nur ein angemeldeter Eigentümer kann Gedächtnisse in ein "
+            "Git-Repository kopieren: Das hier eingegebene Zugriffs-Token kann in dein "
+            "Repository schreiben. Lösung: melde dich im Dashboard an oder schalte die "
+            "Anmeldung unter Einstellungen › Zugang & Anmeldung ein.",
+            "no_vault": "Auf diesem Hub gibt es kein Gedächtnis mit diesem Namen.",
+            "not_pushed": "Dieses Gedächtnis wird in kein Git-Repository gepusht.",
+            "not_pushed_fix": "Dieses Gedächtnis wird in kein Git-Repository gepusht. "
+            "Lösung: richte zuerst eines im Bereich Backups ein.",
+        },
+        "es": {
+            "ungated": "Solo un propietario con sesión iniciada puede copiar memorias "
+            "a un repositorio git: el token de acceso que se introduce aquí puede "
+            "escribir en tu repositorio. Solución: inicia sesión en el panel o activa "
+            "el inicio de sesión en Ajustes › Acceso e inicio de sesión.",
+            "no_vault": "No hay ninguna memoria con este nombre en este hub.",
+            "not_pushed": "Esta memoria no se envía a ningún repositorio git.",
+            "not_pushed_fix": "Esta memoria no se envía a ningún repositorio git. "
+            "Solución: configura uno antes en la pantalla de Copias de seguridad.",
+        },
+        "fr": {
+            "ungated": "Seul un propriétaire connecté peut copier des mémoires vers un "
+            "dépôt git : le jeton d'accès saisi ici peut écrire dans ton dépôt. "
+            "Solution : connecte-toi au tableau de bord ou active la connexion dans "
+            "Réglages › Accès et connexion.",
+            "no_vault": "Il n'y a aucune mémoire de ce nom sur ce hub.",
+            "not_pushed": "Cette mémoire n'est poussée vers aucun dépôt git.",
+            "not_pushed_fix": "Cette mémoire n'est poussée vers aucun dépôt git. "
+            "Solution : configures-en d'abord un sur l'écran Sauvegardes.",
+        },
+        "it": {
+            "ungated": "Solo un proprietario che ha effettuato l'accesso può copiare "
+            "le memorie in un repository git: il token di accesso inserito qui può "
+            "scrivere nel tuo repository. Soluzione: accedi al dashboard oppure attiva "
+            "l'accesso in Impostazioni › Accesso e login.",
+            "no_vault": "Su questo hub non esiste nessuna memoria con questo nome.",
+            "not_pushed": "Questa memoria non viene inviata a nessun repository git.",
+            "not_pushed_fix": "Questa memoria non viene inviata a nessun repository "
+            "git. Soluzione: configurane prima uno nella schermata Backup.",
+        },
+    },
 )
+
+UNGATED_VAULT_REMOTES_DETAIL = _T.text("ungated", locale="en")
 
 
 class VaultRemoteIn(BaseModel):
@@ -81,15 +133,15 @@ def build_vault_remote_router(remotes: VaultRemotes) -> APIRouter:
     """
     router = APIRouter(
         tags=["backup"],
-        dependencies=[require_owner_session(UNGATED_VAULT_REMOTES_DETAIL)],
-        route_class=owner_only_route(UNGATED_VAULT_REMOTES_DETAIL),
+        dependencies=[require_owner_session(_T.later("ungated"))],
+        route_class=owner_only_route(_T.later("ungated")),
     )
 
     def _one(vault: str) -> dict[str, Any]:
         for entry in remotes.describe():
             if entry["vault"] == vault:
                 return entry
-        raise HTTPException(status_code=404, detail="There is no vault with this name on this hub.")
+        raise HTTPException(status_code=404, detail=_T("no_vault"))
 
     @router.get(VAULT_REMOTES_PATH)
     async def list_vault_remotes() -> dict[str, Any]:
@@ -113,9 +165,7 @@ def build_vault_remote_router(remotes: VaultRemotes) -> APIRouter:
     @router.delete(VAULT_REMOTE_PATH)
     async def remove_vault_remote(vault: str) -> dict[str, Any]:
         if not await run_in_threadpool(remotes.remove, vault):
-            raise HTTPException(
-                status_code=404, detail="This vault is not pushed to a git repository."
-            )
+            raise HTTPException(status_code=404, detail=_T("not_pushed"))
         return {"removed": vault}
 
     @router.post(VAULT_REMOTE_LEGACY_PATH)
@@ -133,10 +183,7 @@ def build_vault_remote_router(remotes: VaultRemotes) -> APIRouter:
         if remotes.get(vault) is None:
             raise HTTPException(
                 status_code=404,
-                detail=(
-                    "This vault is not pushed to a git repository. Fix: set one up "
-                    "on the Backups screen first."
-                ),
+                detail=_T("not_pushed_fix"),
             )
         try:
             record = await run_in_threadpool(remotes.push, vault, trigger=MANUAL_TRIGGER)

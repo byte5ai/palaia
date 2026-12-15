@@ -19,6 +19,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from ..i18n import define_messages
 from .curated import CuratedIndexClient, CuratedIndexResult
 from .manual import ManualEntryStore
 from .models import ManualEntryCreate, MarketEntry, Provenance
@@ -33,17 +34,68 @@ logger = logging.getLogger("palaia_hub.market.service")
 PublishHook = Callable[[str, dict[str, Any]], None]
 
 
+_T = define_messages(
+    "market_service",
+    {
+        "en": {
+            "unknown_entry": (
+                "palaia's marketplace has no add-on {entry_id!r}. It offers palaia's official "
+                "add-ons, the reviewed list this server follows if it has one, and servers "
+                "added here by hand; it does not offer servers from the public MCP registry. "
+                "To use another MCP server, add it by hand with its address: an AI app you "
+                "allowed to manage palaia (AI apps › Manage palaia) can do that for you."
+            ),
+        },
+        "de": {
+            "unknown_entry": (
+                "Im Marktplatz von palaia gibt es kein Add-on {entry_id!r}. Er bietet die "
+                "offiziellen Add-ons von palaia, die geprüfte Liste, der dieser Server folgt "
+                "(falls er eine hat), und von Hand hinzugefügte Server; Server aus der "
+                "öffentlichen MCP-Registry bietet er nicht an. Um einen anderen MCP-Server zu "
+                "nutzen, füge ihn mit seiner Adresse von Hand hinzu: Eine KI-App, der du erlaubt "
+                "hast, palaia zu verwalten (KI-Apps › palaia verwalten), kann das für dich "
+                "übernehmen."
+            ),
+        },
+        "es": {
+            "unknown_entry": (
+                "El mercado de palaia no tiene ningún complemento {entry_id!r}. Ofrece los "
+                "complementos oficiales de palaia, la lista revisada que sigue este servidor "
+                "si tiene una y los servidores añadidos a mano; no ofrece servidores del "
+                "registro público de MCP. Para usar otro servidor MCP, añádelo a mano con su "
+                "dirección: una app de IA a la que hayas permitido gestionar palaia (Apps de "
+                "IA › Administrar palaia) puede hacerlo por ti."
+            ),
+        },
+        "fr": {
+            "unknown_entry": (
+                "La place de marché de palaia n'a aucun module {entry_id!r}. Elle propose les "
+                "modules officiels de palaia, la liste vérifiée que suit ce serveur s'il en a "
+                "une, et les serveurs ajoutés à la main ; elle ne propose pas de serveurs du "
+                "registre MCP public. Pour utiliser un autre serveur MCP, ajoute-le à la main "
+                "avec son adresse : une app d'IA que tu as autorisée à gérer palaia (Apps d'IA "
+                "› Gérer palaia) peut le faire pour toi."
+            ),
+        },
+        "it": {
+            "unknown_entry": (
+                "Il marketplace di palaia non ha nessun componente aggiuntivo {entry_id!r}. "
+                "Offre i componenti ufficiali di palaia, l'elenco verificato che questo server "
+                "segue se ne ha uno e i server aggiunti a mano; non offre server del registro "
+                "MCP pubblico. Per usare un altro server MCP, aggiungilo a mano con il suo "
+                "indirizzo: un'app di AI a cui hai permesso di gestire palaia (App di AI › "
+                "Gestisci palaia) può farlo per te."
+            ),
+        },
+    },
+)
+
+
 def unknown_entry_message(entry_id: str) -> str:
     """What palaia says about an id no source lists — a typo, an entry that
     was removed, or a server from the public MCP registry, which palaia no
     longer offers."""
-    return (
-        f"palaia's marketplace has no add-on {entry_id!r}. It offers palaia's official "
-        "add-ons, the reviewed list this server follows if it has one, and servers "
-        "added here by hand; it does not offer servers from the public MCP registry. "
-        "To use another MCP server, add it by hand with its address: an AI app you "
-        "allowed to manage palaia (AI apps › Manage palaia) can do that for you."
-    )
+    return _T("unknown_entry", entry_id=entry_id)
 
 
 @dataclass(frozen=True, slots=True)

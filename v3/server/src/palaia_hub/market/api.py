@@ -10,6 +10,7 @@ from typing import Any, cast, get_args
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
+from ..i18n import define_messages
 from .manual import ManualEntryError
 from .models import ManualEntryCreate, MarketEntry, Provenance
 from .service import MarketService, unknown_entry_message
@@ -24,6 +25,58 @@ class SearchResponse(BaseModel):
     notes: dict[str, str]
 
 
+_T = define_messages(
+    "market_api",
+    {
+        "en": {
+            "unknown_source": (
+                "palaia's marketplace has no source {source!r}. It lists "
+                "palaia's official add-ons and the reviewed list this server follows "
+                "(source 'curated') and servers added here by hand (source 'manual'); "
+                "it does not offer servers from the public MCP registry."
+            ),
+            "manual_exists": "a manual entry with id {entry_id!r} already exists",
+        },
+        "de": {
+            "unknown_source": (
+                "Der Marktplatz von palaia hat keine Quelle {source!r}. Er listet die "
+                "offiziellen Add-ons von palaia und die geprüfte Liste, der dieser Server "
+                "folgt (Quelle 'curated'), sowie von Hand hinzugefügte Server (Quelle "
+                "'manual'); Server aus der öffentlichen MCP-Registry bietet er nicht an."
+            ),
+            "manual_exists": "Es gibt schon einen manuellen Eintrag mit der ID {entry_id!r}.",
+        },
+        "es": {
+            "unknown_source": (
+                "El mercado de palaia no tiene la fuente {source!r}. Lista los complementos "
+                "oficiales de palaia y la lista revisada que sigue este servidor (fuente "
+                "'curated'), además de los servidores añadidos a mano (fuente 'manual'); no "
+                "ofrece servidores del registro público de MCP."
+            ),
+            "manual_exists": "Ya existe una entrada manual con el id {entry_id!r}.",
+        },
+        "fr": {
+            "unknown_source": (
+                "La place de marché de palaia n'a pas de source {source!r}. Elle liste les "
+                "modules officiels de palaia et la liste vérifiée que suit ce serveur (source "
+                "'curated'), ainsi que les serveurs ajoutés à la main (source 'manual') ; elle "
+                "ne propose pas de serveurs du registre MCP public."
+            ),
+            "manual_exists": "Une entrée manuelle avec l'identifiant {entry_id!r} existe déjà.",
+        },
+        "it": {
+            "unknown_source": (
+                "Il marketplace di palaia non ha la fonte {source!r}. Elenca i componenti "
+                "ufficiali di palaia e l'elenco verificato che questo server segue (fonte "
+                "'curated'), oltre ai server aggiunti a mano (fonte 'manual'); non offre "
+                "server del registro MCP pubblico."
+            ),
+            "manual_exists": "Esiste già una voce manuale con l'id {entry_id!r}.",
+        },
+    },
+)
+
+
 def build_market_router(service: MarketService) -> APIRouter:
     router = APIRouter(prefix="/api/market", tags=["market"])
 
@@ -32,13 +85,7 @@ def build_market_router(service: MarketService) -> APIRouter:
         if source is not None and source not in SOURCES:
             # A plain refusal instead of a schema error: `registry` was a
             # source until rc16 (owner decision 2026-12-12, SPEC-303).
-            raise HTTPException(
-                status_code=400,
-                detail=f"palaia's marketplace has no source {source!r}. It lists "
-                "palaia's official add-ons and the reviewed list this server follows "
-                "(source 'curated') and servers added here by hand (source 'manual'); "
-                "it does not offer servers from the public MCP registry.",
-            )
+            raise HTTPException(status_code=400, detail=_T("unknown_source", source=source))
         result = await service.search(q, source=cast(Provenance | None, source))
         return SearchResponse(entries=list(result.entries), stale=result.stale, notes=result.notes)
 
@@ -54,7 +101,9 @@ def build_market_router(service: MarketService) -> APIRouter:
         try:
             return service.add_manual_entry(payload)
         except ManualEntryError as exc:
-            raise HTTPException(status_code=409, detail=str(exc)) from exc
+            raise HTTPException(
+                status_code=409, detail=_T("manual_exists", entry_id=payload.id)
+            ) from exc
 
     @router.post("/curated/refresh", status_code=202)
     async def refresh_curated_index() -> dict[str, Any]:

@@ -32,7 +32,7 @@ from ..config import palaia_home
 from ..state.startup import register_undo
 from .atomic import atomic_write_text
 from .engine import VaultEngine
-from .errors import VaultConfigError, VaultNotFoundError
+from .errors import _T, VaultConfigError, VaultNotFoundError
 from .events import EventBus
 from .gitlayer import DEFAULT_POLICY, GitPolicy
 from .models import Attribution, VaultInfo
@@ -139,11 +139,7 @@ class VaultRegistry:
     @staticmethod
     def _validate_name(name: str) -> None:
         if not NAME_RE.match(name):
-            raise VaultConfigError(
-                f"vault name {name!r} is invalid. Fix: use 1-32 characters of "
-                f"[a-z0-9-], starting with a letter or digit (it becomes the "
-                f"vault's MCP tool-family name)."
-            )
+            raise VaultConfigError(_T("invalid_name", name=name))
 
     def _validate_isolation(self, name: str, path: Path) -> None:
         resolved = path.expanduser().resolve()
@@ -153,15 +149,17 @@ class VaultRegistry:
             other = record.path.expanduser().resolve()
             if other == resolved:
                 raise VaultConfigError(
-                    f"vault {name!r} would share its directory with {record.name!r} "
-                    f"({resolved}). Fix: give each vault its own directory — isolation "
-                    f"is physical, not conventional."
+                    _T("shared_directory", name=name, other=record.name, path=resolved)
                 )
             if _is_relative_to(resolved, other) or _is_relative_to(other, resolved):
                 raise VaultConfigError(
-                    f"vault {name!r} at {resolved} is nested with {record.name!r} at "
-                    f"{other}. Fix: use sibling directories so notes, git history and "
-                    f"index storage can never overlap."
+                    _T(
+                        "nested_directory",
+                        name=name,
+                        path=resolved,
+                        other=record.name,
+                        other_path=other,
+                    )
                 )
 
     # ----------------------------------------------------------------- queries
@@ -226,8 +224,7 @@ class VaultRegistry:
         self._validate_name(name)
         if name in self._records:
             raise VaultConfigError(
-                f"vault {name!r} is already registered at {self._records[name].path}. "
-                f"Fix: pick another name, or unregister the existing entry first."
+                _T("already_registered", name=name, path=self._records[name].path)
             )
         resolved = path.expanduser()
         self._validate_isolation(name, resolved)
@@ -262,10 +259,7 @@ class VaultRegistry:
         record = self._records.get(name)
         if record is None:
             known = ", ".join(sorted(self._records)) or "none"
-            raise VaultNotFoundError(
-                f"no vault named {name!r} is registered (known vaults: {known}). "
-                f"Fix: register it with the registry's create()/register()."
-            )
+            raise VaultNotFoundError(_T("unknown_vault_known", name=name, known=known))
         async with self._open_locks.setdefault(name, asyncio.Lock()):
             engine = self._engines.get(name)
             if engine is not None:
@@ -279,9 +273,7 @@ class VaultRegistry:
         """Forget a vault. Its files are never touched."""
         record = self._records.pop(name, None)
         if record is None:
-            raise VaultNotFoundError(
-                f"no vault named {name!r} is registered. Fix: check the name with names()."
-            )
+            raise VaultNotFoundError(_T("unknown_vault", name=name))
         self._engines.pop(name, None)
         self._save()
         logger.info("unregistered vault %s (files at %s were kept)", name, record.path)
@@ -328,9 +320,7 @@ class VaultRegistry:
         """
         record = self._records.get(name)
         if record is None:
-            raise VaultNotFoundError(
-                f"no vault named {name!r} is registered. Fix: check the name with names()."
-            )
+            raise VaultNotFoundError(_T("unknown_vault", name=name))
         # Dropped, not only closed: if the move fails, get() opens it afresh.
         engine = self._engines.pop(name, None)
         if engine is not None:

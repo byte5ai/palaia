@@ -146,7 +146,7 @@ async def test_a_container_that_is_not_the_recorded_version_is_not_connected(
     async with _running(restarted):
         await _reconciled(restarted)
         assert restarted.upstream_service.config(KEY).enabled is False
-        assert any("did not approve" in p for p in PROBLEMS)
+        assert any("did not approve" in str(p) for p in PROBLEMS)
     PROBLEMS.clear()
 
 

@@ -42,6 +42,7 @@ from collections import OrderedDict, deque
 from collections.abc import Mapping
 from typing import Any, Protocol
 
+from ..i18n import define_messages
 from ..messenger.models import MAX_BODY_BYTES
 from .api import BotApi, summary_line
 from .models import (
@@ -117,6 +118,81 @@ _RECENT_METADATA_KEYS = (
     "chat_username",
     "message_id",
     "text_chars",
+)
+
+
+_T = define_messages(
+    "telegram_service",
+    {
+        "en": {
+            "unknown_bot": (
+                "no Telegram bot named {key!r} is available. Fix: use one of "
+                "{available} — the bot key is the hub's "
+                "own name for it (telegram.bots[].key in config.yaml), not the "
+                "bot's Telegram username."
+            ),
+            "none_configured": "(none configured)",
+            "token_missing": (
+                "Telegram bot {key!r} names the secret "
+                "{secret!r}, and the secret store holds nothing under "
+                "that name. Fix: store the bot token with "
+                "`PUT /api/secrets/{secret}`. The token never goes in "
+                "config.yaml."
+            ),
+        },
+        "de": {
+            "unknown_bot": (
+                "Es ist kein Telegram-Bot namens {key!r} verfügbar. Nimm einen von "
+                "{available} — der Bot-Schlüssel ist der hub-eigene Name für den Bot "
+                "(telegram.bots[].key in der config.yaml), nicht sein Telegram-Benutzername."
+            ),
+            "none_configured": "(keiner eingerichtet)",
+            "token_missing": (
+                "Der Telegram-Bot {key!r} nennt das Geheimnis {secret!r}, aber der "
+                "Geheimnisspeicher enthält unter diesem Namen nichts. Speichere das Bot-Token "
+                "mit `PUT /api/secrets/{secret}`. Das Token kommt nie in die config.yaml."
+            ),
+        },
+        "es": {
+            "unknown_bot": (
+                "No hay ningún bot de Telegram llamado {key!r} disponible. Usa uno de "
+                "{available}: la clave del bot es el nombre que le da el hub "
+                "(telegram.bots[].key en config.yaml), no su nombre de usuario de Telegram."
+            ),
+            "none_configured": "(ninguno configurado)",
+            "token_missing": (
+                "El bot de Telegram {key!r} nombra el secreto {secret!r}, pero el almacén de "
+                "secretos no guarda nada con ese nombre. Guarda el token del bot con "
+                "`PUT /api/secrets/{secret}`. El token nunca va en config.yaml."
+            ),
+        },
+        "fr": {
+            "unknown_bot": (
+                "Aucun bot Telegram nommé {key!r} n'est disponible. Utilise l'un de "
+                "{available} : la clé du bot est le nom que le hub lui donne "
+                "(telegram.bots[].key dans config.yaml), pas son nom d'utilisateur Telegram."
+            ),
+            "none_configured": "(aucun configuré)",
+            "token_missing": (
+                "Le bot Telegram {key!r} nomme le secret {secret!r}, mais le stockage de "
+                "secrets ne contient rien sous ce nom. Enregistre le jeton du bot avec "
+                "`PUT /api/secrets/{secret}`. Le jeton ne va jamais dans config.yaml."
+            ),
+        },
+        "it": {
+            "unknown_bot": (
+                "Nessun bot Telegram chiamato {key!r} è disponibile. Usa uno tra {available}: "
+                "la chiave del bot è il nome che l'hub gli dà (telegram.bots[].key in "
+                "config.yaml), non il suo nome utente Telegram."
+            ),
+            "none_configured": "(nessuno configurato)",
+            "token_missing": (
+                "Il bot Telegram {key!r} indica il segreto {secret!r}, ma l'archivio dei "
+                "segreti non contiene nulla con quel nome. Salva il token del bot con "
+                "`PUT /api/secrets/{secret}`. Il token non va mai in config.yaml."
+            ),
+        },
+    },
 )
 
 
@@ -336,10 +412,7 @@ class TelegramService:
         if bot is None or not bot.enabled:
             available = sorted(b.key for b in self.enabled_bots())
             raise UnknownBotError(
-                f"no Telegram bot named {key!r} is available. Fix: use one of "
-                f"{available or ['(none configured)']} — the bot key is the hub's "
-                "own name for it (telegram.bots[].key in config.yaml), not the "
-                "bot's Telegram username."
+                _T("unknown_bot", key=key, available=available or [_T("none_configured")])
             )
         return bot
 
@@ -347,13 +420,7 @@ class TelegramService:
         """This bot's token, for the duration of one call. Never stored."""
         value = (self._secrets.get(bot.token_secret) or "").strip()
         if not value:
-            raise MissingSecretError(
-                f"Telegram bot {bot.key!r} names the secret "
-                f"{bot.token_secret!r}, and the secret store holds nothing under "
-                "that name. Fix: store the bot token with "
-                f"`PUT /api/secrets/{bot.token_secret}`. The token never goes in "
-                "config.yaml."
-            )
+            raise MissingSecretError(_T("token_missing", key=bot.key, secret=bot.token_secret))
         return value
 
     def webhook_secret(self, bot: TelegramBotConfig) -> str:

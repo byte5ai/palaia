@@ -74,6 +74,7 @@ from urllib.parse import parse_qsl, urlsplit
 import httpx
 
 from ..credentials.addresses import Resolver, system_resolve
+from ..i18n import Text, define_messages
 from .oauth_protocol import (
     TOKEN_TIMEOUT,
     AuthorizationResponseError,
@@ -130,16 +131,252 @@ EXPIRY_MARGIN_SECONDS = 60.0
 #: began to wait (also for a renewal another request started).
 RENEWAL_DEADLINE = TOKEN_TIMEOUT + 1
 
-#: Why an add-on whose address was changed needs a new sign-in.
-ADDRESS_CHANGED_DETAIL = (
-    "The address of this add-on changed, so palaia removed its sign-in. Sign in again."
+_T = define_messages(
+    "upstream_oauth",
+    {
+        "en": {
+            "not_signed_in": "Not signed in yet.",
+            "signed_out": "Signed out.",
+            "address_changed": (
+                "The address of this add-on changed, so palaia removed its sign-in. Sign in again."
+            ),
+            "step_up": "The server asks for more access than you granted.",
+            "signed_in_at": "Signed in at {issuer}.",
+            "empty_client_id": "a client ID cannot be empty.",
+            "unknown_answer": (
+                "this sign-in answer belongs to no sign-in palaia started (or it was used "
+                "already); palaia ignored it. Start the sign-in again."
+            ),
+            "unknown_pasted": (
+                "this address belongs to no sign-in palaia started for this add-on (or it "
+                "was used already). Start the sign-in again and paste the new address."
+            ),
+            "no_state": "the sign-in answer carries no state; palaia ignored it.",
+            "twice": "the sign-in answer carries {name!r} twice; palaia ignored it.",
+            "twice_again": (
+                "the sign-in answer carries {name!r} twice; palaia ignored it. "
+                "Start the sign-in again."
+            ),
+            "expired": "this sign-in took too long and has expired. Start the sign-in again.",
+            "for_pasted_address": (
+                "this sign-in was started for the address you paste in; palaia ignored "
+                "this answer. Start the sign-in again."
+            ),
+            "ended_meanwhile": (
+                "this sign-in was ended while it finished (signed out, or the client or "
+                "the address changed); palaia did not keep it. Start the sign-in again."
+            ),
+            "needs_client": (
+                "{issuer} does not let palaia register itself. Register palaia "
+                "there yourself with the redirect address {redirect}, then enter the "
+                "client ID it gives you."
+            ),
+            "sign_in_changed": (
+                "{server_url} now signs in at {issuer} (for "
+                "{resource}), not where you confirmed ({confirmed}). palaia "
+                "stored and sent nothing; check the sign-in again."
+            ),
+        },
+        "de": {
+            "not_signed_in": "Noch nicht angemeldet.",
+            "signed_out": "Abgemeldet.",
+            "address_changed": (
+                "Die Adresse dieses Add-ons hat sich geändert, deshalb hat palaia die "
+                "Anmeldung entfernt. Melde dich neu an."
+            ),
+            "step_up": "Der Server verlangt mehr Zugriff, als du erteilt hast.",
+            "signed_in_at": "Angemeldet bei {issuer}.",
+            "empty_client_id": "Die Client-ID darf nicht leer sein.",
+            "unknown_answer": (
+                "Diese Anmeldeantwort gehört zu keiner Anmeldung, die palaia gestartet hat "
+                "(oder sie wurde schon benutzt); palaia hat sie ignoriert. Starte die "
+                "Anmeldung neu."
+            ),
+            "unknown_pasted": (
+                "Diese Adresse gehört zu keiner Anmeldung, die palaia für dieses Add-on "
+                "gestartet hat (oder sie wurde schon benutzt). Starte die Anmeldung neu und "
+                "füge die neue Adresse ein."
+            ),
+            "no_state": "Die Anmeldeantwort enthält keinen state; palaia hat sie ignoriert.",
+            "twice": "Die Anmeldeantwort enthält {name!r} doppelt; palaia hat sie ignoriert.",
+            "twice_again": (
+                "Die Anmeldeantwort enthält {name!r} doppelt; palaia hat sie ignoriert. "
+                "Starte die Anmeldung neu."
+            ),
+            "expired": "Diese Anmeldung hat zu lange gedauert und ist abgelaufen. Starte sie neu.",
+            "for_pasted_address": (
+                "Diese Anmeldung wurde für die Adresse gestartet, die du einfügst; palaia hat "
+                "diese Antwort ignoriert. Starte die Anmeldung neu."
+            ),
+            "ended_meanwhile": (
+                "Diese Anmeldung wurde beendet, während sie abgeschlossen wurde (abgemeldet "
+                "oder Client bzw. Adresse geändert); palaia hat sie nicht behalten. Starte "
+                "die Anmeldung neu."
+            ),
+            "needs_client": (
+                "{issuer} lässt nicht zu, dass palaia sich selbst registriert. Registriere "
+                "palaia dort selbst mit der Weiterleitungsadresse {redirect} und gib dann die "
+                "Client-ID ein, die du bekommst."
+            ),
+            "sign_in_changed": (
+                "{server_url} meldet jetzt bei {issuer} an (für {resource}), nicht dort, wo du "
+                "bestätigt hast ({confirmed}). palaia hat nichts gespeichert oder gesendet; "
+                "prüf die Anmeldung noch einmal."
+            ),
+        },
+        "es": {
+            "not_signed_in": "Aún no se ha iniciado sesión.",
+            "signed_out": "Sesión cerrada.",
+            "address_changed": (
+                "La dirección de este complemento cambió, así que palaia quitó su inicio de "
+                "sesión. Vuelve a iniciar sesión."
+            ),
+            "step_up": "El servidor pide más acceso del que concediste.",
+            "signed_in_at": "Sesión iniciada en {issuer}.",
+            "empty_client_id": "El ID de cliente no puede estar vacío.",
+            "unknown_answer": (
+                "Esta respuesta de inicio de sesión no pertenece a ningún inicio de sesión "
+                "que palaia haya empezado (o ya se usó); palaia la ignoró. Empieza de nuevo."
+            ),
+            "unknown_pasted": (
+                "Esta dirección no pertenece a ningún inicio de sesión que palaia haya "
+                "empezado para este complemento (o ya se usó). Empieza de nuevo y pega la "
+                "nueva dirección."
+            ),
+            "no_state": "La respuesta de inicio de sesión no trae state; palaia la ignoró.",
+            "twice": "La respuesta de inicio de sesión trae {name!r} dos veces; palaia la ignoró.",
+            "twice_again": (
+                "La respuesta de inicio de sesión trae {name!r} dos veces; palaia la ignoró. "
+                "Empieza de nuevo."
+            ),
+            "expired": "Este inicio de sesión tardó demasiado y caducó. Empieza de nuevo.",
+            "for_pasted_address": (
+                "Este inicio de sesión se empezó para la dirección que pegas; palaia ignoró "
+                "esta respuesta. Empieza de nuevo."
+            ),
+            "ended_meanwhile": (
+                "Este inicio de sesión terminó mientras se completaba (se cerró la sesión o "
+                "cambió el cliente o la dirección); palaia no lo guardó. Empieza de nuevo."
+            ),
+            "needs_client": (
+                "{issuer} no deja que palaia se registre sola. Registra palaia allí tú mismo "
+                "con la dirección de redirección {redirect} y luego introduce el ID de "
+                "cliente que te den."
+            ),
+            "sign_in_changed": (
+                "{server_url} ahora inicia sesión en {issuer} (para {resource}), no donde "
+                "confirmaste ({confirmed}). palaia no guardó ni envió nada; comprueba el "
+                "inicio de sesión de nuevo."
+            ),
+        },
+        "fr": {
+            "not_signed_in": "Pas encore connecté.",
+            "signed_out": "Déconnecté.",
+            "address_changed": (
+                "L'adresse de ce module a changé, donc palaia a supprimé sa connexion. "
+                "Reconnecte-toi."
+            ),
+            "step_up": "Le serveur demande plus d'accès que tu n'en as accordé.",
+            "signed_in_at": "Connecté chez {issuer}.",
+            "empty_client_id": "L'identifiant client ne peut pas être vide.",
+            "unknown_answer": (
+                "Cette réponse de connexion n'appartient à aucune connexion que palaia a "
+                "lancée (ou elle a déjà servi) ; palaia l'a ignorée. Relance la connexion."
+            ),
+            "unknown_pasted": (
+                "Cette adresse n'appartient à aucune connexion que palaia a lancée pour ce "
+                "module (ou elle a déjà servi). Relance la connexion et colle la nouvelle "
+                "adresse."
+            ),
+            "no_state": "La réponse de connexion ne contient pas de state ; palaia l'a ignorée.",
+            "twice": ("La réponse de connexion contient {name!r} deux fois ; palaia l'a ignorée."),
+            "twice_again": (
+                "La réponse de connexion contient {name!r} deux fois ; palaia l'a ignorée. "
+                "Relance la connexion."
+            ),
+            "expired": "Cette connexion a pris trop de temps et a expiré. Relance la connexion.",
+            "for_pasted_address": (
+                "Cette connexion a été lancée pour l'adresse que tu colles ; palaia a ignoré "
+                "cette réponse. Relance la connexion."
+            ),
+            "ended_meanwhile": (
+                "Cette connexion s'est terminée pendant qu'elle aboutissait (déconnexion, ou "
+                "client ou adresse modifiés) ; palaia ne l'a pas conservée. Relance la "
+                "connexion."
+            ),
+            "needs_client": (
+                "{issuer} ne permet pas à palaia de s'enregistrer lui-même. Enregistre palaia "
+                "toi-même là-bas avec l'adresse de redirection {redirect}, puis saisis "
+                "l'identifiant client que tu obtiens."
+            ),
+            "sign_in_changed": (
+                "{server_url} se connecte maintenant chez {issuer} (pour {resource}), et non "
+                "là où tu as confirmé ({confirmed}). palaia n'a rien enregistré ni envoyé ; "
+                "vérifie de nouveau la connexion."
+            ),
+        },
+        "it": {
+            "not_signed_in": "Non ancora acceduto.",
+            "signed_out": "Disconnesso.",
+            "address_changed": (
+                "L'indirizzo di questo componente è cambiato, quindi palaia ne ha rimosso "
+                "l'accesso. Accedi di nuovo."
+            ),
+            "step_up": "Il server chiede più accesso di quello che hai concesso.",
+            "signed_in_at": "Accesso effettuato su {issuer}.",
+            "empty_client_id": "L'ID client non può essere vuoto.",
+            "unknown_answer": (
+                "Questa risposta di accesso non appartiene a nessun accesso avviato da palaia "
+                "(oppure è già stata usata); palaia l'ha ignorata. Riavvia l'accesso."
+            ),
+            "unknown_pasted": (
+                "Questo indirizzo non appartiene a nessun accesso avviato da palaia per questo "
+                "componente (oppure è già stato usato). Riavvia l'accesso e incolla il nuovo "
+                "indirizzo."
+            ),
+            "no_state": "La risposta di accesso non contiene state; palaia l'ha ignorata.",
+            "twice": "La risposta di accesso contiene {name!r} due volte; palaia l'ha ignorata.",
+            "twice_again": (
+                "La risposta di accesso contiene {name!r} due volte; palaia l'ha ignorata. "
+                "Riavvia l'accesso."
+            ),
+            "expired": "Questo accesso ha impiegato troppo tempo ed è scaduto. Riavvialo.",
+            "for_pasted_address": (
+                "Questo accesso è stato avviato per l'indirizzo che incolli; palaia ha "
+                "ignorato questa risposta. Riavvia l'accesso."
+            ),
+            "ended_meanwhile": (
+                "Questo accesso è terminato mentre si completava (disconnessione, oppure "
+                "client o indirizzo cambiati); palaia non l'ha conservato. Riavvia l'accesso."
+            ),
+            "needs_client": (
+                "{issuer} non permette a palaia di registrarsi da solo. Registra palaia lì "
+                "tu stesso con l'indirizzo di reindirizzamento {redirect}, poi inserisci l'ID "
+                "client che ti viene dato."
+            ),
+            "sign_in_changed": (
+                "{server_url} ora accede su {issuer} (per {resource}), non dove hai confermato "
+                "({confirmed}). palaia non ha salvato né inviato nulla; controlla di nuovo "
+                "l'accesso."
+            ),
+        },
+    },
 )
+
+#: Why an add-on whose address was changed needs a new sign-in (English; the
+#: sign-in state keeps a :class:`~palaia_hub.i18n.Text` for the dashboard).
+ADDRESS_CHANGED_DETAIL = _T.later("address_changed").render("en")
 
 #: Record kinds in the secret store's sign-in table.
 CLIENT_RECORD = "client"
 TOKENS_RECORD = "tokens"
 
 SignInStateName = Literal["signed_in", "sign_in_needed", "step_up_needed"]
+
+
+def _english(text: str | Text) -> str:
+    """``text`` in English, for logs and the agent-facing errors."""
+    return text.render("en") if isinstance(text, Text) else text
 
 
 class SignInNeededError(RuntimeError):
@@ -181,6 +418,13 @@ class SignInState:
     expires_at: float | None
     client: str | None
     detail: str
+    #: ``detail`` in the dashboard's language, where palaia wrote it.
+    detail_text: Text | None = None
+
+    @property
+    def localized_detail(self) -> str:
+        """``detail`` in the language of the request being served."""
+        return str(self.detail_text) if self.detail_text is not None else self.detail
 
 
 @dataclass(frozen=True, slots=True)
@@ -270,7 +514,7 @@ class UpstreamOAuth:
         #: whose code exchange is under way, keeps nothing.
         self._flow_epochs: dict[str, int] = {}
         self._step_up: dict[str, tuple[str, ...]] = {}
-        self._reasons: dict[str, str] = {}
+        self._reasons: dict[str, str | Text] = {}
         #: Per server, which sign-in is current. A new sign-in, a sign-out,
         #: a changed address, a lost sign-in and a removed server each move
         #: it on; a request or renewal begun under an earlier one neither
@@ -301,6 +545,7 @@ class UpstreamOAuth:
     def state(self, key: str) -> SignInState:
         stored = self._load(key)
         if stored is None:
+            reason = self._reasons.get(key, _T.later("not_signed_in"))
             return SignInState(
                 state="sign_in_needed",
                 issuer=None,
@@ -308,10 +553,14 @@ class UpstreamOAuth:
                 step_up_scopes=(),
                 expires_at=None,
                 client=None,
-                detail=self._reasons.get(key, "Not signed in yet."),
+                detail=_english(reason),
+                detail_text=reason if isinstance(reason, Text) else None,
             )
         registration = self._registration(key, stored.issuer)
         step_up = self._step_up.get(key, ())
+        detail_text = (
+            _T.later("step_up") if step_up else _T.later("signed_in_at", issuer=stored.issuer)
+        )
         return SignInState(
             state="step_up_needed" if step_up else "signed_in",
             issuer=stored.issuer,
@@ -319,11 +568,8 @@ class UpstreamOAuth:
             step_up_scopes=step_up,
             expires_at=stored.tokens.expires_at,
             client=registration.source if registration is not None else None,
-            detail=(
-                "The server asks for more access than you granted."
-                if step_up
-                else f"Signed in at {stored.issuer}."
-            ),
+            detail=_english(detail_text),
+            detail_text=detail_text,
         )
 
     def is_signed_in(self, key: str) -> bool:
@@ -525,7 +771,7 @@ class UpstreamOAuth:
         owner ``confirmed``. Returns that issuer. Pending sign-ins of
         ``key`` end: they were started with the client this replaces."""
         if not client_id.strip():
-            raise OAuthError("a client ID cannot be empty.")
+            raise OAuthError(_T("empty_client_id"))
         async with self._http_client(server_url) as client:
             discovery = await discover(client, server_url)
         _check_confirmed(server_url, discovery, confirmed)
@@ -653,9 +899,7 @@ class UpstreamOAuth:
             )
         except NeedsClientError as exc:
             raise NeedsClientError(
-                f"{server.issuer} does not let palaia register itself. Register palaia "
-                f"there yourself with the redirect address {redirect}, then enter the "
-                "client ID it gives you."
+                _T("needs_client", issuer=server.issuer, redirect=redirect)
             ) from exc
 
     def _prune(self, now: float) -> None:
@@ -668,10 +912,7 @@ class UpstreamOAuth:
         pairs: Sequence[tuple[str, str]],
         *,
         mine: Callable[[_PendingFlow], bool],
-        unknown: str = (
-            "this sign-in answer belongs to no sign-in palaia started (or it was used "
-            "already); palaia ignored it. Start the sign-in again."
-        ),
+        unknown: str | None = None,
     ) -> tuple[_PendingFlow, dict[str, str]]:
         """The pending sign-in an answer belongs to, and the answer's values.
 
@@ -690,19 +931,16 @@ class UpstreamOAuth:
         for name, value in pairs:
             if name in params:
                 raise AuthorizationResponseError(
-                    f"the sign-in answer carries {name!r} twice; palaia ignored it."
-                    + (" Start the sign-in again." if claimed else "")
+                    _T("twice_again" if claimed else "twice", name=name)
                 )
             params[name] = value
         if not states or not states[0]:
-            raise UnknownSignInError("the sign-in answer carries no state; palaia ignored it.")
+            raise UnknownSignInError(_T("no_state"))
         if not claimed:
-            raise UnknownSignInError(unknown)
+            raise UnknownSignInError(unknown or _T("unknown_answer"))
         flow = claimed[0]
         if flow.expires_at <= self._clock():
-            raise UnknownSignInError(
-                "this sign-in took too long and has expired. Start the sign-in again."
-            )
+            raise UnknownSignInError(_T("expired"))
         return flow, params
 
     async def complete_callback(self, pairs: Sequence[tuple[str, str]]) -> str:
@@ -710,10 +948,7 @@ class UpstreamOAuth:
         pairs, as they came). Returns the server's key."""
         flow, params = self._claim(pairs, mine=lambda flow: True)
         if flow.loopback:
-            raise UnknownSignInError(
-                "this sign-in was started for the address you paste in; palaia ignored "
-                "this answer. Start the sign-in again."
-            )
+            raise UnknownSignInError(_T("for_pasted_address"))
         return await self._finish(flow, params)
 
     async def complete_pasted(self, key: str, pasted: str) -> str:
@@ -723,10 +958,7 @@ class UpstreamOAuth:
         flow, params = self._claim(
             parse_pasted_address(pasted),
             mine=lambda flow: flow.key == key and flow.loopback,
-            unknown=(
-                "this address belongs to no sign-in palaia started for this add-on (or it "
-                "was used already). Start the sign-in again and paste the new address."
-            ),
+            unknown=_T("unknown_pasted"),
         )
         return await self._finish(flow, params)
 
@@ -748,10 +980,7 @@ class UpstreamOAuth:
             )
         if flow.epoch != self._flow_epochs.get(flow.key, 0):
             logger.info("did not keep a sign-in to %r: it was ended while it finished", flow.key)
-            raise UnknownSignInError(
-                "this sign-in was ended while it finished (signed out, or the client or "
-                "the address changed); palaia did not keep it. Start the sign-in again."
-            )
+            raise UnknownSignInError(_T("ended_meanwhile"))
         # One sign-in per server: one from an earlier issuer is replaced in
         # the same transaction, so a failed write keeps the one that worked.
         self._store.replace_oauth_record(
@@ -781,7 +1010,7 @@ class UpstreamOAuth:
         self._end_flows(key)
         self._next_generation(key)
         self._step_up.pop(key, None)
-        self._reasons[key] = "Signed out."
+        self._reasons[key] = _T.later("signed_out")
         return removed
 
     def address_changed(self, key: str) -> bool:
@@ -798,7 +1027,7 @@ class UpstreamOAuth:
                 self._store.delete_oauth_records(key, issuer=issuer, record=CLIENT_RECORD)
         self._end_flows(key)
         self._step_up.pop(key, None)
-        self._reasons[key] = ADDRESS_CHANGED_DETAIL
+        self._reasons[key] = _T.later("address_changed")
         if signed_in:
             logger.info("dropped the sign-in to %r: its address changed", key)
         return signed_in
@@ -848,7 +1077,7 @@ class UpstreamOAuth:
         self._same_sign_in(key, generation)
         stored = self._load(key)
         if stored is None:
-            raise SignInNeededError(self._reasons.get(key, "not signed in"))
+            raise SignInNeededError(_english(self._reasons.get(key, "not signed in")))
         tokens = stored.tokens
         if self._fresh(tokens):
             return tokens.access_token
@@ -868,7 +1097,7 @@ class UpstreamOAuth:
         self._same_sign_in(key, generation)
         stored = self._load(key)
         if stored is None:
-            raise SignInNeededError(self._reasons.get(key, "not signed in"))
+            raise SignInNeededError(_english(self._reasons.get(key, "not signed in")))
         if stored.tokens.access_token != used:
             return stored.tokens.access_token
         return await self._renewed(key, stored)
@@ -1006,9 +1235,13 @@ def _check_confirmed(server_url: str, discovery: Discovery, confirmed: Confirmed
             discovery.resource,
         )
         raise SignInChangedError(
-            f"{server_url} now signs in at {discovery.server.issuer} (for "
-            f"{discovery.resource}), not where you confirmed ({confirmed.issuer}). palaia "
-            "stored and sent nothing; check the sign-in again."
+            _T(
+                "sign_in_changed",
+                server_url=server_url,
+                issuer=discovery.server.issuer,
+                resource=discovery.resource,
+                confirmed=confirmed.issuer,
+            )
         )
 
 

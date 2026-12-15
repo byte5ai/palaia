@@ -73,7 +73,127 @@ from .backup_schedule import (
 )
 from .backup_targets import BackupTarget, BackupTargetError
 from .events.schema import HubEventHook
+from .i18n import define_messages
 from .security.quiet_validation import QuietValidationRoute
+
+_T = define_messages(
+    "backup_api",
+    {
+        "en": {
+            "ungated_password": "Only a signed-in owner can set the backup password, and this "
+            "palaia has no dashboard sign-in. Fix: turn on sign-in in Settings › Access & "
+            "sign-in, or run `palaia backup-password` on the server palaia runs on.",
+            "ungated_download": "Only a signed-in owner can download a backup, and this palaia "
+            "has no dashboard sign-in: the file holds every key palaia keeps, so anyone who "
+            "can reach palaia could take it. Fix: turn on sign-in in Settings › Access & "
+            "sign-in, or run `palaia backup` on the server palaia runs on.",
+            "ungated_targets": "Only a signed-in owner can use backup destinations, and this "
+            "palaia has no dashboard sign-in: a backup holds every key palaia keeps. Fix: turn "
+            "on sign-in in Settings › Access & sign-in, or run `palaia backup --target "
+            "<name>` on the server palaia runs on.",
+            "send_object": "Send a JSON object.",
+            "missing_field": "Missing field: {fields} (text).",
+            "wrong_password": "That is not the current backup password.",
+            "no_target": "There is no backup target with this name. Fix: add it under "
+            "`backup.targets` in config.yaml and restart the hub (configured targets: "
+            "{known}).",
+            "none_configured": "none are configured",
+        },
+        "de": {
+            "ungated_password": "Nur ein angemeldeter Eigentümer kann das Backup-Passwort "
+            "setzen, und dieses palaia hat keine Dashboard-Anmeldung. Lösung: schalte die "
+            "Anmeldung unter Einstellungen › Zugang & Anmeldung ein oder führ `palaia "
+            "backup-password` auf dem Server aus, auf dem palaia läuft.",
+            "ungated_download": "Nur ein angemeldeter Eigentümer kann ein Backup "
+            "herunterladen, und dieses palaia hat keine Dashboard-Anmeldung: Die Datei enthält "
+            "jeden Schlüssel, den palaia verwahrt, also könnte jeder sie nehmen, der palaia "
+            "erreicht. Lösung: schalte die Anmeldung unter Einstellungen › Zugang & Anmeldung "
+            "ein oder führ `palaia backup` auf dem Server aus, auf dem palaia läuft.",
+            "ungated_targets": "Nur ein angemeldeter Eigentümer kann Backup-Ziele nutzen, und "
+            "dieses palaia hat keine Dashboard-Anmeldung: Ein Backup enthält jeden Schlüssel, "
+            "den palaia verwahrt. Lösung: schalte die Anmeldung unter Einstellungen › Zugang "
+            "& Anmeldung ein oder führ `palaia backup --target <name>` auf dem Server aus, "
+            "auf dem palaia läuft.",
+            "send_object": "Sende ein JSON-Objekt.",
+            "missing_field": "Fehlendes Feld: {fields} (Text).",
+            "wrong_password": "Das ist nicht das aktuelle Backup-Passwort.",
+            "no_target": "Es gibt kein Backup-Ziel mit diesem Namen. Lösung: trag es unter "
+            "`backup.targets` in der config.yaml ein und starte den Hub neu (eingerichtete "
+            "Ziele: {known}).",
+            "none_configured": "keine eingerichtet",
+        },
+        "es": {
+            "ungated_password": "Solo un propietario con sesión iniciada puede fijar la "
+            "contraseña de las copias de seguridad, y este palaia no tiene inicio de sesión "
+            "en el panel. Solución: activa el inicio de sesión en Ajustes › Acceso e inicio "
+            "de sesión o ejecuta `palaia backup-password` en el servidor donde corre palaia.",
+            "ungated_download": "Solo un propietario con sesión iniciada puede descargar una "
+            "copia de seguridad, y este palaia no tiene inicio de sesión en el panel: el "
+            "archivo contiene todas las claves que guarda palaia, así que cualquiera que "
+            "llegue a palaia podría llevárselo. Solución: activa el inicio de sesión en "
+            "Ajustes › Acceso e inicio de sesión o ejecuta `palaia backup` en el servidor "
+            "donde corre palaia.",
+            "ungated_targets": "Solo un propietario con sesión iniciada puede usar destinos "
+            "de copia de seguridad, y este palaia no tiene inicio de sesión en el panel: una "
+            "copia contiene todas las claves que guarda palaia. Solución: activa el inicio "
+            "de sesión en Ajustes › Acceso e inicio de sesión o ejecuta `palaia backup "
+            "--target <name>` en el servidor donde corre palaia.",
+            "send_object": "Envía un objeto JSON.",
+            "missing_field": "Falta el campo: {fields} (texto).",
+            "wrong_password": "Esa no es la contraseña actual de las copias de seguridad.",
+            "no_target": "No hay ningún destino de copia con ese nombre. Solución: añádelo en "
+            "`backup.targets` de config.yaml y reinicia el hub (destinos configurados: "
+            "{known}).",
+            "none_configured": "no hay ninguno configurado",
+        },
+        "fr": {
+            "ungated_password": "Seul un propriétaire connecté peut définir le mot de passe "
+            "des sauvegardes, et ce palaia n'a pas de connexion au tableau de bord. Solution "
+            ": active la connexion dans Réglages › Accès et connexion ou exécute `palaia "
+            "backup-password` sur le serveur où tourne palaia.",
+            "ungated_download": "Seul un propriétaire connecté peut télécharger une "
+            "sauvegarde, et ce palaia n'a pas de connexion au tableau de bord : le fichier "
+            "contient toutes les clés que palaia conserve, donc quiconque peut joindre palaia "
+            "pourrait le prendre. Solution : active la connexion dans Réglages › Accès et "
+            "connexion ou exécute `palaia backup` sur le serveur où tourne palaia.",
+            "ungated_targets": "Seul un propriétaire connecté peut utiliser des destinations "
+            "de sauvegarde, et ce palaia n'a pas de connexion au tableau de bord : une "
+            "sauvegarde contient toutes les clés que palaia conserve. Solution : active la "
+            "connexion dans Réglages › Accès et connexion ou exécute `palaia backup --target "
+            "<name>` sur le serveur où tourne palaia.",
+            "send_object": "Envoie un objet JSON.",
+            "missing_field": "Champ manquant : {fields} (texte).",
+            "wrong_password": "Ce n'est pas le mot de passe actuel des sauvegardes.",
+            "no_target": "Aucune destination de sauvegarde ne porte ce nom. Solution : ajoute-la "
+            "sous `backup.targets` dans config.yaml et redémarre le hub (destinations "
+            "configurées : {known}).",
+            "none_configured": "aucune n'est configurée",
+        },
+        "it": {
+            "ungated_password": "Solo un proprietario che ha effettuato l'accesso può "
+            "impostare la password dei backup, e questo palaia non ha l'accesso al "
+            "dashboard. Soluzione: attiva l'accesso in Impostazioni › Accesso e login "
+            "oppure esegui `palaia backup-password` sul server su cui gira palaia.",
+            "ungated_download": "Solo un proprietario che ha effettuato l'accesso può "
+            "scaricare un backup, e questo palaia non ha l'accesso al dashboard: il file "
+            "contiene ogni chiave che palaia custodisce, quindi chiunque raggiunga palaia "
+            "potrebbe prenderlo. Soluzione: attiva l'accesso in Impostazioni › Accesso e "
+            "autenticazione oppure esegui `palaia backup` sul server su cui gira palaia.",
+            "ungated_targets": "Solo un proprietario che ha effettuato l'accesso può usare le "
+            "destinazioni di backup, e questo palaia non ha l'accesso al dashboard: un backup "
+            "contiene ogni chiave che palaia custodisce. Soluzione: attiva l'accesso in "
+            "Impostazioni › Accesso e login oppure esegui `palaia backup --target "
+            "<name>` sul server su cui gira palaia.",
+            "send_object": "Invia un oggetto JSON.",
+            "missing_field": "Campo mancante: {fields} (testo).",
+            "wrong_password": "Questa non è la password attuale dei backup.",
+            "no_target": "Non esiste nessuna destinazione di backup con questo nome. Soluzione: "
+            "aggiungila in `backup.targets` di config.yaml e riavvia l'hub (destinazioni "
+            "configurate: {known}).",
+            "none_configured": "nessuna configurata",
+        },
+    },
+)
 
 BACKUP_PATH = "/api/backup"
 BACKUP_TARGETS_PATH = "/api/backup/targets"
@@ -83,33 +203,19 @@ BACKUP_PASSWORD_CHANGE_PATH = "/api/backup/password/change"
 BACKUP_PASSWORD_REPLACE_PATH = "/api/backup/password/replace"
 
 #: The 403 an ungated hub answers on the password routes (SPEC-705).
-UNGATED_PASSWORD_DETAIL = (
-    "Only a signed-in owner can set the backup password, and this palaia has no "
-    "dashboard sign-in. Fix: turn on sign-in in Settings › Access & sign-in, or run "
-    "`palaia backup-password` on the server palaia runs on."
-)
+UNGATED_PASSWORD_DETAIL = _T.text("ungated_password", locale="en")
 
 
 #: The 403 an ungated hub answers (issue #317). Plain language, and it names
 #: both fixes — the same "Fix:" convention every other refusal follows.
-UNGATED_DETAIL = (
-    "Only a signed-in owner can download a backup, and this palaia has no "
-    "dashboard sign-in: the file holds every key palaia keeps, so anyone who can "
-    "reach palaia could take it. Fix: turn on sign-in in Settings › Access & "
-    "sign-in, or run `palaia backup` on the server palaia runs on."
-)
+UNGATED_DETAIL = _T.text("ungated_download", locale="en")
 
 
 #: The 403 an ungated hub answers on the target routes (issue #297). Same
 #: reasoning as :data:`UNGATED_DETAIL`, different remedy: the archive these
 #: write is the same key material, and the CLI can already run a target on
 #: the host without a dashboard session.
-UNGATED_TARGETS_DETAIL = (
-    "Only a signed-in owner can use backup destinations, and this palaia has no "
-    "dashboard sign-in: a backup holds every key palaia keeps. Fix: turn on "
-    "sign-in in Settings › Access & sign-in, or run `palaia backup --target "
-    "<name>` on the server palaia runs on."
-)
+UNGATED_TARGETS_DETAIL = _T.text("ungated_targets", locale="en")
 
 
 def build_backup_router(
@@ -172,17 +278,17 @@ def build_backup_router(
         except ValueError:
             body = None
         if not isinstance(body, dict):
-            raise HTTPException(status_code=400, detail="Send a JSON object.")
+            raise HTTPException(status_code=400, detail=_T("send_object"))
         missing = [name for name in fields if not isinstance(body.get(name), str)]
         if missing:
             raise HTTPException(
-                status_code=400, detail=f"Missing field: {', '.join(missing)} (text)."
+                status_code=400, detail=_T("missing_field", fields=", ".join(missing))
             )
         return {name: body[name] for name in fields}
 
     def _refuse(exc: Exception) -> HTTPException:
         if isinstance(exc, backup_crypto.WrongBackupPasswordError):
-            return HTTPException(status_code=400, detail="That is not the current backup password.")
+            return HTTPException(status_code=400, detail=_T("wrong_password"))
         if isinstance(
             exc,
             backup_crypto.BackupPasswordAlreadySetError | backup_crypto.BackupPasswordNotSetError,
@@ -196,14 +302,14 @@ def build_backup_router(
     async def backup_password_status(request: Request) -> dict[str, Any]:
         """Whether a backup password is set, and since when. Never more."""
         if not _signed_in(request):
-            raise HTTPException(status_code=403, detail=UNGATED_PASSWORD_DETAIL)
+            raise HTTPException(status_code=403, detail=_T("ungated_password"))
         return backup_crypto.status(home)
 
     @router.put(BACKUP_PASSWORD_PATH)
     async def set_backup_password(request: Request) -> dict[str, Any]:
         """The first backup password (SPEC-705). 409 when one is set."""
         if not _signed_in(request):
-            raise HTTPException(status_code=403, detail=UNGATED_PASSWORD_DETAIL)
+            raise HTTPException(status_code=403, detail=_T("ungated_password"))
         body = await _password_body(request, "password")
         try:
             # scrypt takes about a second: off the event loop.
@@ -217,7 +323,7 @@ def build_backup_router(
     async def change_backup_password(request: Request) -> dict[str, Any]:
         """A new password for the same key (needs the current one)."""
         if not _signed_in(request):
-            raise HTTPException(status_code=403, detail=UNGATED_PASSWORD_DETAIL)
+            raise HTTPException(status_code=403, detail=_T("ungated_password"))
         body = await _password_body(request, "current_password", "new_password")
         try:
             await run_in_threadpool(
@@ -235,7 +341,7 @@ def build_backup_router(
     async def replace_backup_password(request: Request) -> dict[str, Any]:
         """A lost password: a new key pair, for new archives only."""
         if not _signed_in(request):
-            raise HTTPException(status_code=403, detail=UNGATED_PASSWORD_DETAIL)
+            raise HTTPException(status_code=403, detail=_T("ungated_password"))
         body = await _password_body(request, "new_password")
         try:
             await run_in_threadpool(backup_crypto.replace_password, home, body["new_password"])
@@ -247,7 +353,7 @@ def build_backup_router(
     @router.get(BACKUP_PATH)
     async def download_backup(request: Request) -> StreamingResponse:
         if not _signed_in(request):
-            raise HTTPException(status_code=403, detail=UNGATED_DETAIL)
+            raise HTTPException(status_code=403, detail=_T("ungated_download"))
         # SPEC-705: encrypted from the moment a backup password is set.
         try:
             plan = ArchivePlan(home)
@@ -269,7 +375,7 @@ def build_backup_router(
         its last run went — and the schedule, when there is one (issue
         #438: "surfaced in the dashboard")."""
         if not _signed_in(request):
-            raise HTTPException(status_code=403, detail=UNGATED_TARGETS_DETAIL)
+            raise HTTPException(status_code=403, detail=_T("ungated_targets"))
         listed = []
         for name, target in configured.items():
             last = runs.last_run(name)
@@ -296,17 +402,13 @@ def build_backup_router(
         the event loop for the rest of the hub while it happens.
         """
         if not _signed_in(request):
-            raise HTTPException(status_code=403, detail=UNGATED_TARGETS_DETAIL)
+            raise HTTPException(status_code=403, detail=_T("ungated_targets"))
         target = configured.get(name)
         if target is None:
-            known = ", ".join(sorted(configured)) or "none are configured"
+            known = ", ".join(sorted(configured)) or _T("none_configured")
             raise HTTPException(
                 status_code=404,
-                detail=(
-                    "There is no backup target with this name. Fix: add it under "
-                    "`backup.targets` in config.yaml and restart the hub (configured "
-                    f"targets: {known})."
-                ),
+                detail=_T("no_target", known=known),
             )
         try:
             run = await run_in_threadpool(runs.run, name, trigger=MANUAL_TRIGGER)
