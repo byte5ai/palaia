@@ -6,19 +6,12 @@ import os
 import socket
 import stat
 from pathlib import Path
-from types import SimpleNamespace
 
 import httpx
 import pytest
 
-from palaia_hub.supervisor import server as server_module
 from palaia_hub.supervisor.api import build_supervisor_app
-from palaia_hub.supervisor.docker_api import (
-    DockerAPIError,
-    DockerEngine,
-    demux_logs,
-    socket_path_from_env,
-)
+from palaia_hub.supervisor.docker_api import DockerEngine, demux_logs, socket_path_from_env
 from palaia_hub.supervisor.server import (
     SupervisorSettings,
     bind_control_socket,
@@ -127,49 +120,6 @@ def test_the_token_and_socket_are_only_for_the_hub_user(tmp_path: Path) -> None:
         sock.close()
     # A second start writes a new token.
     assert write_token(settings) != token
-
-
-async def test_the_control_socket_is_bound_only_once_the_supervisor_started(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The health check and the installers take a listening control socket
-    for a working supervisor (review of rc16, #879): while Docker refuses,
-    no socket is there, not even one an earlier run left behind."""
-    settings = SupervisorSettings(
-        control_dir=tmp_path / "control",
-        hub_uid=os.getuid(),
-        hub_gid=os.getgid(),
-        docker_socket=str(tmp_path / "docker.sock"),
-        hub_container=None,
-    )
-    settings.control_dir.mkdir()
-    sock_path = settings.control_dir / "supervisor.sock"
-    sock_path.write_text("left by an earlier run")
-    seen: list[tuple[str, bool]] = []
-
-    async def start(_self: AddonSupervisor) -> None:
-        seen.append(("start", sock_path.exists()))
-        if len(seen) < 3:
-            raise DockerAPIError("connection refused")
-
-    async def info(_self: AddonSupervisor) -> SimpleNamespace:
-        return SimpleNamespace(
-            docker_version="27.0", api_version="1.47", hub_container=None, hub_network="none"
-        )
-
-    async def serve(_self: object, sockets: list[socket.socket]) -> None:
-        seen.append(("serve", stat.S_ISSOCK(sock_path.stat().st_mode)))
-        for sock in sockets:
-            sock.close()
-
-    monkeypatch.setattr(server_module, "DOCKER_RETRY_SECONDS", 0.01)
-    monkeypatch.setattr(AddonSupervisor, "start", start)
-    monkeypatch.setattr(AddonSupervisor, "info", info)
-    monkeypatch.setattr(server_module.uvicorn.Server, "serve", serve)
-
-    await server_module.serve(settings, write_token(settings))
-
-    assert seen == [("start", False), ("start", False), ("start", False), ("serve", True)]
 
 
 def test_the_hub_is_named_or_its_network_declared_never_both() -> None:

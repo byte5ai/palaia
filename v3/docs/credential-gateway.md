@@ -42,7 +42,17 @@ RFC 8628 device-authorization shape:
 - `POST /gateway/v1/device/authorize` `{"name": "<hostname>", "platform": "<os>-<arch>"}`
   → `{"device_code", "user_code" ("ABCD-EFGH"), "verification_uri", "verification_uri_complete", "expires_in": 600, "interval": 5}`.
   `verification_uri` is the dashboard's confirm page; it needs the owner's
-  dashboard session and shows name, platform, time and Approve / Deny.
+  dashboard session and shows name, platform, time and Approve / Deny. Its
+  address is never taken from the device's own request alone (its `Host`
+  is the device's to choose): Open mode uses the public address; otherwise
+  the trusted addresses are the one the signed-in owner opened the Devices
+  screen at and the sign-in issuer (not the cloud entry), never a loopback
+  name. A device that reached the hub at one of them gets that one, any
+  other the first of them. With none known, both links are empty and
+  `"message"` says to confirm the code under Settings › Devices; the device
+  program prints that instead of a link.
+  At most three sign-ins wait per network (an IPv4 address or an IPv6
+  /64) and twenty in all; more are refused with `429 too_many_sign_ins`.
 - `POST /gateway/v1/device/token` `{"device_code"}` → `400`
   `{"error": "authorization_pending" | "slow_down" | "expired_token" | "access_denied"}`
   or `200` `{"device_key": "pld_…", "device": {"id", "name", "platform"}}`.

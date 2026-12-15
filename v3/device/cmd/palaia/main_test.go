@@ -69,7 +69,7 @@ func (d *dev) out(t *testing.T, args ...string) (string, int) {
 	return buf.String(), c.ProcessState.ExitCode()
 }
 
-var codeRE = regexp.MustCompile(`enter the code ([A-Z0-9]{4}-[A-Z0-9]{4})`)
+var codeRE = regexp.MustCompile(`(?:enter|confirm) the code ([A-Z0-9]{4}-[A-Z0-9]{4})`)
 
 // signin signs in; approve false denies the code instead.
 func (d *dev) signin(t *testing.T, h *fakehub.Hub, approve bool) (string, int) {
@@ -172,6 +172,22 @@ func TestSignoutRevokesTheKeyOnTheHub(t *testing.T) {
 	out, code := d.out(t, "status")
 	if code == 0 || !strings.Contains(out, "401") {
 		t.Errorf("a signed-out key still works: %d\n%s", code, out)
+	}
+}
+
+// A hub that knows no trusted address of its dashboard sends no link
+// (issue #940): the device says where to confirm the code instead of
+// printing or opening an empty or made-up address.
+func TestSigninWithoutAConfirmLinkPointsToTheDashboard(t *testing.T) {
+	h := hubWithCredential(t)
+	h.NoConfirmLink = true
+	d := newDev(t)
+	out, code := d.signin(t, h, true)
+	if code != 0 || !strings.Contains(out, "Settings › Devices and confirm the code") {
+		t.Fatalf("signin %d:\n%s", code, out)
+	}
+	if strings.Contains(out, "open this page") || strings.Contains(out, "Or open  and") {
+		t.Errorf("an empty link was shown:\n%s", out)
 	}
 }
 

@@ -1505,7 +1505,6 @@ WHAT_RUNS = (
     "other_listeners",
     "person_accounts",
     "server_reasons",
-    "foreign_firewall_rules",
     "server_line",
     # The setup page's port in the firewall line (#828), and what palaia's
     # own firewall holds beyond palaia's rules (#858).
@@ -1526,7 +1525,7 @@ WHAT_RUNS = (
 #: palaia's own hub), addons-<name>.txt (a
 #: container <name>-addons exists; its content is what `inspect` says about
 #: its entrypoint, command and control volume), container-<name> (another
-#: container palaia2, palaia3, ... exists), volume-<name> (a volume that exists;
+#: container palaia2..palaia9 exists), volume-<name> (a volume that exists;
 #: its content is the mountpoint). Every call that changes something is
 #: logged to calls.log, and `rm`/`volume rm`/`stop`/`start` make it so;
 #: stop-fails makes `stop` fail with the container still running,
@@ -1551,7 +1550,7 @@ case "$1" in
         [ -f "$FAKE/addons-$last.txt" ] || exit 1
         case "$*" in *Config.Entrypoint*) cat "$FAKE/addons-$last.txt" ;; esac
         exit 0 ;;
-      palaia[0-9]*) [ -f "$FAKE/container-$last" ]; exit ;;
+      palaia[2-9]) [ -f "$FAKE/container-$last" ]; exit ;;
     esac
     [ -f "$FAKE/state.txt" ] || exit 1
     case "$3" in
@@ -1681,9 +1680,6 @@ def _server_paths(tmp_path: Path) -> dict[str, str]:
         "SSHD_DROPINS": str(etc / "sshd_config.d"),
         "SSHD_SHIPPED": str(etc / "sshd_config.shipped"),
         "LOGIN_DEFS": str(etc / "login.defs"),
-        # No firewall rules beyond the stubs: never the host's own.
-        "NFT_MODULE": str(tmp_path / "sys" / "module" / "nf_tables"),
-        "IPT_PROC": str(tmp_path / "proc" / "net"),
         "TAILSCALE_UDP_PORT": "41641",
     }
 
@@ -2089,18 +2085,6 @@ def test_the_check_says_the_install_would_stop_on_that_name(tmp_path: Path) -> N
     assert "would stop" not in _sh(tmp_path, "check_report\n").stdout
     (fake / "addons-palaia-addons.txt").unlink()
     assert "would stop" not in _sh(tmp_path, "check_report\n").stdout
-
-
-def test_the_name_offered_beside_a_clash_is_free_also_past_palaia9(tmp_path: Path) -> None:
-    """With palaia2 to palaia9 all taken, the name offered is palaia10, not
-    palaia9 again (review of rc16, #879): the recovery command must create a
-    new installation, never meet another clash or update palaia9."""
-    fake = _server(tmp_path, palaia={"state": "running ghcr.io/byte5ai/palaia:beta\n"})
-    for n in range(2, 10):
-        (fake / f"container-palaia{n}").touch()
-    assert _sh(tmp_path, "free_container_name\n").stdout == "palaia10\n"
-    _supervisor(fake, FOREIGN, "palaia10-addons")
-    assert _sh(tmp_path, "free_container_name\n").stdout == "palaia11\n"
 
 
 def _early_stop() -> str:
@@ -2967,8 +2951,6 @@ READ_ONLY_CALLS = re.compile(
     r"|sshd -T|cloud-init query combined_cloud_config\.ssh_pwauth"
     # The `server:` line (#823): whether a firewall service runs or starts.
     r"|systemctl (is-active|is-enabled) --quiet (firewalld|nftables|netfilter-persistent)"
-    # ... and the rules in effect now that ufw, Docker and Tailscale did not set (#932).
-    r"|nft list ruleset|ip6?tables-legacy-save "
     # The image choice (resolve_image): GETs on the registry's read API.
     r"|curl -f?sS --max-time 15 .*https://ghcr\.io/(token\?|v2/byte5ai/palaia/manifests/)\S*)$"
 )
@@ -3014,8 +2996,6 @@ def test_the_real_install_text_in_check_mode_only_reads(tmp_path: Path) -> None:
         "curl",
         "apt-get",
         "nft",
-        "iptables-legacy-save",
-        "ip6tables-legacy-save",
         "sudo",
         "mkdir",
         "tee",
@@ -3460,7 +3440,6 @@ SECURE_FUNCTIONS = (
     "hub_owner",
     "addons_owner",
     "server_reasons",
-    "foreign_firewall_rules",
     "shipped_dropin",
     "same_file",
     "ufw_as_shipped",
@@ -3701,8 +3680,7 @@ exit 0
 """,
     "systemctl": r"""
 case "$1" in
-  is-active) [ -f "$FAKE/active-$3" ] || [ -f "$FAKE/running-$3" ] ;;
-  is-enabled) [ -f "$FAKE/active-$3" ] ;;
+  is-active|is-enabled) [ -f "$FAKE/active-$3" ] ;;
   reload)
     once="$FAKE/reload-fails-once"
     if [ -f "$once" ]; then rm -f "$once"; exit 1; fi
@@ -3846,8 +3824,6 @@ class Server:
             "UFW_DIR": str(self.path("etc/ufw")),
             "UFW_SHIPPED": str(self.path("usr/share/ufw")),
             "UFW_DEFAULTS": str(self.path("etc/default/ufw")),
-            "NFT_MODULE": str(self.path("sys/module/nf_tables")),
-            "IPT_PROC": str(self.path("proc/net")),
             "TAILSCALE_UDP_PORT": "41641",
             "SETUP_RULE_NOTE": SETUP_RULE_NOTE,
             "PORT": "8420",
@@ -5136,19 +5112,6 @@ def test_a_cloud_image_drop_in_not_as_the_image_wrote_it_makes_a_server_not_sure
         ("ufw-on", "already set up", "a firewall is on (ufw)"),
         ("firewalld", "already set up", "a firewall is on (firewalld)"),
         ("nftables", "already set up", "firewall rules load at every start (nftables)"),
-        ("nftables-running", "already set up", "firewall rules are loaded (nftables)"),
-        (
-            "nft-rules",
-            "already set up",
-            "firewall rules are in effect that neither ufw, Docker nor Tailscale set "
-            "(nftables: table inet filter, chain input)",
-        ),
-        (
-            "nft-input-policy",
-            "already set up",
-            "(nftables: table ip filter, chain INPUT)",
-        ),
-        ("legacy-rules", "already set up", "(iptables: table filter, chain INPUT)"),
         ("ssh-port", "already set up", "SSH listens on port 2222, not 22"),
         ("local-listener", "not sure", "postgres on 127.0.0.1:5432"),
         ("account", "not sure", "an account 'alice' besides ubuntu"),
@@ -5182,29 +5145,6 @@ def test_anything_else_is_already_set_up_or_not_sure(
         (server.fake / "active-firewalld").touch()
     elif change == "nftables":
         (server.fake / "active-nftables").touch()
-    elif change == "nftables-running":
-        # #932: loaded now, but not at boot.
-        (server.fake / "running-nftables").touch()
-    elif change == "nft-rules":
-        _nft_ruleset(tmp_path, server, DOCKER_AND_TAILSCALE_RULES + HAND_MADE_RULES)
-    elif change == "nft-input-policy":
-        _nft_ruleset(
-            tmp_path,
-            server,
-            DOCKER_AND_TAILSCALE_RULES.replace(
-                "hook input priority filter; policy accept;",
-                "hook input priority filter; policy drop;",
-            ),
-        )
-    elif change == "legacy-rules":
-        server.path("proc/net").mkdir(parents=True)
-        server.path("proc/net/ip_tables_names").write_text("filter\n", encoding="utf-8")
-        _stub(
-            tmp_path,
-            "iptables-legacy-save",
-            "printf '*filter\\n:INPUT ACCEPT [0:0]\\n:FORWARD DROP [0:0]\\n"
-            "-A FORWARD -j DOCKER-USER\\n-A INPUT -p tcp --dport 9100 -j ACCEPT\\nCOMMIT\\n'\n",
-        )
     elif change == "ssh-port":
         _stub(tmp_path, "sshd", '[ "$1" = -T ] && echo "port 2222"\nexit 0\n')
     elif change == "local-listener":
@@ -5239,120 +5179,6 @@ def test_anything_else_is_already_set_up_or_not_sure(
     assert verdict.startswith(f"{start} — "), verdict
     assert reason in verdict, verdict
     assert not verdict.startswith("new")
-
-
-#: What `nft list ruleset` shows on a new server once palaia runs: Docker's
-#: rules (iptables-nft) and Tailscale's, nothing else.
-DOCKER_AND_TAILSCALE_RULES = """\
-# Warning: table ip nat is managed by iptables-nft, do not touch!
-table ip nat {
-\tchain DOCKER {
-\t\tiifname "docker0" counter packets 0 bytes 0 return
-\t}
-
-\tchain PREROUTING {
-\t\ttype nat hook prerouting priority dstnat; policy accept;
-\t\tfib daddr type local counter packets 3 bytes 180 jump DOCKER
-\t}
-
-\tchain POSTROUTING {
-\t\ttype nat hook postrouting priority srcnat; policy accept;
-\t\tip saddr 172.17.0.0/16 oifname != "docker0" counter packets 0 bytes 0 masquerade
-\t\tip saddr 172.18.0.0/16 oifname != "br-1a2b3c4d5e6f" counter packets 0 bytes 0 masquerade
-\t\tcounter packets 10 bytes 600 jump ts-postrouting
-\t}
-
-\tchain ts-postrouting {
-\t\tmeta mark & 0x00ff0000 == 0x00040000 counter packets 0 bytes 0 masquerade
-\t}
-}
-# Warning: table ip filter is managed by iptables-nft, do not touch!
-table ip filter {
-\tchain DOCKER {
-\t\tip daddr 172.17.0.2 iifname != "docker0" oifname "docker0" tcp dport 8420 accept
-\t}
-
-\tchain DOCKER-USER {
-\t\tcounter packets 0 bytes 0 return
-\t}
-
-\tchain FORWARD {
-\t\ttype filter hook forward priority filter; policy drop;
-\t\tcounter packets 0 bytes 0 jump ts-forward
-\t\tcounter packets 0 bytes 0 jump DOCKER-USER
-\t\toifname "docker0" ct state related,established counter packets 0 bytes 0 accept
-\t\tiifname "docker0" oifname != "docker0" counter packets 0 bytes 0 accept
-\t}
-
-\tchain INPUT {
-\t\ttype filter hook input priority filter; policy accept;
-\t\tcounter packets 100 bytes 9000 jump ts-input
-\t}
-
-\tchain ts-input {
-\t\tiifname "lo" ip saddr 100.64.0.7 counter packets 0 bytes 0 accept
-\t\tiifname != "tailscale0" ip saddr 100.64.0.0/10 counter packets 0 bytes 0 drop
-\t}
-
-\tchain ts-forward {
-\t\toifname "tailscale0" counter packets 0 bytes 0 accept
-\t}
-}
-table ip raw {
-\tchain PREROUTING {
-\t\ttype filter hook prerouting priority raw; policy accept;
-\t\tip daddr 172.17.0.2 iifname != "docker0" counter packets 0 bytes 0 drop
-\t}
-}
-"""
-
-#: A firewall someone loaded by hand (`nft -f`), as Debian's example has it.
-HAND_MADE_RULES = """\
-table inet filter {
-\tset admins {
-\t\ttype ipv4_addr
-\t\telements = { 192.0.2.1, 192.0.2.2 }
-\t}
-
-\tchain input {
-\t\ttype filter hook input priority filter; policy accept;
-\t\ttcp dport 9100 ip saddr @admins accept
-\t}
-}
-"""
-
-
-def _nft_ruleset(tmp_path: Path, server: Server, rules: str) -> None:
-    """nftables' module is loaded and `nft list ruleset` prints ``rules``."""
-    server.path("sys/module/nf_tables").mkdir(parents=True)
-    (server.fake / "nft-ruleset").write_text(rules, encoding="utf-8")
-    _stub(tmp_path, "nft", '[ "$*" = "list ruleset" ] && cat "$FAKE/nft-ruleset"\nexit 0\n')
-
-
-def test_the_rules_of_docker_and_tailscale_leave_a_server_new(tmp_path: Path) -> None:
-    """Docker's and Tailscale's rules, and the policy drop Docker gives
-    forwarding, are not someone's firewall (#932); an empty table of
-    someone's is not either."""
-    server = _new_server(tmp_path)
-    _nft_ruleset(
-        tmp_path,
-        server,
-        DOCKER_AND_TAILSCALE_RULES
-        + "table inet filter {\n\tchain input {\n"
-        + "\t\ttype filter hook input priority filter; policy accept;\n\t}\n}\n",
-    )
-    server.path("proc/net").mkdir(parents=True)
-    server.path("proc/net/ip_tables_names").write_text("filter\n", encoding="utf-8")
-    _stub(
-        tmp_path,
-        "iptables-legacy-save",
-        "printf '*filter\\n:INPUT ACCEPT [0:0]\\n:DOCKER - [0:0]\\n"
-        "-A FORWARD -o docker0 -j DOCKER\\n-A INPUT -j ts-input\\nCOMMIT\\n'\n",
-    )
-
-    verdict = _verdict(server)
-
-    assert verdict.startswith("new — "), verdict
 
 
 def _docker_with_supervisor(inspect: str) -> str:

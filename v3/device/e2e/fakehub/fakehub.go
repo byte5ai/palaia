@@ -48,6 +48,9 @@ type Hub struct {
 	// Upstream resolves bound hosts to a local address and trusts RootCAs.
 	UpstreamAddr map[string]string
 	UpstreamCAs  *x509.CertPool
+	// NoConfirmLink answers a sign-in as a hub that knows no trusted address
+	// of its dashboard: both links empty, a message instead.
+	NoConfirmLink bool
 
 	mu        sync.Mutex
 	codes     map[string]*pending // device_code →
@@ -106,6 +109,15 @@ func (h *Hub) authorize(w http.ResponseWriter, r *http.Request) {
 	h.mu.Lock()
 	h.codes[code] = &pending{userCode: user, name: in.Name, platform: in.Platform, expires: time.Now().Add(10 * time.Minute)}
 	h.mu.Unlock()
+	if h.NoConfirmLink {
+		writeJSON(w, 200, map[string]any{
+			"device_code": code, "user_code": user,
+			"verification_uri": "", "verification_uri_complete": "",
+			"message":    "Open your palaia dashboard, go to Settings › Devices and confirm the code " + user + ".",
+			"expires_in": 600, "interval": 1,
+		})
+		return
+	}
 	writeJSON(w, 200, map[string]any{
 		"device_code": code, "user_code": user,
 		"verification_uri":          h.URL() + "/confirm",

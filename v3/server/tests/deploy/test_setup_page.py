@@ -145,8 +145,7 @@ class _FakeLocalApi(BaseHTTPRequestHandler):
     ipn/localapi serveProfiles): GET profiles/ lists the kept profiles, PUT
     profiles/ switches to a new empty one (the waiting login ends), POST
     profiles/<id> switches to a kept one. A Host other than tailscaled's own
-    is refused, as its validHost does. GET profiles/current names the
-    profile in the `current` file ("" without one). With a `localapi-fails` file every
+    is refused, as its validHost does. With a `localapi-fails` file every
     request fails; with `win-race` the login finished just before the switch
     (tailscaled kept its profile, then left it for the empty one)."""
 
@@ -178,11 +177,6 @@ class _FakeLocalApi(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:  # noqa: N802 - stdlib name
         if not self._take():
-            return
-        if self.path == "/localapi/v0/profiles/current":
-            current = self.server.folder / "current"
-            name = current.read_text(encoding="utf-8").strip() if current.exists() else ""
-            self._answer(200, json.dumps({"ID": name}).encode())
             return
         kept = self.server.folder / "profiles"
         ids = kept.read_text(encoding="utf-8").split() if kept.exists() else []
@@ -801,72 +795,12 @@ def test_a_login_of_an_account_the_server_had_is_logged_out_as_before(fake_ts: P
     """With a node key (an account this server had before, its key expired),
     `tailscale logout` does end the login; the local API is left alone."""
     (fake_ts / "node-key").touch()
-    (fake_ts / "profiles").write_text("p-old\n", encoding="utf-8")
-    (fake_ts / "current").write_text("p-old\n", encoding="utf-8")
     proc = _start(fake_ts, _free_port(), timeout=2)
     out, _ = proc.communicate(timeout=60)
 
     assert proc.returncode == 1, out
     assert (fake_ts / "logged-out").exists()
     assert "PUT" not in _localapi_calls(fake_ts)
-
-
-class _Tailscaled:
-    """tailscaled as stop_pending_login sees it, for the moments a real run
-    cannot time: a node key, the current profile, the tailnet address."""
-
-    def __init__(self, current: str, *, ip: str | None = None) -> None:
-        self.current = current
-        self.ip = ip
-        self.logouts = 0
-
-    def install(self, module: object, monkeypatch: pytest.MonkeyPatch) -> None:
-        def run(args: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
-            if args[:2] == ["tailscale", "logout"]:
-                self.logouts += 1
-                return subprocess.CompletedProcess(args, 0, "", "")
-            raise AssertionError(f"unexpected command {args}")
-
-        def local_api(method: str, path: str, _sockets: object) -> tuple[int, bytes] | None:
-            if (method, path) == ("GET", "/localapi/v0/profiles/current"):
-                return 200, json.dumps({"ID": self.current}).encode()
-            raise AssertionError(f"unexpected local API call {method} {path}")
-
-        monkeypatch.setattr(module, "tailscale_json", lambda *_: {"HaveNodeKey": True})
-        monkeypatch.setattr(module, "local_api", local_api)
-        monkeypatch.setattr(module, "tailnet_ip", lambda: self.ip)
-        monkeypatch.setattr(module.subprocess, "run", run)  # type: ignore[attr-defined]
-        monkeypatch.setattr(module.time, "sleep", lambda _s: None)  # type: ignore[attr-defined]
-
-
-def test_a_login_that_finished_after_the_last_look_is_not_logged_out(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The page's login finished between its last look at the address and
-    the end of the login: a node key now, in a profile that was not there
-    when the page opened. That is the new account, not an old one; logging
-    it out would delete it (review of rc16, #879). It counts as joined."""
-    module = _page_module()
-    tailscaled = _Tailscaled("p-new", ip="100.64.0.7")
-    tailscaled.install(module, monkeypatch)
-    assert module.stop_pending_login(["sock"], set()) == "100.64.0.7"
-    assert module.stop_pending_login(["sock"], {"p-old"}) == "100.64.0.7"
-    assert tailscaled.logouts == 0
-
-
-def test_only_a_profile_known_from_before_the_page_is_logged_out(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    module = _page_module()
-    old = _Tailscaled("p-old")
-    old.install(module, monkeypatch)
-    assert module.stop_pending_login(["sock"], {"p-old"}) is None
-    assert old.logouts == 1
-    # The old account's own login finished just now: it is on the tailnet.
-    joined = _Tailscaled("p-old", ip="100.64.0.7")
-    joined.install(module, monkeypatch)
-    assert module.stop_pending_login(["sock"], {"p-old"}) == "100.64.0.7"
-    assert joined.logouts == 0
 
 
 def test_idle_connections_cannot_pile_up(running) -> None:

@@ -25,6 +25,7 @@ from palaia_hub.devices.keys import (
 )
 from palaia_hub.devices.registry import (
     LAST_USED_FLUSH_SECONDS,
+    MAX_PENDING_PER_SOURCE,
     MAX_PENDING_SIGN_INS,
     SIGN_IN_LIFETIME_SECONDS,
     DeviceRegistry,
@@ -265,11 +266,42 @@ def test_a_decision_is_final(registry: DeviceRegistry) -> None:
 
 def test_the_number_of_waiting_sign_ins_is_capped(registry: DeviceRegistry, clock: Clock) -> None:
     for i in range(MAX_PENDING_SIGN_INS):
-        registry.start_sign_in(f"device {i}", "linux-amd64")
-    with pytest.raises(TooManySignIns):
-        registry.start_sign_in("one more", "linux-amd64")
+        registry.start_sign_in(f"device {i}", "linux-amd64", f"203.0.113.{i + 1}")
+    with pytest.raises(TooManySignIns) as full:
+        registry.start_sign_in("one more", "linux-amd64", "198.51.100.1")
+    assert not full.value.per_source
     clock.now += SIGN_IN_LIFETIME_SECONDS
-    registry.start_sign_in("after expiry", "linux-amd64")
+    registry.start_sign_in("after expiry", "linux-amd64", "198.51.100.1")
+
+
+def test_one_network_gets_its_share_of_waiting_sign_ins(
+    registry: DeviceRegistry, clock: Clock
+) -> None:
+    for _ in range(MAX_PENDING_PER_SOURCE):
+        registry.start_sign_in("spam", "linux-amd64", "2001:db8::1")
+    with pytest.raises(TooManySignIns) as full:
+        registry.start_sign_in("spam", "linux-amd64", "2001:db8::ffff")  # the same /64
+    assert full.value.per_source
+    registry.start_sign_in("mine", "linux-amd64", "2001:db8:0:1::1")  # another /64
+
+
+def test_a_registry_from_before_the_per_network_share_opens(tmp_path: Path) -> None:
+    """The ``source`` column is added to a ``sign_ins`` table that lacks it."""
+    import sqlite3
+
+    path = tmp_path / "old.sqlite3"
+    with sqlite3.connect(path) as conn:
+        conn.execute(
+            "CREATE TABLE sign_ins (code_hash TEXT PRIMARY KEY, user_code TEXT NOT NULL UNIQUE,"
+            " name TEXT NOT NULL, platform TEXT NOT NULL, requested_at REAL NOT NULL,"
+            " expires_at REAL NOT NULL, interval INTEGER NOT NULL, last_poll_at REAL,"
+            " state TEXT NOT NULL, device_id TEXT)"
+        )
+    old = DeviceRegistry(path)
+    try:
+        old.start_sign_in("laptop", "linux-amd64", "192.0.2.1")
+    finally:
+        old.close()
 
 
 def test_pending_lists_only_live_waiting_sign_ins(registry: DeviceRegistry, clock: Clock) -> None:

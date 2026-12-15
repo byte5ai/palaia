@@ -74,9 +74,7 @@ way in after setup is only what the setup itself checked.
 - **New or already set up: the check decides.** `PALAIA_CHECK=1` ends its
   report with a `server:` line. `new` only when nothing listens besides SSH,
   the system's own services and palaia's own; no firewall is on (ufw,
-  firewalld, nftables, netfilter-persistent), no firewall rule is in effect
-  that ufw, Docker or Tailscale did not set (nftables' ruleset, and the
-  older iptables' tables where the kernel has any; #932), and an ufw that is off is as
+  firewalld, nftables, netfilter-persistent) and an ufw that is off is as
   its package ships it (no saved rule; `before*.rules`, `after*.rules`,
   `user*.rules`, the init files and `ufw.conf` as the templates in
   `/usr/share/ufw`, `ENABLED=` aside; `/etc/default/ufw` and

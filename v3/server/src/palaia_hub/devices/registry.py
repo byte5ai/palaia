@@ -11,7 +11,8 @@ tables:
 * ``sign_ins`` — the RFC 8628 device-authorization requests, each for ten
   minutes: the SHA-256 digest of its device code, the user code, the name
   and platform, its state (``pending`` → ``approved``/``denied`` →
-  ``used``) and when the device last polled. A row is deleted once it has
+  ``used``), when the device last polled, and the network it came from
+  (:func:`sign_in_source`). A row is deleted once it has
   expired, so a device code works once and never again.
 * ``meta`` — the store's random lookup salt, and the address the owner
   last opened the dashboard's Devices screen at (where ``verification_uri``
@@ -39,6 +40,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import ipaddress
 import secrets
 import sqlite3
 import threading
@@ -73,6 +75,11 @@ POLL_GRACE_SECONDS = 1.0
 #: At most this many sign-ins wait at once. The authorize endpoint needs no
 #: credential, so without a cap anyone who can reach it could fill the table.
 MAX_PENDING_SIGN_INS = 20
+#: At most this many of them from one network (:func:`sign_in_source`), so
+#: one caller cannot take every slot for ten minutes and keep the owner's
+#: own computers out (issue #935). A person signs in one computer at a time;
+#: three leave room for a retry or two.
+MAX_PENDING_PER_SOURCE = 3
 #: How long a verified key skips argon2 (see the module docstring).
 VERIFIED_TTL_SECONDS = 300.0
 VERIFIED_CACHE_MAX = 256
@@ -109,7 +116,8 @@ CREATE TABLE IF NOT EXISTS sign_ins (
     interval INTEGER NOT NULL,
     last_poll_at REAL,
     state TEXT NOT NULL,
-    device_id TEXT
+    device_id TEXT,
+    source TEXT NOT NULL DEFAULT ''
 );
 """
 
@@ -179,7 +187,33 @@ class PollOutcome:
 
 
 class TooManySignIns(Exception):
-    """Raised by :meth:`DeviceRegistry.start_sign_in` when the table is full."""
+    """Raised by :meth:`DeviceRegistry.start_sign_in` when the table is full.
+
+    ``per_source`` says the caller's own network has its share waiting
+    already, while others may still start one.
+    """
+
+    def __init__(self, *, per_source: bool = False) -> None:
+        super().__init__("too many sign-ins waiting")
+        self.per_source = per_source
+
+
+def sign_in_source(address: str) -> str:
+    """The network a sign-in counts against: an IPv4 address, or an IPv6 /64.
+
+    One IPv6 host commonly holds a whole /64 and can pick a new address for
+    each request, so the prefix is the source; anything that is not an
+    address (a test client) counts as itself.
+    """
+    try:
+        ip = ipaddress.ip_address(address)
+    except ValueError:
+        return address
+    if isinstance(ip, ipaddress.IPv6Address):
+        if ip.ipv4_mapped is not None:
+            return str(ip.ipv4_mapped)
+        return str(ipaddress.IPv6Network((int(ip) >> 64 << 64, 64)))
+    return str(ip)
 
 
 @dataclass(slots=True)
@@ -202,6 +236,9 @@ class DeviceRegistry:
         self._conn.execute("PRAGMA synchronous=NORMAL")
         self._conn.execute("PRAGMA busy_timeout=5000")
         self._conn.executescript(_SCHEMA_SQL)
+        columns = {row[1] for row in self._conn.execute("PRAGMA table_info(sign_ins)")}
+        if "source" not in columns:  # a registry from before issue #935
+            self._conn.execute("ALTER TABLE sign_ins ADD COLUMN source TEXT NOT NULL DEFAULT ''")
         self._conn.execute(
             "INSERT OR IGNORE INTO meta (key, value) VALUES ('lookup_salt', ?)",
             (secrets.token_hex(16),),
@@ -223,9 +260,15 @@ class DeviceRegistry:
     def _purge_expired(self, now: float) -> None:
         self._conn.execute("DELETE FROM sign_ins WHERE expires_at <= ?", (now,))
 
-    def start_sign_in(self, name: str, platform: str) -> StartedSignIn:
-        """Open a sign-in for a device; raises :class:`TooManySignIns` if full."""
+    def start_sign_in(self, name: str, platform: str, source: str = "") -> StartedSignIn:
+        """Open a sign-in for a device; raises :class:`TooManySignIns` if full.
+
+        ``source`` is the caller's address; at most
+        :data:`MAX_PENDING_PER_SOURCE` sign-ins wait per network
+        (:func:`sign_in_source`), and :data:`MAX_PENDING_SIGN_INS` in all.
+        """
         now = self.clock()
+        network = sign_in_source(source)
         device_code = new_device_code()
         with self._lock:
             self._conn.execute("BEGIN IMMEDIATE")
@@ -236,6 +279,13 @@ class DeviceRegistry:
                 ).fetchone()
                 if waiting >= MAX_PENDING_SIGN_INS:
                     raise TooManySignIns
+                (mine,) = self._conn.execute(
+                    "SELECT COUNT(*) FROM sign_ins WHERE state IN ('pending', 'approved')"
+                    " AND source = ?",
+                    (network,),
+                ).fetchone()
+                if mine >= MAX_PENDING_PER_SOURCE:
+                    raise TooManySignIns(per_source=True)
                 while True:
                     user_code = new_user_code()
                     taken = self._conn.execute(
@@ -245,7 +295,8 @@ class DeviceRegistry:
                         break
                 self._conn.execute(
                     "INSERT INTO sign_ins (code_hash, user_code, name, platform, requested_at,"
-                    " expires_at, interval, state) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending')",
+                    " expires_at, interval, state, source)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?)",
                     (
                         device_code_digest(device_code),
                         user_code,
@@ -254,6 +305,7 @@ class DeviceRegistry:
                         now,
                         now + SIGN_IN_LIFETIME_SECONDS,
                         POLL_INTERVAL_SECONDS,
+                        network,
                     ),
                 )
                 self._conn.execute("COMMIT")
@@ -540,6 +592,7 @@ def touch(home: Path, device_id: str) -> None:
 
 __all__ = [
     "DEVICES_RELATIVE_PATH",
+    "MAX_PENDING_PER_SOURCE",
     "MAX_PENDING_SIGN_INS",
     "POLL_INTERVAL_SECONDS",
     "SIGN_IN_LIFETIME_SECONDS",
@@ -550,6 +603,7 @@ __all__ = [
     "SignInRequest",
     "StartedSignIn",
     "TooManySignIns",
+    "sign_in_source",
     "averify_device_key",
     "close_registries",
     "list_devices",

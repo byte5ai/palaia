@@ -11,7 +11,11 @@ and Open mode. No dashboard session; these are the device program's calls.
   sign-in in the shape of RFC 8628 §3.2: ``device_code``, ``user_code``
   (``ABCD-EFGH``), ``verification_uri`` (the dashboard's confirm page),
   ``verification_uri_complete`` (the same with the code filled in),
-  ``expires_in`` (600) and ``interval`` (5).
+  ``expires_in`` (600) and ``interval`` (5). At most three sign-ins wait per
+  network, twenty in all (issue #935). When the hub knows no trusted
+  address for the dashboard, both links are empty and ``message`` tells
+  the person to confirm the code on the dashboard's Devices screen
+  (:func:`confirm_base`, issue #940).
 * ``POST /gateway/v1/device/token`` ``{"device_code"}`` answers RFC 8628
   §3.5's errors with 400 (``authorization_pending``, ``slow_down`` when
   polled faster than ``interval``, ``expired_token``, ``access_denied``),
@@ -56,12 +60,13 @@ key or a device code.
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, PlainTextResponse
@@ -73,6 +78,7 @@ from ..config import HubConfig
 from ..events import EventBus, publish_event
 from ..modes.cloud_entry import is_cloud_entry
 from ..modes.rate_limit import FAILED_ATTEMPT_HEADER
+from ..security.client_ip import client_ip_for_scope
 from ..security.quiet_validation import QuietValidationRoute
 from .install import render_install_ps1, render_install_sh, unix_line, windows_line
 from .keys import format_user_code, normalize_user_code
@@ -113,6 +119,84 @@ def request_base(request: Request) -> str:
     scheme = "https" if forwarded == "https" or request.url.scheme == "https" else "http"
     host = request.headers.get("host") or request.url.netloc
     return f"{scheme}://{host}"
+
+
+#: Loopback names: a device never reaches the owner's dashboard under one,
+#: so none is ever stored or used as a confirm link's address (issue #940).
+_LOOPBACK_NAMES = ("localhost", "localhost.localdomain", "ip6-localhost", "ip6-loopback")
+_HOST_LABEL = re.compile(r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
+
+
+def trusted_base(base: str | None) -> str | None:
+    """``base`` as ``scheme://host[:port]`` when it can be a confirm link's address.
+
+    Only ``http``/``https``, a plain host name or IP address and an optional
+    port: no user info, path, query or fragment, and never a loopback name
+    or address. Anything else is ``None``.
+    """
+    if not base:
+        return None
+    try:
+        parts = urlsplit(base)
+        port = parts.port
+    except ValueError:
+        return None
+    host = (parts.hostname or "").rstrip(".")
+    if (
+        parts.scheme not in ("http", "https")
+        or not host
+        or parts.username is not None
+        or parts.password is not None
+        or parts.path not in ("", "/")
+        or parts.query
+        or parts.fragment
+    ):
+        return None
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        address = None
+    if address is not None:
+        if address.is_loopback or address.is_unspecified:
+            return None
+        shown = f"[{address}]" if address.version == 6 else str(address)
+    else:
+        labels = host.split(".")
+        if host in _LOOPBACK_NAMES or labels[-1] == "localhost":
+            return None
+        if len(host) > 253 or not all(_HOST_LABEL.match(label) for label in labels):
+            return None
+        shown = host
+    return f"{parts.scheme}://{shown}" + (f":{port}" if port is not None else "")
+
+
+def confirm_base(config: HubConfig, request: Request, remembered: str | None) -> str | None:
+    """Where a device's sign-in link points: the dashboard, at a trusted address.
+
+    The device's own request is anonymous, so its ``Host`` is the device's
+    to choose; it is never trusted on its own (issue #940):
+
+    1. Open mode with a public address: that address.
+    2. The trusted addresses: the one the signed-in owner opened the Devices
+       screen at (``remembered``) and the OAuth issuer, the address the
+       owner set when turning sign-in on (not the cloud entry, which serves
+       no dashboard).
+    3. A device on the private network that reached the hub at one of them
+       gets that one; any other device the first of them.
+    4. None known: ``None``; the device is told to open the Devices screen.
+    """
+    if config.mode == "open" and config.exposure.public_url:
+        return config.exposure.public_url.rstrip("/")
+    issuer = trusted_base(config.oauth.issuer) if config.oauth.enabled else None
+    public = trusted_base(config.exposure.public_url)
+    if issuer is not None and config.mode == "cloud" and issuer == public:
+        issuer = None
+    trusted = [b for b in (trusted_base(remembered), issuer) if b is not None]
+    if not is_cloud_entry(cast(dict[str, Any], request.scope)):
+        own = trusted_base(request_base(request))
+        if own is not None and own in trusted:
+            return own
+    return trusted[0] if trusted else None
 
 
 def hub_url(config: HubConfig, request: Request) -> str:
@@ -187,14 +271,6 @@ def build_device_gateway_router(
         if event_bus is not None:
             publish_event(event_bus, event, origin=EVENT_ORIGIN, data=data)
 
-    def _dashboard_base(request: Request) -> str:
-        if config.mode == "open" and config.exposure.public_url:
-            return config.exposure.public_url.rstrip("/")
-        remembered = registry().dashboard_base()
-        if remembered:
-            return remembered
-        return request_base(request)
-
     @router.post("/gateway/v1/device/authorize")
     async def authorize(request: Request) -> Response:
         body = await _read_json(request)
@@ -207,27 +283,37 @@ def build_device_gateway_router(
                 'Send {"name": "<computer name>", "platform": "<os>-<arch>"}.',
             )
         try:
-            started = registry().start_sign_in(name, platform)
-        except TooManySignIns:
+            started = registry().start_sign_in(
+                name, platform, client_ip_for_scope(cast(dict[str, Any], request.scope))
+            )
+        except TooManySignIns as full:
             return _error(
                 429,
                 "too_many_sign_ins",
-                "Too many devices are waiting to be confirmed. Confirm or deny them in the "
+                "Too many sign-ins from this network are waiting to be confirmed. Confirm or "
+                "deny them in the dashboard under Devices, or wait ten minutes, and try again."
+                if full.per_source
+                else "Too many devices are waiting to be confirmed. Confirm or deny them in the "
                 "dashboard, or wait ten minutes, and try again.",
             )
         shown = format_user_code(started.user_code)
-        verification_uri = _dashboard_base(request) + CONFIRM_PATH
-        return JSONResponse(
-            {
-                "device_code": started.device_code,
-                "user_code": shown,
-                "verification_uri": verification_uri,
-                "verification_uri_complete": f"{verification_uri}?{urlencode({'code': shown})}",
-                "expires_in": started.expires_in,
-                "interval": started.interval,
-            },
-            headers={"cache-control": "no-store"},
-        )
+        base = confirm_base(config, request, registry().dashboard_base())
+        verification_uri = base + CONFIRM_PATH if base is not None else ""
+        complete = f"{verification_uri}?{urlencode({'code': shown})}" if base is not None else ""
+        answer: dict[str, Any] = {
+            "device_code": started.device_code,
+            "user_code": shown,
+            "verification_uri": verification_uri,
+            "verification_uri_complete": complete,
+            "expires_in": started.expires_in,
+            "interval": started.interval,
+        }
+        if base is None:
+            answer["message"] = (
+                "Open your palaia dashboard, go to Settings › Devices and confirm the code "
+                f"{shown}."
+            )
+        return JSONResponse(answer, headers={"cache-control": "no-store"})
 
     @router.post("/gateway/v1/device/token")
     async def token(request: Request) -> Response:
@@ -341,10 +427,11 @@ def build_devices_dashboard_router(
     @router.get("/api/devices")
     async def devices(request: Request) -> dict[str, Any]:
         if not is_cloud_entry(cast(dict[str, Any], request.scope)):
-            # The address the owner opens the dashboard at is where a
-            # device's confirm link points (the hub cannot know it otherwise).
-            base = request_base(request)
-            if base != registry().dashboard_base():
+            # The address the signed-in owner opens the dashboard at is
+            # where a device's confirm link may point (the hub cannot know
+            # it otherwise): only a plain, non-loopback one (issue #940).
+            base = trusted_base(request_base(request))
+            if base is not None and base != registry().dashboard_base():
                 registry().remember_dashboard_base(base)
         url = hub_url(config, request)
         return {
@@ -453,6 +540,8 @@ __all__ = [
     "build_device_gateway_router",
     "build_devices_dashboard_router",
     "build_devices_routers",
+    "confirm_base",
     "hub_url",
     "request_base",
+    "trusted_base",
 ]
