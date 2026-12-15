@@ -108,7 +108,7 @@ export const connectPanelMessages = defineMessages("connectPanel", {
     toolSetOption: (label: string, tools: number) => `${label} · ${tools} Tools`,
     toolSetHint: (app: string) =>
       `Ein Tool-Set legt fest, welche Gedächtnisse und Tools ${app} sieht. Mit weniger Tools ` +
-      "findet eine KI leichter das richtige. Ändern kannst du sie unter Settings › Advanced.",
+      "findet eine KI leichter das richtige. Ändern kannst du sie unter Einstellungen › Erweitert.",
     revoked: (app: string) => `${app} kann palaia nicht mehr nutzen.`,
     more: "Weitere Optionen",
     waitingFor: (app: string) => `Warte auf ${app} …`,
@@ -130,7 +130,7 @@ export const connectPanelMessages = defineMessages("connectPanel", {
       "kopieren.",
     pasteInTerminal: "Füg das in ein Terminal ein und drück Enter",
     signInNext:
-      "Dein Browser öffnet sich: Melde dich mit deinem palaia-Konto an und klick auf Allow.",
+      "Dein Browser öffnet sich: Melde dich mit deinem palaia-Konto an und klick auf Erlauben.",
     letAppSetUp: (app: string) => `Oder lass ${app} das einrichten`,
     pasteIntoChat: (app: string) => `Füg das in einen Chat mit ${app} ein.`,
     keyInsteadHint:
@@ -184,7 +184,7 @@ export const connectPanelMessages = defineMessages("connectPanel", {
       `${app} darf palaia verwalten: Updates, Einstellungen, Backups, Verbindungen`,
     managePalaiaHint:
       "Setz den Haken nur bei einer App, der du wie dir selbst vertraust. Sie könnte jede " +
-      "Einstellung ändern und alles starten, was das Dashboard kann. Unter „AI apps“ kannst du es " +
+      "Einstellung ändern und alles starten, was das Dashboard kann. Unter „KI-Apps“ kannst du es " +
       "jederzeit zurücknehmen.",
     setUp: "Verbindung einrichten",
     pasteInto: (app: string) => `In ${app} einfügen`,
@@ -214,7 +214,7 @@ export const connectPanelMessages = defineMessages("connectPanel", {
     toolSetOption: (label: string, tools: number) => `${label} · ${tools} herramientas`,
     toolSetHint: (app: string) =>
       `Un conjunto de herramientas limita qué memorias y herramientas ve ${app}. Con menos ` +
-      "herramientas, una IA elige más fácilmente la correcta. Puedes cambiarlo en Settings › Advanced.",
+      "herramientas, una IA elige más fácilmente la correcta. Puedes cambiarlo en Ajustes › Avanzado.",
     revoked: (app: string) => `${app} ya no puede usar palaia.`,
     more: "Más opciones",
     waitingFor: (app: string) => `Esperando a ${app} …`,
@@ -234,7 +234,7 @@ export const connectPanelMessages = defineMessages("connectPanel", {
       `${app} inicia sesión con tu cuenta de palaia, así que no hay que copiar ninguna clave de acceso.`,
     pasteInTerminal: "Pega esto en una terminal y pulsa Intro",
     signInNext:
-      "Se abre tu navegador: inicia sesión con tu cuenta de palaia y haz clic en Allow.",
+      "Se abre tu navegador: inicia sesión con tu cuenta de palaia y haz clic en Permitir.",
     letAppSetUp: (app: string) => `O deja que ${app} lo configure`,
     pasteIntoChat: (app: string) => `Pégalo en un chat con ${app}.`,
     keyInsteadHint:
@@ -285,7 +285,7 @@ export const connectPanelMessages = defineMessages("connectPanel", {
       `Dejar que ${app} gestione palaia: actualizaciones, ajustes, copias de seguridad, conexiones`,
     managePalaiaHint:
       "Marca esto solo para una app en la que confíes como en ti mismo. Podría cambiar cada " +
-      "ajuste e iniciar cada acción que tiene el panel. Puedes quitárselo en «AI apps».",
+      "ajuste e iniciar cada acción que tiene el panel. Puedes quitárselo en «Apps de IA».",
     setUp: "Configurar la conexión",
     pasteInto: (app: string) => `Pegar en ${app}`,
     howToConnect: (app: string) => `Cómo conectar ${app}`,
@@ -315,7 +315,7 @@ export const connectPanelMessages = defineMessages("connectPanel", {
       `${label} · ${tools} ${tools <= 1 ? "outil" : "outils"}`,
     toolSetHint: (app: string) =>
       `Un ensemble d'outils limite les mémoires et les outils que voit ${app}. Avec moins ` +
-      "d'outils, une IA choisit plus facilement le bon. Tu peux le changer dans Settings › Advanced.",
+      "d'outils, une IA choisit plus facilement le bon. Tu peux le changer dans Réglages › Avancé.",
     revoked: (app: string) => `${app} ne peut plus utiliser palaia.`,
     more: "Plus d'options",
     waitingFor: (app: string) => `En attente de ${app} …`,
@@ -335,7 +335,7 @@ export const connectPanelMessages = defineMessages("connectPanel", {
       `${app} se connecte avec ton compte palaia, il n'y a donc aucune clé d'accès à copier.`,
     pasteInTerminal: "Colle ceci dans un terminal et appuie sur Entrée",
     signInNext:
-      "Ton navigateur s'ouvre : connecte-toi avec ton compte palaia et clique sur Allow.",
+      "Ton navigateur s'ouvre : connecte-toi avec ton compte palaia et clique sur Autoriser.",
     letAppSetUp: (app: string) => `Ou laisse ${app} s'en occuper`,
     pasteIntoChat: (app: string) => `Colle-le dans une conversation avec ${app}.`,
     keyInsteadHint:
@@ -388,7 +388,7 @@ export const connectPanelMessages = defineMessages("connectPanel", {
     managePalaiaHint:
       "Ne coche ceci que pour une app à laquelle tu fais confiance comme à toi-même. Elle " +
       "pourrait modifier chaque réglage et lancer chaque action du tableau de bord. Tu peux " +
-      "le lui retirer dans « AI apps ».",
+      "le lui retirer dans « Apps d'IA ».",
     setUp: "Configurer la connexion",
     pasteInto: (app: string) => `Coller dans ${app}`,
     howToConnect: (app: string) => `Comment connecter ${app}`,
@@ -418,7 +418,7 @@ export const connectPanelMessages = defineMessages("connectPanel", {
       `${label} · ${tools} ${tools === 1 ? "strumento" : "strumenti"}`,
     toolSetHint: (app: string) =>
       `Un set di strumenti limita quali memorie e strumenti vede ${app}. Con meno strumenti, ` +
-      "un'AI sceglie più facilmente quello giusto. Puoi cambiarlo in Settings › Advanced.",
+      "un'AI sceglie più facilmente quello giusto. Puoi cambiarlo in Impostazioni › Avanzate.",
     revoked: (app: string) => `${app} non può più usare palaia.`,
     more: "Altre opzioni",
     waitingFor: (app: string) => `In attesa di ${app} …`,
@@ -438,7 +438,7 @@ export const connectPanelMessages = defineMessages("connectPanel", {
       `${app} accede con il tuo account palaia, quindi non c'è nessuna chiave di accesso da copiare.`,
     pasteInTerminal: "Incolla questo in un terminale e premi Invio",
     signInNext:
-      "Si apre il tuo browser: accedi con il tuo account palaia e clicca su Allow.",
+      "Si apre il tuo browser: accedi con il tuo account palaia e clicca su Consenti.",
     letAppSetUp: (app: string) => `Oppure lascia che ${app} lo configuri`,
     pasteIntoChat: (app: string) => `Incollalo in una chat con ${app}.`,
     keyInsteadHint:
@@ -491,7 +491,7 @@ export const connectPanelMessages = defineMessages("connectPanel", {
     managePalaiaHint:
       "Spunta questa opzione solo per un'app di cui ti fidi come di te stesso. Potrebbe " +
       "cambiare ogni impostazione e avviare ogni azione della dashboard. Puoi toglierglielo " +
-      "in «AI apps».",
+      "in «App di AI».",
     setUp: "Configura il collegamento",
     pasteInto: (app: string) => `Incolla in ${app}`,
     howToConnect: (app: string) => `Come collegare ${app}`,

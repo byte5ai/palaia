@@ -25,21 +25,21 @@ import { useToast } from "../components/Toast";
 import type { GatewayProfile, SignedInApp, TokenInfo } from "../lib/api/client";
 import { api, ApiError } from "../lib/api/client";
 import {
-  CLIENT_TEXTS,
   CLIENTS,
-  CHATGPT_DESKTOP_HINT,
-  CHATGPT_DESKTOP_LABEL,
   type ClientEntry,
   type DownloadClient,
   type HubMode,
   type NotYetClient,
   whenToUse,
 } from "../lib/clients";
+import { clientMessages, clientText } from "../lib/clients.messages";
 import { nearbyCode } from "../lib/clipboard";
 import { saveBlob } from "../lib/download";
 import { describeApiError } from "../lib/errors";
 import { exactTime, timeAgo } from "../lib/format";
 import { copyAndTell } from "../lib/useCopy";
+import { type Locale, messagesFor, useLocale, useMessages } from "../lib/i18n";
+import { clientsPageMessages } from "./Clients.messages";
 import { CopyIcon, DownloadIcon } from "../shell/icons";
 import { ManagePalaiaCard } from "./ManagePalaiaCard";
 import { connectionsOf } from "./manageConnections";
@@ -83,40 +83,43 @@ function statusOf(
   mode: HubMode | null,
   cloudReady: boolean,
   signIns: SignedInApp[] = [],
+  locale: Locale = "en",
 ): AppStatus {
+  const t = messagesFor(clientsPageMessages, locale);
+  const ct = messagesFor(clientMessages, locale);
   const lastUsed = keys.find((k) => k.last_used_at)?.last_used_at ?? null;
   if (client.kind === "notYet") {
-    const base = { how: "Connects from the internet", untouched: false, lastUsed: null, signedInAt: null };
+    const base = { how: t.connectsFromInternet, untouched: false, lastUsed: null, signedInAt: null };
     if (cloudReady && client.oauthConnect) {
       return {
         ...base,
         tone: "neutral",
-        label: "Ready to connect",
-        line: "Signs in with your palaia account",
-        how: "Signs in with your palaia account",
+        label: t.readyToConnect,
+        line: t.signsInWithAccount,
+        how: t.signsInWithAccount,
         untouched: true,
       };
     }
     if (mode === "locked") {
-      return { ...base, tone: "warn", label: "Needs Cloud mode", line: "Connects from the internet" };
+      return { ...base, tone: "warn", label: t.needsCloudMode, line: t.connectsFromInternet };
     }
     if (mode === null) {
-      return { ...base, tone: "neutral", label: "Connects from the internet", line: client.subtitle, untouched: true };
+      return { ...base, tone: "neutral", label: t.connectsFromInternet, line: clientText(client.subtitle, ct), untouched: true };
     }
-    return { ...base, tone: "warn", label: "Needs sign-in", line: "Turn on sign-in for AI apps first" };
+    return { ...base, tone: "warn", label: t.needsSignIn, line: t.turnOnSignInFirst };
   }
-  const how = client.kind === "download" ? "One-click download"
-    : client.desktopSetup ? "On your private network" : capitalize(client.estimate);
+  const how = client.kind === "download" ? t.oneClickDownload
+    : client.desktopSetup ? t.onPrivateNetwork : capitalize(clientText(client.estimate, ct));
   const signedIn = signedInAt(client, signIns);
   if (lastUsed) {
-    return { tone: "ok", label: "Connected", line: `Last request ${timeAgo(lastUsed)}`, how, untouched: false, lastUsed, signedInAt: signedIn };
+    return { tone: "ok", label: t.connected, line: t.lastRequest(timeAgo(lastUsed, undefined, locale)), how, untouched: false, lastUsed, signedInAt: signedIn };
   }
   if (signedIn) {
     return {
       tone: "ok",
-      label: "Connected",
-      line: `Signed in ${timeAgo(signedIn)}`,
-      how: "Signs in with your palaia account",
+      label: t.connected,
+      line: t.signedIn(timeAgo(signedIn, undefined, locale)),
+      how: t.signsInWithAccount,
       untouched: false,
       lastUsed,
       signedInAt: signedIn,
@@ -125,15 +128,15 @@ function statusOf(
   if (keys.length > 0) {
     return {
       tone: "info",
-      label: "Waiting for first use",
-      line: "Access key created, no request yet",
+      label: t.waitingForFirstUse,
+      line: t.keyCreatedNoRequest,
       how,
       untouched: false,
       lastUsed,
       signedInAt: null,
     };
   }
-  return { tone: "neutral", label: "Ready to connect", line: how, how, untouched: true, lastUsed, signedInAt: null };
+  return { tone: "neutral", label: t.readyToConnect, line: how, how, untouched: true, lastUsed, signedInAt: null };
 }
 
 /** Two letters that stand for an app in its row. Not a logo: palaia shows no
@@ -146,10 +149,16 @@ function monogram(client: ClientEntry): string {
 }
 
 /** What a row's button says: what opening the panel is for. */
-function actionLabel(client: ClientEntry, keys: TokenInfo[], status: AppStatus): string {
-  if (keys.length > 0 || status.signedInAt) return "Manage";
-  if (client.kind === "notYet" && !status.untouched) return "How to connect";
-  return "Connect";
+function actionLabel(
+  client: ClientEntry,
+  keys: TokenInfo[],
+  status: AppStatus,
+  locale: Locale,
+): string {
+  const t = messagesFor(clientsPageMessages, locale);
+  if (keys.length > 0 || status.signedInAt) return t.manage;
+  if (client.kind === "notYet" && !status.untouched) return t.howToConnect;
+  return t.connect;
 }
 
 /** Claude Desktop (SPEC-306): a signed extension built for this palaia on
@@ -178,6 +187,8 @@ function DesktopCard({
   onRevoked: (ids: string[]) => void;
 }) {
   const toast = useToast();
+  const t = useMessages(clientsPageMessages);
+  const locale = useLocale();
   const [profile, setProfile] = useState(profiles[0]?.path ?? "default");
   const [downloading, setDownloading] = useState(false);
   const [confirm, setConfirm] = useState(false);
@@ -211,7 +222,7 @@ function DesktopCard({
         await api.revokeToken(key.id);
         revoked.push(key.id);
       }
-      toast.show(`${client.name} can no longer use palaia.`);
+      toast.show(t.revoked(client.name));
     } catch (err) {
       toast.show(describeApiError(err));
     } finally {
@@ -224,45 +235,41 @@ function DesktopCard({
   return (
     <Card>
       <CardHeader
-        title={`Connect ${client.name}`}
-        description="Download the Claude Desktop extension, then open it."
+        title={t.connectApp(client.name)}
+        description={t.desktopDescription}
         actions={<StatusPill tone={status.tone}>{status.label}</StatusPill>}
       />
       <CardBody className="stack stack--4">
         <p className="t-muted" data-testid="desktop-install-steps">
           {signInActive === null
-            ? "Claude Desktop shows palaia’s address. Click Install. Without palaia’s sign-in the " +
-              "file brings a new access key; with sign-in on, a browser window opens the first " +
-              "time Claude Desktop uses palaia: sign in with your palaia account and choose Allow."
+            ? t.desktopStepsUnknown
             : signInActive
-              ? "Claude Desktop shows palaia’s address. Click Install. The first time Claude " +
-                "Desktop uses palaia, a browser window opens: sign in with your palaia account " +
-                "and choose Allow."
-              : "Claude Desktop shows palaia’s address and a new access key. Click Install."}
+              ? t.desktopStepsSignIn
+              : t.desktopStepsKey}
         </p>
         <div className="row row--wrap">
           <Button variant="primary" onClick={download} loading={downloading}>
             {downloading ? (
-              "Preparing the file…"
+              t.preparingFile
             ) : (
               <>
                 <DownloadIcon className="icon" />
-                Download extension
+                {t.downloadExtension}
               </>
             )}
           </Button>
         </div>
         {lastUsed ? (
-          <p className="t-sm" title={exactTime(lastUsed)}>
-            Connected — last request {timeAgo(lastUsed)}.
+          <p className="t-sm" title={exactTime(lastUsed, locale)}>
+            {t.connectedLastRequest(timeAgo(lastUsed, undefined, locale))}
           </p>
         ) : keys.length > 0 ? (
           <p className="t-sm t-muted">
-            An extension was downloaded. This turns green when Claude Desktop sends its first request.
+            {t.extensionDownloaded}
           </p>
         ) : null}
         {profiles.length > 1 ? (
-          <Disclosure summary="Advanced">
+          <Disclosure summary={t.advanced}>
             <ToolSetPicker
               id="desktop-toolset"
               profiles={profiles}
@@ -276,7 +283,7 @@ function DesktopCard({
       {keys.length > 0 ? (
         <CardFoot>
           <Button size="sm" variant="destructive" onClick={() => setConfirm(true)} disabled={busy}>
-            Revoke access
+            {t.revokeAccess}
           </Button>
         </CardFoot>
       ) : null}
@@ -284,15 +291,12 @@ function DesktopCard({
         open={confirm}
         onCancel={() => setConfirm(false)}
         onConfirm={() => void revoke()}
-        title={`Revoke access for ${client.name}?`}
-        confirmLabel="Revoke access"
+        title={t.revokeTitle(client.name)}
+        confirmLabel={t.revokeAccess}
         destructive
         busy={busy}
       >
-        <p>
-          Every extension downloaded for {client.name} stops working right away. Download a new
-          one to connect it again.
-        </p>
+        <p>{t.revokeBody(client.name)}</p>
       </ConfirmDialog>
     </Card>
   );
@@ -315,24 +319,27 @@ function CloudAppCard({
   profiles: GatewayProfile[];
 }) {
   const toast = useToast();
+  const t = useMessages(clientsPageMessages);
+  const locale = useLocale();
+  const ct = useMessages(clientMessages);
   const [profile, setProfile] = useState(profiles[0]?.path ?? "default");
   const toolSet = profiles.some((p) => p.path === profile) ? profile : (profiles[0]?.path ?? "default");
-  const connect = issuer ? client.oauthConnect?.(issuer, toolSet) : undefined;
-  const note = client.planNote;
+  const connect = issuer ? client.oauthConnect?.(issuer, toolSet, ct) : undefined;
+  const note = clientText(client.planNote, ct);
 
   return (
     <Card>
       <CardHeader
-        title={`Connect ${client.name}`}
-        description={client.subtitle}
+        title={t.connectApp(client.name)}
+        description={clientText(client.subtitle, ct)}
         actions={<StatusPill tone={status.tone}>{status.label}</StatusPill>}
       />
       <CardBody className="stack stack--4">
         {client.id === "chatgpt" ? (
           <div className="stack stack--2">
-            <p>{CHATGPT_DESKTOP_HINT}</p>
+            <p>{ct.chatgptDesktopHint}</p>
             <div>
-              <LinkButton to="/apps?app=codex">{CHATGPT_DESKTOP_LABEL}</LinkButton>
+              <LinkButton to="/apps?app=codex">{ct.chatgptDesktopLabel}</LinkButton>
             </div>
           </div>
         ) : null}
@@ -343,30 +350,27 @@ function CloudAppCard({
                 <AddToClaudeButton href={connect.installLink} />
               </div>
             ) : null}
-            <p>
-              {connect.installLink ? "Or paste" : "Paste"} this address into {client.name}&rsquo;s
-              custom connector settings, then sign in with your palaia account when it asks.
-            </p>
+            <p>{t.pasteAddress(Boolean(connect.installLink), client.name)}</p>
             <div className="snippet snippet--wrap">
               <code>{connect.url}</code>
               <Button
                 size="sm"
                 onClick={(e) =>
                   void copyAndTell(toast, connect.url, {
-                    copied: "Address copied.",
-                    failed: "Couldn't copy. Select the address and copy it yourself.",
+                    copied: t.addressCopied,
+                    failed: t.addressCopyFailed,
                     select: nearbyCode(e.currentTarget),
-                  })
+                  }, locale)
                 }
               >
                 <CopyIcon className="icon--sm" />
-                Copy
+                {t.copy}
               </Button>
             </div>
             {/* Issue 734: the address ends in the tool set, not a memory's name. */}
-            <p className="t-sm t-muted">{CLIENT_TEXTS.toolSetAddress(toolSet)}</p>
+            <p className="t-sm t-muted">{ct.toolSetAddress(toolSet)}</p>
             {profiles.length > 1 ? (
-              <Disclosure summary="Advanced">
+              <Disclosure summary={t.advanced}>
                 <ToolSetPicker
                   id={`${client.id}-toolset`}
                   profiles={profiles}
@@ -380,33 +384,30 @@ function CloudAppCard({
         ) : mode === "locked" ? (
           <Callout
             tone="warn"
-            title={`${client.name} needs Cloud mode`}
+            title={t.needsCloudTitle(client.name)}
             actions={
               <LinkButton to="/settings/access" variant="primary" size="sm">
-                Set up Cloud mode
+                {t.setUpCloudMode}
               </LinkButton>
             }
           >
-            {client.name} connects from the internet. Set up Cloud mode to give it a public
-            address; your dashboard stays private.
+            {t.needsCloudBody(client.name)}
           </Callout>
         ) : (
           <Callout
             tone={mode === null ? "info" : "warn"}
             title={
               mode === null
-                ? `${client.name} connects from the internet`
-                : `${client.name} needs sign-in for AI apps`
+                ? t.connectsFromInternetTitle(client.name)
+                : t.needsSignInTitle(client.name)
             }
             actions={
               <LinkButton to="/settings/access" variant="primary" size="sm">
-                Open Access &amp; sign-in
+                {t.openAccess}
               </LinkButton>
             }
           >
-            {mode === null
-              ? "It needs Cloud mode and sign-in for AI apps. Access & sign-in shows what this palaia has turned on."
-              : `${client.name} signs in with your palaia account. Turn on sign-in for AI apps, then come back here.`}
+            {mode === null ? t.needsBoth : t.needsSignInBody(client.name)}
           </Callout>
         )}
         {note ? <p className="t-sm t-muted">{note}</p> : null}
@@ -416,6 +417,9 @@ function CloudAppCard({
 }
 
 export function Clients() {
+  const t = useMessages(clientsPageMessages);
+  const locale = useLocale();
+  const ct = useMessages(clientMessages);
   const [params, setParams] = useSearchParams();
   const [mode, setMode] = useState<HubMode | null>(null);
   // SPEC-205 #3: the address cloud apps sign in through, once Cloud or
@@ -560,14 +564,14 @@ export function Clients() {
   if (tokensError) {
     return (
       <ErrorState
-        title="Couldn't load your AI apps"
+        title={t.loadErrorTitle}
         details={tokensError}
         onRetry={() => {
           setTokensError(null);
           setAttempt((n) => n + 1);
         }}
       >
-        palaia didn&rsquo;t say which apps are connected, so this page can&rsquo;t show them yet.
+        {t.loadErrorBody}
       </ErrorState>
     );
   }
@@ -575,16 +579,16 @@ export function Clients() {
   const cloudReady = issuer !== null;
   const selected = CLIENTS.find((c) => c.id === params.get("app")) ?? null;
   const keysOf = (client: ClientEntry) => liveKeys(tokens ?? [], client.name);
-  const statusFor = (client: ClientEntry) => statusOf(client, keysOf(client), mode, cloudReady, signIns);
+  const statusFor = (client: ClientEntry) => statusOf(client, keysOf(client), mode, cloudReady, signIns, locale);
   const rows = CLIENTS.map((client) => {
     const keys = keysOf(client);
-    return { client, keys, status: statusOf(client, keys, mode, cloudReady, signIns) };
+    return { client, keys, status: statusOf(client, keys, mode, cloudReady, signIns, locale) };
   });
   const connectedCount = rows.filter((row) => row.status.lastUsed || row.status.signedInAt).length;
   const inUse = (row: (typeof rows)[number]) => row.keys.length > 0 || row.status.signedInAt !== null;
   const groups = [
-    { title: "In use", empty: "No app connected yet. Pick one below.", rows: rows.filter(inUse) },
-    { title: "Available", empty: "Every supported app is in use.", rows: rows.filter((row) => !inUse(row)) },
+    { id: "inUse", title: t.groupInUse, empty: t.emptyInUse, rows: rows.filter(inUse) },
+    { id: "available", title: t.groupAvailable, empty: t.emptyAvailable, rows: rows.filter((row) => !inUse(row)) },
   ];
   // Issue 703: an app that can sign in (Claude Code) does so through the
   // public sign-in address, which has to be https.
@@ -596,33 +600,33 @@ export function Clients() {
       <Card>
         {tokens === null ? (
           <div className="card__body">
-            <LoadingState label="Loading your AI apps…" lines={4} />
+            <LoadingState label={t.loading} lines={4} />
           </div>
         ) : (
           <div className="table-wrap">
             <table className="table table--flush apps-table">
               <caption className="apps-table__caption">
-                {connectedCount} of {CLIENTS.length} connected
+                {t.connectedCount(connectedCount, CLIENTS.length)}
               </caption>
               <thead>
                 <tr>
-                  <th scope="col">App</th>
+                  <th scope="col">{t.colApp}</th>
                   <th scope="col" className="table__secondary">
-                    How it connects
+                    {t.colHow}
                   </th>
                   <th scope="col" className="table__status">
-                    Status
+                    {t.colStatus}
                   </th>
                   <th scope="col" className="table__secondary">
-                    Last request
+                    {t.colLastRequest}
                   </th>
                   <th scope="col">
-                    <span className="sr-only">Action</span>
+                    <span className="sr-only">{t.colAction}</span>
                   </th>
                 </tr>
               </thead>
               {groups.map((group) => (
-                <tbody key={group.title}>
+                <tbody key={group.id}>
                   <tr className="table__group">
                     <th colSpan={5} scope="rowgroup">
                       {group.title} · {group.rows.length}
@@ -636,9 +640,9 @@ export function Clients() {
                     </tr>
                   ) : (
                     group.rows.map(({ client, keys, status }) => {
-                      const action = actionLabel(client, keys, status);
+                      const action = actionLabel(client, keys, status, locale);
                       const state = status.untouched ? (
-                        <span className="t-sm t-muted">Not connected</span>
+                        <span className="t-sm t-muted">{t.notConnected}</span>
                       ) : (
                         <StatusPill tone={status.tone}>{status.label}</StatusPill>
                       );
@@ -650,7 +654,7 @@ export function Clients() {
                                 {monogram(client)}
                               </span>
                               <span className="table__name">
-                                {client.kind === "guided" ? client.desktopSetup?.label ?? client.name : client.name}
+                                {client.kind === "guided" && client.desktopSetup ? clientText(client.desktopSetup.label, ct) : clientText(client.name, ct)}
                                 {/* On a phone the status shows under the name, so
                                     the row's button always fits. Assistive
                                     technology reads the Status cell instead. */}
@@ -662,11 +666,11 @@ export function Clients() {
                           </th>
                           <td className="table__secondary t-muted">{status.how}</td>
                           <td className="table__status">{state}</td>
-                          <td className="table__secondary t-meta" title={status.lastUsed ? exactTime(status.lastUsed) : undefined}>
-                            {status.lastUsed ? capitalize(timeAgo(status.lastUsed)) : "–"}
+                          <td className="table__secondary t-meta" title={status.lastUsed ? exactTime(status.lastUsed, locale) : undefined}>
+                            {status.lastUsed ? capitalize(timeAgo(status.lastUsed, undefined, locale)) : "–"}
                           </td>
                           <td className="table__action">
-                            <Button size="sm" onClick={() => open(client.id)} aria-label={`${action}: ${client.name}`}>
+                            <Button size="sm" onClick={() => open(client.id)} aria-label={t.rowAction(action, clientText(client.name, ct))}>
                               {action}
                             </Button>
                           </td>
@@ -698,12 +702,12 @@ export function Clients() {
       <MemoryUseCard />
 
       {selected && selectedStatus ? (
-        <Dialog open onClose={close} size="side" title={selected.name} description={selectedStatus.how}>
+        <Dialog open onClose={close} size="side" title={clientText(selected.name, ct)} description={selectedStatus.how}>
           {/* Issue 734: when this app is the right one, as the setup's cards say it. */}
-          <p className="t-muted">{whenToUse(selected, cloudReady)}</p>
+          <p className="t-muted">{clientText(whenToUse(selected, cloudReady), ct)}</p>
           {keyStoreMissing && selected.kind !== "notYet" ? (
-            <Callout tone="neutral" title="This palaia can't create access keys">
-              Its access key store is turned off, so {selected.name} can&rsquo;t be connected from here.
+            <Callout tone="neutral" title={t.noKeysTitle}>
+              {t.noKeysBody(selected.name)}
             </Callout>
           ) : selected.kind === "guided" ? (
             <ConnectPanel
