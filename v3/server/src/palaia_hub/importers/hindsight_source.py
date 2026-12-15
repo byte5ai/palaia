@@ -35,6 +35,7 @@ from typing import Any
 
 from .api_export import (
     Record,
+    as_list,
     is_text,
     load_json,
     map_records,
@@ -151,7 +152,7 @@ def _record(entry: Mapping[str, Any], bank: str) -> Record:
         created=created,
         created_field="mentioned_at" if is_text(entry.get("mentioned_at")) else "date",
         updated=entry.get("updated_at") or created,
-        tags=slug_tags([*([fact_type] if fact_type else []), *(entry.get("tags") or [])]),
+        tags=slug_tags([*([fact_type] if fact_type else []), *as_list(entry.get("tags"))]),
         provenance=without_none(
             {
                 "bank_id": bank or None,

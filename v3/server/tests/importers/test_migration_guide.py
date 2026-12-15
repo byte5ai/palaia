@@ -30,9 +30,13 @@ After editing the guide, rewrite the skill's body from it with::
 
 from __future__ import annotations
 
+import http.server
 import os
 import re
+import shutil
+import subprocess
 import textwrap
+import threading
 from pathlib import Path
 
 import pytest
@@ -322,3 +326,64 @@ def test_the_docs_page_says_the_easiest_way_is_to_ask_an_ai() -> None:
     text = DOCS_PAGE.read_text(encoding="utf-8")
     assert "bring my old memory into palaia" in text
     assert "Hol mein altes Gedächtnis nach palaia" in text
+
+
+def _commands(name: str) -> list[str]:
+    return [
+        m.group("body")
+        for m in _FENCE_RE.finditer(source_pages()[name])
+        if m.group("info").strip() in {"bash", "python"}
+    ]
+
+
+@pytest.mark.parametrize("name", ["honcho", "supermemory", "openclaw-intents"])
+def test_an_export_request_has_a_deadline(name: str) -> None:
+    """rc16 review (#905): a server that accepts the connection and never
+    answers left the export waiting for ever."""
+    script = "\n".join(_commands(name))
+    calls = re.findall(r"urlopen\([^)]*\)|\bcurl\b[^|>]*", script)
+    assert calls, name
+    for call in calls:
+        assert "timeout=" in call or "--max-time" in call, call
+
+
+def test_the_gateway_token_is_no_curl_argument(tmp_path: Path) -> None:
+    """rc16 review (#905): ``-H "Authorization: Bearer $token"`` put the token
+    in curl's process arguments, readable by every user of the computer. The
+    command sends it through curl's input and the Gateway still receives it."""
+    if shutil.which("curl") is None or shutil.which("bash") is None:
+        pytest.skip("needs curl and bash")
+    (script,) = _commands("openclaw-intents")
+    assert not re.search(r"curl[^|]*\$token", script, re.DOTALL)
+    received: list[str | None] = []
+
+    class Gateway(http.server.BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            received.append(self.headers.get("Authorization"))
+            self.rfile.read(int(self.headers.get("Content-Length", "0")))
+            body = b'{"ok": true, "result": {"details": {"intents": []}}}'
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_args: object) -> None:
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Gateway)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        env = {
+            "PATH": os.environ["PATH"],
+            "HOME": str(tmp_path),
+            "OPENCLAW_GATEWAY_TOKEN": "dummy-token",
+            "OPENCLAW_GATEWAY_PORT": str(server.server_address[1]),
+        }
+        done = subprocess.run(
+            ["bash", "-c", script], cwd=tmp_path, env=env, timeout=60, capture_output=True
+        )
+    finally:
+        server.shutdown()
+    assert done.returncode == 0, done.stderr
+    assert received == ["Bearer dummy-token"]
+    assert (tmp_path / "openclaw-intents" / "main.json").read_bytes().startswith(b'{"ok": true')

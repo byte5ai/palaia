@@ -88,6 +88,32 @@ capability a user would notice.
   a database page waits for its CSV when the CSV was too large to read.
   (#880)
 - **Logseq block references after a list-item code block resolve.** (#880)
+- **Damaged exports are reported, not a crash.** A JSON file nested
+  thousands of levels deep, a Holographic map with a damaged part, a Honcho
+  file with an empty entry or a field of the wrong type is reported with a
+  reason; records that are no records are named by their place in the file.
+  (#905, #906, #929)
+- **Ended facts stay out without an export date.** Holographic uses the date
+  in its own map; other services skip a fact with an end date when the day
+  of the export is unknown and say how to bring it. (#905, #906)
+- **OpenClaw intents keep who they answer.** An intent limited to one sender
+  says so in the note. The export commands for Honcho, Supermemory and
+  OpenClaw stop after a timeout, and the OpenClaw command no longer shows
+  the Gateway token in the process list. (#905)
+- **Logseq mirror links find renamed files.** `[[Projects/Orion]]` finds the
+  page the mirror saved as `Projects_Orion.md`. (#906)
+- **The Apple Notes export script stops on a failed write** and refuses a
+  folder that holds an earlier export, with the command to run instead.
+  (#906, #927)
+
+- **Imports survive a power cut and a damaged job.** The files of an
+  import batch reach the disk before palaia counts the batch, so a power
+  cut right after can no longer leave them empty; a read error on a
+  batch's records keeps the batch for the next try instead of losing the
+  files' times; and one damaged import job no longer stops palaia from
+  starting — it is set aside with a message saying what to do. (#998,
+  #999, #1000)
+
 
 ### Install and update
 
@@ -103,6 +129,15 @@ capability a user would notice.
 - **Firewall rules loaded by hand count.** The check no longer calls a
   server new when firewall rules are in effect that neither ufw, Docker nor
   Tailscale set, or when nftables runs without starting at boot. (#932)
+
+### Memory & search
+
+- **A note too large to read back is refused.** A write whose frontmatter
+  palaia could not read back (over 256 KB or nested too deep) is refused
+  with a fix instead of being confirmed and then shown as broken. (#928)
+- **A note stays readable after an edit.** An edit, a rename or a new
+  permalink that would make a note's frontmatter too large or too deep to
+  read back is refused the same way, so the note stays as it was. (#881)
 
 ### Credentials and devices
 
@@ -125,6 +160,21 @@ capability a user would notice.
 - **Fixed:** a refused request's message showed the full address including
   a signed query (#939); a sign-in folder with something unexpected in it
   had its permissions changed even though palaia then stopped (#979).
+
+### Updates
+
+- **A failed download no longer takes palaia down.** The update command for
+  a Docker install removes the old palaia only once the new version is
+  downloaded; with Docker Desktop the download is a step of its own. (#881)
+- **Compose updates install the version on offer.** The command first sets
+  both palaia images in the compose file to the offered tag, also when the
+  file named another tag or a version number. (#881)
+- **The update banner keeps up.** When a newer version replaced the offer,
+  it checks again and offers that one; an update started in another tab is
+  followed to its result; and closing one result no longer hides the next
+  one's. (#882)
+- **Synology updates download the new version.** The guide now updates the
+  image in Container Manager before it builds the project again. (#883)
 
 ### Add-ons (installing and updating)
 

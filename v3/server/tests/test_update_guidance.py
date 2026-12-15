@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -38,6 +40,7 @@ JARGON = (
     re.compile(r"\bimage\b", re.IGNORECASE),
     re.compile(r"\bcontainer\b", re.IGNORECASE),
     re.compile(r"\bchannel\b", re.IGNORECASE),
+    re.compile(r"\bghcr\b", re.IGNORECASE),
     re.compile(r"\bregistry\b", re.IGNORECASE),
     re.compile(r"how you started it", re.IGNORECASE),
 )
@@ -189,24 +192,64 @@ def test_the_documented_docker_commands_say_how_palaia_was_installed() -> None:
         assert "PALAIA_INSTALL" not in supervisor
 
 
-def test_docker_gets_pull_remove_and_the_documented_commands_with_the_offered_tag() -> None:
+def _run(command: str, where: Path, *, failing: str = "") -> list[str]:
+    """Run ``command`` in ``sh`` with a ``docker`` that only records its
+    arguments, and fails for the subcommand ``failing``."""
+    bin_dir = where / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    calls = where / "calls"
+    docker = bin_dir / "docker"
+    docker.write_text(
+        f'#!/bin/sh\necho "$*" >> {calls}\n[ "$1" = "{failing}" ] && exit 1\nexit 0\n',
+        encoding="utf-8",
+    )
+    docker.chmod(0o755)
+    subprocess.run(
+        ["sh", "-c", command], cwd=where, env={"PATH": f"{bin_dir}:/usr/bin:/bin"}, check=False
+    )
+    return calls.read_text(encoding="utf-8").splitlines() if calls.exists() else []
+
+
+def test_docker_gets_pull_remove_and_the_documented_commands_with_the_offered_tag(
+    tmp_path: Path,
+) -> None:
     guidance = update_guidance("docker", version="3.0.0", tag="stable")
     assert guidance.kind == "command"
-    assert guidance.commands[:2] == (
-        "docker pull ghcr.io/byte5ai/palaia:stable",
-        "docker rm -f palaia palaia-addons",
+    (command,) = guidance.commands
+    hub, addons = docker_run_commands(tag="stable", desktop=False)
+    assert command == (
+        "docker pull ghcr.io/byte5ai/palaia:stable && \\\n"
+        "  docker rm -f palaia palaia-addons && \\\n"
+        f"  {hub} && \\\n"
+        f"  {addons}"
     )
-    assert guidance.commands[2:] == docker_run_commands(tag="stable", desktop=False)
     assert "volume" in guidance.message
     assert "3.0.0" in guidance.message
+    calls = _run(command, tmp_path)
+    assert [call.split()[0] for call in calls] == ["pull", "rm", "run", "run"]
+    assert calls[1] == "rm -f palaia palaia-addons"
 
 
-def test_docker_desktop_gets_the_one_line_commands() -> None:
+def test_a_failed_download_leaves_the_running_palaia_alone(tmp_path: Path) -> None:
+    """Issue #881: the old containers used to be removed whatever the
+    download did, and the start commands after it failed too."""
+    (command,) = update_guidance("docker", version="3.0.0", tag="stable").commands
+    assert _run(command, tmp_path, failing="pull") == ["pull ghcr.io/byte5ai/palaia:stable"]
+
+
+def test_docker_desktop_downloads_in_a_step_of_its_own() -> None:
+    """Windows PowerShell has no ``&&``: the download is the first step, the
+    rest the second, each line one command (no backslash continuation)."""
     guidance = update_guidance("docker", version="3.1.0-rc1", tag="beta", docker_desktop=True)
-    assert guidance.commands[0] == "docker pull ghcr.io/byte5ai/palaia:beta"
-    assert guidance.commands[2:] == docker_run_commands(tag="beta", desktop=True)
-    for command in guidance.commands:
-        assert "\n" not in command and not command.endswith("\\")
+    pull, rest = guidance.commands
+    assert pull == "docker pull ghcr.io/byte5ai/palaia:beta"
+    assert rest.split("\n") == [
+        "docker rm -f palaia palaia-addons",
+        *docker_run_commands(tag="beta", desktop=True),
+    ]
+    for line in rest.split("\n"):
+        assert not line.endswith("\\") and "&&" not in line
+    assert "only once that worked" in guidance.message
 
 
 # -- compose, stores, unknown ---------------------------------------------------
@@ -215,14 +258,39 @@ def test_docker_desktop_gets_the_one_line_commands() -> None:
 def test_compose_gets_one_line_in_the_folder_of_the_compose_file() -> None:
     guidance = update_guidance("compose", version="3.0.0", tag="stable")
     assert guidance.kind == "command"
-    assert guidance.commands == ("docker compose pull && docker compose up -d",)
+    (command,) = guidance.commands
+    assert command.endswith(" && docker compose pull && docker compose up -d")
     assert "compose file" in guidance.message
+    assert "'stable'" in guidance.message
     assert ":beta" not in guidance.message
 
 
-def test_compose_offering_a_test_version_names_the_tag_the_file_needs() -> None:
-    guidance = update_guidance("compose", version="3.1.0-rc1", tag="beta")
-    assert "ghcr.io/byte5ai/palaia:beta" in guidance.message
+@pytest.mark.parametrize(
+    "pinned", ["ghcr.io/byte5ai/palaia:stable", '"ghcr.io/byte5ai/palaia:3.0.0-rc15"']
+)
+def test_compose_points_both_services_at_the_offered_tag_first(tmp_path: Path, pinned: str) -> None:
+    """Issue #881: `docker compose pull` alone gets what the file names — a
+    file on another tag, or on a version, stayed where it was."""
+    shipped = (V3_ROOT / "deploy" / "docker-compose.yml").read_text(encoding="utf-8")
+    assert shipped.count("image: ghcr.io/byte5ai/palaia:stable") == 2
+    original = shipped.replace("ghcr.io/byte5ai/palaia:stable", pinned)
+    compose = tmp_path / "docker-compose.yml"
+    compose.write_text(original, encoding="utf-8")
+
+    (command,) = update_guidance("compose", version="3.1.0-rc1", tag="beta").commands
+    calls = _run(command, tmp_path)
+
+    assert calls == ["compose pull", "compose up -d"]
+    assert compose.read_text(encoding="utf-8") == original.replace(
+        pinned.strip('"'), "ghcr.io/byte5ai/palaia:beta"
+    )
+    assert (tmp_path / "docker-compose.yml.bak").read_text(encoding="utf-8") == original
+
+
+def test_compose_without_the_file_changes_and_starts_nothing(tmp_path: Path) -> None:
+    (command,) = update_guidance("compose", version="3.0.0", tag="stable").commands
+    assert shutil.which("sed") is not None
+    assert _run(command, tmp_path) == []
 
 
 @pytest.mark.parametrize(
@@ -266,8 +334,10 @@ def test_the_update_guide_link_leads_to_the_update_section() -> None:
 @pytest.mark.parametrize("tag", ["stable", "beta"])
 def test_no_message_uses_jargon_and_every_one_has_an_action(kind: Deployment, tag: str) -> None:
     guidance = update_guidance(kind, version="3.1.0", tag=tag)  # type: ignore[arg-type]
+    desktop = update_guidance(kind, version="3.1.0", tag=tag, docker_desktop=True)  # type: ignore[arg-type]
     for pattern in JARGON:
         assert not pattern.search(guidance.message), (kind, pattern.pattern, guidance.message)
+        assert not pattern.search(desktop.message), (kind, pattern.pattern, desktop.message)
     assert guidance.docs_url == UPDATE_DOCS_URL
     # A command where one works, the store's own button, or the guide.
     assert (guidance.kind == "command") == bool(guidance.commands)

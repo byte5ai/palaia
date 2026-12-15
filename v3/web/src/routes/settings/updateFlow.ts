@@ -157,13 +157,23 @@ export function useUpdateFlow(): UpdateFlow {
         })
         .catch((err: unknown) => {
           setError(refusalText(err, t));
+          const code = refusalCode(err);
           // The button stopped working (or never did): load again, so the
           // command that does the update shows instead of the button.
-          if (refusalCode(err) === "no_updater") setAttempt((n) => n + 1);
+          if (code === "no_updater") setAttempt((n) => n + 1);
+          // Issue 882: a newer version replaced the offer — ask again, so
+          // the button offers the version there is now.
+          if (code === "version_not_available") runCheck();
+          // Issue 882: an update started elsewhere (another tab, an agent)
+          // — follow it here as if this view had asked for it.
+          if (code === "already_running") {
+            setFollowed(true);
+            void api.updateStatus().then(setStatus, () => setUnreachable(true));
+          }
         })
         .finally(() => setRequesting(false));
     },
-    [t],
+    [runCheck, t],
   );
 
   return {
