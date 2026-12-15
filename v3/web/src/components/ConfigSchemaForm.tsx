@@ -8,10 +8,15 @@
  * (system.md §2, Field). A field's `description` is its hint; its
  * `default` is filled in by the caller (`configDefaults`). A `secret` field
  * never carries its previous value back in — the hub never echoes one back
- * either.
+ * either. When the form changes an installed add-on's settings (issue 844),
+ * `storedSecrets` names the secrets that hold a value: left empty, one keeps
+ * it, and its "remove" box (`cleared`) asks the hub to delete it. In English
+ * and German (`ConfigSchemaForm.messages.ts`), following the page's locale.
  */
 import { useId } from "react";
 import type { MarketConfigSchema } from "../lib/api/client";
+import { useMessages } from "../lib/i18n";
+import { configFormMessages } from "./ConfigSchemaForm.messages";
 import { Field, LabeledInput, SwitchRow } from "./Field";
 
 export type ConfigFormValue = string | number | boolean;
@@ -24,11 +29,20 @@ export function ConfigSchemaForm({
   schema,
   values,
   onChange,
+  storedSecrets = [],
+  cleared = [],
+  onClearedChange,
 }: {
   schema: MarketConfigSchema | null | undefined;
   values: ConfigFormValues;
   onChange: (values: ConfigFormValues) => void;
+  /** Secret fields that already hold a saved value (changing settings). */
+  storedSecrets?: readonly string[];
+  /** Secret fields whose saved value is to be removed. */
+  cleared?: readonly string[];
+  onClearedChange?: (cleared: string[]) => void;
 }) {
+  const t = useMessages(configFormMessages);
   const formId = useId();
   const properties = schema?.properties ?? {};
   const required = new Set(schema?.required ?? []);
@@ -36,7 +50,7 @@ export function ConfigSchemaForm({
 
   if (keys.length === 0) {
     return (
-      <p className="t-sm t-muted">Nothing to set up. It's ready to install.</p>
+      <p className="t-sm t-muted">{t.nothingToSetUp}</p>
     );
   }
 
@@ -82,7 +96,7 @@ export function ConfigSchemaForm({
                 onChange={(event) => setValue(key, event.target.value)}
               >
                 <option value="" disabled>
-                  Choose one…
+                  {t.chooseOne}
                 </option>
                 {prop.enum.map((choice) => (
                   <option key={choice} value={choice}>
@@ -95,21 +109,39 @@ export function ConfigSchemaForm({
         }
 
         if (prop.type === "secret") {
-          return (
+          const stored = storedSecrets.includes(key);
+          const removing = cleared.includes(key);
+          const note = stored ? t.storedSecretHint : t.secretHint;
+          const input = (
             <LabeledInput
               key={key}
               label={label}
               optional={optional}
               type="password"
               autoComplete="off"
-              hint={
-                description
-                  ? `${description} Saved in palaia and never shown again.`
-                  : "Saved in palaia and never shown again."
-              }
-              value={typeof value === "string" ? value : ""}
+              hint={description ? `${description} ${note}` : note}
+              value={typeof value === "string" && !removing ? value : ""}
+              disabled={removing}
               onChange={(event) => setValue(key, event.target.value)}
             />
+          );
+          if (!stored || !onClearedChange) return input;
+          return (
+            <div key={key} className="stack stack--2">
+              {input}
+              <label className="checkrow">
+                <input
+                  type="checkbox"
+                  checked={removing}
+                  onChange={(event) => {
+                    const others = cleared.filter((name) => name !== key);
+                    onClearedChange(event.target.checked ? [...others, key] : others);
+                    if (event.target.checked) setValue(key, "");
+                  }}
+                />
+                <span>{t.removeStored}</span>
+              </label>
+            </div>
           );
         }
 
@@ -138,9 +170,7 @@ export function ConfigSchemaForm({
             label={label}
             optional={optional}
             hint={
-              prop.format === "path"
-                ? "A folder on the server palaia runs on, shared with the add-on."
-                : description
+              prop.format === "path" ? t.folderHint : description
             }
             value={typeof value === "string" ? value : ""}
             onChange={(event) => setValue(key, event.target.value)}

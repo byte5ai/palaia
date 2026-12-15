@@ -93,6 +93,21 @@ def _text(data: dict[str, Any], key: str, *, optional: bool = False) -> Any:
     return value
 
 
+def _schema(data: dict[str, Any]) -> dict[str, Any] | None:
+    """``config_schema`` as stored; :class:`ValueError` for one palaia did not write."""
+    value = data.get("config_schema")
+    if value is not None and not isinstance(value, dict):
+        raise ValueError("its 'config_schema' is not an object")
+    return value
+
+
+def _list_of_names(data: dict[str, Any], key: str) -> tuple[str, ...]:
+    value = data.get(key) or []
+    if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+        raise ValueError(f"its {key!r} is not a list of names")
+    return tuple(value)
+
+
 def _names(data: dict[str, Any], key: str) -> dict[str, str]:
     value = data.get(key) or {}
     if not isinstance(value, dict) or not all(
@@ -102,17 +117,23 @@ def _names(data: dict[str, Any], key: str) -> dict[str, str]:
     return dict(value)
 
 
+#: What a :class:`PendingChange` can be.
+PENDING_ACTIONS = ("install", "update", "settings")
+
+
 @dataclass(frozen=True, slots=True)
 class PendingChange:
-    """An install or update that started and is not committed yet (#994).
+    """An install, update or settings change that started and is not
+    committed yet (#994, #844).
 
     Written into the record before the add-on's container is started, so
     the hub's next start knows what may be running: the container of an
-    install that never finished is removed, and an update is completed only
-    if the running container is exactly the one it started.
+    install that never finished is removed, and an update or a settings
+    change is completed only if the running container (for a remote
+    add-on: its server's configuration) is exactly the one it started.
     """
 
-    #: ``install`` or ``update``.
+    #: ``install``, ``update`` or ``settings``.
     action: str
     image: str | None
     #: The fingerprint of the spec it starts (the supervisor's label).
@@ -124,6 +145,8 @@ class PendingChange:
     #: Install only: the add-on's data was there before this attempt, so an
     #: undo keeps it (#996).
     keep_data: bool = True
+    #: The settings form of the version the change starts (#844).
+    config_schema: dict[str, Any] | None = None
 
     def to_json(self) -> dict[str, Any]:
         return {
@@ -135,13 +158,14 @@ class PendingChange:
             "plain_env": dict(self.plain_env),
             "secret_env": dict(self.secret_env),
             "keep_data": self.keep_data,
+            "config_schema": self.config_schema,
         }
 
     @classmethod
     def from_json(cls, data: object) -> PendingChange | None:
         if data is None:
             return None
-        if not isinstance(data, dict) or data.get("action") not in ("install", "update"):
+        if not isinstance(data, dict) or data.get("action") not in PENDING_ACTIONS:
             raise ValueError("an unfinished change is not one")
         keep = data.get("keep_data", True)
         if not isinstance(keep, bool):
@@ -155,6 +179,7 @@ class PendingChange:
             plain_env=_names(data, "plain_env"),
             secret_env=_names(data, "secret_env"),
             keep_data=keep,
+            config_schema=_schema(data),
         )
 
 
@@ -192,8 +217,17 @@ class InstalledAddonRecord:
     #: The fingerprint of the spec the recorded version runs with (the
     #: supervisor's label); ``None`` in a record written before #994.
     spec: str | None = None
-    #: An install or update under way (#994); ``None`` once committed.
+    #: An install, update or settings change under way (#994); ``None``
+    #: once committed.
     pending: PendingChange | None = None
+    #: The settings form of the installed version, as its listing declared
+    #: it (#844): what the add-on's settings can be changed to later.
+    #: ``None`` in a record written before.
+    config_schema: dict[str, Any] | None = None
+    #: Secret names a committed change no longer uses (#844). They are
+    #: deleted right after the commit; a process end in between leaves them
+    #: here, and the next start deletes them.
+    unused_secrets: tuple[str, ...] = ()
 
     def to_json(self) -> dict[str, Any]:
         return {
@@ -212,6 +246,8 @@ class InstalledAddonRecord:
             "approved": None if self.approved is None else self.approved.to_json(),
             "spec": self.spec,
             "pending": None if self.pending is None else self.pending.to_json(),
+            "config_schema": self.config_schema,
+            "unused_secrets": list(self.unused_secrets),
         }
 
     @classmethod
@@ -242,6 +278,8 @@ class InstalledAddonRecord:
             approved=_approved(data.get("approved")),
             spec=_text(data, "spec", optional=True),
             pending=PendingChange.from_json(data.get("pending")),
+            config_schema=_schema(data),
+            unused_secrets=_list_of_names(data, "unused_secrets"),
         )
 
 
@@ -314,6 +352,7 @@ class InstalledAddonStore:
 
 __all__ = [
     "INSTALLED_RELATIVE_PATH",
+    "PENDING_ACTIONS",
     "ApprovedContainer",
     "PendingChange",
     "InstalledAddonRecord",

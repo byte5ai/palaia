@@ -65,6 +65,12 @@ export const marketplaceMessages = defineMessages("marketplace", {
     updateChanged: (names: string) =>
       `This version keeps these settings differently: ${names}. Remove the add-on and install it again to enter them.`,
     updatedToast: (name: string) => `${name} is up to date.`,
+    settings: "Settings",
+    settingsTitle: (name: string) => `Settings of ${name}`,
+    settingsSave: "Save settings",
+    settingsRestarts: "It restarts with the new settings and keeps its stored data.",
+    settingsReconnects: "palaia uses the new settings from its next request on.",
+    settingsSavedToast: (name: string) => `${name} uses its new settings.`,
     removeTitle: (name: string) => `Remove ${name}?`,
     removeConfirm: "Remove add-on",
     removeText: "Your AI apps can no longer use its tools. You can install it again later.",
@@ -161,6 +167,13 @@ export const marketplaceMessages = defineMessages("marketplace", {
     updateChanged: (names: string) =>
       `Diese Version speichert diese Einstellungen anders: ${names}. Entferne das Add-on und installiere es neu, um sie einzugeben.`,
     updatedToast: (name: string) => `${name} ist auf dem neuesten Stand.`,
+    settings: "Einstellungen",
+    settingsTitle: (name: string) => `Einstellungen von ${name}`,
+    settingsSave: "Einstellungen speichern",
+    settingsRestarts:
+      "Es startet mit den neuen Einstellungen neu und behält seine gespeicherten Daten.",
+    settingsReconnects: "palaia nutzt die neuen Einstellungen ab der nächsten Anfrage.",
+    settingsSavedToast: (name: string) => `${name} nutzt jetzt die neuen Einstellungen.`,
     removeTitle: (name: string) => `${name} entfernen?`,
     removeConfirm: "Add-on entfernen",
     removeText:

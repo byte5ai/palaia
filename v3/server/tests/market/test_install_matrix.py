@@ -1,6 +1,7 @@
-"""Marketplace install and update under the SPEC-707 harness (#994).
+"""Marketplace install, update and settings change under the SPEC-707
+harness (#994, #844).
 
-Every disk step of an install and an update — the install record (its
+Every disk step of an install, an update and a settings change — the install record (its
 pending change and its commit), the add-on's secrets, ``config.yaml`` — and
 every request to the add-on supervisor fails once with an error, a process
 end or a power cut; then the hub starts again, as ``palaia serve`` does
@@ -55,6 +56,7 @@ from .test_install_transactions import _config_upstreams
 pytestmark = pytest.mark.integration
 
 KEY = "acme-tool"
+NEW_SECRET = "sk-rotated-in-the-matrix-5108"
 
 
 @dataclass
@@ -162,6 +164,24 @@ class _Hubs:
 
         return operation
 
+    def change_settings(self, home: Path) -> None:
+        """New values for both settings of the installed v1 (#844)."""
+
+        async def go() -> None:
+            async with contextlib.AsyncExitStack() as stack:
+                with _unwatched():
+                    production = await self.build(home, self.v1)
+                    http = await stack.enter_async_context(_running(production))
+                    await _started(production)
+                response = await http.post(
+                    f"/api/market/installed/{KEY}/settings",
+                    json={"config": {"region": "us", "api_key": NEW_SECRET}},
+                )
+                if response.status_code != 200:
+                    raise OSError(errno.ENOSPC, response.text)
+
+        _run(go())
+
     def observe(self, *, update: bool) -> Callable[[Path], tuple[Any, ...]]:
         def observe(home: Path) -> tuple[Any, ...]:
             async def go() -> tuple[Any, ...]:
@@ -250,3 +270,30 @@ def test_an_update_is_all_or_nothing_at_every_step(
         assert state[1] == (state[0][0], state[0][1])
     assert old[3] != new[3] and new[3] is not None and "/v2" in new[3][0]
     assert {"supervisor-apply", "publish", "commit"} <= _steps(matrix)
+
+
+def test_a_settings_change_is_all_or_nothing_at_every_step(
+    tmp_path: Path, http_upstream: HttpUpstream
+) -> None:
+    """#844: the add-on runs with its old settings and their key, or with
+    the new ones and the new key, never a mix; the old key goes only with
+    the commit."""
+    hubs = _Hubs(http_upstream)
+    matrix = run_matrix(
+        tmp_path / "runs",
+        Scenario(
+            setup=hubs.setup(installed=True),
+            operation=hubs.change_settings,
+            observe=hubs.observe(update=False),
+        ),
+    )
+    old, new = matrix.before, matrix.after
+    assert old[0] is not None and new[0] is not None and new[0][2] is False
+    assert old[0][0] == new[0][0]  # the same version
+    assert old[0][1] != new[0][1]  # with other settings
+    for state in (old, new):
+        assert state[1] == (state[0][0], state[0][1])
+        assert state[3] is not None and state[3][1] is True and state[4]
+    assert list(dict(old[2]).values()) == [SECRET]
+    assert list(dict(new[2]).values()) == [NEW_SECRET]
+    assert {"supervisor-apply", "db-write", "publish", "commit"} <= _steps(matrix)

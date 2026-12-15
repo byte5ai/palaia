@@ -10,6 +10,16 @@ ADRs, phase-gate records, SPEC index docs, CI and release plumbing) are left
 out on purpose; they moved the project forward but nothing in them is a
 capability a user would notice.
 
+## Unreleased
+
+### Add-ons
+
+- **Change an add-on's settings without reinstalling it.** **Settings** on an
+  installed add-on opens its install form with your current choices. Replace
+  or remove a saved key, switch a service on or off. A container add-on
+  restarts with them and keeps its data; if it does not start, palaia puts
+  the previous settings back. AI apps that manage palaia can do the same.
+
 ## 3.0.0-rc17 — 2026-12-15 (release candidate)
 
 Sign in to tools on the internet that ask for your account instead of a

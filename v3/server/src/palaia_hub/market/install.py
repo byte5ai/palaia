@@ -68,6 +68,17 @@ running container is not exactly what that rollback would start. A secret
 name is owned by whatever references it (an install record, a server's
 auth or environment): no other install writes or deletes it, which keeps
 the unhashed names an rc15 install still uses apart from new ones.
+
+**Changing settings** (#844). An installed add-on's settings change
+without a reinstall, through the fields of the form its installed version
+declares (kept in the install record). A secret left empty keeps its
+value; a new one is stored under a name no one uses, and the old name is
+deleted once the change is committed. A container add-on is started again
+with the new environment and keeps its ``/data`` volume; a remote add-on's
+server gets the new headers and key. The change is crash-safe like an
+update: the record names it as pending before anything changes, a failure
+puts the previous settings, container and server back, and a change a
+process end cut off is completed or undone at the next start.
 """
 
 from __future__ import annotations
@@ -463,6 +474,9 @@ def _plan_http(
         secrets=secrets,
         secret_env={field.upper(): names[field] for field in secret_values},
         upstream=upstream,
+        # #844: the record keeps the plain settings, so the settings form
+        # shows them and a change knows which headers are the add-on's.
+        plain_env=headers,
     )
 
 
@@ -712,6 +726,157 @@ def _carried_settings(record: InstalledAddonRecord, entry: MarketEntry) -> Carri
     return CarriedSettings(plain_env=plain, secret_env=secret, dropped_secrets=dropped)
 
 
+def _new_secret_name(entry_id: str, field_name: str, taken: frozenset[str]) -> str:
+    """Where a changed secret setting is stored: a name no one uses (#844).
+
+    The add-on keeps using its old name until the change is committed, so
+    a new value never goes under the name the running version reads. The
+    two names :func:`_free_secret_name` knows alternate; a name left over
+    from an earlier change gets a random suffix instead.
+    """
+    with contextlib.suppress(MarketInstallError):
+        return _free_secret_name(entry_id, field_name, taken)
+    slug = entry_id.replace(".", "_").replace("/", "_")
+    digest = hashlib.sha256(entry_id.encode("utf-8")).hexdigest()[:16]
+    for _ in range(8):
+        name = f"market.{slug}-{digest}-{secrets_module.token_hex(4)}.{field_name}"
+        if name not in taken:
+            return name
+    raise MarketInstallError(  # pragma: no cover - eight random names all in use
+        f"palaia found no free name to store the setting {field_name} of {entry_id!r} under."
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class SettingsChange:
+    """What a settings change (#844) does, worked out before it is done."""
+
+    plain_env: dict[str, str]
+    #: ``{ENV NAME: secret name}`` once the change is committed.
+    secret_env: dict[str, str]
+    #: The new secret values, by the unused name each is stored under.
+    written: dict[str, str]
+    #: Secret names no longer used once the change is committed.
+    dropped: list[str]
+    #: The fields whose value changes, by field name.
+    changed: list[str]
+
+
+def _settings_change(
+    name: str,
+    entry_id: str,
+    schema: dict[str, Any],
+    request: SettingsRequest,
+    *,
+    plain_env: dict[str, str],
+    secret_env: dict[str, str],
+    taken: frozenset[str],
+) -> SettingsChange:
+    """Apply ``request`` to the current settings, validated like an install.
+
+    Only fields the installed version's form declares are accepted, and
+    never a folder on the server (ADR-008). A secret sent empty keeps its
+    stored value; a plain setting sent empty is removed.
+    """
+    classes = _field_classes(schema)
+    named = [*request.config, *request.clear]
+    undeclared = sorted({key for key in named if key not in classes})
+    if undeclared:
+        raise MarketInstallError(
+            f"{name!r} has no setting called {', '.join(undeclared)}. "
+            "Fix: send only the settings its form shows."
+        )
+    folders = sorted({key for key in named if classes[key] == "path"})
+    if folders:
+        raise MarketInstallError(
+            f"{name!r} asks for a folder on this server ({', '.join(folders)}). "
+            "Add-ons get only their own storage; palaia does not share server folders with them."
+        )
+
+    def given(key: str) -> str:
+        value = request.config.get(key)
+        return "" if value is None else str(value)
+
+    both = sorted({key for key in request.clear if given(key)})
+    if both:
+        raise MarketInstallError(
+            f"the setting {', '.join(both)} of {name!r} is given a new value and cleared at "
+            "once. Fix: do one or the other."
+        )
+    plain = dict(plain_env)
+    secrets = dict(secret_env)
+    written: dict[str, str] = {}
+    changed: set[str] = set()
+    used = set(taken)
+    for key in request.config:
+        raw, env = given(key), key.upper()
+        if classes[key] == "secret":
+            if not raw:
+                continue  # left empty: keeps its stored value
+            secret_name = _new_secret_name(entry_id, key, frozenset(used))
+            validate_secret_name(secret_name)
+            used.add(secret_name)
+            written[secret_name] = raw
+            secrets[env] = secret_name
+            changed.add(key)
+        elif not raw:
+            if plain.pop(env, None) is not None:
+                changed.add(key)
+        elif plain.get(env) != raw:
+            plain[env] = raw
+            changed.add(key)
+    for key in request.clear:
+        env = key.upper()
+        kept = secrets if classes[key] == "secret" else plain
+        if kept.pop(env, None) is not None:
+            changed.add(key)
+    still_used = set(secrets.values())
+    dropped = sorted({n for n in secret_env.values() if n not in still_used})
+    return SettingsChange(
+        plain_env=plain,
+        secret_env=secrets,
+        written=written,
+        dropped=dropped,
+        changed=sorted(changed),
+    )
+
+
+def _installed_schema(
+    record: InstalledAddonRecord, entry: MarketEntry | None
+) -> dict[str, Any] | None:
+    """The settings form of the version ``record`` runs (#844).
+
+    The record keeps it since #844. An older record has none: then the
+    listing's form stands in, while it lists the very version installed and
+    declares every stored setting the way it is kept. ``None`` otherwise.
+    """
+    if record.config_schema is not None:
+        return record.config_schema
+    if entry is None or entry.source.value != record.installed_ref:
+        return None
+    schema = entry.config_schema or {}
+    classes = {key.upper(): kind for key, kind in _field_classes(schema).items()}
+    if any(classes.get(env) != "plain" for env in record.plain_env) or any(
+        classes.get(env) != "secret" for env in record.secret_env
+    ):
+        return None
+    return schema
+
+
+def _remote_fingerprint(upstream: UpstreamConfig) -> str:
+    """What a remote add-on's settings change touches in its server's
+    configuration: its headers and the key it sends (#844)."""
+    canonical = json.dumps(
+        {
+            "headers": upstream.headers,
+            "auth": None if upstream.auth is None else upstream.auth.model_dump(mode="json"),
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:32]
+
+
 def _derive_upstream_key(entry_id: str) -> str:
     lowered = entry_id.lower()
     cleaned = "".join(ch if ch.isalnum() or ch in "-_" else "-" for ch in lowered)
@@ -834,6 +999,29 @@ class InstallRequest(BaseModel):
     display_name: str | None = None
 
 
+class SettingsRequest(BaseModel):
+    """``POST /api/market/installed/{key}/settings`` — new values for an
+    installed add-on's settings (#844), by the field names of the form it
+    was installed with.
+
+    Only the fields named change. A secret sent empty keeps its stored
+    value, which is never sent back; a plain setting sent empty is removed.
+    ``clear`` removes settings, a secret's stored value included.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    config: dict[str, Any] = Field(
+        default_factory=dict,
+        description="New values, by field name. A secret left empty keeps its stored value; "
+        "a plain setting sent empty is removed.",
+    )
+    clear: list[str] = Field(
+        default_factory=list,
+        description="Field names whose value is removed, a stored secret included.",
+    )
+
+
 class UpdateRequest(BaseModel):
     """``POST /api/market/installed/{key}/update`` — the consent token for
     the entry's newly pinned image (ADR-008 Decision 7)."""
@@ -878,6 +1066,14 @@ class InstalledAddonOut(BaseModel):
     settings: dict[str, Literal["plain", "secret"]] = Field(default_factory=dict)
     #: For an add-on that uses a sign-in (SPEC-706): its state, never a token.
     sign_in: SignInStateOut | None = None
+    #: The settings form of the installed version (#844): what
+    #: ``POST /api/market/installed/{key}/settings`` takes. ``None`` when
+    #: palaia does not know it (an older install whose listing changed).
+    config_schema: dict[str, Any] | None = None
+    #: The plain settings' current values, by field name. Never a secret.
+    config: dict[str, str] = Field(default_factory=dict)
+    #: The secret fields that hold a stored value, by field name.
+    secrets_set: list[str] = Field(default_factory=list)
 
 
 @dataclass
@@ -1106,6 +1302,7 @@ class InstallService:
                 secret_env=plan.secret_env,
                 approved=plan.approved,
                 spec=fingerprint,
+                config_schema=entry.config_schema or {},
             )
             # #994: what is about to be started is on disk first, so a
             # process end anywhere below is undone at the next start instead
@@ -1283,13 +1480,15 @@ class InstallService:
             except Exception:  # noqa: BLE001 - the original error is what matters
                 logger.exception("could not put back the secret %s", name)
 
-    def _delete_secrets(self, names: list[str], *, key: str) -> None:
+    def _delete_secrets(self, names: Iterable[str], *, key: str) -> bool:
         """Delete secrets ``key``'s install stored and no longer needs.
 
         Only ``market.*`` names, and none another add-on or server still
         references (an rc15 install may share one, see :meth:`_secrets_in_use`).
+        ``False`` if one of them could not be deleted.
         """
         in_use = self._secrets_in_use(except_key=key)
+        done = True
         for name in names:
             if not name.startswith("market.") or name in in_use:
                 continue  # never one the owner set up elsewhere, or another's
@@ -1297,6 +1496,25 @@ class InstallService:
                 self.secret_store.delete(name)
             except Exception:  # noqa: BLE001 - a leftover secret is no reason to fail
                 logger.exception("could not delete the secret %s", name)
+                done = False
+        return done
+
+    def _drop_unused_secrets(self, record: InstalledAddonRecord) -> InstalledAddonRecord:
+        """Delete the secret names ``record`` lists as no longer used, then
+        take them off it (#844). The names stay on the record until they are
+        gone, so a process end or failure in between is finished at the next
+        start; a failure here never undoes the committed change."""
+        if not record.unused_secrets:
+            return record
+        if not self._delete_secrets(record.unused_secrets, key=record.upstream_key):
+            return record
+        done = replace(record, unused_secrets=())
+        try:
+            self.installed_store.put(done)
+        except Exception:  # noqa: BLE001 - the next start takes them off
+            logger.exception("could not update the install record of %s", record.name)
+            return record
+        return done
 
     async def _check_container_identity(self, key: str, display_name: str, name: str) -> None:
         """Refuse a container install that would clash with what is there,
@@ -1384,12 +1602,17 @@ class InstallService:
         for a whole listing (see :meth:`list_installed`); left ``None`` for
         a single-record answer such as an install's own response."""
         sign_in: SignInStateOut | None = None
+        plain = record.plain_env
         try:
             status = self.upstream_service.status(record.upstream_key)
             up, detail = status.up, status.detail
             oauth = self.upstream_service.oauth
-            if self.upstream_service.config(record.upstream_key).oauth is not None and oauth:
+            upstream = self.upstream_service.config(record.upstream_key)
+            if upstream.oauth is not None and oauth:
                 sign_in = state_out(record.upstream_key, oauth.state(record.upstream_key))
+            if record.addon_key is None:
+                # A remote add-on's plain settings are its server's headers.
+                plain = upstream.headers
         except UpstreamNotConfiguredError:
             # The generic `/api/gateway/upstreams` surface can disconnect a
             # server this store still remembers installing (it is a
@@ -1401,6 +1624,8 @@ class InstallService:
         entry = await self.market_service.get_entry(record.entry_id, curated=curated)
         if entry is not None:
             current_ref = entry.source.value
+        schema = _installed_schema(record, entry)
+        classes = _field_classes(schema)
         if record.addon_key is None:
             screen = False
         elif record.approved is not None:
@@ -1440,6 +1665,17 @@ class InstallService:
                 **{env: "secret" for env in record.secret_env},
             },
             sign_in=sign_in,
+            config_schema=schema,
+            config={
+                key: plain[key.upper()]
+                for key, kind in classes.items()
+                if kind == "plain" and key.upper() in plain
+            },
+            secrets_set=sorted(
+                key
+                for key, kind in classes.items()
+                if kind == "secret" and key.upper() in record.secret_env
+            ),
         )
 
     async def _running_screen(self, addon_key: str) -> bool:
@@ -1569,6 +1805,8 @@ class InstallService:
             plain_env=carried.plain_env,
             secret_env=carried.secret_env,
             approved=new_approved,
+            config_schema=entry.config_schema or {},
+            unused_secrets=tuple(carried.dropped_secrets),
         )
         new_record = replace(new_record, spec=spec.fingerprint())
         try:
@@ -1585,6 +1823,7 @@ class InstallService:
                         installed_ref=entry.source.value,
                         plain_env=carried.plain_env,
                         secret_env=carried.secret_env,
+                        config_schema=entry.config_schema or {},
                     ),
                 )
             )
@@ -1619,7 +1858,7 @@ class InstallService:
             )
             raise HTTPException(status_code=500, detail=f"{reason} {outcome}") from exc
 
-        self._delete_secrets(carried.dropped_secrets, key=upstream_key)
+        new_record = self._drop_unused_secrets(new_record)
         self._publish(
             "addon.updated",
             {
@@ -1769,6 +2008,333 @@ class InstallService:
             self._persist()
         await self.dynamic_gateway.refresh_upstreams([current.key])
 
+    # --------------------------------------------------------- settings
+
+    async def change_settings(
+        self, upstream_key: str, request: SettingsRequest
+    ) -> InstalledAddonOut:
+        """Change an installed add-on's settings without a reinstall (#844).
+
+        A container add-on starts again with the new environment and keeps
+        its data; a remote add-on's server gets the new headers and key. A
+        failure puts the previous settings back.
+        """
+        async with self._lock_for(upstream_key):
+            return await self._change_settings_locked(upstream_key, request)
+
+    async def _change_settings_locked(
+        self, upstream_key: str, request: SettingsRequest
+    ) -> InstalledAddonOut:
+        record = self.installed_store.get(upstream_key)
+        if record is None:
+            raise HTTPException(
+                status_code=404, detail=f"no add-on installed under {upstream_key!r}"
+            )
+        if record.pending is not None:
+            raise HTTPException(
+                status_code=409,
+                detail=f"a change of {record.name!r} was cut off and is not settled yet. "
+                "Fix: restart palaia, then try again.",
+            )
+        try:
+            current = self.upstream_service.config(upstream_key)
+        except UpstreamNotConfiguredError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        schema = _installed_schema(record, await self.market_service.get_entry(record.entry_id))
+        if schema is None:
+            raise HTTPException(
+                status_code=409,
+                detail=f"palaia does not know the settings form of the version of {record.name!r} "
+                "that is installed. Fix: update it, or uninstall it and install it again.",
+            )
+        if record.kind == "container":
+            return await self._change_container_settings(record, current, schema, request)
+        if record.kind == "remote" and record.addon_key is None:
+            return await self._change_remote_settings(record, current, schema, request)
+        raise HTTPException(
+            status_code=400, detail=f"{record.name!r} has no settings palaia can change."
+        )
+
+    def _settings_change_of(
+        self,
+        record: InstalledAddonRecord,
+        schema: dict[str, Any],
+        request: SettingsRequest,
+        plain_env: dict[str, str],
+    ) -> SettingsChange:
+        try:
+            return _settings_change(
+                record.name,
+                record.entry_id,
+                schema,
+                request,
+                plain_env=plain_env,
+                secret_env=record.secret_env,
+                taken=self._taken_for_new(except_key=record.upstream_key),
+            )
+        except (MarketInstallError, SecretStoreError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    async def _change_container_settings(
+        self,
+        record: InstalledAddonRecord,
+        current: UpstreamConfig,
+        schema: dict[str, Any],
+        request: SettingsRequest,
+    ) -> InstalledAddonOut:
+        key = record.upstream_key
+        if record.addon_key is None or record.image is None:
+            raise HTTPException(
+                status_code=400,
+                detail=f"{record.name!r} was installed by an older palaia that ran add-ons "
+                "differently. Uninstall it and install it again.",
+            )
+        change = self._settings_change_of(record, schema, request, record.plain_env)
+        if not change.changed:
+            return await self._out(record)
+        try:
+            old_secrets: dict[str, str] = {}
+            for env_name, secret_name in record.secret_env.items():
+                value = self.secret_store.get(secret_name)
+                if value is None:
+                    raise MarketInstallError(
+                        f"the stored setting {env_name} of {record.name!r} is gone, so palaia "
+                        "could not start it again as it runs now if the change failed. "
+                        "Fix: uninstall it and install it again."
+                    )
+                old_secrets[env_name] = value
+        except (MarketInstallError, SecretStoreError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        # The running version's approved runtime stays: only its settings change.
+        approved = record.approved or await self._running_rights(record, old_secrets, current)
+        if approved is None:
+            raise HTTPException(
+                status_code=409,
+                detail=f"palaia cannot tell which rights {record.name!r} was approved with, so "
+                "it could not start it again if the change failed. "
+                "Fix: uninstall it and install it again.",
+            )
+        new_values = {
+            env: change.written[name] if name in change.written else old_secrets[env]
+            for env, name in change.secret_env.items()
+        }
+        try:
+            spec = _addon_spec(record.name, record.image, approved, change.plain_env, new_values)
+            previous_spec = _addon_spec(
+                record.name, record.image, approved, record.plain_env, old_secrets
+            )
+            previous = self._previous_secrets(change.written)
+        except MarketInstallError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        # As for an update: a failure starts exactly what runs now again.
+        await self._check_restorable(record, previous_spec)
+        new_record = replace(
+            record,
+            plain_env=change.plain_env,
+            secret_env=change.secret_env,
+            approved=approved,
+            spec=spec.fingerprint(),
+            config_schema=schema,
+            unused_secrets=tuple(change.dropped),
+        )
+        self._claim(change.written, key)
+        written: dict[str, str | None] = {}
+        try:
+            # #994: the settings about to start are on disk first.
+            self.installed_store.put(
+                replace(
+                    record,
+                    pending=PendingChange(
+                        action="settings",
+                        image=record.image,
+                        spec=spec.fingerprint(),
+                        approved=approved,
+                        installed_ref=record.installed_ref,
+                        plain_env=change.plain_env,
+                        secret_env=change.secret_env,
+                        config_schema=schema,
+                    ),
+                )
+            )
+            written = previous
+            self._write_secrets(change.written)
+            # The container is replaced; its volume, and so its /data, stays.
+            status = await _start_and_wait(self.runtime, record.addon_key, spec, name=record.name)
+            await self._point_upstream_at(current, _addon_url(status, approved))
+            # The commit: the record names the new settings.
+            self.installed_store.put(new_record)
+        except BaseException as exc:
+            restored = await _finish(
+                self._undo_settings(record, previous_spec, approved, current, written)
+            )
+            if isinstance(exc, asyncio.CancelledError) or not isinstance(exc, Exception):
+                raise
+            outcome = (
+                "palaia started it again with its previous settings."
+                if restored
+                else "palaia could not start it again with its previous settings either; "
+                "see the add-on's log."
+            )
+            if isinstance(exc, MarketInstallError):
+                raise HTTPException(status_code=400, detail=f"{exc} {outcome}") from exc
+            reason = (
+                _not_saved(exc, "settings") if isinstance(exc, _STORAGE_ERRORS) else _problems(exc)
+            )
+            raise HTTPException(status_code=500, detail=f"{reason} {outcome}") from exc
+        finally:
+            self._release(change.written, key)
+        return await self._settings_changed(new_record, change)
+
+    async def _change_remote_settings(
+        self,
+        record: InstalledAddonRecord,
+        current: UpstreamConfig,
+        schema: dict[str, Any],
+        request: SettingsRequest,
+    ) -> InstalledAddonOut:
+        """A remote add-on's plain settings are its server's headers; its
+        first secret is the key it sends (see :func:`_plan_http`)."""
+        key = record.upstream_key
+        declared = _field_classes(schema)
+        plain_envs = {name.upper() for name, kind in declared.items() if kind == "plain"}
+        secret_envs = [name.upper() for name, kind in declared.items() if kind == "secret"]
+        plain_now = {env: value for env, value in current.headers.items() if env in plain_envs}
+        change = self._settings_change_of(record, schema, request, plain_now)
+        if not change.changed:
+            return await self._out(record)
+        headers = {
+            **{env: value for env, value in current.headers.items() if env not in plain_envs},
+            **change.plain_env,
+        }
+        auth = current.auth
+        ours = {name: env for env, name in record.secret_env.items()}
+        if auth is None or auth.secret_name in ours:
+            # The key it sends stays the same setting; once that is cleared,
+            # or if none was set, the first secret the form declares that
+            # holds a value.
+            auth_env = ours.get(auth.secret_name) if auth is not None else None
+            if auth_env not in change.secret_env:
+                auth_env = next((env for env in secret_envs if env in change.secret_env), None)
+            if auth_env is None:
+                auth = None
+            elif auth is None:
+                auth = UpstreamAuthConfig(secret_name=change.secret_env[auth_env])
+            else:
+                auth = auth.model_copy(update={"secret_name": change.secret_env[auth_env]})
+        try:
+            updated = UpstreamConfig.model_validate(
+                current.model_copy(update={"headers": headers, "auth": auth}).model_dump()
+            )
+            previous = self._previous_secrets(change.written)
+        except ValidationError as exc:
+            raise HTTPException(
+                status_code=400,
+                detail="these settings cannot be turned into a server configuration: "
+                f"{_problems(exc)}.",
+            ) from exc
+        except MarketInstallError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        new_record = replace(
+            record,
+            plain_env=change.plain_env,
+            secret_env=change.secret_env,
+            config_schema=schema,
+            unused_secrets=tuple(change.dropped),
+        )
+        self._claim(change.written, key)
+        written: dict[str, str | None] = {}
+        try:
+            self.installed_store.put(
+                replace(
+                    record,
+                    pending=PendingChange(
+                        action="settings",
+                        image=None,
+                        spec=_remote_fingerprint(updated),
+                        approved=None,
+                        installed_ref=record.installed_ref,
+                        plain_env=change.plain_env,
+                        secret_env=change.secret_env,
+                        config_schema=schema,
+                    ),
+                )
+            )
+            written = previous
+            self._write_secrets(change.written)
+            try:
+                await self.dynamic_gateway.register_upstream(updated)
+            except (UpstreamConflictError, ValidationError, ValueError) as exc:
+                raise MarketInstallError(_problems(exc)) from exc
+            await self.upstream_service.register(updated)
+            self._persist()
+            await self.dynamic_gateway.refresh_upstreams([key])
+            self.installed_store.put(new_record)
+        except BaseException as exc:
+            await _finish(self._undo_remote_settings(record, current, written))
+            if isinstance(exc, asyncio.CancelledError) or not isinstance(exc, Exception):
+                raise
+            if isinstance(exc, (MarketInstallError, GatewayConfigError, SecretStoreError)):
+                raise HTTPException(
+                    status_code=400, detail=f"{exc} The previous settings stay."
+                ) from exc
+            reason = (
+                _not_saved(exc, "settings") if isinstance(exc, _STORAGE_ERRORS) else _problems(exc)
+            )
+            raise HTTPException(
+                status_code=500, detail=f"{reason} The previous settings stay."
+            ) from exc
+        finally:
+            self._release(change.written, key)
+        return await self._settings_changed(new_record, change)
+
+    async def _undo_settings(
+        self,
+        record: InstalledAddonRecord,
+        previous: AddonSpec,
+        approved: ApprovedContainer,
+        current: UpstreamConfig,
+        written: dict[str, str | None],
+    ) -> bool:
+        """Put back a container add-on's record, container, server and the
+        secrets the change wrote; True if it runs again."""
+        restored = await self._undo_update(record, previous, approved, current)
+        self._restore_secrets(written)
+        return restored
+
+    async def _undo_remote_settings(
+        self,
+        record: InstalledAddonRecord,
+        current: UpstreamConfig,
+        written: dict[str, str | None],
+    ) -> None:
+        """Put back the record, the server and the secrets the change wrote of
+        a remote add-on (best effort)."""
+        try:
+            if self.installed_store.get(record.upstream_key) != record:
+                self.installed_store.put(record)
+        except Exception:  # noqa: BLE001 - the original error is what matters
+            logger.exception("could not put back the install record of %s", record.name)
+        try:
+            await self._put_upstream_back(current, None)
+        except Exception:  # noqa: BLE001 - the original error is what matters
+            logger.exception("could not put back the server of %s", record.name)
+        self._restore_secrets(written)
+
+    async def _settings_changed(
+        self, record: InstalledAddonRecord, change: SettingsChange
+    ) -> InstalledAddonOut:
+        """After the commit: the secrets no longer used go, and the event fires."""
+        record = self._drop_unused_secrets(record)
+        self._publish(
+            "addon.settings_changed",
+            {
+                "entry_id": record.entry_id,
+                "upstream_key": record.upstream_key,
+                "settings": change.changed,
+            },
+        )
+        return await self._out(record)
+
     async def uninstall(self, upstream_key: str) -> None:
         async with self._lock_for(upstream_key):
             await self._uninstall_locked(upstream_key)
@@ -1790,7 +2356,7 @@ class InstallService:
                 ) from exc
         # The keys the install stored go with it: a later install of an
         # entry under the same name starts from nothing.
-        stored = list(record.secret_env.values())
+        stored = [*record.secret_env.values(), *record.unused_secrets]
         with contextlib.suppress(UpstreamNotConfiguredError):
             auth = self.upstream_service.config(upstream_key).auth
             if auth is not None and auth.secret_name is not None:
@@ -1895,14 +2461,20 @@ class InstallService:
         return moved
 
     async def _finish_interrupted(self) -> None:
-        """Finish or undo installs and updates a process end cut off (#994)."""
+        """Finish or undo installs, updates and settings changes a process
+        end cut off (#994, #844)."""
         for record in self.installed_store.list():
             pending = record.pending
             if pending is None:
+                if record.unused_secrets:
+                    async with self._lock_for(record.upstream_key):
+                        self._drop_unused_secrets(record)
                 continue
             async with self._lock_for(record.upstream_key):
                 if pending.action == "install":
                     await self._undo_interrupted_install(record, pending)
+                elif record.addon_key is None:
+                    self._settle_interrupted_remote(record, pending)
                 else:
                     await self._settle_interrupted_update(record, pending)
 
@@ -1926,26 +2498,90 @@ class InstallService:
         assert record.addon_key is not None
         status = await self.runtime.status(record.addon_key)
         reached = status.image == pending.image and status.spec == pending.spec
+        change = "update" if pending.action == "update" else "settings change"
         if status.state != "missing" and reached:
-            # It reached the container: the update is completed.
+            # It reached the container: the update or settings change is completed.
             assert pending.approved is not None
-            done = replace(
-                record,
-                installed_ref=pending.installed_ref,
-                image=pending.image,
-                plain_env=pending.plain_env,
-                secret_env=pending.secret_env,
-                approved=pending.approved,
-                spec=pending.spec,
-                pending=None,
+            self._complete_interrupted(
+                replace(record, image=pending.image, approved=pending.approved), pending
             )
-            self.installed_store.put(done)
-            logger.warning("the update of %s was cut off after it started; completed", record.name)
+            logger.warning(
+                "the %s of %s was cut off after it started; completed", change, record.name
+            )
         elif status.state == "missing" or _runs_recorded(record, status):
             # It never reached the container: the recorded version stands.
-            self.installed_store.put(replace(record, pending=None))
-            logger.warning("the update of %s was cut off before it started", record.name)
+            self._undo_interrupted(record, pending)
+            logger.warning("the %s of %s was cut off before it started", change, record.name)
         # Anything else runs: left pending, and held back by the caller.
+
+    def _settle_interrupted_remote(
+        self, record: InstalledAddonRecord, pending: PendingChange
+    ) -> None:
+        """A remote add-on's settings change (#844): completed if its
+        server's configuration has the new settings, which are written
+        after the new keys; undone otherwise."""
+        try:
+            live = self.upstream_service.config(record.upstream_key)
+        except UpstreamNotConfiguredError:
+            live = None
+        reached = live is not None and _remote_fingerprint(live) == pending.spec
+        if reached:
+            try:
+                reached = all(
+                    self.secret_store.get(name) is not None for name in pending.secret_env.values()
+                )
+            except Exception:  # noqa: BLE001 - unreadable: nothing is concluded
+                logger.exception("cannot settle the settings change of %s", record.name)
+                return
+        if reached:
+            self._complete_interrupted(record, pending)
+            logger.warning("the settings change of %s was cut off; completed", record.name)
+        else:
+            self._undo_interrupted(record, pending)
+            logger.warning("the settings change of %s was cut off; undone", record.name)
+
+    def _complete_interrupted(self, record: InstalledAddonRecord, pending: PendingChange) -> None:
+        """Commit ``pending``; the secret names only the old settings used go."""
+        kept = set(pending.secret_env.values())
+        done = replace(
+            record,
+            installed_ref=pending.installed_ref,
+            plain_env=pending.plain_env,
+            secret_env=pending.secret_env,
+            spec=pending.spec if record.addon_key is not None else record.spec,
+            config_schema=(
+                pending.config_schema if pending.config_schema is not None else record.config_schema
+            ),
+            pending=None,
+            unused_secrets=tuple(
+                sorted(
+                    {
+                        *record.unused_secrets,
+                        *(n for n in record.secret_env.values() if n not in kept),
+                    }
+                )
+            ),
+        )
+        self.installed_store.put(done)
+        self._drop_unused_secrets(done)
+
+    def _undo_interrupted(self, record: InstalledAddonRecord, pending: PendingChange) -> None:
+        """Drop ``pending``; the secret names only it used were its own (#997)."""
+        kept = set(record.secret_env.values())
+        done = replace(
+            record,
+            pending=None,
+            unused_secrets=tuple(
+                sorted(
+                    {
+                        *record.unused_secrets,
+                        *(n for n in pending.secret_env.values() if n not in kept),
+                    }
+                )
+            ),
+        )
+        self.installed_store.put(done)
+        self._drop_unused_secrets(done)
 
     async def _hold_back(self, record: InstalledAddonRecord) -> None:
         """Keep an add-on whose container is not the approved one disconnected."""
@@ -1975,7 +2611,7 @@ class InstallService:
         before giving up (the health monitor reports the add-on as down).
         """
         if self._reconcile_task is not None or not any(
-            r.addon_key for r in self.installed_store.list()
+            r.addon_key or r.pending or r.unused_secrets for r in self.installed_store.list()
         ):
             return
 
@@ -2064,6 +2700,16 @@ def build_market_install_router(service: InstallService) -> APIRouter:
     async def update_installed(upstream_key: str, body: UpdateRequest) -> InstalledAddonOut:
         return await service.update(upstream_key, body)
 
+    @router.post("/installed/{upstream_key}/settings", response_model=InstalledAddonOut)
+    async def change_settings(
+        upstream_key: str, body: SettingsRequest, request: Request
+    ) -> InstalledAddonOut:
+        """Change an installed add-on's settings without a reinstall (#844)."""
+        # Like removing it (#1054): what palaia sends with an add-on's sign-in
+        # is the owner's to change.
+        refuse_unless_owner_for_sign_in(request, service.upstream_service.oauth, upstream_key)
+        return await service.change_settings(upstream_key, body)
+
     @router.get("/supervisor", response_model=SupervisorStateOut)
     async def supervisor_state() -> SupervisorStateOut:
         """Whether the add-on supervisor runs, for the dashboard (ADR-008)."""
@@ -2125,6 +2771,7 @@ __all__ = [
     "InstallService",
     "InstalledAddonOut",
     "MarketInstallError",
+    "SettingsRequest",
     "SupervisorStateOut",
     "UpdateRequest",
     "build_market_install_router",
