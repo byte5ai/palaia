@@ -66,7 +66,9 @@ function UpdateBannerBody() {
   const [dismissedVersion, setDismissedVersion] = useState<string | null>(() =>
     readDismissedVersion(),
   );
-  const [resultClosed, setResultClosed] = useState(false);
+  // Issue 882: the run whose result was closed, not "any result": a retry's
+  // own result still shows.
+  const [closedRun, setClosedRun] = useState<string | null>(null);
   const { status, check } = flow;
 
   if (flow.polling && status) {
@@ -85,13 +87,13 @@ function UpdateBannerBody() {
   }
 
   const run = status?.last_run;
-  if (flow.followed && !resultClosed && status && run && run.state !== "running") {
+  if (flow.followed && status && run && run.state !== "running" && runKey(run) !== closedRun) {
     return (
       <RunResult
         run={run}
         currentVersion={status.current_version}
         newVersionRuns={status.current_version !== __version__}
-        onClose={() => setResultClosed(true)}
+        onClose={() => setClosedRun(runKey(run))}
         t={t}
       />
     );
@@ -131,6 +133,7 @@ function UpdateBannerBody() {
               >
                 {flow.requesting ? t.requesting : t.updateNow}
               </Button>
+              {flow.error ? <DetailsLink t={t} /> : null}
               {dismiss}
             </>
           }
@@ -165,6 +168,12 @@ function UpdateBannerBody() {
       </Callout>
     </div>
   );
+}
+
+/** One run of the updater: its request, or for a run without one (an
+ * update started on the server itself) its version and start. */
+function runKey(run: UpdateRun): string {
+  return run.request_id ?? `${run.version ?? ""}@${run.started_at ?? ""}`;
 }
 
 function DetailsLink({ t }: { t: UpdatesText }) {

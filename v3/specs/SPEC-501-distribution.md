@@ -107,8 +107,11 @@ deliverable 4 as written.
      (`running|done|failed`, version, message, last log lines); the
      dashboard (and the restarted hub) shows them. A failed pull or start
      leaves the old version running.
-   - The button turns on (`host/updater.json`) only while the path unit
-     runs, so no request waits for an updater that does not watch.
+   - The button turns on (`host/updater.json`) only when the path unit
+     runs at setup, so no request waits for an updater that never
+     watched. The hub checks that marker, not the unit, afterwards: a path
+     unit stopped later leaves the button on and requests waiting (issue
+     #883). `sudo systemctl start palaia-updater.path` takes them up again.
    - Settings › Updates shows the running version, the channel choice,
      "Check now", and *Update now* when an update is available and an
      updater is present; without one (compose, older installs) it shows

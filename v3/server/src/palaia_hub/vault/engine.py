@@ -495,7 +495,7 @@ class VaultEngine:
             "This file is the vault manifest (format spec §1.2). `name` and "
             "`purpose` are what clients see when they connect.\n"
         )
-        atomic_write_text(path, fm.render(manifest, body))
+        atomic_write_text(path, self._render(path.name, manifest, body))
 
     def _load_manifest(self) -> None:
         path = self.root / MANIFEST_PATH
@@ -1177,7 +1177,7 @@ class VaultEngine:
             )
 
         resolved_body = body if body is not None else (existing.body if existing else "")
-        text = fm.render(merged, resolved_body)
+        text = self._render(relative, merged, resolved_body)
         if existing is not None and text == existing.text:
             # Nothing changed: no write, no empty commit — unless this very
             # content is still waiting for its commit (issue #333): then the
@@ -1189,8 +1189,7 @@ class VaultEngine:
             )
         if existing is not None and not caller_set_modified:
             merged["modified"] = now
-            text = fm.render(merged, resolved_body)
-        self._refuse_unreadable(relative, text)
+            text = self._render(relative, merged, resolved_body)
 
         if commit:
             self._sweep_external_edits()
@@ -1258,17 +1257,19 @@ class VaultEngine:
             f"`iconv -f latin1 -t utf-8`, then retry."
         )
 
-    def _refuse_unreadable(self, relative: str, text: str) -> None:
-        """Never write frontmatter the reader would mark unreadable (issue
-        #928): over its size or nesting limit, the note would be confirmed,
-        then read back without its keys and permalink."""
-        if not fm.parse(text).malformed:
-            return
-        raise MalformedFrontmatterError(
-            f"the frontmatter for {relative!r} in vault {self.name!r} would be too large or "
-            f"too deep to read back ({fm.UNREADABLE_CAUSES}); nothing was written. Fix: put "
-            f"long text in the body and keep frontmatter values short, then retry."
-        )
+    def _render(self, relative: str, frontmatter: Mapping[str, Any], body: str) -> str:
+        """``fm.render``, refusing frontmatter the reader would mark unreadable
+        (issues #928, #881): over its size or nesting limit, the note would be
+        confirmed, then read back without its keys and permalink. Every write
+        path renders through here, so nothing is written then."""
+        try:
+            return fm.render(frontmatter, body)
+        except fm.UnreadableRenderError as exc:
+            raise MalformedFrontmatterError(
+                f"the frontmatter for {relative!r} in vault {self.name!r} would not read "
+                f"back ({exc}); nothing was written. Fix: put long text in the body and "
+                f"keep frontmatter values short, then retry."
+            ) from exc
 
     def _refuse_malformed(self, note: Note) -> None:
         """Never rebuild frontmatter from an empty parse (issue #335).
@@ -1587,7 +1588,8 @@ class VaultEngine:
                 target_relative = candidate_path
 
         data = atomic_write_text(
-            self._note_file(target_relative), fm.render(renamed_frontmatter, note.body)
+            self._note_file(target_relative),
+            self._render(target_relative, renamed_frontmatter, note.body),
         )
         changed.append(target_relative)
         renamed = self._note_from_bytes(target_relative, data)
@@ -1883,7 +1885,12 @@ class VaultEngine:
             updated.setdefault("type", "note")
             updated.setdefault("created", fm.utc_now_iso())
             updated["modified"] = fm.utc_now_iso()
-            data = atomic_write_text(self._note_file(entry.path), fm.render(updated, note.body))
+            try:
+                text = self._render(entry.path, updated, note.body)
+            except MalformedFrontmatterError as exc:
+                logger.warning("not assigning a permalink to %s: %s", entry.path, exc)
+                continue
+            data = atomic_write_text(self._note_file(entry.path), text)
             rewritten = self._note_from_bytes(entry.path, data)
             self._catalog_put(_entry_from_note(rewritten, self.root / entry.path))
             assigned.append(minted)

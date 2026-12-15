@@ -74,6 +74,13 @@ class _NestingError(yaml.YAMLError):
     """A block that nests deeper than :data:`_MAX_DEPTH`."""
 
 
+class UnreadableRenderError(ValueError):
+    """The canonical write form of a frontmatter mapping would not read back
+    (issue #881): over :data:`MAX_FRONTMATTER_CHARS` once rendered — PyYAML
+    doubles every apostrophe of a quoted value — or nested too deep. Writing
+    it would turn a valid note into one whose frontmatter is discarded."""
+
+
 class _DepthLimitedLoader(yaml.SafeLoader):
     """``yaml.SafeLoader`` that refuses a block nesting deeper than
     :data:`_MAX_DEPTH` while composing it, before the recursion gets deep."""
@@ -250,11 +257,30 @@ def render(frontmatter: Mapping[str, Any], body: str) -> str:
     Quoting is left to PyYAML, which quotes only where YAML requires it.
     Leaf collections render in flow style (``tags: [infra]``) to match the
     examples in the format spec.
+
+    Raises :class:`UnreadableRenderError` when the rendered block would not
+    read back with :func:`parse` (issue #881), so no caller writes a note
+    whose frontmatter would be dropped as unreadable on its next read.
     """
     if not frontmatter:
         return _normalize_body(body)
     chunks = [_render_key(key, frontmatter[key]) for key in ordered_keys(frontmatter)]
-    return f"{FENCE}\n" + "\n".join(chunks) + f"\n{FENCE}\n\n" + _normalize_body(body)
+    block = "\n".join(chunks)
+    _check_readable(block)
+    return f"{FENCE}\n" + block + f"\n{FENCE}\n\n" + _normalize_body(body)
+
+
+def _check_readable(block: str) -> None:
+    """Refuse a rendered block that :func:`parse` would call malformed."""
+    if len(block) > MAX_FRONTMATTER_CHARS:
+        raise UnreadableRenderError(
+            f"the frontmatter would be {len(block) // 1024} KB once written, over the "
+            f"{MAX_FRONTMATTER_CHARS // 1024} KB palaia reads"
+        )
+    try:
+        _load_yaml(block)
+    except yaml.YAMLError as exc:
+        raise UnreadableRenderError(f"the frontmatter would not read back: {exc}") from exc
 
 
 def _render_key(key: str, value: Any) -> str:

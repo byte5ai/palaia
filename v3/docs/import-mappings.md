@@ -71,7 +71,10 @@ All importers:
   file sent under a known path) the item is reported as not written,
   naming the note to update by hand, never imported a second time (import
   is not a sync). A capture the curator filed and deleted is found the same
-  way, in the vault's history;
+  way, in the vault's history, but its content is not compared: an edit in
+  the source since is reported as `already-imported` too. Nor is an item
+  imported before `content_digest` existed (rc15 and older). In both cases
+  check the note it was filed or imported as and update it by hand;
 - run through `VaultEngine.write_note(..., must_create=True)`, so each new
   note is its own attributed git commit — an import of *N* mappable items is
   *N* commits, in source order: a reviewable, revertable commit series, not

@@ -129,11 +129,15 @@ capability a user would notice.
 - **Firewall rules loaded by hand count.** The check no longer calls a
   server new when firewall rules are in effect that neither ufw, Docker nor
   Tailscale set, or when nftables runs without starting at boot. (#932)
+
 ### Memory & search
 
 - **A note too large to read back is refused.** A write whose frontmatter
   palaia could not read back (over 256 KB or nested too deep) is refused
   with a fix instead of being confirmed and then shown as broken. (#928)
+- **A note stays readable after an edit.** An edit, a rename or a new
+  permalink that would make a note's frontmatter too large or too deep to
+  read back is refused the same way, so the note stays as it was. (#881)
 
 ### Credentials and devices
 
@@ -156,6 +160,21 @@ capability a user would notice.
 - **Fixed:** a refused request's message showed the full address including
   a signed query (#939); a sign-in folder with something unexpected in it
   had its permissions changed even though palaia then stopped (#979).
+
+### Updates
+
+- **A failed download no longer takes palaia down.** The update command for
+  a Docker install removes the old palaia only once the new version is
+  downloaded; with Docker Desktop the download is a step of its own. (#881)
+- **Compose updates install the version on offer.** The command first sets
+  both palaia images in the compose file to the offered tag, also when the
+  file named another tag or a version number. (#881)
+- **The update banner keeps up.** When a newer version replaced the offer,
+  it checks again and offers that one; an update started in another tab is
+  followed to its result; and closing one result no longer hides the next
+  one's. (#882)
+- **Synology updates download the new version.** The guide now updates the
+  image in Container Manager before it builds the project again. (#883)
 
 ## 3.0.0-rc16 — 2026-12-12 (release candidate)
 
