@@ -11,6 +11,7 @@ from collections.abc import AsyncIterator, Callable
 import httpx
 import pytest
 
+from palaia_hub.credentials.addresses import UnresolvedHost
 from palaia_hub.upstream import oauth_protocol
 from palaia_hub.upstream.models import UpstreamAuthConfig, UpstreamConfig, UpstreamOAuthConfig
 from palaia_hub.upstream.oauth import LOOPBACK_REDIRECT_URI, parse_pasted_address
@@ -228,6 +229,23 @@ async def test_a_metadata_name_inside_the_network_fails_with_a_plain_reason() ->
     async with sign_in_client("https://mcp.example/mcp", resolve=_resolver(table)) as client:
         with pytest.raises(OAuthError, match="private network"):
             await oauth_protocol._get_json(client, "https://internal.example/.well-known/x")  # noqa: SLF001
+
+
+async def test_a_name_that_does_not_resolve_is_an_unreachable_server() -> None:
+    """A name with no address fails like any server that cannot be reached:
+    the consent screen sees no sign-in and discovery names the server,
+    instead of an exception escaping from the resolver."""
+
+    async def nowhere(host: str, port: int) -> list[tuple[str, int]]:
+        raise UnresolvedHost(host)
+
+    url = "https://mcp.nowhere.test/mcp"
+    async with sign_in_client(url, resolve=nowhere) as client:
+        assert await oauth_protocol.detect_sign_in(client, url) is False
+        with pytest.raises(OAuthError, match="mcp.nowhere.test"):
+            await oauth_protocol._get_json(client, "https://mcp.nowhere.test/.well-known/x")  # noqa: SLF001
+    async with sign_in_client(url, resolve=_resolver({"mcp.nowhere.test": []})) as client:
+        assert await oauth_protocol.detect_sign_in(client, url) is False
 
 
 def _streaming(

@@ -59,6 +59,7 @@ from ..credentials.addresses import (
     CheckedTransport,
     Resolved,
     Resolver,
+    UnresolvedHost,
     environment_proxy_mounts,
     is_public,
     system_resolve,
@@ -416,7 +417,11 @@ class SignInBackend(CheckedBackend):
         self._local_resource = local_resource
 
     async def addresses(self, host: str, port: int) -> Resolved:
-        found = await super().addresses(host, port)
+        try:
+            found = await super().addresses(host, port)
+        except UnresolvedHost as exc:
+            # httpx's own resolver fails the same way: the server is unreachable.
+            raise httpcore.ConnectError(f"{host} has no address") from exc
         if host.lower().strip("[]") == self._owner_host:
             return found
         if not all(may_connect(a, local_resource=self._local_resource) for a, _ in found):
