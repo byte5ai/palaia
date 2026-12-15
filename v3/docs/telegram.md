@@ -455,8 +455,44 @@ token and no state, and only relays between Claude Code and the hub.
 
    Channels that are not on Anthropic's allowlist load only with this flag,
    only in an interactive session, and Claude Code asks once to confirm.
-   An organisation can allow the plugin for its members instead
-   (`allowedChannelPlugins`, code.claude.com/docs/en/channels).
+
+**For an organisation: allow the plugin instead of the flag.** On claude.ai
+Team and Enterprise plans, and for Console organisations that deploy managed
+settings, an admin can put `palaia-channel` on the organisation's own channel
+allowlist ("Restrict which channel plugins can run",
+code.claude.com/docs/en/channels). Both keys go into Claude Code's
+[managed settings](https://code.claude.com/docs/en/settings), which members
+cannot override:
+
+```json
+{
+  "channelsEnabled": true,
+  "allowedChannelPlugins": [
+    { "marketplace": "palaia", "plugin": "palaia-channel" }
+  ]
+}
+```
+
+- `channelsEnabled` must be `true` for any channel to deliver; on Team and
+  Enterprise an Owner can also switch it on under **Organization settings ›
+  Claude Code › Channels**.
+- `allowedChannelPlugins` *replaces* Anthropic's list. Add the official
+  plugins your members already use (for example
+  `{ "marketplace": "claude-plugins-official", "plugin": "telegram" }`), or
+  they stop registering.
+- `marketplace` is the name in `v3/clients/.claude-plugin/marketplace.json`
+  (`palaia`), which is the name the plugin is installed under.
+
+Members then start the session without the development flag:
+
+```text
+claude --channels plugin:palaia-channel@palaia
+```
+
+A plugin that is not on the list still starts, but its channel does not
+register, and Claude Code says so at startup. Anthropic documents this
+list for Team, Enterprise and Console admins; on Pro, Max and Ultra plans,
+use the development flag.
 
 The dashboard's rule then says *Listening: &lt;computer&gt;* while the session
 runs, and *Nobody is listening right now* when it does not.

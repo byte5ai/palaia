@@ -439,7 +439,15 @@ export const CLIENTS: ClientEntry[] = [
       "A running Claude Code session can also get messages from a Telegram chat and answer " +
       "there: route the chat to **A Claude Code session** and start Claude Code with the " +
       "`palaia-channel` plugin. [Telegram](/telegram/#talk-to-a-claude-code-session) has the " +
-      "steps.",
+      "steps.\n\nIn an organisation on a claude.ai Team or Enterprise plan, or a Console " +
+      "organisation with managed settings, an admin can allow the plugin for everyone instead " +
+      "of the development flag: add it to `allowedChannelPlugins` in Claude Code's managed " +
+      "settings, with `channelsEnabled` on. That list replaces Anthropic's own, so keep the " +
+      "official channel plugins your members use on it.\n\n" +
+      "```json\n{\n  \"channelsEnabled\": true,\n  \"allowedChannelPlugins\": [\n" +
+      "    { \"marketplace\": \"palaia\", \"plugin\": \"palaia-channel\" }\n  ]\n}\n```\n\n" +
+      "Members then start it with `claude --channels plugin:palaia-channel@palaia` " +
+      "([Claude Code channels](https://code.claude.com/docs/en/channels#restrict-which-channel-plugins-can-run)).",
   },
   {
     kind: "guided",
