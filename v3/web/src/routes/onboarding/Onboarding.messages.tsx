@@ -143,7 +143,7 @@ export const onboardingMessages = defineMessages("onboarding", {
     stepModel: "Aufräumen",
     stepDone: "Fertig",
     goalTitle: "Wie willst du palaia nutzen?",
-    goalDescription: "Du kannst das später unter Settings › Access & sign-in ändern.",
+    goalDescription: "Du kannst das später unter Einstellungen › Zugang & Anmeldung ändern.",
     goalCloudTitle: "Mit ChatGPT und Claude",
     goalCloudText:
       "Deine KI-Apps, auch die Claude-App auf deinem Handy oder Mac, erreichen palaia über " +
@@ -258,7 +258,7 @@ export const onboardingMessages = defineMessages("onboarding", {
     stepModel: "Ordenar",
     stepDone: "Listo",
     goalTitle: "¿Cómo quieres usar palaia?",
-    goalDescription: "Puedes cambiarlo más tarde en Settings › Access & sign-in.",
+    goalDescription: "Puedes cambiarlo más tarde en Ajustes › Acceso e inicio de sesión.",
     goalCloudTitle: "Con ChatGPT y Claude",
     goalCloudText:
       "Tus apps de IA, también la app de Claude en tu móvil o Mac, llegan a palaia por una " +
@@ -367,7 +367,7 @@ export const onboardingMessages = defineMessages("onboarding", {
     stepModel: "Rangement",
     stepDone: "Terminé",
     goalTitle: "Comment veux-tu utiliser palaia ?",
-    goalDescription: "Tu pourras le changer plus tard dans Settings › Access & sign-in.",
+    goalDescription: "Tu pourras le changer plus tard dans Réglages › Accès et connexion.",
     goalCloudTitle: "Avec ChatGPT et Claude",
     goalCloudText:
       "Tes apps d'IA, y compris l'app Claude sur ton téléphone ou ton Mac, joignent palaia par " +
@@ -481,7 +481,7 @@ export const onboardingMessages = defineMessages("onboarding", {
     stepModel: "Riordino",
     stepDone: "Fatto",
     goalTitle: "Come vuoi usare palaia?",
-    goalDescription: "Puoi cambiarlo più tardi in Settings › Access & sign-in.",
+    goalDescription: "Puoi cambiarlo più tardi in Impostazioni › Accesso e login.",
     goalCloudTitle: "Con ChatGPT e Claude",
     goalCloudText:
       "Le tue app di AI, anche l'app di Claude sul telefono o sul Mac, raggiungono palaia " +

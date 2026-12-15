@@ -114,7 +114,7 @@ export const connectStepMessages = defineMessages("connectStep", {
     extensionOpenSignIn: "Öffne die Datei. Claude Desktop zeigt palaias Adresse an.",
     extensionInstallSignIn:
       "Klick auf Install. Wenn Claude Desktop palaia zum ersten Mal nutzt, öffnet sich ein " +
-      "Browserfenster: Melde dich mit deinem palaia-Konto an und wähl Allow.",
+      "Browserfenster: Melde dich mit deinem palaia-Konto an und wähl Erlauben.",
     extensionWhere:
       "Für einen Computer in deinem privaten Netzwerk. Für die Claude-App auf deinem Handy " +
       "nimm den Cloud-Zugang mit dem Claude-Connector.",
@@ -171,7 +171,7 @@ export const connectStepMessages = defineMessages("connectStep", {
     extensionOpenSignIn: "Abre el archivo. Claude Desktop muestra la dirección de palaia.",
     extensionInstallSignIn:
       "Haz clic en Install. La primera vez que Claude Desktop use palaia, se abre una ventana " +
-      "del navegador: inicia sesión con tu cuenta de palaia y elige Allow.",
+      "del navegador: inicia sesión con tu cuenta de palaia y elige Permitir.",
     extensionWhere:
       "Para un ordenador de tu red privada. Para la app de Claude del móvil, usa el acceso en " +
       "la nube con el conector de Claude.",
@@ -229,7 +229,7 @@ export const connectStepMessages = defineMessages("connectStep", {
     extensionOpenSignIn: "Ouvre le fichier. Claude Desktop affiche l'adresse de palaia.",
     extensionInstallSignIn:
       "Clique sur Install. La première fois que Claude Desktop utilise palaia, une fenêtre de " +
-      "navigateur s'ouvre : connecte-toi avec ton compte palaia et choisis Allow.",
+      "navigateur s'ouvre : connecte-toi avec ton compte palaia et choisis Autoriser.",
     extensionWhere:
       "Pour un ordinateur de ton réseau privé. Pour l'app Claude de ton téléphone, utilise " +
       "l'accès cloud avec le connecteur Claude.",
@@ -285,7 +285,7 @@ export const connectStepMessages = defineMessages("connectStep", {
     extensionOpenSignIn: "Apri il file. Claude Desktop mostra l'indirizzo di palaia.",
     extensionInstallSignIn:
       "Clicca su Install. La prima volta che Claude Desktop usa palaia, si apre una finestra " +
-      "del browser: accedi con il tuo account palaia e scegli Allow.",
+      "del browser: accedi con il tuo account palaia e scegli Consenti.",
     extensionWhere:
       "Per un computer nella tua rete privata. Per l'app di Claude sul telefono, usa " +
       "l'accesso cloud con il connettore di Claude.",

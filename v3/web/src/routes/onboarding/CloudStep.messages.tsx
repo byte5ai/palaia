@@ -220,8 +220,7 @@ export const cloudStepMessages = defineMessages("cloudStep", {
       `${url} leitet auf ${location} weiter, statt zu antworten. Die Adresse führt also ` +
       "nicht zu palaias Cloud-Eingang.",
     cloudAccessOff:
-      "Der Tunnel erreicht palaia, aber der Cloud-Zugang ist aus. Schalt ihn unter Settings › " +
-      "Access & sign-in ein und starte palaia neu.",
+      "Der Tunnel erreicht palaia, aber der Cloud-Zugang ist aus. Schalt ihn unter Einstellungen › Zugang & Anmeldung ein und starte palaia neu.",
     wrongStatus: (url: string, status: string) =>
       `${url} hat mit HTTP ${status} geantwortet, nicht mit palaias Anmeldedaten.`,
     notSigninDetails: (url: string) =>
@@ -344,7 +343,7 @@ export const cloudStepMessages = defineMessages("cloudStep", {
       "la entrada de nube de palaia.",
     cloudAccessOff:
       "El túnel llega a palaia, pero el acceso en la nube está desactivado. Actívalo en " +
-      "Settings › Access & sign-in y reinicia palaia.",
+      "Ajustes › Acceso e inicio de sesión y reinicia palaia.",
     wrongStatus: (url: string, status: string) =>
       `${url} respondió con HTTP ${status}, no con los datos de inicio de sesión de palaia.`,
     notSigninDetails: (url: string) =>
@@ -467,8 +466,7 @@ export const cloudStepMessages = defineMessages("cloudStep", {
       `${url} redirige vers ${location} au lieu de répondre, donc l'adresse ne mène pas à ` +
       "l'entrée cloud de palaia.",
     cloudAccessOff:
-      "Le tunnel atteint palaia, mais l'accès cloud est désactivé. Active-le dans Settings › " +
-      "Access & sign-in et redémarre palaia.",
+      "Le tunnel atteint palaia, mais l'accès cloud est désactivé. Active-le dans Réglages › Accès et connexion et redémarre palaia.",
     wrongStatus: (url: string, status: string) =>
       `${url} a répondu par HTTP ${status}, et non avec les informations de connexion de palaia.`,
     notSigninDetails: (url: string) =>
@@ -590,8 +588,7 @@ export const cloudStepMessages = defineMessages("cloudStep", {
       `${url} reindirizza a ${location} invece di rispondere, quindi l'indirizzo non porta ` +
       "all'ingresso cloud di palaia.",
     cloudAccessOff:
-      "Il tunnel raggiunge palaia, ma l'accesso cloud è disattivato. Attivalo in Settings › " +
-      "Access & sign-in e riavvia palaia.",
+      "Il tunnel raggiunge palaia, ma l'accesso cloud è disattivato. Attivalo in Impostazioni › Accesso e login e riavvia palaia.",
     wrongStatus: (url: string, status: string) =>
       `${url} ha risposto con HTTP ${status}, non con i dati di accesso di palaia.`,
     notSigninDetails: (url: string) =>

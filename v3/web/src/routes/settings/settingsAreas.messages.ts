@@ -25,7 +25,7 @@ export const settingsAreasMessages = defineMessages("settingsAreas", {
     backups: "Backups",
     credentials: "Zugangsdaten",
     telegram: "Telegram",
-    aiTools: "KI-Tools",
+    aiTools: "KI-Werkzeuge",
     model: "Modell",
     advanced: "Erweitert",
     activity: "Aktivität",
