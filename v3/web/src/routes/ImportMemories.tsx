@@ -10,13 +10,17 @@
  * own: closing the browser stops nothing, and the job's progress and report
  * are here again when the page is opened later (the newest job of the
  * memory is shown). An upload cut off half-way continues from where it
- * stands when the same file is chosen again. The end is also reported in
+ * stands when the same file is chosen again: same name, size and
+ * modification date, and the same bytes as far as the hub holds them
+ * (issues 921, 957); a file checked again reuses its complete upload
+ * (issue 923). An open job the screen replaces is cancelled, so its staged
+ * copy does not stay on the hub (issue 904). The end is also reported in
  * the notification center.
  *
  * The page speaks the browser's language (issue 704) and is its own page
  * rather than a tab, so the English Memories tabs never sit above German.
  */
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   Button,
@@ -35,6 +39,7 @@ import {
 } from "../components";
 import type { ImportJob, ImportReport, ImportSources, VaultSummary } from "../lib/api/client";
 import { ApiError, api } from "../lib/api/client";
+import { crc32 } from "../lib/crc32";
 import { describeApiError } from "../lib/errors";
 import { browserLocale, type Locale, useLocale, useMessages } from "../lib/i18n";
 import { LocaleProvider } from "../lib/LocaleProvider";
@@ -98,6 +103,14 @@ function ImportScreen() {
   const [uploaded, setUploaded] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  /** Why the last status request failed; the screen asks again (issue 924). */
+  const [pollProblem, setPollProblem] = useState<string | null>(null);
+  const [pollRetry, setPollRetry] = useState(0);
+  /** A check under way: a second click waits for it (issue 923). */
+  const checking = useRef(false);
+  /** The open job a new choice put aside: reused when the same file is
+   * checked again, else cancelled when another one replaces it. */
+  const aside = useRef<ImportJob | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -170,16 +183,24 @@ function ImportScreen() {
     const timer = window.setTimeout(async () => {
       try {
         const next = await api.importJob(job.id);
-        if (!cancelled) setJob(next);
+        if (!cancelled) {
+          setPollProblem(null);
+          setJob(next);
+        }
       } catch (err) {
-        if (!cancelled) setProblem(describeApiError(err, locale));
+        // Said, and asked again at the next interval: one failed request
+        // never freezes the progress (issue 924).
+        if (!cancelled) {
+          setPollProblem(describeApiError(err, locale));
+          setPollRetry((n) => n + 1);
+        }
       }
     }, POLL_MS);
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [job, reportKind, locale]);
+  }, [job, reportKind, locale, pollRetry]);
 
   const labels = useMemo(
     () => new Map(choices?.sources.sources.map((s) => [s.name, s.label]) ?? []),
@@ -189,9 +210,11 @@ function ImportScreen() {
   /** A new choice starts a new import: the shown job steps aside, unless it
    * still runs or its upload was cut off (the same file continues it). */
   function changed() {
-    setJob((current) =>
-      current && (RUNNING.includes(current.state) || uploadCut(current)) ? current : null,
-    );
+    setJob((current) => {
+      if (current && (RUNNING.includes(current.state) || uploadCut(current))) return current;
+      if (current?.state === "open") aside.current = current;
+      return null;
+    });
     setProblem(null);
   }
 
@@ -218,35 +241,38 @@ function ImportScreen() {
   }
 
   async function check() {
-    if (!file || !vault || !choices) return;
+    if (!file || !vault || !choices || checking.current) return;
     setProblem(null);
     if (file.size > choices.sources.max_upload_bytes) {
       setProblem(t.tooBig(size(file.size, locale), size(choices.sources.max_upload_bytes, locale)));
       return;
     }
+    checking.current = true;
     setBusy(true);
     try {
-      // The same file chosen again after a cut-off upload continues it.
-      let current =
-        job &&
-        job.state === "open" &&
-        !job.staged &&
-        job.upload_name === file.name &&
-        job.upload_size === file.size &&
-        job.source === source
-          ? job
-          : await api.createImportJob(vault, {
-              source,
-              filename: file.name,
-              size: file.size,
-              last_modified: file.lastModified,
-            });
+      // The same file chosen again continues its upload, or reuses it when
+      // it is complete; any other open job of this screen is cancelled.
+      const earlier = job ?? (aside.current?.vault === vault ? aside.current : null);
+      aside.current = null;
+      let current: ImportJob;
+      if (earlier && (await continues(earlier, file, source))) {
+        current = earlier;
+      } else {
+        if (earlier?.state === "open") void discard(earlier);
+        current = await api.createImportJob(vault, {
+          source,
+          filename: file.name,
+          size: file.size,
+          last_modified: file.lastModified,
+        });
+      }
       setJob(current);
       current = await upload(current, file, choices.sources.chunk_bytes);
-      setJob(await api.previewImportJob(current.id));
+      setJob(await api.previewImportJob(current.id, source === current.source ? undefined : source));
     } catch (err) {
       setProblem(describeApiError(err, locale));
     } finally {
+      checking.current = false;
       setBusy(false);
       setUploaded(null);
     }
@@ -421,6 +447,11 @@ function ImportScreen() {
           {problem}
         </Callout>
       ) : null}
+      {pollProblem && running ? (
+        <Callout tone="warn" title={t.pollProblemTitle} role="status">
+          {t.pollProblemText(pollProblem)}
+        </Callout>
+      ) : null}
 
       {job && (job.state === "queued" || job.state === "running") ? (
         <Callout tone="info" role="status" title={t.runningTitle(job.vault)}>
@@ -485,6 +516,41 @@ function ImportScreen() {
       ) : null}
     </div>
   );
+}
+
+/** Whether `chosen` continues `job`: an open job that was never started,
+ * for the same file (name, size, modification date), whose received bytes
+ * are the file's (issues 921, 957), and that can take `source`. */
+async function continues(job: ImportJob, chosen: File, source: string): Promise<boolean> {
+  if (
+    job.state !== "open" ||
+    job.upload_name !== chosen.name ||
+    job.upload_size !== chosen.size ||
+    job.upload_last_modified !== chosen.lastModified ||
+    (job.source !== source && job.staged && !job.staged_all)
+  ) {
+    return false;
+  }
+  if (job.upload_received === 0) return true;
+  const held = await api.importJobUpload(job.id);
+  let covered = 0;
+  for (const chunk of held.chunks) {
+    if (chunk.offset !== covered) return false;
+    const bytes = await chosen.slice(chunk.offset, chunk.offset + chunk.length).arrayBuffer();
+    if (crc32(new Uint8Array(bytes)) !== chunk.crc32) return false;
+    covered += chunk.length;
+  }
+  return covered === held.received;
+}
+
+/** Cancel an open job the screen replaced; its staged copy goes with it. A
+ * job the hub no longer lets go (a preview still running) stays listed. */
+async function discard(job: ImportJob): Promise<void> {
+  try {
+    await api.cancelImportJob(job.id);
+  } catch {
+    // Nothing more to do here: the hub keeps it, the next visit shows it.
+  }
 }
 
 /** An upload the browser stopped sending half-way. */
