@@ -450,6 +450,22 @@ def read_generation(home: Path, path: str) -> Generation | None:
     return current.get(path)
 
 
+def read_status(home: Path, path: str) -> str:
+    """What the record in ``home`` says of ``path``, for a process that is
+    not the hub: ``current``, ``ended``, ``none`` (never a profile, or no
+    record yet) or ``locked`` (the record cannot be read or is damaged)."""
+    try:
+        data = read_bytes(home / FILE_NAME, _WHAT)
+        if data is None:
+            return "none"
+        current, ended = _parse_bytes(data)
+    except (StateError, ValueError):
+        return "locked"
+    if path in current:
+        return "current"
+    return "ended" if path in ended else "none"
+
+
 __all__ = [
     "FILE_NAME",
     "GENERATION_CLAIM",
@@ -459,4 +475,5 @@ __all__ = [
     "ProfileGenerations",
     "Snapshot",
     "read_generation",
+    "read_status",
 ]

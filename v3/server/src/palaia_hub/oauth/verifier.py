@@ -35,13 +35,14 @@ OAuth on, so trying it first avoids paying an argon2 verify on the hot path.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from fastmcp.server.auth import AccessToken, AuthProvider, MultiAuth, TokenVerifier
 from fastmcp.server.auth.providers.jwt import JWTVerifier
 from pydantic import AnyHttpUrl
 
+from ..auth.scopes import HUB_ADMIN_SCOPE
 from ..auth.store import TokenStore
 from ..auth.verifier import HubTokenVerifier, PalaiaTokenVerifier
 from ..events import EventBus, publish_event
@@ -204,13 +205,20 @@ class HubAuth(MultiAuth):
 
     _generation_of: Callable[[str], Generation | None] | None = None
     _resources: ResourceRegistry | None = None
+    _ceiling: Callable[[str], Sequence[str]] | None = None
 
     def bind_generations(
-        self, generation_of: Callable[[str], Generation | None], resources: ResourceRegistry
+        self,
+        generation_of: Callable[[str], Generation | None],
+        resources: ResourceRegistry,
+        ceiling: Callable[[str], Sequence[str]] | None = None,
     ) -> None:
-        """Check every OAuth token against its profile's current generation."""
+        """Check every OAuth token against its profile's current generation,
+        and narrow its scopes to what the profile can be granted now
+        (``ceiling``, by audience)."""
         self._generation_of = generation_of
         self._resources = resources
+        self._ceiling = ceiling
 
     async def verify_token(self, token: str) -> AccessToken | None:
         access = await super().verify_token(token)
@@ -218,16 +226,26 @@ class HubAuth(MultiAuth):
             return access
         claims = access.claims or {}
         audience = claims.get("aud")
-        if audience is None or claims.get(GENERATION_CLAIM) is None:
-            # An access key (its own verifier checked it), or a token from
-            # before generations: accepted here as before (issue #313).
+        if audience is None:
+            # An access key: its own verifier checked it (issue #313).
             return access
         if not isinstance(audience, str):
             return None
         profile = self._resources.profile_for_audience(audience)
         if profile is None:
             return None
-        return access if admitted(access, self._generation_of(profile)) else None
+        # #988: a token from before generations (no id) counts only while
+        # the profile's legacy generation is current, as on the profile.
+        if not admitted(access, self._generation_of(profile)):
+            return None
+        if self._ceiling is None:
+            return access
+        # #1001: a right the profile no longer carries (the stash switched
+        # off) is not honoured here either, until the token expires.
+        # ``hub:admin`` is checked against the live grant where it is used
+        # (SPEC-703), not part of the profile's ceiling.
+        allowed = {*self._ceiling(audience), HUB_ADMIN_SCOPE}
+        return access.model_copy(update={"scopes": [s for s in access.scopes if s in allowed]})
 
 
 def build_jwt_verifier(

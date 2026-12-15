@@ -94,6 +94,7 @@ from .oauth import (
     provision_machine_client,
     set_owner_password,
 )
+from .profile_generations import read_generation
 from .restore import RestoreError, restore_archive
 from .serve import build_production_app
 from .startup import report_problem
@@ -669,8 +670,14 @@ def _oauth_machine_client(name: str, profile: str, scopes: list[str]) -> None:
     registry = ResourceRegistry(config.oauth.issuer, profile_paths)
     try:
         audience = registry.audience(profile)
+        generation = read_generation(palaia_home(), profile)
         provisioned = provision_machine_client(
-            store, client_name=name, audience=audience, scopes=scopes, now=now_seconds()
+            store,
+            client_name=name,
+            audience=audience,
+            scopes=scopes,
+            now=now_seconds(),
+            generation=generation.id if generation is not None else None,
         )
     except (KeyError, OAuthError) as exc:
         print(f"palaia: {exc}", file=sys.stderr)
