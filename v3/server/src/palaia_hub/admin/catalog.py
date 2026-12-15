@@ -57,7 +57,7 @@ from ..telegram.models import TelegramRoute
 from ..update import UPDATE_DOCS_URL
 from ..update_api import UpdateInstallIn
 from ..upstream.api import ConnectUpstreamRequest, SecretPutRequest, UpdateUpstreamRequest
-from ..vault_remote_api import VaultRemoteIn
+from ..vault_remote_api import LegacySecretIn, VaultRemoteIn
 from .guard import AdminCaller
 from .settings import Setting, mode_settings, settings_by_key, update_settings
 from .tools import (
@@ -587,6 +587,21 @@ def backups_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
             "POST",
             "/api/backup/vault-remotes/{vault}/push",
             params={"vault": "The memory's key."},
+        ),
+        route_tool(
+            "palaia_memory_push_decide_secret",
+            "backups",
+            "Say whose an older stored key is that both a memory's git push and a connected "
+            "server or bot named: 'push' makes it the push's token, 'connector' "
+            "leaves it to the server or bot.",
+            "POST",
+            "/api/backup/vault-remotes/{vault}/legacy-secret",
+            body=LegacySecretIn,
+            params={"vault": "The memory's key."},
+            confirm="always",
+            preview=_static(
+                "decide whose the older key of memory {vault}'s git push is: {use_for}."
+            ),
         ),
     ]
 
