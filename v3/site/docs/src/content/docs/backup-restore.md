@@ -38,6 +38,11 @@ With a backup password set, the file is a `.zip`: use
 The file comes out through the command's output because the container's
 `/tmp` lives in memory, where `docker cp` cannot read it.
 
+Don't back up by archiving palaia's data volume yourself (with `tar`, for
+example). Such a copy holds palaia's stored keys and the key that unlocks
+them unencrypted, even when a backup password is set; only palaia's own
+backup is encrypted with it.
+
 Two things are deliberately left out to keep the file smaller. The part that
 makes searching fast isn't a record of anything — it's rebuilt
 automatically from your actual notes the moment a restored install starts
@@ -50,8 +55,8 @@ Leaving them out costs you nothing.
 
 ## Encrypt your backups with a password
 
-In **Settings › Backups › Backup password**, choose a password and type it
-twice. From then on every backup is encrypted with it: the download, the
+In **Settings › Backups › Backup password**, choose a password of at least
+12 characters and type it twice. From then on every backup is encrypted with it: the download, the
 backups palaia writes into folders by itself, and `palaia backup` on the
 server. A copy of such a file is useless to anyone without the password.
 
@@ -84,7 +89,7 @@ have palaia write the very same file there itself — an external drive, or a
 folder on your network storage that the machine running palaia can reach.
 Nothing goes through your browser, so the size of the file stops mattering.
 
-Add it to `config.yaml` on the machine palaia runs on:
+Add it to `config.yaml` in palaia's data folder:
 
 ```yaml
 backup:
@@ -95,15 +100,62 @@ backup:
       keep_last: 7
 ```
 
-`name` is how you'll refer to that folder; `path` has to be the full path,
-and the folder is created if it isn't there. `keep_last` deletes palaia's
-own older files in that folder once there are more than that many — files
-palaia didn't write are never touched. Write `keep_last: null` to keep
-every one of them.
+`name` is how you'll refer to that folder: lowercase letters, digits and
+dashes. `path` has to be the full path as palaia sees it (in Docker, the
+path inside the container; see below), and the folder is created if it
+isn't there. `keep_last` deletes the oldest backup files in that folder
+once there are more than that many. Every file named
+`palaia-backup-….tar.gz` or `palaia-backup-….zip` counts, also one you put
+there yourself, so give palaia a folder of its own; other files are never
+touched. Write `keep_last: null` to keep every one of them.
 
-Restart palaia. The dashboard's **Settings › Backups** page now lists that folder, when palaia last
-backed up into it and whether that worked, with a **Back up now** button
-next to it. The file goes straight from palaia into the folder, never
+**palaia in Docker.** palaia's container sees only its own data, not the
+folders of the machine it runs on. Hand it the folder first, as `/backups` inside the container,
+and write `path: /backups` in `config.yaml`. palaia runs as user ID `1000`
+in its container, so that user must be allowed to write into the folder
+(for a local folder, `sudo chown 1000:1000 /mnt/nas/palaia-backups`; for a
+network share, the matching option of the share).
+
+- **Compose file**, also a Synology project: add the folder under the
+  hub's `volumes:`, then run `docker compose up -d` in the folder with your
+  compose file.
+
+  ```yaml
+      volumes:
+        - palaia_home:/data
+        - palaia_addons_control:/run/palaia-addons
+        - /mnt/nas/palaia-backups:/backups
+  ```
+
+- **The `docker run` commands** from [Install it](/install/): remove the
+  hub's container with `docker rm -f palaia` (your data stays in its
+  volume), then run its command again with
+  `-v /mnt/nas/palaia-backups:/backups` added after
+  `-v palaia_home:/data`. Add it again whenever you run that command
+  again, after an update too.
+- **Installed with the `get.palaia.ai` line, or the Raspberry Pi image**:
+  palaia starts its container itself, with a fixed set of folders, and does
+  so again on every update. A folder of your own cannot be added there.
+  Run the `docker exec palaia …` command from [Back up](#back-up) instead,
+  by hand or from a timer on the server, and have it write into the
+  folder.
+
+`config.yaml` is in palaia's data volume, at `/data/config.yaml`. The
+container has no text editor, so copy the file out, edit it, and write it
+back:
+
+```bash
+docker exec palaia cat /data/config.yaml > config.yaml
+# edit config.yaml: add the backup section, with path: /backups
+docker exec -i palaia sh -c 'cat > /data/config.yaml' < config.yaml
+docker restart palaia
+```
+
+Without Docker, `path` is simply the folder on that machine.
+
+Once palaia has restarted, the dashboard's **Settings › Backups** page lists
+that folder, when palaia last backed up into it and whether that worked,
+with a **Back up now** button next to it. The file goes straight from palaia into the folder, never
 through your browser. Only you can read it, from its first byte on, and
 it is fully on the disk before `keep_last` deletes an older one, so a
 power cut right after a backup never leaves you without one.
@@ -173,37 +225,42 @@ started.
 <!-- screenshot: Settings › Backups — the configured folders, each with its
      last backup and a "Back up now" action, and the schedule below -->
 
-## Push a memory to a git repository
+## Copy notes to Git
 
-Every memory keeps its notes with their full history. palaia can push that
-into a git repository you own, for example a private repository on GitHub,
+Every memory keeps its notes with their full history. palaia can copy that
+into a Git repository you own, for example a private repository on GitHub,
 so a copy of your notes lives somewhere else too. Only the notes go there:
 no keys, no passwords, none of palaia's own settings. That is why this may
 go to a hosted service when a full backup should not.
 
+This needs the dashboard's sign-in: only a signed-in owner can set it up,
+because the access token entered here can write to your repository.
+
 1. Create an **empty** private repository, and an access token that may
    write to it. On GitHub: a fine-grained token for that one repository
    with **Contents: read and write**.
-2. On the dashboard, open **Backups**. Under **memories in git**, choose
-   **Push to a git repository** next to the memory.
+2. In the dashboard, open **Settings › Backups**. On the **Copy notes to
+   Git** card, choose **Set up** next to the memory.
 3. Enter the repository's HTTPS address (for example
    `https://github.com/you/notes.git`), a branch (`main` is fine) and the
    token. Leave the user name empty for GitHub; some other hosts want your
-   account name with the token.
-4. **Push now.**
+   account name with the token. **Save.**
+4. **Copy now.**
 
-After that it is pushed whenever you press **Push now**, and with every
-scheduled backup if you have set one up (see above).
+After that the notes are copied whenever you press **Copy now**, and with
+every scheduled backup if you have set one up (see above). The copy goes
+one way, from palaia to the repository: palaia never takes changes from it.
 
 - **The token is stored encrypted** in palaia's secret store and never shown
-  again. To replace it, type a new one; leave the field empty to keep it.
+  again. To replace it, choose **Change** and type a new one; leave the
+  field empty to keep it.
 - **HTTPS only.** An `http://` address, an SSH address (`git@…`) or an
   address with a password in it is refused.
 - **Nothing is ever overwritten.** If the branch already has commits that
-  did not come from this memory, the push stops and says so. Use an empty
+  did not come from this memory, the copy stops and says so. Use an empty
   repository, or a branch only this memory writes to.
-- **Stop pushing** forgets the address and deletes the token. What was
-  already pushed stays in your repository.
+- **Stop copying** forgets the address and deletes the token. What was
+  already copied stays in your repository.
 
 ## Restore
 
@@ -214,6 +271,23 @@ deliberately than to trigger by accident from a web page.
 
 The idea in three steps: **stop palaia, replace its saved data with what's
 in your download, start it again.**
+
+### Where palaia's data is
+
+The steps below restore into the Docker volume `palaia_home`, the name the
+installer and the `docker run` commands use. Compose puts its project name
+in front of it: started from `palaia/v3/deploy`, palaia's data is in
+`deploy_palaia_home`. Restoring into `palaia_home` there would fill a new,
+empty volume, and palaia would start on the old data without any error.
+Ask Docker for the real name first, while palaia's container still exists:
+
+```bash
+docker inspect palaia --format '{{range .Mounts}}{{if eq .Destination "/data"}}{{.Name}}{{end}}{{end}}'
+```
+
+If it prints nothing, the container is gone already: `docker volume ls`
+lists the volumes, and palaia's is the one ending in `palaia_home`. Use
+that name wherever a step below says `palaia_home`.
 
 ### An encrypted backup (`.zip`)
 
@@ -237,7 +311,9 @@ password was accepted: a wrong password changes nothing. Then start palaia
 again the way you installed it: `curl -fsSL https://get.palaia.ai | sh` for
 the installer, the `docker run -d …` command below for the one-line
 install, or `docker compose up -d` for the compose file. With the compose
-file, stop it with `docker compose down` instead of `docker rm -f palaia`.
+file, stop it with `docker compose down` instead of `docker rm -f palaia`,
+and use the name of its data volume in place of `palaia_home` (see
+[Where palaia's data is](#where-palaias-data-is)).
 
 **Without palaia**, the free tool [age](https://age-encryption.org) opens
 the file on any computer, with the backup password:
@@ -268,9 +344,9 @@ curl -fsSL https://get.palaia.ai | sh
 ```
 
 The last line is the installer again: it starts palaia with the same
-settings as before and keeps the restored data. If you kept palaia private
-during the first install, run it the same way again
-(`curl -fsSL https://get.palaia.ai | PALAIA_CLOUD=0 sh`).
+settings as before and keeps the restored data. It remembers the choices
+of your first install, such as keeping palaia private with
+`PALAIA_CLOUD=0`, so the plain line is enough.
 
 Started palaia fresh with `PALAIA_FRESH=1` (see
 [Install it](/install/#update-or-start-fresh))? Its backup of the old data
@@ -325,15 +401,19 @@ line.
 > command or file on this page says `ghcr.io/byte5ai/palaia:stable`, use
 > `ghcr.io/byte5ai/palaia:beta` for now.
 
-If you installed with the docker-compose file:
+If you installed with the docker-compose file, the first lines look up
+the name of its data volume (see
+[Where palaia's data is](#where-palaias-data-is)):
 
 ```bash
-cd v3/deploy
+cd palaia/v3/deploy     # the folder with your docker-compose.yml
+VOLUME=$(docker inspect palaia --format '{{range .Mounts}}{{if eq .Destination "/data"}}{{.Name}}{{end}}{{end}}')
+echo "$VOLUME"          # for example deploy_palaia_home
 docker compose down
 
 docker run --rm \
-  -v palaia_home:/data \
-  -v "$PWD":/backup \
+  -v "$VOLUME":/data \
+  -v "$HOME/Downloads":/backup \
   alpine sh -c "rm -rf /data/* /data/.[!.]* /data/..?* 2>/dev/null; \
                 tar xzf /backup/palaia-backup-YOUR-FILE.tar.gz -C /data && \
                 chown -R 1000:1000 /data"
@@ -341,9 +421,13 @@ docker run --rm \
 docker compose up -d
 ```
 
+`"$HOME/Downloads"` is the folder your backup file is in; change it if you
+saved it somewhere else. Run these from the folder with your compose file,
+so `docker compose` finds it.
+
 Replace `palaia-backup-YOUR-FILE.tar.gz` with the actual name of the file
-you downloaded, and run these from the folder you saved it in. The `chown`
-hands the files back to the user palaia runs as (`1000`); without it,
+you downloaded; run the steps for the other installs from the folder you
+saved it in. The `chown` hands the files back to the user palaia runs as (`1000`); without it,
 palaia cannot open its databases after a restore from an older backup.
 
 Open the dashboard once it's back up — everything should look exactly the

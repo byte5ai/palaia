@@ -100,6 +100,22 @@ more than one (work and personal, say), it's easy to connect one tool to
 each by mistake. The dashboard's **AI apps** page shows exactly
 which memory each connection reaches.
 
+## "After the update to rc17, an AI app can no longer use a credential"
+
+Earlier versions did not tell tool sets apart when you granted a
+credential to one. On its first start after the update, palaia keeps every
+grant where it can tell it is the same tool set. A grant to a tool set that
+was deleted or created anew since is no longer used, and palaia names each
+such credential in its start-up messages. The dashboard's setup page shows
+them under "palaia needs a look": add `/onboarding` to the address you open
+the dashboard at. Grant each one again: open **Settings ›
+Credentials**, open the credential and tick the tool set under **Who may use
+it › AI app connections**.
+
+The same update also stops using a saved git push key that a connected tool
+names too. Under **Settings › Backups › Copy notes to Git**, the memory says
+so: click **It's this copy's** or **It's the tool's**.
+
 ## Still stuck?
 
 The project's issue tracker is the right place for anything not covered
