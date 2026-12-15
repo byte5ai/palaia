@@ -198,8 +198,9 @@ def password_is_set(home: Path) -> bool:
 
 def credentials_stored(home: Path) -> bool:
     """Whether this hub stores credentials, read from the credential store
-    itself (SPEC-705): a credential's shape in ``credentials.sqlite3`` or a
-    credential's value in the secret store. Once one exists every archive
+    itself (SPEC-705): a credential's shape in ``credentials.sqlite3``, a
+    credential's value in the secret store, or a sign-in to an outside server
+    kept there (SPEC-706: tokens, client secret). Once one exists every archive
     must be encrypted, whatever happened to the key file. Anything that
     cannot be read counts as "stored", so a damaged file never lets a plain
     archive through.
@@ -227,11 +228,11 @@ def plain_archive_refusal(home: Path) -> str | None:
         )
     if credentials_stored(home):
         return (
-            f"this hub stores credentials, but its backup key file {key_file_path(home)} "
-            "is missing, so palaia will not write a backup that would carry them "
-            "unencrypted. Fix: restore the key file from a backup, or set a backup "
-            "password again in the dashboard (Settings › Backups); backups written "
-            "before keep needing the password they were written with."
+            "this hub stores credentials or sign-ins to outside servers, but its backup "
+            f"key file {key_file_path(home)} is missing, so palaia will not write a backup "
+            "that would carry them unencrypted. Fix: set a backup password in the "
+            "dashboard (Settings › Backups), or restore the key file from a backup; "
+            "backups written before keep needing the password they were written with."
         )
     return None
 

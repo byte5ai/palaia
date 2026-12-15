@@ -148,9 +148,17 @@ by **upstream, issuer, record**:
 
 The newest issuer of an upstream is the one in use. Removing the upstream
 deletes all its records; signing out deletes the tokens and keeps the
-client. The store's names-only listing does not include this table.
+client. Changing its address deletes the tokens, its pending flows and a
+client palaia registered itself, and keeps a client the owner entered.
+The store's names-only listing does not include this table. A row in it
+makes every backup encrypted, like a credential (SPEC-705).
 
 ### Flow
+Every step below that starts, completes, changes or ends a sign-in needs a
+signed-in owner in every mode, like managing credentials (SPEC-705
+"Safety" 6); the state (`GET …/sign-in`) stays as readable as the add-on
+list that shows it.
+
 1. **Options** (`POST …/sign-in/options`): discovery as above; returns
    issuer, resource, offered and preselected scopes, the registration path
    (`pre-registered`, `dynamic`, `needs-client`) and the return address.
@@ -159,9 +167,11 @@ client. The store's names-only listing does not include this table.
    flow (one per upstream, at most 32 in all, **10 minutes**) and returns the
    authorization address.
 3. **Return:** either the HTTPS callback
-   (`GET /api/gateway/upstream-oauth/callback`, admin session required) or
-   the pasted address (`POST …/sign-in/complete`). The pasted address must
-   be exactly the loopback return address; repeated parameters are refused.
+   (`GET /api/gateway/upstream-oauth/callback`, owner session required;
+   without one it answers a page that asks the owner to sign in and leaves
+   the `state` pending) or the pasted address (`POST …/sign-in/complete`).
+   The pasted address must be exactly the loopback return address; repeated
+   parameters are refused.
    The pending flow is **taken out before anything is checked**, so a state
    works once even when its answer is refused; an expired one is refused.
    A pasted address for another upstream's flow is refused and leaves that
@@ -177,7 +187,10 @@ page with status 400.
 
 ### Use and renewal
 `UpstreamOAuthAuth` puts the access token on every request to the
-upstream. A token within 60 s of expiry is renewed first; a `401` renews
+upstream, and only there: the request's address must be the sign-in's
+`resource` as discovery accepts it (same origin, path on a segment
+boundary) and HTTPS, plain HTTP only on loopback; anything else fails with
+"sign-in needed" before it is sent. A token within 60 s of expiry is renewed first; a `401` renews
 once and retries; a second `401` marks the sign-in lost. Renewal runs
 under a per-upstream lock with an overall limit of 9 s. Outcomes:
 

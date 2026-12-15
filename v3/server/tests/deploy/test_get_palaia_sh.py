@@ -7,6 +7,7 @@ run them against stand-ins, so the logic itself is checked, not its text.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import os
 import re
@@ -17,6 +18,7 @@ import stat
 import subprocess
 import sys
 import tarfile
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -2606,6 +2608,11 @@ def _fresh(
         with sqlite3.connect(data / "secrets.sqlite3") as db:
             db.execute("create table credential_values (credential text, value blob)")
             db.execute("insert into credential_values values ('mail', x'00')")
+    elif credentials == "sign-in":
+        # A sign-in to an outside server, its tokens in the secret store (SPEC-706).
+        with sqlite3.connect(data / "secrets.sqlite3") as db:
+            db.execute("create table upstream_oauth (upstream text, record text, value blob)")
+            db.execute("insert into upstream_oauth values ('notes', 'tokens', x'00')")
     elif credentials == "shape":
         with sqlite3.connect(data / "credentials.sqlite3") as db:
             db.execute("create table credentials (name text)")
@@ -2865,7 +2872,7 @@ def test_a_fresh_start_never_writes_a_plain_backup_when_a_password_is_set(
     assert (tmp_path / "volume-data" / "secrets.key").exists()
 
 
-@pytest.mark.parametrize("credentials", ["value", "shape"])
+@pytest.mark.parametrize("credentials", ["value", "shape", "sign-in"])
 @pytest.mark.parametrize("image_plain", [False, True], ids=["new-image", "older-image"])
 def test_stored_credentials_without_a_key_file_stop_before_any_backup(
     tmp_path: Path, credentials: str, image_plain: bool
@@ -2875,9 +2882,10 @@ def test_stored_credentials_without_a_key_file_stop_before_any_backup(
     or otherwise (finding H1.4)."""
     result, backups = _fresh(tmp_path, credentials=credentials, image_plain=image_plain)
     _kept(tmp_path, result, backups)
-    assert "palaia stores credentials on this server, but its backup key file is missing" in (
-        result.stderr
-    )
+    assert (
+        "palaia stores credentials or sign-ins to outside servers on this server, but its "
+        "backup key file is missing"
+    ) in result.stderr
     assert "docker run palaia" not in _docker_steps(tmp_path)
     assert _run_commands(tmp_path) == ["duty"]
 
@@ -5567,6 +5575,48 @@ def test_the_rules_of_docker_and_tailscale_leave_a_server_new(tmp_path: Path) ->
     verdict = _verdict(server)
 
     assert verdict.startswith("new — "), verdict
+
+
+def test_legacy_rules_count_although_procfs_reports_size_zero(tmp_path: Path) -> None:
+    """The kernel lists its iptables tables in /proc/net/ip_tables_names,
+    which reports size 0 whatever it holds, like every procfs file: the
+    check reads it instead of asking its size. Here a FIFO stands in for
+    it, also size 0, with the table name for whoever reads it."""
+    server = _new_server(tmp_path)
+    server.path("proc/net").mkdir(parents=True)
+    names = server.path("proc/net/ip_tables_names")
+    os.mkfifo(names)
+    assert names.stat().st_size == 0
+    stop = threading.Event()
+
+    def kernel() -> None:
+        while not stop.is_set():
+            fd = os.open(names, os.O_WRONLY)  # waits for a reader
+            try:
+                if not stop.is_set():
+                    with contextlib.suppress(BrokenPipeError):
+                        os.write(fd, b"filter\n")
+            finally:
+                os.close(fd)
+
+    lister = threading.Thread(target=kernel, daemon=True)
+    lister.start()
+    _stub(
+        tmp_path,
+        "iptables-legacy-save",
+        "printf '*filter\\n:INPUT ACCEPT [0:0]\\n"
+        "-A INPUT -p tcp --dport 9100 -j ACCEPT\\nCOMMIT\\n'\n",
+    )
+    try:
+        verdict = _verdict(server)
+    finally:
+        stop.set()
+        # Lets a writer still waiting for a reader go.
+        os.close(os.open(names, os.O_RDONLY | os.O_NONBLOCK))
+        lister.join(timeout=5)
+
+    assert verdict.startswith("already set up — "), verdict
+    assert "(iptables: table filter, chain INPUT)" in verdict
 
 
 def _docker_with_supervisor(inspect: str) -> str:
