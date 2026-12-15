@@ -45,7 +45,7 @@ from palaia_hub.oauth import AuthorizationServer, set_owner_password
 from palaia_hub.oauth.login import CSRF_COOKIE, SESSION_COOKIE
 from palaia_hub.serve import ProductionApp, build_production_app
 from palaia_hub.upstream.api import OWNER_ONLY_SECRET_DETAIL
-from palaia_hub.upstream.secrets import SecretStore, is_owner_only_secret
+from palaia_hub.upstream.secrets import SecretStore
 
 ISSUER = "https://hub.example.test"
 OWNER = "owner"
@@ -113,17 +113,21 @@ def _watch(monkeypatch: pytest.MonkeyPatch, sinks: Sinks) -> None:
         "device let in",
         lambda user_code, *, approve: approve,
     )
+    # #986: a vault push's token lives in its own table; writing or
+    # removing one, or a held rc15 secret, is the owner's alone.
+    wrap(SecretStore, "put_push_token", "push token written", lambda vault, value: True)
+    wrap(SecretStore, "delete_push_token", "push token deleted", lambda token_id: True)
     wrap(
         SecretStore,
         "put",
-        "protected secret written",
-        lambda name, value, **k: is_owner_only_secret(name),
+        "held secret written",
+        lambda name, value, **k: k.get("owner_only") is True,
     )
     wrap(
         SecretStore,
         "delete",
-        "protected secret deleted",
-        lambda name, **k: is_owner_only_secret(name),
+        "held secret deleted",
+        lambda name, **k: k.get("owner_only") is True,
     )
     wrap(
         SecretStore,
@@ -138,8 +142,8 @@ ALL_SINKS = {
     "admin key created",
     "key made admin",
     "signed-in app made admin",
-    "protected secret written",
-    "protected secret deleted",
+    "held secret written",
+    "held secret deleted",
 }
 
 
@@ -220,6 +224,9 @@ async def _start(home: Path, state: GateState) -> Running:
         if state.owner_exists and server.store.get_owner() is None:
             set_owner_password(server.store, OWNER, PASSWORD, now=NOW)
     production = await build_production_app(config, home=home, oauth_server=server)
+    if production.secret_store is not None:
+        # An rc15 secret both a push and a connector named (#986): the owner's.
+        production.secret_store.hold([PROTECTED])
     client = httpx.AsyncClient(
         transport=httpx.ASGITransport(app=production.app, raise_app_exceptions=False),
         base_url="http://palaia.local:8420",
@@ -445,14 +452,22 @@ async def test_first_start_refuses_a_key_that_manages_palaia(first_start: Runnin
 async def test_first_start_refuses_to_replace_a_vault_push_token(first_start: Running) -> None:
     secrets = first_start.production.secret_store
     assert secrets is not None
-    secrets.put(PROTECTED, "the-owners-token", owner_only=True)
+    token_id = secrets.put_push_token("work", "the-owners-token")
+    secrets.put(PROTECTED, "held-value", owner_only=True)
+    secrets.hold([PROTECTED])
     client = first_start.client
+    # A held rc15 secret (#986) is the owner's until they decided.
     response = await client.put(f"/api/secrets/{PROTECTED}", json={"value": "attacker"})
     assert response.status_code == 403, response.text
     assert response.json()["detail"] == OWNER_ONLY_SECRET_DETAIL
     response = await client.delete(f"/api/secrets/{PROTECTED}")
     assert response.status_code == 403, response.text
-    assert secrets.get(PROTECTED, owner_only=True) == "the-owners-token"
+    assert secrets.get(PROTECTED, owner_only=True) == "held-value"
+    # The push token itself is in no table /api/secrets reaches.
+    secrets.release(PROTECTED)
+    response = await client.put(f"/api/secrets/{PROTECTED}", json={"value": "ordinary"})
+    assert response.status_code == 200, response.text
+    assert secrets.get_push_token(token_id) == "the-owners-token"
     # Every other secret is as open as before.
     response = await client.put("/api/secrets/github-token", json={"value": "v"})
     assert response.status_code == 200, response.text

@@ -40,28 +40,29 @@ from ..gateway.config import CURATOR_PROFILE_PATH
 from ..gateway.dynamic import DynamicGateway
 from ..gateway.settings_bridge import persist_gateway_settings, snapshot_gateway_settings
 from .models import UpstreamConfig, UpstreamConflictError
-from .secrets import SecretStore, SecretStoreError, is_owner_only_secret, validate_secret_name
+from .secrets import SecretStore, SecretStoreError, validate_secret_name
 from .service import UpstreamNotConfiguredError, UpstreamService
 
 logger = logging.getLogger("palaia_hub.upstream.api")
 
-#: The refusal of a change to an owner-only feature's secret
-#: (:func:`~palaia_hub.upstream.secrets.is_owner_only_secret`) without a
-#: signed-in owner — in every mode, the first-start window included.
+#: The refusal of a change to a held secret (one that may be a vault push's
+#: access token, #986) without a signed-in owner — in every mode, the
+#: first-start window included.
 OWNER_ONLY_SECRET_DETAIL = (
-    "Only a signed-in owner can change this secret: it is the access token of a "
+    "Only a signed-in owner can change this secret: it may be the access token of a "
     "vault's git push. Fix: sign in to the dashboard, or turn on sign-in in "
     "Settings › Access & sign-in."
 )
 
 
-def _owner_only(request: Request, name: str) -> bool:
-    """``True`` for an owner-only secret once the owner's session is proven.
+def _owner_only(request: Request, name: str, store: SecretStore) -> bool:
+    """``True`` for a held secret once the owner's session is proven.
 
     403 for such a name without one; ``False`` for every other name, which
-    this surface keeps open as before.
+    this surface keeps open as before. A vault push's own token is not in
+    this store's ``secrets`` at all (#986).
     """
-    if not is_owner_only_secret(name):
+    if not store.is_held(name):
         return False
     # Deferred: `palaia_hub.admin_session` imports the OAuth package, which
     # imports the auth package this module's callers load first.
@@ -215,7 +216,7 @@ def build_secrets_router(
         stored — there is nowhere in :class:`SecretOut` to put it. A secret
         of an owner-only feature needs a signed-in owner.
         """
-        owner_only = _owner_only(request, name)
+        owner_only = _owner_only(request, name, secret_store)
         try:
             validate_secret_name(name)
             info = secret_store.put(name, body.value, owner_only=owner_only)
@@ -229,7 +230,7 @@ def build_secrets_router(
 
     @router.delete("/api/secrets/{name}", status_code=204)
     async def delete_secret(name: str, request: Request) -> None:
-        owner_only = _owner_only(request, name)
+        owner_only = _owner_only(request, name, secret_store)
         try:
             deleted = secret_store.delete(name, owner_only=owner_only)
         except SecretStoreError as exc:

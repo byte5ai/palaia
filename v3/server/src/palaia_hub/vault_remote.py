@@ -45,27 +45,31 @@ import json
 import logging
 import os
 import re
+import sqlite3
 import subprocess
 import threading
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
 from .events.schema import HubEventHook
 from .security.files import FILE_MODE, enforce_private_mode
-from .upstream.secrets import OWNER_ONLY_SECRET_PREFIXES, SecretStore
-from .vault.atomic import atomic_write_text
+from .startup import report_problem
+from .state import StateError, StateFile
+from .upstream.secrets import LEGACY_PUSH_PREFIX, SecretStore, SecretStoreError
 
 logger = logging.getLogger("palaia_hub.vault_remote")
 
 #: The non-secret half of every configured push, in the hub home.
 REMOTES_FILENAME = "vault-remotes.json"
-#: The token for vault ``<key>`` is the secret ``vault-remote.<key>``: a name
-#: the secret store keeps for this owner-only feature
-#: (:data:`~palaia_hub.upstream.secrets.OWNER_ONLY_SECRET_PREFIXES`).
-SECRET_PREFIX = OWNER_ONLY_SECRET_PREFIXES[0]
+#: rc15 and rc16 kept the token for vault ``<key>`` as the secret
+#: ``vault-remote.<key>``; tokens now live in their own table of the secret
+#: store, under an id ``vault-remotes.json`` names with the target (#986, #987).
+SECRET_PREFIX = LEGACY_PUSH_PREFIX
+#: The layout of ``vault-remotes.json``.
+_VERSION = 2
 #: The user name sent with the token when the owner gives none. GitHub
 #: accepts any user name with a personal access token; this is the one its
 #: own documentation uses for tokens.
@@ -130,6 +134,75 @@ class VaultRemote:
     url: str
     branch: str = DEFAULT_BRANCH
     username: str = DEFAULT_USERNAME
+    #: The id of its access token in the secret store's push-token table.
+    token_id: str | None = None
+
+
+@dataclasses.dataclass
+class _Saved:
+    """``vault-remotes.json`` as read and written."""
+
+    remotes: dict[str, VaultRemote] = dataclasses.field(default_factory=dict)
+    last: dict[str, PushRecord] = dataclasses.field(default_factory=dict)
+    #: rc15 secrets that may be a push token or a connector's key (#986).
+    held: list[str] = dataclasses.field(default_factory=list)
+    #: rc15 secrets the owner said belong to a connector.
+    released: list[str] = dataclasses.field(default_factory=list)
+
+
+def _parse(data: bytes) -> _Saved:
+    """``vault-remotes.json``; :class:`ValueError` for anything palaia did not write."""
+    raw = json.loads(data.decode("utf-8"))
+    if not isinstance(raw, Mapping) or not isinstance(raw.get("vaults"), Mapping):
+        raise ValueError("it is not an object with a 'vaults' object")
+    if raw.get("version", 1) not in (1, _VERSION):
+        raise ValueError(f"unknown version {raw.get('version')!r}")
+    saved = _Saved()
+    for vault, entry in raw["vaults"].items():
+        if not isinstance(entry, Mapping) or not isinstance(entry.get("url"), str):
+            raise ValueError(f"the push of vault {vault!r} has no URL")
+        token = entry.get("token")
+        if token is not None and not (isinstance(token, str) and token.isalnum()):
+            raise ValueError(f"the push of vault {vault!r} names no valid token")
+        try:
+            remote = VaultRemote(
+                vault=str(vault),
+                url=validate_url(entry["url"]),
+                branch=validate_branch(str(entry.get("branch") or DEFAULT_BRANCH)),
+                username=validate_username(str(entry.get("username") or DEFAULT_USERNAME)),
+                token_id=token,
+            )
+        except VaultRemoteError as exc:
+            raise ValueError(f"the push of vault {vault!r} is not valid ({exc})") from exc
+        saved.remotes[remote.vault] = remote
+        record = PushRecord.from_json(entry.get("last_push"))
+        if record is not None:
+            saved.last[remote.vault] = record
+    for key in ("held", "released"):
+        names = raw.get(key, [])
+        if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
+            raise ValueError(f"its {key!r} list is not a list of names")
+        setattr(saved, key, list(names))
+    return saved
+
+
+def _dump(saved: _Saved) -> bytes:
+    payload = {
+        "version": _VERSION,
+        "vaults": {
+            name: {
+                "url": remote.url,
+                "branch": remote.branch,
+                "username": remote.username,
+                "token": remote.token_id,
+                "last_push": None if name not in saved.last else saved.last[name].to_json(),
+            }
+            for name, remote in sorted(saved.remotes.items())
+        },
+        "held": sorted(saved.held),
+        "released": sorted(saved.released),
+    }
+    return (json.dumps(payload, indent=2) + "\n").encode("utf-8")
 
 
 def secret_name(vault: str) -> str:
@@ -293,17 +366,37 @@ class VaultRemotes:
         *,
         publish: HubEventHook | None = None,
         clock: Callable[[], float] = time.time,
+        references: Callable[[], Collection[str]] | None = None,
     ) -> None:
         self._path = Path(home) / REMOTES_FILENAME
+        self._state: StateFile[_Saved] = StateFile(
+            self._path,
+            what="the vault push settings",
+            parse=_parse,
+            dump=_dump,
+            default=_Saved,
+            fix="Fix: correct the file, or remove it and set the pushes up again in Backups.",
+        )
         self._secrets = secrets
         self._vault_roots = vault_roots
         self._publish = publish
         self._clock = clock
+        #: The secret names external servers and bots are configured with.
+        self._references = references or (lambda: ())
         self._lock = threading.Lock()
         self._pushing: set[str] = set()
-        self._remotes: dict[str, VaultRemote] = {}
-        self._last: dict[str, PushRecord] = {}
+        self._saved = _Saved()
+        #: Why the settings cannot be used (damaged, unreadable); ``None`` if they can.
+        self.problem: str | None = None
         self._load()
+
+    @property
+    def _remotes(self) -> dict[str, VaultRemote]:
+        return self._saved.remotes
+
+    @property
+    def _last(self) -> dict[str, PushRecord]:
+        return self._saved.last
 
     # ------------------------------------------------------------- reading
 
@@ -337,8 +430,11 @@ class VaultRemotes:
                             "url": remote.url,
                             "branch": remote.branch,
                             "username": remote.username,
-                            "has_token": self._secrets.has(secret_name(name)),
+                            "has_token": remote.token_id is not None,
                         },
+                        "legacy_secret": (
+                            secret_name(name) if secret_name(name) in self._saved.held else None
+                        ),
                         "pushing": name in self._pushing,
                         "last_push": None if last is None else last.to_json(),
                     }
@@ -363,41 +459,121 @@ class VaultRemotes:
         """
         if vault not in self._vault_roots():
             raise VaultRemoteError("there is no vault with this name on this hub.")
-        remote = VaultRemote(
-            vault=vault,
-            url=validate_url(url),
-            branch=validate_branch(branch or DEFAULT_BRANCH),
-            username=validate_username(username or DEFAULT_USERNAME),
-        )
+        self._require_usable()
+        url = validate_url(url)
+        branch = validate_branch(branch or DEFAULT_BRANCH)
+        username = validate_username(username or DEFAULT_USERNAME)
         token = (token or "").strip()
-        if not token and not self._secrets.has(secret_name(vault)):
-            raise VaultRemoteError(
-                "an access token is needed to push. Fix: create a token that may write to "
-                "this repository and paste it into the token field."
-            )
-        if token:
-            self._secrets.put(secret_name(vault), token, owner_only=True)
-        with self._lock:
+        with self._state.lock:
             previous = self._remotes.get(vault)
-            self._remotes[vault] = remote
-            if previous is not None and (previous.url, previous.branch) != (
-                remote.url,
-                remote.branch,
-            ):
+            if not token and (previous is None or previous.token_id is None):
+                raise VaultRemoteError(
+                    "an access token is needed to push. Fix: create a token that may write to "
+                    "this repository and paste it into the token field."
+                )
+            # #987: a new token gets a new row; the target names it in the
+            # same write that changes the target, so a failure or a stop in
+            # between leaves the old target with the old token.
+            new_id = self._secrets.put_push_token(vault, token) if token else None
+            remote = VaultRemote(
+                vault=vault,
+                url=url,
+                branch=branch,
+                username=username,
+                token_id=new_id or (previous.token_id if previous is not None else None),
+            )
+            saved = self._copy()
+            saved.remotes[vault] = remote
+            if previous is not None and (previous.url, previous.branch) != (url, branch):
                 # The last outcome was about another destination.
-                self._last.pop(vault, None)
-            self._save_locked()
+                saved.last.pop(vault, None)
+            try:
+                self._publish_saved(saved)
+            except BaseException:
+                if new_id is not None:
+                    self._drop_token(new_id)
+                raise
+            if new_id is not None and previous is not None and previous.token_id is not None:
+                self._drop_token(previous.token_id)
         logger.info("vault %r now pushes to %s (branch %s)", vault, remote.url, remote.branch)
         return remote
 
     def remove(self, vault: str) -> bool:
         """Stop pushing ``vault``: forget the destination and delete its token."""
+        self._require_usable()
+        with self._state.lock:
+            previous = self._remotes.get(vault)
+            saved = self._copy()
+            saved.remotes.pop(vault, None)
+            saved.last.pop(vault, None)
+            self._publish_saved(saved)
+            if previous is not None and previous.token_id is not None:
+                self._drop_token(previous.token_id)
+        return previous is not None
+
+    def decide_legacy_secret(self, vault: str, *, use_for: str) -> None:
+        """The owner says what the rc15 secret ``vault-remote.<vault>`` is (#986).
+
+        ``push``: it becomes this vault push's token and leaves the shared
+        secrets. ``connector``: it stays an ordinary secret for the external
+        server or bot that names it, and the push needs a token of its own.
+        """
+        name = secret_name(vault)
+        self._require_usable()
+        if use_for not in ("push", "connector"):
+            raise VaultRemoteError("say 'push' or 'connector'.")
+        with self._state.lock:
+            if name not in self._saved.held:
+                raise VaultRemoteError(f"there is no undecided secret {name!r}.")
+            saved = self._copy()
+            saved.held.remove(name)
+            new_id: str | None = None
+            if use_for == "push":
+                value = self._secrets.get(name, owner_only=True)
+                remote = saved.remotes.get(vault)
+                if value and remote is not None:
+                    new_id = self._secrets.put_push_token(vault, value)
+                    saved.remotes[vault] = dataclasses.replace(remote, token_id=new_id)
+            else:
+                saved.released.append(name)
+            try:
+                self._publish_saved(saved)
+            except BaseException:
+                if new_id is not None:
+                    self._drop_token(new_id)
+                raise
+            if use_for == "push":
+                self._secrets.delete(name, owner_only=True)
+            self._secrets.release(name)
+
+    # ------------------------------------------------------------- state
+
+    def _require_usable(self) -> None:
+        if self.problem is not None:
+            raise VaultRemoteError(self.problem)
+
+    def _copy(self) -> _Saved:
+        return _Saved(
+            remotes=dict(self._saved.remotes),
+            last=dict(self._saved.last),
+            held=list(self._saved.held),
+            released=list(self._saved.released),
+        )
+
+    def _publish_saved(self, saved: _Saved) -> None:
+        """Write ``saved`` (atomically, durably), then take it in memory."""
+        try:
+            self._state.save(saved)
+        except StateError as exc:
+            raise VaultRemoteError(str(exc)) from exc
         with self._lock:
-            existed = self._remotes.pop(vault, None) is not None
-            self._last.pop(vault, None)
-            self._save_locked()
-        deleted = self._secrets.delete(secret_name(vault), owner_only=True)
-        return existed or deleted
+            self._saved = saved
+
+    def _drop_token(self, token_id: str) -> None:
+        try:
+            self._secrets.delete_push_token(token_id)
+        except (SecretStoreError, OSError, sqlite3.Error):
+            logger.warning("could not delete an unused push token yet; the next start does")
 
     # ------------------------------------------------------------- pushing
 
@@ -479,7 +655,9 @@ class VaultRemotes:
             raise VaultRemoteError(f"vault {remote.vault!r} is no longer registered on this hub.")
         if not (root / ".git").exists():
             raise VaultRemoteError(f"vault {remote.vault!r} has no git history to push yet.")
-        token = self._secrets.get(secret_name(remote.vault), owner_only=True)
+        token = (
+            self._secrets.get_push_token(remote.token_id) if remote.token_id is not None else None
+        )
         if not token:
             raise VaultRemoteError(
                 f"no access token is stored for vault {remote.vault!r}. Fix: enter one in "
@@ -526,10 +704,18 @@ class VaultRemotes:
     # ------------------------------------------------------------ bookkeeping
 
     def _finish(self, vault: str, record: PushRecord) -> None:
-        with self._lock:
-            if vault in self._remotes:
-                self._last[vault] = record
-                self._save_locked()
+        if self.problem is not None:
+            return
+        with self._state.lock:
+            if vault not in self._remotes:
+                return
+            saved = self._copy()
+            saved.last[vault] = record
+            try:
+                self._publish_saved(saved)
+            except VaultRemoteError as exc:
+                # The push itself went as recorded; only its note is not kept.
+                logger.warning("could not record how the push of %r went: %s", vault, exc)
 
     def _emit(self, event: str, data: dict[str, Any]) -> None:
         if self._publish is None:
@@ -540,54 +726,66 @@ class VaultRemotes:
             logger.exception("could not publish %s for vault %r", event, data.get("vault"))
 
     def _load(self) -> None:
-        if not self._path.exists():
+        """Read the settings, then move rc15 push tokens to their own table."""
+        try:
+            with self._state.lock:
+                self._state.sweep()
+                self._saved = self._state.load()
+        except StateError as exc:
+            # Damaged or unreadable: nothing is pushed, and nothing written
+            # over the file, until it is fixed (SPEC-707).
+            self.problem = str(exc)
+            logger.error("%s", exc)
+            report_problem(str(exc))
             return
         try:
-            enforce_private_mode(self._path, FILE_MODE)
-            raw = json.loads(self._path.read_text(encoding="utf-8"))
-        except (OSError, ValueError) as exc:
-            logger.warning(
-                "%s could not be read (%s); no vault push is configured until it is fixed "
-                "or set again in the dashboard",
-                self._path,
-                exc,
-            )
-            return
-        entries = raw.get("vaults") if isinstance(raw, Mapping) else None
-        if not isinstance(entries, Mapping):
-            return
-        for vault, entry in entries.items():
-            if not isinstance(entry, Mapping):
-                continue
-            try:
-                remote = VaultRemote(
-                    vault=str(vault),
-                    url=validate_url(str(entry["url"])),
-                    branch=validate_branch(str(entry.get("branch") or DEFAULT_BRANCH)),
-                    username=validate_username(str(entry.get("username") or DEFAULT_USERNAME)),
-                )
-            except (KeyError, VaultRemoteError) as exc:
-                logger.warning("ignoring the push configured for vault %r: %s", vault, exc)
-                continue
-            self._remotes[remote.vault] = remote
-            record = PushRecord.from_json(entry.get("last_push"))
-            if record is not None:
-                self._last[remote.vault] = record
+            enforce_private_mode(self._path, FILE_MODE) if self._path.exists() else None
+            self._migrate_legacy_tokens()
+        except (VaultRemoteError, SecretStoreError, OSError, sqlite3.Error) as exc:
+            logger.error("could not move the vault push tokens to their own store yet: %s", exc)
+        self._secrets.hold(self._saved.held)
 
-    def _save_locked(self) -> None:
-        payload = {
-            "vaults": {
-                name: {
-                    "url": remote.url,
-                    "branch": remote.branch,
-                    "username": remote.username,
-                    "last_push": None if name not in self._last else self._last[name].to_json(),
-                }
-                for name, remote in sorted(self._remotes.items())
-            }
-        }
-        atomic_write_text(self._path, json.dumps(payload, indent=2) + "\n")
-        enforce_private_mode(self._path, FILE_MODE)
+    def _migrate_legacy_tokens(self) -> None:
+        """#986: an rc15 ``vault-remote.<vault>`` secret becomes the push's
+        token only when nothing else names it; one an external server or bot
+        is configured with too stays held until the owner decides; one only
+        they name is theirs. Unused push tokens (a stop between storing a
+        new one and naming it) are removed. Safe to repeat."""
+        with self._state.lock:
+            saved = self._copy()
+            referenced = set(self._references())
+            moved: list[str] = []
+            for info in self._secrets.names():
+                name = info.name
+                if not name.startswith(SECRET_PREFIX) or name in saved.released:
+                    continue
+                vault = name[len(SECRET_PREFIX) :]
+                remote = saved.remotes.get(vault)
+                if remote is None or name in saved.held:
+                    continue
+                if name in referenced:
+                    saved.held.append(name)
+                    report_problem(
+                        f"The secret {name!r} is named by an external server or bot and was "
+                        f"also the access token of vault {vault!r}'s git push. palaia uses it "
+                        "for neither until you decide. Fix: open Backups and say what it is."
+                    )
+                    continue
+                if remote.token_id is None:
+                    value = self._secrets.get(name, owner_only=True)
+                    if value:
+                        token_id = self._secrets.put_push_token(vault, value)
+                        saved.remotes[vault] = dataclasses.replace(remote, token_id=token_id)
+                moved.append(name)
+            if saved != self._saved:
+                self._publish_saved(saved)
+            for name in moved:
+                # Published first: a stop before this repeats the move only.
+                self._secrets.delete(name, owner_only=True)
+            named = {r.token_id for r in self._saved.remotes.values() if r.token_id is not None}
+            for token_id in self._secrets.push_token_ids():
+                if token_id not in named:
+                    self._drop_token(token_id)
 
 
 __all__ = [
