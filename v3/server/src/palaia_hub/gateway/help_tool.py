@@ -1,4 +1,4 @@
-"""``palaia_help`` — what palaia can do, from its own documentation.
+"""``about_palaia`` — what palaia can do, from its own documentation.
 
 Issue #746: a connected agent had no source to answer "what can palaia do
 with Telegram?". The server instructions and tool descriptions say how to
@@ -43,7 +43,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .. import __version__
 
-TOOL_NAME = "palaia_help"
+TOOL_NAME = "about_palaia"
 
 #: Where the docs site serves a page: ``site`` + ``base`` of
 #: ``v3/site/docs/astro.config.mjs``, then the page's path.
@@ -122,7 +122,7 @@ class HelpTopic(BaseModel):
 
 
 class HelpResult(BaseModel):
-    """What one ``palaia_help`` call answers."""
+    """What one ``about_palaia`` call answers."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -193,8 +193,8 @@ def _text(result: HelpResult, asked: str | None) -> str:
     return _overview_text(result.topics, lead)
 
 
-def register_palaia_help(server: FastMCP) -> None:
-    """Add ``palaia_help`` to one profile's server."""
+def register_about_palaia(server: FastMCP) -> None:
+    """Add ``about_palaia`` to one profile's server."""
     server.tool(
         name=TOOL_NAME,
         description=(
@@ -205,10 +205,10 @@ def register_palaia_help(server: FastMCP) -> None:
             "what palaia can do or how to use part of it."
         ),
         annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True),
-    )(palaia_help)
+    )(about_palaia)
 
 
-async def palaia_help(
+async def about_palaia(
     topic: Annotated[
         str | None,
         Field(description="A docs page's topic from the overview; leave it out for the overview."),
@@ -225,5 +225,5 @@ __all__ = [
     "HelpTopic",
     "docs_root",
     "help_answer",
-    "register_palaia_help",
+    "register_about_palaia",
 ]

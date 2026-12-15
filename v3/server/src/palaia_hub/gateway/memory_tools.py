@@ -1443,7 +1443,7 @@ def build_vault_server(
             "`source`, that source's own steps; the migration_guide resource "
             "holds all of it): read it before the first import.\n\n"
             "## What palaia can do\n"
-            "**palaia_help** on this connection answers from palaia's own docs "
+            "**about_palaia** on this connection answers from palaia's own docs "
             "for the running version: without a topic one line per page (memory, "
             "automations, add-ons, Telegram, backups, ...), with a topic that "
             "whole page. Use it when the user asks what palaia can do or how a "

@@ -50,6 +50,6 @@ def test_heavy_local_trees_stay_out() -> None:
         assert heavy in rules
     # `v3/.venv` and `v3/site/docs/node_modules` are excluded by `*` alone:
     # nothing readmits `v3/.venv`, and of `v3/site` only the docs pages'
-    # sources come in (palaia_help, issue #746).
+    # sources come in (about_palaia, issue #746).
     site = [rule for rule in rules if re.match(r"^!v3/(\.venv|site)(/|$)", rule)]
     assert site == ["!v3/site/docs/src/content/docs"], site

@@ -1,4 +1,4 @@
-"""``palaia_help`` on every memory profile (issue #746).
+"""``about_palaia`` on every memory profile (issue #746).
 
 A connected agent had no source for "what can palaia do with Telegram?": no
 tool served the docs, and the public docs were unknown to it. Every memory
@@ -58,9 +58,9 @@ def _doc_pages() -> dict[str, str]:
 async def test_the_overview_lists_every_docs_page_with_its_topic() -> None:
     async with Client(_server()) as client:
         tools = {tool.name: tool for tool in await client.list_tools()}
-        result = await client.call_tool("palaia_help", {})
+        result = await client.call_tool("about_palaia", {})
 
-    tool = tools["palaia_help"]
+    tool = tools["about_palaia"]
     assert tool.annotations is not None and tool.annotations.readOnlyHint is True
     data = result.structured_content
     assert data is not None
@@ -81,7 +81,7 @@ async def test_the_overview_lists_every_docs_page_with_its_topic() -> None:
 )
 async def test_a_topic_answers_that_page_as_the_docs_have_it(asked: str) -> None:
     async with Client(_server()) as client:
-        result = await client.call_tool("palaia_help", {"topic": asked})
+        result = await client.call_tool("about_palaia", {"topic": asked})
 
     data = result.structured_content
     assert data is not None and data["topic"] == "telegram"
@@ -95,7 +95,7 @@ async def test_a_topic_answers_that_page_as_the_docs_have_it(asked: str) -> None
 
 async def test_an_unknown_topic_gets_the_list_instead_of_an_error() -> None:
     async with Client(_server()) as client:
-        result = await client.call_tool("palaia_help", {"topic": "weather"})
+        result = await client.call_tool("about_palaia", {"topic": "weather"})
 
     assert not result.is_error
     data = result.structured_content
@@ -107,7 +107,7 @@ async def test_an_unknown_topic_gets_the_list_instead_of_an_error() -> None:
 async def test_the_curator_does_not_get_it() -> None:
     async with Client(_server(CURATOR_PROFILE_PATH)) as client:
         names = {tool.name for tool in await client.list_tools()}
-    assert "palaia_help" not in names
+    assert "about_palaia" not in names
 
 
 def test_a_built_hub_answers_from_its_packaged_copy(
@@ -157,3 +157,11 @@ def test_the_hub_packs_the_pages_the_tool_reads() -> None:
     assert "COPY v3/server/ ./server/" in dockerfile
     ignore = (V3_ROOT / "deploy" / "Dockerfile.dockerignore").read_text(encoding="utf-8")
     assert "!v3/site/docs/src/content/docs" in ignore.splitlines()
+
+
+def test_its_name_is_not_an_admin_tools() -> None:
+    """Tools named ``palaia_*`` are the admin tools only an allowed app sees
+    (SPEC-703); a help tool every app gets must not look like one."""
+    from palaia_hub.admin.tools import TOOL_PREFIX
+
+    assert not help_tool.TOOL_NAME.startswith(TOOL_PREFIX)

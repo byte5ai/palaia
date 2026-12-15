@@ -60,7 +60,7 @@ from .apps.review_app import render_review_queue_html
 from .config import CURATOR_PROFILE_PATH, GatewayConfig, ProfileConfig
 from .directory_tools import build_directory_server
 from .help_tool import TOOL_NAME as HELP_TOOL
-from .help_tool import register_palaia_help
+from .help_tool import register_about_palaia
 from .memory_tools import (
     build_vault_server,
     memory_habits_block,
@@ -119,7 +119,7 @@ def upstream_identity_block(config: UpstreamConfig) -> str:
 
 def help_pointer() -> str:
     """The server-instructions line that sends "what can palaia do?" to
-    ``palaia_help`` (issue #746), once per profile."""
+    ``about_palaia`` (issue #746), once per profile."""
     return (
         f"HELP: when the person asks what palaia can do or how one of its features "
         f"works, call {HELP_TOOL} (with a topic for that feature's page)."
@@ -376,7 +376,7 @@ def _build_profile_server(
     if vault_configs and profile.path != CURATOR_PROFILE_PATH:
         register_memory_status(server)
         # Issue #746: palaia's own docs, for "what can palaia do?".
-        register_palaia_help(server)
+        register_about_palaia(server)
     # `profile.stash` (SPEC-301): mount the stash tool family's five tools
     # (unnamespaced — see gateway/stash_tools.py's module docstring) into
     # *this* profile too, alongside its vaults, so one MCP connection
