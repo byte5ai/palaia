@@ -75,7 +75,9 @@ class Transaction:
     every state object it changes for the whole block.
     """
 
-    def __init__(self, root: Path, label: str) -> None:
+    def __init__(self, root: Path | None, label: str) -> None:
+        """``root`` ``None`` is a change of in-memory parts only (a hub
+        without a home, in tests): its files and intents are refused."""
         self.root = root
         self.label = label
         self.id = secrets.token_hex(8)
@@ -91,6 +93,8 @@ class Transaction:
     # ----------------------------------------------------------- building
 
     def _rel(self, target: Path) -> str:
+        if self.root is None:
+            raise ValueError(f"{target}: this change has no hub home to write in")
         try:
             rel = target.relative_to(self.root)
         except ValueError:
@@ -141,6 +145,10 @@ class Transaction:
         ``kind`` with ``data``. ``undo`` reverses it in this process.
         """
         self._require_open()
+        if self.root is None:
+            if undo is not None:
+                self._on_rollback.append(undo)
+            return
         self._intents.append({"kind": kind, "data": dict(data)})
         self._write_journal("prepared", [])
         if undo is not None:
@@ -154,6 +162,8 @@ class Transaction:
 
     @property
     def journal_path(self) -> Path:
+        if self.root is None:
+            raise ValueError("this change has no hub home")
         return self.root / JOURNAL_DIR / f"{self.id}.json"
 
     def _write_journal(self, state: str, parts: list[_Part]) -> None:
@@ -182,6 +192,12 @@ class Transaction:
     def commit(self) -> None:
         """Publish every part together, or none of them."""
         self._require_open()
+        if self.root is None or not (self._parts or self._journaled):
+            # Nothing on disk to change: only the in-memory steps.
+            self._state = "committed"
+            for action in self._on_commit:
+                action()
+            return
         parts = list(self._parts.values())
         folders = _folders(p.target for p in parts)
         try:
@@ -248,7 +264,7 @@ class Transaction:
 
     def _roll_back(self) -> None:
         self._state = "rolled back"
-        if self._journaled:
+        if self._journaled and self.root is not None:
             try:
                 _undo_files(self.root, self.id, self._journaled_parts)
                 journal = self.journal_path

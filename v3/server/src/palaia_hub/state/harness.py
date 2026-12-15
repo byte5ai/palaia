@@ -33,6 +33,7 @@ import shutil
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from . import faults, fs
 from .errors import StateError
@@ -150,7 +151,25 @@ def leftovers(root: Path) -> list[Path]:
 def run_matrix[S](
     workdir: Path, scenario: Scenario[S], *, modes: tuple[str, ...] = MODES
 ) -> Matrix[S]:
-    """Fail every disk step of ``scenario`` in every mode; assert consistency."""
+    """Fail every disk step of ``scenario`` in every mode; assert consistency.
+
+    The real ``fsync`` calls are skipped while it runs (the file descriptor
+    is still checked): what reached the disk is modelled from the steps, not
+    measured, and hundreds of runs would otherwise wait on the test disk.
+    """
+    real_fsync = os.fsync
+
+    def checked_fsync(fd: Any) -> None:
+        os.fstat(fd if isinstance(fd, int) else fd.fileno())
+
+    os.fsync = checked_fsync
+    try:
+        return _run_matrix(workdir, scenario, modes)
+    finally:
+        os.fsync = real_fsync
+
+
+def _run_matrix[S](workdir: Path, scenario: Scenario[S], modes: tuple[str, ...]) -> Matrix[S]:
 
     def fresh(name: str) -> Path:
         root = workdir / name
