@@ -44,6 +44,7 @@ from typing import Any
 
 from . import faults, fs
 from .errors import RecoveryFailed, StateDamaged
+from .locks import StateLock
 
 logger = logging.getLogger(__name__)
 
@@ -65,6 +66,10 @@ class _Part:
     what: str
     check: Callable[[bytes], object] | None
     existed: bool = False
+    #: Makes ``data`` from the file as it is at the commit (:meth:`Transaction.update`).
+    transform: Callable[[bytes | None], bytes] | None = None
+    #: Held from that read until the change is published or rolled back.
+    lock: StateLock | None = None
 
 
 class Transaction:
@@ -119,6 +124,39 @@ class Transaction:
         """
         self._require_open()
         self._parts[target] = _Part(target, self._rel(target), data, mode, what, check)
+
+    def update(
+        self,
+        target: Path,
+        transform: Callable[[bytes | None], bytes],
+        *,
+        what: str,
+        lock: StateLock,
+        mode: int = 0o600,
+        check: Callable[[bytes], object] | None = None,
+    ) -> None:
+        """Give ``target`` the content ``transform(current)`` at commit.
+
+        For a file other writers change too, in parts of their own (issue
+        #1048: ``config.yaml``, whose sections several screens save): the
+        new version is made from the file as it is at the commit, not as it
+        was when the change began, so a part another writer saved in the
+        meantime stays. ``current`` is ``None`` if the file is missing. The
+        commit holds ``lock``, the lock every writer of the file holds while
+        it reads and writes, from that read until the change is published
+        or rolled back. ``transform`` may raise to abort the change.
+        """
+        self._require_open()
+        self._parts[target] = _Part(
+            target,
+            self._rel(target),
+            None,
+            mode,
+            what,
+            check,
+            transform=transform,
+            lock=lock,
+        )
 
     def delete(self, target: Path, *, what: str) -> None:
         """Remove ``target`` at commit."""
@@ -200,10 +238,30 @@ class Transaction:
             return
         parts = list(self._parts.values())
         folders = _folders(p.target for p in parts)
+        self._publish(parts, folders)
+        self._state = "committed"
+        self._clean_up(parts, folders)
+        for action in self._on_commit:
+            action()
+
+    def _publish(self, parts: list[_Part], folders: list[Path]) -> None:
+        """Steps 1-5 of the module docstring; any failure rolls back.
+
+        The locks of :meth:`update`'s parts are held throughout, the
+        rollback included. The commit blocks on them as it blocks on its
+        own disk writes: their other holders only read and write one file.
+        """
+        locks = sorted({p.lock for p in parts if p.lock is not None}, key=lambda lock: lock.key)
+        held: list[StateLock] = []
         try:
+            for lock in locks:
+                lock.acquire()
+                held.append(lock)
             for part in parts:
                 fs.ensure_dir(part.target.parent)
                 part.existed = fs.require_file_or_missing(part.target, part.what)
+                if part.transform is not None:
+                    part.data = part.transform(fs.read_bytes(part.target, part.what))
             self._write_journal("prepared", parts)
             for part in parts:
                 if part.data is None:
@@ -235,10 +293,9 @@ class Transaction:
         except BaseException:
             self._roll_back()
             raise
-        self._state = "committed"
-        self._clean_up(parts, folders)
-        for action in self._on_commit:
-            action()
+        finally:
+            for lock in reversed(held):
+                lock.release()
 
     def _clean_up(self, parts: list[_Part], folders: list[Path]) -> None:
         """Drop the kept versions, then the journal; a committed journal
@@ -320,6 +377,7 @@ def _undo_files(root: Path, txid: str, parts: list[tuple[Path, bool]]) -> None:
         elif fs.kind_of(target) == "file":
             fs.remove(target)
         fs.remove(fs.staged_name(target, txid))
+        fs.remove(fs.old_staged_name(old))
     for folder in folders:
         if folder.is_dir():
             fs.fsync_dir(folder)
@@ -355,6 +413,7 @@ def recover(root: Path, handlers: Mapping[str, UndoHandler] | None = None) -> li
             if body["state"] == "committed":
                 for target, _existed in parts:
                     fs.remove(fs.old_name(target, txid))
+                    fs.remove(fs.old_staged_name(fs.old_name(target, txid)))
                     fs.remove(fs.staged_name(target, txid))
             else:
                 _undo_files(root, txid, parts)

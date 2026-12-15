@@ -122,7 +122,13 @@ describe("signing in to an outside server (SPEC-706)", () => {
     });
     fireEvent.click(within(dialog).getByRole("button", { name: "Continue to sign-in" }));
 
-    await waitFor(() => expect(start).toHaveBeenCalledWith("notes", ["notes:read", "tags:read"]));
+    // The issuer the dialog showed goes along: the hub refuses another one.
+    await waitFor(() =>
+      expect(start).toHaveBeenCalledWith("notes", ["notes:read", "tags:read"], {
+        issuer: OPTIONS.issuer,
+        resource: OPTIONS.resource,
+      }),
+    );
     const link = await within(dialog).findByRole("link", { name: "Open the sign-in page" });
     expect(link).toHaveAttribute("href", AUTHORIZE);
     expect(link).toHaveAttribute("target", "_blank");
@@ -227,7 +233,12 @@ describe("signing in to an outside server (SPEC-706)", () => {
     fireEvent.change(within(dialog).getByLabelText("Client ID"), { target: { value: " my-id " } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Save client" }));
 
-    await waitFor(() => expect(save).toHaveBeenCalledWith("notes", "my-id", null));
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith("notes", "my-id", null, {
+        issuer: OPTIONS.issuer,
+        resource: OPTIONS.resource,
+      }),
+    );
     expect(
       await within(dialog).findByText(/signs in with the client you registered/i),
     ).toBeInTheDocument();
@@ -256,11 +267,100 @@ describe("signing in to an outside server (SPEC-706)", () => {
     );
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
 
-    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    // Both hold a sign-in, so both offer to end it; Other comes second.
+    const signOuts = screen.getAllByRole("button", { name: "Sign out" });
+    expect(signOuts).toHaveLength(2);
+    fireEvent.click(signOuts[1]);
     const confirm = await screen.findByRole("dialog", { name: "Sign out of Other?" });
     expect(signOut).not.toHaveBeenCalled();
     fireEvent.click(within(confirm).getByRole("button", { name: "Sign out" }));
     await waitFor(() => expect(signOut).toHaveBeenCalledWith("other"));
+  });
+
+  it("offers to sign out while a server asks for more access", async () => {
+    mockPage([
+      {
+        ...NOTES,
+        sign_in: { ...SIGNED_IN, state: "step_up_needed", step_up_scopes: ["notes:write"] },
+      },
+    ]);
+    const signOut = vi.spyOn(api, "signOutOfUpstream").mockResolvedValue();
+
+    mount();
+    expect(await screen.findByText("Asks for more access")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    const confirm = await screen.findByRole("dialog", { name: "Sign out of Notes?" });
+    fireEvent.click(within(confirm).getByRole("button", { name: "Sign out" }));
+    await waitFor(() => expect(signOut).toHaveBeenCalledWith("notes"));
+  });
+
+  it("shows where a server signs in now when it changed after the dialog opened", async () => {
+    mockPage([NOTES]);
+    const moved = { ...OPTIONS, issuer: "https://other.example.net" };
+    const options = vi
+      .spyOn(api, "getUpstreamSignInOptions")
+      .mockResolvedValueOnce(OPTIONS)
+      .mockResolvedValue(moved);
+    const start = vi.spyOn(api, "startUpstreamSignIn").mockRejectedValueOnce(
+      new ApiError("/api/gateway/upstreams/notes/sign-in/start", 409, {
+        detail: "https://notes.example.com/mcp now signs in at https://other.example.net",
+      }),
+    );
+
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Sign in" }));
+    const dialog = await screen.findByRole("dialog", { name: "Sign in to Notes" });
+    fireEvent.click(await within(dialog).findByRole("button", { name: "Continue to sign-in" }));
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(/now signs in at/);
+    await waitFor(() => expect(options).toHaveBeenCalledTimes(2));
+    expect(await within(dialog).findByText(moved.issuer)).toBeInTheDocument();
+    // Nothing started: the owner confirms the new issuer by starting again.
+    expect(within(dialog).queryByRole("link", { name: "Open the sign-in page" })).toBeNull();
+    start.mockResolvedValue({
+      authorization_url: AUTHORIZE,
+      redirect_uri: OPTIONS.redirect_uri,
+      paste_address: true,
+      expires_at: 0,
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Continue to sign-in" }));
+    await waitFor(() =>
+      expect(start).toHaveBeenLastCalledWith("notes", ["notes:read", "notes:write"], {
+        issuer: moved.issuer,
+        resource: moved.resource,
+      }),
+    );
+  });
+
+  it("shows where a server signs in now when saving a client meets a change", async () => {
+    mockPage([NOTES]);
+    const moved: UpstreamSignInOptions = {
+      ...OPTIONS,
+      issuer: "https://other.example.net",
+      registration: "dynamic",
+    };
+    const options = vi
+      .spyOn(api, "getUpstreamSignInOptions")
+      .mockResolvedValueOnce({ ...OPTIONS, registration: "needs-client" })
+      .mockResolvedValue(moved);
+    vi.spyOn(api, "setUpstreamSignInClient").mockRejectedValue(
+      new ApiError("/api/gateway/upstreams/notes/sign-in/client", 409, {
+        detail: "https://notes.example.com/mcp now signs in at https://other.example.net",
+      }),
+    );
+
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Sign in" }));
+    const dialog = await screen.findByRole("dialog", { name: "Sign in to Notes" });
+    fireEvent.change(await within(dialog).findByLabelText("Client ID"), {
+      target: { value: "my-id" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save client" }));
+
+    await waitFor(() => expect(options).toHaveBeenCalledTimes(2));
+    expect(await within(dialog).findByText(moved.issuer)).toBeInTheDocument();
+    // The message stays although the client form is gone with the new answer.
+    expect(within(dialog).getByRole("alert")).toHaveTextContent(/now signs in at/);
   });
 
   it("lists a server connected by hand that needs a sign-in", async () => {

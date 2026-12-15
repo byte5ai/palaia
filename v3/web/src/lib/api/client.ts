@@ -693,6 +693,10 @@ export interface UpstreamSignInOptions {
   paste_address: boolean;
 }
 
+/** The issuer and resource from `UpstreamSignInOptions` the owner saw and
+ * confirms by starting a sign-in or saving a client. */
+export type UpstreamSignInSeen = Pick<UpstreamSignInOptions, "issuer" | "resource">;
+
 /** `palaia_hub.upstream.oauth_api.SignInStartOut`. */
 export interface UpstreamSignInStart {
   authorization_url: string;
@@ -2106,18 +2110,29 @@ export const api = {
     getJson<UpstreamSignIn>(`/api/gateway/upstreams/${seg(key)}/sign-in`),
   getUpstreamSignInOptions: (key: string) =>
     postJson<UpstreamSignInOptions>(`/api/gateway/upstreams/${seg(key)}/sign-in/options`, {}),
-  startUpstreamSignIn: (key: string, scopes: string[]) =>
+  /** `seen` is the issuer and resource the owner was shown: the hub refuses
+   * with a 409 when the server now names another. */
+  startUpstreamSignIn: (key: string, scopes: string[], seen: UpstreamSignInSeen) =>
     postJson<UpstreamSignInStart>(`/api/gateway/upstreams/${seg(key)}/sign-in/start`, {
       scopes,
+      issuer: seen.issuer,
+      resource: seen.resource,
     }),
   completeUpstreamSignIn: (key: string, address: string) =>
     postJson<UpstreamSignIn>(`/api/gateway/upstreams/${seg(key)}/sign-in/complete`, {
       address,
     }),
-  setUpstreamSignInClient: (key: string, clientId: string, clientSecret: string | null) =>
+  setUpstreamSignInClient: (
+    key: string,
+    clientId: string,
+    clientSecret: string | null,
+    seen: UpstreamSignInSeen,
+  ) =>
     putJson<UpstreamSignIn>(`/api/gateway/upstreams/${seg(key)}/sign-in/client`, {
       client_id: clientId,
       client_secret: clientSecret,
+      issuer: seen.issuer,
+      resource: seen.resource,
     }),
   removeUpstreamSignInClient: (key: string) =>
     deleteRequest(`/api/gateway/upstreams/${seg(key)}/sign-in/client`),

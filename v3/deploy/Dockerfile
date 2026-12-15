@@ -19,7 +19,7 @@
 # Runs as a non-root user. No embedding models are baked in: they download
 # on first use into the PALAIA_HOME volume (see v3/deploy/README.md).
 #
-# Base images (`node:26-slim`, `python:3.12-slim`, `uv:0.8`) are pinned by
+# Base images (`node:26-slim`, `python:3.12.14-slim`, `uv:0.8`) are pinned by
 # tag AND digest (issue #400): the tag stays for readability, the `@sha256:`
 # freezes the exact image so a rebuild is reproducible and cannot silently
 # pull a re-tagged layer. .github/dependabot.yml watches this directory, so
@@ -61,7 +61,7 @@ RUN npm run build
 # ---------------------------------------------------------------------------
 # Stage 2: hub build (uv-managed venv, no dev dependencies)
 # ---------------------------------------------------------------------------
-FROM python:3.12-slim@sha256:2f17fc044b579bab302c2e8054d3a686e2cb9a83de48e70534b94cd8ebbe06a9 AS hub-build
+FROM python:3.12.14-slim@sha256:f77ac9e44ae96ef2c90b8053ea08c31f8be030f824196b0ae4db6d462c84e51f AS hub-build
 COPY --from=ghcr.io/astral-sh/uv:0.8@sha256:1d31be550ff927957472b2a491dc3de1ea9b5c2d319a9cea5b6a48021e2990a6 /uv /uvx /usr/local/bin/
 WORKDIR /src
 # The venv's console-script shebangs and the python symlink embed the path
@@ -84,6 +84,10 @@ COPY v3/sdk/pyproject.toml ./sdk/pyproject.toml
 # installed outside the lockfile; the CI batch audits exactly these extras.
 RUN uv sync --frozen --no-dev --no-editable --package palaia --extra embeddings --extra mdns --no-install-project
 COPY v3/server/ ./server/
+# about_palaia (issue #746) answers from the docs of this very build: the wheel
+# packs the docs site's page sources (force-include in server/pyproject.toml),
+# which it finds at ../site/docs from the server folder.
+COPY v3/site/docs/src/content/docs/ ./site/docs/src/content/docs/
 RUN uv sync --frozen --no-dev --no-editable --package palaia --extra embeddings --extra mdns
 
 # ---------------------------------------------------------------------------
@@ -113,7 +117,7 @@ FROM node:26-slim@sha256:ec7758ee051e457b468b32bde57b0879010b325bb9862718e961522
 # ---------------------------------------------------------------------------
 # Stage 4: runtime
 # ---------------------------------------------------------------------------
-FROM python:3.12-slim@sha256:2f17fc044b579bab302c2e8054d3a686e2cb9a83de48e70534b94cd8ebbe06a9 AS runtime
+FROM python:3.12.14-slim@sha256:f77ac9e44ae96ef2c90b8053ea08c31f8be030f824196b0ae4db6d462c84e51f AS runtime
 
 # nginx: single public entry point (static dashboard + reverse proxy to the
 # hub's internal port). curl: used by the HEALTHCHECK below. gettext-base:

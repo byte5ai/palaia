@@ -56,7 +56,7 @@ from urllib.parse import urlsplit
 
 from .events.schema import HubEventHook
 from .security.files import FILE_MODE, enforce_private_mode
-from .startup import report_problem
+from .startup import BACKUPS_PAGE, report_problem
 from .state import StateError, StateFile
 from .upstream.secrets import LEGACY_PUSH_PREFIX, SecretStore, SecretStoreError
 
@@ -726,24 +726,55 @@ class VaultRemotes:
             logger.exception("could not publish %s for vault %r", event, data.get("vault"))
 
     def _load(self) -> None:
-        """Read the settings, then move rc15 push tokens to their own table."""
+        """Read the settings, then move rc15 push tokens to their own table.
+
+        An rc15 secret ``vault-remote.<vault>`` is held for the owner unless
+        the settings, read successfully, say it is not undecided (#1048):
+        unreadable settings hold every such name, and a move that did not
+        finish holds every one it had not settled yet.
+        """
         try:
             with self._state.lock:
                 self._state.sweep()
                 self._saved = self._state.load()
         except StateError as exc:
             # Damaged or unreadable: nothing is pushed, and nothing written
-            # over the file, until it is fixed (SPEC-707).
+            # over the file, until it is fixed (SPEC-707). Which old push
+            # tokens the owner gave to a connector is unknown: hold them all.
             self.problem = str(exc)
             logger.error("%s", exc)
             report_problem(str(exc))
+            self._hold_undecided(None)
             return
         try:
             enforce_private_mode(self._path, FILE_MODE) if self._path.exists() else None
             self._migrate_legacy_tokens()
         except (VaultRemoteError, SecretStoreError, OSError, sqlite3.Error) as exc:
             logger.error("could not move the vault push tokens to their own store yet: %s", exc)
-        self._secrets.hold(self._saved.held)
+        self._hold_undecided(self._saved)
+
+    def _hold_undecided(self, saved: _Saved | None) -> None:
+        """Hold every rc15 push-token name ``saved`` does not settle.
+
+        ``saved`` ``None`` (the settings could not be read) settles none.
+        Otherwise a name is settled when the owner gave it to a connector
+        (``released``), or no push names its vault, so it never was a push
+        token; one the move made a push token is gone from the store.
+        """
+        held = set(saved.held) if saved is not None else set()
+        try:
+            names = [info.name for info in self._secrets.names()]
+        except (SecretStoreError, sqlite3.Error) as exc:
+            logger.error("could not list the secrets to hold old push tokens: %s", exc)
+            names = []
+        for name in names:
+            if not name.startswith(SECRET_PREFIX):
+                continue
+            if saved is None or (
+                name not in saved.released and name[len(SECRET_PREFIX) :] in saved.remotes
+            ):
+                held.add(name)
+        self._secrets.hold(held)
 
     def _migrate_legacy_tokens(self) -> None:
         """#986: an rc15 ``vault-remote.<vault>`` secret becomes the push's
@@ -768,7 +799,8 @@ class VaultRemotes:
                     report_problem(
                         f"The secret {name!r} is named by an external server or bot and was "
                         f"also the access token of vault {vault!r}'s git push. palaia uses it "
-                        "for neither until you decide. Fix: open Backups and say what it is."
+                        "for neither until you decide. Fix: open Backups and say what it is.",
+                        page=BACKUPS_PAGE,
                     )
                     continue
                 if remote.token_id is None:
