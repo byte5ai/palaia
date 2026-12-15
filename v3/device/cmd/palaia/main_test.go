@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"bytes"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -173,6 +175,76 @@ func TestSignoutRevokesTheKeyOnTheHub(t *testing.T) {
 	if code == 0 || !strings.Contains(out, "401") {
 		t.Errorf("a signed-out key still works: %d\n%s", code, out)
 	}
+}
+
+// Issue #934: `palaia signout` says the device is signed out only when the
+// hub no longer accepts its key. Whatever keeps it from telling the hub
+// leaves everything in place, so a retry or --local after removing the
+// device in the dashboard can finish the job.
+func TestSignoutNeverClaimsARevocationThatDidNotHappen(t *testing.T) {
+	keyFile := func(d *dev) string { return filepath.Join(d.cfg, "device-key") }
+	signedInTo := func(t *testing.T) (*dev, *fakehub.Hub, string) {
+		h := hubWithCredential(t)
+		d := newDev(t)
+		if out, code := d.signin(t, h, true); code != 0 {
+			t.Fatal(out)
+		}
+		key, err := os.ReadFile(keyFile(d))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d, h, strings.TrimSpace(string(key))
+	}
+	unchanged := func(t *testing.T, d *dev, h *fakehub.Hub, key, out string, code int) {
+		t.Helper()
+		if code == 0 || strings.Contains(out, "is signed out") || !strings.Contains(out, "still accepts") {
+			t.Errorf("exit %d, claimed or unclear:\n%s", code, out)
+		}
+		if _, err := os.Stat(filepath.Join(d.cfg, "device.json")); err != nil {
+			t.Errorf("the sign-in record is gone: %v", err)
+		}
+		if h != nil && !h.Active(key) {
+			t.Error("the hub revoked the key after all")
+		}
+	}
+
+	t.Run("hub unreachable", func(t *testing.T) {
+		d, h, key := signedInTo(t)
+		h.Close()
+		out, code := d.out(t, "signout")
+		unchanged(t, d, nil, key, out, code)
+		if _, err := os.Stat(keyFile(d)); err != nil {
+			t.Errorf("the key was removed although the hub was not told: %v", err)
+		}
+	})
+
+	t.Run("a 401 from something other than the hub", func(t *testing.T) {
+		d, h, key := signedInTo(t)
+		stranger := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Error(w, "proxy authentication required", http.StatusUnauthorized)
+		}))
+		t.Cleanup(stranger.Close)
+		record := `{"hub":"` + stranger.URL + `","name":"laptop","key_store":"file"}`
+		if err := os.WriteFile(filepath.Join(d.cfg, "device.json"), []byte(record), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		out, code := d.out(t, "signout")
+		unchanged(t, d, h, key, out, code)
+	})
+
+	t.Run("key already gone", func(t *testing.T) {
+		d, h, key := signedInTo(t)
+		if err := os.Remove(keyFile(d)); err != nil {
+			t.Fatal(err)
+		}
+		out, code := d.out(t, "signout")
+		if code == 0 || !strings.Contains(out, "may still accept it") || !strings.Contains(out, "under Devices") {
+			t.Errorf("exit %d:\n%s", code, out)
+		}
+		if !h.Active(key) {
+			t.Error("the fake hub revoked a key it was never sent")
+		}
+	})
 }
 
 func TestADeniedSigninStoresNothing(t *testing.T) {
