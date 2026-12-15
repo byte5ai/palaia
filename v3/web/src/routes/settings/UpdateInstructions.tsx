@@ -9,33 +9,27 @@ import { CopyIcon } from "../../shell/icons";
 import { updatesMessages } from "./Updates.messages";
 
 /**
- * Where this install has no update button: the hub's plain words, the one
+ * Where this install has no update button: the hub's plain words, the
  * command that installs the update here with a copy button, and the update
  * guide — the only action when palaia doesn't know how it was installed.
+ * Several commands are steps to run one after the other, each with its own
+ * copy button (issue 881): the next one only once the one before worked.
  */
 export function UpdateInstructions({ guidance }: { guidance: UpdateGuidance }) {
   const t = useMessages(updatesMessages);
-  const copy = useCopy();
-  const code = useRef<HTMLElement>(null);
-  const command = guidance.commands.join("\n");
+  const steps = guidance.commands;
   return (
     <div className="stack stack--2">
       <p>{guidance.message}</p>
-      {command ? (
-        <div className="snippet snippet--wrap">
-          <code ref={code}>{command}</code>
-          <Button
-            size="sm"
-            title={t.copyTitle}
-            aria-label={t.copyTitle}
-            onClick={() => {
-              void copy(command, { copied: t.copied, failed: t.copyFailed, select: code.current });
-            }}
-          >
-            <CopyIcon className="icon--sm" />
-            {t.copy}
-          </Button>
-        </div>
+      {steps.length === 1 ? <CommandSnippet command={steps[0]} label={t.copyTitle} /> : null}
+      {steps.length > 1 ? (
+        <ol className="stack stack--2">
+          {steps.map((command, index) => (
+            <li key={command}>
+              <CommandSnippet command={command} label={t.copyStepTitle(index + 1)} />
+            </li>
+          ))}
+        </ol>
       ) : null}
       {guidance.kind === "link" ? (
         <div>
@@ -55,6 +49,28 @@ export function UpdateInstructions({ guidance }: { guidance: UpdateGuidance }) {
           </a>
         </p>
       )}
+    </div>
+  );
+}
+
+function CommandSnippet({ command, label }: { command: string; label: string }) {
+  const t = useMessages(updatesMessages);
+  const copy = useCopy();
+  const code = useRef<HTMLElement>(null);
+  return (
+    <div className="snippet snippet--wrap">
+      <code ref={code}>{command}</code>
+      <Button
+        size="sm"
+        title={label}
+        aria-label={label}
+        onClick={() => {
+          void copy(command, { copied: t.copied, failed: t.copyFailed, select: code.current });
+        }}
+      >
+        <CopyIcon className="icon--sm" />
+        {t.copy}
+      </Button>
     </div>
   );
 }

@@ -95,7 +95,13 @@ class HonchoSource:
                 return 100
             if kind == "conclusions":
                 assert isinstance(document, dict)
-                if any(entry.get("level") in _LEVELS for entry in document["items"]):
+                # Only a conclusion's level counts: an entry may be anything
+                # (null, a number) and is skipped when mapped (issue #929).
+                if any(
+                    entry.get("level") in _LEVELS
+                    for entry in document["items"]
+                    if _is_conclusion(entry)
+                ):
                     return 100
                 return 50
         return 0

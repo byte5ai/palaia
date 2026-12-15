@@ -336,6 +336,7 @@ that is:
 
 ```bash
 docker pull ghcr.io/byte5ai/palaia:stable
+# only once the download worked:
 docker rm -f palaia palaia-addons
 # then both `docker run` commands from the README's Quickstart, unchanged
 ```
