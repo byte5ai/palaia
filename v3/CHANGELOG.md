@@ -42,6 +42,21 @@ capability a user would notice.
   are two memories, and each link reaches the one it names; a link in an
   indented code block stays as written. (#913)
 
+### Install and update
+
+- **Add-ons count as ready only once they can run.** The add-on helper
+  opens its connection only after Docker answered it, so an install or
+  update no longer reports success while add-ons cannot start. (#879)
+- **A Tailscale login finished at the last moment stays.** When the login
+  on the setup page finished just as the page ended, palaia could log the
+  new account out again; it now keeps it and continues. (#879)
+- **The other name palaia suggests is always free.** With palaia2 to
+  palaia9 all taken, the suggested name was palaia9 again; it is now the
+  next free one. (#879)
+- **Firewall rules loaded by hand count.** The check no longer calls a
+  server new when firewall rules are in effect that neither ufw, Docker nor
+  Tailscale set, or when nftables runs without starting at boot. (#932)
+
 ## 3.0.0-rc16 — 2026-12-12 (release candidate)
 
 Keep the API keys your AI apps and scripts need in palaia, which adds them

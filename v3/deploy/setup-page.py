@@ -242,6 +242,19 @@ def saved_profiles(sockets):
     return {str(p.get("ID")) for p in profiles if isinstance(p, dict) and p.get("ID")}
 
 
+def current_profile(sockets):
+    """The ID of the profile tailscaled uses now ("" for a new one whose
+    login has not finished), or None when it does not say."""
+    answer = local_api("GET", "/localapi/v0/profiles/current", sockets)
+    if not answer or answer[0] != 200:
+        return None
+    try:
+        profile = json.loads(answer[1])
+    except ValueError:
+        return None
+    return str(profile.get("ID") or "") if isinstance(profile, dict) else None
+
+
 def login_waits():
     """Does a Tailscale login wait for someone at Tailscale? None when
     tailscaled does not answer."""
@@ -258,13 +271,34 @@ def stop_pending_login(sockets, profiles_before):
     as #732 decided: tailscaled is switched back to it, and its tailnet
     address is returned. None otherwise."""
     if tailscale_json("status").get("HaveNodeKey"):
-        # A login of an account this server had before: it has a node key,
-        # and `tailscale logout` ends that one.
-        try:
-            subprocess.run(["tailscale", "logout"], capture_output=True, timeout=30, check=False)
-        except (OSError, subprocess.TimeoutExpired):
-            log("could not reset the pending Tailscale login — run 'tailscale logout'.")
-        return None
+        current = current_profile(sockets)
+        if current and profiles_before is not None and current in profiles_before:
+            # A login of an account this server had before: it has a node
+            # key, and `tailscale logout` ends that one. Unless it finished
+            # after the page's last look: then the server is on the tailnet.
+            ip = tailnet_ip()
+            if ip:
+                return ip
+            try:
+                subprocess.run(
+                    ["tailscale", "logout"], capture_output=True, timeout=30, check=False
+                )
+            except (OSError, subprocess.TimeoutExpired):
+                log("could not reset the pending Tailscale login — run 'tailscale logout'.")
+            return None
+        if current and profiles_before is not None:
+            # A node key in a profile that was not there when the page
+            # opened: the page's own login finished after its last look
+            # (review of rc16, #879). It counts, as #732 decided; a logout
+            # would delete it.
+            for _ in range(15):
+                ip = tailnet_ip()
+                if ip:
+                    return ip
+                time.sleep(1)
+            return None
+        # Which profile holds the key is not known: end the login below,
+        # which logs nothing out.
     answer = local_api("PUT", "/localapi/v0/profiles/", sockets)
     if answer and 200 <= answer[0] < 300:
         new = (saved_profiles(sockets) or set()) - (profiles_before or set())
