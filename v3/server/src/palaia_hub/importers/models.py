@@ -85,6 +85,12 @@ class ImportOptions:
     #: otherwise"). ``None`` keeps the source's default.
     destination: Destination | None = None
     extra: Mapping[str, str] = field(default_factory=dict)
+    #: The files of the import the loader could not read (over a cap, not
+    #: text), path -> reason. Set by the import core, not by the user: a
+    #: source whose note needs another file (a Notion database page needs
+    #: its CSV) holds that note back instead of writing it incomplete (rc16
+    #: review, issue #880).
+    unread: Mapping[str, str] = field(default_factory=dict)
 
 
 ImportOutcome = Literal["created", "already-imported", "skipped"]

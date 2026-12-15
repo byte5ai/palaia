@@ -42,6 +42,7 @@ from palaia_hub.vault import frontmatter as fm
 
 from .compose import build_item
 from .items import SourceItem, path_sort_key
+from .markup import outside_spans
 from .models import Destination, ImportOptions, MappedNote, SkippedItem
 from .timestamps import SourceTimes, source_times
 
@@ -501,6 +502,31 @@ def code_free_lines(text: str) -> Iterator[str]:
             yield line
 
 
+def outside_fenced_code(text: str, transform: Callable[[str], str]) -> str:
+    """``text`` with ``transform`` applied to every part of a line outside
+    code: fenced blocks as :func:`rewrite_links` reads them (CommonMark's
+    container rules, :class:`_FenceTracker`: a fence opened in a list item
+    ends with the item) and inline code spans pass unchanged, read as
+    :func:`markup.outside_code` reads them."""
+    out: list[str] = []
+    segment: list[str] = []
+    tracker = _FenceTracker()
+
+    def flush() -> None:
+        if segment:
+            out.append(outside_spans("\n".join(segment), transform))
+            segment.clear()
+
+    for line in text.split("\n"):
+        if tracker.in_code(line):
+            flush()
+            out.append(line)
+        else:
+            segment.append(line)
+    flush()
+    return "\n".join(out)
+
+
 def _mask_code(line: str) -> str:
     return _INLINE_CODE_RE.sub(lambda match: " " * len(match.group(0)), line)
 
@@ -863,6 +889,7 @@ __all__ = [
     "normalized_text",
     "plain_value",
     "read_note",
+    "outside_fenced_code",
     "rewrite_links",
     "short_hash",
     "shown_folder",
