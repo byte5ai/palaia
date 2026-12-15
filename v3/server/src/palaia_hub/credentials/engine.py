@@ -249,9 +249,11 @@ class TestSeam:
     and certificate check) and in the ``Host`` header; these stand-ins are
     not address-checked. ``resolve`` answers DNS for the hosts it names, as
     ``(address, port)`` pairs that are checked like a real resolver's
-    answers. ``extra_ca_file`` is trusted next to the system's CAs. Together
-    they let end-to-end tests run against a local fake API with a real
-    certificate, without DNS or the internet.
+    answers. ``extra_ca_file`` is trusted next to the system's CAs. ``proxy``
+    is the outbound proxy a test hub uses in place of the environment's
+    (which a test hub ignores). Together they let end-to-end tests run
+    against a local fake API with a real certificate, without DNS or the
+    internet.
 
     Only code passes one in: the tests, and the test entry point
     ``server/tests/credentials/seam_hub.py`` through
@@ -264,6 +266,7 @@ class TestSeam:
     host_overrides: Mapping[str, str] = field(default_factory=dict)
     resolve: Mapping[str, Resolved] = field(default_factory=dict)
     extra_ca_file: Path | None = None
+    proxy: str | None = None
 
 
 @dataclass(slots=True)
@@ -579,16 +582,29 @@ class GatewayEngine:
                 return list(seam.resolve[host])
             return await system_resolve(host, port)
 
-        backend = CheckedBackend(
-            allow_private=allow_private,
-            resolve=resolve,
-            trusted=seam.host_overrides if seam is not None else None,
-        )
+        def backend(proxy: httpx.Proxy | None = None) -> CheckedBackend:
+            return CheckedBackend(
+                allow_private=allow_private,
+                resolve=resolve,
+                trusted=seam.host_overrides if seam is not None else None,
+                proxy=proxy,
+                proxy_ssl_context=httpx.create_ssl_context(trust_env=True),
+            )
+
+        # The outbound proxy of the hub's environment, tunnelled to checked
+        # addresses only (issue #1045); a test hub uses only its seam's.
+        mounts: dict[str, httpx.AsyncBaseTransport | None] | None
+        if seam is None:
+            mounts = environment_proxy_mounts(verify, backend)
+        elif seam.proxy is not None:
+            mounts = {
+                "all://": CheckedTransport(verify=verify, backend=backend(httpx.Proxy(seam.proxy)))
+            }
+        else:
+            mounts = None
         return httpx.AsyncClient(
-            transport=CheckedTransport(verify=verify, backend=backend),
-            # The outbound proxy of the hub's environment, as before; a test
-            # hub never uses one.
-            mounts=environment_proxy_mounts(verify) if seam is None else None,
+            transport=CheckedTransport(verify=verify, backend=backend()),
+            mounts=mounts,
             # One client serves every caller and credential: a provider's
             # Set-Cookie kept here would ride along on the next caller's
             # request. Cookies stay between a caller and the provider.
@@ -781,11 +797,14 @@ class GatewayEngine:
             self._record_refusal(caller, method, target, refusal, started)
             raise
         masker = masker_for(chosen, values)
+        # The headers the service's ``Connection`` names were meant for its
+        # hop to the hub, like those on the way out (issue #1045).
+        named = _connection_named(response.headers.multi_items())
         back: list[tuple[str, str]] = []
         for name, value in response.headers.multi_items():
             lowered = name.lower()
             if (
-                lowered in HOP_BY_HOP - {"content-length"}
+                (lowered in HOP_BY_HOP - {"content-length"} or lowered in named)
                 or lowered.startswith(_RESERVED_PREFIX)
                 or (encoded and lowered in _FRAMING_HEADERS)
                 or masker.in_name(name)
@@ -913,6 +932,17 @@ class GatewayEngine:
                     "upstream_tls",
                     f"{target.host} did not present a valid certificate, so the credential "
                     "was not sent.",
+                )
+            elif isinstance(exc, httpx.ProxyError):
+                code, message = (
+                    "upstream_unreachable",
+                    f"{target.host} could not be reached through the hub's outbound proxy."
+                    + (
+                        ""
+                        if credential.binding.private_network
+                        else " palaia asks the proxy for the address it checked, not the name, "
+                        "and a proxy that allows only names refuses that."
+                    ),
                 )
             else:
                 code, message = (
@@ -1058,6 +1088,21 @@ async def _counted(
         yield chunk
 
 
+def _connection_named(headers: Iterable[tuple[str, str]]) -> set[str]:
+    """The header names every ``Connection`` header lists, lower-cased.
+
+    All of them: a message may carry several ``Connection`` lines, and each
+    may list several names.
+    """
+    return {
+        token.strip().lower()
+        for name, value in headers
+        if name.lower() == "connection"
+        for token in value.split(",")
+        if token.strip()
+    }
+
+
 def _insert(
     credential: Credential,
     values: Mapping[str, str],
@@ -1073,13 +1118,7 @@ def _insert(
     forms = credential.binding.headers
     form_names = {h.name.lower() for h in forms}
     present = {name.lower() for name, _ in headers} & form_names
-    named = {
-        token.strip().lower()
-        for name, value in headers
-        if name.lower() == "connection"
-        for token in value.split(",")
-        if token.strip()
-    }
+    named = _connection_named(headers)
     out = [
         (name, value)
         for name, value in headers
