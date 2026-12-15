@@ -60,6 +60,7 @@ import os
 import sqlite3
 import sys
 import tarfile
+import weakref
 import zipfile
 import zlib
 from collections.abc import Callable, Iterator
@@ -308,11 +309,18 @@ Extract = Callable[[tarfile.TarFile, tarfile.TarInfo], None]
 _NOWHERE = "/nonexistent/palaia-restore-check"
 
 
+#: The kind of each path the members read so far unpack, per archive
+#: (``True`` for a folder), for the check below.
+_KINDS: weakref.WeakKeyDictionary[tarfile.TarFile, dict[str, bool]] = weakref.WeakKeyDictionary()
+
+
 def check_member(tar: tarfile.TarFile, member: tarfile.TarInfo) -> None:
     """Refuse a member ``palaia restore`` would refuse to unpack, without
     unpacking it: what the ``data`` filter refuses (an absolute path, a path
-    or a link out of the folder, a device file), and a hard link to a member
-    that is not before it."""
+    or a link out of the folder, a device file), a hard link to a member
+    that is not before it, and a member that cannot be unpacked where the
+    members before it put something else: below a file, or a file where a
+    folder is or the other way round (#982)."""
     data_filter = getattr(tarfile, "data_filter", None)
     if data_filter is None:
         raise ArchiveDamaged("this Python cannot check what an archive would unpack")
@@ -320,6 +328,19 @@ def check_member(tar: tarfile.TarFile, member: tarfile.TarInfo) -> None:
         data_filter(member, _NOWHERE)
     except tarfile.FilterError as exc:
         raise ArchiveDamaged(f"the archive holds a member that is not restored ({exc})") from exc
+    kinds = _KINDS.setdefault(tar, {})
+    name = os.path.normpath(member.name)
+    parts = name.split("/")
+    for depth in range(1, len(parts)):
+        above = "/".join(parts[:depth])
+        if kinds.get(above) is False:
+            raise ArchiveDamaged(
+                f"the archive holds {member.name} below {above}, which it holds as a file"
+            )
+    earlier = kinds.get(name)
+    if earlier is not None and earlier != member.isdir():
+        raise ArchiveDamaged(f"the archive holds {member.name} as a file and as a folder")
+    kinds[name] = member.isdir()
     if member.islnk():
         target = os.path.normpath(member.linkname)
         members = tar.members  # type: ignore[attr-defined]  # every member read so far
@@ -459,17 +480,38 @@ def writer_encrypts() -> bool:
     )
 
 
+#: What a backup leaves out, relative to the home: the downloaded models
+#: and the search index of each memory (``palaia_hub.backup`` holds the same, a
+#: test keeps them equal). A folder of them is never looked into (#963).
+LEFT_OUT_FOLDERS = ("models/fastembed", "models/huggingface")
+LEFT_OUT_INDEX = ".palaia/index.sqlite3"
+
+
+def _left_out(rel: str) -> bool:
+    if any(rel == f or rel.startswith(f + "/") for f in LEFT_OUT_FOLDERS):
+        return True
+    for suffix in ("", "-wal", "-shm", "-journal"):
+        if rel.endswith(LEFT_OUT_INDEX + suffix):
+            return True
+    return False
+
+
 def unreadable(home: Path) -> Iterator[str]:
     """Every folder under ``home`` that cannot be listed and every file that
-    cannot be opened for reading. Symlinks are not followed, as the backup
-    never follows or stores them."""
+    cannot be opened for reading, but for what a backup leaves out anyway.
+    Symlinks are not followed, as the backup never follows or stores them."""
     errors: list[OSError] = []
-    for dirpath, _dirnames, filenames in os.walk(home, onerror=errors.append, followlinks=False):
+    for dirpath, dirnames, filenames in os.walk(home, onerror=errors.append, followlinks=False):
+        dirnames[:] = [
+            d for d in dirnames if not _left_out(os.path.relpath(os.path.join(dirpath, d), home))
+        ]
         while errors:
             error = errors.pop(0)
             yield f"{error.filename}: {error.strerror}"
         for name in filenames:
             path = os.path.join(dirpath, name)
+            if _left_out(os.path.relpath(path, home)):
+                continue
             try:
                 if os.path.islink(path):
                     continue

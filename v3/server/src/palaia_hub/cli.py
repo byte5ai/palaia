@@ -1122,10 +1122,13 @@ def _backup(out: str | None) -> Path:
         print(f"palaia: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
     target = Path(out) if out else Path.cwd() / plan.filename()
+    # A file the person named is theirs to replace; a timestamped name never
+    # replaces an earlier backup from the same second (#984).
+    named = out is not None and not target.is_dir()
     if target.is_dir():
         target = target / plan.filename()
     target.parent.mkdir(parents=True, exist_ok=True)
-    written = write_archive_file(home, target, mode=0o600, plan=plan)
+    target, written = write_archive_file(home, target, mode=0o600, plan=plan, overwrite=named)
     if plan.encrypted:
         print(
             f"Wrote {target} ({written} bytes), encrypted with your backup password. "

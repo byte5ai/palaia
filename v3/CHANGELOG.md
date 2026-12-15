@@ -197,6 +197,16 @@ capability a user would notice.
 
 ### Fixed
 
+- **Starting fresh never loses data or leaves palaia stopped.** If palaia
+  is started again while `PALAIA_FRESH=1` works, its data is no longer
+  deleted; a backup from the same second is never replaced or removed; and
+  a palaia that was running runs again when the installer is stopped or
+  cannot make its backup folder. Backups no longer stop at an unreadable
+  model folder they leave out anyway, never wait forever on a special file
+  in palaia's data, and a backup's check now refuses what a restore could
+  not unpack. (#952, #963, #977, #982, #983, #984, #985)
+
+
 - **Tool sets change all at once or not at all.** Creating, changing or
   deleting a tool set, and adding a memory, now saves `config.yaml`, the
   record of which tool set is which, the tool set's address and what an
