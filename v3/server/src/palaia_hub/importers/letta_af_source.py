@@ -35,7 +35,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Mapping, Sequence
 from typing import Any
 
-from .api_export import file_stem, is_text, load_json, path_part, without_none
+from .api_export import as_list, file_stem, is_text, load_json, path_part, without_none
 from .compose import build_item
 from .items import SourceItem
 from .models import ImportOptions, MappedNote, SkippedItem
@@ -66,14 +66,14 @@ def _agents(document: Any) -> list[tuple[str, list[Mapping[str, Any]], int]] | N
         for agent in document["agents"]:
             if not isinstance(agent, dict):
                 continue
-            ids = [str(i) for i in agent.get("block_ids") or [] if str(i) in blocks]
+            ids = [str(i) for i in as_list(agent.get("block_ids")) if str(i) in blocks]
             used.update(ids)
             inline: list[Mapping[str, Any]] = [
-                b for b in agent.get("memory_blocks") or [] if isinstance(b, dict)
+                b for b in as_list(agent.get("memory_blocks")) if isinstance(b, dict)
             ]
             name = agent.get("name") if is_text(agent.get("name")) else agent.get("id")
             agents.append(
-                (str(name), [blocks[i] for i in ids] + inline, len(agent.get("messages") or []))
+                (str(name), [blocks[i] for i in ids] + inline, len(as_list(agent.get("messages"))))
             )
         orphans: list[Mapping[str, Any]] = [
             block for key, block in blocks.items() if key not in used
@@ -85,7 +85,7 @@ def _agents(document: Any) -> list[tuple[str, list[Mapping[str, Any]], int]] | N
         blocks_old: list[Mapping[str, Any]] = [
             b for b in document["core_memory"] if isinstance(b, dict)
         ]
-        return [(str(document["name"]), blocks_old, len(document.get("messages") or []))]
+        return [(str(document["name"]), blocks_old, len(as_list(document.get("messages"))))]
     return None
 
 

@@ -88,6 +88,23 @@ capability a user would notice.
   a database page waits for its CSV when the CSV was too large to read.
   (#880)
 - **Logseq block references after a list-item code block resolve.** (#880)
+- **Damaged exports are reported, not a crash.** A JSON file nested
+  thousands of levels deep, a Holographic map with a damaged part, a Honcho
+  file with an empty entry or a field of the wrong type is reported with a
+  reason; records that are no records are named by their place in the file.
+  (#905, #906, #929)
+- **Ended facts stay out without an export date.** Holographic uses the date
+  in its own map; other services skip a fact with an end date when the day
+  of the export is unknown and say how to bring it. (#905, #906)
+- **OpenClaw intents keep who they answer.** An intent limited to one sender
+  says so in the note. The export commands for Honcho, Supermemory and
+  OpenClaw stop after a timeout, and the OpenClaw command no longer shows
+  the Gateway token in the process list. (#905)
+- **Logseq mirror links find renamed files.** `[[Projects/Orion]]` finds the
+  page the mirror saved as `Projects_Orion.md`. (#906)
+- **The Apple Notes export script stops on a failed write** and refuses a
+  folder that holds an earlier export, with the command to run instead.
+  (#906, #927)
 
 - **Imports survive a power cut and a damaged job.** The files of an
   import batch reach the disk before palaia counts the batch, so a power

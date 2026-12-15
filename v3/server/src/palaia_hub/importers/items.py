@@ -46,6 +46,7 @@ memory.
 from __future__ import annotations
 
 import io
+import json
 import os
 import stat
 import struct
@@ -55,7 +56,7 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
-from typing import BinaryIO
+from typing import Any, BinaryIO
 
 from .models import SkippedItem
 
@@ -348,6 +349,32 @@ def _non_text_reason(path: str) -> str:
     if suffix == ".zip":
         return NESTED_ARCHIVE_REASON
     return UNDECODABLE_REASON if suffix in TEXT_SUFFIXES else ATTACHMENT_REASON
+
+
+#: How deep an export's JSON may nest. Real exports stay far below (a Roam
+#: graph's deepest outline, a Letta agent file); a document nested deeper is
+#: refused before a reader walks it (rc16 review, issue #905).
+MAX_JSON_DEPTH = 256
+
+
+def parse_json(text: str) -> Any:
+    """``json.loads(text)``, refusing a document nested deeper than
+    :data:`MAX_JSON_DEPTH` with the same ``ValueError`` as malformed JSON:
+    a small file nested thousands of levels deep otherwise ends the import
+    with a ``RecursionError``."""
+    too_deep = f"JSON nested deeper than {MAX_JSON_DEPTH} levels"
+    try:
+        document = json.loads(text)
+    except RecursionError:
+        raise ValueError(too_deep) from None
+    stack: list[tuple[Any, int]] = [(document, 1)]
+    while stack:
+        value, depth = stack.pop()
+        if depth > MAX_JSON_DEPTH:
+            raise ValueError(too_deep)
+        children = value.values() if isinstance(value, dict) else value
+        stack.extend((child, depth + 1) for child in children if isinstance(child, (dict, list)))
+    return document
 
 
 def make_item(
@@ -929,6 +956,7 @@ def _size(count: int) -> str:
 
 
 __all__ = [
+    "MAX_JSON_DEPTH",
     "ATTACHMENT_REASON",
     "BATCH_LIMITS",
     "BINARY_SUFFIXES",
@@ -960,6 +988,7 @@ __all__ = [
     "items_from_zip",
     "make_item",
     "normalize_item_path",
+    "parse_json",
     "not_text_reason",
     "path_sort_key",
 ]

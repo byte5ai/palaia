@@ -458,3 +458,23 @@ async def test_an_intent_is_imported_once_across_files_and_runs(tmp_path: Path) 
         _items({"renamed.json": answer}), source="openclaw-intents", vault="work"
     )
     assert [item.outcome for item in again.items] == ["already-imported"]
+
+
+@pytest.mark.parametrize("destination", ["capture", "note"])
+def test_an_intent_limited_to_one_sender_keeps_that_limit(destination: str) -> None:
+    """rc16 review (#905): an intent that answers only sender 500100 was
+    imported as if anyone could set it off."""
+    record = _intent("i1", senderScope="500100")
+    options = ImportOptions(destination=destination)  # type: ignore[arg-type]
+    [note] = list(
+        get_source("openclaw-intents").map(_items({"ops.json": _answer(record)}).items, options)
+    )
+    assert isinstance(note, MappedNote)
+    assert "Who: only when sender 500100 writes" in note.body
+    assert note.frontmatter["import"]["sender"] == "500100"
+    [plain] = list(
+        get_source("openclaw-intents").map(
+            _items({"ops.json": _answer(_intent("i2"))}).items, options
+        )
+    )
+    assert isinstance(plain, MappedNote) and "Who:" not in plain.body

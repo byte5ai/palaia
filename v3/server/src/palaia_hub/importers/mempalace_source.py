@@ -57,7 +57,7 @@ from typing import Any
 from palaia_hub.vault import permalink as pl
 
 from .compose import build_item
-from .items import SourceItem
+from .items import SourceItem, parse_json
 from .models import ImportOptions, MappedNote, SkippedItem
 from .timestamps import SourceTimes, source_times
 
@@ -138,7 +138,7 @@ def canonical_name(name: str) -> str:
 def _documents(text: str) -> list[Any]:
     """The JSON values in ``text``: one document, or one per line (JSON-RPC)."""
     try:
-        return [json.loads(text)]
+        return [parse_json(text)]
     except ValueError:
         pass
     documents: list[Any] = []
@@ -146,7 +146,7 @@ def _documents(text: str) -> list[Any]:
         if not line.strip():
             continue
         try:
-            documents.append(json.loads(line))
+            documents.append(parse_json(line))
         except ValueError:
             return []
     return documents
@@ -174,7 +174,7 @@ def _payloads(document: Any, errors: list[str]) -> Iterator[dict[str, Any]]:
         for part in content:
             if isinstance(part, dict) and part.get("type") == "text":
                 try:
-                    inner = json.loads(str(part.get("text", "")))
+                    inner = parse_json(str(part.get("text", "")))
                 except ValueError:
                     continue
                 if isinstance(inner, dict) and isinstance(inner.get("error"), str):
