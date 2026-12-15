@@ -348,6 +348,52 @@ describe("the access key in the snippets (issue 318)", () => {
   });
 });
 
+describe("a downloaded settings file (issue 1059)", () => {
+  function stubFile() {
+    vi.spyOn(api, "listTokens").mockResolvedValue([]);
+    vi.spyOn(api, "createToken").mockResolvedValue(ISSUED);
+    vi.spyOn(api, "listGatewayProfiles").mockRejectedValue(new Error("no gateway"));
+    vi.stubGlobal(
+      "URL",
+      Object.assign(URL, { createObjectURL: () => "blob:test", revokeObjectURL: () => {} }),
+    );
+  }
+
+  it("warns that it replaces the app's whole file", async () => {
+    stubFile();
+    const client: GuidedClient = {
+      ...CLIENT,
+      configFile: (origin, profile, token) => ({
+        ...CLIENT.configFile!(origin, profile, token),
+        target: "~/.gemini/settings.json",
+      }),
+    };
+    mount({ client });
+    fireEvent.click(await screen.findByRole("button", { name: /create access key/i }));
+    await screen.findByText(/^connect /);
+    const options = openMore();
+    expect(within(options).getByRole("link", { name: "Download test.json" })).toBeInTheDocument();
+    expect(
+      within(options).getByText(
+        "This is a complete ~/.gemini/settings.json with only palaia in it. Use it only if " +
+          "that file holds nothing else yet: saved there, it replaces everything in it. " +
+          "Otherwise add the entry above to the file you have.",
+      ),
+    ).toBeInTheDocument();
+    expect(within(options).queryByText(/Save it where/)).toBeNull();
+  });
+
+  it("only says where to save a file that is not a whole copy", async () => {
+    stubFile();
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: /create access key/i }));
+    await screen.findByText(/^connect /);
+    const options = openMore();
+    expect(within(options).getByText("Save it where Test Client reads its settings.")).toBeInTheDocument();
+    expect(within(options).queryByText(/replaces everything/)).toBeNull();
+  });
+});
+
 describe("revoking and replacing (report §5.5)", () => {
   it("revokes every live key of the app after a confirmation, and starts over", async () => {
     const other = { ...KEY, id: "tok_2" };

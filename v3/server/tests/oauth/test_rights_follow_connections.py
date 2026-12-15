@@ -24,7 +24,7 @@ from fastmcp import Client
 
 from palaia_hub.oauth.clients import provision_machine_client
 from palaia_hub.oauth.errors import OAuthError
-from palaia_hub.startup import PROBLEMS
+from palaia_hub.startup import PROBLEM_PAGES, PROBLEMS
 
 from .test_registry_follows_profiles import ISSUER, _hub, _rest, _sign_in, _tools
 
@@ -236,5 +236,8 @@ async def test_grants_from_before_generations_are_taken_over_when_provable(
         assert kept.granted_to("profile", "default", legacy.id)
         lost = store.require("lost")
         assert [g.generation for g in lost.grants] == [None]
-        assert any("lost → other" in p and "Fix:" in p for p in PROBLEMS)
+        (problem,) = [p for p in PROBLEMS if "lost → other" in p]
+        assert "Fix:" in problem
+        # Issue #1058: the dashboard links it to the page that fixes it.
+        assert PROBLEM_PAGES[problem] == "/settings/credentials"
     PROBLEMS.clear()

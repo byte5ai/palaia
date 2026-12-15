@@ -134,11 +134,26 @@ network share, the matching option of the share).
   `-v palaia_home:/data`. Add it again whenever you run that command
   again, after an update too.
 - **Installed with the `get.palaia.ai` line, or the Raspberry Pi image**:
-  palaia starts its container itself, with a fixed set of folders, and does
-  so again on every update. A folder of your own cannot be added there.
-  Run the `docker exec palaia …` command from [Back up](#back-up) instead,
-  by hand or from a timer on the server, and have it write into the
-  folder.
+  palaia has a folder for this already, `/var/lib/palaia/backups/palaia`
+  on the server, which palaia sees as `/backups`. Only palaia's user can
+  write into it. Write `path: /backups` in `config.yaml`; there is nothing
+  to hand over. The folder stays through every update and every new run of
+  the installer. An install made before the folder came gets it with its
+  next update.
+
+  That folder is on the same disk as palaia's data: it protects you from
+  mistakes, not from losing that disk. To put the files on an external
+  drive or a network share instead, mount it at that folder, writable for
+  user ID `1000`, and restart palaia: `docker restart palaia`, or
+  `sudo systemctl restart palaia` on the Pi. Installed under another name
+  with `PALAIA_CONTAINER_NAME`? Then the folder has that name in place of
+  the last `palaia`.
+
+  A Pi written from an image of `3.0.0-rc17` or older does not have the
+  folder, and its updates do not add it: it comes only with a newer Pi
+  image. Until then, run the `docker exec palaia …` command from
+  [Back up](#back-up) there, by hand or from a timer, and have it write
+  into a folder; it does not delete old files the way `keep_last` does.
 
 `config.yaml` is in palaia's data volume, at `/data/config.yaml`. The
 container has no text editor, so copy the file out, edit it, and write it

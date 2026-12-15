@@ -58,6 +58,49 @@ def test_every_step_of_a_change_leaves_before_or_after(tmp_path: Path) -> None:
     assert {o.state == matrix.before for o in matrix.outcomes} == {True, False}
 
 
+def test_without_hard_links_every_step_still_leaves_before_or_after(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Issue #1046: the copy that replaces a hard link never sits half-written
+    under the name a rollback puts back over the intact original."""
+    import errno
+    import os
+
+    def no_links(*_args: object, **_kwargs: object) -> None:
+        raise OSError(errno.EPERM, "no hard links here")
+
+    monkeypatch.setattr(os, "link", no_links)
+    matrix = run_matrix(tmp_path, Scenario(setup=_setup, operation=_change, observe=_observe))
+
+    assert matrix.after["config.yaml"] == b"profiles: [a, b]\n"
+    assert any(step.name == "keep-old" for step in matrix.steps)
+
+
+def test_a_folder_that_cannot_be_opened_for_its_sync_fails_the_change(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Issue #1046: no file descriptor left is an error, not a durable commit."""
+    import errno
+    import os
+
+    _setup(tmp_path)
+    before = _observe(tmp_path)
+    real_open = os.open
+
+    def open_(path: str | Path, flags: int, *args: int, **kwargs: object) -> int:
+        if Path(path).is_dir():
+            raise OSError(errno.EMFILE, "too many open files")
+        return real_open(path, flags, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(os, "open", open_)
+    with pytest.raises(OSError, match="too many open files"):
+        _change(tmp_path)
+    monkeypatch.undo()
+    recover(tmp_path)
+    assert _observe(tmp_path) == before
+    assert not leftovers(tmp_path)
+
+
 def _naive_change(root: Path) -> None:
     # What the hub did before SPEC-707: each file atomic on its own.
     atomic_write_bytes(root / "config.yaml", b"profiles: [a, b]\n")
@@ -197,3 +240,48 @@ def test_the_power_cut_model_keeps_only_what_was_synced(tmp_path: Path) -> None:
     assert (tmp_path / "durable").read_bytes() == b"d"
     assert (tmp_path / "unsynced-entry").read_bytes() == b"a"
     assert not (tmp_path / ".newer").exists()
+
+
+def _update_change(root: Path) -> None:
+    from palaia_hub.state import lock_for
+
+    with Transaction(root, "add profile b, keep the rest") as tx:
+        tx.update(
+            root / "config.yaml",
+            lambda current: (current or b"") + b"telegram: on\n",
+            what="config.yaml",
+            lock=lock_for("test:config"),
+        )
+        tx.write(root / "data/generations.json", b'{"a": 1, "b": 2}', what="the generations")
+
+
+def test_a_part_made_at_the_commit_is_all_or_nothing_too(tmp_path: Path) -> None:
+    """Issue #1048: :meth:`Transaction.update` reads the file at the commit,
+    and the change still leaves the state before or after at every step."""
+    matrix = run_matrix(
+        tmp_path, Scenario(setup=_setup, operation=_update_change, observe=_observe)
+    )
+
+    assert matrix.after["config.yaml"] == b"profiles: [a]\ntelegram: on\n"
+    assert matrix.after["data/generations.json"] == b'{"a": 1, "b": 2}'
+    assert {o.state == matrix.before for o in matrix.outcomes} == {True, False}
+
+
+def test_a_failing_update_rolls_back_and_frees_its_lock(tmp_path: Path) -> None:
+    from palaia_hub.state import lock_for
+
+    _setup(tmp_path)
+    before = _observe(tmp_path)
+    lock = lock_for("test:failing-update")
+
+    def refuse(_current: bytes | None) -> bytes:
+        assert lock.locked()
+        raise StateDamaged(tmp_path / "config.yaml", "config.yaml", "refused")
+
+    with pytest.raises(StateDamaged), Transaction(tmp_path, "refused") as tx:
+        tx.write(tmp_path / "data/new.json", b"new", what="a new file")
+        tx.update(tmp_path / "config.yaml", refuse, what="config.yaml", lock=lock)
+
+    assert not lock.locked()
+    assert _observe(tmp_path) == before
+    assert leftovers(tmp_path) == []

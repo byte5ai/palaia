@@ -180,12 +180,12 @@ export function renderGuidedPage(client, skillSupport, catalog) {
   );
   if (client.configFile && !desktop) {
     const file = client.configFile(PLACEHOLDER_ORIGIN, PLACEHOLDER_PROFILE);
-    // Issue 1053: name the app's real file, and that this copy replaces it.
+    // Issue 1053: name the app's real file, and that this copy replaces it,
+    // in the dashboard's words (issue 1059).
     parts.push(
       "## Or save a file",
       "",
-      `This is a complete \`${file.target}\` with only palaia in it. Use it only if that file holds nothing else yet: ` +
-        "saved there, it replaces everything in it. Otherwise add the entry above to the file you have.",
+      catalog.clientTexts.replacesFile(`\`${file.target}\``),
       "",
       fence(file.mimeType.includes("json") ? "json" : "toml", file.content).trimEnd(),
       "",

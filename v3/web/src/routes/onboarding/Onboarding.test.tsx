@@ -51,6 +51,7 @@ function freshStatus(overrides: Partial<SetupStatus> = {}): SetupStatus {
     client_connected: false,
     first_memory_saved: false,
     problems: [],
+    problem_pages: {},
     ...overrides,
   };
 }
@@ -745,6 +746,38 @@ describe("first-run setup", () => {
       screen.queryByRole("link", { name: "Add to Claude" }),
     ).not.toBeInTheDocument();
   });
+
+  it.each([
+    [false, "Open the file. Claude Desktop shows palaia's address and a new access key."],
+    [true, "Open the file. Claude Desktop shows palaia's address."],
+  ])(
+    "names a new access key for the extension only when it carries one (issue 1059, sign-in %s)",
+    async (signIn, open) => {
+      fakeHub(
+        freshStatus({
+          goal: "private",
+          vaults: ["work"],
+          profiles: ["default"],
+          owner_configured: signIn,
+          sign_in_active: signIn,
+          configured_sign_in: signIn,
+          skipped: signIn ? [] : ["account"],
+        }),
+      );
+      renderWizard();
+
+      await screen.findByRole("heading", { name: /connect your ai app/i });
+      fireEvent.click(
+        screen.getAllByRole("radio").find((r) => /^Claude Desktop/.test(r.textContent ?? ""))!,
+      );
+      expect(await screen.findByText(open)).toBeInTheDocument();
+      if (signIn) {
+        expect(screen.getByText(/a browser window opens/)).toBeInTheDocument();
+      } else {
+        expect(screen.getByText("Click Install.")).toBeInTheDocument();
+      }
+    },
+  );
 
   it("keeps a private hub's cloud apps visible but says what they need", async () => {
     fakeHub(

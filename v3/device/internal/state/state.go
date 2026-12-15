@@ -42,10 +42,42 @@ var ErrNotSignedIn = errors.New("this device is not signed in to palaia")
 //
 // The ".next" names hold a new device CA while it is saved (SPEC-707: the
 // three files are written aside first, then published with ca.json last;
-// see package devca).
+// see package devca). CALock is held while the device CA is recovered,
+// created or published, or removed.
 var ownFiles = []string{
 	"device.json", "device-key", "ca-key.pem", "ca.pem", "ca.json",
-	"ca-key.pem.next", "ca.pem.next", "ca.json.next",
+	"ca-key.pem.next", "ca.pem.next", "ca.json.next", CALock,
+}
+
+// CALock is the lock file of the device CA (issue #1046): two device
+// programs started at once share the three ".next" files, so one must never
+// discard or publish the other's half-written save.
+const CALock = "ca.lock"
+
+// Lock waits until this process holds the lock file name (one of ownFiles)
+// in the folder, which must exist, and returns how to release it. The lock
+// holds across processes and across goroutines alike; a process end
+// releases it.
+func Lock(name string) (func(), error) {
+	if !slices.Contains(ownFiles, name) {
+		return nil, fmt.Errorf("%s is not one of palaia's own files", name)
+	}
+	dir, err := dirPath()
+	if err != nil {
+		return nil, err
+	}
+	f, err := openLock(filepath.Join(dir, name))
+	if err != nil {
+		return nil, fmt.Errorf("cannot open the lock %s: %w", filepath.Join(dir, name), err)
+	}
+	if err := lockFile(f); err != nil {
+		_ = f.Close()
+		return nil, fmt.Errorf("cannot lock %s: %w", filepath.Join(dir, name), err)
+	}
+	return func() {
+		_ = unlockFile(f)
+		_ = f.Close()
+	}, nil
 }
 
 // Fault is a test hook (SPEC-707): when set, it is called before each disk
@@ -288,6 +320,12 @@ func Clear() error {
 		return err
 	}
 	defer d.close()
+	// Not while a device program saves its CA: it would publish what is
+	// removed here. Clear goes ahead without the lock if it cannot be had
+	// (a folder it may not write in), as before.
+	if unlock, err := Lock(CALock); err == nil {
+		defer unlock()
+	}
 	var errs []error
 	for _, name := range []string{"device.json", "ca.pem", "ca-key.pem", "ca.json", "ca-key.pem.next", "ca.pem.next", "ca.json.next"} {
 		if err := d.remove(name); err != nil {

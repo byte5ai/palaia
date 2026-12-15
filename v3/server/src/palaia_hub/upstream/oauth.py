@@ -19,23 +19,34 @@ nothing listens: the browser shows that it cannot connect, and the owner
 pastes the address it shows into the dashboard, which completes the sign-in
 from it (:meth:`UpstreamOAuth.complete_pasted`).
 
+**What the owner confirmed.** The dashboard shows the issuer and the
+resource discovery found, and sends them back with the client it saves and
+with the sign-in it starts (:class:`Confirmed`). Both steps run discovery
+again; when the server now names another issuer or resource, nothing is
+stored or sent and the owner is asked again (:class:`SignInChangedError`).
+
 **Pending sign-ins** are kept in memory, keyed by their ``state`` (32 random
 bytes): the PKCE verifier, the issuer and its checked metadata, the
 ``resource``, the redirect address and an expiry. A ``state`` is used once:
-it is taken out of the table before its answer is checked, whatever the
-outcome. An answer whose ``state`` is not a pending sign-in of this hub is
-refused before anything else is looked at.
+every ``state`` of an answer that is a pending sign-in of this hub is taken
+out of the table before anything else of the answer is checked, whatever
+the outcome. An answer whose ``state`` is not one is refused before
+anything else is looked at. Signing out, changing or removing the client,
+a changed address and removing the server end the pending sign-ins of that
+server, also one whose code exchange is under way.
 
 **Tokens** live in the secret store's own table, per server and issuer
 (:meth:`~palaia_hub.upstream.secrets.SecretStore.put_oauth_record`), never
 in ``config.yaml``, a log line, an event or any REST response.
 
 **Fail fast.** :class:`UpstreamOAuthAuth` puts the access token on every
-request to the server, refreshes it shortly before it expires (bounded by
-:data:`~palaia_hub.upstream.oauth_protocol.TOKEN_TIMEOUT`), and when no
+request to the server, refreshes it shortly before it expires, and when no
 usable token exists raises :class:`SignInNeededError` at once instead of
 waiting for a browser: the tool call fails with "sign-in needed", and the
-add-on shows it.
+add-on shows it. One renewal runs per sign-in at a time; every request that
+needs it waits for that one, with its own deadline of
+:data:`RENEWAL_DEADLINE` counted from when it began to wait, and shares its
+outcome. A token without a way to renew it is used until it expires.
 
 **Step-up.** A ``403`` with ``insufficient_scope`` is recorded with the
 scopes the server asked for; the dashboard asks the owner whether to sign
@@ -50,6 +61,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
 import json
 import logging
 import secrets
@@ -61,6 +73,7 @@ from urllib.parse import parse_qsl, urlsplit
 
 import httpx
 
+from ..credentials.addresses import Resolver, system_resolve
 from .oauth_protocol import (
     TOKEN_TIMEOUT,
     AuthorizationResponseError,
@@ -87,6 +100,7 @@ from .oauth_protocol import (
     secret_auth_method,
     server_from_json,
     server_to_json,
+    sign_in_client,
 )
 from .secrets import SecretStore, SecretStoreError
 
@@ -112,6 +126,9 @@ FLOW_TTL_SECONDS = 600.0
 MAX_PENDING_FLOWS = 32
 #: An access token this close to its expiry is refreshed before it is used.
 EXPIRY_MARGIN_SECONDS = 60.0
+#: The longest a request waits for a renewed token, counted from when it
+#: began to wait (also for a renewal another request started).
+RENEWAL_DEADLINE = TOKEN_TIMEOUT + 1
 
 #: Why an add-on whose address was changed needs a new sign-in.
 ADDRESS_CHANGED_DETAIL = (
@@ -137,6 +154,20 @@ class SignInUnavailableError(RuntimeError):
 
 class UnknownSignInError(OAuthError):
     """An answer whose ``state`` is no pending sign-in of this hub."""
+
+
+class SignInChangedError(OAuthError):
+    """Discovery now finds another issuer or resource than the owner
+    confirmed: nothing was stored or sent, the owner looks again."""
+
+
+@dataclass(frozen=True, slots=True)
+class Confirmed:
+    """The issuer and resource the dashboard showed the owner
+    (:class:`SignInOptions`), sent back with the step they confirmed."""
+
+    issuer: str
+    resource: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -185,6 +216,8 @@ class _PendingFlow:
     resource: str
     scopes: tuple[str, ...]
     expires_at: float
+    #: The server's pending-sign-in epoch at start; see :attr:`UpstreamOAuth._flow_epochs`.
+    epoch: int = 0
 
 
 @dataclass(slots=True)
@@ -197,10 +230,6 @@ class _Stored:
     extra: dict[str, Any] = field(default_factory=dict)
 
 
-def _default_client() -> httpx.AsyncClient:
-    return httpx.AsyncClient(follow_redirects=False)
-
-
 class UpstreamOAuth:
     """Sign-ins to outside servers: options, start, answer, tokens.
 
@@ -208,8 +237,11 @@ class UpstreamOAuth:
         store: the encrypted secret store.
         https_base: the dashboard's HTTPS address now, or ``None`` — read at
             every sign-in, so a hub that gets one later uses it.
-        http_client: makes the client for one sign-in step; a test passes
-            its own.
+        http_client: makes the client for one sign-in step of the server
+            at the address it is given; by default
+            :func:`~palaia_hub.upstream.oauth_protocol.sign_in_client`.
+        resolve: how the default client resolves host names; a test
+            passes its own.
         clock: the time, for expiry.
     """
 
@@ -218,15 +250,25 @@ class UpstreamOAuth:
         store: SecretStore,
         *,
         https_base: Callable[[], str | None] = lambda: None,
-        http_client: Callable[[], httpx.AsyncClient] = _default_client,
+        http_client: Callable[[str], httpx.AsyncClient] | None = None,
+        resolve: Resolver = system_resolve,
         clock: Callable[[], float] = time.time,
     ) -> None:
         self._store = store
         self._https_base = https_base
-        self._http_client = http_client
+        self._http_client: Callable[[str], httpx.AsyncClient] = http_client or (
+            lambda server_url: sign_in_client(server_url, resolve=resolve)
+        )
         self._clock = clock
         self._flows: dict[str, _PendingFlow] = {}
-        self._locks: dict[str, asyncio.Lock] = {}
+        #: Per server, the renewal running now and the sign-in it renews;
+        #: every request that needs a renewal of that sign-in waits for it.
+        self._renewals: dict[str, tuple[int, asyncio.Task[str]]] = {}
+        #: Per server, which of its pending sign-ins may still finish. A
+        #: sign-out, a client changed or removed, a changed address and a
+        #: removed server move it on: a sign-in started before, even one
+        #: whose code exchange is under way, keeps nothing.
+        self._flow_epochs: dict[str, int] = {}
         self._step_up: dict[str, tuple[str, ...]] = {}
         self._reasons: dict[str, str] = {}
         #: Per server, which sign-in is current. A new sign-in, a sign-out,
@@ -366,20 +408,19 @@ class UpstreamOAuth:
             logger.warning("the stored sign-in of %r is unreadable; it needs a new sign-in", key)
             return None
 
-    def _save(self, key: str, stored: _Stored) -> None:
-        self._store.put_oauth_record(
-            key,
-            stored.issuer,
-            TOKENS_RECORD,
-            encode(
-                {
-                    "tokens": stored.tokens.to_json(),
-                    "resource": stored.resource,
-                    "server": server_to_json(stored.server),
-                    "requested": list(stored.requested),
-                }
-            ),
+    @staticmethod
+    def _encode(stored: _Stored) -> str:
+        return encode(
+            {
+                "tokens": stored.tokens.to_json(),
+                "resource": stored.resource,
+                "server": server_to_json(stored.server),
+                "requested": list(stored.requested),
+            }
         )
+
+    def _save(self, key: str, stored: _Stored) -> None:
+        self._store.put_oauth_record(key, stored.issuer, TOKENS_RECORD, self._encode(stored))
 
     def _registration(self, key: str, issuer: str) -> ClientRegistration | None:
         raw = self._store.oauth_record(key, issuer, CLIENT_RECORD)
@@ -432,7 +473,7 @@ class UpstreamOAuth:
         self, key: str, server_url: str, *, preset: Sequence[str] | None = None
     ) -> SignInOptions:
         """Discover how to sign in to ``server_url`` and what to offer."""
-        async with self._http_client() as client:
+        async with self._http_client(server_url) as client:
             discovery = await discover(client, server_url)
         issuer = discovery.server.issuer
         redirect, loopback = self.redirect_uri()
@@ -471,14 +512,23 @@ class UpstreamOAuth:
         return tuple(dict.fromkeys([*base, *step_up]))
 
     async def set_client(
-        self, key: str, server_url: str, *, client_id: str, client_secret: str | None
+        self,
+        key: str,
+        server_url: str,
+        *,
+        client_id: str,
+        client_secret: str | None,
+        confirmed: Confirmed | None = None,
     ) -> str:
         """Keep a client the owner registered at the server's authorization
-        server, for the issuer discovered now. Returns that issuer."""
+        server, for the issuer discovered now — which must be the one the
+        owner ``confirmed``. Returns that issuer. Pending sign-ins of
+        ``key`` end: they were started with the client this replaces."""
         if not client_id.strip():
             raise OAuthError("a client ID cannot be empty.")
-        async with self._http_client() as client:
+        async with self._http_client(server_url) as client:
             discovery = await discover(client, server_url)
+        _check_confirmed(server_url, discovery, confirmed)
         server = discovery.server
         redirect, _loopback = self.redirect_uri()
         registration = ClientRegistration(
@@ -489,13 +539,23 @@ class UpstreamOAuth:
             source="pre-registered",
         )
         self._save_registration(key, server.issuer, registration, None)
+        self._end_flows(key)
+        self._next_generation(key)
         logger.info("stored the client palaia uses for %r at %s", key, server.issuer)
         return server.issuer
 
     def remove_clients(self, key: str) -> int:
         """Forget every client of ``key`` (and with it, its sign-in)."""
+        self._end_flows(key)
         self._next_generation(key)
         return self._store.delete_oauth_records(key)
+
+    def _end_flows(self, key: str) -> None:
+        """End every pending sign-in of ``key``, one finishing now too."""
+        for state, flow in list(self._flows.items()):
+            if flow.key == key:
+                del self._flows[state]
+        self._flow_epochs[key] = self._flow_epochs.get(key, 0) + 1
 
     def holds_sign_in(self, key: str) -> bool:
         """Whether anything of a sign-in is kept for ``key``: its tokens or a
@@ -505,11 +565,20 @@ class UpstreamOAuth:
             or self._store.oauth_issuers(key, CLIENT_RECORD)
         )
 
-    async def start(self, key: str, server_url: str, *, scopes: Sequence[str]) -> SignInStart:
-        """Prepare a sign-in: discovery, registration, PKCE, ``state``."""
+    async def start(
+        self,
+        key: str,
+        server_url: str,
+        *,
+        scopes: Sequence[str],
+        confirmed: Confirmed | None = None,
+    ) -> SignInStart:
+        """Prepare a sign-in: discovery, registration, PKCE, ``state``. The
+        issuer and resource found must be the ones the owner ``confirmed``."""
         scopes = tuple(dict.fromkeys(scopes))
-        async with self._http_client() as client:
+        async with self._http_client(server_url) as client:
             discovery = await discover(client, server_url)
+            _check_confirmed(server_url, discovery, confirmed)
             redirect, loopback = self.redirect_uri()
             registration = await self._registration_for(
                 key, discovery.server, redirect=redirect, loopback=loopback, client=client
@@ -536,6 +605,7 @@ class UpstreamOAuth:
             resource=discovery.resource,
             scopes=scopes,
             expires_at=expires_at,
+            epoch=self._flow_epochs.get(key, 0),
         )
         logger.info("started a sign-in to %r at %s", key, discovery.server.issuer)
         return SignInStart(
@@ -593,25 +663,52 @@ class UpstreamOAuth:
             if flow.expires_at <= now:
                 del self._flows[state]
 
-    def _take(self, state: str | None) -> _PendingFlow:
-        """The pending sign-in of ``state``, removed from the table: one use."""
-        if not state:
+    def _claim(
+        self,
+        pairs: Sequence[tuple[str, str]],
+        *,
+        mine: Callable[[_PendingFlow], bool],
+        unknown: str = (
+            "this sign-in answer belongs to no sign-in palaia started (or it was used "
+            "already); palaia ignored it. Start the sign-in again."
+        ),
+    ) -> tuple[_PendingFlow, dict[str, str]]:
+        """The pending sign-in an answer belongs to, and the answer's values.
+
+        Every ``state`` of the answer that is a pending sign-in ``mine``
+        accepts is taken out of the table first: it is used once, whatever
+        the rest of the answer holds (a repeated value refuses the answer
+        after that). A ``state`` that is not one is left alone.
+        """
+        states = list(dict.fromkeys(value for name, value in pairs if name == "state"))
+        claimed = [
+            self._flows.pop(state)
+            for state in states
+            if state in self._flows and mine(self._flows[state])
+        ]
+        params: dict[str, str] = {}
+        for name, value in pairs:
+            if name in params:
+                raise AuthorizationResponseError(
+                    f"the sign-in answer carries {name!r} twice; palaia ignored it."
+                    + (" Start the sign-in again." if claimed else "")
+                )
+            params[name] = value
+        if not states or not states[0]:
             raise UnknownSignInError("the sign-in answer carries no state; palaia ignored it.")
-        flow = self._flows.pop(state, None)
-        if flow is None:
-            raise UnknownSignInError(
-                "this sign-in answer belongs to no sign-in palaia started (or it was used "
-                "already); palaia ignored it. Start the sign-in again."
-            )
+        if not claimed:
+            raise UnknownSignInError(unknown)
+        flow = claimed[0]
         if flow.expires_at <= self._clock():
             raise UnknownSignInError(
                 "this sign-in took too long and has expired. Start the sign-in again."
             )
-        return flow
+        return flow, params
 
-    async def complete_callback(self, params: Mapping[str, str]) -> str:
-        """Finish a sign-in from the HTTPS callback. Returns the server's key."""
-        flow = self._take(params.get("state"))
+    async def complete_callback(self, pairs: Sequence[tuple[str, str]]) -> str:
+        """Finish a sign-in from the HTTPS callback's query (its name/value
+        pairs, as they came). Returns the server's key."""
+        flow, params = self._claim(pairs, mine=lambda flow: True)
         if flow.loopback:
             raise UnknownSignInError(
                 "this sign-in was started for the address you paste in; palaia ignored "
@@ -620,23 +717,24 @@ class UpstreamOAuth:
         return await self._finish(flow, params)
 
     async def complete_pasted(self, key: str, pasted: str) -> str:
-        """Finish a loopback sign-in from the address the owner pasted."""
-        params = parse_pasted_address(pasted)
-        state = params.get("state")
-        flow = self._flows.get(state or "")
-        if flow is None or flow.key != key or not flow.loopback:
-            # Not taken out: a state of another server stays usable there.
-            raise UnknownSignInError(
+        """Finish a loopback sign-in from the address the owner pasted.
+        A ``state`` of another server, or of an HTTPS sign-in, is left
+        alone: it stays usable there."""
+        flow, params = self._claim(
+            parse_pasted_address(pasted),
+            mine=lambda flow: flow.key == key and flow.loopback,
+            unknown=(
                 "this address belongs to no sign-in palaia started for this add-on (or it "
                 "was used already). Start the sign-in again and paste the new address."
-            )
-        return await self._finish(self._take(state), params)
+            ),
+        )
+        return await self._finish(flow, params)
 
     async def _finish(self, flow: _PendingFlow, params: Mapping[str, str]) -> str:
         code = check_authorization_response(
             params, issuer=flow.server.issuer, iss_supported=flow.server.iss_supported
         )
-        async with self._http_client() as client:
+        async with self._http_client(flow.resource) as client:
             tokens = await exchange_code(
                 client,
                 flow.server,
@@ -648,16 +746,26 @@ class UpstreamOAuth:
                 requested=flow.scopes,
                 now=self._clock(),
             )
-        # One sign-in per server: one from an earlier issuer is dropped.
-        self._store.delete_oauth_records(flow.key, record=TOKENS_RECORD)
-        self._save(
+        if flow.epoch != self._flow_epochs.get(flow.key, 0):
+            logger.info("did not keep a sign-in to %r: it was ended while it finished", flow.key)
+            raise UnknownSignInError(
+                "this sign-in was ended while it finished (signed out, or the client or "
+                "the address changed); palaia did not keep it. Start the sign-in again."
+            )
+        # One sign-in per server: one from an earlier issuer is replaced in
+        # the same transaction, so a failed write keeps the one that worked.
+        self._store.replace_oauth_record(
             flow.key,
-            _Stored(
-                issuer=flow.server.issuer,
-                tokens=tokens,
-                resource=flow.resource,
-                server=flow.server,
-                requested=flow.scopes,
+            flow.server.issuer,
+            TOKENS_RECORD,
+            self._encode(
+                _Stored(
+                    issuer=flow.server.issuer,
+                    tokens=tokens,
+                    resource=flow.resource,
+                    server=flow.server,
+                    requested=flow.scopes,
+                )
             ),
         )
         self._next_generation(flow.key)
@@ -667,8 +775,10 @@ class UpstreamOAuth:
         return flow.key
 
     def sign_out(self, key: str) -> bool:
-        """Drop the tokens of ``key``; its client registration is kept."""
+        """Drop the tokens of ``key`` and end its pending sign-ins; its
+        client registration is kept."""
         removed = self._store.delete_oauth_records(key, record=TOKENS_RECORD) > 0
+        self._end_flows(key)
         self._next_generation(key)
         self._step_up.pop(key, None)
         self._reasons[key] = "Signed out."
@@ -686,9 +796,7 @@ class UpstreamOAuth:
             registration = self._registration(key, issuer)
             if registration is None or registration.source != "pre-registered":
                 self._store.delete_oauth_records(key, issuer=issuer, record=CLIENT_RECORD)
-        for state, flow in list(self._flows.items()):
-            if flow.key == key:
-                del self._flows[state]
+        self._end_flows(key)
         self._step_up.pop(key, None)
         self._reasons[key] = ADDRESS_CHANGED_DETAIL
         if signed_in:
@@ -699,23 +807,21 @@ class UpstreamOAuth:
         """The server is gone: drop everything kept for it."""
         self._store.delete_oauth_records(key)
         self._next_generation(key)
+        self._end_flows(key)
         self._step_up.pop(key, None)
         self._reasons.pop(key, None)
-        for state, flow in list(self._flows.items()):
-            if flow.key == key:
-                del self._flows[state]
 
     # ------------------------------------------------------------ tokens
-
-    def _lock(self, key: str) -> asyncio.Lock:
-        lock = self._locks.get(key)
-        if lock is None:
-            lock = self._locks[key] = asyncio.Lock()
-        return lock
 
     def _fresh(self, tokens: TokenSet) -> bool:
         return (
             tokens.expires_at is None or tokens.expires_at - EXPIRY_MARGIN_SECONDS > self._clock()
+        )
+
+    def _renewable(self, key: str, stored: _Stored) -> bool:
+        return (
+            stored.tokens.refresh_token is not None
+            and self._registration(key, stored.issuer) is not None
         )
 
     def _same_sign_in(self, key: str, generation: int | None) -> None:
@@ -727,59 +833,89 @@ class UpstreamOAuth:
             )
 
     async def access_token(self, key: str, *, generation: int | None = None) -> str:
-        """A usable access token for ``key``, refreshed if it is about to expire.
+        """A usable access token for ``key``, renewed if it is about to expire.
 
         ``generation``: the sign-in the caller checked its address against
-        (:meth:`generation`); a token of any other is never returned.
+        (:meth:`generation`); a token of any other is never returned. A
+        token the server gave no way to renew is used until it expires.
 
         Raises:
-            SignInNeededError: nothing usable is stored, the refresh was
+            SignInNeededError: nothing usable is stored, the renewal was
                 refused, or the sign-in is no longer ``generation``.
-            SignInUnavailableError: the refresh could not reach the server.
+            SignInUnavailableError: the renewal could not reach the server,
+                or did not finish within :data:`RENEWAL_DEADLINE`.
         """
         self._same_sign_in(key, generation)
         stored = self._load(key)
         if stored is None:
             raise SignInNeededError(self._reasons.get(key, "not signed in"))
-        if self._fresh(stored.tokens):
-            return stored.tokens.access_token
-        async with self._lock(key):
-            self._same_sign_in(key, generation)
-            stored = self._load(key)
-            if stored is None:
-                raise SignInNeededError(self._reasons.get(key, "not signed in"))
-            if self._fresh(stored.tokens):
-                return stored.tokens.access_token
-            return await self._refresh(key, stored)
+        tokens = stored.tokens
+        if self._fresh(tokens):
+            return tokens.access_token
+        if not self._renewable(key, stored) and (
+            tokens.expires_at is not None and tokens.expires_at > self._clock()
+        ):
+            return tokens.access_token
+        return await self._renewed(key, stored)
 
     async def after_unauthorized(
         self, key: str, used: str, *, generation: int | None = None
     ) -> str:
-        """The server refused ``used`` with ``401``: a refreshed token, or raise.
+        """The server refused ``used`` with ``401``: a renewed token, or raise.
 
         ``generation`` as in :meth:`access_token`: a sign-in made since
         ``used`` was sent is never sent to the address ``used`` went to."""
-        async with self._lock(key):
-            self._same_sign_in(key, generation)
-            stored = self._load(key)
-            if stored is None:
-                raise SignInNeededError(self._reasons.get(key, "not signed in"))
-            if stored.tokens.access_token != used:
-                return stored.tokens.access_token
-            return await self._refresh(key, stored)
+        self._same_sign_in(key, generation)
+        stored = self._load(key)
+        if stored is None:
+            raise SignInNeededError(self._reasons.get(key, "not signed in"))
+        if stored.tokens.access_token != used:
+            return stored.tokens.access_token
+        return await self._renewed(key, stored)
+
+    async def _renewed(self, key: str, stored: _Stored) -> str:
+        """The token of the renewal of ``stored`` — one that is running for
+        this sign-in, else a new one — within :data:`RENEWAL_DEADLINE` from
+        now. Its outcome, a refusal too, is every waiter's."""
+        generation = self.generation(key)
+        running = self._renewals.get(key)
+        if running is None or running[0] != generation:
+            task = asyncio.get_running_loop().create_task(self._refresh(key, stored))
+            running = (generation, task)
+            self._renewals[key] = running
+            task.add_done_callback(functools.partial(self._renewal_done, key, running))
+        try:
+            async with asyncio.timeout(RENEWAL_DEADLINE):
+                return await asyncio.shield(running[1])
+        except TimeoutError as exc:
+            logger.warning("renewing the sign-in to %r took too long", key)
+            raise SignInUnavailableError("the token address did not answer in time") from exc
+
+    def _renewal_done(
+        self, key: str, entry: tuple[int, asyncio.Task[str]], task: asyncio.Task[str]
+    ) -> None:
+        if self._renewals.get(key) is entry:
+            del self._renewals[key]
+        if not task.cancelled():
+            # Seen by its waiters, or by nobody when every one gave up.
+            task.exception()
 
     async def _refresh(self, key: str, stored: _Stored) -> str:
-        """Caller holds the lock of ``key``. The renewed tokens are kept and
-        returned only if the sign-in is still the one ``stored`` was read
-        from: a sign-out, new sign-in or changed address during the request
-        to the token address must not bring the old sign-in back."""
+        """Renew ``stored``; run once per sign-in at a time (:meth:`_renewed`).
+        The renewed tokens are kept and returned only if the sign-in is
+        still the one ``stored`` was read from: a sign-out, new sign-in or
+        changed address during the request to the token address must not
+        bring the old sign-in back."""
         generation = self.generation(key)
         registration = self._registration(key, stored.issuer)
         if stored.tokens.refresh_token is None or registration is None:
             self._lost(key, "The sign-in expired and the server gave no way to renew it.")
             raise SignInNeededError("the sign-in expired")
         try:
-            async with asyncio.timeout(TOKEN_TIMEOUT + 1), self._http_client() as client:
+            async with (
+                asyncio.timeout(RENEWAL_DEADLINE),
+                self._http_client(stored.resource) as client,
+            ):
                 tokens = await refresh(
                     client,
                     stored.server,
@@ -838,34 +974,42 @@ class UpstreamOAuth:
         return UpstreamOAuthAuth(self, key)
 
 
-def parse_pasted_address(pasted: str) -> dict[str, str]:
-    """The query of an address the owner pasted, if it is palaia's loopback
-    redirect address; refused otherwise, and on any repeated parameter."""
+def parse_pasted_address(pasted: str) -> list[tuple[str, str]]:
+    """The query (name/value pairs, as they came) of an address the owner
+    pasted, if it is exactly palaia's loopback redirect address and a query:
+    no user info, no other spelling of host or port, no fragment."""
     text = pasted.strip()
     parts = urlsplit(text)
-    try:
-        port = parts.port
-    except ValueError:
-        port = None
     if (
         parts.scheme != "http"
-        or (parts.hostname or "") != LOOPBACK_HOST
-        or port != LOOPBACK_PORT
+        or parts.netloc != f"{LOOPBACK_HOST}:{LOOPBACK_PORT}"
         or parts.path != LOOPBACK_PATH
+        or "#" in text
+        or any(char.isspace() for char in text)
     ):
         raise AuthorizationResponseError(
             f"that is not the address the sign-in ended on. Paste the whole address from "
             f"the browser's address bar; it starts with {LOOPBACK_REDIRECT_URI}."
         )
-    pairs = parse_qsl(parts.query, keep_blank_values=True)
-    params: dict[str, str] = {}
-    for name, value in pairs:
-        if name in params:
-            raise AuthorizationResponseError(
-                f"the address carries {name!r} twice; palaia ignored it."
-            )
-        params[name] = value
-    return params
+    return parse_qsl(parts.query, keep_blank_values=True)
+
+
+def _check_confirmed(server_url: str, discovery: Discovery, confirmed: Confirmed | None) -> None:
+    """Refuse unless discovery found what the owner ``confirmed``."""
+    if confirmed is None:
+        return
+    if discovery.server.issuer != confirmed.issuer or discovery.resource != confirmed.resource:
+        logger.warning(
+            "the sign-in of %s changed since it was shown: now %s for %s",
+            server_url,
+            discovery.server.issuer,
+            discovery.resource,
+        )
+        raise SignInChangedError(
+            f"{server_url} now signs in at {discovery.server.issuer} (for "
+            f"{discovery.resource}), not where you confirmed ({confirmed.issuer}). palaia "
+            "stored and sent nothing; check the sign-in again."
+        )
 
 
 class UpstreamOAuthAuth(httpx.Auth):
@@ -898,7 +1042,9 @@ class UpstreamOAuthAuth(httpx.Auth):
             response = yield request
             if response.status_code == 401:
                 self._oauth.rejected(self._key, generation=generation)
-        elif response.status_code == 403:
+        # The last answer decides, the retry's too: a renewed token can still
+        # lack a scope.
+        if response.status_code == 403:
             challenge = parse_challenge(response.headers.get_list("www-authenticate"))
             if challenge is not None and challenge.error == "insufficient_scope":
                 self._oauth.note_step_up(self._key, challenge.scope or (), generation=generation)
@@ -909,6 +1055,9 @@ __all__ = [
     "CALLBACK_PATH",
     "FLOW_TTL_SECONDS",
     "LOOPBACK_REDIRECT_URI",
+    "RENEWAL_DEADLINE",
+    "Confirmed",
+    "SignInChangedError",
     "SignInNeededError",
     "SignInOptions",
     "SignInStart",

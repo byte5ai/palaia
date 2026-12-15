@@ -24,8 +24,12 @@ import {
   useToast,
 } from "../components";
 import { buttonClass } from "../components/buttonClass";
-import type { UpstreamSignInOptions, UpstreamSignInStart } from "../lib/api/client";
-import { api } from "../lib/api/client";
+import type {
+  UpstreamSignInOptions,
+  UpstreamSignInSeen,
+  UpstreamSignInStart,
+} from "../lib/api/client";
+import { api, ApiError } from "../lib/api/client";
 import { describeApiError } from "../lib/errors";
 import { useMessages } from "../lib/i18n";
 import { addonSignInMessages } from "./AddonSignIn.messages";
@@ -64,11 +68,7 @@ export function SignInControls({
 
   return (
     <>
-      {signIn.state === "signed_in" ? (
-        <Button size="sm" onClick={() => setConfirming(true)} disabled={busy}>
-          {t.signOut}
-        </Button>
-      ) : (
+      {signIn.state === "signed_in" ? null : (
         <>
           <StatusPill tone="warn" title={signIn.detail}>
             {signIn.state === "step_up_needed" ? t.moreAccess : t.signInNeeded}
@@ -78,6 +78,13 @@ export function SignInControls({
           </Button>
         </>
       )}
+      {/* A server that asks for more access still holds a sign-in: the
+          owner can end it without first granting what it asks for. */}
+      {signIn.state === "signed_in" || signIn.state === "step_up_needed" ? (
+        <Button size="sm" onClick={() => setConfirming(true)} disabled={busy}>
+          {t.signOut}
+        </Button>
+      ) : null}
       <ConfirmDialog
         open={confirming}
         onCancel={() => setConfirming(false)}
@@ -98,12 +105,23 @@ function typedScopes(text: string): string[] {
   return text.split(/\s+/).filter(Boolean);
 }
 
+/** The server now signs in elsewhere than the owner was shown (SPEC-706):
+ * the hub stored and sent nothing. */
+function changedSinceShown(err: unknown): boolean {
+  return err instanceof ApiError && err.status === 409;
+}
+
 function ClientForm({
   upstreamKey,
+  seen,
   onSaved,
+  onChanged,
 }: {
   upstreamKey: string;
+  seen: UpstreamSignInSeen;
   onSaved: () => void;
+  /** The dialog shows `message` with where the server signs in now. */
+  onChanged: (message: string) => void;
 }) {
   const t = useMessages(addonSignInMessages);
   const [clientId, setClientId] = useState("");
@@ -115,11 +133,12 @@ function ClientForm({
     setSaving(true);
     setError(null);
     try {
-      await api.setUpstreamSignInClient(upstreamKey, clientId.trim(), clientSecret || null);
+      await api.setUpstreamSignInClient(upstreamKey, clientId.trim(), clientSecret || null, seen);
       setClientSecret("");
       onSaved();
     } catch (err) {
-      setError(describeApiError(err));
+      if (changedSinceShown(err)) onChanged(describeApiError(err));
+      else setError(describeApiError(err));
     } finally {
       setSaving(false);
     }
@@ -249,14 +268,26 @@ export function SignInDialog({
     });
   }
 
+  /** Show where the server signs in now; the owner confirms that one or not. */
+  function changed(message: string) {
+    setError(message);
+    void fetchOptions();
+  }
+
+  const seen: UpstreamSignInSeen | null = options
+    ? { issuer: options.issuer, resource: options.resource }
+    : null;
+
   async function start() {
+    if (!seen) return;
     setBusy("start");
     setError(null);
     try {
       const scopes = [...new Set([...offered.filter((s) => chosen.has(s)), ...typedScopes(extra)])];
-      setStarted(await api.startUpstreamSignIn(key, scopes));
+      setStarted(await api.startUpstreamSignIn(key, scopes, seen));
     } catch (err) {
       setError(describeApiError(err));
+      if (changedSinceShown(err)) void fetchOptions();
     } finally {
       setBusy(null);
     }
@@ -361,7 +392,12 @@ export function SignInDialog({
                   <p>
                     {t.clientText} <code data-testid="redirect-uri">{options.redirect_uri}</code>
                   </p>
-                  <ClientForm upstreamKey={key} onSaved={load} />
+                  <ClientForm
+                    upstreamKey={key}
+                    seen={{ issuer: options.issuer, resource: options.resource }}
+                    onSaved={load}
+                    onChanged={changed}
+                  />
                 </div>
               </Callout>
             ) : started ? (
@@ -445,7 +481,12 @@ export function SignInDialog({
                       <p className="t-sm">
                         {t.ownClientText} <code>{options.redirect_uri}</code>
                       </p>
-                      <ClientForm upstreamKey={key} onSaved={load} />
+                      <ClientForm
+                        upstreamKey={key}
+                        seen={{ issuer: options.issuer, resource: options.resource }}
+                        onSaved={load}
+                        onChanged={changed}
+                      />
                     </div>
                   </Disclosure>
                 )}

@@ -134,10 +134,29 @@ screen shows it in the history:
 | not allowed for this caller | Tick the computer or AI app under **Who may use it** |
 | not an address it may be sent to | Add the address, or the path, under **Where it goes** |
 | the address is on a private network | The service's name points into a private network (a home or office network, a VPN or tailnet). If it is a service you run yourself, switch on **The service runs on my own network** under **Where it goes** |
+| could not be reached through the hub's outbound proxy | Your palaia reaches the internet through a proxy, and the proxy refused the connection. See [Behind an outbound proxy](#behind-an-outbound-proxy) |
 | blocked by a rule / today's limit is used up | Change the rule, or wait for tomorrow |
 | paused | Switch **Paused** off |
 | no value entered yet | Paste the key |
 | the device is not signed in | Run `palaia signin` on that computer |
+
+## Behind an outbound proxy
+
+If your palaia reaches the internet only through a proxy (the
+`HTTPS_PROXY` setting, common in company networks), keys still go only
+to addresses outside your private networks. palaia looks up where the
+service's name points itself, checks that address, and asks the proxy
+to connect to exactly that address, not to the name. Otherwise the proxy
+would look up the name on its own and could end up inside your network.
+A key for which you switched on **The service runs on my own network**
+is sent by name, because there is no address to hold the proxy to.
+
+palaia must be able to look up the service's name for this. A proxy
+that only allows connections to names it knows refuses a connection to
+a bare address. The request then fails with "could not be reached
+through the hub's outbound proxy", and the key goes nowhere else. Allow
+connections to the service's addresses on the proxy. Keys do not go
+through a SOCKS proxy; use an HTTP or HTTPS proxy.
 
 ## The `palaia` command on your computer
 

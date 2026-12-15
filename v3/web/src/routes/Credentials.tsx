@@ -279,6 +279,28 @@ function ValueForm({ credential, onSaved }: { credential: Credential; onSaved: (
 
 // ------------------------------------------------------------ grants
 
+/** Every grant to an AI-app connection that does not count: the connection
+ * is gone, or is not the one granted (a new generation under its path, or
+ * a grant saved before palaia told connections apart). A connection whose
+ * generation the hub cannot tell (its record is damaged) is left out:
+ * granting again would not fix that. */
+function grantsToRenew(
+  credentials: Credential[],
+  profiles: GatewayProfile[],
+): { credential: string; connection: string }[] {
+  const outdated = (grant: CredentialGrant) => {
+    if (grant.kind !== "profile") return false;
+    const profile = profiles.find((p) => p.path === grant.id);
+    if (!profile) return true;
+    return profile.generation != null && profile.generation !== (grant.generation ?? null);
+  };
+  return credentials.flatMap((credential) =>
+    credential.grants
+      .filter(outdated)
+      .map((grant) => ({ credential: credential.name, connection: grant.id })),
+  );
+}
+
 function GrantsForm({
   credential,
   overview,
@@ -826,6 +848,14 @@ export function Credentials() {
     [overview, selected],
   );
 
+  // Issue 1058: grants to a connection that was deleted or created anew
+  // since (the hub's start-up message names them) count no longer. Saving a
+  // credential's "Who may use it" again drops them and grants afresh.
+  const ungranted = useMemo(
+    () => (overview && profiles ? grantsToRenew(overview.credentials, profiles) : []),
+    [overview, profiles],
+  );
+
   if (overview === undefined) return <LoadingState />;
 
   if (blocked) {
@@ -871,6 +901,25 @@ export function Credentials() {
           Once palaia keeps credentials, every backup is encrypted with this password, so a copied
           backup cannot give them away.
         </Callout>
+      ) : null}
+      {ungranted.length > 0 ? (
+        <div data-testid="credentials-grant-again">
+          <Callout tone="warn" role="status" title="Grant these credentials again">
+            <p>
+              They were granted to AI-app connections that were deleted or created anew since, so
+              those connections cannot use them. Open each one, choose who may use it and save.
+            </p>
+            <ul>
+              {ungranted.map(({ credential, connection }) => (
+                <li key={`${credential} ${connection}`}>
+                  <Link to={`?credential=${encodeURIComponent(credential)}`}>{credential}</Link>
+                  {" → "}
+                  {connection}
+                </li>
+              ))}
+            </ul>
+          </Callout>
+        </div>
       ) : null}
       {overview ? (
         <Card>
