@@ -18,6 +18,13 @@ capability a user would notice.
   profiles, search posts and follow links to the originals. Publishing is
   optional. You approve each standalone post on your own device. The
   add-on cannot reply or change profiles. X charges for requests. (#1005)
+- **Sign in to tools that ask for your account.** Some tools on the
+  internet take no key; you sign in to them on their own page instead.
+  palaia now says so before you install one, opens the sign-in right after,
+  lets you choose what access to allow, keeps the sign-in encrypted and
+  renews it on its own. If the service ends it or asks for more access,
+  Add-ons says so and nothing changes until you agree. Everyone using the
+  tool through palaia acts as you there. (#1021)
 
 ### Credentials
 

@@ -41,6 +41,10 @@ export const marketplaceMessages = defineMessages("marketplace", {
     install: "Install add-on",
     installing: "Installing…",
     installedToast: (name: string) => `${name} is installed. Your AI apps can use it now.`,
+    needsSignIn:
+      "A sign-in to the service. You sign in right after installing, and everyone using it through palaia acts as you there.",
+    installedSignInToast: (name: string) => `${name} is installed. Sign in to it to use it.`,
+    signedInBackToast: "Signed in. Its tools work now.",
     handedOff:
       "This one is set up in the AI app itself, not in palaia. Open the app's page to install it.",
     goToApps: "Go to AI apps",
@@ -133,6 +137,10 @@ export const marketplaceMessages = defineMessages("marketplace", {
     installing: "Installiere …",
     installedToast: (name: string) =>
       `${name} ist installiert. Deine KI-Apps können es jetzt nutzen.`,
+    needsSignIn:
+      "Eine Anmeldung beim Dienst. Du meldest dich direkt nach der Installation an, und alle, die ihn über palaia nutzen, handeln dort als du.",
+    installedSignInToast: (name: string) => `${name} ist installiert. Melde dich an, um es zu nutzen.`,
+    signedInBackToast: "Angemeldet. Seine Werkzeuge funktionieren jetzt.",
     handedOff:
       "Das richtest du in der KI-App selbst ein, nicht in palaia. Öffne die Seite der App, um es zu installieren.",
     goToApps: "Zu den KI-Apps",

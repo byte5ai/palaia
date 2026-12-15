@@ -49,6 +49,7 @@ from fastmcp.server.providers.proxy import FastMCPProxy, StatefulProxyClient
 from mcp.shared.exceptions import McpError
 
 from .models import UpstreamConfig
+from .oauth import UpstreamOAuth
 from .secrets import SecretStore, SecretStoreError
 from .untrusted import UntrustedContentMiddleware
 
@@ -60,6 +61,9 @@ EVENT_DOWN = "gateway.upstream.down"
 
 #: What a status looks like before the first probe has run.
 UNKNOWN_DETAIL = "Not checked yet."
+
+#: The status of a server that wants a sign-in palaia does not have (SPEC-706).
+SIGN_IN_NEEDED_DETAIL = "Sign-in needed — sign in to it on the Add-ons page."
 
 
 class UpstreamNotConfiguredError(KeyError):
@@ -236,6 +240,8 @@ class UpstreamService:
             ``gateway.upstream.up``/``down`` — called only on a *change*
             of state, so a healthy upstream does not emit an event per
             probe.
+        oauth: the sign-ins of ``oauth`` upstreams (SPEC-706). ``None``
+            reports every such upstream down with a plain reason.
     """
 
     def __init__(
@@ -244,10 +250,12 @@ class UpstreamService:
         *,
         secret_store: SecretStore | None = None,
         publish: Callable[[str, dict[str, object]], None] | None = None,
+        oauth: UpstreamOAuth | None = None,
     ) -> None:
         self._configs: dict[str, UpstreamConfig] = {u.key: u for u in upstreams}
         self._secret_store = secret_store
         self._publish = publish
+        self._oauth = oauth
         self._status: dict[str, UpstreamStatus] = {
             key: self._unknown_status(cfg) for key, cfg in self._configs.items()
         }
@@ -255,6 +263,11 @@ class UpstreamService:
         self._lock = asyncio.Lock()
 
     # ------------------------------------------------------------- registry
+
+    @property
+    def oauth(self) -> UpstreamOAuth | None:
+        """The sign-ins of ``oauth`` upstreams, if this hub keeps any."""
+        return self._oauth
 
     @property
     def configs(self) -> Mapping[str, UpstreamConfig]:
@@ -296,6 +309,8 @@ class UpstreamService:
             self._configs.pop(key, None)
             self._status.pop(key, None)
             await self._drop_connection(key)
+            if self._oauth is not None:
+                self._oauth.forget(key)
 
     # ---------------------------------------------------------------- health
 
@@ -312,6 +327,11 @@ class UpstreamService:
                 key, up=False, detail="Switched off — nothing is connected.", tools=()
             )
             return status
+        if config.oauth is not None and (
+            self._oauth is None or not self._oauth.is_signed_in(config.key)
+        ):
+            # SPEC-706: nothing to send without a sign-in, so nothing is sent.
+            return self._replace_status(key, up=False, detail=SIGN_IN_NEEDED_DETAIL, tools=())
         started = time.time()
         try:
             client = await self._client_for(config)
@@ -334,6 +354,10 @@ class UpstreamService:
                 tools=(),
             )
         except Exception as exc:  # noqa: BLE001 — every failure is "down", with a reason
+            if config.oauth is not None and (
+                self._oauth is None or not self._oauth.is_signed_in(config.key)
+            ):
+                return self._replace_status(key, up=False, detail=SIGN_IN_NEEDED_DETAIL, tools=())
             return self._replace_status(key, up=False, detail=_one_line(exc), tools=())
         names = tuple(sorted(tool.name for tool in tools))
         elapsed = time.time() - started
@@ -479,8 +503,18 @@ class UpstreamService:
                 secret = self._require_secret(config, config.auth.secret_name)
                 headers[config.auth.header] = config.auth.value_template.format(secret=secret)
             assert config.url is not None  # guaranteed by UpstreamConfig's validator
+            auth = None
+            if config.oauth is not None:
+                if self._oauth is None:
+                    raise UpstreamCredentialError(
+                        f"{config.display_name} needs a sign-in, but this hub keeps no "
+                        "sign-ins. Fix: run the hub with a home directory it can write to."
+                    )
+                # SPEC-706: the token is looked up (and renewed) per request,
+                # so a sign-in or renewal needs no new connection.
+                auth = self._oauth.auth(config.key)
             transport: ClientTransport = StreamableHttpTransport(
-                config.url, headers=headers or None
+                config.url, headers=headers or None, auth=auth
             )
         else:
             env = dict(config.env)
@@ -555,6 +589,7 @@ class UpstreamService:
 __all__ = [
     "EVENT_DOWN",
     "EVENT_UP",
+    "SIGN_IN_NEEDED_DETAIL",
     "UNKNOWN_DETAIL",
     "UpstreamCredentialError",
     "UpstreamNotConfiguredError",
