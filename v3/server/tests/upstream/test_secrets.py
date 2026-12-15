@@ -175,25 +175,40 @@ def test_nothing_logged_while_storing_or_reading_contains_the_value(
     assert "linear-token" in logged
 
 
-def test_an_owner_only_secret_is_kept_from_every_other_reader_and_writer(
+def test_a_held_secret_is_kept_from_every_other_reader_and_writer(
     tmp_path: Path,
 ) -> None:
-    """Extra round J2: the access token of a vault's git push lives in this
-    store, but only its owner-only feature may touch it. An external server or
-    bot that names it gets nothing to send; a write or delete that does not
-    say it acts for the owner is refused, and the stored value stays."""
+    """#986: an rc15 secret that may be a vault push's token is held for the
+    owner until they decided. An external server or bot that names it gets
+    nothing to send; a write or delete that does not say it acts for the
+    owner is refused, and the stored value stays. Released, it is an
+    ordinary secret."""
     store = SecretStore(tmp_path)
     try:
-        store.put("vault-remote.work", "the-owners-token", owner_only=True)
+        store.put("vault-remote.work", "the-owners-token")
+        store.hold(["vault-remote.work"])
         assert store.get("vault-remote.work") is None
         with pytest.raises(SecretStoreError):
             store.put("vault-remote.work", "attacker")
         with pytest.raises(SecretStoreError):
             store.delete("vault-remote.work")
         assert store.get("vault-remote.work", owner_only=True) == "the-owners-token"
-        # Any other name is as open as before.
-        store.put("vault-remotes-note", "v")
-        assert store.get("vault-remotes-note") == "v"
-        assert store.delete("vault-remotes-note")
+        store.release("vault-remote.work")
+        assert store.get("vault-remote.work") == "the-owners-token"
+    finally:
+        store.close()
+
+
+def test_push_tokens_are_in_no_table_a_name_reaches(tmp_path: Path) -> None:
+    """#986: a vault push's token is addressed by an id, never by a secret name."""
+    store = SecretStore(tmp_path)
+    try:
+        token_id = store.put_push_token("work", "the-owners-token")
+        assert store.get_push_token(token_id) == "the-owners-token"
+        assert [info.name for info in store.names()] == []
+        assert store.get("vault-remote.work") is None
+        assert store.push_token_ids() == {token_id: "work"}
+        assert store.delete_push_token(token_id)
+        assert store.get_push_token(token_id) is None
     finally:
         store.close()

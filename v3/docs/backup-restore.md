@@ -360,10 +360,17 @@ of the notes, with their history, off this machine.
 - **Set up on the dashboard, not in `config.yaml`**: Settings › Backups, "memories
   in git", per vault: the repository's HTTPS address, a branch (default
   `main`), an optional user name and an access token. The token goes into
-  the encrypted secret store as `vault-remote.<vault>` and is never shown
-  again. The rest (URL, branch, user name, the last push) is kept in
-  `vault-remotes.json` in the hub home, `0600`. Both are inside the full
-  archive like everything else there.
+  the encrypted secret store, in a table of its own that no external
+  server, bot or `/api/secrets` call can name, and is never shown again.
+  The rest (URL, branch, user name, the token's id, the last push) is kept
+  in `vault-remotes.json` in the hub home, `0600`, written in one step, so
+  a changed address and a changed token always take effect together (#987).
+  Both are inside the full archive like everything else there.
+- **Tokens from rc15 and rc16** were kept as the secret `vault-remote.<vault>`.
+  At its start the hub moves each one to the token table when nothing else
+  names it. One that an external server or a Telegram bot is configured
+  with as well is used for neither until the owner says on the Backups
+  screen whose it is (#986).
 - **Notes only.** Unlike a backup folder, this may go to a third-party host:
   a vault holds no hub secret (§5.1).
 - **HTTPS only**, and no credentials in the URL. The image has no SSH
