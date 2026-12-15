@@ -177,11 +177,11 @@ The folder you picked two steps ago holds the project's own compose file — it 
 
 ## Start it
 
-Continue past any remaining setup screens (Container Manager may offer to also set up quick web access — safe to skip, it isn't needed) and finish creating the project. Container Manager pulls the image and starts the container; the project's status shows **Running** once it has.
+Continue past any remaining setup screens (Container Manager may offer to also set up quick web access — safe to skip, it isn't needed) and finish creating the project. Container Manager pulls the image and starts its two containers: `palaia`, the hub, and `palaia-addons`, the helper that runs the add-ons you install. The project's status shows **Running** once both are up.
 
-<!-- screenshot: the finished project showing status Running, with its one container (palaia) listed -->
+<!-- screenshot: the finished project showing status Running, with its two containers (palaia, palaia-addons) listed -->
 
-If it doesn't reach **Running**, open the container's log from Container Manager itself — the **Container** section, select `palaia`, then its **Log** (or **Details**) tab — rather than a terminal; the same startup message [Install it](/install/) describes shows up there.
+If it doesn't reach **Running**, open the container's log from Container Manager itself — the **Container** section, select `palaia`, then its **Log** (or **Details**) tab — rather than a terminal; the hub's startup messages show up there.
 
 ## Open the hub
 
