@@ -10,6 +10,17 @@ ADRs, phase-gate records, SPEC index docs, CI and release plumbing) are left
 out on purpose; they moved the project forward but nothing in them is a
 capability a user would notice.
 
+## Unreleased
+
+### Backups
+
+- **A backup folder on the server for installer and Raspberry Pi installs.**
+  palaia installed with the `get.palaia.ai` line or the Pi image now has a
+  folder for the backups it writes by itself: `/var/lib/palaia/backups/palaia`
+  on the server, `path: /backups` in `config.yaml`, with `keep_last` as on
+  Compose. It stays through updates; an installer install gets it with its
+  next update, a Pi with a newer image.
+
 ## 3.0.0-rc17 — 2026-12-15 (release candidate)
 
 Sign in to tools on the internet that ask for your account instead of a
