@@ -123,6 +123,7 @@ screen shows it in the history:
 |---|---|
 | not allowed for this caller | Tick the computer or AI app under **Who may use it** |
 | not an address it may be sent to | Add the address, or the path, under **Where it goes** |
+| the address is on a private network | The service's name points into a private network (a home or office network, a VPN or tailnet). If it is a service you run yourself, switch on **The service runs on my own network** under **Where it goes** |
 | blocked by a rule / today's limit is used up | Change the rule, or wait for tomorrow |
 | paused | Switch **Paused** off |
 | no value entered yet | Paste the key |

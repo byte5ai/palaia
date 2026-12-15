@@ -528,6 +528,7 @@ function WhereForm({ credential, onSaved }: { credential: Credential; onSaved: (
   const [hosts, setHosts] = useState(credential.hosts.join(", "));
   const [queryParam, setQueryParam] = useState(credential.query_param ?? "");
   const [paths, setPaths] = useState(credential.path_prefixes.join(", "));
+  const [privateNetwork, setPrivateNetwork] = useState(credential.private_network);
   const [purpose, setPurpose] = useState(credential.purpose);
   const [error, setError] = useState<string | null>(null);
   const toast = useToast();
@@ -540,6 +541,7 @@ function WhereForm({ credential, onSaved }: { credential: Credential; onSaved: (
           purpose: purpose.trim(),
           hosts: splitList(hosts),
           path_prefixes: splitList(paths),
+          private_network: privateNetwork,
           query_param: credential.query_param !== null ? queryParam.trim() : undefined,
         }),
       );
@@ -563,6 +565,16 @@ function WhereForm({ credential, onSaved }: { credential: Credential; onSaved: (
         hint="/ means every path. For example /v1/ allows only addresses below /v1/."
         value={paths}
         onChange={(e) => setPaths(e.target.value)}
+      />
+      <SwitchRow
+        label="The service runs on my own network"
+        consequence={
+          "Off, palaia never sends this key to an address on a private network (your home or " +
+          "office network, a VPN or tailnet), even if the service's name points there. Turn it " +
+          "on only for a service you run yourself."
+        }
+        checked={privateNetwork}
+        onChange={setPrivateNetwork}
       />
       {credential.query_param !== null ? (
         <LabeledInput

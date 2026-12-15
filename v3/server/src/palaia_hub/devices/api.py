@@ -28,10 +28,10 @@ and Open mode. No dashboard session; these are the device program's calls.
   address and version filled in (:mod:`palaia_hub.devices.install`).
 
 A device code the hub does not know (never issued, used, expired and gone)
-is answered ``expired_token`` and marked for the SPEC-205 failure limit
-(:data:`palaia_hub.modes.rate_limit.FAILED_ATTEMPT_HEADER`); a refused
-device key is a 401, which the limiter's ``gateway-device`` bucket counts
-on its own.
+is answered ``expired_token``, and a refused device key ``401``; both are
+marked for the SPEC-205 failure limit
+(:data:`palaia_hub.modes.rate_limit.FAILED_ATTEMPT_HEADER`), which counts
+only marked answers under ``/gateway/`` (issue #936).
 
 **For the dashboard** (:func:`build_devices_dashboard_router`), under
 ``/api/devices`` — only for a signed-in owner, in every mode (SPEC-705
@@ -358,6 +358,7 @@ def build_device_gateway_router(
                 401,
                 "unauthenticated",
                 "This device is not signed in to this palaia hub.",
+                failed_attempt=mark_failures,
             )
         if on_revoked is not None:
             on_revoked(identity.id)
