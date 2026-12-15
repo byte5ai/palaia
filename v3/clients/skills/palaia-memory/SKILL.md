@@ -10,6 +10,27 @@ This person keeps one memory that every assistant they use can read and write.
 It lives on their own machine as plain files, so anything you put in it is still
 there next week, in a different tool, in a different conversation.
 
+## In short
+
+palaia gives every connected AI app these same lines; the rest of this page
+explains them.
+
+- Before you answer about the person's own work (their projects, conventions, a name
+  you cannot place), `recall` what memory knows; `build_context` picks up where an
+  earlier session left off.
+- Something you learned this session (a decision with its reason, a convention, a
+  correction, a detail that was costly to find out) goes in with `capture` in the same
+  turn, without asking first; palaia files it. Not the chat itself, and nothing you
+  can look up in seconds.
+- Write or edit a note only when the person asks for one: search first, and edit the
+  note that matches instead of writing a second one.
+- Already in memory and unchanged: save nothing. Now wrong: `capture` the correction
+  and say what it replaces.
+- Use the memory whose purpose covers the subject, save to exactly one, and never copy
+  a note into another memory.
+- When you cannot place a name or tell which memory something belongs in, look it up,
+  then ask the person rather than guess.
+
 ## Do this before you answer
 
 Two checks, in this order, every turn — before you write your reply, not after:

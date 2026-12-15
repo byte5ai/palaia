@@ -339,6 +339,138 @@ def test_the_update_helper_and_the_hub_share_one_list_of_rerun_options() -> None
     assert "rerun_options | grep -v '^PALAIA_VOLUME='" in _function("run_hub")
 
 
+# --- The backup folder (issue #1057) ----------------------------------------
+# The hub gets a folder of the server as /backups on every run, so a backup
+# target with `path: /backups` works, and keeps working after an update (the
+# update button runs the installer again). One folder per container name; a
+# missing one is made for the hub's user alone, one that is there (a drive
+# mounted there) keeps its owner and mode.
+
+
+def _prepare_backup_dir(
+    tmp_path: Path, folder: Path, name: str = "palaia", install_fails: bool = False
+) -> tuple[subprocess.CompletedProcess[str], list[str]]:
+    """Runs prepare_backup_dir() against ``folder``; `install` records the
+    owner it is asked for (setting it needs root) and makes the folder."""
+    calls = tmp_path / "install.log"
+    real = shutil.which("install")
+    assert real
+    _stub(
+        tmp_path,
+        "install",
+        f'echo "install $*" >> "{calls}"\n'
+        + ("exit 1\n" if install_fails else "")
+        + 'args=""; for a in "$@"; do case "$prev" in -o|-g) ;; *) case "$a" in -o|-g) ;; '
+        '*) args="$args \\"$a\\"" ;; esac ;; esac; prev="$a"; done\n'
+        f'eval "exec {real} $args"\n',
+    )
+    result = _run(
+        HELPERS
+        + _function("prepare_backup_dir")
+        + 'BACKUP_MOUNT=""\nprepare_backup_dir\nstatus=$?\n'
+        + 'echo "mount=$BACKUP_MOUNT"\nexit $status\n',
+        {"SUDO": "", "CONTAINER_NAME": name, "BACKUP_DIR": str(folder)},
+        tmp_path,
+    )
+    made = calls.read_text(encoding="utf-8").splitlines() if calls.exists() else []
+    return result, made
+
+
+def test_a_missing_backup_folder_is_made_for_the_hubs_user_alone(tmp_path: Path) -> None:
+    folder = tmp_path / "var" / "lib" / "palaia" / "backups" / "palaia"
+    result, made = _prepare_backup_dir(tmp_path, folder)
+    assert result.returncode == 0, result.stderr
+    assert made == [f"install -d -m 0700 -o 1000 -g 1000 {folder}"]
+    assert folder.stat().st_mode & 0o777 == 0o700
+    assert result.stdout.splitlines()[-1] == f"mount=-v {folder}:/backups"
+
+
+def test_a_backup_folder_that_is_there_stays_as_it_is(tmp_path: Path) -> None:
+    """A drive or share mounted there keeps its owner and mode; a re-run (an
+    update) mounts it again."""
+    folder = tmp_path / "drive"
+    folder.mkdir()
+    folder.chmod(0o750)
+    result, made = _prepare_backup_dir(tmp_path, folder)
+    assert result.returncode == 0, result.stderr
+    assert made == []
+    assert folder.stat().st_mode & 0o777 == 0o750
+    assert result.stdout.splitlines()[-1] == f"mount=-v {folder}:/backups"
+
+
+def test_a_backup_folder_that_cannot_be_made_leaves_the_hub_without_the_mount(
+    tmp_path: Path,
+) -> None:
+    folder = tmp_path / "backups" / "palaia"
+    result, _ = _prepare_backup_dir(tmp_path, folder, install_fails=True)
+    assert result.returncode != 0
+    assert result.stdout.splitlines()[-1] == "mount="
+
+
+@pytest.mark.parametrize("name", ["../etc", ".hidden", "-x", "a/b", "a b", ""])
+def test_a_container_name_docker_refuses_makes_no_folder(tmp_path: Path, name: str) -> None:
+    folder = tmp_path / "backups" / name
+    result, made = _prepare_backup_dir(tmp_path, folder, name=name)
+    assert result.returncode != 0
+    assert made == []
+    assert not (tmp_path / "backups").exists()
+    assert result.stdout.splitlines()[-1] == "mount="
+
+
+def test_each_hub_has_a_backup_folder_of_its_own() -> None:
+    """keep_last deletes every palaia backup file in its folder beyond its
+    number, so two hubs on one server must never share one."""
+    text = SCRIPT.read_text(encoding="utf-8")
+    assert 'BACKUP_DIR="/var/lib/palaia/backups/${CONTAINER_NAME}"' in text
+    assert text.index('CONTAINER_NAME="${PALAIA_CONTAINER_NAME:-palaia}"') < text.index(
+        "BACKUP_DIR="
+    )
+
+
+def test_the_hub_gets_the_backup_folder_as_backups(tmp_path: Path) -> None:
+    _stub(tmp_path, "docker", f'for a in "$@"; do echo "$a"; done >> "{tmp_path / "docker.log"}"\n')
+    result = _run(
+        HELPERS + _function("rerun_options") + _function("run_hub") + "run_hub\n",
+        {
+            **HUB_ENV,
+            "HTTP_PUBLISH": "",
+            "BACKUP_MOUNT": "-v /var/lib/palaia/backups/palaia:/backups",
+        },
+        tmp_path,
+    )
+    assert result.returncode == 0, result.stderr
+    args = (tmp_path / "docker.log").read_text(encoding="utf-8").splitlines()
+    assert args[args.index("/var/lib/palaia/backups/palaia:/backups") - 1] == "-v"
+    # The container's posture does not change for it.
+    assert "--read-only" in args and "no-new-privileges:true" in args
+    assert args[args.index("--cap-drop") + 1] == "ALL"
+
+
+def test_the_backup_folder_is_ready_before_the_hub_starts() -> None:
+    """Made before every start of the hub, after an old container is gone,
+    and a failure only warns: palaia still starts."""
+    text = SCRIPT.read_text(encoding="utf-8")
+    call = text.index("if prepare_backup_dir </dev/null; then")
+    assert text.index('$DOCKER rm -f "${CONTAINER_NAME}" >/dev/null\nfi') < call
+    assert call < text.index("start_hub || die")
+    after = text[call : text.index("\nfi\n", call)]
+    assert "WARNING: could not create the backup folder" in after and "die" not in after
+
+
+def test_the_docs_name_the_backup_folder_the_installer_mounts() -> None:
+    """The backup page and the deploy README tell installer and Pi users the
+    folder and the path for config.yaml the installer really uses."""
+    v3 = SCRIPT.parents[1]
+    docs = (v3 / "site/docs/src/content/docs/backup-restore.md").read_text(encoding="utf-8")
+    readme = (v3 / "deploy/README.md").read_text(encoding="utf-8")
+    text = SCRIPT.read_text(encoding="utf-8")
+    assert 'BACKUP_DIR="/var/lib/palaia/backups/${CONTAINER_NAME}"' in text
+    assert "`/var/lib/palaia/backups/palaia`" in docs and "`path: /backups`" in docs
+    assert "`/var/lib/palaia/backups/<container name>`" in readme
+    assert "mounted as `/backups`" in readme
+    assert "cannot be added" not in docs
+
+
 def _start_hub(tmp_path: Path, http_publish: str) -> subprocess.CompletedProcess[str]:
     return _run(
         HELPERS

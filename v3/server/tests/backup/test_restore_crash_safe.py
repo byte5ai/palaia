@@ -70,3 +70,45 @@ def test_a_restore_is_all_or_nothing_at_every_step(tmp_path: Path) -> None:
     assert "only-old.txt" not in matrix.after
     names = {step.name for step in matrix.steps}
     assert {"write", "commit", "move", "remove"} <= names
+
+
+def _rescue_copy(into: Path) -> Path:
+    """What rc16 left after a failed restore it could not undo: the original
+    files, set aside, with no journal naming them."""
+    rescue = into / ".palaia-restore-old-abc123"
+    (rescue / "vaults" / "work").mkdir(parents=True)
+    (rescue / "vaults" / "work" / "note.md").write_text("# the only copy\n", encoding="utf-8")
+    unpacked = into / ".palaia-restore-def456"
+    unpacked.mkdir()
+    (unpacked / "config.yaml").write_text("version: half\n", encoding="utf-8")
+    return rescue
+
+
+def test_the_start_keeps_folders_no_restore_journal_names(tmp_path: Path) -> None:
+    """#1046: rc16's rescue copy of the original files survives the start."""
+    into = tmp_path / "home"
+    _home(into, "old")
+    rescue = _rescue_copy(into)
+
+    finish_interrupted(into)
+
+    assert (rescue / "vaults" / "work" / "note.md").read_text() == "# the only copy\n"
+    assert (into / ".palaia-restore-def456" / "config.yaml").exists()
+
+
+def test_a_replace_restore_moves_and_deletes_only_its_own_folders(tmp_path: Path) -> None:
+    source = tmp_path / "source"
+    _home(source, "backup")
+    archive, _ = write_archive_file(source, tmp_path / "palaia-backup.tar.gz", mode=0o600)
+    into = tmp_path / "home"
+    _home(into, "old")
+    rescue = _rescue_copy(into)
+
+    restore_archive(archive, into, password=lambda: "", replace=True)
+
+    assert (into / "config.yaml").read_text() == "version: backup\n"
+    assert (rescue / "vaults" / "work" / "note.md").read_text() == "# the only copy\n"
+    assert sorted(c.name for c in into.iterdir() if c.name.startswith(".palaia-restore")) == [
+        ".palaia-restore-def456",
+        ".palaia-restore-old-abc123",
+    ]
