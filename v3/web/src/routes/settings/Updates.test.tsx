@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ToastProvider } from "../../components/Toast";
 import type { UpdateCheckResponse, UpdateStatus } from "../../lib/api/client";
 import { api, ApiError } from "../../lib/api/client";
+import { BrowserLocaleProvider } from "../../lib/LocaleProvider";
 import { __version__ } from "../../version";
 import { Updates } from "./Updates";
 import { updatesMessages } from "./Updates.messages";
@@ -62,6 +63,7 @@ function mount() {
         <Updates />
       </ToastProvider>
     </MemoryRouter>,
+    { wrapper: BrowserLocaleProvider },
   );
 }
 

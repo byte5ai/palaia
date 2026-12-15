@@ -11,7 +11,6 @@
  * 822). The flow itself lives in `updateFlow.tsx`, shared with the
  * dashboard's update banner.
  */
-import { useState } from "react";
 
 import {
   Button,
@@ -30,8 +29,7 @@ import type {
   UpdateRun,
   UpdateStatus,
 } from "../../lib/api/client";
-import { browserLocale, useMessages } from "../../lib/i18n";
-import { LocaleProvider } from "../../lib/LocaleProvider";
+import { useMessages } from "../../lib/i18n";
 import { __version__ } from "../../version";
 import { failedRunNote, progressText, type UpdatesText, useUpdateFlow } from "./updateFlow";
 import { UpdateInstructions } from "./UpdateInstructions";
@@ -40,15 +38,6 @@ import { updatesMessages } from "./Updates.messages";
 type Messages = UpdatesText;
 
 export function Updates() {
-  const [locale] = useState(() => browserLocale());
-  return (
-    <LocaleProvider locale={locale}>
-      <UpdatesScreen />
-    </LocaleProvider>
-  );
-}
-
-function UpdatesScreen() {
   const t = useMessages(updatesMessages);
   const {
     status,

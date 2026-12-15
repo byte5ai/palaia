@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ToastProvider } from "../components/Toast";
 import type { UpdateCheckResponse, UpdateGuidance, UpdateStatus } from "../lib/api/client";
 import { api, ApiError } from "../lib/api/client";
+import { BrowserLocaleProvider } from "../lib/LocaleProvider";
 import { __version__ } from "../version";
 import { UpdateBanner } from "./UpdateBanner";
 
@@ -15,6 +16,7 @@ function mount(path = "/") {
         <UpdateBanner />
       </ToastProvider>
     </MemoryRouter>,
+    { wrapper: BrowserLocaleProvider },
   );
 }
 

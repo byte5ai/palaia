@@ -43,8 +43,7 @@ import type { ImportJob, ImportReport, ImportSources, VaultSummary } from "../li
 import { ApiError, api } from "../lib/api/client";
 import { crc32 } from "../lib/crc32";
 import { describeApiError } from "../lib/errors";
-import { browserLocale, type Locale, useLocale, useMessages } from "../lib/i18n";
-import { LocaleProvider } from "../lib/LocaleProvider";
+import { type Locale, useLocale, useMessages } from "../lib/i18n";
 import { importMessages } from "./ImportMemories.messages";
 import "./memories.css";
 
@@ -68,15 +67,6 @@ const SHOWN_ROWS = 500;
 
 const RUNNING: ImportJob["state"][] = ["previewing", "queued", "running"];
 
-export function ImportMemories() {
-  const [locale] = useState(() => browserLocale());
-  return (
-    <LocaleProvider locale={locale}>
-      <ImportScreen />
-    </LocaleProvider>
-  );
-}
-
 type ReportKind = "preview" | "apply";
 
 interface LoadedReport {
@@ -90,7 +80,7 @@ interface Choices {
   sources: ImportSources;
 }
 
-function ImportScreen() {
+export function ImportMemories() {
   const t = useMessages(importMessages);
   const locale = useLocale();
   const [choices, setChoices] = useState<Choices | null>(null);
