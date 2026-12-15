@@ -4423,7 +4423,10 @@ foreign_firewall_rules() {
         fi
     fi
     for family in ip ip6; do
-        [ -s "$IPT_PROC/${family}_tables_names" ] || continue
+        # Read, not `-s`: a procfs file reports size 0 whatever it holds.
+        # Root may read it only, hence $SUDO.
+        ipt_tables="$({ $SUDO cat "$IPT_PROC/${family}_tables_names" </dev/null 2>/dev/null || true; })"
+        [ -n "$ipt_tables" ] || continue
         command -v "${family}tables-legacy-save" >/dev/null 2>&1 || continue
         found="$({ $SUDO "${family}tables-legacy-save" </dev/null 2>/dev/null || true; } | awk -v ufw="$ufw_on" -v cmd="${family}tables" '
             /^\*/ { tbl = substr($0, 2); next }
