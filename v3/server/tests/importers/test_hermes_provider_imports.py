@@ -230,6 +230,53 @@ async def test_links_between_memories_point_at_the_imported_items(destination: s
     assert "\n[Acme](entities/organization/acme.md)\n" in profile.body.replace("\n  ", "\n")
 
 
+async def test_links_tell_memories_apart_that_differ_only_in_case() -> None:
+    """``entities/ACME.md`` and ``entities/acme.md`` are two memories with
+    two permalinks; each link reaches the one it names (#913)."""
+    root = "viking://user/alex/memories"
+    load = _items(
+        ("_ovpack/manifest.json", _manifest(root)),
+        ("files/entities/ACME.md", _memory("The ACME brand.", name="ACME")),
+        ("files/entities/acme.md", _memory("Acme the company.", name="Acme")),
+        (
+            "files/profile.md",
+            _memory(
+                "Works at [Acme](entities/acme.md), likes [ACME](entities/ACME.md), "
+                f"knows [the brand]({root}/entities/ACME.md).",
+                memory_type="profile",
+            ),
+        ),
+    )
+    mapped = _mapped("openviking", load)
+    upper, lower, profile = (
+        mapped[f"{root}/{path}"] for path in ("entities/ACME.md", "entities/acme.md", "profile.md")
+    )
+    assert upper.permalink != lower.permalink
+    assert f"[[{lower.permalink}|Acme]]" in profile.body
+    assert f"[[{upper.permalink}|ACME]]" in profile.body
+    assert f"[[{upper.permalink}|the brand]]" in profile.body
+
+
+async def test_a_link_in_an_indented_code_block_stays_as_written() -> None:
+    """OpenViking writes CommonMark: a line indented four spaces after a blank
+    line is code, so a link there is an example (#913). The same indent
+    continuing a paragraph is text."""
+    root = "viking://user/alex/memories"
+    text = (
+        "Intro\n\n    [Acme](entities/acme.md)\n\n"
+        "Text that goes on\n    [Acme](entities/acme.md) here"
+    )
+    load = _items(
+        ("_ovpack/manifest.json", _manifest(root)),
+        ("files/entities/acme.md", _memory("Acme the company.", name="Acme")),
+        ("files/profile.md", _memory(text, memory_type="profile")),
+    )
+    mapped = _mapped("openviking", load, ImportOptions(destination="note"))
+    acme, profile = (mapped[f"{root}/{path}"] for path in ("entities/acme.md", "profile.md"))
+    assert "\n    [Acme](entities/acme.md)\n" in profile.body
+    assert f"    [[{acme.permalink}|Acme]] here" in profile.body
+
+
 async def test_imported_links_resolve_in_the_vault(tmp_path: Path) -> None:
     service = await _service(tmp_path)
     report = await service.apply(_linked_package(), source="openviking", vault="work")
