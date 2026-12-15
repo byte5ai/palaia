@@ -10,6 +10,26 @@ ADRs, phase-gate records, SPEC index docs, CI and release plumbing) are left
 out on purpose; they moved the project forward but nothing in them is a
 capability a user would notice.
 
+## Unreleased
+
+### Add-ons
+
+- **An add-on update cut off halfway always ends with a version that
+  runs.** If palaia stopped after removing the old version or before
+  starting the new one, the next start brings back the version before, or
+  finishes the new one, and checks that it runs. (#1047)
+- **A failed install cut off while palaia was taking it back is taken
+  back at the next start** instead of leaving the add-on running unknown
+  to palaia. (#1047)
+- **An add-on installed with rc16 is connected only if it runs exactly as
+  you approved it.** Otherwise it stays off, with a message, and its
+  screen stays closed too. (#1047)
+- **A damaged list of installed add-ons no longer stops palaia from
+  starting.** Add-ons says what is wrong; everything else works. (#1047)
+- **Fixed:** an install of an add-on from an address, cut off halfway,
+  was never taken back; and the start could take back an install that
+  had just finished. (#1047)
+
 ## 3.0.0-rc17 — 2026-12-15 (release candidate)
 
 Sign in to tools on the internet that ask for your account instead of a
