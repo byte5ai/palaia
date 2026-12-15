@@ -51,6 +51,7 @@ mirrored) stay as Logseq wrote them or are absent.
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from datetime import date
@@ -62,6 +63,7 @@ from .markdown import (
     NOT_A_NOTE_REASON,
     Doc,
     LinkIndex,
+    LinkTarget,
     MarkdownSource,
     clean_tags,
     code_free_lines,
@@ -380,7 +382,10 @@ class LogseqSource(MarkdownSource):
     def link_body(self, doc: Doc, body: str, index: LinkIndex) -> str:
         linked = rewrite_links(
             body,
-            wiki=lambda target: index.wiki(target, doc.path),
+            wiki=lambda target: (
+                index.wiki(target, doc.path)
+                or (_mirror_page_named(target, doc.path, index) if doc.display_path else None)
+            ),
             markdown=lambda href: index.markdown(href, doc.path),
         )
 
@@ -395,6 +400,34 @@ class LogseqSource(MarkdownSource):
         # The same reading of code as the link pass above (rc16 review): a
         # fence opened in a list item ends with the item.
         return outside_fenced_code(linked, lambda text: _BLOCK_REF_RE.sub(block_link, text))
+
+
+#: What Logseq's Markdown Mirror replaces in a page title to name its file
+#: (``markdown_mirror.cljs``, ``normalize-file-stem``).
+_MIRROR_UNSAFE_RE = re.compile(r'[<>:"|?*\\/\x00-\x1f]')
+_MIRROR_TRAILING_RE = re.compile(r"[ .]+$")
+_MIRROR_STEM_LIMIT = 160
+
+
+def mirror_file_stem(title: str) -> str | None:
+    """The file name the Markdown Mirror gives the page ``title`` (without
+    ``.md``): ``Projects/Orion`` is ``Projects_Orion``."""
+    stem = _MIRROR_UNSAFE_RE.sub("_", unicodedata.normalize("NFC", title))
+    stem = _MIRROR_TRAILING_RE.sub("", stem)[:_MIRROR_STEM_LIMIT]
+    return stem if stem.strip() else None
+
+
+def _mirror_page_named(target: str, from_path: str, index: LinkIndex) -> LinkTarget | None:
+    """The mirror page a reference names by its title, found by the file name
+    the mirror gave it (rc16 review, issue #906). When two titles share that
+    file name the mirror numbers the later ones (``<stem> (2).md``) in an
+    order the export does not show: the reference stays as written."""
+    stem = mirror_file_stem(target)
+    if stem is None or stem == target.strip():
+        return None
+    if index.wiki(f"{stem} (2)", from_path) is not None:
+        return None
+    return index.wiki(stem, from_path)
 
 
 def _is_mirror(items: Sequence[SourceItem]) -> bool:

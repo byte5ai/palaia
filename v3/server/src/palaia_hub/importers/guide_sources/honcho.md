@@ -8,6 +8,8 @@ set to a self-hosted Honcho. For Hermes, `workspace`, the AI peer
 ```python
 import json
 import os
+import sys
+import urllib.error
 import urllib.request
 
 base = os.environ.get("HONCHO_URL", "https://api.honcho.dev")  # self-hosted: its URL
@@ -26,8 +28,11 @@ def call(method, path, body=None):
             **({"Authorization": f"Bearer {key}"} if key else {}),
         },
     )
-    with urllib.request.urlopen(request) as response:
-        return json.load(response)
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            return json.load(response)
+    except (urllib.error.URLError, TimeoutError) as error:
+        sys.exit(f"Honcho did not answer {path} ({error}); run this script again.")
 
 
 os.makedirs(f"honcho-export/{workspace}", exist_ok=True)
