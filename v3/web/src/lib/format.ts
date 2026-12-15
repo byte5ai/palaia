@@ -13,8 +13,8 @@ function toMs(value: string | number | Date): number {
 }
 
 /** "just now", "2 min ago", "3 h ago", "2 d ago" for a past moment (an ISO
- * string, a Date, or milliseconds since the epoch); in German with
- * `locale` "de" ("vor 2 Min."). */
+ * string, a Date, or milliseconds since the epoch), in the page's language
+ * (`locale` "de": "vor 2 Min."). */
 export function timeAgo(
   value: string | number | Date,
   nowMs = Date.now(),
@@ -29,29 +29,38 @@ export function timeAgo(
 }
 
 /** The earlier name of `timeAgo`, for an ISO timestamp. */
-export function formatAge(iso: string): string {
-  return timeAgo(iso);
+export function formatAge(iso: string, locale: Locale = "en"): string {
+  return timeAgo(iso, Date.now(), locale);
 }
 
 /** "3 h ago" / "in 5 h" for a time in epoch seconds — past or future. */
-export function formatRelative(epochSeconds: number, nowMs = Date.now()): string {
+export function formatRelative(
+  epochSeconds: number,
+  nowMs = Date.now(),
+  locale: Locale = "en",
+): string {
+  const t = messagesFor(formatMessages, locale);
   const delta = epochSeconds - nowMs / 1000;
   const seconds = Math.abs(delta);
   let amount: string;
-  if (seconds < 60) amount = "less than a minute";
-  else if (seconds < 3600) amount = `${Math.round(seconds / 60)} min`;
-  else if (seconds < 86400) amount = `${Math.round(seconds / 3600)} h`;
-  else amount = `${Math.round(seconds / 86400)} d`;
-  return delta >= 0 ? `in ${amount}` : `${amount} ago`;
+  if (seconds < 60) amount = t.lessThanAMinute;
+  else if (seconds < 3600) amount = t.minutes(Math.round(seconds / 60));
+  else if (seconds < 86400) amount = t.hours(Math.round(seconds / 3600));
+  else amount = t.days(Math.round(seconds / 86400));
+  return delta >= 0 ? t.inFuture(amount) : t.inPast(amount);
 }
 
-/** "23 Oct, 15:35" in the reader's own locale; the year only when it is
- * not this year. */
-export function shortDateTime(value: string | number | Date, nowMs = Date.now()): string {
+/** "23 Oct, 15:35" in the page's language (`locale`; the browser's own
+ * when none is given); the year only when it is not this year. */
+export function shortDateTime(
+  value: string | number | Date,
+  nowMs = Date.now(),
+  locale?: Locale,
+): string {
   const date = new Date(toMs(value));
   if (Number.isNaN(date.getTime())) return "";
   const sameYear = date.getFullYear() === new Date(nowMs).getFullYear();
-  return date.toLocaleString(undefined, {
+  return date.toLocaleString(locale, {
     day: "numeric",
     month: "short",
     ...(sameYear ? {} : { year: "numeric" }),
@@ -61,16 +70,16 @@ export function shortDateTime(value: string | number | Date, nowMs = Date.now())
 }
 
 /** "23 Oct 2026" — a date without a time. */
-export function shortDate(value: string | number | Date): string {
+export function shortDate(value: string | number | Date, locale?: Locale): string {
   const date = new Date(toMs(value));
   if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+  return date.toLocaleDateString(locale, { day: "numeric", month: "short", year: "numeric" });
 }
 
 /** The full, exact moment — for a `title` tooltip. */
-export function exactTime(value: string | number | Date): string {
+export function exactTime(value: string | number | Date, locale?: Locale): string {
   const date = new Date(toMs(value));
-  return Number.isNaN(date.getTime()) ? "" : date.toLocaleString();
+  return Number.isNaN(date.getTime()) ? "" : date.toLocaleString(locale);
 }
 
 /** "1 memory", "3 memories". */
@@ -79,10 +88,11 @@ export function count(n: number, one: string, many: string): string {
 }
 
 /** "10m16s" (the hub's compact form) → "10 min 16 s". */
-export function spokenDuration(compact: string): string {
+export function spokenDuration(compact: string, locale: Locale = "en"): string {
+  const t = messagesFor(formatMessages, locale);
   const parts: string[] = [];
   for (const [, amount, unit] of compact.matchAll(/(\d+)\s*([dhms])/g)) {
-    parts.push(`${amount} ${unit === "m" ? "min" : unit}`);
+    parts.push(`${amount} ${t.durationUnit(unit)}`);
   }
   return parts.length > 0 ? parts.join(" ") : compact;
 }

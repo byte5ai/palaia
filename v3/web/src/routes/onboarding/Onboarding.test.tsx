@@ -1417,7 +1417,7 @@ describe("first-run setup in the browser's language (issue 704)", () => {
   });
 
   it("speaks English to a browser whose languages it does not speak", async () => {
-    prefer(["fr-FR", "fr", "es"]);
+    prefer(["ja-JP", "ja", "pt"]);
     fakeHub(freshStatus());
     renderWizard();
     expect(

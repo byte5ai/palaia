@@ -1,6 +1,6 @@
 /**
  * The first-run setup's own texts (Onboarding.tsx, steps.ts and
- * RestartByHand.tsx), in English and German — see `lib/i18n.ts`. Labels of
+ * RestartByHand.tsx), in every language — see `lib/i18n.ts`. Labels of
  * other pages that are not translated yet (Settings › Access & sign-in) stay
  * as those pages show them.
  */
@@ -239,5 +239,339 @@ export const onboardingMessages = defineMessages("onboarding", {
       <>Dieses palaia kann sich hier nicht selbst neu starten. Führ {command} dort aus, wo es läuft.</>
     ),
     restartByHandContinues: "Die Seite macht von selbst weiter, sobald palaia wieder da ist.",
+  },
+  es: {
+    documentTitle: "Configuración · palaia",
+    leaveSetup: "Salir de la configuración",
+    cantReach: "No se puede acceder a palaia",
+    loading: "Cargando la configuración…",
+    noAnswerTitle: "palaia no responde ahora mismo",
+    triesAgain: (error: string) => `${error} Esta página lo intenta de nuevo por sí sola.`,
+    needsALook: "palaia necesita que le eches un vistazo",
+    stillReachable: "Hasta entonces, palaia sigue siendo accesible desde internet.",
+    continue: "Continuar",
+    stepGoal: "Cómo usarás palaia",
+    stepMemory: "Tu primera memoria",
+    stepAccount: "Tu cuenta",
+    stepCloud: "Acceso en la nube",
+    stepConnect: "Conectar una app de IA",
+    stepModel: "Ordenar",
+    stepDone: "Listo",
+    goalTitle: "¿Cómo quieres usar palaia?",
+    goalDescription: "Puedes cambiarlo más tarde en Settings › Access & sign-in.",
+    goalCloudTitle: "Con ChatGPT y Claude",
+    goalCloudText:
+      "Tus apps de IA, también la app de Claude en tu móvil o Mac, llegan a palaia por una " +
+      "dirección web segura e inician sesión con tu cuenta. Este panel se queda en tu red privada.",
+    goalPrivateTitle: "Solo en mis propios dispositivos",
+    goalPrivateText:
+      "Para apps de IA en ordenadores de tu red privada, como Claude Desktop o Claude Code " +
+      "CLI. ChatGPT y claude.ai no pueden conectarse.",
+    recommended: "Recomendado",
+    internetOffTitle: "Esto desactiva el acceso desde internet",
+    internetOffText:
+      "Después solo los dispositivos de tu red o VPN podrán llegar a palaia. ChatGPT, " +
+      "claude.ai y otras apps que se conectan desde internet dejan de funcionar.",
+    memoryReadyTitle: "Tu memoria está lista",
+    memoryReadyOne: (name: string) => `«${name}» es donde tus apps de IA guardan y encuentran notas.`,
+    memoryReadyMany: (count: number) => `${count} memorias están listas para tus apps de IA.`,
+    keyError: "Usa letras minúsculas, números y guiones, empezando por una letra o un número.",
+    memoryTitle: "Crea tu primera memoria",
+    memoryDescription:
+      "Una memoria es una carpeta de notas que tus apps de IA leen y escriben. Puedes añadir más después.",
+    createMemory: "Crear memoria",
+    nameLabel: "Nombre",
+    nameHint: "Letras minúsculas, números y guiones, p. ej. work.",
+    purposeLabel: "Para qué sirve",
+    purposeHint:
+      "Las apps de IA lo leen para elegir la memoria correcta. Déjalo vacío para añadirlo más tarde.",
+    purposePlaceholder: "Proyectos, decisiones y notas",
+    moreOptions: "Más opciones",
+    folderLabel: "Carpeta",
+    folderHint: "Déjalo vacío para que quede en la carpeta de datos de palaia.",
+    exampleNotes: "Añadir dos notas de ejemplo",
+    exampleNotesNote: "— bórralas cuando quieras",
+    history: "Cada cambio se guarda con su historial, así que puedes deshacerlo.",
+    accountReadyTitle: "Tu cuenta está configurada",
+    accountReadyCloud:
+      "Con ella inicias sesión en este panel y cuando una app de IA se conecta a palaia.",
+    accountReadyPrivate: "Con ella inicias sesión en este panel.",
+    restartSignInTitle: "Reinicia palaia para activar el inicio de sesión",
+    restartSignInText:
+      "Después del reinicio, palaia te pide la contraseña y la configuración continúa aquí.",
+    passwordsDiffer: "Las dos contraseñas no coinciden.",
+    accountTitle: "Crea tu cuenta",
+    accountCloud:
+      "Con esta cuenta inicias sesión en el panel y cada vez que se conecta ChatGPT o Claude. " +
+      "Las apps de IA nunca ven la contraseña.",
+    accountPrivate:
+      "Opcional. Con una cuenta, este panel te pide la contraseña; sin ella, cualquiera de tu " +
+      "red privada puede abrirlo.",
+    skip: "Omitir",
+    createAccount: "Crear cuenta",
+    username: "Nombre de usuario",
+    password: "Contraseña",
+    passwordHint: (length: number) => `Al menos ${length} caracteres.`,
+    repeatPassword: "Repite la contraseña",
+    suggestPassword: "Sugerir una contraseña",
+    suggestAnother: "Sugerir otra",
+    suggestedLabel: "Contraseña sugerida",
+    suggestedHint:
+      "Ya está en los dos campos. Guárdala en tu gestor de contraseñas o anótala antes de " +
+      "continuar: palaia no puede mostrarla otra vez.",
+    copy: "Copiar",
+    passwordCopied: "Contraseña copiada.",
+    passwordCopyFailed: "No se pudo copiar. Selecciona la contraseña y cópiala tú.",
+    signInRestartNote: "Al activar el inicio de sesión, palaia se reinicia una vez.",
+    doneTitle: "Todo configurado",
+    openPalaia: "Abrir palaia",
+    connectAnother: "Conectar otra app de IA",
+    rowMemory: "Memoria",
+    noneYet: "Ninguna todavía",
+    rowAccount: "Cuenta",
+    setUp: "Configurada",
+    notSetUp: "Sin configurar",
+    rowCloud: "Acceso en la nube",
+    on: "Activado",
+    off: "Desactivado",
+    rowApp: "App de IA",
+    connected: "Conectada",
+    waitingFirst: "Esperando la primera solicitud",
+    pillDone: "Hecho",
+    pillOpen: "Pendiente",
+    migrateHint: (phrase: string) =>
+      `¿Tienes notas o una memoria de IA en otro sitio? Cuando quieras, dile a una app de IA ` +
+      `conectada a palaia «${phrase}». No cambia nada en la herramienta antigua.`,
+    migratePhrase: "trae mi memoria antigua a palaia",
+    restartByHandTitle: "Reinicia palaia en su servidor",
+    restartByHandText: (command: ReactNode) => (
+      <>Este palaia no puede reiniciarse solo aquí. Ejecuta {command} donde se ejecuta.</>
+    ),
+    restartByHandContinues: "Esta página continúa sola en cuanto palaia vuelve.",
+  },
+  fr: {
+    documentTitle: "Configuration · palaia",
+    leaveSetup: "Quitter la configuration",
+    cantReach: "palaia est injoignable",
+    loading: "Chargement de la configuration…",
+    noAnswerTitle: "palaia ne répond pas pour le moment",
+    triesAgain: (error: string) => `${error} Cette page réessaie d'elle-même.`,
+    needsALook: "palaia a besoin d'un coup d'œil",
+    stillReachable: "D'ici là, palaia reste joignable depuis internet.",
+    continue: "Continuer",
+    stepGoal: "Comment tu utiliseras palaia",
+    stepMemory: "Ta première mémoire",
+    stepAccount: "Ton compte",
+    stepCloud: "Accès cloud",
+    stepConnect: "Connecter une app d'IA",
+    stepModel: "Rangement",
+    stepDone: "Terminé",
+    goalTitle: "Comment veux-tu utiliser palaia ?",
+    goalDescription: "Tu pourras le changer plus tard dans Settings › Access & sign-in.",
+    goalCloudTitle: "Avec ChatGPT et Claude",
+    goalCloudText:
+      "Tes apps d'IA, y compris l'app Claude sur ton téléphone ou ton Mac, joignent palaia par " +
+      "une adresse web sécurisée et se connectent avec ton compte. Ce tableau de bord reste " +
+      "sur ton réseau privé.",
+    goalPrivateTitle: "Uniquement sur mes propres appareils",
+    goalPrivateText:
+      "Pour les apps d'IA sur des ordinateurs de ton réseau privé, comme Claude Desktop ou " +
+      "Claude Code CLI. ChatGPT et claude.ai ne peuvent pas se connecter.",
+    recommended: "Recommandé",
+    internetOffTitle: "Cela désactive l'accès depuis internet",
+    internetOffText:
+      "Ensuite, seuls les appareils de ton réseau ou de ton VPN peuvent joindre palaia. " +
+      "ChatGPT, claude.ai et les autres apps qui se connectent depuis internet cessent de " +
+      "fonctionner.",
+    memoryReadyTitle: "Ta mémoire est prête",
+    memoryReadyOne: (name: string) =>
+      `« ${name} » est l'endroit où tes apps d'IA enregistrent et retrouvent des notes.`,
+    memoryReadyMany: (count: number) =>
+      `${count} mémoires sont prêtes pour tes apps d'IA.`,
+    keyError:
+      "Utilise des minuscules, des chiffres et des tirets, en commençant par une lettre ou un chiffre.",
+    memoryTitle: "Crée ta première mémoire",
+    memoryDescription:
+      "Une mémoire est un dossier de notes que tes apps d'IA lisent et écrivent. Tu pourras en ajouter d'autres plus tard.",
+    createMemory: "Créer la mémoire",
+    nameLabel: "Nom",
+    nameHint: "Minuscules, chiffres et tirets, par ex. work.",
+    purposeLabel: "À quoi elle sert",
+    purposeHint:
+      "Les apps d'IA le lisent pour choisir la bonne mémoire. Laisse vide pour l'ajouter plus tard.",
+    purposePlaceholder: "Projets, décisions et notes",
+    moreOptions: "Plus d'options",
+    folderLabel: "Dossier",
+    folderHint: "Laisse vide pour la garder dans le dossier de données de palaia.",
+    exampleNotes: "Ajouter deux notes d'exemple",
+    exampleNotesNote: "— supprime-les quand tu veux",
+    history: "Chaque modification est enregistrée avec son historique, tu peux donc l'annuler.",
+    accountReadyTitle: "Ton compte est configuré",
+    accountReadyCloud:
+      "Tu t'en sers pour te connecter à ce tableau de bord et quand une app d'IA se connecte à palaia.",
+    accountReadyPrivate: "Tu t'en sers pour te connecter à ce tableau de bord.",
+    restartSignInTitle: "Redémarre palaia pour activer la connexion",
+    restartSignInText:
+      "Après le redémarrage, palaia te demande ton mot de passe, puis la configuration continue ici.",
+    passwordsDiffer: "Les deux mots de passe ne sont pas identiques.",
+    accountTitle: "Crée ton compte",
+    accountCloud:
+      "Tu te connectes avec ce compte au tableau de bord et à chaque connexion de ChatGPT ou " +
+      "de Claude. Les apps d'IA ne voient jamais le mot de passe.",
+    accountPrivate:
+      "Facultatif. Avec un compte, ce tableau de bord te demande ton mot de passe ; sans " +
+      "compte, n'importe qui sur ton réseau privé peut l'ouvrir.",
+    skip: "Passer",
+    createAccount: "Créer le compte",
+    username: "Nom d'utilisateur",
+    password: "Mot de passe",
+    passwordHint: (length: number) => `Au moins ${length} caractères.`,
+    repeatPassword: "Répète le mot de passe",
+    suggestPassword: "Suggérer un mot de passe",
+    suggestAnother: "En suggérer un autre",
+    suggestedLabel: "Mot de passe suggéré",
+    suggestedHint:
+      "Il est maintenant dans les deux champs. Enregistre-le dans ton gestionnaire de mots de " +
+      "passe ou note-le avant de continuer : palaia ne peut pas le réafficher.",
+    copy: "Copier",
+    passwordCopied: "Mot de passe copié.",
+    passwordCopyFailed: "Impossible de copier. Sélectionne le mot de passe et copie-le toi-même.",
+    signInRestartNote: "Activer la connexion redémarre palaia une fois.",
+    doneTitle: "Tout est configuré",
+    openPalaia: "Ouvrir palaia",
+    connectAnother: "Connecter une autre app d'IA",
+    rowMemory: "Mémoire",
+    noneYet: "Aucune pour l'instant",
+    rowAccount: "Compte",
+    setUp: "Configuré",
+    notSetUp: "Non configuré",
+    rowCloud: "Accès cloud",
+    on: "Activé",
+    off: "Désactivé",
+    rowApp: "App d'IA",
+    connected: "Connectée",
+    waitingFirst: "En attente de la première requête",
+    pillDone: "Fait",
+    pillOpen: "À faire",
+    migrateHint: (phrase: string) =>
+      `Tu as des notes ou une mémoire d'IA ailleurs ? Quand tu veux, dis à une app d'IA ` +
+      `connectée à palaia « ${phrase} ». Rien ne change dans l'ancien outil.`,
+    migratePhrase: "rapatrie mon ancienne mémoire dans palaia",
+    restartByHandTitle: "Redémarre palaia sur son serveur",
+    restartByHandText: (command: ReactNode) => (
+      <>Ce palaia ne peut pas se redémarrer lui-même ici. Exécute {command} là où il tourne.</>
+    ),
+    restartByHandContinues: "Cette page continue d'elle-même dès que palaia est de retour.",
+  },
+  it: {
+    documentTitle: "Configurazione · palaia",
+    leaveSetup: "Esci dalla configurazione",
+    cantReach: "palaia non è raggiungibile",
+    loading: "Caricamento della configurazione…",
+    noAnswerTitle: "palaia al momento non risponde",
+    triesAgain: (error: string) => `${error} Questa pagina riprova da sola.`,
+    needsALook: "palaia ha bisogno di un'occhiata",
+    stillReachable: "Fino ad allora, palaia resta raggiungibile da internet.",
+    continue: "Continua",
+    stepGoal: "Come userai palaia",
+    stepMemory: "La tua prima memoria",
+    stepAccount: "Il tuo account",
+    stepCloud: "Accesso cloud",
+    stepConnect: "Collega un'app di AI",
+    stepModel: "Riordino",
+    stepDone: "Fatto",
+    goalTitle: "Come vuoi usare palaia?",
+    goalDescription: "Puoi cambiarlo più tardi in Settings › Access & sign-in.",
+    goalCloudTitle: "Con ChatGPT e Claude",
+    goalCloudText:
+      "Le tue app di AI, anche l'app di Claude sul telefono o sul Mac, raggiungono palaia " +
+      "tramite un indirizzo web sicuro e accedono con il tuo account. Questa dashboard resta " +
+      "nella tua rete privata.",
+    goalPrivateTitle: "Solo sui miei dispositivi",
+    goalPrivateText:
+      "Per le app di AI sui computer della tua rete privata, come Claude Desktop o Claude " +
+      "Code CLI. ChatGPT e claude.ai non possono collegarsi.",
+    recommended: "Consigliato",
+    internetOffTitle: "Questo disattiva l'accesso da internet",
+    internetOffText:
+      "Dopo, solo i dispositivi della tua rete o VPN raggiungono palaia. ChatGPT, claude.ai e " +
+      "le altre app che si collegano da internet smettono di funzionare.",
+    memoryReadyTitle: "La tua memoria è pronta",
+    memoryReadyOne: (name: string) =>
+      `«${name}» è dove le tue app di AI salvano e trovano le note.`,
+    memoryReadyMany: (count: number) => `${count} memorie sono pronte per le tue app di AI.`,
+    keyError: "Usa lettere minuscole, numeri e trattini, iniziando con una lettera o un numero.",
+    memoryTitle: "Crea la tua prima memoria",
+    memoryDescription:
+      "Una memoria è una cartella di note che le tue app di AI leggono e scrivono. Potrai aggiungerne altre più tardi.",
+    createMemory: "Crea memoria",
+    nameLabel: "Nome",
+    nameHint: "Lettere minuscole, numeri e trattini, ad es. work.",
+    purposeLabel: "A cosa serve",
+    purposeHint:
+      "Le app di AI lo leggono per scegliere la memoria giusta. Lascialo vuoto per aggiungerlo più tardi.",
+    purposePlaceholder: "Progetti, decisioni e note",
+    moreOptions: "Altre opzioni",
+    folderLabel: "Cartella",
+    folderHint: "Lascialo vuoto per tenerla nella cartella dati di palaia.",
+    exampleNotes: "Aggiungi due note di esempio",
+    exampleNotesNote: "— eliminale quando vuoi",
+    history: "Ogni modifica viene salvata con la sua cronologia, così puoi annullarla.",
+    accountReadyTitle: "Il tuo account è configurato",
+    accountReadyCloud:
+      "Con questo accedi a questa dashboard e quando un'app di AI si collega a palaia.",
+    accountReadyPrivate: "Con questo accedi a questa dashboard.",
+    restartSignInTitle: "Riavvia palaia per attivare l'accesso",
+    restartSignInText:
+      "Dopo il riavvio, palaia ti chiede la password, poi la configurazione continua qui.",
+    passwordsDiffer: "Le due password non sono uguali.",
+    accountTitle: "Crea il tuo account",
+    accountCloud:
+      "Con questo account accedi alla dashboard e ogni volta che si collega ChatGPT o Claude. " +
+      "Le app di AI non vedono mai la password.",
+    accountPrivate:
+      "Facoltativo. Con un account, questa dashboard ti chiede la password; senza, chiunque " +
+      "nella tua rete privata può aprirla.",
+    skip: "Salta",
+    createAccount: "Crea account",
+    username: "Nome utente",
+    password: "Password",
+    passwordHint: (length: number) => `Almeno ${length} caratteri.`,
+    repeatPassword: "Ripeti la password",
+    suggestPassword: "Suggerisci una password",
+    suggestAnother: "Suggeriscine un'altra",
+    suggestedLabel: "Password suggerita",
+    suggestedHint:
+      "Ora è in entrambi i campi. Salvala nel tuo gestore di password o annotala prima di " +
+      "continuare: palaia non può mostrarla di nuovo.",
+    copy: "Copia",
+    passwordCopied: "Password copiata.",
+    passwordCopyFailed: "Impossibile copiare. Seleziona la password e copiala tu.",
+    signInRestartNote: "Attivando l'accesso, palaia si riavvia una volta.",
+    doneTitle: "Tutto configurato",
+    openPalaia: "Apri palaia",
+    connectAnother: "Collega un'altra app di AI",
+    rowMemory: "Memoria",
+    noneYet: "Ancora nessuna",
+    rowAccount: "Account",
+    setUp: "Configurato",
+    notSetUp: "Non configurato",
+    rowCloud: "Accesso cloud",
+    on: "Attivo",
+    off: "Disattivato",
+    rowApp: "App di AI",
+    connected: "Collegata",
+    waitingFirst: "In attesa della prima richiesta",
+    pillDone: "Fatto",
+    pillOpen: "Da fare",
+    migrateHint: (phrase: string) =>
+      `Hai note o una memoria di AI altrove? Quando vuoi, di' a un'app di AI collegata a ` +
+      `palaia «${phrase}». Nel vecchio strumento non cambia nulla.`,
+    migratePhrase: "porta la mia vecchia memoria in palaia",
+    restartByHandTitle: "Riavvia palaia sul suo server",
+    restartByHandText: (command: ReactNode) => (
+      <>Questo palaia non può riavviarsi da solo qui. Esegui {command} dove gira.</>
+    ),
+    restartByHandContinues: "Questa pagina continua da sola appena palaia è di nuovo disponibile.",
   },
 });

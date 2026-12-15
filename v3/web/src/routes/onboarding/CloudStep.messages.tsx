@@ -1,5 +1,5 @@
 /**
- * The cloud access step's texts (CloudStep.tsx), in English and German — see
+ * The cloud access step's texts (CloudStep.tsx), in every language — see
  * `lib/i18n.ts`. The self-test's results are worded here from the hub's
  * result codes; addresses, status numbers and a connection error's own
  * wording come in as values and stay as the hub sent them. Tailscale's own labels (DNS › Enable HTTPS, Access controls ›
@@ -263,5 +263,375 @@ export const cloudStepMessages = defineMessages("cloudStep", {
       `${host} führt zu ${addresses}, und das ist keine öffentliche Adresse. Trag die ` +
       "öffentliche https-Adresse ein, die dein Tunnel palaia gibt.",
     nothingToCheck: "Es gab nichts zu prüfen.",
+  },
+  es: {
+    checkDiscovery: "Datos de inicio de sesión",
+    checkMcp: "Conexión de IA",
+    checkGateway: "Credenciales para tus dispositivos",
+    checkAdminPrivate: "La administración sigue siendo privada",
+    checkDashboardPrivate: "El panel sigue siendo privado",
+    addressError: "Usa solo la dirección https://, sin ruta.",
+    turnOnTitle: "Activar el acceso en la nube",
+    turnOnText:
+      "ChatGPT y Claude se conectan a palaia por internet. Solo llegan a la conexión de IA de " +
+      "palaia, en una dirección web segura, y cada una inicia sesión con tu cuenta. Este panel " +
+      "se queda en tu red privada.",
+    notNow: "Ahora no",
+    turnOn: "Activar el acceso en la nube",
+    publicAddress: "Dirección pública",
+    hintFromInstall: "Configurado durante la instalación (Tailscale Funnel).",
+    hintManual: "La dirección https que lleva a la entrada de nube de palaia en el servidor.",
+    addressPlaceholder: "https://palaia.tu-tailnet.ts.net",
+    noAddressYet: "Todavía no tengo una dirección",
+    runOnce: (suffix: ReactNode) => (
+      <>
+        Ejecuta esto una vez en el servidor. Tailscale muestra entonces la dirección (termina en{" "}
+        {suffix}); si antes imprime un enlace, ábrelo y permite Funnel.
+      </>
+    ),
+    noTerminal:
+      "¿No tienes terminal en el servidor? Si palaia se configuró con su instalador o su " +
+      "archivo de configuración, pega esta línea en la consola web de tu proveedor. Conserva " +
+      "tus datos, abre solo la conexión de IA y reinicia palaia; vuelve a cargar esta página " +
+      "después y la dirección ya estará rellena.",
+    cantOpenLink: (host: ReactNode) => (
+      <>
+        Si imprime un enlace de {host} que no puedes abrir: en la consola de administración de
+        Tailscale, elige <strong>DNS</strong> → <strong>Enable HTTPS</strong> y{" "}
+        <strong>Access controls</strong> → <strong>Add Funnel to policy</strong>, y vuelve a
+        ejecutar la línea.
+      </>
+    ),
+    cloudflare: (target: ReactNode) => (
+      <>Cloudflare Tunnel también sirve: apúntalo a {target} en el servidor.</>
+    ),
+    restartsOnce:
+      "Después palaia se reinicia una vez y te pide iniciar sesión con la cuenta que acabas de crear.",
+    restartTitle: "Reinicia palaia para activar el acceso en la nube",
+    yourPublicAddress: "tu dirección pública",
+    restartText: (address: ReactNode) => (
+      <>
+        El acceso en la nube está guardado para {address}. Después del reinicio, palaia te pide
+        iniciar sesión y la configuración continúa aquí.
+      </>
+    ),
+    worksTitle: "El acceso en la nube funciona",
+    checkingTitle: "Comprobando el acceso en la nube",
+    checkText: (address: ReactNode) => (
+      <>palaia comprueba su dirección pública {address} como la alcanzan ChatGPT y Claude.</>
+    ),
+    checking: "Comprobando…",
+    checkAgain: "Comprobar de nuevo",
+    continue: "Continuar",
+    passed: "Superada",
+    notYet: "Todavía no",
+    notReachableTitle: "Todavía no se puede acceder",
+    notReachableText:
+      "Una dirección nueva puede tardar unos minutos en funcionar. palaia vuelve a comprobar " +
+      "sola cada pocos segundos.",
+    notWorkingTitle: "Todavía no funciona",
+    adminArea: "la administración",
+    dashboardArea: "el panel",
+    signinFound: (issuer: string) => `Datos de inicio de sesión encontrados para ${issuer}.`,
+    aiConnectionAnswers: "La conexión de IA responde y pide iniciar sesión.",
+    gatewayAnswers: "Tus dispositivos llegan aquí a las credenciales de palaia y deben iniciar sesión.",
+    gatewayNotAnswering: (url: string, status: string) =>
+      `${url} respondió con HTTP ${status} en lugar de palaia. Apunta el túnel a la entrada de ` +
+      "nube de palaia (puerto 8422 en el servidor).",
+    staysPrivate: (what: string) => `${sentence(what)} sigue siendo de acceso privado.`,
+    redirected: (url: string, location: string) =>
+      `${url} redirige a ${location} en lugar de responder, así que la dirección no lleva a ` +
+      "la entrada de nube de palaia.",
+    cloudAccessOff:
+      "El túnel llega a palaia, pero el acceso en la nube está desactivado. Actívalo en " +
+      "Settings › Access & sign-in y reinicia palaia.",
+    wrongStatus: (url: string, status: string) =>
+      `${url} respondió con HTTP ${status}, no con los datos de inicio de sesión de palaia.`,
+    notSigninDetails: (url: string) =>
+      `${url} respondió, pero no con los datos de inicio de sesión de palaia.`,
+    otherIssuer: (url: string, seen: string, issuer: string) =>
+      `${url} indica la dirección de inicio de sesión ${seen}, pero la de palaia es ${issuer}. ` +
+      "Usa la misma dirección pública para ambas.",
+    noIssuer: (url: string, issuer: string) =>
+      `${url} no indica ninguna dirección de inicio de sesión, pero la de palaia es ${issuer}. ` +
+      "Usa la misma dirección pública para ambas.",
+    noSignInRequest: (url: string, status: string) =>
+      `${url} respondió con HTTP ${status} en lugar de pedir a la app de IA que inicie sesión.`,
+    exposed: (what: string) =>
+      `${sentence(what)} responde en esta dirección pública. Apunta el túnel a la entrada de ` +
+      "nube de palaia (puerto 8422 en el servidor), no al panel (puerto 8420).",
+    answerStatus: (status: string) => `HTTP ${status}`,
+    answerRedirect: (status: string, location: string) =>
+      `HTTP ${status} (una redirección a ${location})`,
+    answerSignIn: (status: string) => `HTTP ${status} (una petición de inicio de sesión)`,
+    notRefused: (url: string, answer: string, what: string) =>
+      `${url} respondió con ${answer} en lugar de rechazar, así que palaia no puede confirmar ` +
+      `que ${what} sigue siendo de acceso privado. Apunta el túnel a la entrada de nube de palaia ` +
+      "(puerto 8422 en el servidor), que lo rechaza.",
+    unconfirmed: (what: string, reason: string) =>
+      `palaia no puede confirmar que ${what} sigue siendo de acceso privado: ${reason}`,
+    noAnswer: (url: string, seconds: string) =>
+      `Nada respondió en ${url} en ${seconds} segundos.`,
+    tooSlow: (address: string, seconds: string) =>
+      `Comprobar ${address} tardó más de ${seconds} segundos.`,
+    connectFailed: (url: string, reason: string) => `No se pudo conectar con ${url}: ${reason}`,
+    notHttps: (address: string) =>
+      `${address || "La dirección"} no es una dirección https://. ChatGPT y Claude se conectan ` +
+      "solo por https, así que introduce la dirección https pública de tu túnel.",
+    badPort: (address: string) => `${address} no tiene un puerto válido.`,
+    notResolving: (host: string) =>
+      `${host} todavía no lleva a ningún sitio (su nombre aún no se conoce). Una dirección ` +
+      "pública nueva puede tardar unos minutos; vuelve a comprobar en un momento.",
+    notPublic: (host: string, addresses: string) =>
+      `${host} lleva a ${addresses}, que no es una dirección pública. Introduce la dirección ` +
+      "https pública que tu túnel da a palaia.",
+    nothingToCheck: "No había nada que comprobar.",
+  },
+  fr: {
+    checkDiscovery: "Informations de connexion",
+    checkMcp: "Connexion d'IA",
+    checkGateway: "Identifiants pour tes appareils",
+    checkAdminPrivate: "L'administration reste privée",
+    checkDashboardPrivate: "Le tableau de bord reste privé",
+    addressError: "Utilise uniquement l'adresse https://, sans chemin.",
+    turnOnTitle: "Activer l'accès cloud",
+    turnOnText:
+      "ChatGPT et Claude se connectent à palaia par internet. Ils n'atteignent que la " +
+      "connexion d'IA de palaia, à une adresse web sécurisée, et chacun se connecte avec ton " +
+      "compte. Ce tableau de bord reste sur ton réseau privé.",
+    notNow: "Pas maintenant",
+    turnOn: "Activer l'accès cloud",
+    publicAddress: "Adresse publique",
+    hintFromInstall: "Configuré lors de l'installation (Tailscale Funnel).",
+    hintManual: "L'adresse https qui mène à l'entrée cloud de palaia sur le serveur.",
+    addressPlaceholder: "https://palaia.ton-tailnet.ts.net",
+    noAddressYet: "Je n'ai pas encore d'adresse",
+    runOnce: (suffix: ReactNode) => (
+      <>
+        Exécute ceci une fois sur le serveur. Tailscale affiche ensuite l'adresse (elle se
+        termine par {suffix}) ; s'il affiche d'abord un lien, ouvre-le et autorise Funnel.
+      </>
+    ),
+    noTerminal:
+      "Pas de terminal sur le serveur ? Si palaia a été configuré avec son installateur ou son " +
+      "fichier de configuration, colle plutôt cette ligne dans la console web de ton " +
+      "fournisseur. Elle conserve tes données, n'ouvre que la connexion d'IA et redémarre " +
+      "palaia ; recharge ensuite cette page et l'adresse sera déjà remplie.",
+    cantOpenLink: (host: ReactNode) => (
+      <>
+        S'il affiche un lien {host} que tu ne peux pas ouvrir : dans la console d'administration
+        de Tailscale, choisis <strong>DNS</strong> → <strong>Enable HTTPS</strong> et{" "}
+        <strong>Access controls</strong> → <strong>Add Funnel to policy</strong>, puis exécute
+        à nouveau la ligne.
+      </>
+    ),
+    cloudflare: (target: ReactNode) => (
+      <>Cloudflare Tunnel fonctionne aussi : dirige-le vers {target} sur le serveur.</>
+    ),
+    restartsOnce:
+      "palaia redémarre ensuite une fois et te demande de te connecter avec le compte que tu viens de créer.",
+    restartTitle: "Redémarre palaia pour activer l'accès cloud",
+    yourPublicAddress: "ton adresse publique",
+    restartText: (address: ReactNode) => (
+      <>
+        L'accès cloud est enregistré pour {address}. Après le redémarrage, palaia te demande de
+        te connecter, puis la configuration continue ici.
+      </>
+    ),
+    worksTitle: "L'accès cloud fonctionne",
+    checkingTitle: "Vérification de l'accès cloud",
+    checkText: (address: ReactNode) => (
+      <>palaia vérifie son adresse publique {address} comme le font ChatGPT et Claude.</>
+    ),
+    checking: "Vérification…",
+    checkAgain: "Vérifier à nouveau",
+    continue: "Continuer",
+    passed: "Réussi",
+    notYet: "Pas encore",
+    notReachableTitle: "Pas encore joignable",
+    notReachableText:
+      "Une nouvelle adresse peut mettre quelques minutes à fonctionner. palaia revérifie " +
+      "d'elle-même toutes les quelques secondes.",
+    notWorkingTitle: "Ne fonctionne pas encore",
+    adminArea: "l'administration",
+    dashboardArea: "le tableau de bord",
+    signinFound: (issuer: string) => `Informations de connexion trouvées pour ${issuer}.`,
+    aiConnectionAnswers: "La connexion d'IA répond et demande une connexion.",
+    gatewayAnswers:
+      "Tes appareils joignent ici les identifiants de palaia et doivent se connecter.",
+    gatewayNotAnswering: (url: string, status: string) =>
+      `${url} a répondu par HTTP ${status} au lieu de palaia. Dirige le tunnel vers l'entrée ` +
+      "cloud de palaia (port 8422 sur le serveur).",
+    staysPrivate: (what: string) => `${sentence(what)} reste en accès privé.`,
+    redirected: (url: string, location: string) =>
+      `${url} redirige vers ${location} au lieu de répondre, donc l'adresse ne mène pas à ` +
+      "l'entrée cloud de palaia.",
+    cloudAccessOff:
+      "Le tunnel atteint palaia, mais l'accès cloud est désactivé. Active-le dans Settings › " +
+      "Access & sign-in et redémarre palaia.",
+    wrongStatus: (url: string, status: string) =>
+      `${url} a répondu par HTTP ${status}, et non avec les informations de connexion de palaia.`,
+    notSigninDetails: (url: string) =>
+      `${url} a répondu, mais pas avec les informations de connexion de palaia.`,
+    otherIssuer: (url: string, seen: string, issuer: string) =>
+      `${url} indique l'adresse de connexion ${seen}, mais celle de palaia est ${issuer}. ` +
+      "Utilise la même adresse publique pour les deux.",
+    noIssuer: (url: string, issuer: string) =>
+      `${url} n'indique aucune adresse de connexion, mais celle de palaia est ${issuer}. ` +
+      "Utilise la même adresse publique pour les deux.",
+    noSignInRequest: (url: string, status: string) =>
+      `${url} a répondu par HTTP ${status} au lieu de demander à l'app d'IA de se connecter.`,
+    exposed: (what: string) =>
+      `${sentence(what)} répond à cette adresse publique. Dirige le tunnel vers l'entrée cloud ` +
+      "de palaia (port 8422 sur le serveur), pas vers le tableau de bord (port 8420).",
+    answerStatus: (status: string) => `HTTP ${status}`,
+    answerRedirect: (status: string, location: string) =>
+      `HTTP ${status} (une redirection vers ${location})`,
+    answerSignIn: (status: string) => `HTTP ${status} (une demande de connexion)`,
+    notRefused: (url: string, answer: string, what: string) =>
+      `${url} a répondu par ${answer} au lieu de refuser, donc palaia ne peut pas confirmer ` +
+      `que ${what} reste en accès privé. Dirige le tunnel vers l'entrée cloud de palaia (port 8422 sur ` +
+      "le serveur), qui le refuse.",
+    unconfirmed: (what: string, reason: string) =>
+      `palaia ne peut pas confirmer que ${what} reste en accès privé : ${reason}`,
+    noAnswer: (url: string, seconds: string) =>
+      `Rien n'a répondu à ${url} en ${seconds} secondes.`,
+    tooSlow: (address: string, seconds: string) =>
+      `La vérification de ${address} a pris plus de ${seconds} secondes.`,
+    connectFailed: (url: string, reason: string) => `Connexion impossible à ${url} : ${reason}`,
+    notHttps: (address: string) =>
+      `${address || "L'adresse"} n'est pas une adresse https://. ChatGPT et Claude se ` +
+      "connectent uniquement en https, saisis donc l'adresse https publique de ton tunnel.",
+    badPort: (address: string) => `${address} n'a pas de port valide.`,
+    notResolving: (host: string) =>
+      `${host} ne mène encore nulle part (son nom n'est pas encore connu). Une nouvelle ` +
+      "adresse publique peut mettre quelques minutes ; revérifie dans un instant.",
+    notPublic: (host: string, addresses: string) =>
+      `${host} mène à ${addresses}, qui n'est pas une adresse publique. Saisis l'adresse https ` +
+      "publique que ton tunnel donne à palaia.",
+    nothingToCheck: "Il n'y avait rien à vérifier.",
+  },
+  it: {
+    checkDiscovery: "Dati di accesso",
+    checkMcp: "Connessione AI",
+    checkGateway: "Credenziali per i tuoi dispositivi",
+    checkAdminPrivate: "L'amministrazione resta privata",
+    checkDashboardPrivate: "La dashboard resta privata",
+    addressError: "Usa solo l'indirizzo https://, senza percorso.",
+    turnOnTitle: "Attiva l'accesso cloud",
+    turnOnText:
+      "ChatGPT e Claude si collegano a palaia tramite internet. Raggiungono solo la " +
+      "connessione AI di palaia, a un indirizzo web sicuro, e ognuno accede con il tuo " +
+      "account. Questa dashboard resta nella tua rete privata.",
+    notNow: "Non ora",
+    turnOn: "Attiva l'accesso cloud",
+    publicAddress: "Indirizzo pubblico",
+    hintFromInstall: "Configurato durante l'installazione (Tailscale Funnel).",
+    hintManual: "L'indirizzo https che porta all'ingresso cloud di palaia sul server.",
+    addressPlaceholder: "https://palaia.tua-tailnet.ts.net",
+    noAddressYet: "Non ho ancora un indirizzo",
+    runOnce: (suffix: ReactNode) => (
+      <>
+        Esegui questo una volta sul server. Tailscale mostra poi l'indirizzo (finisce con{" "}
+        {suffix}); se prima stampa un link, aprilo e consenti Funnel.
+      </>
+    ),
+    noTerminal:
+      "Nessun terminale sul server? Se palaia è stato configurato con il suo installer o il " +
+      "suo file di configurazione, incolla invece questa riga nella console web del tuo " +
+      "provider. Mantiene i tuoi dati, apre solo la connessione AI e riavvia palaia; ricarica " +
+      "poi questa pagina e l'indirizzo sarà già compilato.",
+    cantOpenLink: (host: ReactNode) => (
+      <>
+        Se stampa un link {host} che non riesci ad aprire: nella console di amministrazione di
+        Tailscale scegli <strong>DNS</strong> → <strong>Enable HTTPS</strong> e{" "}
+        <strong>Access controls</strong> → <strong>Add Funnel to policy</strong>, poi esegui di
+        nuovo la riga.
+      </>
+    ),
+    cloudflare: (target: ReactNode) => (
+      <>Funziona anche Cloudflare Tunnel: puntalo a {target} sul server.</>
+    ),
+    restartsOnce:
+      "Poi palaia si riavvia una volta e ti chiede di accedere con l'account che hai appena creato.",
+    restartTitle: "Riavvia palaia per attivare l'accesso cloud",
+    yourPublicAddress: "il tuo indirizzo pubblico",
+    restartText: (address: ReactNode) => (
+      <>
+        L'accesso cloud è salvato per {address}. Dopo il riavvio, palaia ti chiede di accedere,
+        poi la configurazione continua qui.
+      </>
+    ),
+    worksTitle: "L'accesso cloud funziona",
+    checkingTitle: "Controllo dell'accesso cloud",
+    checkText: (address: ReactNode) => (
+      <>palaia controlla il suo indirizzo pubblico {address} come lo raggiungono ChatGPT e Claude.</>
+    ),
+    checking: "Controllo in corso…",
+    checkAgain: "Controlla di nuovo",
+    continue: "Continua",
+    passed: "Superato",
+    notYet: "Non ancora",
+    notReachableTitle: "Non ancora raggiungibile",
+    notReachableText:
+      "Un nuovo indirizzo può impiegare qualche minuto per funzionare. palaia ricontrolla da " +
+      "sola ogni pochi secondi.",
+    notWorkingTitle: "Non funziona ancora",
+    adminArea: "l'amministrazione",
+    dashboardArea: "la dashboard",
+    signinFound: (issuer: string) => `Dati di accesso trovati per ${issuer}.`,
+    aiConnectionAnswers: "La connessione AI risponde e chiede di accedere.",
+    gatewayAnswers: "I tuoi dispositivi raggiungono qui le credenziali di palaia e devono accedere.",
+    gatewayNotAnswering: (url: string, status: string) =>
+      `${url} ha risposto con HTTP ${status} invece di palaia. Punta il tunnel all'ingresso ` +
+      "cloud di palaia (porta 8422 sul server).",
+    staysPrivate: (what: string) => `${sentence(what)} resta privata.`,
+    redirected: (url: string, location: string) =>
+      `${url} reindirizza a ${location} invece di rispondere, quindi l'indirizzo non porta ` +
+      "all'ingresso cloud di palaia.",
+    cloudAccessOff:
+      "Il tunnel raggiunge palaia, ma l'accesso cloud è disattivato. Attivalo in Settings › " +
+      "Access & sign-in e riavvia palaia.",
+    wrongStatus: (url: string, status: string) =>
+      `${url} ha risposto con HTTP ${status}, non con i dati di accesso di palaia.`,
+    notSigninDetails: (url: string) =>
+      `${url} ha risposto, ma non con i dati di accesso di palaia.`,
+    otherIssuer: (url: string, seen: string, issuer: string) =>
+      `${url} indica l'indirizzo di accesso ${seen}, ma quello di palaia è ${issuer}. Usa lo ` +
+      "stesso indirizzo pubblico per entrambi.",
+    noIssuer: (url: string, issuer: string) =>
+      `${url} non indica nessun indirizzo di accesso, ma quello di palaia è ${issuer}. Usa lo ` +
+      "stesso indirizzo pubblico per entrambi.",
+    noSignInRequest: (url: string, status: string) =>
+      `${url} ha risposto con HTTP ${status} invece di chiedere all'app di AI di accedere.`,
+    exposed: (what: string) =>
+      `${sentence(what)} risponde a questo indirizzo pubblico. Punta il tunnel all'ingresso ` +
+      "cloud di palaia (porta 8422 sul server), non alla dashboard (porta 8420).",
+    answerStatus: (status: string) => `HTTP ${status}`,
+    answerRedirect: (status: string, location: string) =>
+      `HTTP ${status} (un reindirizzamento a ${location})`,
+    answerSignIn: (status: string) => `HTTP ${status} (una richiesta di accesso)`,
+    notRefused: (url: string, answer: string, what: string) =>
+      `${url} ha risposto con ${answer} invece di rifiutare, quindi palaia non può confermare ` +
+      `che ${what} resti privata. Punta il tunnel all'ingresso cloud di palaia (porta 8422 sul ` +
+      "server), che lo rifiuta.",
+    unconfirmed: (what: string, reason: string) =>
+      `palaia non può confermare che ${what} resti privata: ${reason}`,
+    noAnswer: (url: string, seconds: string) =>
+      `Nessuna risposta da ${url} entro ${seconds} secondi.`,
+    tooSlow: (address: string, seconds: string) =>
+      `Il controllo di ${address} ha richiesto più di ${seconds} secondi.`,
+    connectFailed: (url: string, reason: string) => `Impossibile collegarsi a ${url}: ${reason}`,
+    notHttps: (address: string) =>
+      `${address || "L'indirizzo"} non è un indirizzo https://. ChatGPT e Claude si collegano ` +
+      "solo tramite https, quindi inserisci l'indirizzo https pubblico del tuo tunnel.",
+    badPort: (address: string) => `${address} non ha una porta valida.`,
+    notResolving: (host: string) =>
+      `${host} non porta ancora da nessuna parte (il suo nome non è ancora noto). Un nuovo ` +
+      "indirizzo pubblico può impiegare qualche minuto; ricontrolla tra poco.",
+    notPublic: (host: string, addresses: string) =>
+      `${host} porta a ${addresses}, che non è un indirizzo pubblico. Inserisci l'indirizzo ` +
+      "https pubblico che il tuo tunnel dà a palaia.",
+    nothingToCheck: "Non c'era nulla da controllare.",
   },
 });
