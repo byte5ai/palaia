@@ -12,6 +12,17 @@ capability a user would notice.
 
 ## Unreleased
 
+### Tool sets, rights and settings
+
+- **Settings saved at the same time both stay.** Saving an AI-app
+  connection no longer undoes a change another screen, such as Telegram,
+  saved while the connection was starting.
+
+### Backups
+
+- **Old push tokens stay locked when the push settings cannot be read.** A
+  `vault-remote.*` secret from rc15 stays for the owner only until palaia has
+  read what the owner decided about it.
 ### Credentials
 
 - **Behind a company proxy, a key still never goes into your own network.**
