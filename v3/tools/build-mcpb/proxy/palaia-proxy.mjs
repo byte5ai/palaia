@@ -122,7 +122,7 @@ export function codeChallengeFor(verifier) {
 // shapes — see that module for the exact header names this mirrors).
 // --------------------------------------------------------------------------
 
-class HttpError extends Error {
+export class HttpError extends Error {
   constructor(status, body) {
     super(`hub answered ${status}`);
     this.status = status;
@@ -490,7 +490,7 @@ function saveCredentials(file, credentials) {
  * request — token mode returns a constant header; OAuth mode logs in (or
  * refreshes) lazily, on the first call, and again whenever the cached
  * access token is expired. */
-function buildAuthProvider({ token, oauth, issuer, profile, credentialsFile }) {
+export function buildAuthProvider({ token, oauth, issuer, profile, credentialsFile }) {
   if (token) {
     const header = `Bearer ${token}`;
     return async () => header;

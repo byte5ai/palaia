@@ -1,0 +1,355 @@
+"""The palaia-channel plugin (issue #494), the real script, end to end.
+
+``v3/clients/channel/palaia-channel.mjs`` runs as a Node subprocess and is
+driven over stdio the way Claude Code drives a channel server: ``initialize``,
+``notifications/initialized``, then tool calls, with the channel events read
+off its stdout. On the other side is the hub's real Telegram tool server
+over real streamable HTTP on a loopback port (uvicorn in a thread of this
+process, so the test can hand the connector a Telegram update directly), a
+real SPEC-402 directory, and a fake Bot API — ``conftest.py`` says why
+Telegram itself is faked.
+
+What this cannot show is Claude Code itself accepting the channel: custom
+channels need ``--dangerously-load-development-channels``, which Claude
+Code only honours in an interactive session after a confirmation prompt.
+The wire contract checked here is the one the channels reference documents
+(code.claude.com/docs/en/channels-reference) and the official Telegram
+plugin implements.
+
+Skipped, not failed, when ``node`` is not on PATH (CI's Python job has it).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import queue
+import shutil
+import socket
+import subprocess
+import threading
+import time
+from collections.abc import Coroutine, Iterator
+from pathlib import Path
+from typing import IO, Any
+
+import pytest
+import uvicorn
+
+from palaia_hub.directory.service import DirectoryService
+from palaia_hub.directory.store import DirectoryStore
+from palaia_hub.gateway.telegram_tools import build_telegram_gateway
+from palaia_hub.telegram.channels import CHANNEL_CAPABILITY_PREFIX
+from palaia_hub.telegram.models import MAX_MESSAGE_CHARS, TelegramSettings
+from palaia_hub.telegram.service import TelegramService
+
+from .conftest import FakeBotApi, FakeSecrets, message_update
+
+_NODE = shutil.which("node")
+pytestmark = pytest.mark.skipif(_NODE is None, reason="node is not on PATH")
+
+_PLUGIN = Path(__file__).resolve().parents[3] / "clients" / "channel" / "palaia-channel.mjs"
+_TIMEOUT = 20.0
+
+_SETTINGS: dict[str, Any] = {
+    "bots": [{"key": "personal", "token_secret": "telegram_personal"}],
+    "routes": [
+        {"bot": "personal", "chat": "4242", "destination": {"kind": "session", "session": "laptop"}}
+    ],
+    "grants": [{"profile": "default", "bots": ["personal"], "chats": ["4242"]}],
+}
+
+
+def _free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+class _Hub:
+    """The Telegram tool server on a real socket, in a thread with its own
+    event loop — the loop the connector's state lives in."""
+
+    def __init__(self, service: TelegramService) -> None:
+        self.service = service
+        self.port = _free_port()
+        app = build_telegram_gateway(service, profile="default").app
+        self._server = uvicorn.Server(
+            uvicorn.Config(app, host="127.0.0.1", port=self.port, log_level="warning")
+        )
+        self.loop = asyncio.new_event_loop()
+        self._thread = threading.Thread(target=self._serve, daemon=True)
+
+    def _serve(self) -> None:
+        asyncio.set_event_loop(self.loop)
+        try:
+            self.loop.run_until_complete(self._server.serve())
+        finally:
+            # Streams the server left open (an SSE watcher per request)
+            # end with the loop, not as "Task was destroyed" noise.
+            pending = asyncio.all_tasks(self.loop)
+            for task in pending:
+                task.cancel()
+            self.loop.run_until_complete(asyncio.gather(*pending, return_exceptions=True))
+            self.loop.close()
+
+    def __enter__(self) -> _Hub:
+        self._thread.start()
+        deadline = time.monotonic() + _TIMEOUT
+        while not self._server.started:
+            assert time.monotonic() < deadline, "the hub did not start"
+            time.sleep(0.05)
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self._server.should_exit = True
+        self._thread.join(timeout=10)
+
+    @property
+    def url(self) -> str:
+        return f"http://127.0.0.1:{self.port}/"
+
+    def run(self, coro: Coroutine[Any, Any, Any]) -> Any:
+        return asyncio.run_coroutine_threadsafe(coro, self.loop).result(_TIMEOUT)
+
+
+class _Plugin:
+    """The plugin as Claude Code runs it: JSON-RPC lines on stdin/stdout."""
+
+    def __init__(self, hub_url: str, home: Path) -> None:
+        env = dict(os.environ)
+        env.update(
+            {
+                "HOME": str(home),
+                "PALAIA_HUB_URL": hub_url,
+                "PALAIA_TOKEN": "plt_test",
+                "PALAIA_CHANNEL": "laptop",
+                "PALAIA_LOG_LEVEL": "debug",
+            }
+        )
+        self.stderr_path = home / "plugin.log"
+        self._stderr: IO[bytes] = self.stderr_path.open("wb")
+        assert _NODE is not None
+        self.process = subprocess.Popen(  # noqa: S603 - fixed argv, no shell
+            [_NODE, str(_PLUGIN)],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=self._stderr,
+            env=env,
+        )
+        self._lines: queue.Queue[dict[str, Any]] = queue.Queue()
+        threading.Thread(target=self._read, daemon=True).start()
+        self._next = 0
+
+    def _read(self) -> None:
+        assert self.process.stdout is not None
+        for raw in self.process.stdout:
+            self._lines.put(json.loads(raw))
+
+    def send(self, message: dict[str, Any]) -> None:
+        assert self.process.stdin is not None
+        self.process.stdin.write((json.dumps(message) + "\n").encode())
+        self.process.stdin.flush()
+
+    def next_where(self, predicate: Any) -> dict[str, Any]:
+        deadline = time.monotonic() + _TIMEOUT
+        while True:
+            left = deadline - time.monotonic()
+            assert left > 0, f"no matching message; plugin log:\n{self.log()}"
+            try:
+                message = self._lines.get(timeout=left)
+            except queue.Empty:
+                continue
+            if predicate(message):
+                return message
+
+    def request(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
+        self._next += 1
+        ident = self._next
+        self.send({"jsonrpc": "2.0", "id": ident, "method": method, "params": params})
+        return self.next_where(lambda m: m.get("id") == ident)
+
+    def log(self) -> str:
+        self._stderr.flush()
+        return self.stderr_path.read_text(errors="replace")
+
+    def close(self) -> int:
+        if self.process.stdin is not None and not self.process.stdin.closed:
+            self.process.stdin.close()
+        try:
+            return self.process.wait(timeout=_TIMEOUT)
+        finally:
+            self._stderr.close()
+
+
+@pytest.fixture
+def directory() -> DirectoryService:
+    return DirectoryService(DirectoryStore(":memory:"))
+
+
+@pytest.fixture
+def fake_api() -> FakeBotApi:
+    return FakeBotApi()
+
+
+@pytest.fixture
+def hub(directory: DirectoryService, fake_api: FakeBotApi) -> Iterator[_Hub]:
+    service = TelegramService(
+        TelegramSettings.model_validate(_SETTINGS),
+        fake_api,
+        FakeSecrets({"telegram_personal": "1:AAH-test"}),
+        directory=directory,
+    )
+    with _Hub(service) as running:
+        yield running
+
+
+@pytest.fixture
+def plugin(hub: _Hub, tmp_path: Path) -> Iterator[_Plugin]:
+    started = _Plugin(hub.url, tmp_path)
+    try:
+        yield started
+    finally:
+        if started.process.poll() is None:
+            started.process.kill()
+            started.process.wait(timeout=5)
+
+
+def _listening(hub: _Hub) -> list[Any]:
+    async def read() -> list[Any]:
+        channels = hub.service.channels
+        assert channels is not None
+        return [s for s in channels.sessions() if s.listening]
+
+    deadline = time.monotonic() + _TIMEOUT
+    while True:
+        rows: list[Any] = hub.run(read())
+        if rows:
+            return rows
+        assert time.monotonic() < deadline, "the plugin never started listening"
+        time.sleep(0.1)
+
+
+def test_a_routed_telegram_message_reaches_the_session_and_the_answer_goes_back(
+    hub: _Hub, plugin: _Plugin, directory: DirectoryService, fake_api: FakeBotApi
+) -> None:
+    # 1. The handshake declares a channel, on a revision that can carry one.
+    hello = plugin.request(
+        "initialize",
+        {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "t"}},
+    )["result"]
+    assert hello["capabilities"]["experimental"] == {"claude/channel": {}}
+    assert "claude/channel/permission" not in hello["capabilities"]["experimental"]
+    assert hello["capabilities"]["tools"] == {}
+    assert hello["protocolVersion"] == "2025-11-25"
+    assert "reply tool" in hello["instructions"]
+    newest = plugin.request(
+        "initialize",
+        {"protocolVersion": "2026-07-28", "capabilities": {}, "clientInfo": {"name": "t"}},
+    )["result"]
+    assert newest["protocolVersion"] != "2026-07-28"
+
+    # 2. Once initialized it opens the channel: a listening session on the
+    #    hub, registered in the SPEC-402 directory.
+    plugin.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+    [session] = _listening(hub)
+    assert session.name == "laptop"
+    registered = hub.run(directory.list(capability=f"{CHANNEL_CAPABILITY_PREFIX}laptop"))
+    assert [s.handle for s in registered.sessions] == [session.handle]
+
+    # 3. A message the route sends to "laptop" arrives as a channel event.
+    update = message_update(
+        1, chat_id=4242, text="is the build green?", message_id=7, chat_type="private"
+    )
+    outcome = hub.run(hub.service.handle_update("personal", update))
+    assert outcome.delivered, outcome.detail
+    event = plugin.next_where(lambda m: m.get("method") == "notifications/claude/channel")
+    assert event["params"]["content"] == "is the build green?"
+    meta = event["params"]["meta"]
+    assert (meta["bot"], meta["chat_id"], meta["message_id"], meta["user"]) == (
+        "personal",
+        "4242",
+        "7",
+        "ada",
+    )
+    assert all(key.replace("_", "").isalnum() for key in meta), meta
+
+    # 4. Claude answers with `reply`; a long answer goes out in parts, the
+    #    first threaded under the question, all through the hub's grant.
+    tools = plugin.request("tools/list", {})["result"]["tools"]
+    assert {tool["name"] for tool in tools} == {"reply", "edit_message"}
+    answer = "y" * (MAX_MESSAGE_CHARS + 10)
+    replied = plugin.request(
+        "tools/call",
+        {
+            "name": "reply",
+            "arguments": {"bot": "personal", "chat_id": "4242", "text": answer, "reply_to": "7"},
+        },
+    )["result"]
+    assert not replied.get("isError"), replied
+    assert [(s["chat_id"], s["reply_to_message_id"]) for s in fake_api.sent] == [
+        ("4242", 7),
+        ("4242", None),
+    ]
+    assert "".join(s["text"] for s in fake_api.sent) == answer
+
+    # 5. A chat the profile may not send to is refused by the hub, by name.
+    refused = plugin.request(
+        "tools/call",
+        {"name": "reply", "arguments": {"bot": "personal", "chat_id": "999", "text": "hi"}},
+    )["result"]
+    assert refused["isError"] is True
+    assert "may not send" in refused["content"][0]["text"]
+    assert len(fake_api.sent) == 2
+
+    # 6. Claude Code closing stdin closes the channel and the session.
+    assert plugin.close() == 0
+    left = hub.run(directory.list(capability=f"{CHANNEL_CAPABILITY_PREFIX}laptop"))
+    assert left.sessions == []
+
+
+def test_without_a_hub_address_it_says_what_to_set(tmp_path: Path) -> None:
+    assert _NODE is not None
+    env = {k: v for k, v in os.environ.items() if not k.startswith("PALAIA_")}
+    env["HOME"] = str(tmp_path)
+    result = subprocess.run(  # noqa: S603 - fixed argv, no shell
+        [_NODE, str(_PLUGIN)],
+        input=b"",
+        capture_output=True,
+        env=env,
+        timeout=_TIMEOUT,
+        check=False,
+    )
+    assert result.returncode == 1
+    assert b"PALAIA_HUB_URL is not set" in result.stderr
+    assert result.stdout == b""
+
+
+def test_the_settings_file_is_read_when_the_environment_has_none(hub: _Hub, tmp_path: Path) -> None:
+    """The official channels keep their settings in ~/.claude/channels/<name>/.env;
+    this one reads the same place, so nothing has to go into a shell profile."""
+    settings = tmp_path / ".claude" / "channels" / "palaia" / ".env"
+    settings.parent.mkdir(parents=True)
+    settings.write_text(
+        f"# palaia\nPALAIA_HUB_URL={hub.url}\nPALAIA_TOKEN=plt_test\nPALAIA_CHANNEL=laptop\n"
+    )
+    env = {k: v for k, v in os.environ.items() if not k.startswith("PALAIA_")}
+    env["HOME"] = str(tmp_path)
+    assert _NODE is not None
+    process = subprocess.Popen(  # noqa: S603 - fixed argv, no shell
+        [_NODE, str(_PLUGIN)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        env=env,
+    )
+    try:
+        assert process.stdin is not None
+        process.stdin.write(b'{"jsonrpc":"2.0","method":"notifications/initialized"}\n')
+        process.stdin.flush()
+        [session] = _listening(hub)
+        assert session.name == "laptop"
+    finally:
+        process.kill()
+        process.wait(timeout=5)

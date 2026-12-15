@@ -78,7 +78,14 @@ MAX_MESSAGE_CHARS = 4096
 #: :class:`palaia_hub.telegram.service.SentLedger`.
 DEFAULT_SENT_LEDGER_SIZE = 500
 
-DestinationKind = Literal["messenger", "inbox", "event"]
+DestinationKind = Literal["messenger", "inbox", "event", "session"]
+
+#: A ``kind: session`` destination's channel name (issue #494): the stable
+#: name a Claude Code session opens its channel under, so a route survives
+#: the session restarting — the session's own SPEC-402 handle is minted anew
+#: on every start and could not be written into ``config.yaml``. Same
+#: alphabet as a bot key.
+SESSION_NAME_RE = _KEY_RE
 
 TransportKind = Literal["polling", "webhook"]
 
@@ -181,12 +188,16 @@ class TelegramBotConfig(BaseModel):
 class TelegramDestination(BaseModel):
     """Where a routed message lands: one of the hub's existing surfaces.
 
-    Three kinds, and no fourth, because the issue's fourth ("an automation
-    trigger") already *is* one of these: automations fire off the hub's event
+    Four kinds. There is no ``kind: automation``, because an automation
+    trigger already *is* one of these: automations fire off the hub's event
     bus (:mod:`palaia_hub.automations.dispatcher` subscribes to it), so
     ``kind: event`` is how a Telegram message triggers an automation. Stated
     here rather than discovered by an operator who wrote ``kind: automation``
     and got a validation error with no hint.
+
+    ``kind: session`` (issue #494) hands the message to a live Claude Code
+    session that opened a channel under :attr:`session` — see
+    :mod:`palaia_hub.telegram.channels` and ``v3/docs/telegram.md`` §11.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -208,6 +219,10 @@ class TelegramDestination(BaseModel):
     #: another's, carried as ``data.label``. ``None`` uses the route's bot
     #: and chat, which is what a single-route hub wants anyway.
     label: str | None = None
+    #: ``session``: the channel name a Claude Code session listens under
+    #: (``PALAIA_CHANNEL`` in the palaia-channel plugin). The newest live
+    #: session that opened this name receives the message.
+    session: str | None = None
 
     @model_validator(mode="after")
     def _check_kind_fields(self) -> TelegramDestination:
@@ -221,6 +236,23 @@ class TelegramDestination(BaseModel):
                 "an inbox destination needs `vault`: which registered vault's "
                 "inbox/ the capture lands in."
             )
+        if self.kind == "session":
+            name = (self.session or "").strip()
+            if not name:
+                raise ValueError(
+                    "a session destination needs `session`: the channel name a "
+                    "Claude Code session listens under (PALAIA_CHANNEL in the "
+                    "palaia-channel plugin)."
+                )
+            if not SESSION_NAME_RE.match(name):
+                raise ValueError(
+                    f"session channel name {name!r} must be 1-64 characters of "
+                    "lowercase letters, digits, '_' or '-', starting with a letter "
+                    "or digit"
+                )
+            self.session = name
+        if self.kind != "session" and self.session is not None:
+            raise ValueError(f"`session` is only meaningful for kind: session, not {self.kind!r}")
         if self.kind != "messenger" and self.to is not None:
             raise ValueError(f"`to` is only meaningful for kind: messenger, not {self.kind!r}")
         if self.kind != "inbox" and self.vault is not None:
@@ -233,6 +265,8 @@ class TelegramDestination(BaseModel):
             return f"messenger:{self.to}"
         if self.kind == "inbox":
             return f"inbox:{self.vault}"
+        if self.kind == "session":
+            return f"session:{self.session}"
         return "event"
 
 
@@ -691,6 +725,7 @@ __all__ = [
     "DEFAULT_RECENT_SIZE",
     "DEFAULT_SENT_LEDGER_SIZE",
     "MAX_MESSAGE_CHARS",
+    "SESSION_NAME_RE",
     "Attachment",
     "BotCheck",
     "ChatInfo",

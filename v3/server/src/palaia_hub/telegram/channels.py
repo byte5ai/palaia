@@ -1,0 +1,546 @@
+"""Claude Code channel sessions (issue #494): a ``kind: session`` route hands
+a Telegram message to a live Claude Code session instead of a mailbox.
+
+**What a channel is on the Claude Code side.** Claude Code's channels
+(``claude --channels``, a research preview) are MCP servers that declare the
+``claude/channel`` capability and push ``notifications/claude/channel`` into
+an open session. Claude Code only registers a channel it spawned itself as a
+local stdio process (code.claude.com/docs/en/channels-reference, "Overview"
+and "What you need"), so the hub cannot be one over HTTP. The palaia-channel
+plugin (``v3/clients/channel/``) is the local half: Claude Code starts it,
+it opens a channel here over the profile's ordinary MCP endpoint, waits for
+messages with :meth:`SessionChannels.wait`, and pushes each one into the
+session. Replies go back through ``telegram_reply`` — the same tool, and so
+the same per-profile grant, as every other send.
+
+**Names, not handles, are what a route points at.** Opening a channel
+registers the session in the SPEC-402 directory (platform ``claude-code``,
+capability ``telegram-channel:<name>``), so it shows up wherever sessions
+do and its handle and session secret authenticate every later call. A handle
+is minted anew on every registration, though, and a Claude Code session is
+restarted all the time; ``config.yaml`` can only hold something stable. So a
+route names the *channel*, and whichever session opened that name most
+recently receives: a restarted session takes its route back by opening the
+same name, and an older session still holding it is told it was superseded
+rather than left listening to nothing.
+
+**Live only, and no store.** A message is handed over only while its session
+is listening — a wait call in flight, or one that ended a few seconds ago
+(:data:`LISTEN_GRACE_SECONDS`, the gap between two waits). With nobody
+listening, delivery fails and the dashboard's recent list says so; nothing
+is kept for later. The per-session queue only bridges that gap and is
+bounded (:data:`QUEUE_LIMIT`). ADR-006's "no message store" holds: the text
+lives in memory for the seconds between a route matching and the session
+taking it, the same as a messenger delivery in flight.
+
+**Receiving needs the send grant.** A channel is two-way — Claude reads the
+message and answers in the same chat — so the session's profile must hold a
+``telegram.grants`` entry covering the chat before the message is handed
+over. A chat it could not answer is refused at delivery, by name, instead of
+reaching a session that will fail on the reply.
+
+Import-light like the rest of the package: pydantic and the directory's
+pure-pydantic models, nothing that pulls fastmcp or httpx in.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+import time
+from collections import deque
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
+from typing import Any, Protocol
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from ..directory.models import DirectoryError, SessionRecord
+from .models import (
+    SESSION_NAME_RE,
+    Attachment,
+    InboundMessage,
+    NotPermittedError,
+    TelegramError,
+)
+
+logger = logging.getLogger("palaia_hub.telegram.channels")
+
+#: The directory capability a channel session registers with. The suffix is
+#: the channel name, so ``directory_query(capability=...)`` finds it too.
+CHANNEL_CAPABILITY_PREFIX = "telegram-channel:"
+
+#: What a channel session reports as its platform and agent kind in the
+#: directory (SPEC-402's open enum).
+CHANNEL_PLATFORM = "claude-code"
+CHANNEL_AGENT_KIND = "telegram-channel"
+
+#: How long one wait call holds the request open when nothing arrives, by
+#: default and at most. Under the 60-second read timeouts most proxies and
+#: tunnels in front of a hub use, so a quiet chat never looks like a hang.
+DEFAULT_WAIT_SECONDS = 25.0
+MAX_WAIT_SECONDS = 50.0
+
+#: How long after a wait call ends its session still counts as listening:
+#: the gap between one wait returning and the plugin sending the next.
+LISTEN_GRACE_SECONDS = 20.0
+
+#: A session not heard from for this long is forgotten, with whatever was
+#: still queued for it (logged). Its directory entry ages out on its own.
+LISTENER_EXPIRY_SECONDS = 300.0
+
+#: Messages one session may have waiting before delivery to it is refused.
+QUEUE_LIMIT = 100
+
+
+class ChannelError(TelegramError):
+    """A channel call the hub cannot serve. Every message names the fix and
+    never quotes a Telegram message's text, so the dispatch path may show it
+    on the dashboard as it is."""
+
+
+class NoListenerError(ChannelError):
+    """No live session holds the channel name a route points at."""
+
+
+class ChannelSupersededError(ChannelError):
+    """A newer session opened the same channel name; this one no longer
+    receives anything."""
+
+
+class ChannelSessionError(ChannelError):
+    """The handle or session secret is wrong, or the session was not opened
+    as a channel."""
+
+
+class ChannelMessage(BaseModel):
+    """One routed Telegram message, as the session receives it: the ids a
+    reply needs, who wrote it, and what they wrote."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    bot: str
+    chat_id: int
+    chat_type: str
+    chat_title: str | None = None
+    chat_username: str | None = None
+    message_id: int
+    sender_id: int | None = None
+    sender_username: str | None = None
+    sender_name: str | None = None
+    text: str = ""
+    attachments: list[Attachment] = Field(default_factory=list)
+    date: float = 0.0
+    reply_to_message_id: int | None = None
+    edited: bool = False
+
+    @classmethod
+    def from_inbound(cls, message: InboundMessage) -> ChannelMessage:
+        return cls(
+            bot=message.bot,
+            chat_id=message.chat_id,
+            chat_type=message.chat_type,
+            chat_title=message.chat_title,
+            chat_username=message.chat_username,
+            message_id=message.message_id,
+            sender_id=message.sender_id,
+            sender_username=message.sender_username,
+            sender_name=message.sender_name,
+            text=message.text,
+            attachments=list(message.attachments),
+            date=message.date,
+            reply_to_message_id=message.reply_to_message_id,
+            edited=message.edited,
+        )
+
+
+class ChannelOpened(BaseModel):
+    """``telegram_channel_open``'s result. The secret is shown here once."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    handle: str
+    session_secret: str
+    #: Older sessions this open took the channel name from.
+    superseded: list[str] = Field(default_factory=list)
+
+
+class ChannelBatch(BaseModel):
+    """``telegram_channel_wait``'s result: what arrived, oldest first —
+    empty when the wait ran out with nothing to hand over."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    handle: str
+    messages: list[ChannelMessage] = Field(default_factory=list)
+
+
+class ChannelSessionInfo(BaseModel):
+    """One open channel, as the dashboard lists it. No secret, no text."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    handle: str
+    profile: str
+    host: str = ""
+    scope: str = ""
+    opened_at: float
+    last_seen_at: float
+    #: Whether a route naming this channel would deliver right now.
+    listening: bool
+    queued: int = 0
+
+
+class SessionDirectory(Protocol):
+    """What channels need of the SPEC-402 directory — the subset of
+    :class:`palaia_hub.directory.service.DirectoryService` they call."""
+
+    async def register(
+        self,
+        *,
+        scope: str = "",
+        host: str = "",
+        platform: str = "",
+        agent_kind: str = "",
+        model: str = "",
+        capabilities: Sequence[str] = (),
+        ttl_seconds: float = ...,
+    ) -> Any: ...
+
+    async def heartbeat(self, handle: str, session_secret: str) -> Any: ...
+
+    async def deregister(self, handle: str, session_secret: str) -> Any: ...
+
+
+def channel_name(name: str) -> str:
+    """``name`` checked as a channel name — the same rule a route's
+    ``session`` field follows, so a plugin can never open a name no route
+    could ever point at."""
+    text = (name or "").strip()
+    if not SESSION_NAME_RE.match(text):
+        raise ChannelError(
+            f"{name!r} is not a usable channel name. Fix: use 1-64 lowercase "
+            "letters, digits, '_' or '-', starting with a letter or digit — the "
+            "same name the Telegram route's `session` field holds."
+        )
+    return text
+
+
+def _name_from(record: SessionRecord) -> str | None:
+    for capability in record.capabilities:
+        if capability.startswith(CHANNEL_CAPABILITY_PREFIX):
+            return capability[len(CHANNEL_CAPABILITY_PREFIX) :]
+    return None
+
+
+@dataclass
+class _Listener:
+    name: str
+    handle: str
+    profile: str
+    host: str
+    scope: str
+    opened_at: float
+    last_seen_at: float
+    queue: deque[ChannelMessage] = field(default_factory=deque)
+    arrived: asyncio.Event = field(default_factory=asyncio.Event)
+    waiting: int = 0
+    superseded: bool = False
+
+
+class SessionChannels:
+    """Every open channel on this hub, in memory.
+
+    Args:
+        directory: the SPEC-402 session directory the channels register in.
+        now: the hub clock, unix seconds (injectable for tests).
+        grace_seconds: see :data:`LISTEN_GRACE_SECONDS`.
+    """
+
+    def __init__(
+        self,
+        directory: SessionDirectory,
+        *,
+        now: Callable[[], float] = time.time,
+        grace_seconds: float = LISTEN_GRACE_SECONDS,
+    ) -> None:
+        self._directory = directory
+        self._now = now
+        self._grace = grace_seconds
+        self._listeners: dict[str, _Listener] = {}
+
+    # ------------------------------------------------------------- lifecycle
+
+    def _listening(self, listener: _Listener, now: float) -> bool:
+        if listener.superseded:
+            return False
+        return listener.waiting > 0 or now - listener.last_seen_at <= self._grace
+
+    def _prune(self, now: float) -> None:
+        for handle, listener in list(self._listeners.items()):
+            if listener.waiting > 0 or now - listener.last_seen_at <= LISTENER_EXPIRY_SECONDS:
+                continue
+            if listener.queue:
+                logger.warning(
+                    "telegram channel %r: session %s stopped listening with %d "
+                    "message(s) not yet taken; they are dropped",
+                    listener.name,
+                    handle,
+                    len(listener.queue),
+                )
+            del self._listeners[handle]
+
+    def _attach(self, listener: _Listener) -> list[str]:
+        """Add ``listener``; the newest opening of a name holds it. Returns
+        the handles this one superseded."""
+        superseded: list[str] = []
+        for other in self._listeners.values():
+            if other.name != listener.name or other.superseded:
+                continue
+            if other.opened_at <= listener.opened_at:
+                other.superseded = True
+                other.arrived.set()
+                superseded.append(other.handle)
+            else:
+                listener.superseded = True
+        self._listeners[listener.handle] = listener
+        return superseded
+
+    async def open(
+        self, *, profile: str, name: str, scope: str = "", host: str = ""
+    ) -> ChannelOpened:
+        """Register a session in the directory and open ``name`` for it."""
+        name = channel_name(name)
+        result = await self._directory.register(
+            scope=scope.strip() or f"Claude Code channel {name!r}",
+            host=host.strip(),
+            platform=CHANNEL_PLATFORM,
+            agent_kind=CHANNEL_AGENT_KIND,
+            capabilities=[f"{CHANNEL_CAPABILITY_PREFIX}{name}"],
+        )
+        session: SessionRecord = result.session
+        now = self._now()
+        self._prune(now)
+        superseded = self._attach(
+            _Listener(
+                name=name,
+                handle=session.handle,
+                profile=profile,
+                host=session.host,
+                scope=session.scope,
+                opened_at=now,
+                last_seen_at=now,
+            )
+        )
+        for handle in superseded:
+            logger.info(
+                "telegram channel %r: session %s took it over from %s", name, session.handle, handle
+            )
+        return ChannelOpened(
+            name=name,
+            handle=session.handle,
+            session_secret=str(result.session_secret),
+            superseded=superseded,
+        )
+
+    async def _verified(self, profile: str, handle: str, secret: str) -> _Listener:
+        try:
+            heartbeat = await self._directory.heartbeat(handle, secret)
+        except DirectoryError as exc:
+            raise ChannelSessionError(
+                f"session {handle!r} is not a registered channel session ({exc}). "
+                "Fix: open the channel again with telegram_channel_open."
+            ) from None
+        listener = self._listeners.get(handle)
+        if listener is None:
+            # The hub restarted (or forgot an idle session) while the
+            # directory kept the registration: re-attach it under the name
+            # it registered with, ordered by when it registered.
+            record: SessionRecord = heartbeat.session
+            name = _name_from(record)
+            if name is None:
+                raise ChannelSessionError(
+                    f"session {handle!r} was not opened as a Telegram channel. Fix: "
+                    "open one with telegram_channel_open."
+                )
+            now = self._now()
+            listener = _Listener(
+                name=name,
+                handle=handle,
+                profile=profile,
+                host=record.host,
+                scope=record.scope,
+                opened_at=record.registered_at,
+                last_seen_at=now,
+            )
+            self._attach(listener)
+        if listener.profile != profile:
+            raise NotPermittedError(
+                f"channel session {handle!r} was opened through MCP profile "
+                f"{listener.profile!r}, not {profile!r}; it can only be used "
+                "through the profile that opened it."
+            )
+        return listener
+
+    def _superseded(self, listener: _Listener) -> ChannelSupersededError:
+        self._listeners.pop(listener.handle, None)
+        return ChannelSupersededError(
+            f"channel {listener.name!r} was opened by a newer session, which now "
+            "receives its messages; this session no longer does. Fix: close this "
+            "one, or give the sessions different channel names."
+        )
+
+    async def wait(
+        self,
+        *,
+        profile: str,
+        handle: str,
+        session_secret: str,
+        wait_seconds: float = DEFAULT_WAIT_SECONDS,
+    ) -> ChannelBatch:
+        """Hand over what arrived for this session, waiting up to
+        ``wait_seconds`` for something when nothing has yet. Also keeps the
+        session's directory entry fresh."""
+        listener = await self._verified(profile, handle, session_secret)
+        if listener.superseded and not listener.queue:
+            raise self._superseded(listener)
+        timeout = min(max(float(wait_seconds), 0.0), MAX_WAIT_SECONDS)
+        if not listener.queue and timeout > 0:
+            listener.arrived.clear()
+            listener.waiting += 1
+            try:
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(listener.arrived.wait(), timeout)
+            finally:
+                listener.waiting -= 1
+                listener.last_seen_at = self._now()
+        else:
+            listener.last_seen_at = self._now()
+        if listener.superseded and not listener.queue:
+            raise self._superseded(listener)
+        messages = list(listener.queue)
+        listener.queue.clear()
+        return ChannelBatch(name=listener.name, handle=handle, messages=messages)
+
+    async def close(self, *, profile: str, handle: str, session_secret: str) -> bool:
+        """Close the channel and deregister the session."""
+        listener = self._listeners.get(handle)
+        if listener is not None and listener.profile != profile:
+            raise NotPermittedError(
+                f"channel session {handle!r} was opened through MCP profile "
+                f"{listener.profile!r}, not {profile!r}."
+            )
+        try:
+            result = await self._directory.deregister(handle, session_secret)
+        except DirectoryError as exc:
+            raise ChannelSessionError(f"session {handle!r} could not be closed ({exc}).") from None
+        dropped = self._listeners.pop(handle, None)
+        if dropped is not None:
+            dropped.superseded = True
+            dropped.arrived.set()
+        return bool(getattr(result, "deregistered", True))
+
+    # -------------------------------------------------------------- delivery
+
+    def deliver(
+        self,
+        name: str,
+        message: InboundMessage,
+        *,
+        may_receive: Callable[[str], bool],
+    ) -> str:
+        """Queue ``message`` for the session holding ``name``.
+
+        Args:
+            may_receive: whether a profile's Telegram grant covers this
+                message's bot and chat.
+
+        Raises:
+            NoListenerError: no session is listening on ``name``.
+            NotPermittedError: the listening session's profile may not send to
+                this chat, so it could not answer.
+            ChannelError: the session has :data:`QUEUE_LIMIT` messages it has
+                not taken yet.
+        """
+        now = self._now()
+        self._prune(now)
+        live = [
+            listener
+            for listener in self._listeners.values()
+            if listener.name == name and self._listening(listener, now)
+        ]
+        if not live:
+            raise NoListenerError(
+                f"no Claude Code session is listening on channel {name!r} right "
+                "now. Fix: start Claude Code with the palaia-channel plugin and "
+                f"PALAIA_CHANNEL={name}; messages that arrive while none is "
+                "listening are not kept."
+            )
+        listener = max(live, key=lambda entry: entry.opened_at)
+        if not may_receive(listener.profile):
+            raise NotPermittedError(
+                f"the session listening on channel {name!r} uses MCP profile "
+                f"{listener.profile!r}, whose Telegram grant does not cover bot "
+                f"{message.bot!r} and chat {message.chat_ref}. A channel answers "
+                "in the same chat, so its profile needs that grant. Fix: add the "
+                "chat to the profile's grant under Who may send."
+            )
+        if len(listener.queue) >= QUEUE_LIMIT:
+            raise ChannelError(
+                f"the session on channel {name!r} has {QUEUE_LIMIT} messages it "
+                "has not taken yet, so this one was refused. Fix: check that the "
+                "Claude Code session is still running."
+            )
+        listener.queue.append(ChannelMessage.from_inbound(message))
+        listener.arrived.set()
+        return f"handed to Claude Code session {listener.handle} on channel {name!r}"
+
+    # ------------------------------------------------------------- dashboard
+
+    def sessions(self) -> list[ChannelSessionInfo]:
+        """Every open channel, newest first — for the dashboard."""
+        now = self._now()
+        self._prune(now)
+        rows = [
+            ChannelSessionInfo(
+                name=listener.name,
+                handle=listener.handle,
+                profile=listener.profile,
+                host=listener.host,
+                scope=listener.scope,
+                opened_at=listener.opened_at,
+                last_seen_at=listener.last_seen_at,
+                listening=self._listening(listener, now),
+                queued=len(listener.queue),
+            )
+            for listener in self._listeners.values()
+            if not listener.superseded
+        ]
+        return sorted(rows, key=lambda row: row.opened_at, reverse=True)
+
+
+__all__ = [
+    "CHANNEL_AGENT_KIND",
+    "CHANNEL_CAPABILITY_PREFIX",
+    "CHANNEL_PLATFORM",
+    "DEFAULT_WAIT_SECONDS",
+    "LISTENER_EXPIRY_SECONDS",
+    "LISTEN_GRACE_SECONDS",
+    "MAX_WAIT_SECONDS",
+    "QUEUE_LIMIT",
+    "ChannelBatch",
+    "ChannelError",
+    "ChannelMessage",
+    "ChannelOpened",
+    "ChannelSessionError",
+    "ChannelSessionInfo",
+    "ChannelSupersededError",
+    "NoListenerError",
+    "SessionChannels",
+    "SessionDirectory",
+    "channel_name",
+]

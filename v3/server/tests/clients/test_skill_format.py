@@ -272,7 +272,7 @@ def test_plugin_wrapper_lint_finds_a_broken_marketplace_source(
     )
     issues = lint_plugin_wrapper()
     assert any("has no .claude-plugin/plugin.json" in issue.message for issue in issues), issues
-    assert any("carries no skills/" in issue.message for issue in issues), issues
+    assert any("carries neither skills/ nor .mcp.json" in issue.message for issue in issues), issues
 
 
 def test_plugin_wrapper_lint_finds_a_skill_no_plugin_ships(

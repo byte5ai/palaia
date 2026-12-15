@@ -204,6 +204,13 @@ class TelegramRuntime:
                     "message it claims is refused. Fix: route it to kind: inbox or "
                     "kind: event instead."
                 )
+            if destination.kind == "session" and self.service.channels is None:
+                warnings.append(
+                    f"telegram route {route.bot}/{route.chat} delivers to a Claude "
+                    "Code session, but this hub was started without a session "
+                    "directory, so every message it claims is refused. Fix: route "
+                    "it to kind: messenger, inbox or event instead."
+                )
         return warnings
 
     async def start(self) -> None:

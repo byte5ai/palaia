@@ -63,6 +63,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from ..gateway.config import CURATOR_PROFILE_PATH
 from ..modes.patch import replace_config_section
 from ..upstream.secrets import SecretStoreError, validate_secret_name
+from .channels import ChannelSessionInfo
 from .models import (
     CHAT_WILDCARD,
     BotCheck,
@@ -226,6 +227,12 @@ class TelegramStatus(BaseModel):
     vaults: list[str]
     #: Whether a ``kind: messenger`` rule has a messenger to deliver to.
     messenger: bool
+    #: Whether a ``kind: session`` rule has a session directory to deliver
+    #: through (issue #494).
+    session_routing: bool = False
+    #: The open Claude Code channels, newest first — which channel names a
+    #: ``kind: session`` rule would reach right now.
+    sessions: list[ChannelSessionInfo] = []
     #: Rules and bots the configuration accepts but this running hub cannot
     #: serve — :meth:`~palaia_hub.telegram.runtime.TelegramRuntime.
     #: startup_warnings`, the same lines the log carries.
@@ -356,6 +363,8 @@ def build_telegram_dashboard_router(
             recent=service.recent_messages(),
             vaults=sorted(service.vault_keys),
             messenger=service.has_messenger,
+            session_routing=service.channels is not None,
+            sessions=service.channels.sessions() if service.channels is not None else [],
             warnings=warnings if warnings is not None else runtime.startup_warnings(),
             editable=config_path is not None,
         )

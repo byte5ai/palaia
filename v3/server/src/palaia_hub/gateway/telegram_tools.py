@@ -3,7 +3,10 @@
 Five tools — ``telegram_list_chats``, ``telegram_send``, ``telegram_reply``,
 ``telegram_edit``, ``telegram_delete`` — following the patterns the stash and
 messenger families established (consistency beats invention, as
-:mod:`palaia_hub.gateway.stash_tools` puts it):
+:mod:`palaia_hub.gateway.stash_tools` puts it), plus the three channel tools
+the palaia-channel plugin for Claude Code calls (issue #494):
+``telegram_channel_open``, ``telegram_channel_wait``,
+``telegram_channel_close`` — see :mod:`palaia_hub.telegram.channels`.
 
 - **Behavior annotations** on every tool, so a client can tell a read from a
   send without reading prose.
@@ -26,9 +29,13 @@ profile it was built for.
 **No tool reads inbound traffic.** Deliberate, and recorded as an ADR
 (``v3/decisions/006-telegram-reading-surface.md``): inbound messages reach
 agents through the routing table's destinations — a messenger envelope, a
-vault ``inbox/`` note, a hub event — not through a polling tool. See the ADR
-for why an MCP App channel view was considered and deferred rather than
-quietly skipped (MASTERPLAN §4 rule 8).
+vault ``inbox/`` note, a hub event, or a Claude Code session's channel — not
+through a polling tool. ``telegram_channel_wait`` is that last destination's
+delivery, not a reading tool: it hands over only what a ``kind: session``
+route sent to the calling session, while it is listening, and nothing a
+chat said before (ADR-006's addendum). See the ADR for why an MCP App
+channel view was considered and deferred rather than quietly skipped
+(MASTERPLAN §4 rule 8).
 """
 
 from __future__ import annotations
@@ -44,6 +51,7 @@ from pydantic import AliasChoices, Field
 from starlette.types import ASGIApp
 
 from ..auth.enforcement import missing_telegram_scope_error
+from ..telegram.channels import DEFAULT_WAIT_SECONDS, MAX_WAIT_SECONDS
 from ..telegram.models import ChatInfo, TelegramError
 from ..telegram.service import TelegramService
 
@@ -53,6 +61,19 @@ TELEGRAM_TOOL_ACTIONS: tuple[str, ...] = (
     "telegram_reply",
     "telegram_edit",
     "telegram_delete",
+    "telegram_channel_open",
+    "telegram_channel_wait",
+    "telegram_channel_close",
+)
+
+#: Opens every channel tool's description: these three are the plugin's,
+#: not a model's, and a model reading the tool list should know that first.
+CHANNEL_TOOL_NOTE = (
+    "For the palaia-channel plugin, the local helper that connects a Claude "
+    "Code session to Telegram through this hub (claude --channels). A model "
+    "never needs to call this: in a session started with that plugin, "
+    "Telegram messages arrive on their own and replies go through "
+    "telegram_reply."
 )
 
 TELEGRAM_IDENTITY = (
@@ -64,7 +85,8 @@ TELEGRAM_IDENTITY = (
     "the owner granted this profile; everything else is refused by name. "
     "Incoming messages are NOT read through these tools — they are routed by "
     "the owner's routing table to your messenger inbox, a vault inbox/ note, "
-    "or a hub event."
+    "a hub event, or a Claude Code session started with the palaia-channel "
+    "plugin."
 )
 
 BotParam = Annotated[
@@ -93,6 +115,21 @@ MessageIdParam = Annotated[
     Field(
         validation_alias=AliasChoices("message_id", "id"),
         description="The Telegram message id, as returned by telegram_send.",
+    ),
+]
+
+HandleParam = Annotated[
+    str,
+    Field(
+        validation_alias=AliasChoices("handle", "session_handle"),
+        description="The handle telegram_channel_open returned.",
+    ),
+]
+SecretParam = Annotated[
+    str,
+    Field(
+        validation_alias=AliasChoices("session_secret", "secret"),
+        description="The session secret telegram_channel_open returned.",
     ),
 ]
 
@@ -281,6 +318,126 @@ def build_telegram_server(
             else f"Telegram did not delete message {message_id} in chat {result.chat_id}"
         )
         return ToolResult(content=text, structured_content=result)
+
+    def no_directory() -> ToolResult:
+        return ToolResult(
+            content=(
+                "this hub has no session directory, so no Claude Code channel can be opened here."
+            ),
+            is_error=True,
+        )
+
+    @server.tool(
+        name="telegram_channel_open",
+        description=desc(
+            f"{CHANNEL_TOOL_NOTE}\n\nOpen a channel: registers this session in "
+            "the session directory and makes it the receiver for every route "
+            "whose destination is this channel name. A session that held the "
+            "name before stops receiving. Returns the handle and session secret "
+            "the other channel tools take."
+        ),
+        annotations=ToolAnnotations(
+            readOnlyHint=False, destructiveHint=False, idempotentHint=False
+        ),
+    )
+    async def telegram_channel_open(
+        name: Annotated[
+            str,
+            Field(
+                validation_alias=AliasChoices("name", "channel"),
+                description="The channel name the routes point at (their `session` field).",
+            ),
+        ],
+        scope: Annotated[
+            str, Field(description="What this session is working on, for the directory.")
+        ] = "",
+        host: Annotated[str, Field(description="The computer it runs on, for the directory.")] = "",
+    ) -> ToolResult:
+        if (err := scope_error("telegram_channel_open")) is not None:
+            return err
+        channels = service.channels
+        if channels is None:
+            return no_directory()
+        try:
+            opened = await channels.open(profile=profile, name=name, scope=scope, host=host)
+        except TelegramError as exc:
+            return _error_result(exc)
+        taken = f"; took it over from {', '.join(opened.superseded)}" if opened.superseded else ""
+        return ToolResult(
+            content=f"opened channel {opened.name!r} as session {opened.handle}{taken}",
+            structured_content=opened,
+        )
+
+    @server.tool(
+        name="telegram_channel_wait",
+        description=desc(
+            f"{CHANNEL_TOOL_NOTE}\n\nHand over the Telegram messages routed to "
+            "this channel since the last call, waiting up to wait_seconds for "
+            "one when there are none yet. Only what a route sent while this "
+            "session was listening — no history."
+        ),
+        annotations=ToolAnnotations(
+            readOnlyHint=False, destructiveHint=False, idempotentHint=False
+        ),
+    )
+    async def telegram_channel_wait(
+        handle: HandleParam,
+        session_secret: SecretParam,
+        wait_seconds: Annotated[
+            float,
+            Field(
+                ge=0,
+                le=MAX_WAIT_SECONDS,
+                description="How long to wait for a message when none is waiting.",
+            ),
+        ] = DEFAULT_WAIT_SECONDS,
+    ) -> ToolResult:
+        if (err := scope_error("telegram_channel_wait")) is not None:
+            return err
+        channels = service.channels
+        if channels is None:
+            return no_directory()
+        try:
+            batch = await channels.wait(
+                profile=profile,
+                handle=handle,
+                session_secret=session_secret,
+                wait_seconds=wait_seconds,
+            )
+        except TelegramError as exc:
+            return _error_result(exc)
+        return ToolResult(
+            content=f"{len(batch.messages)} Telegram message(s) on channel {batch.name!r}",
+            structured_content=batch,
+        )
+
+    @server.tool(
+        name="telegram_channel_close",
+        description=desc(
+            f"{CHANNEL_TOOL_NOTE}\n\nClose the channel and remove this session "
+            "from the session directory. Routes to its name deliver nowhere "
+            "until a session opens it again."
+        ),
+        annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True),
+    )
+    async def telegram_channel_close(
+        handle: HandleParam, session_secret: SecretParam
+    ) -> ToolResult:
+        if (err := scope_error("telegram_channel_close")) is not None:
+            return err
+        channels = service.channels
+        if channels is None:
+            return no_directory()
+        try:
+            closed = await channels.close(
+                profile=profile, handle=handle, session_secret=session_secret
+            )
+        except TelegramError as exc:
+            return _error_result(exc)
+        return ToolResult(
+            content=f"closed channel session {handle}",
+            structured_content={"handle": handle, "closed": closed},
+        )
 
     return server
 
