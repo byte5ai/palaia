@@ -16,6 +16,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
+from . import fs
 from .txn import UndoHandler, recover
 
 #: Undo handlers by part kind: receive the hub home and the recorded data.
@@ -42,9 +43,16 @@ def handlers_for(home: Path) -> dict[str, UndoHandler]:
     return {kind: bind(handler) for kind, handler in _UNDO.items()}
 
 
+#: The hub's own config file: written alone (``palaia_hub.modes.patch``)
+#: or in a transaction; a copy a process end left aside goes at the start.
+CONFIG_FILE = "config.yaml"
+
+
 def recover_home(home: Path) -> list[str]:
     """Finish or undo every interrupted change under ``home``."""
-    return recover(home, handlers_for(home))
+    undone = recover(home, handlers_for(home))
+    fs.sweep_staged(home / CONFIG_FILE)
+    return undone
 
 
 __all__ = ["handlers_for", "recover_home", "register_undo"]

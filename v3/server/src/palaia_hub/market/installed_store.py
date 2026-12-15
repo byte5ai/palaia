@@ -282,6 +282,10 @@ class InstalledAddonStore:
             fix="Fix: restore the file from a backup, or remove it; palaia then lists no "
             "add-on as installed, and each one is installed again from Add-ons.",
         )
+        # A new version a process end left aside is never published: it goes
+        # at the start (SPEC-707), under the lock every write holds.
+        with self._state.lock:
+            self._state.sweep()
 
     def put(self, record: InstalledAddonRecord) -> None:
         with self._state.lock:

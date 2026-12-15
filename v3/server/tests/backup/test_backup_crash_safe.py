@@ -9,6 +9,7 @@ import io
 import os
 import tarfile
 import threading
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -17,6 +18,7 @@ from palaia_hub import backup, backup_check
 from palaia_hub.backup import iter_archive_bytes, write_archive_file
 from palaia_hub.backup_check import ArchiveDamaged, check_plain_stream
 from palaia_hub.index.db import INDEX_RELATIVE_PATH
+from palaia_hub.state.harness import Scenario, run_matrix
 
 
 def _home(tmp_path: Path) -> Path:
@@ -135,3 +137,80 @@ def test_a_backup_never_replaces_one_from_the_same_second(tmp_path: Path) -> Non
         "palaia-backup-20261215T010000Z-3.tar.gz",
         "palaia-backup-20261215T010000Z.tar.gz",
     ]
+
+
+# ------------------------------------------- SPEC-707 harness: every step
+
+EARLIER = b"the earlier backup"
+STAMP = "palaia-backup-20261215T010000Z"
+
+
+def _archives(root: Path) -> tuple[tuple[str, object], ...]:
+    """The archives a restore would offer: every file under a finished name,
+    with what it holds. A file still named ``….part`` is never offered."""
+    found: list[tuple[str, object]] = []
+    for path in sorted((root / "out").iterdir()):
+        if path.name.endswith(backup.PARTIAL_SUFFIX):
+            continue
+        data = path.read_bytes()
+        if data == EARLIER:
+            found.append((path.name, "earlier"))
+            continue
+        try:
+            found.append((path.name, tuple(_members(data))))
+        except (tarfile.TarError, EOFError, OSError):
+            found.append((path.name, "damaged"))
+    return tuple(found)
+
+
+def _archive_setup(*, earlier: bool) -> Callable[[Path], None]:
+    def setup(root: Path) -> None:
+        _home(root)
+        (root / "out").mkdir()
+        if earlier:
+            (root / "out" / f"{STAMP}.tar.gz").write_bytes(EARLIER)
+
+    return setup
+
+
+def _write(*, overwrite: bool) -> Callable[[Path], None]:
+    def operation(root: Path) -> None:
+        write_archive_file(
+            root / "home", root / "out" / f"{STAMP}.tar.gz", mode=0o600, overwrite=overwrite
+        )
+
+    return operation
+
+
+@pytest.mark.parametrize(
+    ("earlier", "overwrite", "published"),
+    [
+        (False, False, f"{STAMP}.tar.gz"),
+        (True, False, f"{STAMP}-2.tar.gz"),
+        (True, True, f"{STAMP}.tar.gz"),
+    ],
+    ids=["new-name", "name-taken", "overwrite"],
+)
+def test_an_archive_is_there_whole_or_not_at_all_at_every_step(
+    tmp_path: Path, earlier: bool, overwrite: bool, published: str
+) -> None:
+    """#840, #984 under the shared harness: an error, a crash or a power cut
+    at every disk step leaves the archives as they were, or the new one
+    whole under its final name — never a cut-off file under a finished
+    name, never the earlier archive replaced unless asked."""
+    matrix = run_matrix(
+        tmp_path / "runs",
+        Scenario(
+            setup=_archive_setup(earlier=earlier),
+            operation=_write(overwrite=overwrite),
+            observe=_archives,
+        ),
+    )
+    old = ((f"{STAMP}.tar.gz", "earlier"),) if earlier else ()
+    assert matrix.before == old
+    new = dict(matrix.after)
+    members = new[published]
+    assert isinstance(members, tuple) and "vaults/work/note.md" in members
+    if earlier and not overwrite:
+        assert new[f"{STAMP}.tar.gz"] == "earlier"
+    assert {"write", "fsync", "commit", "publish", "fsync-dir"} <= {s.name for s in matrix.steps}

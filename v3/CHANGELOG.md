@@ -207,6 +207,10 @@ capability a user would notice.
 - **A failed install keeps an add-on's earlier data.** (#996)
 - **An add-on never takes over a stored key of something else**, such as
   a Telegram bot's token. (#997)
+- **A save a restart cut off leaves nothing behind.** A half-written copy
+  of `config.yaml` or of the list of installed add-ons is removed at the
+  next start, and a backup whose archive is complete no longer reports a
+  failure only because a leftover could not be removed. (#981)
 
 
 ### Devices

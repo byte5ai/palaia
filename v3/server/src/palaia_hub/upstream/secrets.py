@@ -367,6 +367,7 @@ class SecretStore:
             )
         now = time.time()
         ciphertext = self._fernet.encrypt(value.encode("utf-8"))
+        faults.point("db-write", self._path)
         with self._lock, self._conn:
             self._conn.execute(
                 """
@@ -426,6 +427,7 @@ class SecretStore:
         A held name needs ``owner_only=True``.
         """
         self._refuse_held(name, owner_only)
+        faults.point("db-write", self._path)
         with self._lock, self._conn:
             cursor = self._conn.execute("DELETE FROM secrets WHERE name = ?", (name,))
         deleted = cursor.rowcount > 0
