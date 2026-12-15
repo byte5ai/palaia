@@ -29,8 +29,8 @@ from typing import Any
 import yaml
 
 from ..config import GatewayProfileSettings, GatewaySettings, GatewayVaultSettings, HubConfig
-from ..modes.patch import config_with_section, replace_config_section
-from ..state import StateDamaged, Transaction, read_bytes
+from ..modes.patch import config_lock, config_with_section, replace_config_section
+from ..state import StateDamaged, Transaction
 from ..upstream.models import UpstreamConfig
 from .config import CURATOR_PROFILE_PATH, ProfileConfig, VaultMountConfig
 
@@ -280,16 +280,21 @@ def stage_gateway_settings(tx: Transaction, path: Path, settings: GatewaySetting
 
     The rest of the file is kept line for line, as
     :func:`persist_gateway_settings` keeps it; the new version is checked to
-    parse as YAML before it is published (SPEC-707).
+    parse as YAML before it is published (SPEC-707). The section is applied
+    to the file as it is at the commit, under :func:`config_lock`: a change
+    that starts profiles before it commits must not publish the file as it
+    was before another screen saved its own section (issue #1048).
     """
-    data = read_bytes(path, "config.yaml")
-    try:
-        text = data.decode("utf-8") if data is not None else ""
-    except UnicodeDecodeError as exc:
-        raise StateDamaged(
-            path, "config.yaml", f"it is not valid UTF-8 text ({exc.reason})"
-        ) from exc
-    new_text = config_with_section(text, "gateway", render_gateway_section(settings))
+    body = render_gateway_section(settings)
+
+    def with_gateway(data: bytes | None) -> bytes:
+        try:
+            text = data.decode("utf-8") if data is not None else ""
+        except UnicodeDecodeError as exc:
+            raise StateDamaged(
+                path, "config.yaml", f"it is not valid UTF-8 text ({exc.reason})"
+            ) from exc
+        return config_with_section(text, "gateway", body).encode("utf-8")
 
     def check(raw: bytes) -> None:
         try:
@@ -297,7 +302,9 @@ def stage_gateway_settings(tx: Transaction, path: Path, settings: GatewaySetting
         except yaml.YAMLError as exc:
             raise ValueError(str(exc)) from exc
 
-    tx.write(path, new_text.encode("utf-8"), what="config.yaml", mode=0o600, check=check)
+    tx.update(
+        path, with_gateway, what="config.yaml", lock=config_lock(path), mode=0o600, check=check
+    )
 
 
 def persist_gateway_settings(path: Path, settings: GatewaySettings) -> None:

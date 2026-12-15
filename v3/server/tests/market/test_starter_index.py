@@ -35,6 +35,11 @@ def test_the_unpublished_starter_add_ons_are_gone() -> None:
     assert not any(image.startswith("ghcr.io/palaia/") for image in images), images
 
 
+# Asks the registry, so it needs the network: marked `integration` it stays out
+# of the required pull-request lane (a registry hiccup must not turn an
+# unrelated PR red, #1039) and runs in the CI batch, where a missing image
+# still fails it.
+@pytest.mark.integration
 @pytest.mark.skipif(shutil.which("docker") is None, reason="docker CLI not on PATH")
 @pytest.mark.parametrize(
     "image",
