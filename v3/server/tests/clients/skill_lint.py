@@ -106,8 +106,14 @@ MAX_BODY_LINES = 300
 #: choice: the key-only step, a second question with its recommendation,
 #: the consent wording for a server secured without a key, and a closing
 #: summary with each way back in (13 lines).
+#: Issue #720 gives PowerShell hosts (Codex and the Code tab on Windows
+#: without Git Bash) their own form of every line that runs on the person's
+#: computer: the key step's script, the setup key's removal, 3d's start and
+#: wait, and Step 4's key file and its copy (29 lines).
+#: Issue #746 ends Step 5 with a short tour of what palaia can do: where each
+#: item is and the docs page it is explained from, as one table (18 lines).
 #: This leaves room for those and no more.
-MAX_BODY_LINES_FOR: dict[str, int] = {"palaia-install": 482}
+MAX_BODY_LINES_FOR: dict[str, int] = {"palaia-install": 529}
 
 _FRONTMATTER_RE = re.compile(r"\A---\n(?P<yaml>.*?)\n---\n(?P<body>.*)\Z", re.DOTALL)
 

@@ -20,7 +20,7 @@ from fastapi.testclient import TestClient
 from palaia_hub.app import create_app
 from palaia_hub.config import HubConfig
 from palaia_hub.oauth import AuthorizationServer, OAuthStore, set_owner_password
-from palaia_hub.startup import PROBLEMS, report_problem
+from palaia_hub.startup import CREDENTIALS_PAGE, PROBLEM_PAGES, PROBLEMS, report_problem
 from palaia_hub.vault import VaultRegistry
 
 ISSUER = "https://hub.example.test"
@@ -151,6 +151,25 @@ def test_hints_and_start_up_problems_are_passed_on(
     assert body["problems"] == [
         "Sign-in did not start. Fix: create your first memory, then restart the hub."
     ]
+    assert body["problem_pages"] == {}
+
+
+def test_a_problem_fixed_on_a_dashboard_page_names_it(tmp_path: Path) -> None:
+    """Issue #1058: the dashboard links each problem to where it is fixed."""
+    report_problem("Some credentials must be granted again. Fix: …", page=CREDENTIALS_PAGE)
+    report_problem("Sign-in did not start. Fix: restart the hub.")
+    try:
+        body = _client(tmp_path).get("/api/setup").json()
+    finally:
+        PROBLEMS.clear()
+        PROBLEM_PAGES.clear()
+    assert body["problems"] == [
+        "Some credentials must be granted again. Fix: …",
+        "Sign-in did not start. Fix: restart the hub.",
+    ]
+    assert body["problem_pages"] == {
+        "Some credentials must be granted again. Fix: …": "/settings/credentials"
+    }
 
 
 def test_restart_is_refused_where_nothing_would_start_the_hub_again(

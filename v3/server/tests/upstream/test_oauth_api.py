@@ -72,6 +72,12 @@ def _connect_body(url: str) -> dict[str, object]:
     }
 
 
+def _seen(fixture: OAuthFixture) -> dict[str, str]:
+    """What the dashboard showed the owner (the options' issuer and
+    resource), sent back with the step the owner confirmed."""
+    return {"issuer": fixture.issuer, "resource": fixture.mcp_url}
+
+
 @pytest.fixture
 async def fixture() -> AsyncIterator[OAuthFixture]:
     async with serve_oauth_fixture() as running:
@@ -110,12 +116,17 @@ async def test_sign_in_through_the_dashboard_and_nothing_secret_comes_back(
         keep(
             await http.put(
                 "/api/gateway/upstreams/notes/sign-in/client",
-                json={"client_id": "owner-client", "client_secret": OWNER_SECRET},
+                json={
+                    "client_id": "owner-client",
+                    "client_secret": OWNER_SECRET,
+                    **_seen(fixture),
+                },
             )
         )
         started = keep(
             await http.post(
-                "/api/gateway/upstreams/notes/sign-in/start", json={"scopes": [READ_SCOPE]}
+                "/api/gateway/upstreams/notes/sign-in/start",
+                json={"scopes": [READ_SCOPE], **_seen(fixture)},
             )
         )
         landing = await fixture.browser(started["authorization_url"])
@@ -164,7 +175,8 @@ async def test_the_https_callback_completes_and_redirects_only_to_the_add_ons_pa
         await http.post("/api/gateway/upstreams", json=_connect_body(fixture.mcp_url))
         started = (
             await http.post(
-                "/api/gateway/upstreams/notes/sign-in/start", json={"scopes": [READ_SCOPE]}
+                "/api/gateway/upstreams/notes/sign-in/start",
+                json={"scopes": [READ_SCOPE], **_seen(fixture)},
             )
         ).json()
         assert started["paste_address"] is False
@@ -241,7 +253,9 @@ async def test_a_remote_add_on_that_asks_for_a_sign_in_installs_with_one(
         # The owner signs in on the installed add-on; it comes up.
         key = body["upstream_key"]
         started = (
-            await http.post(f"/api/gateway/upstreams/{key}/sign-in/start", json={"scopes": []})
+            await http.post(
+                f"/api/gateway/upstreams/{key}/sign-in/start", json={"scopes": [], **_seen(fixture)}
+            )
         ).json()
         landing = await fixture.browser(started["authorization_url"])
         done = await http.post(
@@ -262,7 +276,8 @@ def _anonymous(production: ProductionApp) -> httpx.AsyncClient:
 
 async def _signed_in(http: httpx.AsyncClient, fixture: OAuthFixture) -> None:
     started = await http.post(
-        "/api/gateway/upstreams/notes/sign-in/start", json={"scopes": [READ_SCOPE]}
+        "/api/gateway/upstreams/notes/sign-in/start",
+        json={"scopes": [READ_SCOPE], **_seen(fixture)},
     )
     assert started.status_code == 200, started.text
     landing = await fixture.browser(started.json()["authorization_url"])
@@ -323,7 +338,8 @@ async def test_the_https_callback_needs_the_owner_and_keeps_the_sign_in_pending(
         await http.post("/api/gateway/upstreams", json=_connect_body(fixture.mcp_url))
         started = (
             await http.post(
-                "/api/gateway/upstreams/notes/sign-in/start", json={"scopes": [READ_SCOPE]}
+                "/api/gateway/upstreams/notes/sign-in/start",
+                json={"scopes": [READ_SCOPE], **_seen(fixture)},
             )
         ).json()
         params = query_of(await fixture.browser(started["authorization_url"]))
@@ -415,7 +431,8 @@ async def test_without_an_owner_session_a_signed_in_add_on_keeps_its_address_and
         await http.post("/api/gateway/upstreams", json=_connect_body(fixture.mcp_url))
         fixture.clients["owner-client"] = [oauth.redirect_uri()[0]]
         put = await http.put(
-            "/api/gateway/upstreams/notes/sign-in/client", json={"client_id": "owner-client"}
+            "/api/gateway/upstreams/notes/sign-in/client",
+            json={"client_id": "owner-client", **_seen(fixture)},
         )
         assert put.status_code == 200, put.text
         moved = await anyone.patch("/api/gateway/upstreams/notes", json={"url": other.mcp_url})
@@ -447,7 +464,9 @@ async def test_without_an_owner_session_a_signed_in_add_on_keeps_its_address_and
         assert installed.status_code == 200, installed.text
         key = installed.json()["upstream_key"]
         started = (
-            await http.post(f"/api/gateway/upstreams/{key}/sign-in/start", json={"scopes": []})
+            await http.post(
+                f"/api/gateway/upstreams/{key}/sign-in/start", json={"scopes": [], **_seen(fixture)}
+            )
         ).json()
         landing = await fixture.browser(started["authorization_url"])
         done = await http.post(
@@ -471,3 +490,44 @@ async def test_without_an_owner_session_a_signed_in_add_on_keeps_its_address_and
         moved = await anyone.patch("/api/gateway/upstreams/notes", json={"url": fixture.mcp_url})
         assert moved.status_code == 200, moved.text
         assert (await anyone.delete("/api/gateway/upstreams/notes")).status_code == 204
+
+
+# ------------------------------------------------- issue #1044 (rc17 review)
+
+
+async def test_saving_or_starting_for_another_issuer_than_shown_is_a_409(
+    tmp_path: Path, fixture: OAuthFixture
+) -> None:
+    production = await _hub(tmp_path)
+    store = production.secret_store
+    assert store is not None
+    shown = {"issuer": "https://shown.example", "resource": fixture.mcp_url}
+    async with _running(production) as http:
+        await http.post("/api/gateway/upstreams", json=_connect_body(fixture.mcp_url))
+        saved = await http.put(
+            "/api/gateway/upstreams/notes/sign-in/client",
+            json={"client_id": "owner-client", "client_secret": OWNER_SECRET, **shown},
+        )
+        started = await http.post(
+            "/api/gateway/upstreams/notes/sign-in/start", json={"scopes": [], **shown}
+        )
+        assert store.oauth_issuers("notes", "client") == []
+    for answer in (saved, started):
+        assert answer.status_code == 409, answer.text
+        assert fixture.issuer in answer.json()["detail"]
+        assert OWNER_SECRET not in answer.text
+    assert fixture.registrations == [] and fixture.authorize_requests == []
+
+
+async def test_a_client_without_its_id_is_refused_without_repeating_the_secret(
+    tmp_path: Path, fixture: OAuthFixture
+) -> None:
+    production = await _hub(tmp_path)
+    async with _running(production) as http:
+        await http.post("/api/gateway/upstreams", json=_connect_body(fixture.mcp_url))
+        answer = await http.put(
+            "/api/gateway/upstreams/notes/sign-in/client",
+            json={"client_secret": OWNER_SECRET, **_seen(fixture)},
+        )
+    assert answer.status_code == 422
+    assert OWNER_SECRET not in answer.text

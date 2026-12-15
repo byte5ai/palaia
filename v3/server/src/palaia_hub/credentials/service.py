@@ -25,7 +25,7 @@ from typing import Any
 
 from .. import backup_crypto
 from ..profile_generations import Generation
-from ..startup import report_problem
+from ..startup import CREDENTIALS_PAGE, report_problem
 from ..upstream.secrets import SecretStore
 from .devices import DeviceDirectory, DeviceRef
 from .engine import Caller, GatewayEngine, Publish, TestSeam
@@ -355,7 +355,8 @@ class CredentialService:
                 "Some credentials were granted to AI-app connections before palaia told "
                 "connections apart, and those connections were deleted or created anew "
                 f"since: {', '.join(left)}. They are not used until granted again. Fix: "
-                "open Settings › Credentials and grant them to the connections again."
+                "open Settings › Credentials and grant them to the connections again.",
+                page=CREDENTIALS_PAGE,
             )
         return left
 

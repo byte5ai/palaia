@@ -48,14 +48,14 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: "0.8.x"
+          version: "0.13.x"
           # Issue #405: cache the resolved environment between runs instead
           # of cold-resolving `uv sync` in every job.
           enable-cache: true
           cache-dependency-glob: "v3/uv.lock"
 
       - name: Set up Python
-        run: uv python install 3.12
+        run: uv python install "$(cat "$GITHUB_WORKSPACE/v3/.python-version")"
 
       - name: uv sync
         run: uv sync --all-packages
@@ -120,12 +120,12 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: "0.8.x"
+          version: "0.13.x"
           enable-cache: true
           cache-dependency-glob: "v3/sdk/uv.lock"
 
       - name: Set up Python
-        run: uv python install 3.12
+        run: uv python install "$(cat "$GITHUB_WORKSPACE/v3/.python-version")"
 
       - name: uv sync
         run: uv sync
@@ -151,12 +151,12 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: "0.8.x"
+          version: "0.13.x"
           enable-cache: true
           cache-dependency-glob: "v3/uv.lock"
 
       - name: Set up Python
-        run: uv python install 3.12
+        run: uv python install "$(cat "$GITHUB_WORKSPACE/v3/.python-version")"
 
       - name: uv sync
         run: uv sync --all-packages
@@ -322,12 +322,12 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: "0.8.x"
+          version: "0.13.x"
           enable-cache: true
           cache-dependency-glob: "v3/uv.lock"
 
       - name: Set up Python
-        run: uv python install 3.12
+        run: uv python install "$(cat "$GITHUB_WORKSPACE/v3/.python-version")"
 
       - name: the lockfile matches the manifests
         working-directory: v3

@@ -68,8 +68,27 @@ async def get_bounded(
     kwargs: dict[str, Any] = {"headers": headers, "params": params}
     if timeout is not None:
         kwargs["timeout"] = timeout
-    async with client.stream("GET", url, **kwargs) as response:
-        if response.status_code >= 400:
+    return await send_bounded(client, "GET", url, max_bytes=max_bytes, error_body=False, **kwargs)
+
+
+async def send_bounded(
+    client: httpx.AsyncClient,
+    method: str,
+    url: str,
+    *,
+    max_bytes: int,
+    error_body: bool = True,
+    **kwargs: Any,
+) -> BoundedResponse:
+    """Any request whose answer is read with :func:`get_bounded`'s cap.
+
+    ``kwargs`` go to :meth:`httpx.AsyncClient.stream` (``json``, ``data``,
+    ``headers``, ``auth``, ``timeout``). ``error_body``: whether the body of
+    an error status is read too (within the cap), for a protocol whose
+    errors are documents, like OAuth's token and registration answers.
+    """
+    async with client.stream(method, url, **kwargs) as response:
+        if response.status_code >= 400 and not error_body:
             return BoundedResponse(response.status_code, response.headers, b"")
         declared = response.headers.get("content-length")
         if declared is not None and declared.strip().isdigit() and int(declared) > max_bytes:
@@ -84,4 +103,4 @@ async def get_bounded(
     return BoundedResponse(response.status_code, response.headers, b"".join(chunks))
 
 
-__all__ = ["BoundedResponse", "ResponseTooLargeError", "get_bounded"]
+__all__ = ["BoundedResponse", "ResponseTooLargeError", "get_bounded", "send_bounded"]

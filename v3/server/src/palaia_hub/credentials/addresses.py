@@ -25,14 +25,21 @@ differently.
   connection opened for a credential allowed on the private network is
   never reused for one that is not.
 
-Behind an outbound proxy named in the hub's environment (``HTTPS_PROXY``),
-the proxy resolves the name and connects; the hub never sees the address,
-so this check is the proxy's there.
+Behind an outbound proxy named in the hub's environment (``HTTPS_PROXY``,
+issue #1045) the same boundary holds: the hub resolves and checks the name
+itself, and asks the proxy to open its tunnel (``CONNECT``) to exactly the
+checked address, never to the name, which the proxy would resolve on its
+own and could find on a private network. TLS still runs end to end with the
+name. A credential the owner allowed on the private network has no boundary
+to hold, so its tunnel is asked for by name, as any client would. A proxy
+that opens tunnels only to names it knows refuses the address; the request
+then fails, and the credential is not sent anywhere else.
 """
 
 from __future__ import annotations
 
 import asyncio
+import base64
 import ipaddress
 import socket
 import ssl
@@ -61,6 +68,10 @@ class PrivateAddress(Exception):
 
 class UnresolvedHost(Exception):
     """The host name has no address."""
+
+
+#: The most a proxy's answer to ``CONNECT`` may take before the tunnel is open.
+_MAX_PROXY_ANSWER = 64 * 1024
 
 
 def _embedded_ipv4(address: ipaddress.IPv6Address) -> ipaddress.IPv4Address | None:
@@ -134,6 +145,11 @@ class CheckedBackend(httpcore.AsyncNetworkBackend):
 
     ``trusted`` maps a host to the ``address:port`` it reaches, unchecked:
     the test seam's stand-in for a provider, never read from configuration.
+
+    With a ``proxy`` every connection is a tunnel through it (module
+    docstring): to the checked address, or by name where private addresses
+    are allowed. ``proxy_ssl_context`` is used when the proxy itself is
+    reached over HTTPS. Any other kind of proxy fails each connection.
     """
 
     def __init__(
@@ -142,11 +158,15 @@ class CheckedBackend(httpcore.AsyncNetworkBackend):
         allow_private: bool,
         resolve: Resolver = system_resolve,
         trusted: Mapping[str, str] | None = None,
+        proxy: httpx.Proxy | None = None,
+        proxy_ssl_context: ssl.SSLContext | None = None,
     ) -> None:
         self._allow_private = allow_private
         self._resolve = resolve
         self._trusted = dict(trusted or {})
         self._inner = httpcore.AnyIOBackend()
+        self._proxy = proxy
+        self._proxy_ssl_context = proxy_ssl_context
 
     async def addresses(self, host: str, port: int) -> Resolved:
         """The checked addresses to try for ``host``, or :class:`PrivateAddress`."""
@@ -171,9 +191,18 @@ class CheckedBackend(httpcore.AsyncNetworkBackend):
         local_address: str | None = None,
         socket_options: Iterable[httpcore.SOCKET_OPTION] | None = None,
     ) -> httpcore.AsyncNetworkStream:
+        if self._proxy is not None and self._allow_private and host not in self._trusted:
+            # Nothing to hold the proxy to: it resolves the name itself.
+            targets: Resolved = [(host, port)]
+        else:
+            targets = await self.addresses(host, port)
         last: Exception | None = None
-        for address, use_port in await self.addresses(host, port):
+        for address, use_port in targets:
             try:
+                if self._proxy is not None:
+                    return await self._tunnel(
+                        self._proxy, address, use_port, timeout, local_address, socket_options
+                    )
                 return await self._inner.connect_tcp(
                     address,
                     use_port,
@@ -181,10 +210,82 @@ class CheckedBackend(httpcore.AsyncNetworkBackend):
                     local_address=local_address,
                     socket_options=socket_options,
                 )
-            except (httpcore.ConnectError, httpcore.ConnectTimeout) as exc:
+            except (httpcore.ConnectError, httpcore.ConnectTimeout, httpcore.ProxyError) as exc:
                 last = exc
         assert last is not None
         raise last
+
+    async def _tunnel(
+        self,
+        proxy: httpx.Proxy,
+        host: str,
+        port: int,
+        timeout: float | None,
+        local_address: str | None,
+        socket_options: Iterable[httpcore.SOCKET_OPTION] | None,
+    ) -> httpcore.AsyncNetworkStream:
+        """A stream to ``host:port`` through ``proxy``'s ``CONNECT`` tunnel.
+
+        The stream is the tunnel itself, as a direct connection would be:
+        the connection pool starts TLS on it with the bound name.
+        """
+        if proxy.url.scheme not in ("http", "https"):
+            # A SOCKS proxy, say: no tunnel this backend can hold to an address.
+            raise httpcore.ProxyError(
+                f"the credential gateway cannot use a {proxy.url.scheme} proxy, "
+                "only an http:// or https:// one"
+            )
+        secure = proxy.url.scheme == "https"
+        proxy_host = proxy.url.host
+        proxy_port = proxy.url.port or (443 if secure else 80)
+        stream = await self._inner.connect_tcp(
+            proxy_host,
+            proxy_port,
+            timeout=timeout,
+            local_address=local_address,
+            socket_options=socket_options,
+        )
+        try:
+            if secure:
+                context = self._proxy_ssl_context or ssl.create_default_context()
+                stream = await stream.start_tls(
+                    context, server_hostname=proxy_host, timeout=timeout
+                )
+            authority = f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
+            lines = [f"CONNECT {authority} HTTP/1.1", f"Host: {authority}"]
+            if proxy.raw_auth is not None:
+                user, password = proxy.raw_auth
+                token = base64.b64encode(user + b":" + password).decode("ascii")
+                lines.append(f"Proxy-Authorization: Basic {token}")
+            lines.extend(f"{name}: {value}" for name, value in proxy.headers.items())
+            await stream.write(("\r\n".join(lines) + "\r\n\r\n").encode("latin-1"), timeout)
+            answer = b""
+            while b"\r\n\r\n" not in answer:
+                piece = await stream.read(_MAX_PROXY_ANSWER, timeout)
+                if not piece:
+                    raise httpcore.ProxyError("the proxy closed the connection")
+                answer += piece
+                if len(answer) > _MAX_PROXY_ANSWER:
+                    raise httpcore.ProxyError("the proxy's answer is too long")
+            head, _, rest = answer.partition(b"\r\n\r\n")
+            status = head.split(b"\r\n", 1)[0].split(b" ", 2)
+            if (
+                len(status) < 2
+                or not status[0].startswith(b"HTTP/1.")
+                or not status[1].isdigit()
+                or not 200 <= int(status[1]) < 300
+            ):
+                raise httpcore.ProxyError(
+                    "the proxy refused the tunnel: "
+                    + head.split(b"\r\n", 1)[0][:200].decode("latin-1")
+                )
+            if rest:
+                # The client speaks first in TLS; anything here is not the service's.
+                raise httpcore.ProxyError("the proxy sent data into the tunnel before it was used")
+        except BaseException:
+            await stream.aclose()
+            raise
+        return stream
 
     async def connect_unix_socket(
         self,
@@ -232,14 +333,17 @@ class CheckedTransport(httpx.AsyncHTTPTransport):
 
 def environment_proxy_mounts(
     verify: ssl.SSLContext | bool,
+    backend: Callable[[httpx.Proxy], CheckedBackend],
 ) -> dict[str, httpx.AsyncBaseTransport | None]:
     """The outbound proxies the hub's environment names, as ``httpx`` mounts.
 
     What ``httpx`` would set up itself with ``trust_env``, which it skips
     once a transport is given: a hub behind a mandatory egress proxy keeps
-    reaching its providers through it (module docstring). A ``None`` mount
-    is a ``NO_PROXY`` exception: those hosts are connected to directly,
-    through the checked transport.
+    reaching its providers through it. Each proxy gets a
+    :class:`CheckedTransport` whose ``backend`` (built for that proxy)
+    tunnels through it, so the address check holds there too (module
+    docstring). A ``None`` mount is a ``NO_PROXY`` exception: those hosts
+    are connected to directly, through the client's own checked transport.
     """
     mounts: dict[str, httpx.AsyncBaseTransport | None] = {}
     proxies: Mapping[str, str | None] = httpx._utils.get_environment_proxies()  # noqa: SLF001
@@ -247,7 +351,7 @@ def environment_proxy_mounts(
         mounts[pattern] = (
             None
             if url is None
-            else httpx.AsyncHTTPTransport(verify=verify, proxy=url, trust_env=True)
+            else CheckedTransport(verify=verify, backend=backend(httpx.Proxy(url)))
         )
     return mounts
 

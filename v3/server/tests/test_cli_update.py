@@ -101,3 +101,43 @@ def test_update_rewrites_a_quoted_image_line(
 
     assert "Set the image channel to 'beta'" in capsys.readouterr().out
     assert compose.read_text(encoding="utf-8") == '    image: "ghcr.io/byte5ai/palaia:beta"\n'
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "image: ghcr.io/byte5ai/palaia:${PALAIA_TAG:-stable}",
+        "image: ghcr.io/byte5ai/palaia:stable@sha256:" + "a" * 64,
+        "image: ghcr.io/byte5ai/palaia@sha256:" + "a" * 64,
+    ],
+    ids=["variable", "tag-and-digest", "digest"],
+)
+def test_update_refuses_a_file_where_a_variable_or_digest_picks_the_image(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], line: str
+) -> None:
+    """#1049: the file was reported changed while compose kept the old image."""
+    compose = tmp_path / "docker-compose.yml"
+    text = (
+        f"services:\n  palaia:\n    {line}\n  addons:\n    image: ghcr.io/byte5ai/palaia:stable\n"
+    )
+    compose.write_text(text, encoding="utf-8")
+
+    with pytest.raises(SystemExit) as exit_info:
+        main(["update", "--channel", "beta", "--file", str(compose)])
+
+    assert exit_info.value.code == 1
+    assert "a variable or a digest" in capsys.readouterr().err
+    assert compose.read_text(encoding="utf-8") == text
+
+
+def test_update_with_a_channel_prints_the_line_that_checks_the_image_first(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    compose = tmp_path / "docker-compose.yml"
+    compose.write_text("image: ghcr.io/byte5ai/palaia:stable\n", encoding="utf-8")
+
+    main(["update", "--channel", "beta", "--file", str(compose)])
+
+    out = capsys.readouterr().out
+    assert "docker compose config --images" in out
+    assert out.index("config --images") < out.index("docker compose pull")

@@ -97,13 +97,17 @@ def _tar(entries: list[tuple[str, bool]]) -> bytes:
         [("notes", False), ("notes/sub", True)],
         [("notes", True), ("notes", False)],
         [("notes", False), ("notes", True)],
+        # #1049: the folder is made by unpacking what is below it.
+        [("notes/a.md", False), ("notes", False)],
+        [("notes/sub/a.md", False), ("notes/sub", False)],
     ],
 )
 def test_the_check_refuses_what_restore_cannot_unpack(
     tmp_path: Path, entries: list[tuple[str, bool]]
 ) -> None:
     """#982: the check accepted a file followed by an entry below it, and
-    restore then ended in NotADirectoryError."""
+    restore then ended in NotADirectoryError; #1049: a file after an entry
+    below it (the folder already made), and restore ended in an OSError."""
     archive = _tar(entries)
     with pytest.raises(ArchiveDamaged):
         check_plain_stream(io.BytesIO(archive))

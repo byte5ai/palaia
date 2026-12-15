@@ -240,3 +240,48 @@ def test_the_power_cut_model_keeps_only_what_was_synced(tmp_path: Path) -> None:
     assert (tmp_path / "durable").read_bytes() == b"d"
     assert (tmp_path / "unsynced-entry").read_bytes() == b"a"
     assert not (tmp_path / ".newer").exists()
+
+
+def _update_change(root: Path) -> None:
+    from palaia_hub.state import lock_for
+
+    with Transaction(root, "add profile b, keep the rest") as tx:
+        tx.update(
+            root / "config.yaml",
+            lambda current: (current or b"") + b"telegram: on\n",
+            what="config.yaml",
+            lock=lock_for("test:config"),
+        )
+        tx.write(root / "data/generations.json", b'{"a": 1, "b": 2}', what="the generations")
+
+
+def test_a_part_made_at_the_commit_is_all_or_nothing_too(tmp_path: Path) -> None:
+    """Issue #1048: :meth:`Transaction.update` reads the file at the commit,
+    and the change still leaves the state before or after at every step."""
+    matrix = run_matrix(
+        tmp_path, Scenario(setup=_setup, operation=_update_change, observe=_observe)
+    )
+
+    assert matrix.after["config.yaml"] == b"profiles: [a]\ntelegram: on\n"
+    assert matrix.after["data/generations.json"] == b'{"a": 1, "b": 2}'
+    assert {o.state == matrix.before for o in matrix.outcomes} == {True, False}
+
+
+def test_a_failing_update_rolls_back_and_frees_its_lock(tmp_path: Path) -> None:
+    from palaia_hub.state import lock_for
+
+    _setup(tmp_path)
+    before = _observe(tmp_path)
+    lock = lock_for("test:failing-update")
+
+    def refuse(_current: bytes | None) -> bytes:
+        assert lock.locked()
+        raise StateDamaged(tmp_path / "config.yaml", "config.yaml", "refused")
+
+    with pytest.raises(StateDamaged), Transaction(tmp_path, "refused") as tx:
+        tx.write(tmp_path / "data/new.json", b"new", what="a new file")
+        tx.update(tmp_path / "config.yaml", refuse, what="config.yaml", lock=lock)
+
+    assert not lock.locked()
+    assert _observe(tmp_path) == before
+    assert leftovers(tmp_path) == []

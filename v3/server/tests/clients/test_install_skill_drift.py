@@ -61,7 +61,14 @@ SKILL_DIR = CLIENTS_ROOT / "skills" / "palaia-install"
 
 #: What the skill may quote from. The install-path files it tells the
 #: assistant to read, plus ``install.sh`` (the flag list both of them mirror).
-_CORPUS_FILES = ("cloud-init.yaml", "get-palaia.sh", "README.md", "install.sh", "setup-key.sh")
+_CORPUS_FILES = (
+    "cloud-init.yaml",
+    "get-palaia.sh",
+    "README.md",
+    "install.sh",
+    "setup-key.sh",
+    "setup-key.ps1",
+)
 
 #: The clean get.palaia.ai addresses the skill sends an assistant without a
 #: checkout to, and the repo file each one serves (palaia-homepage's
@@ -73,6 +80,8 @@ _CLEAN_URLS: dict[str, str] = {
     "https://get.palaia.ai/version": "v3/VERSION",
     # Step 3b's password step, one line instead of shell code (#685).
     "https://get.palaia.ai/key": "v3/deploy/setup-key.sh",
+    # The same step on Windows PowerShell hosts (#720).
+    "https://get.palaia.ai/key.ps1": "v3/deploy/setup-key.ps1",
     # This skill itself: Step 3 hands it to a desktop app that can run
     # commands, to continue there (#653).
     "https://get.palaia.ai/skill": "v3/clients/skills/palaia-install/SKILL.md",
@@ -184,6 +193,45 @@ _NOT_FROM_DEPLOY: dict[str, str] = {
         "makes the person's own key where they have none, never overwriting one"
     ),
     "ssh-keygen -t ed25519": "the same on Windows, typed by the person at ssh-keygen's prompts",
+    # Step 5's closing tour (#746): each item's page on palaia's docs site;
+    # test_the_tour_names_real_places_and_pages checks every page it names.
+    "https://palaia.byte5.ai/docs/<page>/": "the docs site's page address (astro.config.mjs)",
+    # PowerShell hosts (#720): the lines above that are POSIX shell, in the
+    # form PowerShell runs. test_powershell_hosts_get_their_own_form_of_every_posix_line
+    # and the pwsh tests below check what each one does.
+    "ssh -i ~/.palaia-setup/key -o IdentitiesOnly=yes -o BatchMode=yes <user>@<address> "
+    "'sed -i ''/ palaia-setup$/d'' .ssh/authorized_keys'": (
+        "the setup key's removal as PowerShell passes it: '' is one quote in 5.1 and 7"
+    ),
+    "Remove-Item -Recurse -Force ~/.palaia-setup": "deletes the setup key here (PowerShell)",
+    "Remove-Item -Force ~/.palaia-setup/tskey": (
+        "deletes the local copy of the Tailscale key (PowerShell)"
+    ),
+    '$d = "$HOME/.palaia-setup"; $null = New-Item -ItemType Directory -Force $d; '
+    'Start-Process ssh -WindowStyle Hidden -RedirectStandardOutput "$d/install.log" '
+    '-RedirectStandardError "$d/install.err" '
+    "-ArgumentList '-n <options> <user>@<address> \"<line>\"'": (
+        "starts the installer line through the login, its output in two local files"
+    ),
+    "$i = 0; while (-not (Select-String -Quiet -Pattern '^ +Code |palaia: done|ERROR:' "
+    '-Path "$d/install.log", "$d/install.err") -and $i -lt 60) { Start-Sleep 5; $i++ }; '
+    'Get-Date -Format HH:mm; Get-Content -Encoding UTF8 "$d/install.log", "$d/install.err"': (
+        "waits at most five minutes for the setup page's code, the end or an error"
+    ),
+    'Get-Content -Encoding UTF8 "$HOME/.palaia-setup/install.log", '
+    '"$HOME/.palaia-setup/install.err"': "reads the installer's output again (PowerShell)",
+    '& { $d = "$HOME/.palaia-setup"; $null = New-Item -ItemType Directory -Force $d; '
+    "$k = [Net.NetworkCredential]::new('', (Read-Host -AsSecureString 'Tailscale auth key'))"
+    ".Password; if ($k -clike 'tskey-auth-*') { [IO.File]::WriteAllText(\"$d/tskey\", $k); "
+    '"Saved ($($k.Length) characters)." } else { \'That is not an auth key (it starts with '
+    "tskey-auth-). Nothing was saved; run this line again.' } }": (
+        "the key fallback's line in PowerShell: a star per character, only in this block"
+    ),
+    "Get-Content -Raw ~/.palaia-setup/tskey | ssh root@<address> "
+    "'umask 077; tr -d ''\\r\\n'' > /root/.palaia-tskey'": (
+        "copies the key file over the login's stdin (PowerShell has no <), "
+        "without the line end PowerShell adds"
+    ),
 }
 
 #: Tokens inside a quote that name something palaia ships: absolute paths,
@@ -323,6 +371,7 @@ def test_skill_points_at_every_file_it_derives_from() -> None:
         "v3/deploy/README.md",
         "v3/VERSION",
         "v3/deploy/setup-key.sh",
+        "v3/deploy/setup-key.ps1",
     ):
         assert relative in literals, f"the skill no longer tells the assistant to read {relative}"
     for url, relative in _CLEAN_URLS.items():
@@ -743,18 +792,37 @@ def test_step3_moves_the_server_part_to_a_desktop_app_that_runs_commands() -> No
     assert "one question at a time" in step3
 
 
-def test_the_windows_route_never_puts_the_password_anywhere_but_ssh() -> None:
-    """On Windows the person types the server password at ssh's own prompt
-    in the app's terminal; the line carries no password and no variable for
-    one, and runs the header's installer command."""
+def test_the_windows_route_runs_the_powershell_key_step() -> None:
+    """#720: on a PowerShell host 3b runs setup-key.ps1 the way its header
+    says (get.palaia.ai/key.ps1 serves that file from main), with the same
+    answers as setup-key.sh plus its one line of its own, said when the
+    computer has no ssh, in both languages. 3c's switch is the script's own.
+    Only an error of PowerShell itself falls back to ssh's own prompt, where
+    the line carries no password and no variable for one and runs the
+    header's installer command."""
     step3 = _step3()
-    windows = step3[step3.index("**On Windows**") :]
+    windows = step3[step3.index("**On Windows**") : step3.index("**3c")]
+    flat = " ".join(windows.split())
+    script = (DEPLOY_ROOT / "setup-key.ps1").read_text(encoding="utf-8")
+    header = script.splitlines()[3]
+    assert header.startswith("#   [Net.ServicePointManager]"), header
+    fences = [lit for lit in _quoted_literals(windows) if "key.ps1" in lit]
+    assert fences == [header.removeprefix("#   ")], fences
+    assert "3b runs this line, the same way, with the same answers" in flat
+    assert '"This computer has no ssh" (de: "kein ssh")' in flat
+    assert "'en:no_ssh'      = 'This computer has no ssh," in script
+    assert "'de:no_ssh'      = 'Auf diesem Computer gibt es kein ssh," in script
+    assert '"OpenSSH Client", you run it again' in flat
+    assert "3c with `$env:PALAIA_KEY_TERMINAL = 1` and a semicolon before it" in flat
+    assert "$env:PALAIA_KEY_TERMINAL" in script
+    # The fallback: ssh's own prompt, for a PowerShell that cannot run the line.
+    assert "An error of PowerShell's own (none of the lines above)" in flat
     line = next(lit for lit in _quoted_literals(windows) if lit.startswith("ssh -t "))
     assert "PW" not in line and "ASKPASS" not in line
     wrapped = _SSH_WRAPPED_RE.fullmatch(line)
     assert wrapped is not None
     assert _check_literal(wrapped.group(1), _corpus(), _header_command()) is None
-    assert "type the server password at ssh's own prompt" in " ".join(windows.split())
+    assert "type the server password at ssh's own prompt" in flat
 
 
 # --- the assistant works the pages in a local browser (#654) ----------------
@@ -1523,7 +1591,7 @@ def _install_wait_lines() -> list[str]:
     with its output in a file, then a bounded wait for the setup page."""
     step3 = _step3()
     d = step3[step3.index("**3d") :]
-    fences = [fence for fence in _FENCE_RE.findall(d) if "install.log" in fence]
+    fences = [fence for fence in _FENCE_RE.findall(d) if "~/.palaia-setup/install.log" in fence]
     assert len(fences) == 1, "3d no longer runs the installer with its output in a file"
     return [line for line in fences[0].splitlines() if line.strip()]
 
@@ -1727,15 +1795,90 @@ def test_the_final_test_comes_back_as_a_code_block() -> None:
 
 def test_the_closing_offer_lists_only_apps_not_connected_yet() -> None:
     """#733: the summary offered the Claude app on the phone, which the
-    claude.ai connector already reached. The connect step says so too."""
-    body = " ".join(_skill_body().split())
-    step5 = body[body.index("## Step 5") : body.index("## Step 6")]
+    claude.ai connector already reached. The connect step says so too. The
+    offer is now the tour's first item (#746)."""
+    tour = _tour()
     assert (
-        "Then offer only apps not connected yet, one at a time, until they want no more (one "
-        "Claude connector covers claude.ai, desktop and phone)."
-    ) in step5
+        "| More AI apps: offer only apps not connected yet, one at a time (one Claude "
+        "connector covers claude.ai, desktop and phone) | AI apps | connect |"
+    ) in tour
     steps = _catalog_entries(_CONNECT_STEP_TEXTS, "claudeSteps")["en"]
     assert any("Your phone's Claude app gets palaia from there." in step for step in steps)
+
+
+# --- the closing tour of what palaia can do (#746) ---------------------------
+
+_DOCS_CONTENT = V3_ROOT / "site" / "docs" / "src" / "content" / "docs"
+_TOUR_ROW_RE = re.compile(r"^\| (?P<what>[^|]+) \| (?P<where>[^|]+) \| (?P<page>[a-z-]+) \|$")
+
+
+def _tour() -> str:
+    body = _skill_body()
+    step5 = body[body.index("## Step 5") : body.index("## Step 6")]
+    return step5[step5.index("Last, a short tour of what palaia can do") :]
+
+
+def _dashboard_places() -> set[str]:
+    """Every place the dashboard's menu leads to, as `Area` or `Area › Tab`:
+    the menu's items, the tabs of AI apps and Memories, Settings' areas,
+    and AI apps' "Manage palaia" card."""
+    nav = (WEB_SRC / "shell" / "navConfig.tsx").read_text(encoding="utf-8")
+    areas = set(re.findall(r'label: "([^"]+)"', nav))
+    assert {"Memories", "AI apps", "Add-ons", "Automations", "Settings"} <= areas, areas
+    places = set(areas)
+    for area, path in (
+        ("AI apps", WEB_SRC / "routes" / "AiApps.tsx"),
+        ("Memories", WEB_SRC / "routes" / "Memories.tsx"),
+        ("Settings", WEB_SRC / "routes" / "settings" / "settingsAreas.ts"),
+    ):
+        tabs = re.findall(r'\{ to: "[^"]+", label: "([^"]+)"', path.read_text(encoding="utf-8"))
+        assert tabs, path
+        places |= {f"{area} › {tab}" for tab in tabs}
+    card = (WEB_SRC / "routes" / "ManagePalaiaCard.tsx").read_text(encoding="utf-8")
+    assert 'title="Manage palaia"' in card
+    places.add("AI apps › Manage palaia")
+    return places
+
+
+def test_the_tour_names_real_places_and_pages() -> None:
+    """#746: setup ended on "another app?" and the person never heard what
+    else palaia does. Step 5 now ends with a short tour: per item where it
+    is in palaia and the docs page an assistant explains it from. Every
+    place is one the dashboard's menu has, every page one the docs site
+    serves, so moving either turns this red until the tour follows."""
+    tour = _tour()
+    flat = " ".join(tour.split())
+    assert (
+        "per item one or two sentences, where it is in palaia (as below), and one sentence "
+        "they can send any connected AI app to try it"
+    ) in flat
+    assert "let them pick what to look at, and stop when they want no more" in flat
+    assert "`https://palaia.byte5.ai/docs/<page>/`" in flat
+    config = (V3_ROOT / "site" / "docs" / "astro.config.mjs").read_text(encoding="utf-8")
+    assert 'site: "https://palaia.byte5.ai"' in config and 'const BASE = "/docs";' in config
+    rows = [m for line in tour.splitlines() if (m := _TOUR_ROW_RE.match(line))]
+    assert len(rows) >= 8, rows
+    places = _dashboard_places()
+    pages = set()
+    for row in rows:
+        for place in row["where"].split(", "):
+            assert place in places, f"the tour names {place!r}, which the dashboard has not"
+        page = row["page"]
+        assert (_DOCS_CONTENT / f"{page}.md").is_file() or (
+            _DOCS_CONTENT / page / "index.md"
+        ).is_file(), f"the tour names the docs page {page!r}, which does not exist"
+        pages.add(page)
+    # What the issue found undiscovered, each named once at least.
+    assert {
+        "memory",
+        "edit-in-obsidian",
+        "agents-messages",
+        "automations",
+        "marketplace",
+        "telegram",
+        "backup-restore",
+        "manage-palaia",
+    } <= pages, pages
 
 
 # --- the last question: an existing memory to bring along (#745) ------------
@@ -1794,9 +1937,13 @@ def test_the_last_question_hands_over_to_the_hubs_migration_guide() -> None:
     yet, so an older palaia without the tool gets the sentence only."""
     body = " ".join(_skill_body().split())
     step5 = body[body.index("## Step 5") : body.index("## Step 6")]
-    assert body.count("Last, unless they said there is nothing to bring, ask once:") == 1
-    last = step5[step5.index("Last, unless they said there is nothing to bring") :]
-    assert step5.index("Then offer only apps not connected yet") < step5.index(last)
+    assert body.count("Then, unless they said there is nothing to bring, ask once:") == 1
+    last = step5[
+        step5.index("Then, unless they said there is nothing to bring") : step5.index(
+            "Last, a short tour"
+        )
+    ]
+    assert step5.index('give the closing summary of "Securing a new server"') < step5.index(last)
     assert "(Claude, ChatGPT, Obsidian, another memory tool)?" in last
     assert (
         "Yes, and palaia's tools work in this chat: call the memory's `<ns>_import_guide` tool "
@@ -1824,3 +1971,335 @@ def test_the_last_question_hands_over_to_the_hubs_migration_guide() -> None:
             "chat given only that sentence would not find the migration guide"
         )
     assert "palaia-migrate" in {path.name for path in discover_skills()}
+
+
+# --- PowerShell hosts: every POSIX line in PowerShell's form (#720) ----------
+
+#: PowerShell 7; GitHub's ubuntu runners have it, so CI runs these. Windows
+#: PowerShell 5.1 passes arguments to programs the way pwsh's "Legacy" mode
+#: does, so the quoting tests run in both modes.
+_PWSH = shutil.which("pwsh")
+needs_pwsh = pytest.mark.skipif(_PWSH is None, reason="needs pwsh (PowerShell 7)")
+
+
+def _literal(section: str, start: str) -> str:
+    found = [lit for lit in _quoted_literals(section) if lit.startswith(start)]
+    assert len(found) == 1, (start, found)
+    return found[0]
+
+
+def _ps_cleanup() -> tuple[str, str]:
+    """Step 3's removal of the setup key, on Windows: the two lines that
+    follow the POSIX pair in the same block."""
+    step3 = _step3()
+    fence = next(f for f in _FENCE_RE.findall(step3) if "Remove-Item" in f)
+    lines = [line for line in fence.splitlines() if line.strip()]
+    assert len(lines) == 4 and lines[1] == "rm -rf ~/.palaia-setup", lines
+    return lines[2], lines[3]
+
+
+def _ps_wait_lines() -> list[str]:
+    step3 = _step3()
+    d = step3[step3.index("**3d") :]
+    fences = [fence for fence in _FENCE_RE.findall(d) if "Start-Process" in fence]
+    assert len(fences) == 1, "3d has no PowerShell form of its two lines"
+    return [line for line in fences[0].splitlines() if line.strip()]
+
+
+def _step4() -> str:
+    body = _skill_body()
+    return body[body.index("## Step 4") : body.index("## Step 5")]
+
+
+def _run_pwsh(
+    script: str, env: dict[str, str], timeout: float = 60
+) -> subprocess.CompletedProcess[str]:
+    assert _PWSH is not None
+    return subprocess.run(
+        [_PWSH, "-NoProfile", "-NonInteractive", "-Command", script],
+        env=env,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=timeout,
+        check=False,
+    )
+
+
+#: Stands in for ssh: records its arguments and what came on its stdin, then
+#: runs the remote command with sh, as the server would, with /root/ moved
+#: into the test's folder.
+_FAKE_SSH = """\
+import json, os, subprocess, sys
+data = sys.stdin.buffer.read() if os.environ.get("FAKE_STDIN") else b""
+with open(os.environ["FAKE_ARGS"], "w") as out:
+    json.dump({"argv": sys.argv[1:], "stdin": data.decode("latin-1")}, out)
+if os.environ.get("FAKE_RUN"):
+    remote = sys.argv[-1].replace("/root/", os.environ["FAKE_ROOT"] + "/")
+    sys.exit(subprocess.run(["sh", "-c", remote], input=data).returncode)
+"""
+
+
+def _pwsh_sandbox(tmp_path: Path) -> tuple[dict[str, str], Path]:
+    home, bin_dir = tmp_path / "home", tmp_path / "bin"
+    home.mkdir()
+    bin_dir.mkdir()
+    ssh = bin_dir / "ssh"
+    ssh.write_text(f"#!{sys.executable}\n{_FAKE_SSH}", encoding="utf-8")
+    ssh.chmod(0o755)
+    env = {
+        "HOME": str(home),
+        "PATH": f"{bin_dir}:/usr/bin:/bin",
+        "FAKE_ARGS": str(tmp_path / "ssh.json"),
+        "FAKE_ROOT": str(tmp_path / "root"),
+    }
+    return env, home
+
+
+def test_powershell_hosts_get_their_own_form_of_every_posix_line() -> None:
+    """#749's follow-up: the lines Step 3 and Step 4 run on the person's
+    computer are POSIX shell (`&`, `until`, `<`, `bash -c`, `sed -i "…"`),
+    which PowerShell cannot run. Each has its PowerShell twin, doing the
+    same with the same bounds, files and messages."""
+    ssh_line, remove = _ps_cleanup()
+    assert ssh_line == (
+        "ssh -i ~/.palaia-setup/key -o IdentitiesOnly=yes -o BatchMode=yes <user>@<address> "
+        "'sed -i ''/ palaia-setup$/d'' .ssh/authorized_keys'"
+    )
+    assert remove == "Remove-Item -Recurse -Force ~/.palaia-setup"
+    assert "on Windows with the last two lines instead" in " ".join(_step3().split())
+
+    posix_start, posix_wait = _install_wait_lines()
+    ps_start, ps_wait = _ps_wait_lines()
+    pattern = re.search(r"grep -qE '([^']+)'", posix_wait)
+    assert pattern is not None
+    assert f"Select-String -Quiet -Pattern '{pattern.group(1)}'" in ps_wait
+    assert "[ $i -ge 60 ]" in posix_wait and "$i -lt 60" in ps_wait
+    assert "sleep 5" in posix_wait and "Start-Sleep 5" in ps_wait
+    assert "date +%H:%M" in posix_wait and "Get-Date -Format HH:mm" in ps_wait
+    # Start-Process takes no single file for both streams: two files, both
+    # searched and both shown.
+    files = '"$d/install.log", "$d/install.err"'
+    assert f"-Path {files}" in ps_wait and f"Get-Content -Encoding UTF8 {files}" in ps_wait
+    assert '-RedirectStandardOutput "$d/install.log"' in ps_start
+    assert '-RedirectStandardError "$d/install.err"' in ps_start
+    # ssh's own -n is the POSIX line's </dev/null; the installer line stays one argument.
+    assert "</dev/null &" in posix_start
+    assert "-ArgumentList '-n <options> <user>@<address> \"<line>\"'" in ps_start
+
+    step4 = _step4()
+    posix_key = _literal(step4, "mkdir -p ~/.palaia-setup && chmod 700")
+    ps_key = _literal(step4, "& { $d = ")
+    for message in (
+        "That is not an auth key (it starts with tskey-auth-). Nothing was saved; run this "
+        "line again.",
+        "Saved (",
+    ):
+        assert message in posix_key and message in ps_key, message
+    assert "tskey-auth-*)" in posix_key and "-clike 'tskey-auth-*'" in ps_key
+    assert "Read-Host -AsSecureString" in ps_key
+    copy = _literal(step4, "Get-Content -Raw ~/.palaia-setup/tskey | ")
+    assert copy.endswith(" > /root/.palaia-tskey'")
+    assert "PALAIA_TSKEY_FILE=/root/.palaia-tskey" in step4
+    assert "`Remove-Item -Force ~/.palaia-setup/tskey` deletes the copy" in " ".join(step4.split())
+
+
+@needs_pwsh
+@pytest.mark.parametrize("passing", ["Standard", "Legacy"])
+def test_the_powershell_cleanup_hands_ssh_the_posix_command(tmp_path: Path, passing: str) -> None:
+    """Windows PowerShell 5.1 drops the inner double quotes of the POSIX
+    line on the way to ssh (pwsh's Legacy passing does the same); the
+    PowerShell line's doubled single quotes reach ssh as the very command
+    the POSIX line sends, in both modes. Then the local copy goes."""
+    env, home = _pwsh_sandbox(tmp_path)
+    (home / ".palaia-setup").mkdir()
+    (home / ".palaia-setup" / "key").write_text("k", encoding="utf-8")
+    ssh_line, remove = _ps_cleanup()
+    line = ssh_line.replace("<user>@<address>", "root@203.0.113.7")
+    result = _run_pwsh(f"$PSNativeCommandArgumentPassing = '{passing}'; {line}; {remove}", env)
+    assert result.returncode == 0, result.stderr
+    argv = json.loads((tmp_path / "ssh.json").read_text(encoding="utf-8"))["argv"]
+    assert argv[-1] == "sed -i '/ palaia-setup$/d' .ssh/authorized_keys", argv
+    # pwsh expands a leading ~ for programs off Windows; Windows' ssh does it itself.
+    assert argv[1] in ("~/.palaia-setup/key", f"{home}/.palaia-setup/key"), argv
+    assert argv[:1] + argv[2:-1] == [
+        "-i",
+        "-o",
+        "IdentitiesOnly=yes",
+        "-o",
+        "BatchMode=yes",
+        "root@203.0.113.7",
+    ], argv
+    assert not (home / ".palaia-setup").exists()
+
+
+#: Read-Host stands in for the person: it answers what the test says, as
+#: the masked prompt would after they typed it.
+_FAKE_READ_HOST = (
+    "function Read-Host { param([string]$Prompt, [switch]$AsSecureString) "
+    'Set-Content -Path $env:FAKE_PROMPT -Value "$Prompt|$AsSecureString"; '
+    "ConvertTo-SecureString $env:FAKE_KEY -AsPlainText -Force }"
+)
+
+
+@needs_pwsh
+@pytest.mark.parametrize("passing", ["Standard", "Legacy"])
+def test_the_powershell_key_lines_save_and_copy_only_an_auth_key(
+    tmp_path: Path, passing: str
+) -> None:
+    """Step 4 on Windows: the key line asks with a masked prompt, keeps only
+    an auth key, in a file of its own with nothing appended, and leaves no
+    variable behind; the copy line sends that file over the login's stdin
+    (PowerShell has no `<`), and the server's file holds exactly the key,
+    private, without the line end PowerShell's pipe adds."""
+    env, home = _pwsh_sandbox(tmp_path)
+    step4 = _step4()
+    key_line = _literal(step4, "& { $d = ")
+    copy = _literal(step4, "Get-Content -Raw ~/.palaia-setup/tskey | ").replace(
+        "<address>", "203.0.113.7"
+    )
+    (tmp_path / "root").mkdir()
+    secret = "tskey-auth-kABCDEF1CNTRL-0123456789abcdef"
+    env |= {"FAKE_KEY": secret, "FAKE_PROMPT": str(tmp_path / "prompt"), "FAKE_STDIN": "1"}
+    env["FAKE_RUN"] = "1"
+    result = _run_pwsh(
+        f"$PSNativeCommandArgumentPassing = '{passing}'; {_FAKE_READ_HOST}; {key_line}; "
+        "if (Get-Variable -Name k, d -ErrorAction SilentlyContinue) { 'LEAKED' }; "
+        f"{copy}",
+        env,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == f"Saved ({len(secret)} characters).", result.stdout
+    assert (tmp_path / "prompt").read_text(encoding="utf-8").strip() == "Tailscale auth key|True"
+    saved = home / ".palaia-setup" / "tskey"
+    assert saved.read_bytes() == secret.encode()
+    sent = json.loads((tmp_path / "ssh.json").read_text(encoding="utf-8"))
+    assert sent["argv"][:-1] == ["root@203.0.113.7"], sent["argv"]
+    assert secret not in " ".join(sent["argv"])
+    assert sent["stdin"].rstrip("\r\n") == secret
+    on_server = tmp_path / "root" / ".palaia-tskey"
+    assert on_server.read_bytes() == secret.encode()
+    assert on_server.stat().st_mode & 0o077 == 0
+
+    saved.unlink()
+    env["FAKE_KEY"] = "tskey-api-kABCDEF1CNTRL-0123456789abcdef"
+    result = _run_pwsh(f"{_FAKE_READ_HOST}; {key_line}", env)
+    assert result.stdout.strip() == (
+        "That is not an auth key (it starts with tskey-auth-). Nothing was saved; run this "
+        "line again."
+    ), result.stdout
+    assert not saved.exists()
+
+
+#: Stands in for the login, started by Start-Process: like _FAKE_LOGIN, but
+#: the installer's error lines go to stderr, as get-palaia.sh's `err` does.
+_FAKE_PS_LOGIN = """\
+import json, os, sys, time
+assert sys.argv[1] == "-n", sys.argv
+assert sys.argv[-1].startswith("curl -fsSL https://get.palaia.ai | "), sys.argv
+for pause, line in json.loads(os.environ["FAKE_OUTPUT"]):
+    time.sleep(pause)
+    stream = sys.stderr if "ERROR:" in line else sys.stdout
+    print(line, file=stream, flush=True)
+open(os.environ["FAKE_ENDED"], "w").close()
+"""
+
+#: Start-Sleep counts its pauses and cuts each to 0.02 s; a function wins
+#: over the cmdlet of the same name.
+_FAKE_START_SLEEP = (
+    "function Start-Sleep { param([double]$Seconds) "
+    "Add-Content -Path $env:PAUSES -Value $Seconds; [Threading.Thread]::Sleep(20) }"
+)
+
+
+def _run_ps_install_wait(where: Path, output: list[tuple[float, str]]) -> _WaitRun:
+    where.mkdir(parents=True)
+    home, bin_dir = where / "home", where / "bin"
+    home.mkdir()
+    bin_dir.mkdir()
+    login = bin_dir / "fake-login"
+    login.write_text(f"#!{sys.executable}\n{_FAKE_PS_LOGIN}", encoding="utf-8")
+    login.chmod(0o755)
+    line = (
+        "curl -fsSL https://get.palaia.ai | PALAIA_SETUP_CODE=K7QM-R2XD-9FTP "
+        "PALAIA_TS_HOSTNAME=palaia sh"
+    )
+    start, wait = _ps_wait_lines()
+    # -WindowStyle exists on Windows only; everything else runs as written.
+    start = (
+        start.replace("Start-Process ssh -WindowStyle Hidden ", f"Start-Process {login} ")
+        .replace("<options>", "-i ~/.palaia-setup/key -o BatchMode=yes")
+        .replace("<user>@<address>", "root@203.0.113.7")
+        .replace("<line>", line)
+    )
+    assert str(login) in start, start
+    ended, pauses = where / "ended", where / "pauses"
+    env = {
+        "HOME": str(home),
+        "PATH": f"{bin_dir}:/usr/bin:/bin",
+        "FAKE_OUTPUT": json.dumps(output),
+        "FAKE_ENDED": str(ended),
+        "PAUSES": str(pauses),
+    }
+    assert _PWSH is not None
+    begin = time.monotonic()
+    proc = subprocess.Popen(
+        [
+            _PWSH,
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            f"{_FAKE_START_SLEEP}\n{start}\n{wait}",
+        ],
+        env=env,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        encoding="utf-8",
+        start_new_session=True,
+    )
+    try:
+        stdout, _ = proc.communicate(timeout=60)
+        seconds = time.monotonic() - begin
+        installer_ended = ended.exists()
+    finally:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    lines = pauses.read_text().split() if pauses.exists() else []
+    assert set(lines) <= {"5"}, lines
+    return _WaitRun(
+        stdout, seconds, len(lines), installer_ended, home / ".palaia-setup" / "install.log"
+    )
+
+
+@needs_pwsh
+def test_the_powershell_install_is_never_waited_on_to_its_end(tmp_path: Path) -> None:
+    """#733 on a PowerShell host: Start-Process runs the login in the
+    background with both streams in files, and the wait returns as soon as
+    the page's banner is there, on an error the installer prints to stderr,
+    and after at most 60 pauses of five seconds when nothing comes."""
+    out = _installer_output("K7QM-R2XD-9FTP", "203.0.113.7")
+    page = _run_ps_install_wait(
+        tmp_path / "page",
+        [
+            (0.2, "palaia: installing Docker ..."),
+            (0.0, out["Open"]),
+            (0.0, out["Code"]),
+            (30.0, out["done"]),
+        ],
+    )
+    assert page.seconds < 30 and not page.installer_ended, page
+    assert out["Open"] in page.stdout and out["Code"] in page.stdout, page.stdout
+    assert out["done"] not in page.stdout
+    assert re.search(r"^\d\d:\d\d$", page.stdout, re.MULTILINE), page.stdout
+    assert page.pauses < 60 and page.log.is_file(), page
+
+    failed = _run_ps_install_wait(tmp_path / "failed", [(0.2, out["failed"])])
+    assert out["failed"] in failed.stdout and failed.pauses < 60, failed
+
+    silent = _run_ps_install_wait(tmp_path / "silent", [(30.0, out["done"])])
+    assert silent.pauses == 60 and not silent.installer_ended, silent

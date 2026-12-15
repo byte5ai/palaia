@@ -356,6 +356,60 @@ describe("Credentials", () => {
     );
   });
 
+  it("lists grants to renew and opens the credential from there (issue 1058)", async () => {
+    const profile = (path: string, generation: string | null) => ({
+      path,
+      label: path,
+      vaults: [],
+      stash: false,
+      telegram: false,
+      hidden_tools: [],
+      semantic_routing: false,
+      tool_count: 0,
+      upstreams: [],
+      managed: false,
+      generation,
+    });
+    stubApi({
+      ...OVERVIEW,
+      credentials: [
+        {
+          ...HF,
+          grants: [
+            { kind: "profile", id: "claude", generation: null }, // saved before generations
+            { kind: "profile", id: "codex", generation: "c1" }, // still the one granted
+            { kind: "profile", id: "gone", generation: "g1" }, // deleted since
+            { kind: "profile", id: "unknown", generation: "u1" }, // record damaged: not ours to fix
+            { kind: "device", id: "dev_laptop" },
+          ],
+        },
+      ],
+    });
+    vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([
+      profile("claude", "new"),
+      profile("codex", "c1"),
+      profile("unknown", null),
+    ]);
+    mount();
+    const box = await screen.findByTestId("credentials-grant-again");
+    const items = within(box)
+      .getAllByRole("listitem")
+      .map((li) => li.textContent);
+    expect(items).toEqual(["higgsfield-api → claude", "higgsfield-api → gone"]);
+    fireEvent.click(within(box).getAllByRole("link", { name: "higgsfield-api" })[0]);
+    expect(await screen.findByLabelText("claude")).not.toBeChecked();
+  });
+
+  it("says nothing about grants to renew when every grant counts", async () => {
+    stubApi({
+      ...OVERVIEW,
+      credentials: [{ ...HF, grants: [{ kind: "device", id: "dev_laptop" }] }],
+    });
+    mount();
+    await screen.findAllByText("higgsfield-api");
+    expect(screen.queryByTestId("credentials-grant-again")).toBeNull();
+  });
+
   it("sets up a key that goes into the address as a query parameter (SPEC-705 B18)", async () => {
     stubApi({ ...OVERVIEW, credentials: [] });
     const create = vi.spyOn(api, "createCredential").mockResolvedValue({

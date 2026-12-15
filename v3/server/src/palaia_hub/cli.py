@@ -40,7 +40,7 @@ from .backup import ArchivePlan, BackupError, write_archive_file
 from .backup_schedule import BackupLedger
 from .backup_targets import BackupTarget, BackupTargetError, run_target
 from .backup_targets import build_targets as build_backup_targets
-from .compose_update import DEFAULT_IMAGE, rewrite_compose_channel
+from .compose_update import DEFAULT_IMAGE, other_references, rewrite_compose_channel
 from .config import (
     ConfigError,
     HubConfig,
@@ -101,7 +101,7 @@ from .serve import build_production_app
 from .startup import report_problem
 from .state import StateError
 from .state.startup import recover_home
-from .update import COMPOSE_UPDATE_LINE
+from .update import COMPOSE_UPDATE_LINE, compose_update_line
 from .upstream.secrets import SecretStore
 from .vault import EventBus, VaultConfigError, VaultNotFoundError, VaultRegistry
 from .vault.atomic import replace_file_bytes
@@ -1082,6 +1082,18 @@ def _update_compose(channel: str | None, file_path: str) -> None:
     if channel is not None:
         text = path.read_text(encoding="utf-8")
         new_text, outcome = rewrite_compose_channel(text, channel)
+        others = other_references(new_text, channel)
+        if others:
+            # Issue #1049: retagging the file would report success while a
+            # variable or a digest still picks the image compose starts.
+            print(
+                f"palaia: {path} names {', '.join(others)}, so a variable or a digest decides "
+                f"which palaia image runs; nothing was changed. Fix: set every palaia image "
+                f"line to {DEFAULT_IMAGE}:{channel} by hand, then run "
+                f"`{compose_update_line(channel)}` next to it.",
+                file=sys.stderr,
+            )
+            raise SystemExit(1)
         if outcome == "changed":
             # Synced, and never cut off by a power cut midway (issue #840):
             # `docker compose up` reads this file the next time.
@@ -1104,7 +1116,9 @@ def _update_compose(channel: str | None, file_path: str) -> None:
     # tag it sets first is this command's --channel.
     print("Next, run this in the folder with your compose file. It downloads the new")
     print("version and restarts palaia with it; your data stays:")
-    print(f"  {COMPOSE_UPDATE_LINE}")
+    # With a channel, the line first checks that compose resolves the
+    # palaia images to it (issue #1049).
+    print(f"  {compose_update_line(channel) if channel is not None else COMPOSE_UPDATE_LINE}")
 
 
 def _backup(out: str | None) -> Path:

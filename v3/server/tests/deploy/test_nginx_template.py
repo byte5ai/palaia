@@ -401,3 +401,31 @@ def test_the_sign_in_terminal_is_upgraded_to_a_websocket(path: str, upgraded: bo
     assert text.index(header) < text.index("location ~ ^/(api|mcp")
     assert text.index(header) < text.index("listen ${CLOUD_LISTEN};")
     assert "Upgrade" not in _cloud_block()
+
+
+def test_the_access_log_keeps_no_query() -> None:
+    """Issue #1044: the return from a sign-in carries an authorization code
+    and its state in the query. nginx's default access line has the whole
+    request line; the template logs the path without the query instead
+    (checked once against nginx 1.24: the callback logs as
+    ``"GET /api/gateway/upstream-oauth/callback HTTP/1.1"``)."""
+    text = "\n".join(
+        line
+        for line in TEMPLATE.read_text(encoding="utf-8").splitlines()
+        if not line.strip().startswith("#")
+    )
+    access_logs = re.findall(r"^\s*access_log\s+([^;]+);", text, flags=re.MULTILINE)
+    assert access_logs == ["/dev/stdout palaia_no_query"]
+    fmt = text[text.index("log_format palaia_no_query") :]
+    fmt = fmt[: fmt.index(";")]
+    for whole in (
+        "$request ",
+        '$request"',
+        "$request_uri",
+        "$args",
+        "$query_string",
+        "$http_referer",
+    ):
+        assert whole not in fmt, whole
+    assert '"$request_method $palaia_log_path $server_protocol"' in fmt
+    assert "map $request_uri $palaia_log_path" in text
