@@ -35,6 +35,17 @@ them the way you routed them.
 2. **Add it on the dashboard.** Open **Telegram**, choose **Add a bot**,
    give it a short name (for example `support`) and paste the token. The
    token is stored encrypted on your hub and is never shown again.
+   Under **How messages reach palaia**, choose:
+   - **palaia fetches them** — palaia asks Telegram for new messages. This
+     works behind a firewall and in Private mode, and is the simple choice.
+   - **Telegram sends them** — Telegram delivers each message to palaia's
+     public address, so this needs Cloud or Public mode (see
+     [Profiles & access](/access/)). Enter a **Delivery secret**, a random
+     value of your choosing. Then point the bot at palaia yourself with
+     Telegram's `setWebhook` call: the address is your palaia's public
+     address followed by `/telegram/webhook/` and the bot's name, and
+     `secret_token` is the same delivery secret. palaia refuses messages
+     that do not carry it.
 3. **Check the connection.** **Check connection** asks Telegram whether the
    token works and shows the bot's `@username`, or why Telegram refused it.
 4. **Let it see the chat.** In a group, a bot only sees messages that
@@ -52,11 +63,12 @@ normal. A rule for one exact chat always wins over a rule for "every chat".
 
 ## Let an AI tool answer
 
-Sending is **off by default**. Under *Who may send*, choose which tool
-profile may send through which bot to which chats. On the **Tool
-profiles** screen, the same profile also needs its Telegram switch turned
-on. An AI tool can then send, reply to, edit or delete its own messages in
-exactly those chats, and nowhere else.
+Sending is **off by default**. Under *Who can send*, click **Let a tool
+set send** and choose which [tool set](/access/#tool-sets) may send through
+which bot to which chats. Under **Settings › Advanced › Tool sets**, the
+same tool set also needs **Include Telegram tools** switched on. An AI tool
+on that tool set can then send, reply to, edit or delete its own messages
+in exactly those chats, and nowhere else.
 
 ## Keep an eye on it
 

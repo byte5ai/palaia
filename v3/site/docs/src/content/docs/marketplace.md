@@ -21,8 +21,8 @@ it comes from, and, for anything that runs its own program rather than just
 connecting to an address, exactly what it can touch on your machine. You
 confirm before anything is added.
 
-Browse lists palaia's official add-ons, such as the managed
-[browser](#the-browser), and the tools you added by hand (see [If nothing
+Browse lists palaia's official add-ons — [Browser](#the-browser),
+[Finance](#finance) and [X](#x) — and the tools you added by hand (see [If nothing
 here fits](#if-nothing-here-fits)). If whoever runs your server set it up to
 follow a reviewed add-on list, Browse shows the add-ons of that list
 instead of palaia's own.
@@ -42,8 +42,8 @@ shows you the new one.
 If a tool needs something from you to work — an account key, a project ID —
 the dashboard builds a plain form for it from what the tool declares it
 needs. Anything you'd normally call a secret is stored separately and
-encrypted; it is never shown back to you, or to the tool that asked for it,
-in plain text again.
+encrypted. palaia hands it only to that tool, or to the service the tool
+connects to, and never shows it to you or to your AI apps again.
 
 ## Tools you sign in to
 
@@ -67,6 +67,11 @@ until you agree. Everyone who uses the tool through palaia (each AI app,
 each person you connected, palaia's own agents) acts as you at that
 service, with the access you allowed.
 
+To end it, click **Sign out** on the tool. palaia forgets the sign-in and
+the tool's tools stop until you sign in again. The service itself is not
+told: to take back the access you gave palaia there, remove it in your
+account settings at the service.
+
 A few services do not let palaia register itself. The dialog then shows a
 return address: register palaia with the service yourself, give it that
 address, and enter the client ID (and secret, if you got one) it gives you.
@@ -78,8 +83,10 @@ difference where it can:
 
 - Some connect to an address somewhere else on the internet — installing
   one is just telling your hub where it lives.
-- Some run as their own small program alongside your hub, started and
-  stopped for you.
+- A program that runs on your server without a container is not installed
+  from Add-ons. An AI app you allowed to [manage palaia](/manage-palaia/)
+  can connect it as an outside server, which palaia then starts and stops
+  for you.
 - Some come as a container image, like palaia's own [browser](#the-browser).
   Each runs in a container of its own, which palaia's add-on helper
   (`palaia-addons`, started next to palaia by every install path) starts
@@ -101,9 +108,11 @@ connection is allowed to see it.
 
 ## Keeping tools current
 
-When a newer version of an installed tool is published, the dashboard shows
-an update badge on it rather than updating anything on its own — you decide
-when, and the same consent step runs again before anything changes.
+When a newer version of an add-on that runs in its own container is
+published, the dashboard shows an update badge on it rather than updating
+anything on its own — you decide when, and the same consent step runs again
+before anything changes. A tool that only connects to an address gets no
+update notice; whoever runs it updates it at that address.
 
 The confirmation shows the access the new version gets and lists which of
 your settings it keeps, which it no longer uses (palaia deletes them) and
@@ -117,7 +126,8 @@ it changed, and removing an add-on also deletes the keys you entered for it.
 
 ## The browser
 
-**Browser** is palaia's first own add-on (the second is [Finance](#finance)). It gives your AI apps a real
+**Browser** is palaia's first own add-on (the others are [Finance](#finance)
+and [X](#x)). It gives your AI apps a real
 browser that stays signed in to your websites, so an AI app can look
 something up, fill in a form or read a page behind your login. Find it under
 **Add-ons › Browse** and install it like any other add-on.
@@ -208,8 +218,9 @@ Add the MCP server at https://tools.example.com/mcp to palaia's add-ons and inst
 The app adds the tool, tells you what palaia would connect to and asks you
 before it installs anything. Afterwards the tool is listed under **Browse**
 as one you added yourself, marked "Unreviewed", and works like any other
-add-on. palaia cannot sign in to a tool for you yet, so a tool that asks
-for a sign-in in the browser does not work this way.
+add-on. If the tool asks for a sign-in with your account, palaia notices
+that here too, and you sign in on the Add-ons page as described under
+[Tools you sign in to](#tools-you-sign-in-to).
 
 Anyone can also package their own tool as an add-on; see [For
 developers](/developers/) for where that process starts.

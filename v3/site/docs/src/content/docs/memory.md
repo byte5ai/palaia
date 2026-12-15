@@ -40,13 +40,13 @@ Two things worth knowing if you do:
   convenient, not protective: the same disk failure takes both. Use
   [Back up & restore](/backup-restore/) for that.
 
-The folder lives wherever your hub keeps its data (on the usual setups, a
-`vaults/` directory inside it); the dashboard shows the exact path for each
-memory.
+The folder lives wherever your hub keeps its data: on the usual setups
+`vaults/<name>` inside it (`/data/vaults/<name>` in Docker).
+`vaults.yaml` in the data folder lists every memory with its folder.
 
-For the full setup — syncing with git when the hub runs on its own box (the
-usual case), or pointing Obsidian straight at the folder when palaia runs on
-your own machine — see [Edit in Obsidian](/edit-in-obsidian/).
+For the full setup — a copy to read through git when the hub runs on its
+own box (the usual case), or pointing Obsidian straight at the folder when
+palaia runs on your own machine — see [Edit in Obsidian](/edit-in-obsidian/).
 
 ## How something you say becomes a note
 
@@ -210,10 +210,12 @@ All of it happens on the dashboard's **Memories** page:
 
 If you're moving from an existing setup rather than starting empty, palaia
 can bring along what you have: your old palaia notes, your basic-memory
-notes, the memory files of Claude Code, Codex, Gemini CLI, Cline, Cursor,
-OpenClaw, Hermes Agent, Letta and MemPalace, what claude.ai, ChatGPT,
-Gemini and Mem0 remember about you, the notes of Obsidian, Logseq, Foam,
-Dendron, Joplin, Notion, Evernote and Roam Research, or any folder of
+notes, the memory and rule files of Claude Code, Codex, Gemini CLI, Cline,
+Cursor, Windsurf, OpenClaw, Hermes Agent, Letta and MemPalace, what
+claude.ai, ChatGPT and Gemini remember about you, what the memory services
+Mem0, Zep, Graphiti, Supermemory, Honcho, Hindsight, OpenViking and
+Holographic hold, the notes of Obsidian, Logseq, Foam, Dendron, Joplin,
+Notion, Evernote, Roam Research, Bear and Apple Notes, or any folder of
 Markdown files, with their titles, tags, links between the notes and their
 original dates. The easiest way is to ask any connected AI to "bring my old
 memory into palaia": it asks where your memory is, shows you what it would
@@ -221,7 +223,14 @@ create and what it cannot take, and imports only on your go. Nothing in the
 old tool changes. [Bring your existing memory](/bring-your-memory/) lists
 every source with its status and the three ways in: your AI tool, the
 dashboard (**Memories › Import**, with a zip of the folder or the export file), or the command
-line on the machine that hosts your hub (`palaia import auto <folder>`, with
-`--dry-run` to only report). [For developers](/developers/) has the
+line on the machine that hosts your hub
+(`palaia import auto <folder> --vault <memory folder> --dry-run` to only
+report, without `--dry-run` to import). [For developers](/developers/) has the
 technical detail on the file format itself, for anyone who wants to script
 against it directly.
+
+One limit applies to every note, imported or written: the block of fields
+at the top of a note may be at most 256 KB and not nested too deep,
+otherwise palaia could not read the note back. An import reports such a
+file as broken and leaves it out, and a note an AI tool saves or edits that
+way is refused with a hint on what to fix, so the note stays as it was.

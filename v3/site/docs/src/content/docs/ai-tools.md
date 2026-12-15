@@ -32,8 +32,9 @@ Open **Settings › AI tools**. Each tool has one row:
 - **Not signed in**: *Sign in* opens a small terminal window that runs
   only the tool's own sign-in. The tool prints a link and often a code.
   palaia turns the link into a button and shows the code large with a copy
-  button: open the link, sign in with your account, enter the code. Claude
-  Code then shows a code you paste back into the terminal window.
+  button: open the link, sign in with your account, enter the code. With
+  Claude Code and Antigravity the browser then shows a code you paste back
+  into the terminal window.
   The window closes when the sign-in is done, after 15 minutes at the
   latest.
 - **Signed in**: the row shows your plan. *Sign out* runs the tool's own
@@ -45,8 +46,8 @@ Open **Settings › AI tools**. Each tool has one row:
 - **Checking**: palaia makes sure the tool can be limited before it is
   offered (see below). This takes a minute after the first sign-in and
   after each tool update.
-- **Can't be limited**: the tool did something it was told not to do in
-  the check. palaia does not offer it.
+- **Can't be used**: the tool did something it was told not to do in the
+  check. palaia does not offer it.
 
 **Codex:** before you sign in, turn on *device code sign-in* in the
 security settings of your ChatGPT account, or the sign-in is refused.
@@ -60,8 +61,8 @@ for you, because of that choice.
 
 **From your AI app:** an app you allowed to [manage palaia](/manage-palaia/)
 can do the same for you. Ask it to sign in Claude Code, for example: it
-gives you the link and the code, and for Claude Code it asks for the code
-the browser shows you afterwards. It never sees your password or the
+gives you the link and the code, and for Claude Code and Antigravity it
+asks for the code the browser shows you afterwards. It never sees your password or the
 tool's sign-in data.
 
 The rows appear only when palaia was installed with the installer
@@ -118,5 +119,5 @@ talk to it.
 - **The sign-in window stopped with a message about too much output:** a
   sign-in that prints far more than any sign-in does is stopped. Start
   *Sign in* again.
-- **"Can't be limited":** update the tool (*Install* again) and *Check
+- **"Can't be used":** update the tool (*Install* again) and *Check
   again*. If it stays, use another tool or an API key.

@@ -58,10 +58,18 @@ history now and then. A computer you no longer trust: sign it out under
 3. Give it a name (for example `github`), say what it is for (your AI apps
    read this), and enter where it may be sent: the exact address of the
    service, like `api.github.com`.
-4. Paste the key. It is stored encrypted and never shown again; to change
+4. Under **Environment variables**, enter the name your program reads the
+   key from, for example `GITHUB_TOKEN` (several: separate them with
+   commas). Only programs on your computers need this, and only the names
+   you enter here get a stand-in value; without one, `palaia run` gives your
+   program nothing to read. Names palaia needs itself, such as `PATH`,
+   `HOME`, `SSL_CERT_FILE` or `HTTPS_PROXY`, are refused. The Higgsfield
+   kind has its names built in and shows no such field.
+5. Paste the key. It is stored encrypted and never shown again; to change
    it, you enter a new one.
-5. Under **Who may use it**, tick the computers and AI app connections that
-   may use it.
+6. Under **Who may use it**, tick the computers under **Devices** and the
+   [tool sets](/access/#tool-sets) under **AI app connections** that may use
+   it.
 
 An AI app with permission to manage palaia can prepare a credential for
 you. It then gives you the link to this screen, where you type the key
@@ -69,8 +77,9 @@ yourself. No AI app can enter, read or change a key, or give itself access.
 
 ## Use it from an AI app
 
-Grant the credential to the AI app's connection (see
-[Profiles & access](/access/)). That connection then has two more tools:
+On the credential, under **Who may use it › AI app connections**, tick the
+[tool set](/access/#tool-sets) the AI app connects through (most apps use
+the default one). Every app on that tool set then has two more tools:
 one that lists the credentials it may use, and one that calls the service
 with one of them. Ask your assistant to use it, for example: "Use my
 `github` credential to list my open issues."
@@ -90,8 +99,9 @@ Programs on your computer use the key through the small `palaia` command.
    palaia run -- python make_video.py
    ```
 
-Your program sees a stand-in value where it looks for the key (for example
-`HF_KEY`), and its requests to the service go through palaia, which puts the
+Your program sees a stand-in value in the environment variables you named
+for the credential (for example `GITHUB_TOKEN`, or `HF_KEY` for
+Higgsfield), and its requests to the service go through palaia, which puts the
 real key in. Requests to any other address go out directly, untouched. A
 program that bypasses palaia sends only the stand-in, which the service
 refuses, so nothing leaks.
@@ -105,8 +115,8 @@ Outside your home network, this works through your cloud access (see
    The address `api.higgsfield.ai` is filled in; keep the name
    `higgsfield-api`.
 2. Paste your **Key ID** and **Key secret** from Higgsfield's API settings.
-3. Tick the computer you make videos on, and, if you like, your AI app's
-   connection.
+3. Tick the computer you make videos on, and, if you like, the tool set
+   your AI app connects through.
 4. Optional: add a rule **POST to /** with a daily limit, so a runaway
    script cannot spend your credits.
 5. On the computer: `palaia run -- python make_video.py`. Higgsfield's

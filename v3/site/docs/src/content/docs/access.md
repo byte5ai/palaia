@@ -13,25 +13,23 @@ once it's in.
 Set during the first-run setup, and changeable later in the dashboard under
 **Settings › Access & sign-in**:
 
-- **Just this device or network.** Nothing outside your own network can
-  reach it, full stop. This is the safe default, and the right choice if
-  every AI tool you use also runs on your own machine or network.
-- **Reachable from the internet, sign-in required.** For tools that connect
-  from a company's own service rather than from your device — a phone app,
-  a web-based assistant — which need an address they can actually reach.
-  Sign-in turns on the moment this does; there is no way to expose your
-  memory to the internet without it.
-- **Reachable from the internet, dashboard included.** The same as above,
-  plus the management dashboard itself is reachable too, not just your
-  memory's connection point. A stricter checklist runs before this is
-  allowed, and it's the right choice for fewer situations than the option
-  above — most people who want to reach their memory from the internet
-  don't also need the dashboard exposed.
+- **Private** — only devices on your own network or VPN. Nothing outside
+  them can reach it, full stop. This is the safe default, and the right
+  choice if every AI tool you use also runs on your own machine or network.
+- **Cloud** — AI apps can connect from the internet; the dashboard stays
+  private. For tools that connect from a company's own service rather than
+  from your device — a phone app, a web-based assistant — which need an
+  address they can actually reach. Sign-in turns on the moment this does;
+  there is no way to expose your memory to the internet without it.
+- **Public** — like Cloud, plus the management dashboard itself is
+  reachable from the internet, not just your memory's connection point. A
+  stricter checklist runs before this is allowed, and it's the right choice
+  for fewer situations than Cloud — most people who want to reach their
+  memory from the internet don't also need the dashboard exposed.
 
 Whichever you pick, [Connect your AI](/connect/) tells you, per tool,
 exactly what's needed for that specific tool to reach you — some need
-nothing more than "just this device," others need the internet-reachable
-option turned on.
+nothing more than Private, others need Cloud turned on.
 
 ## Who can sign in
 
@@ -60,6 +58,31 @@ This matters most when a tool sits somewhere less trusted than your own
 laptop — a shared service, something you're trying out — where you'd
 rather it could look things up but never write anything. Revoking one
 connection takes effect immediately and doesn't touch any of the others.
+
+## Tool sets
+
+A tool set decides what an AI app sees: which memories, which
+[add-ons](/marketplace/), and whether it gets the scratchpad and Telegram
+tools. Every app connects through one. An app that chose none uses the
+**default** tool set, which includes every memory; most setups only need
+that one.
+
+To make another, open **Settings › Advanced › Tool sets** and click **New
+tool set**. Its address name becomes part of the app's address (`…/mcp/`
+followed by the name) and cannot be changed later. In the tool set you
+tick:
+
+- **Memories this tool set can see** and **Add-ons this tool set can use**.
+- **Include scratchpad tools**, for short shared values.
+- **Include Telegram tools**, so apps on this tool set can send through
+  your bots, but only in the chats [Telegram](/telegram/) allows this tool
+  set.
+- Under **Hide single tools**, any tool you want gone from the app's list.
+
+Other screens hand things out by tool set too: when you install an add-on
+(**Advanced: which tool sets get it**), and when you choose who may use a
+[credential](/credentials/) (**Who may use it › AI app connections**).
+Changing a tool set makes the apps connected to it reconnect.
 
 ## Apps that sign in with your account
 

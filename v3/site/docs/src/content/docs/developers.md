@@ -12,7 +12,7 @@ explanations elsewhere.
 
 What this guide calls a memory is what the engineering documentation calls
 a `vault`: a directory of Markdown files with a small YAML block at the top
-of each one, notes linking each other by relative path, and the whole
+of each one, notes linking each other by name with `[[Note name]]`, and the whole
 thing versioned with `git`. The full, normative format — every field,
 every rule for what makes a file valid — is in the repository:
 
@@ -37,19 +37,24 @@ that speaks it can connect, including a tool you write yourself; see
 details a new client needs.
 
 Sign-in for tools that connect from outside your own network follows the
-standard `OAuth 2.1` flow with dynamic client registration — again, not a
-palaia invention, so any client library that already speaks it works
-without palaia-specific code.
+standard `OAuth 2.1` flow — again, not a palaia invention, so any client
+library that already speaks it works without palaia-specific code.
 
 A few details a client author runs into:
 
-- A client can also sign in with a client ID that is the `https://`
-  address of its own published metadata, the way Claude, Claude Code and
-  ChatGPT do.
-- Every client signs in as a public client, with `PKCE` and no secret or
-  key of its own. A metadata document must offer `none` among its
-  `token_endpoint_auth_methods_supported`; a sign-in request that sends a
-  secret anyway gets `invalid_client`.
+- The main way to sign in is a client ID that is the `https://` address of
+  the client's own published metadata document, the way Claude, Claude
+  Code and ChatGPT do. Dynamic client registration still works, kept for
+  older clients.
+- Every client that signs in this way is a public client, with `PKCE` and
+  no secret or key of its own. A metadata document must offer `none` among
+  its `token_endpoint_auth_methods_supported`; a sign-in request that sends
+  a secret anyway gets `invalid_client`.
+- The one exception is a machine client the server's operator sets up with
+  `palaia oauth machine-client --name <name> --profile <tool set>` (for
+  example `default` for `/mcp/default`): it gets a secret and signs in with
+  the `client_credentials` grant, tied to that one connection, without a
+  person signing in.
 - palaia issues and accepts a `refresh_token` only for a client whose
   registration includes that grant, or names no `grant_types` at all.
   Without it, the client signs in again when its access token runs out
@@ -68,7 +73,9 @@ touch) and the submission checks a listing has to pass, including the same
 plain-language check this whole site is written to satisfy.
 
 - [`v3/sdk/`](https://github.com/byte5ai/palaia/tree/main/v3/sdk) — the SDK
-  itself, installable on its own.
+  itself, the `palaia-addon-sdk` package with its `palaia-addon` command.
+  It is not published yet; until it is, run it from a checkout of the
+  repository with `uv run --project v3/sdk palaia-addon --help`.
 - [`v3/docs/addon-submission.md`](https://github.com/byte5ai/palaia/blob/main/v3/docs/addon-submission.md)
   — the submission process end to end.
 
@@ -83,8 +90,9 @@ a general scripting language — a deliberate limit) are documented at
 
 ## Coming from the previous version
 
-The version before this one is still fully supported, on its own separate
-branch, for anyone not ready to move. If you're one of its users, start
+The version before this one is retired: it gets no new features, and only
+a critical fix (security, data loss, a broken release) can still land on
+its own separate branch. If you're one of its users, start
 with the [migration guide](https://github.com/byte5ai/palaia/blob/main/v3/docs/migrate-from-v2.md)
 instead — it covers what carries over, what changes, and what this version
 doesn't do yet.
