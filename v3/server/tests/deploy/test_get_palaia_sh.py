@@ -1536,7 +1536,34 @@ WHAT_RUNS = (
 #: stop-fails makes `stop` fail with the container still running,
 #: stop-ignored makes it succeed without stopping it, and docker-down makes
 #: `inspect` and `ps` fail as when the daemon does not answer.
-FAKE_DOCKER = """\
+#: A step of the change under test: counted, and failed when it is the one
+#: in ``fail-at`` — with an error, or (``fail-ends``) as the end of the
+#: installer's process, killed without its clean-up (SPEC-707). The fake's
+#: own bookkeeping (``FAKE_INTERNAL``) is not a step.
+GATE = """\
+gate() {
+  [ -z "${FAKE_INTERNAL:-}" ] || return 0
+  n=$(( $(cat "$FAKE/step-count" 2>/dev/null || echo 0) + 1 ))
+  echo "$n" > "$FAKE/step-count"
+  echo "$1" >> "$FAKE/steps.log"
+  [ -f "$FAKE/fail-at" ] && [ "$n" = "$(cat "$FAKE/fail-at")" ] || return 0
+  if [ -f "$FAKE/fail-ends" ]; then
+    kill -9 "$(cat "$FAKE/shell.pid")" 2>/dev/null
+  fi
+  echo "injected: $1 failed" >&2
+  exit 1
+}
+"""
+
+FAKE_DOCKER = (
+    GATE
+    + """\
+case "$1" in
+  stop|start|run|rm) gate "docker $1" ;;
+  volume) [ "${2:-}" != rm ] || gate "docker volume rm" ;;
+esac
+FAKE_INTERNAL=1
+export FAKE_INTERNAL
 log() { echo "docker $*" >> "$FAKE/calls.log"; }
 last="$(eval echo "\\${$#}")"
 case "$1" in
@@ -1611,6 +1638,7 @@ case "$1" in
 esac
 exit 0
 """
+)
 
 
 def _what_runs_functions() -> str:
@@ -2615,9 +2643,18 @@ def _fresh(
         (fake / "image-plain").touch()
     # `sync` goes into the same log as Docker's changes, to see the order.
     log_sync = f'echo "sync $*" >> "{fake / "calls.log"}"\n'
-    _stub(tmp_path, "sync", log_sync + ("" if sync_ok else "exit 1\n"))
+    _stub(tmp_path, "sync", GATE + "gate sync\n" + log_sync + ("" if sync_ok else "exit 1\n"))
     # A test is not root: `chown` only says what it would have changed.
-    _stub(tmp_path, "chown", f'echo "chown $*" >> "{fake / "chown.log"}"\n')
+    _stub(
+        tmp_path,
+        "chown",
+        GATE + "gate chown\n" + f'echo "chown $*" >> "{fake / "chown.log"}"\n',
+    )
+    # The installer's own file steps, each one a step the matrix can fail.
+    for tool in ("mkdir", "chmod", "mktemp", "ln", "rm"):
+        real = shutil.which(tool)
+        assert real is not None
+        _stub(tmp_path, tool, GATE + f'gate {tool}\nexec {real} "$@"\n')
     if damage:
         (fake / "damage").write_text(damage, encoding="utf-8")
     if abort:
@@ -2632,6 +2669,18 @@ def _fresh(
         locked.mkdir()
         locked.chmod(0o500)
         backups = locked / "backups"
+    try:
+        return _run_fresh(tmp_path, backups), backups
+    finally:
+        if closed:
+            (data / closed).chmod(0o700)
+        if backup_dir_fails:
+            (tmp_path / "locked").chmod(0o700)
+
+
+def _run_fresh(tmp_path: Path, backups: Path) -> subprocess.CompletedProcess[str]:
+    """Run the installer's fresh start against the stand-ins ``_fresh`` made."""
+    fake = tmp_path / "fake"
     body = (
         _function("fresh_unstage")
         + _function("fresh_restart")
@@ -2645,6 +2694,7 @@ def _fresh(
                 "fresh_hub_state",
                 "fresh_stop",
                 "fresh_publish",
+                "fresh_sweep",
                 "start_fresh",
             )
         )
@@ -2660,13 +2710,7 @@ def _fresh(
         "UFW_OPENED": "0",
     }
     env["FRESH_CHECK_PY"] = _fresh_check_py()
-    try:
-        return _sh(tmp_path, body, **env), backups
-    finally:
-        if closed:
-            (data / closed).chmod(0o700)
-        if backup_dir_fails:
-            (tmp_path / "locked").chmod(0o700)
+    return _sh(tmp_path, body, **env)
 
 
 def _fresh_check_py() -> str:
@@ -3097,7 +3141,8 @@ def test_a_backup_that_cannot_be_put_on_the_disk_deletes_nothing(tmp_path: Path)
 
 def test_a_fresh_start_without_palaia_data_just_installs(tmp_path: Path) -> None:
     _server(tmp_path)
-    result = _sh(tmp_path, _function("start_fresh") + "start_fresh\n", DOCKER="docker")
+    body = _function("fresh_sweep") + _function("start_fresh") + "start_fresh\n"
+    result = _sh(tmp_path, body, DOCKER="docker", FRESH_BACKUP_DIR=str(tmp_path / "none"))
     assert result.returncode == 0, result.stderr
     assert "no palaia data on this server; installing as new" in result.stdout
     assert _docker_calls(tmp_path) == []
@@ -5879,3 +5924,79 @@ def test_palaias_own_rules_and_a_setup_page_rule_are_not_named_as_someone_elses(
     assert "left open by a setup page" in with_page and _BEYOND not in with_page, with_page
     assert prepared.endswith("Tailscale's port 41641/udp and SSH."), prepared
     assert not _setup_rules(server)
+
+
+# ------------------------------------- SPEC-707: a fresh start, step by step
+
+
+def _whole_backups(backups: Path) -> list[str]:
+    """The finished backups (never a ``.writing-*`` folder); each must hold
+    palaia's data whole, or the test fails."""
+    if not backups.exists():
+        return []
+    found = []
+    for path in sorted(backups.iterdir()):
+        if not path.name.startswith("palaia-backup-"):
+            continue
+        with tarfile.open(path, "r:gz") as tar:
+            note = tar.extractfile("vaults/main/projects/control.md")
+            assert note is not None and note.read() == b"# control\n", path.name
+            assert "secrets.sqlite3" in tar.getnames(), path.name
+        found.append(path.name)
+    return found
+
+
+def _fresh_steps(tmp_path: Path) -> list[str]:
+    tmp_path.mkdir()
+    _fresh(tmp_path)
+    return (tmp_path / "fake" / "steps.log").read_text(encoding="utf-8").splitlines()
+
+
+@pytest.mark.parametrize("mode", ["error", "process-end"])
+def test_a_fresh_start_failed_or_cut_off_at_any_step_loses_nothing(
+    tmp_path: Path, mode: str
+) -> None:
+    """SPEC-707 for the installer's fresh start (#983, #984, #985): each
+    step that changes something — stopping palaia, making the backup
+    folder, writing, checking and publishing the backup, syncing, removing
+    the container and the data — fails in turn, with an error or as the end
+    of the installer's process (killed, no clean-up). Then:
+
+    * palaia's data is still there, or a whole backup of it is;
+    * a failure the installer reported leaves palaia running again, unless
+      its data was already safe in a backup and its container gone; one it
+      did not report (a clean-up step) leaves the fresh start done;
+    * running the installer again finishes the fresh start, with a whole
+      backup and nothing else left in the backup folder.
+    """
+    steps = _fresh_steps(tmp_path / "count")
+    assert {"docker stop", "docker run", "ln", "sync", "docker volume rm"} <= set(steps)
+    for index, step in enumerate(steps, start=1):
+        root = tmp_path / f"{index}"
+        fake = root / "fake"
+        fake.mkdir(parents=True)
+        (fake / "fail-at").write_text(f"{index}\n", encoding="utf-8")
+        if mode == "process-end":
+            (fake / "fail-ends").touch()
+        result, backups = _fresh(root)
+        label = f"{mode} at step {index} ({step})"
+        kept = (fake / "volume-palaia_home").exists()
+        whole = _whole_backups(backups)
+        if result.returncode == 0:
+            # Not reported (a clean-up step): then the fresh start is done.
+            assert not kept and whole, f"{label}: an unreported failure left {kept=}"
+        assert kept or whole, f"{label}: the data was deleted without a whole backup"
+        if mode == "error" and kept and step != "docker start":
+            running = (fake / "state.txt").exists() and (fake / "state.txt").read_text(
+                encoding="utf-8"
+            ).startswith("running")
+            container_gone = not (fake / "state.txt").exists()
+            assert running or (container_gone and whole), f"{label}: palaia was left stopped"
+        # The installer again, nothing failing now.
+        (fake / "fail-at").unlink()
+        again = _run_fresh(root, backups)
+        assert again.returncode == 0, f"{label}, then again: {again.stderr}"
+        assert not (fake / "volume-palaia_home").exists(), f"{label}, then again: data kept"
+        assert _whole_backups(backups), f"{label}, then again: no whole backup"
+        left = [p for p in _left_in(backups) if not p.startswith("palaia-backup-")]
+        assert left == [], f"{label}, then again: left {left}"

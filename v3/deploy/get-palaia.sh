@@ -6114,7 +6114,16 @@ fresh_publish() {
     done
     return 1
 }
+# Removes the `.writing-*` folders an earlier fresh start left in
+# FRESH_BACKUP_DIR when its process ended midway (killed, a power cut): one
+# never holds a finished backup, those are published under their own name.
+fresh_sweep() {
+    $SUDO test -d "${FRESH_BACKUP_DIR:-/nonexistent}" || return 0
+    $SUDO find "$FRESH_BACKUP_DIR" -mindepth 1 -maxdepth 1 -type d -name '.writing-*' \
+        -exec rm -rf {} + 2>/dev/null || true
+}
 start_fresh() {
+    fresh_sweep
     data="$(palaia_data)"
     if [ -z "$data" ]; then
         log "PALAIA_FRESH=1: there is no palaia data on this server; installing as new."

@@ -11,7 +11,10 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
+	"strings"
+	"time"
 )
 
 // DirEnv overrides the config folder. Meant for tests and for people who
@@ -36,7 +39,33 @@ var ErrNotSignedIn = errors.New("this device is not signed in to palaia")
 // folder itself, are ever restricted or read; anything else in the folder
 // (the palaia program itself when it was installed there, files the user
 // keeps there) is left exactly as it is.
-var ownFiles = []string{"device.json", "device-key", "ca-key.pem", "ca.pem", "ca.json"}
+//
+// The ".next" names hold a new device CA while it is saved (SPEC-707: the
+// three files are written aside first, then published with ca.json last;
+// see package devca).
+var ownFiles = []string{
+	"device.json", "device-key", "ca-key.pem", "ca.pem", "ca.json",
+	"ca-key.pem.next", "ca.pem.next", "ca.json.next",
+}
+
+// Fault is a test hook (SPEC-707): when set, it is called before each disk
+// step of a save with the step's name and path, and an error it returns
+// fails that step. A test makes it fail one step after another, or end the
+// process there (every later step fails too), then starts again and checks
+// that the state is the one before or after. Nil outside tests.
+var Fault func(step, path string) error
+
+func fault(step, path string) error {
+	if Fault == nil {
+		return nil
+	}
+	return Fault(step, path)
+}
+
+// staleTemp is how old a temporary file of an interrupted save must be
+// before Dir removes it: a younger one may belong to a save that another
+// palaia process is still running.
+const staleTemp = 10 * time.Minute
 
 // dirPath returns the folder's path without touching it.
 func dirPath() (string, error) {
@@ -108,7 +137,28 @@ func Dir(create bool) (string, error) {
 		}
 		_ = f.Close()
 	}
+	sweepTemp(dir)
 	return dir, nil
+}
+
+// sweepTemp removes temporary files a save that ended midway (a crash, a
+// power cut) left in the folder. Only names WriteFileAtomic gives them, and
+// only old ones; a link is removed itself, never followed.
+func sweepTemp(dir string) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if !strings.HasPrefix(e.Name(), ".tmp-") || !e.Type().IsRegular() {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil || time.Since(info.ModTime()) < staleTemp {
+			continue
+		}
+		_ = Remove(filepath.Join(dir, e.Name()))
+	}
 }
 
 // undoer collects how to put back what a restricting step changed.
@@ -239,7 +289,7 @@ func Clear() error {
 	}
 	defer d.close()
 	var errs []error
-	for _, name := range []string{"device.json", "ca.pem", "ca-key.pem", "ca.json"} {
+	for _, name := range []string{"device.json", "ca.pem", "ca-key.pem", "ca.json", "ca-key.pem.next", "ca.pem.next", "ca.json.next"} {
 		if err := d.remove(name); err != nil {
 			errs = append(errs, err)
 		}
@@ -252,8 +302,14 @@ func Clear() error {
 // and a secret file (a mode without group or other bits) is never readable
 // by others, not even for a moment; on Windows such a file is created with
 // a DACL for the user alone, on macOS without an extended ACL it might have
-// inherited from its folder.
+// inherited from its folder. The file is synced before the rename and the
+// folder after it, so a power cut leaves the old content or the new one.
+// A failed step removes the temporary file; one a process end left behind
+// goes at a later Dir (sweepTemp).
 func WriteFileAtomic(path string, data []byte, mode os.FileMode) error {
+	if err := fault("create", path); err != nil {
+		return err
+	}
 	var tmp *os.File
 	var err error
 	if mode&0o077 == 0 {
@@ -265,21 +321,78 @@ func WriteFileAtomic(path string, data []byte, mode os.FileMode) error {
 		return err
 	}
 	name := tmp.Name()
-	defer func() { _ = os.Remove(name) }()
-	if err := tmp.Chmod(mode); err != nil {
+	published := false
+	defer func() {
+		if !published && fault("cleanup", name) == nil {
+			_ = os.Remove(name)
+		}
+	}()
+	fail := func(err error) error {
 		_ = tmp.Close()
 		return err
+	}
+	if err := fault("chmod", name); err != nil {
+		return fail(err)
+	}
+	if err := tmp.Chmod(mode); err != nil {
+		return fail(err)
+	}
+	if err := fault("write", name); err != nil {
+		return fail(err)
 	}
 	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
-		return err
+		return fail(err)
+	}
+	if err := fault("sync", name); err != nil {
+		return fail(err)
 	}
 	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		return err
+		return fail(err)
 	}
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(name, path)
+	if err := Rename(name, path); err != nil {
+		return err
+	}
+	published = true
+	return SyncDir(filepath.Dir(path))
+}
+
+// Rename moves old to new in one step (a save's publishing step).
+func Rename(old, new string) error {
+	if err := fault("rename", new); err != nil {
+		return err
+	}
+	return os.Rename(old, new)
+}
+
+// Remove removes the entry path (a link itself, never what it points to);
+// a missing one is no error.
+func Remove(path string) error {
+	if err := fault("remove", path); err != nil {
+		return err
+	}
+	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+// SyncDir makes the folder's entries durable, so a rename or removal in it
+// survives a power cut. Windows cannot open a folder for this; there the
+// rename stays atomic, only its durability is weaker.
+func SyncDir(dir string) error {
+	if err := fault("sync-dir", dir); err != nil {
+		return err
+	}
+	if runtime.GOOS == "windows" {
+		return nil
+	}
+	d, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	return d.Sync()
 }
