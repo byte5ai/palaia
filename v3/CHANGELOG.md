@@ -10,6 +10,19 @@ ADRs, phase-gate records, SPEC index docs, CI and release plumbing) are left
 out on purpose; they moved the project forward but nothing in them is a
 capability a user would notice.
 
+## Unreleased
+
+### Your AI apps
+
+- **Ask your AI what palaia can do.** Every AI app connected to a memory can
+  now look up palaia's own docs, for the version you run: "what can palaia
+  do with Telegram?" gets the Telegram page, not a guess.
+- **The same memory habits for every app.** Each connected app is now told,
+  in six short lines, to check its memory before answering about your work,
+  save what it learns as it goes, update a note instead of writing a second
+  one, keep each note in one memory, and ask you rather than guess. This is
+  what the palaia-memory skill teaches, for apps without the skill.
+
 ## 3.0.0-rc17 — 2026-12-15 (release candidate)
 
 Sign in to tools on the internet that ask for your account instead of a
