@@ -45,6 +45,32 @@ needs. Anything you'd normally call a secret is stored separately and
 encrypted; it is never shown back to you, or to the tool that asked for it,
 in plain text again.
 
+## Tools you sign in to
+
+Some tools on the internet take no key: you sign in to them with your
+account on their own page instead. palaia notices this before you install
+one and says that a sign-in follows. Right after installing, the dashboard
+asks what access to allow (preselected is what the service asks for; you
+can allow less) and opens the service's sign-in page in a new tab.
+
+- If your dashboard has its own HTTPS address, that tab comes back to
+  palaia by itself and you are done.
+- Otherwise your browser ends on an error page after you allow access.
+  That is expected: copy the full address from the address bar and paste it
+  into the dialog.
+
+palaia keeps the sign-in encrypted on your server, renews it on its own and
+never shows it. If the service ends it, the tool shows **Sign-in needed**
+on the Installed tab and its tools stop until you sign in again; if it asks
+for more access, the tool shows **Asks for more access** and nothing changes
+until you agree. Everyone who uses the tool through palaia (each AI app,
+each person you connected, palaia's own agents) acts as you at that
+service, with the access you allowed.
+
+A few services do not let palaia register itself. The dialog then shows a
+return address: register palaia with the service yourself, give it that
+address, and enter the client ID (and secret, if you got one) it gives you.
+
 ## A few kinds, one list
 
 Tools arrive in a few different shapes, and the Add-ons page hides the

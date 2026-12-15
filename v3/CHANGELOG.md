@@ -18,6 +18,32 @@ capability a user would notice.
   profiles, search posts and follow links to the originals. Publishing is
   optional. You approve each standalone post on your own device. The
   add-on cannot reply or change profiles. X charges for requests. (#1005)
+- **Sign in to tools that ask for your account.** Some tools on the
+  internet take no key; you sign in to them on their own page instead.
+  palaia now says so before you install one, opens the sign-in right after,
+  lets you choose what access to allow, keeps the sign-in encrypted and
+  renews it on its own. If the service ends it or asks for more access,
+  Add-ons says so and nothing changes until you agree. Everyone using the
+  tool through palaia acts as you there. (#1021)
+
+### Credentials
+
+- **A key never goes into your own network by accident.** palaia checks
+  where a service's name points each time it connects, and refuses to send
+  a key to an address on a private network, such as your home or office
+  network or a tailnet, unless you switch on **The service runs on my own
+  network** for that key. (#933)
+- **A service's "not authorized" answer no longer locks out your
+  computers.** Only a computer key palaia itself refuses counts towards the
+  limit on failed attempts. (#936)
+- **Two Higgsfield keys on one computer work with both Higgsfield
+  libraries.** palaia tells them apart from what the JavaScript library
+  sends too. (#937)
+- **Fixed:** an answer whose length looked like a short numeric key broke
+  off (#955); a request could pass on headers meant only for its way to
+  palaia, and AI apps could use unusual request methods (#938); a path rule
+  with `//` or an encoded `/` was saved but never applied, and is now
+  refused when you save it (#965).
 
 ### Import
 
@@ -34,6 +60,35 @@ capability a user would notice.
 - **OpenViking links reach the right memory.** `ACME.md` and `acme.md`
   are two memories, and each link reaches the one it names; a link in an
   indented code block stays as written. (#913)
+- **A cut-off upload continues only with the same file.** Choosing a file
+  again continues its upload only when its name, size, date and the part
+  already sent all match; a newer export of the same name starts a new
+  upload. Checking the same file again reuses its upload instead of
+  sending it twice, and an import you replace with another file no longer
+  leaves its copy on the palaia server. (#921, #957, #923, #904)
+- **The import page keeps up after a hiccup.** One status request that
+  palaia did not answer no longer freezes the progress until you reload.
+  (#924)
+- **Picking the tool after a check works.** When palaia found several
+  tools that fit an export, choosing one now checks the export again
+  instead of failing; a start refused for disk space keeps the tool you
+  had chosen before. (#922, #967)
+- **An AI's import session counts each file once.** Sending a file again
+  no longer counts against the size limit twice, the file limit is checked
+  as files arrive, and a batch of attachments only is recorded instead of
+  failing. (#930, #980)
+- **The command line reads big exports as the dashboard does.** An Evernote
+  file inside a zip may be as large as on its own, and no folder or zip is
+  read into memory before the import starts. (#925, #926)
+- **Zip caps count every entry.** Damaged entries count with the size they
+  can have reached, and entries the chosen source leaves out count against
+  the file cap. (#880)
+- **Notion re-imports see changed properties.** A row whose status or other
+  property changed is reported as changed instead of already imported, and
+  a database page waits for its CSV when the CSV was too large to read.
+  (#880)
+- **Logseq block references after a list-item code block resolve.** (#880)
+
 - **Imports survive a power cut and a damaged job.** The files of an
   import batch reach the disk before palaia counts the batch, so a power
   cut right after can no longer leave them empty; a read error on a
@@ -41,6 +96,7 @@ capability a user would notice.
   files' times; and one damaged import job no longer stops palaia from
   starting — it is set aside with a message saying what to do. (#998,
   #999, #1000)
+
 
 ### Install and update
 
@@ -56,6 +112,28 @@ capability a user would notice.
 - **Firewall rules loaded by hand count.** The check no longer calls a
   server new when firewall rules are in effect that neither ufw, Docker nor
   Tailscale set, or when nftables runs without starting at boot. (#932)
+
+### Credentials and devices
+
+- **Saving who may use a key works after a computer signed out.** A
+  Credentials page opened before a computer was signed out no longer fails
+  to save; the signed-out computer is simply left out. (#953)
+- **Fixed:** without dashboard sign-in, a malformed request to an owner-only
+  page was answered "invalid" instead of "not allowed". (#954)
+
+### The `palaia` command
+
+- **`palaia signout` no longer says "signed out" while your hub still
+  accepts the key.** If it cannot read the key (a locked keychain) or reach
+  your hub, nothing changes and it tells you what to do; after removing
+  the computer in the dashboard, `palaia signout --local` forgets the
+  sign-in on the computer. (#934)
+- **A credential cannot take over a variable palaia needs.** Names such as
+  `SSL_CERT_FILE` or `CURL_HOME` are refused for a credential, and
+  `palaia run` leaves them alone. (#942)
+- **Fixed:** a refused request's message showed the full address including
+  a signed query (#939); a sign-in folder with something unexpected in it
+  had its permissions changed even though palaia then stopped (#979).
 
 ## 3.0.0-rc16 — 2026-12-12 (release candidate)
 

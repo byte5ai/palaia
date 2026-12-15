@@ -69,11 +69,11 @@ from .markdown import (
     is_markdown,
     markdown_doc,
     normalized_text,
+    outside_fenced_code,
     rewrite_links,
     stem,
     unique,
 )
-from .markup import outside_code
 from .models import ImportOptions, SkippedItem
 from .timestamps import filename_date
 
@@ -392,7 +392,9 @@ class LogseqSource(MarkdownSource):
             label = f"|{shown}" if shown else ""
             return f"[[{target.permalink}#^{anchor}{label}]]"
 
-        return outside_code(linked, lambda text: _BLOCK_REF_RE.sub(block_link, text))
+        # The same reading of code as the link pass above (rc16 review): a
+        # fence opened in a list item ends with the item.
+        return outside_fenced_code(linked, lambda text: _BLOCK_REF_RE.sub(block_link, text))
 
 
 def _is_mirror(items: Sequence[SourceItem]) -> bool:

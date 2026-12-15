@@ -8,12 +8,14 @@ wires into the dashboard and the MCP import-session tools.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import errno
 import io
 import json
 import shutil
 import threading
 import zipfile
+import zlib
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
@@ -23,7 +25,7 @@ import pytest
 
 from palaia_hub.importers import ImportService, items_from_batch, items_from_directory
 from palaia_hub.importers import jobs as jobs_module
-from palaia_hub.importers.items import CLI_LIMITS, LoadResult
+from palaia_hub.importers.items import CLI_LIMITS, ImportLimitError, LoadResult
 from palaia_hub.importers.jobs import (
     ImportJob,
     ImportJobError,
@@ -1254,3 +1256,125 @@ async def test_one_jobs_leftovers_never_stop_the_hubs_start(
         assert "could not take this import up again" in (restarted.get(bad.id).error or "")
         assert _stored(restarted, bad.id)["state"] == "failed"
     _consistent(restarted, await _finish(restarted, restarted.get(good.id)), engine, 2)
+
+
+async def _uploaded(jobs: ImportJobManager, name: str, data: bytes, source: str) -> ImportJob:
+    job = await jobs.create(
+        vault="work",
+        source=source,
+        transport="upload",
+        origin=name,
+        upload_name=name,
+        upload_size=len(data),
+    )
+    return await jobs.receive_chunk(job.id, 0, data)
+
+
+async def test_the_source_of_an_upload_unpacked_for_auto_can_still_be_picked(
+    tmp_path: Path, engine: VaultEngine
+) -> None:
+    """Issue #922: the dashboard offered the sources that fit a zip checked
+    with ``auto``; the pick was refused, the upload being unpacked already."""
+    jobs = _manager(tmp_path, engine)
+    job = await _uploaded(jobs, "e.zip", _upload_zip(), "auto")
+    await jobs.preview(job.id)
+    job = await _finish(jobs, job)
+    assert job.staged and job.preview_counts is not None
+
+    await jobs.preview(job.id, source="obsidian")
+    job = await _finish(jobs, job)
+    assert job.error is None, job.error
+    assert job.source == "obsidian" and job.detected_source == "obsidian"
+    assert job.preview_counts is not None and job.preview_counts["created"] == 2
+
+    # An upload staged for one source only (rc16) keeps it.
+    job.staged_all = False
+    with pytest.raises(ImportJobError, match="its source cannot change"):
+        await jobs.preview(job.id, source="markdown")
+    assert jobs.get(job.id).source == "obsidian"
+
+
+async def test_a_start_refused_for_disk_space_keeps_the_jobs_source(
+    tmp_path: Path, engine: VaultEngine
+) -> None:
+    """Issue #967: a start with another source that the disk check refused
+    kept that source, and the next start imported the Markdown note with
+    it: not assignable."""
+    free = {"bytes": 1 << 40}
+    jobs = _manager(tmp_path, engine, free_bytes=lambda _path: free["bytes"])
+    job = await _uploaded(jobs, "notes.md", _TWO_NOTES, "markdown")
+    free["bytes"] = jobs_module.DISK_MARGIN_BYTES  # full once the upload is in
+    with pytest.raises(InsufficientDiskError):
+        await jobs.start_apply(job.id, source="mem0")
+    assert jobs.get(job.id).source == "markdown"
+    assert _stored(jobs, job.id)["source"] == "markdown"
+
+    free["bytes"] = 1 << 40
+    await jobs.start_apply(job.id)
+    job = await _finish(jobs, job)
+    assert job.state == "done", job.error
+    assert job.counts is not None and job.counts["created"] == 1
+
+
+async def test_a_session_counts_a_file_sent_again_once(tmp_path: Path, engine: VaultEngine) -> None:
+    """Issue #930: a file sent again replaces its copy, so the session's
+    size does not grow; and the file count is checked when a batch comes,
+    not only at the preview."""
+    data = b"# A\n\n" + b"x" * 18  # 23 bytes
+    limits = dataclasses.replace(CLI_LIMITS, max_items=1, max_total_bytes=32)
+    jobs = _manager(tmp_path, engine, limits=limits)
+    job = await jobs.create(vault="work", source="markdown", transport="session", origin="t")
+    await jobs.add_files(job.id, items_from_batch([("a.md", data, None)]))
+    job = await jobs.add_files(job.id, items_from_batch([("a.md", data, None)]))
+    assert (job.staged_files, job.staged_bytes) == (1, len(data))
+
+    with pytest.raises(ImportLimitError, match="more than 1 files"):
+        await jobs.add_files(job.id, items_from_batch([("b.md", b"# B\n", None)]))
+    assert jobs.get(job.id).staged_files == 1
+
+
+async def test_a_batch_of_skipped_files_only_keeps_their_report(
+    tmp_path: Path, engine: VaultEngine
+) -> None:
+    """Issue #980: a batch whose every file was skipped (attachments) ended
+    in FileNotFoundError instead of storing the skips for the report."""
+    jobs = _manager(tmp_path, engine)
+    job = await jobs.create(vault="work", source="obsidian", transport="session", origin="t")
+    await jobs.add_files(job.id, items_from_batch([("one.md", b"# One\n\nfirst\n", None)]))
+    skipped = items_from_batch([("pic.png", b"\x89PNG\r\n\x1a\n\x00\x00", None)])
+    assert not skipped.items and skipped.skipped
+    job = await jobs.add_files(job.id, skipped)
+    assert job.batches == 2 and job.staged_files == 1
+
+    await jobs.preview(job.id)
+    job = await _finish(jobs, job)
+    report = jobs.report(job.id, "preview")
+    assert report is not None
+    assert [entry["source_path"] for entry in report["skipped"]] == ["pic.png"]
+
+
+async def test_the_hub_records_each_upload_chunk_with_its_checksum(
+    tmp_path: Path, engine: VaultEngine
+) -> None:
+    """Issue #921: a browser continuing a cut-off upload compares its file
+    with what the hub holds, chunk by chunk."""
+    jobs = _manager(tmp_path, engine)
+    data = _upload_zip()
+    job = await jobs.create(
+        vault="work",
+        source="auto",
+        transport="upload",
+        origin="e.zip",
+        upload_name="e.zip",
+        upload_size=len(data),
+    )
+    await jobs.receive_chunk(job.id, 0, data[:100])
+    await jobs.receive_chunk(job.id, 0, data[:100])  # sent again: acknowledged
+    await jobs.receive_chunk(job.id, 100, data[100:])
+    assert jobs.upload_chunks(job.id) == (
+        (0, 100, zlib.crc32(data[:100])),
+        (100, len(data) - 100, zlib.crc32(data[100:])),
+    )
+    restarted = _manager(tmp_path, engine)
+    await restarted.start()
+    assert restarted.upload_chunks(job.id) == jobs.upload_chunks(job.id)

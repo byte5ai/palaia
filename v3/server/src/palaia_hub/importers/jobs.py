@@ -47,6 +47,14 @@ once its report is stored, and its staged files go after that; a failure
 on the way leaves it ``failed``, and starting it again finishes it from
 its journal without writing anything twice.
 
+**An upload is staged whole**: every file of it, for no source in
+particular (the source reads its own when it runs), so the source can
+still change until the apply wrote notes, also after a preview found
+several that fit (issue #922). A start takes a new source over only once
+its checks passed: a start refused on the way leaves the job as it was
+(issue #967). Each chunk of an upload is recorded with its CRC-32, so a
+browser continues a cut-off upload only with the same file (issue #921).
+
 A job that keeps the hub from running (it stopped while the job ran, again
 and again, without the job getting further: the server running out of
 memory, say) is not started again by itself: after
@@ -128,6 +136,7 @@ import threading
 import time
 import types
 import zipfile
+import zlib
 from collections.abc import Awaitable, Callable, Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -262,10 +271,18 @@ class ImportJob:
     #: A single uploaded file has this time as its own; a zip's entries
     #: carry theirs.
     upload_modified: float | None = None
+    #: Each chunk received, ``[offset, length, CRC-32]``, so a browser that
+    #: continues a cut-off upload first checks that the bytes the hub holds
+    #: are the ones of the file it is about to send the rest of (issue #921).
+    upload_chunks: list[list[int]] = field(default_factory=list)
     #: Files staged (unpacked upload, or session batches) and their bytes.
     staged: bool = False
     staged_files: int = 0
     staged_bytes: int = 0
+    #: Whether every file of the upload was staged, for no source in
+    #: particular, so its source may still change (issue #922). Uploads
+    #: staged before this field (rc16) were unpacked for their source only.
+    staged_all: bool = False
     #: The last batch of an import session the job took over: a batch
     #: ``incoming/<n>`` counts only while ``n`` is at most this (see the
     #: module doc).
@@ -643,6 +660,14 @@ class ImportJobManager:
             return None
         return data
 
+    def upload_chunks(self, job_id: str) -> tuple[tuple[int, int, int], ...]:
+        """Each chunk of the job's upload the hub holds, ``(offset, length,
+        CRC-32)``, in order (see :attr:`ImportJob.upload_chunks`)."""
+        return tuple(
+            (int(offset), int(length), int(crc))
+            for offset, length, crc in self.get(job_id).upload_chunks
+        )
+
     async def wait(self, job_id: str, timeout: float) -> ImportJob:
         """The job once its running preview or apply ends, or after ``timeout``."""
         task = self._tasks.get(job_id)
@@ -758,6 +783,7 @@ class ImportJobManager:
 
         await asyncio.to_thread(append)
         job.upload_received = offset + len(data)
+        job.upload_chunks.append([offset, len(data), zlib.crc32(data)])
         self._save(job)
         self._claim(job.id, job.upload_size - job.upload_received, lapses=True)
         return job
@@ -787,14 +813,24 @@ class ImportJobManager:
         # A batch taken over before is in ``files/`` before this one is
         # weighed against it.
         await asyncio.to_thread(self._settle, job)
-        incoming = sum(item.size for item in load.items)
-        if job.staged_bytes + incoming > self.limits.max_total_bytes:
+        # The session as it would be with this batch: a file sent again
+        # replaces its earlier copy, so it counts once (issue #930).
+        sizes = await asyncio.to_thread(_staged_sizes, folder / _FILES)
+        sizes.update((item.path, item.size) for item in load.items)
+        if len(sizes) > self.limits.max_items:
+            raise ImportLimitError(
+                f"this import session would hold more than {self.limits.max_items} files. "
+                f"Fix: apply this session, then open a new one for the rest."
+            )
+        resulting = sum(sizes.values())
+        if resulting > self.limits.max_total_bytes:
             raise ImportLimitError(
                 f"this import session would hold more than {_size(self.limits.max_total_bytes)}. "
                 f"Fix: apply this session, then open a new one for the rest."
             )
+        incoming = sum(item.size for item in load.items)
         # The batch itself, and what a run of the whole session will write.
-        self._check_disk(incoming + (job.staged_bytes + incoming) * _RUN_FACTOR, job)
+        self._check_disk(incoming + resulting * _RUN_FACTOR, job)
         number = job.batches + 1
         batch = folder / _INCOMING / str(number)
 
@@ -870,13 +906,18 @@ class ImportJobManager:
                 count += 1
                 size += path.stat().st_size
         job.staged, job.staged_files, job.staged_bytes = True, count, size
+        job.staged_all = True
         self._save(job)
         upload.unlink(missing_ok=True)
 
     def _unpack_upload(self, job: ImportJob, upload: Path, files: Path) -> None:
-        """Stage the upload's files and their records (see :meth:`_stage_upload`)."""
+        """Stage the upload's files and their records (see :meth:`_stage_upload`).
+
+        Every file is staged, whatever the job's source: the source reads
+        what is its own when it runs (:meth:`_load_staged`), so the source
+        may still change after a preview (the user's pick when several
+        sources fit, issue #922)."""
         folder = self._folder(job)
-        wants = None if job.source == AUTO else LoaderFilter(get_source(job.source))
         skipped: list[SkippedItem] = []
         untimed: list[str] = []
         name = Path(job.upload_name or "upload").name or "upload"
@@ -899,7 +940,6 @@ class ImportJobManager:
                     upload,
                     files,
                     limits=self.limits,
-                    wants=wants,
                     budget=budget,
                     guard=guard,
                     untimed=untimed,
@@ -913,8 +953,6 @@ class ImportJobManager:
                 self._claim(job.id, 0)
         elif job.upload_modified is None:
             untimed.append(name)
-        if wants is not None:
-            skipped.extend(wants.add_left_out(LoadResult()).skipped)
         _write_json(folder / _STAGED_SKIPPED, [dataclasses.asdict(s) for s in skipped])
         _write_json(folder / _UNTIMED, sorted(untimed))
         if not is_zip:
@@ -958,12 +996,15 @@ class ImportJobManager:
         job = self.get(job_id)
         self._require_open(job)
         with self._published_on_failure(job):
-            self._set_source(job, source)
+            self._check_source(job, source)
             self._require_files(job)
             if job.transport == "upload":
                 await asyncio.to_thread(self._stage_upload, job)
             need = self._run_need(job, dry_run=False)
             self._check_disk(need, job)
+            # Taken over only now: a start refused on the way (a full disk)
+            # leaves the job with the source it had (issue #967).
+            self._set_source(job, source)
             if consolidation is not None:
                 job.consolidation = consolidation
             job.state = "queued"
@@ -1012,11 +1053,17 @@ class ImportJobManager:
             return await change(job_id, *args)
 
     def _set_source(self, job: ImportJob, source: str | None) -> None:
+        if self._check_source(job, source) and source is not None:
+            job.source = source
+            job.preview_counts = None
+
+    def _check_source(self, job: ImportJob, source: str | None) -> bool:
+        """Whether ``source`` changes ``job``'s source; raise when it may not."""
         if source is None or source == job.source:
-            return
+            return False
         if source != AUTO:
             get_source(source)  # an unknown source fails here
-        if job.transport == "upload" and job.staged:
+        if job.transport == "upload" and job.staged and not job.staged_all:
             raise ImportJobError(
                 "the upload is unpacked already, so its source cannot change. Fix: start a "
                 "new import with the source chosen."
@@ -1027,8 +1074,7 @@ class ImportJobManager:
                 "change. Fix: start it again with its source to finish it, then open a new "
                 "import for the other source."
             )
-        job.source = source
-        job.preview_counts = None
+        return True
 
     def _has_written(self, job: ImportJob) -> bool:
         """Whether an apply of ``job`` recorded or began a batch: from then
@@ -1423,6 +1469,7 @@ def _stage_batch(folder: Path, batch: Path, load: LoadResult) -> tuple[int, int]
             f"Fix: leave one of them out or rename it, then send the batch again."
         )
     files = batch / _FILES
+    # Also for a batch of skipped files only: its records still go in.
     state_fs.ensure_dir(files)
     folders: set[Path] = {files}
     for item in load.items:

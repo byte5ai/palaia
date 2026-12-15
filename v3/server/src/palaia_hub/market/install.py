@@ -98,7 +98,13 @@ from ..gateway.dynamic import DynamicGateway
 from ..gateway.settings_bridge import persist_gateway_settings, snapshot_gateway_settings
 from ..supervisor.policy import AddonSpec
 from ..supervisor.service import AddonStatus
-from ..upstream.models import UpstreamAuthConfig, UpstreamConfig, UpstreamConflictError
+from ..upstream.models import (
+    UpstreamAuthConfig,
+    UpstreamConfig,
+    UpstreamConflictError,
+    UpstreamOAuthConfig,
+)
+from ..upstream.oauth_api import SignInStateOut, state_out
 from ..upstream.secrets import SecretStore, SecretStoreError, validate_secret_name
 from ..upstream.service import UpstreamNotConfiguredError, UpstreamService
 from .curated import CuratedIndexResult
@@ -417,6 +423,7 @@ def _plan_http(
     display_name: str,
     url: str,
     taken: frozenset[str] = frozenset(),
+    sign_in: bool = False,
 ) -> InstallPlan:
     plain, secret_values, _mounts = _split_config(entry, config)
     headers = {k.upper(): v for k, v in plain.items()}
@@ -440,6 +447,9 @@ def _plan_http(
         url=url,
         headers=headers,
         auth=auth,
+        # SPEC-706: a server that asks for a sign-in is installed with one;
+        # the owner signs in right after the install.
+        oauth=UpstreamOAuthConfig() if sign_in and auth is None else None,
         untrusted_content=_reads_the_internet(entry),
     )
     return InstallPlan(
@@ -640,7 +650,13 @@ def _plan(
     if preview.kind == "http":
         assert preview.url is not None
         return _plan_http(
-            entry, config, key=key, display_name=display_name, url=preview.url, taken=taken
+            entry,
+            config,
+            key=key,
+            display_name=display_name,
+            url=preview.url,
+            taken=taken,
+            sign_in=preview.sign_in,
         )
     assert preview.image is not None
     return _plan_container(
@@ -731,6 +747,9 @@ class PlanPreview(BaseModel):
     #: The settings form the consent screen renders; which of its fields are
     #: secrets is part of ``plan_hash``.
     config_schema: dict[str, Any] | None = None
+    #: For ``http`` (SPEC-706): the server asks for a sign-in, so the owner
+    #: signs in to it right after the install.
+    sign_in: bool = False
     plan_hash: str
 
 
@@ -738,11 +757,19 @@ def _permissions_of(entry: MarketEntry) -> list[str]:
     return sorted(set(entry.permissions))
 
 
-def _plan_hash(entry: MarketEntry, kind: PlanKind, *, url: str | None, image: str | None) -> str:
+def _plan_hash(
+    entry: MarketEntry,
+    kind: PlanKind,
+    *,
+    url: str | None,
+    image: str | None,
+    sign_in: bool = False,
+) -> str:
     canonical = json.dumps(
         {
             "kind": kind,
             "url": url,
+            "sign_in": sign_in,
             "image": image,
             "permissions": _permissions_of(entry),
             "fields": _field_classes(entry.config_schema),
@@ -759,7 +786,12 @@ def _plan_hash(entry: MarketEntry, kind: PlanKind, *, url: str | None, image: st
 
 
 def _preview(
-    entry: MarketEntry, kind: PlanKind, *, url: str | None = None, image: str | None = None
+    entry: MarketEntry,
+    kind: PlanKind,
+    *,
+    url: str | None = None,
+    image: str | None = None,
+    sign_in: bool = False,
 ) -> PlanPreview:
     return PlanPreview(
         kind=kind,
@@ -767,7 +799,8 @@ def _preview(
         image=image,
         permissions=_permissions_of(entry),
         config_schema=entry.config_schema,
-        plan_hash=_plan_hash(entry, kind, url=url, image=image),
+        sign_in=sign_in,
+        plan_hash=_plan_hash(entry, kind, url=url, image=image, sign_in=sign_in),
     )
 
 
@@ -836,6 +869,8 @@ class InstalledAddonOut(BaseModel):
     #: is kept — names only, never a value. The update dialog compares them
     #: with what the new version declares (rc16 review H4.2).
     settings: dict[str, Literal["plain", "secret"]] = Field(default_factory=dict)
+    #: For an add-on that uses a sign-in (SPEC-706): its state, never a token.
+    sign_in: SignInStateOut | None = None
 
 
 @dataclass
@@ -885,6 +920,9 @@ class InstallService:
         addon_runtime: the add-on supervisor client container installs go
             through; defaults to :class:`SupervisorClient` on the shared
             control socket.
+        sign_in_check: whether a remote address asks for an OAuth sign-in
+            (SPEC-706), asked when its consent screen is built. ``None``
+            asks nothing: every remote installs without a sign-in.
     """
 
     def __init__(
@@ -899,8 +937,10 @@ class InstallService:
         installed_store: InstalledAddonStore | None = None,
         publish: Callable[[str, dict[str, Any]], None] | None = None,
         addon_runtime: AddonRuntime | None = None,
+        sign_in_check: Callable[[str], Awaitable[bool]] | None = None,
     ) -> None:
         self.market_service = market_service
+        self.sign_in_check = sign_in_check
         self.dynamic_gateway = dynamic_gateway
         self.upstream_service = upstream_service
         self.secret_store = secret_store
@@ -927,7 +967,13 @@ class InstallService:
         """What installing ``entry`` would run — without installing, pulling
         or storing anything (issue #349)."""
         if entry.kind == "remote" and entry.source.type == "url":
-            return _preview(entry, "http", url=entry.source.value)
+            # SPEC-706: an address that answers with an OAuth challenge gets a
+            # sign-in, unless the entry brings its own key (a secret setting).
+            sign_in = False
+            has_key = "secret" in _field_classes(entry.config_schema).values()
+            if self.sign_in_check is not None and not has_key:
+                sign_in = await self.sign_in_check(entry.source.value)
+            return _preview(entry, "http", url=entry.source.value, sign_in=sign_in)
         if entry.kind == "container":
             _container_runtime_of(entry)
             _refuse_host_folders(entry)
@@ -1283,9 +1329,13 @@ class InstallService:
         """One record's REST shape. ``curated`` is the index fetched once
         for a whole listing (see :meth:`list_installed`); left ``None`` for
         a single-record answer such as an install's own response."""
+        sign_in: SignInStateOut | None = None
         try:
             status = self.upstream_service.status(record.upstream_key)
             up, detail = status.up, status.detail
+            oauth = self.upstream_service.oauth
+            if self.upstream_service.config(record.upstream_key).oauth is not None and oauth:
+                sign_in = state_out(record.upstream_key, oauth.state(record.upstream_key))
         except UpstreamNotConfiguredError:
             # The generic `/api/gateway/upstreams` surface can disconnect a
             # server this store still remembers installing (it is a
@@ -1335,6 +1385,7 @@ class InstallService:
                 **{env: "plain" for env in record.plain_env},
                 **{env: "secret" for env in record.secret_env},
             },
+            sign_in=sign_in,
         )
 
     async def _outs(self) -> list[InstalledAddonOut]:

@@ -32,7 +32,9 @@ function job(overrides: Partial<ImportJob> = {}): ImportJob {
     upload_name: "export.zip",
     upload_size: FILE.size,
     upload_received: 0,
+    upload_last_modified: FILE.lastModified,
     staged: false,
+    staged_all: false,
     staged_files: 0,
     done: 0,
     total: 0,
@@ -105,7 +107,7 @@ function hub(jobs: ImportJob[] = []) {
     return current;
   });
   const preview = vi.spyOn(api, "previewImportJob").mockImplementation(async () => {
-    current = { ...current, state: "previewing", staged: true };
+    current = { ...current, state: "previewing", staged: true, staged_all: true };
     return current;
   });
   const start = vi.spyOn(api, "startImportJob").mockImplementation(async () => {
@@ -120,7 +122,19 @@ function hub(jobs: ImportJob[] = []) {
   vi.spyOn(api, "importJobReport").mockImplementation(async (_id, kind) =>
     report({ dry_run: kind === "preview" }),
   );
-  return { create, chunks, preview, start };
+  const cancel = vi.spyOn(api, "cancelImportJob").mockImplementation(async (id) => ({
+    ...current,
+    id,
+    state: "cancelled",
+  }));
+  return { create, chunks, preview, start, cancel };
+}
+
+/** What the hub holds of an upload: the chunks of `bytes` up to `received`,
+ * each with its CRC-32 (`zlib.crc32` of b"PK" is 443340723). */
+function held(chunks: { offset: number; length: number; crc32: number }[]) {
+  const received = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
+  return vi.spyOn(api, "importJobUpload").mockResolvedValue({ received, chunks });
 }
 
 afterEach(() => {
@@ -176,6 +190,7 @@ describe("Memories › Import (issue 739, 782)", () => {
   it("continues a cut-off upload from where the hub says it stands", async () => {
     setLanguages(["en-US"]);
     const calls = hub([job({ upload_received: 2 })]);
+    held([{ offset: 0, length: 2, crc32: 443340723 }]);
     mount();
 
     expect(await screen.findByText("An upload was cut off")).toBeTruthy();
@@ -185,6 +200,95 @@ describe("Memories › Import (issue 739, 782)", () => {
     await screen.findByText("What an import would do", {}, { timeout: 3000 });
     expect(calls.create).not.toHaveBeenCalled();
     expect(calls.chunks).toEqual([2, 4]);
+  });
+
+  it.each([
+    ["other bytes", FILE.lastModified, 1],
+    ["another modification date", FILE.lastModified + 1000, 443340723],
+  ])(
+    "starts over instead of continuing a cut-off upload of a file with %s (issues 921, 957)",
+    async (_what, modified, crc) => {
+      setLanguages(["en-US"]);
+      const cut = job({ id: "cut", upload_received: 2, upload_last_modified: modified });
+      const calls = hub([cut]);
+      held([{ offset: 0, length: 2, crc32: crc }]);
+      mount();
+
+      expect(await screen.findByText("An upload was cut off")).toBeTruthy();
+      pick(FILE);
+      fireEvent.click(screen.getByRole("button", { name: "Check" }));
+
+      await screen.findByText("What an import would do", {}, { timeout: 3000 });
+      expect(calls.create).toHaveBeenCalledTimes(1);
+      expect(calls.chunks).toEqual([0, 2, 4]);
+      expect(calls.cancel).toHaveBeenCalledWith("cut");
+    },
+  );
+
+  it("creates one job for two quick clicks and reuses its upload when checked again (issue 923)", async () => {
+    setLanguages(["en-US"]);
+    const calls = hub();
+    held([
+      { offset: 0, length: 2, crc32: 443340723 },
+      { offset: 2, length: 2, crc32: 2483454842 },
+      { offset: 4, length: 1, crc32: 2226203566 },
+    ]);
+    mount();
+
+    await screen.findByRole("option", { name: "notes" });
+    pick(FILE);
+    const button = screen.getByRole("button", { name: "Check" });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    await screen.findByText("What an import would do", {}, { timeout: 3000 });
+    expect(calls.create).toHaveBeenCalledTimes(1);
+
+    // The same file again (and another tool): its upload is reused.
+    pick(FILE);
+    fireEvent.change(screen.getByLabelText("Comes from"), { target: { value: "v2" } });
+    fireEvent.click(screen.getByRole("button", { name: "Check" }));
+    await waitFor(() => expect(calls.preview).toHaveBeenLastCalledWith("j1", "v2"));
+    expect(calls.create).toHaveBeenCalledTimes(1);
+    expect(calls.chunks).toEqual([0, 2, 4]);
+    expect(calls.cancel).not.toHaveBeenCalled();
+  });
+
+  it("cancels a checked job that another file replaces (issue 904)", async () => {
+    setLanguages(["en-US"]);
+    const calls = hub();
+    mount();
+
+    await screen.findByRole("option", { name: "notes" });
+    pick(FILE);
+    fireEvent.click(screen.getByRole("button", { name: "Check" }));
+    await screen.findByText("What an import would do", {}, { timeout: 3000 });
+
+    const other = job({ id: "j2", upload_name: "other.zip", upload_size: 2 });
+    calls.create.mockImplementation(async () => other);
+    vi.spyOn(api, "uploadImportChunk").mockImplementation(async (_id, offset, chunk) => ({
+      ...other,
+      upload_received: offset + chunk.size,
+    }));
+    pick(new File(["PK"], "other.zip", { type: "application/zip" }));
+    fireEvent.click(screen.getByRole("button", { name: "Check" }));
+    await waitFor(() => expect(calls.cancel).toHaveBeenCalledWith("j1"));
+    expect(calls.create).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps following an import after one failed status request (issue 924)", async () => {
+    setLanguages(["en-US"]);
+    hub([job({ state: "running", staged: true, done: 400, total: 1000, upload_received: FILE.size })]);
+    let calls = 0;
+    vi.spyOn(api, "importJob").mockImplementation(async () => {
+      calls += 1;
+      if (calls === 1) throw new ApiError("/api/import/jobs/j1", 502, { detail: "bad gateway" });
+      return job({ state: "running", done: 700, total: 1000, upload_received: FILE.size });
+    });
+    mount();
+
+    expect(await screen.findByText("No answer from palaia just now", {}, { timeout: 3000 })).toBeTruthy();
+    expect(await screen.findByText(/700 of 1000/, {}, { timeout: 3000 })).toBeTruthy();
+    expect(screen.queryByText("No answer from palaia just now")).toBeNull();
   });
 
   it("goes on from the hub's offset when a chunk is refused as out of place", async () => {

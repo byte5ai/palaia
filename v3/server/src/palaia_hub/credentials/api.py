@@ -33,8 +33,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from ..admin_session import require_owner_session
-from ..security.quiet_validation import QuietValidationRoute
+from ..admin_session import owner_only_route, require_owner_session
 from .models import MAX_SIZE_LIMIT_MB, Credential, Grant, GrantKind, Rule
 from .presets import PRESETS
 from .service import CredentialService, plain_error
@@ -116,6 +115,8 @@ class CredentialOut(BaseModel):
     fields: list[FieldOut]
     hosts: list[str]
     path_prefixes: list[str]
+    #: Whether it may be sent to a host on a private network (issue #933).
+    private_network: bool
     headers: list[HeaderFormOut]
     query_param: str | None
     env: list[EnvOut]
@@ -188,6 +189,10 @@ class CreateCredentialRequest(BaseModel):
         default=None, description="Environment variable names programs read it from."
     )
     size_limit_mb: int | None = Field(default=None, ge=1, le=MAX_SIZE_LIMIT_MB)
+    private_network: bool = Field(
+        default=False,
+        description="Allow hosts whose addresses are on a private network (your own service).",
+    )
 
 
 class UpdateCredentialRequest(BaseModel):
@@ -196,6 +201,7 @@ class UpdateCredentialRequest(BaseModel):
     purpose: str | None = Field(default=None, max_length=300)
     hosts: list[str] | None = None
     path_prefixes: list[str] | None = None
+    private_network: bool | None = None
     header_name: str | None = None
     query_param: str | None = None
     env: list[str] | None = None
@@ -259,6 +265,7 @@ def credential_out(service: CredentialService, credential: Credential) -> Creden
         fields=[FieldOut(key=f.key, label=f.label) for f in credential.fields],
         hosts=list(credential.binding.hosts),
         path_prefixes=list(credential.binding.path_prefixes),
+        private_network=credential.binding.private_network,
         headers=[
             HeaderFormOut(name=h.name, template=h.template) for h in credential.binding.headers
         ],
@@ -310,7 +317,7 @@ def build_credentials_router(service: CredentialService) -> APIRouter:
     router = APIRouter(
         tags=["credentials"],
         dependencies=[require_owner_session(OWNER_ONLY_DETAIL)],
-        route_class=QuietValidationRoute,
+        route_class=owner_only_route(OWNER_ONLY_DETAIL),
     )
 
     @router.get("/api/credentials", response_model=CredentialsOverview)
@@ -355,6 +362,7 @@ def build_credentials_router(service: CredentialService) -> APIRouter:
                 query_param=body.query_param,
                 env=body.env,
                 size_limit_mb=body.size_limit_mb,
+                private_network=body.private_network,
             )
         except CredentialError as exc:
             raise _error(exc) from None
@@ -383,6 +391,7 @@ def build_credentials_router(service: CredentialService) -> APIRouter:
                 query_param=body.query_param,
                 env=body.env,
                 size_limit_mb=body.size_limit_mb,
+                private_network=body.private_network,
             )
         except CredentialError as exc:
             raise _error(exc) from None
