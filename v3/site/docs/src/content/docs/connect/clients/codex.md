@@ -26,16 +26,20 @@ ChatGPT can reach your hub over your private network. For the cloud connection, 
 
 ## Codex CLI
 
-Paste this into a terminal where the tool is already set up. It adds the connection; nothing else changes.
+Paste this into a terminal where the tool is already set up. It adds the connection.
 
 ```bash
 export PALAIA_TOKEN=<paste-your-token>
 codex mcp add palaia --url http://palaia.local:8420/mcp/default --bearer-token-env-var PALAIA_TOKEN
 ```
 
-Replace `<paste-your-token>` with the key the dashboard shows when you click **Create access key** on its connect page — it is shown once, so copy it then. Every request needs it; without it the hub turns the tool away.
+Replace `<paste-your-token>` with the key the dashboard shows when you click **Create access key** on its **AI apps** page — it is shown once, so copy it then. Every request needs it; without it the hub turns the tool away. Replace `http://palaia.local:8420` with your hub's address, the one you open the dashboard at (often `http://palaia` after an install with `get.palaia.ai`). Or copy the line from the **AI apps** page, which has both filled in.
+
+The export line sets the key only in this terminal, and Codex reads it whenever it starts. Add that line to your shell's startup file too (for example ~/.zshrc or ~/.bashrc), or Codex loses the connection in the next terminal.
 
 ## Teach it to look things up and save things on its own
+
+The skill files are in your palaia dashboard: open **AI apps** and choose the app. **Install skill** has the main one, with **Copy the skill** and **Download SKILL.md**; **More skills** has the others. They are also in the palaia repository, under [`v3/clients/skills/`](https://github.com/byte5ai/palaia/tree/main/v3/clients/skills).
 
 Codex reads Agent Skills from its own skills directory.
 

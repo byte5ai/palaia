@@ -40,7 +40,9 @@ you don't need to know the details below.
   process to file into notes (see [Your memory](/memory/)). That process
   runs an AI model, so it starts once you choose one under
   **Settings › Model** (see [AI tools on your server](/ai-tools/)); until
-  then, these entries stay under **To file**.
+  then, these entries stay under **To file**. MemPalace, Mem0, Zep and
+  OpenClaw's LanceDB memory can land as finished notes instead: ask your
+  AI for that, or add `--as note` on the command line.
 - **Running it again is safe.** What came in before is skipped, so you can
   repeat an import after adding to the old tool. Where the tool gives each
   item its own id (a Notion page, a Mem0 memory), palaia recognises it
@@ -137,7 +139,7 @@ at all.
 | Dendron | supported | Your workspace folder. |
 | Joplin | supported | An export as Markdown. |
 | Joplin JEX | supported | A JEX file unpacked into a folder, or Joplin's RAW export. |
-| Notion | supported | Notion's export as Markdown & CSV, in one import: the dashboard or the command line. |
+| Notion | supported | Notion's export as Markdown & CSV, in one import: the dashboard, the command line, or one import session of your AI. |
 | Evernote | supported | `.enex` files exported from the Evernote desktop app. |
 | Roam Research | supported | Its JSON export. |
 | Bear | supported | A Bear backup (`.bear2bk`): File, Backup Notes. |

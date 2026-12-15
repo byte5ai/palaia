@@ -350,13 +350,13 @@ and so does everything else it forwards: an exit node or subnet routes on the
 same server still get its SNAT. The installer adds the `nftables` package if
 `nft` is missing; when it cannot, it says so and goes on.
 
-**Where the data lives.** Same as every other install path: the
-`palaia_home` named Docker volume, holding everything under `/data`
-(config, vault, index). Nothing about running the hub this way changes
-where or how that volume is managed — `docker volume inspect
-palaia_home`, `docker exec palaia ls /data`, and ordinary Docker
-volume backup tooling all work exactly as they do for the compose or
-one-liner install.
+**Where the data lives.** Same as the installer and the one-liner
+install: the `palaia_home` named Docker volume, holding everything under
+`/data` (config, vault, index). Nothing about running the hub this way
+changes where or how that volume is managed — `docker volume inspect
+palaia_home` and `docker exec palaia ls /data` work exactly as they do
+there. For a backup, use palaia's own (see **Backing up.** below), not a
+copy of the volume.
 
 **Updating.** The file runs its install step only until it has finished
 once. It installs with `get-palaia.sh`, so the server updates like every
@@ -384,10 +384,19 @@ after a reboot is the server still starting, not a broken install;
 `journalctl -u palaia-start-on-tailnet@palaia` shows when the unit
 started palaia.
 
-**Backing up.** `docker run --rm -v palaia_home:/data -v
-$(pwd):/backup alpine tar czf /backup/palaia-backup.tar.gz -C /data .`
-from the server itself (over the tailnet, or a provider console),
-run any time.
+**Backing up.** palaia's own backup, from the server itself (over the
+tailnet, or a provider console), any time:
+
+```bash
+docker exec palaia sh -c 'palaia backup --out /tmp/palaia-backup.tar.gz >&2 && cat /tmp/palaia-backup.tar.gz && rm /tmp/palaia-backup.tar.gz' > palaia-backup.tar.gz
+```
+
+With a backup password set, the file is an encrypted `.zip`: write
+`palaia-backup.zip` in all four places. Don't archive the data volume
+itself with `tar`: such an archive holds the secret store and its key
+unencrypted, even when a backup password is set. The dashboard's
+**Download backup** writes the same file as the command above; restoring
+it is described on the docs site's "Back up & restore" page.
 
 **The one thing cloud-init cannot prove by itself.** Everything above is
 checked in CI at the file level — the config parses

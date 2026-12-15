@@ -702,3 +702,28 @@ describe("managing palaia (SPEC-703)", () => {
     });
   });
 });
+
+describe("an app with a desktop app and a command line (issue 1053)", () => {
+  it("says under the command line's snippet what has to stay in place", async () => {
+    vi.spyOn(api, "listTokens").mockResolvedValue([]);
+    vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([DEFAULT_PROFILE]);
+    vi.spyOn(api, "createToken").mockResolvedValue(ISSUED);
+    vi.stubGlobal(
+      "URL",
+      Object.assign(URL, { createObjectURL: () => "blob:test", revokeObjectURL: () => {} }),
+    );
+    const hint = "Add the export line to your shell's startup file too.";
+    const client: GuidedClient = {
+      ...CLIENT,
+      desktopSetup: { label: "Test desktop", steps: ["Open the settings file."] },
+      terminalHint: hint,
+    };
+
+    mount({ client });
+    fireEvent.click(await screen.findByRole("button", { name: "Create access key" }));
+    fireEvent.click(await screen.findByRole("tab", { name: "Codex CLI" }));
+
+    await screen.findByText(/^connect .*\/mcp\/default --token plt_secret$/);
+    expect(screen.getByText(hint)).toBeInTheDocument();
+  });
+});

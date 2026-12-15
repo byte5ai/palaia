@@ -89,6 +89,10 @@ palaia's setup opens by itself and walks you through, one step at a time:
    address the way ChatGPT and Claude reach it.
 5. **Connect an AI app** — the steps for the app you use, ending when
    palaia receives its first request.
+6. **Tidying up** — whether palaia tidies up your memories in the
+   background with an AI model (merging duplicates, linking what belongs
+   together), and with which one: an AI tool on the palaia server, an API
+   key, or no model at all.
 
 Setup remembers where you are: after a reload, a restart or in another
 browser at the same address, it continues at the first step that is still
@@ -96,12 +100,43 @@ open. See [Connect your AI](/connect/) for
 every app.
 
 Setup shows German or English, whichever your browser prefers (English for
-any other language). The rest of the dashboard is in English.
+any other language). So do **Add-ons**, importing memories, the update
+notice and the Settings pages **Devices**, **Model**, **Updates** and
+**AI tools**; the rest of the dashboard is in English for now.
 
 Installing on a Linux server instead? [Get palaia running](/onboarding/)
 has the one command that also sets up Docker and Tailscale.
 [On a server that already runs other things](#on-a-server-that-already-runs-other-things)
 below says what it changes there, and its options.
+
+## Raspberry Pi
+
+On a Raspberry Pi 4 or 5 you need no terminal and no Docker of your own:
+every [palaia release](https://github.com/byte5ai/palaia/releases) comes
+with a card image, `palaia-appliance-v<version>.img.xz`.
+
+> **Not tested on a real Pi yet:** the image is built and checked with
+> every release, but has not yet been started on real hardware
+> ([#280](https://github.com/byte5ai/palaia/issues/280)). Until it has,
+> 64-bit Raspberry Pi OS with Docker installed and
+> [the one command](#the-one-command) is the safer way.
+
+1. Download the image from the release.
+2. Write it to a microSD card or USB SSD with
+   [Raspberry Pi Imager](https://www.raspberrypi.com/software/): **Choose
+   OS** › **Use custom**, then the downloaded file. Imager unpacks it
+   itself.
+3. Put the card into the Pi, connect the Pi to your network with a cable,
+   and switch it on. The first start downloads palaia, which takes a few
+   minutes.
+4. Open `http://palaia.local/` (or `http://palaia.local:8420/`) from a
+   laptop or phone on the same network. palaia's setup opens, with the
+   steps above.
+
+SSH is off on the image. If you want to log in to the Pi over the network,
+turn SSH on in Raspberry Pi Imager's settings (**Edit settings** ›
+**Services** › **Enable SSH**) before you write the card. Updates come from
+the dashboard's **Update now** button; see [Later: updating](#later-updating).
 
 ## Prefer a config file, or already run other containers?
 
@@ -298,10 +333,11 @@ handles network traffic:
   the announcement never reaches your actual network. `palaia.local` will
   not resolve here — use `http://localhost:8420/` on that computer.
 
-Either way, nothing about setup depends on this working: every startup
-prints the address that does work to the container's log
-(`docker logs palaia`), and the wizard is reachable at that address
-regardless.
+Either way, nothing about setup depends on this working. On Linux, the
+machine's own IP address with `:8420` always works, for example
+`http://192.168.1.20:8420/`, and the wizard is reachable there too.
+`docker logs palaia` lists the machine's addresses in the line that starts
+with `mdns_announce: advertising`.
 
 ## Later: updating
 

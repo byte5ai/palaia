@@ -7,19 +7,24 @@ description: "Connect Claude Desktop to your shared memory."
 
 The Claude app on a computer in your private network — a one-click extension download
 
+Only needed without cloud access. With cloud access on, use the [Claude](/connect/clients/claude-ai/) connector instead.
+
 ## Download and open it
 
-1. Open your dashboard's connect page and choose this tool — the download button builds a file addressed to your own hub, so there is nothing to type or paste.
+1. Open your dashboard's **AI apps** page, choose Claude Desktop and click **Download extension**. It builds a file addressed to your own hub, so there is nothing to type or paste.
 2. Open the downloaded file. The tool recognizes it and asks you to confirm the connection.
-3. Confirm. You are connected.
+3. Confirm. Without sign-in, you are connected.
+4. With palaia's sign-in on (it is whenever cloud access is on), the extension carries no key: the first time Claude Desktop uses palaia, a browser window opens. Sign in with your palaia account and choose **Allow**.
 
 ## Teach it to look things up and save things on its own
+
+The skill files are in your palaia dashboard: open **AI apps** and choose the app. **Install skill** has the main one, with **Copy the skill** and **Download SKILL.md**; **More skills** has the others. They are also in the palaia repository, under [`v3/clients/skills/`](https://github.com/byte5ai/palaia/tree/main/v3/clients/skills).
 
 Add it as a skill to your Claude account — Claude Desktop uses it too.
 
 1. Download SKILL.md and zip its folder (the folder name must match the skill's name).
 2. In claude.ai, open Customize → Skills, click + → Create skill → Upload a skill, and choose the zip.
-3. Claude Desktop picks it up with the same account — the memory itself still needs the bundle above.
+3. Claude Desktop picks it up with the same account — the memory itself still needs the extension.
 
 ## Check it worked
 

@@ -40,8 +40,8 @@ reads it.
 - You can keep more than one memory (work and personal, say) and decide
   which tools see which one.
 - A dashboard in your browser lets you look through what's been saved, invite
-  a new AI tool in, and decide how far your memory reaches — just this
-  device, or the internet too.
+  a new AI tool in, and decide how far your memory reaches — only devices
+  on your network or VPN, or AI apps on the internet too.
 
 Ready to try it? [Get palaia running](/onboarding/) — pick your platform,
 paste one thing, about five minutes start to finish. Or read

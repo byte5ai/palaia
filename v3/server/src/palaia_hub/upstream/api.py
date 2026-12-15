@@ -40,7 +40,8 @@ from ..gateway.config import CURATOR_PROFILE_PATH
 from ..gateway.dynamic import DynamicGateway
 from ..gateway.settings_bridge import persist_gateway_settings, snapshot_gateway_settings
 from .models import UpstreamConfig, UpstreamConflictError
-from .oauth_api import SignInStateOut, state_out
+from .oauth_api import SignInStateOut, refuse_unless_owner_for_sign_in, state_out
+from .oauth_protocol import same_address
 from .secrets import SecretStore, SecretStoreError, validate_secret_name
 from .service import UpstreamNotConfiguredError, UpstreamService
 
@@ -397,7 +398,9 @@ def build_upstreams_router(
         return _out(upstream.key)
 
     @router.patch("/api/gateway/upstreams/{key}", response_model=UpstreamOut)
-    async def update_upstream(key: str, body: UpdateUpstreamRequest) -> UpstreamOut:
+    async def update_upstream(
+        key: str, body: UpdateUpstreamRequest, request: Request
+    ) -> UpstreamOut:
         try:
             current = upstream_service.config(key)
         except UpstreamNotConfiguredError as exc:
@@ -414,10 +417,19 @@ def build_upstreams_router(
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         # SPEC-706: a sign-in belongs to the address it was made for. A new
         # address drops it before anything is sent there; the owner signs in
-        # again, and the answer's `sign_in` says so.
+        # again, and the answer's `sign_in` says so. Only the owner may do
+        # that. Another spelling of the same address (the host's case, the
+        # default port written out) is no new address.
         sign_in_removed = False
         oauth = upstream_service.oauth
-        if oauth is not None and current.oauth is not None and updated.url != current.url:
+        address_changes = updated.url != current.url and not (
+            updated.url is not None
+            and current.url is not None
+            and same_address(updated.url, current.url)
+        )
+        if address_changes:
+            refuse_unless_owner_for_sign_in(request, oauth, key)
+        if oauth is not None and current.oauth is not None and address_changes:
             sign_in_removed = oauth.address_changed(key)
         try:
             await dynamic_gateway.register_upstream(updated)
@@ -457,11 +469,13 @@ def build_upstreams_router(
         return _out(key)
 
     @router.delete("/api/gateway/upstreams/{key}", status_code=204)
-    async def disconnect_upstream(key: str) -> None:
+    async def disconnect_upstream(key: str, request: Request) -> None:
         try:
             upstream_service.config(key)
         except UpstreamNotConfiguredError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
+        # Removing it ends its sign-in: the owner's step, like signing out.
+        refuse_unless_owner_for_sign_in(request, upstream_service.oauth, key)
         await dynamic_gateway.remove_upstream(key)
         await upstream_service.unregister(key)
         _persist()

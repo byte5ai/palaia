@@ -19,7 +19,11 @@ from signed_in_owner import SignedInOwner
 from palaia_hub.config import config_file_path, load_config
 from palaia_hub.serve import ProductionApp, build_production_app
 from palaia_hub.upstream.oauth import ADDRESS_CHANGED_DETAIL, CALLBACK_PATH
-from palaia_hub.upstream.oauth_api import CALLBACK_OWNER_ONLY_DETAIL, OWNER_ONLY_SIGN_IN_DETAIL
+from palaia_hub.upstream.oauth_api import (
+    CALLBACK_OWNER_ONLY_DETAIL,
+    OWNER_ONLY_SIGN_IN_DETAIL,
+    OWNER_ONLY_SIGNED_IN_SERVER_DETAIL,
+)
 from palaia_hub.vault import VaultRegistry
 
 from .oauth_fixture import READ_SCOPE, OAuthFixture, query_of, serve_oauth_fixture
@@ -360,3 +364,110 @@ async def test_a_changed_address_never_receives_the_sign_in(
         assert body["up"] is False
         assert not [a for a in other.mcp_authorizations if a]
         assert store.oauth_issuers("notes", "tokens") == []
+
+
+async def test_another_spelling_of_the_address_keeps_the_sign_in(
+    tmp_path: Path, fixture: OAuthFixture
+) -> None:
+    """An escaped letter in the path is the same address (so are the case
+    of the host and a default port written out, which this fixture's
+    numeric loopback address cannot show): only a real change of resource
+    ends the sign-in."""
+    production = await _hub(tmp_path)
+    oauth = production.upstream_service.oauth
+    assert oauth is not None
+    respelled = fixture.mcp_url.replace("/mcp", "/%6Dcp")
+    async with _running(production) as http:
+        await http.post("/api/gateway/upstreams", json=_connect_body(fixture.mcp_url))
+        await _signed_in(http, fixture)
+
+        edited = await http.patch("/api/gateway/upstreams/notes", json={"url": respelled})
+
+        assert edited.status_code == 200, edited.text
+        assert edited.json()["sign_in"]["state"] == "signed_in"
+        assert edited.json()["up"] is True, edited.json()["status"]
+        assert oauth.is_signed_in("notes")
+
+
+async def test_without_an_owner_session_a_signed_in_add_on_keeps_its_address_and_stays(
+    tmp_path: Path, fixture: OAuthFixture
+) -> None:
+    """Changing the address of an add-on palaia keeps a sign-in (or a
+    client) for, removing it and uninstalling it end that sign-in: the
+    owner's step, like signing out. Others keep today's open routes."""
+    production = await _hub(tmp_path)
+    oauth = production.upstream_service.oauth
+    assert oauth is not None
+    entry = {
+        "id": "acme.notes",
+        "name": "Notes",
+        "one_liner": "A server that wants a sign-in.",
+        "kind": "remote",
+        "source": {"type": "url", "value": fixture.mcp_url},
+        "maintainer": "tests",
+    }
+    async with (
+        serve_oauth_fixture() as other,
+        _running(production) as http,
+        _anonymous(production) as anyone,
+    ):
+        # A client the owner entered is enough: it may carry a client secret.
+        await http.post("/api/gateway/upstreams", json=_connect_body(fixture.mcp_url))
+        fixture.clients["owner-client"] = [oauth.redirect_uri()[0]]
+        put = await http.put(
+            "/api/gateway/upstreams/notes/sign-in/client", json={"client_id": "owner-client"}
+        )
+        assert put.status_code == 200, put.text
+        moved = await anyone.patch("/api/gateway/upstreams/notes", json={"url": other.mcp_url})
+        assert moved.status_code == 403, moved.text
+        assert moved.json()["detail"] == OWNER_ONLY_SIGNED_IN_SERVER_DETAIL
+
+        await _signed_in(http, fixture)
+        moved = await anyone.patch("/api/gateway/upstreams/notes", json={"url": other.mcp_url})
+        assert moved.status_code == 403
+        removed = await anyone.delete("/api/gateway/upstreams/notes")
+        assert removed.status_code == 403
+        assert removed.json()["detail"] == OWNER_ONLY_SIGNED_IN_SERVER_DETAIL
+        assert oauth.state("notes").state == "signed_in"
+        assert production.upstream_service.config("notes").url == fixture.mcp_url
+        # What does not touch the sign-in stays open.
+        renamed = await anyone.patch(
+            "/api/gateway/upstreams/notes", json={"display_name": "My notes"}
+        )
+        assert renamed.status_code == 200, renamed.text
+        assert oauth.state("notes").state == "signed_in"
+
+        # An installed add-on with a sign-in is uninstalled by the owner only.
+        assert (await http.post("/api/market/manual", json=entry)).status_code == 201
+        consent = (await http.post("/api/market/entry/acme.notes/consent", json={})).json()
+        installed = await http.post(
+            "/api/market/entry/acme.notes/install",
+            json={"consent_token": consent["token"], "profiles": ["default"]},
+        )
+        assert installed.status_code == 200, installed.text
+        key = installed.json()["upstream_key"]
+        started = (
+            await http.post(f"/api/gateway/upstreams/{key}/sign-in/start", json={"scopes": []})
+        ).json()
+        landing = await fixture.browser(started["authorization_url"])
+        done = await http.post(
+            f"/api/gateway/upstreams/{key}/sign-in/complete", json={"address": landing}
+        )
+        assert done.status_code == 200, done.text
+        refused = await anyone.delete(f"/api/market/installed/{key}")
+        assert refused.status_code == 403, refused.text
+        assert refused.json()["detail"] == OWNER_ONLY_SIGNED_IN_SERVER_DETAIL
+        assert oauth.is_signed_in(key)
+        assert (await http.delete(f"/api/market/installed/{key}")).status_code == 204
+        assert not oauth.holds_sign_in(key)
+
+        # The owner may still do all of it.
+        assert (await http.delete("/api/gateway/upstreams/notes")).status_code == 204
+
+        # A server without any sign-in stays as open as before.
+        body = _connect_body(other.mcp_url)
+        del body["upstream"]["oauth"]  # type: ignore[attr-defined]
+        assert (await http.post("/api/gateway/upstreams", json=body)).status_code == 200
+        moved = await anyone.patch("/api/gateway/upstreams/notes", json={"url": fixture.mcp_url})
+        assert moved.status_code == 200, moved.text
+        assert (await anyone.delete("/api/gateway/upstreams/notes")).status_code == 204

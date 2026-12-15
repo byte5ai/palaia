@@ -83,6 +83,15 @@ export const SKILLS: SkillPackage[] = [
   ),
 ];
 
+/** Issue 1053: where the skill files come from, for the docs site's connect
+ * pages (Markdown). The dashboard shows the files right next to the steps,
+ * under these labels (`components/SkillPanel.tsx`). */
+export const SKILL_FILES_WHERE =
+  "The skill files are in your palaia dashboard: open **AI apps** and choose the app. " +
+  "**Install skill** has the main one, with **Copy the skill** and **Download SKILL.md**; " +
+  "**More skills** has the others. They are also in the palaia repository, under " +
+  "[`v3/clients/skills/`](https://github.com/byte5ai/palaia/tree/main/v3/clients/skills).";
+
 export function skillBySlug(slug: string): SkillPackage | undefined {
   return SKILLS.find((skill) => skill.slug === slug);
 }
@@ -125,7 +134,7 @@ const SKILL_SUPPORT: Record<string, SkillSupport> = {
         "Add it as a skill to your Claude account — Claude Desktop uses it too.",
       steps: [
         ...CLAUDE_APP_SKILLS_STEPS,
-        "Claude Desktop picks it up with the same account — the memory itself still needs the bundle above.",
+        "Claude Desktop picks it up with the same account — the memory itself still needs the extension.",
       ],
     },
   },
@@ -135,7 +144,7 @@ const SKILL_SUPPORT: Record<string, SkillSupport> = {
       headline: "Add it as a skill to your Claude account.",
       steps: [
         ...CLAUDE_APP_SKILLS_STEPS,
-        "It then applies to web, desktop, mobile and Cowork — the memory itself still needs the connector below.",
+        "It then applies to web, desktop, mobile and Cowork — the memory itself still needs the connector.",
       ],
     },
   },
@@ -158,7 +167,7 @@ const SKILL_SUPPORT: Record<string, SkillSupport> = {
       steps: [
         "Save SKILL.md into a folder named after the skill.",
         "Add it to the plugin directory ChatGPT and Codex share.",
-        "Write access to the memory itself is plan-gated — see the connector note for this client.",
+        "The memory itself still needs the connector, and saving notes through it depends on your ChatGPT plan.",
       ],
     },
   },

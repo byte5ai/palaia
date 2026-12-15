@@ -519,12 +519,18 @@ def _git_maintenance_paused(git_dir: Path) -> Iterator[None]:
                     pidfile.unlink()
 
 
-def _add_tree(tar: tarfile.TarFile, home: Path) -> None:
+def _add_tree(tar: tarfile.TarFile, home: Path, *, plain: bool = False) -> None:
+    """Add the whole of ``home`` to ``tar``.
+
+    ``plain``: ``tar`` is the archive itself, unencrypted. Then the
+    snapshot of each store that keeps credentials or sign-ins is checked
+    before it goes in (:func:`_refuse_plain_snapshot`).
+    """
     sqlite_bases: set[Path] = set()
     with contextlib.closing(_sorted_walk(home)) as walk:
         for path in walk:
             try:
-                _add_member(tar, home, path, sqlite_bases)
+                _add_member(tar, home, path, sqlite_bases, plain=plain)
             except OSError as exc:
                 # Any file or folder that cannot be read fails the archive,
                 # never leaves it out: the archive must hold the whole home.
@@ -533,7 +539,9 @@ def _add_tree(tar: tarfile.TarFile, home: Path) -> None:
                 ) from exc
 
 
-def _add_member(tar: tarfile.TarFile, home: Path, path: Path, sqlite_bases: set[Path]) -> None:
+def _add_member(
+    tar: tarfile.TarFile, home: Path, path: Path, sqlite_bases: set[Path], *, plain: bool = False
+) -> None:
     """Add ``path`` as a folder or a regular file, never as anything else.
 
     A file with a second name (a hard link) is stored whole under each
@@ -559,7 +567,66 @@ def _add_member(tar: tarfile.TarFile, home: Path, path: Path, sqlite_bases: set[
         logger.warning("left %s out of the backup: it is not a regular file", rel_posix)
         return
     with handle:
-        _add_file(tar, home, path, rel_posix, handle, sqlite_bases)
+        _add_file(tar, home, path, rel_posix, handle, sqlite_bases, plain=plain)
+
+
+#: The stores whose rows oblige every archive to be encrypted, and their
+#: tables: :func:`palaia_hub.backup_check.credentials_stored` reads the same.
+_CREDENTIAL_TABLES: dict[str, tuple[str, ...]] = {
+    backup_check.SECRETS_DB_NAME: (
+        backup_check.CREDENTIAL_VALUES_TABLE,
+        backup_check.UPSTREAM_OAUTH_TABLE,
+    ),
+    backup_check.CREDENTIALS_DB_NAME: (backup_check.CREDENTIALS_TABLE,),
+}
+
+
+def _snapshot_holds_credentials(data: bytes, tables: tuple[str, ...]) -> bool:
+    """Whether the serialized database ``data`` holds a row in one of
+    ``tables``. A table that does not exist holds none; a snapshot that
+    cannot be read counts as holding one."""
+    if len(data) >= 20 and data[18:20] == b"\x02\x02":
+        # A WAL database's header (file format bytes 18-19) cannot be opened
+        # in memory; read as rollback-journal, its pages are the same.
+        data = data[:18] + b"\x01\x01" + data[20:]
+    conn = sqlite3.connect(":memory:")
+    try:
+        conn.deserialize(data)
+        for table in tables:
+            try:
+                row = conn.execute(f"SELECT 1 FROM {table} LIMIT 1").fetchone()  # noqa: S608 - fixed names
+            except sqlite3.OperationalError as exc:
+                if "no such table" in str(exc):
+                    continue
+                return True
+            if row is not None:
+                return True
+        return False
+    except sqlite3.Error:
+        return True
+    finally:
+        conn.close()
+
+
+def _refuse_plain_snapshot(rel_posix: str, data: bytes) -> None:
+    """Refuse a plain archive whose snapshot of a credential store holds a
+    credential or a sign-in.
+
+    The plan and :func:`~palaia_hub.backup_crypto.plain_archive_lease`
+    decide on the stores as they were when the archive started; a sign-in
+    to an outside server (SPEC-706) can be stored after that and before its
+    store is read here. The snapshot is what goes into the archive, so it
+    decides last.
+    """
+    tables = _CREDENTIAL_TABLES.get(rel_posix)
+    if tables is None or not _snapshot_holds_credentials(data, tables):
+        return
+    raise BackupError(
+        "a credential or a sign-in to an outside server was stored while this backup "
+        "without a password was being written, so palaia stopped it: it would carry "
+        "that unencrypted. Fix: set a backup password in the dashboard (Settings › "
+        "Backups), then start the backup again."
+    )
 
 
 def _add_file(
@@ -569,9 +636,13 @@ def _add_file(
     rel_posix: str,
     handle: BinaryIO,
     sqlite_bases: set[Path],
+    *,
+    plain: bool = False,
 ) -> None:
     if _looks_like_sqlite(handle):
         data = _snapshot_sqlite(path)
+        if plain:
+            _refuse_plain_snapshot(rel_posix, data)
         # The live file's owner, like every other member: a restore that
         # keeps ownership (tar run as root, the documented way) must hand
         # the database back to the user palaia runs as, not to root.
@@ -817,7 +888,7 @@ def _build_in_thread(
             stack.callback(readback.close)
             out = _Tee(writer, readback)
             with tarfile.open(fileobj=out, mode="w|gz") as tar:  # type: ignore[call-overload]
-                _add_tree(tar, home)
+                _add_tree(tar, home, plain=leased)
             # Before the last piece goes out: an archive the reader refuses
             # never reaches its end, encrypted or not.
             readback.finish()

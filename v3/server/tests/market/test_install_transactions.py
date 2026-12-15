@@ -86,16 +86,17 @@ def _fail_write(
 
         monkeypatch.setattr(state_fs, "write_file", write_file)
         return calls
-    real = module.atomic_write_text
+    # ``config.yaml``: every write of it goes through ``_write_config``.
+    assert module is patch_module
+    real = patch_module._write_config
 
-    def write(path: Path, text: str) -> bytes:
+    def write(path: Path, text: str) -> None:
         calls[0] += 1
         if at <= calls[0] < at + times:
             raise ENOSPC
-        result: bytes = real(path, text)
-        return result
+        real(path, text)
 
-    monkeypatch.setattr(module, "atomic_write_text", write)
+    monkeypatch.setattr(patch_module, "_write_config", write)
     return calls
 
 

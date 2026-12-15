@@ -86,7 +86,7 @@ from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, HTTPException, WebSocket
+from fastapi import APIRouter, HTTPException, Request, WebSocket
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from ..config import HubConfig, config_file_path
@@ -106,7 +106,7 @@ from ..upstream.models import (
     UpstreamConflictError,
     UpstreamOAuthConfig,
 )
-from ..upstream.oauth_api import SignInStateOut, state_out
+from ..upstream.oauth_api import SignInStateOut, refuse_unless_owner_for_sign_in, state_out
 from ..upstream.secrets import SecretStore, SecretStoreError, validate_secret_name
 from ..upstream.service import UpstreamNotConfiguredError, UpstreamService
 from .curated import CuratedIndexResult
@@ -2074,7 +2074,10 @@ def build_market_install_router(service: InstallService) -> APIRouter:
         return await service.check_updates()
 
     @router.delete("/installed/{upstream_key}", status_code=204)
-    async def uninstall_installed(upstream_key: str) -> None:
+    async def uninstall_installed(upstream_key: str, request: Request) -> None:
+        # Uninstalling ends the add-on's sign-in: the owner's step, like
+        # signing out (SPEC-706).
+        refuse_unless_owner_for_sign_in(request, service.upstream_service.oauth, upstream_key)
         await service.uninstall(upstream_key)
 
     @router.websocket("/installed/{upstream_key}/screen")

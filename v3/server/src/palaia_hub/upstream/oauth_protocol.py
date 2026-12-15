@@ -52,6 +52,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import httpx
 
+from ..credentials.paths import canonical_path, is_plain
 from ..security.bounded_fetch import ResponseTooLargeError, get_bounded
 
 #: How long one discovery or registration request may take.
@@ -237,6 +238,76 @@ def _origin(url: str) -> tuple[str, str, int | None]:
     return parts.scheme.lower(), (parts.hostname or "").lower(), port
 
 
+def _canonical(path: str) -> str:
+    """``path`` in one spelling (RFC 3986 section 6.2.2), or as it is when
+    it is not plain: :func:`canonical_path` would resolve its dot segments."""
+    if not is_plain(path or "/"):
+        return path
+    try:
+        return canonical_path(path or "/")
+    except ValueError:
+        return path
+
+
+def is_unambiguous_path(url: str) -> bool:
+    """Whether the path of ``url`` means the same to every server on its way.
+
+    No dot segment, raw or percent-encoded, no empty segment, no encoded
+    slash and no backslash (the credential gateway's rule, SPEC-705): a
+    reverse proxy that resolves ``/mcp/%2e%2e/admin`` would otherwise hand
+    a request whose text starts with ``/mcp`` to another service.
+    """
+    try:
+        # The bytes on the request line, as they are: an escaped dot is
+        # what a proxy might resolve (``is_plain`` decodes it to look).
+        raw = httpx.URL(url).raw_path.decode("ascii").partition("?")[0]
+        return is_plain(raw or "/")
+    except (httpx.InvalidURL, UnicodeDecodeError, ValueError):
+        return False
+
+
+def host_header_matches(url: str, host: str) -> bool:
+    """Whether a ``Host`` header names the host and port of ``url``.
+
+    A ``Host`` header set on a request goes with it unchanged; a reverse
+    proxy that routes by it would deliver the request to whatever virtual
+    host it names, whatever the address says.
+    """
+    try:
+        parts = urlsplit("//" + host.strip())
+        port = parts.port
+        if parts.path or parts.query or parts.fragment or parts.username is not None:
+            return False
+        scheme, url_host, url_port = _origin(url)
+    except ValueError:
+        return False
+    if port is None:
+        port = 443 if scheme == "https" else 80 if scheme == "http" else None
+    return (parts.hostname or "").lower() == url_host and port == url_port
+
+
+def same_address(first: str, second: str) -> bool:
+    """Whether two server addresses name the same resource.
+
+    The case of scheme and host, a default port written out and an escaped
+    unreserved character in the path do not count (RFC 3986 section 6.2.2);
+    every other difference does.
+    """
+    if first == second:
+        return True
+    try:
+        a, b = urlsplit(first), urlsplit(second)
+        return (
+            _origin(first) == _origin(second)
+            and _canonical(a.path) == _canonical(b.path)
+            and a.query == b.query
+            and a.fragment == b.fragment
+            and (a.username, a.password) == (b.username, b.password)
+        )
+    except ValueError:
+        return False
+
+
 def resource_matches(resource: str, server_url: str) -> bool:
     """Whether a metadata document's ``resource`` names ``server_url``.
 
@@ -245,14 +316,16 @@ def resource_matches(resource: str, server_url: str) -> bool:
     server's path on a segment boundary (``https://a.example`` for
     ``https://a.example/mcp``), which servers publish when one resource
     covers several endpoints. Anything on another origin is refused
-    (impersonation, RFC 9728 section 7.3).
+    (impersonation, RFC 9728 section 7.3). Paths are compared in one
+    spelling (:func:`~palaia_hub.credentials.paths.canonical_path`), as
+    :func:`same_address` does.
     """
     if resource == server_url:
         return True
     if _origin(resource) != _origin(server_url) or urlsplit(resource).query:
         return False
-    base = urlsplit(resource).path.rstrip("/")
-    path = urlsplit(server_url).path.rstrip("/")
+    base = _canonical(urlsplit(resource).path).rstrip("/")
+    path = _canonical(urlsplit(server_url).path).rstrip("/")
     return base == "" or path == base or path.startswith(base + "/")
 
 
@@ -894,12 +967,15 @@ __all__ = [
     "encode",
     "exchange_code",
     "fetch_challenge",
+    "host_header_matches",
     "is_loopback_host",
+    "is_unambiguous_path",
     "parse_challenge",
     "pkce_pair",
     "refresh",
     "register_client",
     "resource_matches",
+    "same_address",
     "secret_auth_method",
     "server_from_json",
     "server_to_json",

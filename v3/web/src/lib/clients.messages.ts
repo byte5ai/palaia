@@ -68,6 +68,10 @@ export const clientMessages = defineMessages("clients", {
       "Code-Tab der Claude-App öffnest du mit „Terminal“ (Ctrl+`) eins. Dort steht „command " +
       "not found: claude“? Dann installier zuerst Claude Code fürs Terminal: " +
       "code.claude.com/docs/en/setup",
+    codexTokenEnv:
+      "Die export-Zeile setzt den Schlüssel nur in diesem Terminal, und Codex liest ihn bei " +
+      "jedem Start. Trag die Zeile auch in die Startdatei deiner Shell ein (zum Beispiel " +
+      "~/.zshrc oder ~/.bashrc), sonst verliert Codex die Verbindung im nächsten Terminal.",
     claudeCodeEarlierFolder:
       "palaia schon einmal nur für einen Ordner zu Claude Code hinzugefügt? Füg das einmal auch " +
       "in diesem Ordner ein, sonst nutzt Claude Code dort weiter die alte Einrichtung.",

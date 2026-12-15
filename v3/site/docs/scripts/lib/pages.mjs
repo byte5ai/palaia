@@ -16,7 +16,7 @@ export async function buildGeneratedPages() {
     const support = catalog.skillSupportFor(client.id);
     pages.set(
       path.join(CLIENTS_DIR, `${slugFor(client)}.md`),
-      renderClientPage(client, support, catalog.signInAddress),
+      renderClientPage(client, support, catalog),
     );
   }
   return pages;

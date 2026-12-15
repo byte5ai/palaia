@@ -9,14 +9,14 @@ Time: about one command · 1 min.
 
 ## Copy one line
 
-Paste this into a terminal where the tool is already set up. It adds the connection; nothing else changes.
+In LM Studio, open `mcp.json` (Program › mcp.json) and add the `palaia` entry inside its `mcpServers` section.
 
-```bash
+```text
 # LM Studio → Program → mcp.json
 {"mcpServers": {"palaia": {"type": "streamable-http", "url": "http://palaia.local:8420/mcp/default", "headers": {"Authorization": "Bearer <paste-your-token>"}}}}
 ```
 
-Replace `<paste-your-token>` with the key the dashboard shows when you click **Create access key** on its connect page — it is shown once, so copy it then. Every request needs it; without it the hub turns the tool away.
+Replace `<paste-your-token>` with the key the dashboard shows when you click **Create access key** on its **AI apps** page — it is shown once, so copy it then. Every request needs it; without it the hub turns the tool away. Replace `http://palaia.local:8420` with your hub's address, the one you open the dashboard at (often `http://palaia` after an install with `get.palaia.ai`). Or copy the line from the **AI apps** page, which has both filled in.
 
 ## Or just ask it
 
@@ -29,11 +29,11 @@ Send the header "Authorization: Bearer <paste-your-token>" with every request.
 Then run a test recall and tell me what you found.
 ```
 
-Same here: replace `<paste-your-token>` with your key.
+Same here: replace `<paste-your-token>` with your key and the address with your hub's.
 
 ## Or save a file
 
-Some setups read this from a file instead of a command. Save it as `palaia-lmstudio-mcp.json`:
+This is a complete `mcp.json` with only palaia in it. Use it only if that file holds nothing else yet: saved there, it replaces everything in it. Otherwise add the entry above to the file you have.
 
 ```json
 {
@@ -50,7 +50,7 @@ Some setups read this from a file instead of a command. Save it as `palaia-lmstu
 
 ```
 
-Same here: replace `<paste-your-token>` with your key.
+Same here: replace `<paste-your-token>` with your key and the address with your hub's.
 
 ## Teach it to look things up and save things on its own
 

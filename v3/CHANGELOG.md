@@ -39,6 +39,12 @@ channel.
 - **Your sign-in to a tool reaches only that tool.** palaia sends it only
   to the address you signed in for, and only over HTTPS. Changing a tool's
   address removes its sign-in; you sign in again. (#1050)
+- **A sign-in to a tool reaches no other service on the way.** palaia no
+  longer sends it to an address a server in between could read as another
+  one, or with a Host header that names another site. Writing the same
+  address differently, in capitals or with `:443`, keeps the sign-in. A
+  request begun before you signed in again or signed out never uses the
+  new sign-in and never brings the old one back. (#1044)
 - **Your own add-on catalog adds to palaia's add-ons.** A signed catalog
   you configured used to replace them, so Finance could not be found;
   both are listed now. (#931)
@@ -83,6 +89,10 @@ channel.
 - **Only you can sign palaia in to a tool or out of it.** Like managing
   keys, signing in, choosing the client and signing out need you signed in
   to the dashboard, also on your own network. (#1050)
+- **Only you can move or remove a tool you signed in to.** Changing its
+  address, removing it or uninstalling it ends your sign-in there, so it
+  needs you signed in to the dashboard too. Tools without a sign-in work as
+  before. (#1044)
 - **Fixed:** without dashboard sign-in, a malformed request to an owner-only
   page was answered "invalid" instead of "not allowed". (#954)
 
@@ -227,6 +237,9 @@ channel.
   Without a backup password palaia writes no backup that would carry it,
   and a fresh start stops before it deletes anything. Set one in
   Settings › Backups. (#1050)
+- **A first sign-in made while a backup runs stops that backup.** Without
+  a backup password, palaia checks what goes into the archive and stops
+  instead of writing the sign-in unencrypted. (#1044)
 - **A restore cut off midway is finished, never left half done.** A
   `palaia restore --replace` that is killed or loses power while it moves
   files keeps a journal; the next restore or start of palaia completes it,
@@ -271,6 +284,13 @@ channel.
   of `config.yaml` or of the list of installed add-ons is removed at the
   next start, and a backup whose archive is complete no longer reports a
   failure only because a leftover could not be removed. (#981)
+
+### AI apps
+
+- **Codex keeps its key after the terminal closes.** AI apps › ChatGPT
+  desktop / Codex › Codex CLI now says to add the `export PALAIA_TOKEN`
+  line to your shell's startup file, since Codex reads it at every start.
+  (#1053)
 
 ### Memory & search
 
