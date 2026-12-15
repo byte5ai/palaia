@@ -196,6 +196,17 @@ capability a user would notice.
   only a tool uses works for it again. (#986, #987)
 
 
+### Devices
+
+- **A computer's sign-in link always leads to your own dashboard.** palaia
+  builds it only from an address you opened the dashboard at yourself, never
+  from what the computer sent; when it knows none, the computer tells you to
+  confirm the code under Settings › Devices. (#940)
+- **One network can no longer block everyone else's sign-ins.** At most
+  three sign-ins from one network wait at a time. (#935)
+- **The "Add a device" lines are safe to paste whatever your address
+  contains.** The address is quoted for the shell. (#941)
+
 ## 3.0.0-rc16 — 2026-12-12 (release candidate)
 
 Keep the API keys your AI apps and scripts need in palaia, which adds them

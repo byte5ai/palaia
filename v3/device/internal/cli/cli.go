@@ -163,11 +163,19 @@ func signin(ctx context.Context, args []string, stdout, stderr io.Writer) error 
 		return err
 	}
 	link := orDefault(auth.VerificationURIComplete, auth.VerificationURI)
-	fmt.Fprintf(stdout, "To sign in this device, open this page and approve %q:\n\n  %s\n\n", *name, link)
-	fmt.Fprintf(stdout, "Or open %s and enter the code %s\n", auth.VerificationURI, auth.UserCode)
-	fmt.Fprintf(stdout, "The code works once and expires in %d minutes.\n\n", max(auth.ExpiresIn/60, 1))
-	if openBrowser(link) {
-		fmt.Fprintln(stdout, "Your browser should now show the page.")
+	if link == "" {
+		// The hub knows no address of its dashboard it can trust (it never
+		// takes one from this request): confirm the code there by hand.
+		msg := orDefault(auth.Message, "Open your palaia dashboard, go to Settings › Devices and confirm the code "+auth.UserCode+".")
+		fmt.Fprintf(stdout, "To sign in this device as %q: %s\n", *name, msg)
+		fmt.Fprintf(stdout, "The code works once and expires in %d minutes.\n\n", max(auth.ExpiresIn/60, 1))
+	} else {
+		fmt.Fprintf(stdout, "To sign in this device, open this page and approve %q:\n\n  %s\n\n", *name, link)
+		fmt.Fprintf(stdout, "Or open %s and enter the code %s\n", auth.VerificationURI, auth.UserCode)
+		fmt.Fprintf(stdout, "The code works once and expires in %d minutes.\n\n", max(auth.ExpiresIn/60, 1))
+		if openBrowser(link) {
+			fmt.Fprintln(stdout, "Your browser should now show the page.")
+		}
 	}
 	fmt.Fprintln(stdout, "Waiting for your approval …")
 	tok, err := poll(ctx, c, auth)

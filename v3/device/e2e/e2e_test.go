@@ -97,7 +97,7 @@ func (d *device) cmd(args ...string) *exec.Cmd {
 	return c
 }
 
-var codeRE = regexp.MustCompile(`enter the code ([A-Z0-9]{4}-[A-Z0-9]{4})`)
+var codeRE = regexp.MustCompile(`(?:enter|confirm) the code ([A-Z0-9]{4}-[A-Z0-9]{4})`)
 
 func (d *device) signin(t *testing.T, hub hubUnderTest) {
 	t.Helper()

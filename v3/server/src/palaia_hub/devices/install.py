@@ -34,9 +34,17 @@ def sh_quote(value: str) -> str:
     return "'" + value.replace("'", "'\\''") + "'"
 
 
+#: Every character PowerShell reads as a single quote: ``'`` and the
+#: typographic ``‘ ’ ‚ ‛`` (its tokenizer's ``IsSingleQuote``). Each one
+#: inside the string is doubled, or it would end the string.
+_PS_SINGLE_QUOTES = ("'", "\u2018", "\u2019", "\u201a", "\u201b")
+
+
 def ps_quote(value: str) -> str:
     """``value`` as one single-quoted PowerShell string (no expansion)."""
-    return "'" + value.replace("'", "''").replace("’", "’’") + "'"
+    for quote in _PS_SINGLE_QUOTES:
+        value = value.replace(quote, quote * 2)
+    return "'" + value + "'"
 
 
 def _render(template: str, hub_url: str, version: str, quote: Callable[[str], str]) -> str:
@@ -61,13 +69,17 @@ def render_install_ps1(hub_url: str, version: str) -> str:
 
 
 def unix_line(hub_url: str) -> str:
-    """What "Add a device" shows for Linux and macOS."""
-    return f"curl -fsSL {hub_url}/gateway/v1/install.sh | sh"
+    """What "Add a device" shows for Linux and macOS.
+
+    The address is one quoted word: a character the shell reads (``;``,
+    ``$( )``, a space) cannot turn the line into another command (#941).
+    """
+    return f"curl -fsSL {sh_quote(hub_url + '/gateway/v1/install.sh')} | sh"
 
 
 def windows_line(hub_url: str) -> str:
-    """What "Add a device" shows for Windows."""
-    return f"irm {hub_url}/gateway/v1/install.ps1 | iex"
+    """What "Add a device" shows for Windows; the address quoted as in :func:`unix_line`."""
+    return f"irm {ps_quote(hub_url + '/gateway/v1/install.ps1')} | iex"
 
 
 __all__ = [
