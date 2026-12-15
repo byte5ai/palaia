@@ -19,6 +19,22 @@ capability a user would notice.
   optional. You approve each standalone post on your own device. The
   add-on cannot reply or change profiles. X charges for requests. (#1005)
 
+### Import
+
+- **A crafted note no longer holds palaia up.** A heading with a long run
+  of spaces, or many runs of backticks that never close, took minutes to
+  read in the note-app imports while the hub waited; both now take time
+  in step with the note's size. (#909)
+- **Logseq graphs with many referenced blocks stay small in memory.** The
+  import keeps only the short label a block reference shows, not each
+  block's text. (#913)
+- **A very large note cannot fill the server's disk during an import.**
+  The free space is checked for every piece of a note palaia sets aside,
+  not once per note. (#913)
+- **OpenViking links reach the right memory.** `ACME.md` and `acme.md`
+  are two memories, and each link reaches the one it names; a link in an
+  indented code block stays as written. (#913)
+
 ## 3.0.0-rc16 — 2026-12-12 (release candidate)
 
 Keep the API keys your AI apps and scripts need in palaia, which adds them
