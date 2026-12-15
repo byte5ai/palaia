@@ -375,6 +375,9 @@ export interface SignedInApp {
   profile: string | null;
   /** ISO 8601, UTC: when it finished signing in. */
   signed_in_at: string;
+  /** Issue #589, ISO 8601, UTC: its last request to this tool set; `null`
+   * until it makes one after signing in. */
+  last_used_at?: string | null;
   /** SPEC-703: whether the owner let this app manage palaia on this tool set. */
   manages_palaia?: boolean;
 }

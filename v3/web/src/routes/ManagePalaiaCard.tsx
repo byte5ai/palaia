@@ -11,6 +11,7 @@ import { Card, CardHeader } from "../components/Card";
 import { ConfirmDialog } from "../components/Dialog";
 import { useToast } from "../components/Toast";
 import { describeApiError } from "../lib/errors";
+import { exactTime, timeAgo } from "../lib/format";
 import type { ManageableConnection } from "./manageConnections";
 
 export function ManagePalaiaCard({ connections }: { connections: ManageableConnection[] }) {
@@ -60,6 +61,9 @@ export function ManagePalaiaCard({ connections }: { connections: ManageableConne
                 <th scope="col" className="table__secondary">
                   Tool set
                 </th>
+                <th scope="col" className="table__secondary">
+                  Last request
+                </th>
                 <th scope="col">May manage palaia</th>
                 <th scope="col">
                   <span className="sr-only">Action</span>
@@ -74,6 +78,12 @@ export function ManagePalaiaCard({ connections }: { connections: ManageableConne
                     <span className="t-meta"> · {connection.how}</span>
                   </th>
                   <td className="table__secondary t-muted">{connection.profile ?? "–"}</td>
+                  <td
+                    className="table__secondary t-meta"
+                    title={connection.lastUsed ? exactTime(connection.lastUsed) : undefined}
+                  >
+                    {connection.lastUsed ? timeAgo(connection.lastUsed) : "No request yet"}
+                  </td>
                   <td>{connection.manages ? "Yes" : "No"}</td>
                   <td className="table__action">
                     {connection.manages ? (
