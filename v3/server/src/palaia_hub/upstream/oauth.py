@@ -76,7 +76,9 @@ from .oauth_protocol import (
     discover,
     encode,
     exchange_code,
+    host_header_matches,
     is_loopback_host,
+    is_unambiguous_path,
     parse_challenge,
     pkce_pair,
     refresh,
@@ -227,6 +229,11 @@ class UpstreamOAuth:
         self._locks: dict[str, asyncio.Lock] = {}
         self._step_up: dict[str, tuple[str, ...]] = {}
         self._reasons: dict[str, str] = {}
+        #: Per server, which sign-in is current. A new sign-in, a sign-out,
+        #: a changed address, a lost sign-in and a removed server each move
+        #: it on; a request or renewal begun under an earlier one neither
+        #: sends nor stores a token (:meth:`access_token`).
+        self._generations: dict[str, int] = {}
         #: Called with a server's key when its sign-in changed during a
         #: request (lost, or more access asked for), so its status and
         #: mounts can follow. The owner's own steps (sign in, sign out) are
@@ -280,7 +287,14 @@ class UpstreamOAuth:
     def is_signed_in(self, key: str) -> bool:
         return self._load(key) is not None
 
-    def check_target(self, key: str, url: str) -> None:
+    def generation(self, key: str) -> int:
+        """Which sign-in of ``key`` is current; see :attr:`_generations`."""
+        return self._generations.get(key, 0)
+
+    def _next_generation(self, key: str) -> None:
+        self._generations[key] = self.generation(key) + 1
+
+    def check_target(self, key: str, url: str, *, host: str | None = None) -> None:
         """Refuse to send the sign-in of ``key`` to ``url`` unless ``url`` is
         the server it was made for.
 
@@ -289,6 +303,11 @@ class UpstreamOAuth:
         (:func:`~palaia_hub.upstream.oauth_protocol.resource_matches`). It
         travels over HTTPS only, plain HTTP only to a server on this machine.
         An address changed after the sign-in therefore never receives it.
+        A path a server on the way could read differently (a dot segment,
+        an encoded slash or dot, a backslash) is refused before that
+        comparison, and so is a ``host`` header (the request's ``Host``)
+        that names another host than ``url``: a reverse proxy would route
+        by it.
 
         Raises:
             SignInNeededError: ``url`` is not that server, or not HTTPS.
@@ -297,10 +316,22 @@ class UpstreamOAuth:
         if stored is None:
             return
         parts = urlsplit(url)
+        if host is not None and not host_header_matches(url, host):
+            logger.warning(
+                "did not send the sign-in of %r: its Host header %r is not the host of %s",
+                key,
+                host,
+                f"{parts.scheme}://{parts.netloc}",
+            )
+            raise SignInNeededError(
+                f"this add-on sets a Host header ({host}) that is not the host of its "
+                "address, so palaia does not send the sign-in. Remove the Host header "
+                "from the add-on's settings."
+            )
         secure = parts.scheme == "https" or (
             parts.scheme == "http" and is_loopback_host((parts.hostname or "").lower())
         )
-        if not secure or not resource_matches(stored.resource, url):
+        if not secure or not is_unambiguous_path(url) or not resource_matches(stored.resource, url):
             logger.warning(
                 "did not send the sign-in of %r to %s: it was made for %s",
                 key,
@@ -382,6 +413,7 @@ class UpstreamOAuth:
     def _lost(self, key: str, reason: str) -> None:
         """The sign-in of ``key`` no longer works: drop its tokens."""
         self._store.delete_oauth_records(key, record=TOKENS_RECORD)
+        self._next_generation(key)
         self._reasons[key] = reason
         self._step_up.pop(key, None)
         logger.warning("the sign-in to %r needs renewing: %s", key, reason)
@@ -462,7 +494,16 @@ class UpstreamOAuth:
 
     def remove_clients(self, key: str) -> int:
         """Forget every client of ``key`` (and with it, its sign-in)."""
+        self._next_generation(key)
         return self._store.delete_oauth_records(key)
+
+    def holds_sign_in(self, key: str) -> bool:
+        """Whether anything of a sign-in is kept for ``key``: its tokens or a
+        client (one the owner entered may carry a client secret)."""
+        return bool(
+            self._store.oauth_issuers(key, TOKENS_RECORD)
+            or self._store.oauth_issuers(key, CLIENT_RECORD)
+        )
 
     async def start(self, key: str, server_url: str, *, scopes: Sequence[str]) -> SignInStart:
         """Prepare a sign-in: discovery, registration, PKCE, ``state``."""
@@ -619,6 +660,7 @@ class UpstreamOAuth:
                 requested=flow.scopes,
             ),
         )
+        self._next_generation(flow.key)
         self._step_up.pop(flow.key, None)
         self._reasons.pop(flow.key, None)
         logger.info("signed in to %r at %s", flow.key, flow.server.issuer)
@@ -627,6 +669,7 @@ class UpstreamOAuth:
     def sign_out(self, key: str) -> bool:
         """Drop the tokens of ``key``; its client registration is kept."""
         removed = self._store.delete_oauth_records(key, record=TOKENS_RECORD) > 0
+        self._next_generation(key)
         self._step_up.pop(key, None)
         self._reasons[key] = "Signed out."
         return removed
@@ -638,6 +681,7 @@ class UpstreamOAuth:
         owner entered is kept: it is bound to its authorization server, not
         to the address. Whether a sign-in was dropped."""
         signed_in = self._store.delete_oauth_records(key, record=TOKENS_RECORD) > 0
+        self._next_generation(key)
         for issuer, _when in self._store.oauth_issuers(key, CLIENT_RECORD):
             registration = self._registration(key, issuer)
             if registration is None or registration.source != "pre-registered":
@@ -654,6 +698,7 @@ class UpstreamOAuth:
     def forget(self, key: str) -> None:
         """The server is gone: drop everything kept for it."""
         self._store.delete_oauth_records(key)
+        self._next_generation(key)
         self._step_up.pop(key, None)
         self._reasons.pop(key, None)
         for state, flow in list(self._flows.items()):
@@ -673,20 +718,33 @@ class UpstreamOAuth:
             tokens.expires_at is None or tokens.expires_at - EXPIRY_MARGIN_SECONDS > self._clock()
         )
 
-    async def access_token(self, key: str) -> str:
+    def _same_sign_in(self, key: str, generation: int | None) -> None:
+        """Raise unless ``generation`` (``None``: any) is the current one."""
+        if generation is not None and generation != self.generation(key):
+            raise SignInNeededError(
+                "the sign-in of this add-on changed while the request was under way; "
+                "palaia did not send it."
+            )
+
+    async def access_token(self, key: str, *, generation: int | None = None) -> str:
         """A usable access token for ``key``, refreshed if it is about to expire.
 
+        ``generation``: the sign-in the caller checked its address against
+        (:meth:`generation`); a token of any other is never returned.
+
         Raises:
-            SignInNeededError: nothing usable is stored, or the refresh was
-                refused.
+            SignInNeededError: nothing usable is stored, the refresh was
+                refused, or the sign-in is no longer ``generation``.
             SignInUnavailableError: the refresh could not reach the server.
         """
+        self._same_sign_in(key, generation)
         stored = self._load(key)
         if stored is None:
             raise SignInNeededError(self._reasons.get(key, "not signed in"))
         if self._fresh(stored.tokens):
             return stored.tokens.access_token
         async with self._lock(key):
+            self._same_sign_in(key, generation)
             stored = self._load(key)
             if stored is None:
                 raise SignInNeededError(self._reasons.get(key, "not signed in"))
@@ -694,9 +752,15 @@ class UpstreamOAuth:
                 return stored.tokens.access_token
             return await self._refresh(key, stored)
 
-    async def after_unauthorized(self, key: str, used: str) -> str:
-        """The server refused ``used`` with ``401``: a refreshed token, or raise."""
+    async def after_unauthorized(
+        self, key: str, used: str, *, generation: int | None = None
+    ) -> str:
+        """The server refused ``used`` with ``401``: a refreshed token, or raise.
+
+        ``generation`` as in :meth:`access_token`: a sign-in made since
+        ``used`` was sent is never sent to the address ``used`` went to."""
         async with self._lock(key):
+            self._same_sign_in(key, generation)
             stored = self._load(key)
             if stored is None:
                 raise SignInNeededError(self._reasons.get(key, "not signed in"))
@@ -705,7 +769,11 @@ class UpstreamOAuth:
             return await self._refresh(key, stored)
 
     async def _refresh(self, key: str, stored: _Stored) -> str:
-        """Caller holds the lock of ``key``."""
+        """Caller holds the lock of ``key``. The renewed tokens are kept and
+        returned only if the sign-in is still the one ``stored`` was read
+        from: a sign-out, new sign-in or changed address during the request
+        to the token address must not bring the old sign-in back."""
+        generation = self.generation(key)
         registration = self._registration(key, stored.issuer)
         if stored.tokens.refresh_token is None or registration is None:
             self._lost(key, "The sign-in expired and the server gave no way to renew it.")
@@ -722,12 +790,19 @@ class UpstreamOAuth:
                     now=self._clock(),
                 )
         except RefreshRejectedError as exc:
-            self._lost(key, str(exc))
+            if generation == self.generation(key):
+                self._lost(key, str(exc))
             raise SignInNeededError(str(exc)) from exc
         except (OAuthError, TimeoutError) as exc:
             detail = str(exc) or "the token address did not answer in time"
             logger.warning("refreshing the sign-in to %r failed for now: %s", key, detail)
             raise SignInUnavailableError(detail) from exc
+        if generation != self.generation(key):
+            logger.info("dropped a renewed sign-in of %r: the sign-in changed meanwhile", key)
+            raise SignInNeededError(
+                "the sign-in of this add-on changed while it was renewed; palaia neither "
+                "kept nor sent the renewed one."
+            )
         stored.tokens = tokens
         try:
             self._save(key, stored)
@@ -736,12 +811,19 @@ class UpstreamOAuth:
         logger.info("renewed the sign-in to %r", key)
         return tokens.access_token
 
-    def rejected(self, key: str) -> None:
-        """The server refused even a renewed token."""
+    def rejected(self, key: str, *, generation: int | None = None) -> None:
+        """The server refused even a renewed token (of ``generation``: a
+        sign-in made since is left alone)."""
+        if generation is not None and generation != self.generation(key):
+            return
         self._lost(key, "The server no longer accepts palaia's sign-in. Sign in again.")
 
-    def note_step_up(self, key: str, scopes: Sequence[str]) -> None:
+    def note_step_up(
+        self, key: str, scopes: Sequence[str], *, generation: int | None = None
+    ) -> None:
         """A ``403 insufficient_scope`` named ``scopes``: ask the owner."""
+        if generation is not None and generation != self.generation(key):
+            return
         stored = self._load(key)
         granted = set(stored.tokens.scopes) if stored is not None else set()
         missing = tuple(scope for scope in scopes if scope not in granted)
@@ -801,22 +883,25 @@ class UpstreamOAuthAuth(httpx.Auth):
     async def async_auth_flow(
         self, request: httpx.Request
     ) -> AsyncGenerator[httpx.Request, httpx.Response]:
-        self._oauth.check_target(self._key, str(request.url))
-        token = await self._oauth.access_token(self._key)
+        # One sign-in for the whole exchange: the address is checked against
+        # it, and the token, the retry and any renewal belong to it (SPEC-706).
+        generation = self._oauth.generation(self._key)
+        self._oauth.check_target(self._key, str(request.url), host=request.headers.get("host"))
+        token = await self._oauth.access_token(self._key, generation=generation)
         request.headers["Authorization"] = f"Bearer {token}"
         response = yield request
         if response.status_code == 401:
             with contextlib.suppress(Exception):
                 await response.aread()
-            renewed = await self._oauth.after_unauthorized(self._key, token)
+            renewed = await self._oauth.after_unauthorized(self._key, token, generation=generation)
             request.headers["Authorization"] = f"Bearer {renewed}"
             response = yield request
             if response.status_code == 401:
-                self._oauth.rejected(self._key)
+                self._oauth.rejected(self._key, generation=generation)
         elif response.status_code == 403:
             challenge = parse_challenge(response.headers.get_list("www-authenticate"))
             if challenge is not None and challenge.error == "insufficient_scope":
-                self._oauth.note_step_up(self._key, challenge.scope or ())
+                self._oauth.note_step_up(self._key, challenge.scope or (), generation=generation)
 
 
 __all__ = [
