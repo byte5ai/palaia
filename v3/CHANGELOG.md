@@ -10,6 +10,20 @@ ADRs, phase-gate records, SPEC index docs, CI and release plumbing) are left
 out on purpose; they moved the project forward but nothing in them is a
 capability a user would notice.
 
+## Unreleased
+
+### Tool sets, rights and settings
+
+- **Settings saved at the same time both stay.** Saving an AI-app
+  connection no longer undoes a change another screen, such as Telegram,
+  saved while the connection was starting.
+
+### Backups
+
+- **Old push tokens stay locked when the push settings cannot be read.** A
+  `vault-remote.*` secret from rc15 stays for the owner only until palaia has
+  read what the owner decided about it.
+
 ## 3.0.0-rc17 — 2026-12-15 (release candidate)
 
 Sign in to tools on the internet that ask for your account instead of a

@@ -11,10 +11,19 @@ and replace only its value, leaving every other line — including every
 comment — byte-for-byte untouched. A key with no existing line is appended
 (to the file for a top-level key, to the end of its section for a nested
 one, creating the section if it does not exist yet).
+
+Several screens save their own part of the file (the gateway's profiles,
+Telegram, the model choice, the mode, the update channel). Every writer
+holds :func:`config_lock` from its read to its write, and a change that
+writes ``config.yaml`` as part of a transaction makes its new version from
+the file as it is at the commit, under the same lock
+(:meth:`palaia_hub.state.Transaction.update`), so no writer publishes over
+a part another one saved meanwhile (issue #1048).
 """
 
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
 from typing import Any
@@ -23,6 +32,13 @@ import yaml
 
 from ..config import harden_config_file
 from ..state import fs as state_fs
+from ..state.locks import StateLock, lock_for
+
+
+def config_lock(path: Path) -> StateLock:
+    """The lock every writer of the config file at ``path`` holds while it
+    reads and writes it (module docstring)."""
+    return lock_for(f"config:{os.path.abspath(path)}")
 
 
 def _format_scalar(value: Any) -> str:
@@ -130,9 +146,10 @@ def replace_config_section(path: Path, section: str, rendered_body: str) -> None
     calls it, not by hand, so no attempt is made to preserve comments
     *inside* it, only around it.
     """
-    text = path.read_text(encoding="utf-8") if path.exists() else ""
-    text = config_with_section(text, section, rendered_body)
-    _write_config(path, text)
+    with config_lock(path):
+        text = path.read_text(encoding="utf-8") if path.exists() else ""
+        text = config_with_section(text, section, rendered_body)
+        _write_config(path, text)
 
 
 def _write_config(path: Path, text: str) -> None:
@@ -165,8 +182,6 @@ def patch_config_values(path: Path, updates: dict[str, Any]) -> None:
     one (``"mode"``, ``"host"``, ``"auth_enabled"``). Deeper nesting is not
     supported — no setting this SPEC writes needs it.
     """
-    text = path.read_text(encoding="utf-8") if path.exists() else ""
-
     top_level: dict[str, Any] = {}
     nested: dict[str, dict[str, Any]] = {}
     for dotted, value in updates.items():
@@ -176,11 +191,12 @@ def patch_config_values(path: Path, updates: dict[str, Any]) -> None:
         else:
             top_level[dotted] = value
 
-    text = _patch_top_level(text, top_level)
-    for section, section_updates in nested.items():
-        text = _patch_nested_section(text, section, section_updates)
+    with config_lock(path):
+        text = path.read_text(encoding="utf-8") if path.exists() else ""
+        text = _patch_top_level(text, top_level)
+        for section, section_updates in nested.items():
+            text = _patch_nested_section(text, section, section_updates)
+        _write_config(path, text)
 
-    _write_config(path, text)
 
-
-__all__ = ["patch_config_values", "replace_config_section"]
+__all__ = ["config_lock", "patch_config_values", "replace_config_section"]
