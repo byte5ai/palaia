@@ -39,6 +39,21 @@ capability a user would notice.
   it cannot read older firewall rules, it reports that it is not sure the
   server is new instead of treating it as new. (#1073)
 
+### Credentials
+
+- **Credentials to grant again show up where you look.** The Overview shows
+  what palaia found while starting, with a button to the page that fixes it,
+  and Settings › Credentials lists each credential to grant again. Before,
+  only the setup page at `/onboarding` showed them.
+
+### AI apps
+
+- **The Claude Desktop steps match the extension you get.** With palaia's
+  sign-in on, the AI apps page and the setup no longer promise an access key:
+  the extension signs in in the browser instead.
+- **A warning before a settings file replaces yours.** The Gemini CLI and
+  LM Studio downloads say that the file replaces the app's whole settings
+  file, and to add the entry to your own file if it holds anything else.
 ### Setup
 
 - **A password window on Windows without Git Bash.** When the install guide

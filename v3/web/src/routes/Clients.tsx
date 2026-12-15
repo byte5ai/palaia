@@ -153,14 +153,17 @@ function actionLabel(client: ClientEntry, keys: TokenInfo[], status: AppStatus):
 }
 
 /** Claude Desktop (SPEC-306): a signed extension built for this palaia on
- * every download, with the address and a new access key inside. Fetched
- * through the API client, so an expired session goes to sign-in and a
- * refusal is shown in palaia's words (issue 382). */
+ * every download, with the address inside, and a new access key unless
+ * palaia's sign-in is on (then it signs in in the browser instead, issue
+ * 1059; `mcpb/routes.py`). Fetched through the API client, so an expired
+ * session goes to sign-in and a refusal is shown in palaia's words (issue
+ * 382). */
 function DesktopCard({
   client,
   keys,
   status,
   profiles,
+  signInActive,
   onDownloaded,
   onRevoked,
 }: {
@@ -168,6 +171,8 @@ function DesktopCard({
   keys: TokenInfo[];
   status: AppStatus;
   profiles: GatewayProfile[];
+  /** Whether palaia's sign-in runs; `null` while unknown. */
+  signInActive: boolean | null;
   /** A download may have made a new access key: look again. */
   onDownloaded: () => void;
   onRevoked: (ids: string[]) => void;
@@ -224,8 +229,16 @@ function DesktopCard({
         actions={<StatusPill tone={status.tone}>{status.label}</StatusPill>}
       />
       <CardBody className="stack stack--4">
-        <p className="t-muted">
-          Claude Desktop shows palaia&rsquo;s address and a new access key. Click Install.
+        <p className="t-muted" data-testid="desktop-install-steps">
+          {signInActive === null
+            ? "Claude Desktop shows palaia’s address. Click Install. Without palaia’s sign-in the " +
+              "file brings a new access key; with sign-in on, a browser window opens the first " +
+              "time Claude Desktop uses palaia: sign in with your palaia account and choose Allow."
+            : signInActive
+              ? "Claude Desktop shows palaia’s address. Click Install. The first time Claude " +
+                "Desktop uses palaia, a browser window opens: sign in with your palaia account " +
+                "and choose Allow."
+              : "Claude Desktop shows palaia’s address and a new access key. Click Install."}
         </p>
         <div className="row row--wrap">
           <Button variant="primary" onClick={download} loading={downloading}>
@@ -415,6 +428,8 @@ export function Clients() {
   const [attempt, setAttempt] = useState(0);
   // Issue 703: apps signed in with the owner's account instead of a key.
   const [signIns, setSignIns] = useState<SignedInApp[]>([]);
+  // Issue 1059: which extension a download builds (with a key, or signing in).
+  const [signInActive, setSignInActive] = useState<boolean | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -440,6 +455,14 @@ export function Clients() {
       })
       .catch(() => {
         // No gateway: every address uses the default tool set.
+      });
+    api
+      .setupStatus()
+      .then((setup) => {
+        if (!cancelled) setSignInActive(setup.sign_in_active);
+      })
+      .catch(() => {
+        // Unknown: the extension's steps cover both kinds.
       });
     api
       .listSignIns()
@@ -700,6 +723,7 @@ export function Clients() {
               keys={keysOf(selected)}
               status={selectedStatus}
               profiles={profiles}
+              signInActive={signInActive}
               onDownloaded={refreshTokens}
               onRevoked={markRevoked}
             />

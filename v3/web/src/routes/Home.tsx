@@ -50,6 +50,14 @@ import {
   WarningIcon,
 } from "../shell/icons";
 
+/** Issue 1058: the start-up problems used to show only on the setup page,
+ * which nothing links to once setup is done. Each one names the page that
+ * fixes it, when there is one; this is the button to it. */
+const PROBLEM_PAGE_LABELS: Record<string, string> = {
+  "/settings/credentials": "Open Credentials",
+  "/settings/backups": "Open Backups",
+};
+
 /** Issue 612: two different things. `notes` are in the full-text index and
  * can be found by their words right away; `ready`/`pending`/`failed` count
  * the search index's parts (embedding chunks — a note has one or more), which
@@ -449,6 +457,31 @@ export function Home() {
       {vaults === null && !vaultsError && !unreachable ? <LoadingState label="Loading your overview…" /> : null}
 
       {setup?.restart_required ? <RestartCallout supported={setup.restart_supported} /> : null}
+
+      {setup && setup.problems.length > 0 ? (
+        <div className="stack stack--2" data-testid="start-up-problems">
+          {setup.problems.map((problem) => {
+            const page = setup.problem_pages?.[problem];
+            return (
+              <Callout
+                key={problem}
+                tone="warn"
+                role="status"
+                title="palaia found this while starting"
+                actions={
+                  page ? (
+                    <LinkButton size="sm" variant="primary" to={page}>
+                      {PROBLEM_PAGE_LABELS[page] ?? "Open"}
+                    </LinkButton>
+                  ) : undefined
+                }
+              >
+                {problem}
+              </Callout>
+            );
+          })}
+        </div>
+      ) : null}
 
       {toolsMoved && toolsMovedSeen !== movedSignature(toolsMoved) ? (
         <div data-testid="ai-tools-moved">
