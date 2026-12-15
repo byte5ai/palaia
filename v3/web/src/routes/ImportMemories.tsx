@@ -13,9 +13,11 @@
  * stands when the same file is chosen again: same name, size and
  * modification date, and the same bytes as far as the hub holds them
  * (issues 921, 957); a file checked again reuses its complete upload
- * (issue 923). An open job the screen replaces is cancelled, so its staged
- * copy does not stay on the hub (issue 904). The end is also reported in
- * the notification center.
+ * (issue 923). An open job of this page's own that another file replaces
+ * is cancelled once the new one is created, so its staged copy does not
+ * stay on the hub (issue 904); a job another browser window or an MCP
+ * client opened is never cancelled that way, only with its own button
+ * (issue 1049). The end is also reported in the notification center.
  *
  * The page speaks the browser's language (issue 704) and is its own page
  * rather than a tab, so the English Memories tabs never sit above German.
@@ -297,20 +299,23 @@ function ImportScreen() {
     setBusy(true);
     try {
       // The same file chosen again continues its upload, or reuses it when
-      // it is complete; any other open job of this screen is cancelled.
+      // it is complete. Another file gets a new job; only once that exists
+      // is an open job this page created itself cancelled. One another
+      // window or client opened stays (#1049).
       const earlier = job ?? (aside.current?.vault === vault ? aside.current : null);
       aside.current = null;
       let current: ImportJob;
       if (earlier && (await continues(earlier, file, source))) {
         current = earlier;
       } else {
-        if (earlier?.state === "open") void discard(earlier);
         current = await api.createImportJob(vault, {
           source,
           filename: file.name,
           size: file.size,
           last_modified: file.lastModified,
         });
+        remember(current);
+        if (earlier?.state === "open" && own(earlier)) void discard(earlier);
       }
       setJob(current);
       current = await upload(current, file, choices.sources.chunk_bytes);
@@ -345,6 +350,23 @@ function ImportScreen() {
       // A continued import keeps the answer its job already holds.
       const answer = job.state === "failed" ? (job.consolidation ?? tidy) : tidy;
       setJob(await api.startImportJob(job.id, asked && answer ? answer : undefined));
+    } catch (err) {
+      setProblem(describeApiError(err, locale));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** Cancel the open job shown, on the user's word: also one another
+   * window or client opened. */
+  async function cancelShown() {
+    if (!job || job.state !== "open") return;
+    setBusy(true);
+    setProblem(null);
+    try {
+      await api.cancelImportJob(job.id);
+      if (aside.current?.id === job.id) aside.current = null;
+      setJob(null);
     } catch (err) {
       setProblem(describeApiError(err, locale));
     } finally {
@@ -399,6 +421,12 @@ function ImportScreen() {
   const running = job !== null && RUNNING.includes(job.state);
   const halfUploaded = job !== null && uploadCut(job);
   const previewed = job !== null && job.state === "open" && job.preview_counts !== null;
+  const cancelButton =
+    job !== null && job.state === "open" ? (
+      <Button disabled={busy} onClick={() => void cancelShown()}>
+        {t.cancelImport}
+      </Button>
+    ) : null;
 
   return (
     <div className="stack">
@@ -467,8 +495,13 @@ function ImportScreen() {
         </CardBody>
       </Card>
 
+      {job && job.state === "open" && !own(job) && !busy ? (
+        <Callout tone="info" title={t.otherOpenTitle} actions={previewed ? null : cancelButton}>
+          {t.otherOpenText(job.upload_name || job.origin)}
+        </Callout>
+      ) : null}
       {halfUploaded && !busy && job ? (
-        <Callout tone="info" title={t.uploadCutTitle}>
+        <Callout tone="info" title={t.uploadCutTitle} actions={own(job) ? cancelButton : null}>
           {t.uploadCutText(job.upload_name, size(job.upload_received, locale), size(job.upload_size, locale))}
         </Callout>
       ) : null}
@@ -549,11 +582,15 @@ function ImportScreen() {
                   >
                     {t.importButton(report.created)}
                   </Button>
+                  {cancelButton}
                   {asked && tidy === null ? <span className="t-sm t-muted">{t.tidyRequired}</span> : null}
                 </div>
               </div>
             ) : (
-              <p className="t-muted">{t.nothingNew}</p>
+              <>
+                <p className="t-muted">{t.nothingNew}</p>
+                {cancelButton}
+              </>
             )
           }
         />
@@ -610,6 +647,36 @@ async function continues(job: ImportJob, chosen: File, source: string): Promise<
     covered += chunk.length;
   }
   return covered === held.received;
+}
+
+/** Where this tab keeps the ids of the import jobs it created: only those
+ * are cancelled when another file replaces them (#1049). A tab's session
+ * storage survives a reload, and no other tab, browser or client shares it. */
+const OWN_JOBS = "palaia.import.ownJobs";
+const OWN_JOBS_KEPT = 50;
+
+function ownJobs(): string[] {
+  try {
+    const raw: unknown = JSON.parse(window.sessionStorage.getItem(OWN_JOBS) ?? "[]");
+    return Array.isArray(raw) ? raw.filter((id): id is string => typeof id === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Whether this tab created `job`. */
+function own(job: ImportJob): boolean {
+  return ownJobs().includes(job.id);
+}
+
+/** Record that this tab created `job`. */
+function remember(job: ImportJob): void {
+  try {
+    const ids = [...ownJobs().filter((id) => id !== job.id), job.id].slice(-OWN_JOBS_KEPT);
+    window.sessionStorage.setItem(OWN_JOBS, JSON.stringify(ids));
+  } catch {
+    // Without storage no job counts as this tab's: none is cancelled for it.
+  }
 }
 
 /** Cancel an open job the screen replaced; its staged copy goes with it. A

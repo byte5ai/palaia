@@ -169,6 +169,7 @@ function held(chunks: { offset: number; length: number; crc32: number }[]) {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  window.sessionStorage.clear();
   delete (navigator as { languages?: unknown }).languages;
 });
 
@@ -306,6 +307,8 @@ describe("Memories › Import (issue 739, 782)", () => {
       const cut = job({ id: "cut", upload_received: 2, upload_last_modified: modified });
       const calls = hub([cut]);
       held([{ offset: 0, length: 2, crc32: crc }]);
+      // This tab started the cut-off upload before a reload (issue 1049).
+      window.sessionStorage.setItem("palaia.import.ownJobs", JSON.stringify(["cut"]));
       mount();
 
       expect(await screen.findByText("An upload was cut off")).toBeTruthy();
@@ -367,6 +370,48 @@ describe("Memories › Import (issue 739, 782)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Check" }));
     await waitFor(() => expect(calls.cancel).toHaveBeenCalledWith("j1"));
     expect(calls.create).toHaveBeenCalledTimes(2);
+  });
+
+  it("never cancels an open import another window or client started (issue 1049)", async () => {
+    setLanguages(["en-US"]);
+    const foreign = job({ id: "f1", upload_name: "theirs.zip", upload_size: 9, upload_received: 9, staged: true, staged_all: true, preview_counts: COUNTS });
+    const calls = hub([foreign]);
+    mount();
+
+    expect(await screen.findByText("Another import is open here", {}, { timeout: 3000 })).toBeTruthy();
+    pick(FILE);
+    fireEvent.click(screen.getByRole("button", { name: "Check" }));
+    await screen.findByText("What an import would do", {}, { timeout: 3000 });
+    expect(calls.create).toHaveBeenCalledTimes(1);
+    expect(calls.cancel).not.toHaveBeenCalled();
+  });
+
+  it("keeps its own job when the replacement cannot be created (issue 1049)", async () => {
+    setLanguages(["en-US"]);
+    const calls = hub();
+    mount();
+
+    await screen.findByRole("option", { name: "notes" });
+    pick(FILE);
+    fireEvent.click(screen.getByRole("button", { name: "Check" }));
+    await screen.findByText("What an import would do", {}, { timeout: 3000 });
+
+    calls.create.mockRejectedValue(new ApiError("/api/vaults/notes/import/jobs", 507, { detail: "disk full" }));
+    pick(new File(["PK"], "other.zip", { type: "application/zip" }));
+    fireEvent.click(screen.getByRole("button", { name: "Check" }));
+    expect(await screen.findByText(/disk full/)).toBeTruthy();
+    expect(calls.cancel).not.toHaveBeenCalled();
+  });
+
+  it("cancels another client's open import only on the user's word (issue 1049)", async () => {
+    setLanguages(["en-US"]);
+    const foreign = job({ id: "f1", upload_name: "theirs.zip", upload_size: 9, upload_received: 9, staged: true, staged_all: true, preview_counts: COUNTS });
+    const calls = hub([foreign]);
+    mount();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel this import" }, { timeout: 3000 }));
+    await waitFor(() => expect(calls.cancel).toHaveBeenCalledWith("f1"));
+    await waitFor(() => expect(screen.queryByText("Another import is open here")).toBeNull());
   });
 
   it("keeps following an import after one failed status request (issue 924)", async () => {

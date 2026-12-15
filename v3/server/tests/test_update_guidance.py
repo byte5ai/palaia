@@ -199,8 +199,14 @@ def _run(command: str, where: Path, *, failing: str = "") -> list[str]:
     bin_dir.mkdir(exist_ok=True)
     calls = where / "calls"
     docker = bin_dir / "docker"
+    # `docker compose config --images` prints each image line of the file
+    # with a variable's default filled in, as compose does without it set.
     docker.write_text(
-        f'#!/bin/sh\necho "$*" >> {calls}\n[ "$1" = "{failing}" ] && exit 1\nexit 0\n',
+        f'#!/bin/sh\necho "$*" >> {calls}\n[ "$1" = "{failing}" ] && exit 1\n'
+        'if [ "$1 $2 $3" = "compose config --images" ]; then\n'
+        '  sed -n -E \'s/^[[:space:]]*image:[[:space:]]*"?([^" ]+)"?[[:space:]]*$/\\1/p\' '
+        "docker-compose.yml | sed -E 's/[$][{][A-Za-z_]+:-([^}]*)[}]/\\1/g'\n"
+        "fi\nexit 0\n",
         encoding="utf-8",
     )
     docker.chmod(0o755)
@@ -260,6 +266,7 @@ def test_compose_gets_one_line_in_the_folder_of_the_compose_file() -> None:
     assert guidance.kind == "command"
     (command,) = guidance.commands
     assert command.endswith(" && docker compose pull && docker compose up -d")
+    assert "docker compose config --images" in command
     assert "compose file" in guidance.message
     assert "'stable'" in guidance.message
     assert ":beta" not in guidance.message
@@ -280,7 +287,7 @@ def test_compose_points_both_services_at_the_offered_tag_first(tmp_path: Path, p
     (command,) = update_guidance("compose", version="3.1.0-rc1", tag="beta").commands
     calls = _run(command, tmp_path)
 
-    assert calls == ["compose pull", "compose up -d"]
+    assert calls == ["compose config --images", "compose pull", "compose up -d"]
     assert compose.read_text(encoding="utf-8") == original.replace(
         pinned.strip('"'), "ghcr.io/byte5ai/palaia:beta"
     )
@@ -430,3 +437,26 @@ def test_every_documented_hub_command_says_it_was_started_with_docker(path: str)
     assert hubs, path
     for hub in hubs:
         assert "-e PALAIA_INSTALL=docker" in hub, (path, hub)
+
+
+@pytest.mark.parametrize(
+    "pinned",
+    [
+        "ghcr.io/byte5ai/palaia:${PALAIA_TAG:-stable}",
+        "ghcr.io/byte5ai/palaia:stable@sha256:" + "a" * 64,
+    ],
+    ids=["variable", "digest"],
+)
+def test_compose_stops_before_the_download_when_compose_keeps_the_old_image(
+    tmp_path: Path, pinned: str
+) -> None:
+    """#1049: sed succeeds, yet compose resolves the version before; the
+    line used to download and restart that one and report success."""
+    shipped = (V3_ROOT / "deploy" / "docker-compose.yml").read_text(encoding="utf-8")
+    compose = tmp_path / "docker-compose.yml"
+    compose.write_text(shipped.replace("ghcr.io/byte5ai/palaia:stable", pinned, 1), "utf-8")
+
+    (command,) = update_guidance("compose", version="3.1.0-rc1", tag="beta").commands
+    calls = _run(command, tmp_path)
+
+    assert calls == ["compose config --images"]
