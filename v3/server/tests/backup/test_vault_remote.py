@@ -155,22 +155,24 @@ def test_an_address_python_cannot_read_is_refused_without_quoting_it(url: str) -
     assert raised.value.__suppress_context__
 
 
-def test_a_hand_edited_address_python_cannot_read_is_ignored_without_quoting_it(
+def test_a_hand_edited_address_python_cannot_read_locks_without_quoting_it(
     tmp_path: Path, vault_root: Path, secrets: SecretStore, caplog: pytest.LogCaptureFixture
 ) -> None:
     """The same address in ``vault-remotes.json`` (edited by hand, or written
-    before this check) stops nothing: the hub starts without that push and
-    says why, without the address."""
+    before this check) stops nothing: the hub starts without the pushes and
+    says why, without the address — and writes nothing over the file, which
+    would drop the other pushes in it (SPEC-707)."""
     home = tmp_path / "home"
-    (home / REMOTES_FILENAME).write_text(
-        json.dumps({"vaults": {"work": {"url": f"https://{PASTED}＠github.com/you/n.git"}}}),
-        encoding="utf-8",
-    )
+    body = json.dumps({"vaults": {"work": {"url": f"https://{PASTED}＠github.com/you/n.git"}}})
+    (home / REMOTES_FILENAME).write_text(body, encoding="utf-8")
     with caplog.at_level(logging.DEBUG):
         loaded = VaultRemotes(home, secrets, lambda: {"work": vault_root})
     assert loaded.configured() == []
-    assert "ignoring the push configured for vault 'work'" in caplog.text
+    assert loaded.problem is not None and "is damaged" in loaded.problem
     assert PASTED not in caplog.text
+    with pytest.raises(VaultRemoteError, match="is damaged"):
+        loaded.configure("work", url=URL, token=TOKEN)
+    assert (home / REMOTES_FILENAME).read_text(encoding="utf-8") == body
 
 
 def test_a_plain_https_url_is_accepted() -> None:
@@ -195,7 +197,8 @@ def test_the_token_goes_to_the_secret_store_and_nowhere_else(
     tmp_path: Path, remotes: VaultRemotes, secrets: SecretStore
 ) -> None:
     remotes.configure("work", url=URL, branch="backup", token=TOKEN)
-    assert secrets.get(secret_name("work"), owner_only=True) == TOKEN
+    assert _token(remotes, secrets) == TOKEN
+    assert secrets.get(secret_name("work"), owner_only=True) is None
     stored = (tmp_path / "home" / REMOTES_FILENAME).read_text(encoding="utf-8")
     assert TOKEN not in stored
     assert json.loads(stored)["vaults"]["work"]["branch"] == "backup"
@@ -210,7 +213,7 @@ def test_the_url_can_change_without_re_entering_the_token(
 ) -> None:
     remotes.configure("work", url=URL, token=TOKEN)
     remotes.configure("work", url="https://git.example.test/owner/other.git")
-    assert secrets.get(secret_name("work"), owner_only=True) == TOKEN
+    assert _token(remotes, secrets) == TOKEN
     remote = remotes.get("work")
     assert remote is not None and remote.url.endswith("other.git")
 
@@ -221,7 +224,7 @@ def test_removing_forgets_the_destination_and_deletes_the_token(
     remotes.configure("work", url=URL, token=TOKEN)
     assert remotes.remove("work") is True
     assert remotes.get("work") is None
-    assert secrets.get(secret_name("work"), owner_only=True) is None
+    assert secrets.push_token_ids() == {}
 
 
 def test_every_registered_vault_is_listed_configured_or_not(remotes: VaultRemotes) -> None:
@@ -230,6 +233,7 @@ def test_every_registered_vault_is_listed_configured_or_not(remotes: VaultRemote
         "vault": "work",
         "registered": True,
         "remote": None,
+        "legacy_secret": None,
         "pushing": False,
         "last_push": None,
     }
@@ -416,7 +420,7 @@ def test_the_routes_configure_push_and_remove(
 
     removed = client.delete(VAULT_REMOTE_PATH.format(vault="work"))
     assert removed.status_code == 200
-    assert secrets.get(secret_name("work"), owner_only=True) is None
+    assert secrets.push_token_ids() == {}
     assert client.post(VAULT_REMOTE_PUSH_PATH.format(vault="work"), json={}).status_code == 404
 
 
@@ -508,3 +512,10 @@ def test_create_app_mounts_the_routes_only_with_a_registry_and_a_secret_store(
         assert response.json()["detail"] == UNGATED_VAULT_REMOTES_DETAIL
     finally:
         store.close()
+
+
+def _token(remotes: VaultRemotes, secrets: SecretStore) -> str | None:
+    """The access token the push of ``work`` names."""
+    remote = remotes.get("work")
+    assert remote is not None and remote.token_id is not None
+    return secrets.get_push_token(remote.token_id)

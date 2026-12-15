@@ -367,6 +367,21 @@ describe("Backups (issue 438)", () => {
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
 
+  it("asks whose an older key both a copy and a tool named is (issue 986)", async () => {
+    vi.spyOn(api, "listBackupTargets").mockResolvedValue({ targets: [], schedule: null });
+    vi.spyOn(api, "listVaultRemotes").mockResolvedValue({
+      vaults: [{ ...PUSHED, legacy_secret: "vault-remote.work" }],
+    });
+    const decide = vi.spyOn(api, "decideLegacySecret").mockResolvedValue(PUSHED);
+
+    mount();
+
+    const line = await screen.findByTestId("legacy-secret-work");
+    expect(line).toHaveTextContent(/vault-remote\.work/);
+    fireEvent.click(within(line).getByRole("button", { name: /the tool's/i }));
+    await waitFor(() => expect(decide).toHaveBeenCalledWith("work", "connector"));
+  });
+
   it("uses no in-house word", async () => {
     vi.spyOn(api, "listBackupTargets").mockResolvedValue(SCHEDULED);
 

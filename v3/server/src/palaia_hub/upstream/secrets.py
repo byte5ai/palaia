@@ -69,10 +69,11 @@ from __future__ import annotations
 
 import logging
 import re
+import secrets
 import sqlite3
 import threading
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -85,6 +86,7 @@ from ..security.files import (
     harden_directory,
     harden_sqlite_database,
 )
+from ..state import faults
 from ..vault.atomic import atomic_create_bytes, atomic_write_bytes, is_blank
 
 logger = logging.getLogger("palaia_hub.upstream.secrets")
@@ -94,31 +96,17 @@ SECRETS_DB_NAME = "secrets.sqlite3"
 #: The Fernet key that store is encrypted under, in the same home.
 SECRETS_KEY_NAME = "secrets.key"
 
-#: Name prefixes of the secrets an owner-only feature keeps here: the access
-#: token of each vault's git push (issue #438, ``vault-remote.<vault>``),
-#: entered only through the owner-only Backups screen. Everything else in
-#: this store (an external server's key, a Telegram bot token, an add-on's
-#: setting) belongs to a surface the ``locked`` posture opens to everyone on
-#: the private network; these do not. So the store itself keeps them apart:
-#: :meth:`SecretStore.put`, :meth:`~SecretStore.get` and
-#: :meth:`~SecretStore.delete` touch one only when the caller says it acts
-#: for the owner (``owner_only=True``) — the vault push, and ``/api/secrets``
-#: after it has checked the owner's session. Any other reader (an external
-#: server or a bot configured to name such a secret) finds nothing.
-OWNER_ONLY_SECRET_PREFIXES: tuple[str, ...] = ("vault-remote.",)
+#: The name rc15 and rc16 kept each vault push's access token under, in the
+#: ``secrets`` table (issue #438, ``vault-remote.<vault>``). Push tokens now
+#: have their own table (#986), which no external server, bot or add-on and
+#: no ``/api/secrets`` call can name; :class:`palaia_hub.vault_remote.
+#: VaultRemotes` moves the old entries over at its start.
+LEGACY_PUSH_PREFIX = "vault-remote."
 
-
-def is_owner_only_secret(name: str) -> bool:
-    """Whether ``name`` belongs to an owner-only feature."""
-    return name.startswith(OWNER_ONLY_SECRET_PREFIXES)
-
-
-def _refuse_owner_only(name: str, owner_only: bool) -> None:
-    if is_owner_only_secret(name) and not owner_only:
-        raise SecretStoreError(
-            f"{name!r} is the access token of a vault's git push. Only a signed-in "
-            "owner changes it, on the Backups screen."
-        )
+#: The table each vault push's access token lives in (#986, #987): rows are
+#: addressed by an id that ``vault-remotes.json`` names together with the
+#: push target, so a target and its token are published in one step.
+PUSH_TOKENS_TABLE = "push_tokens"
 
 
 #: Secret names are operator-chosen identifiers that travel through URLs
@@ -337,7 +325,21 @@ class SecretStore:
             )
             """
         )
+        self._conn.execute(
+            f"""
+            CREATE TABLE IF NOT EXISTS {PUSH_TOKENS_TABLE} (
+                id          TEXT PRIMARY KEY,
+                vault       TEXT NOT NULL,
+                ciphertext  BLOB NOT NULL,
+                created_at  REAL NOT NULL
+            )
+            """
+        )
         self._conn.commit()
+        #: #986: secrets that may be a vault push's token or a connector's
+        #: key (an rc15 entry both name); only the owner reads, changes or
+        #: removes one until they decided which it is.
+        self._held: set[str] = set()
         # SPEC-502 finding: the paragraph that used to stand here claimed
         # SQLite creates the ``-wal``/``-shm`` siblings with the database's
         # own mode. It does not — it creates them under the process umask,
@@ -353,11 +355,11 @@ class SecretStore:
         """Store (or replace) the secret called ``name``.
 
         Returns the metadata a caller may safely echo back — never the
-        value it just wrote. A name of an owner-only feature
-        (:data:`OWNER_ONLY_SECRET_PREFIXES`) needs ``owner_only=True``.
+        value it just wrote. A held name (one that may be a vault push's
+        token, #986) needs ``owner_only=True``.
         """
         validate_secret_name(name)
-        _refuse_owner_only(name, owner_only)
+        self._refuse_held(name, owner_only)
         if not value:
             raise SecretStoreError(
                 f"secret {name!r} would be empty. Fix: send the actual value, or "
@@ -384,8 +386,8 @@ class SecretStore:
     def get(self, name: str, *, owner_only: bool = False) -> str | None:
         """Decrypt and return the secret called ``name``, or ``None``.
 
-        A secret of an owner-only feature (:data:`OWNER_ONLY_SECRET_PREFIXES`)
-        is ``None`` unless the caller is that feature (``owner_only=True``):
+        A held secret (one that may be a vault push's token, #986) is
+        ``None`` unless the caller acts for the owner (``owner_only=True``):
         an external server or bot that names one gets nothing to send.
 
         **In-process callers only** — see this module's docstring. The only
@@ -398,7 +400,7 @@ class SecretStore:
         A credential's values are not secrets in this sense and never read
         here (:meth:`credential_values`).
         """
-        if is_owner_only_secret(name) and not owner_only:
+        if self.is_held(name) and not owner_only:
             return None
         with self._lock:
             row = self._conn.execute(
@@ -421,15 +423,81 @@ class SecretStore:
     def delete(self, name: str, *, owner_only: bool = False) -> bool:
         """Remove the secret called ``name``. ``True`` if it existed.
 
-        A name of an owner-only feature needs ``owner_only=True``.
+        A held name needs ``owner_only=True``.
         """
-        _refuse_owner_only(name, owner_only)
+        self._refuse_held(name, owner_only)
         with self._lock, self._conn:
             cursor = self._conn.execute("DELETE FROM secrets WHERE name = ?", (name,))
         deleted = cursor.rowcount > 0
         if deleted:
             logger.info("deleted secret %r", name)
         return deleted
+
+    # ------------------------------------------------------- held secrets
+
+    def hold(self, names: Iterable[str]) -> None:
+        """Keep ``names`` for the owner until they decided what each is (#986)."""
+        with self._lock:
+            self._held.update(names)
+
+    def release(self, name: str) -> None:
+        """The owner decided: ``name`` is an ordinary secret again."""
+        with self._lock:
+            self._held.discard(name)
+
+    def is_held(self, name: str) -> bool:
+        with self._lock:
+            return name in self._held
+
+    def _refuse_held(self, name: str, owner_only: bool) -> None:
+        if self.is_held(name) and not owner_only:
+            raise SecretStoreError(
+                f"{name!r} may be the access token of a vault's git push. Only a signed-in "
+                "owner changes it, on the Backups screen, until they said what it is."
+            )
+
+    # ------------------------------------------------------- push tokens
+
+    def put_push_token(self, vault: str, value: str) -> str:
+        """Store a new access token for ``vault``'s push; returns its id.
+
+        A new row each time, never an overwrite: the push keeps using the
+        token its target names until the target names the new one (#987).
+        """
+        if not value:
+            raise SecretStoreError("the access token would be empty.")
+        token_id = secrets.token_hex(12)
+        ciphertext = self._fernet.encrypt(value.encode("utf-8"))
+        faults.point("db-write", self._path)
+        with self._lock, self._conn:
+            self._conn.execute(
+                f"INSERT INTO {PUSH_TOKENS_TABLE} (id, vault, ciphertext, created_at) "
+                "VALUES (?, ?, ?, ?)",
+                (token_id, vault, ciphertext, time.time()),
+            )
+        return token_id
+
+    def get_push_token(self, token_id: str) -> str | None:
+        """The push token stored under ``token_id``, or ``None``."""
+        with self._lock:
+            row = self._conn.execute(
+                f"SELECT ciphertext FROM {PUSH_TOKENS_TABLE} WHERE id = ?", (token_id,)
+            ).fetchone()
+        return None if row is None else self._decrypt(row[0], "a vault push's access token")
+
+    def push_token_ids(self) -> dict[str, str]:
+        """Every stored push token's id and vault."""
+        with self._lock:
+            rows = self._conn.execute(f"SELECT id, vault FROM {PUSH_TOKENS_TABLE}").fetchall()
+        return {str(r[0]): str(r[1]) for r in rows}
+
+    def delete_push_token(self, token_id: str) -> bool:
+        faults.point("db-write", self._path)
+        with self._lock, self._conn:
+            cursor = self._conn.execute(
+                f"DELETE FROM {PUSH_TOKENS_TABLE} WHERE id = ?", (token_id,)
+            )
+        return cursor.rowcount > 0
 
     def names(self) -> list[SecretInfo]:
         """Every stored secret's name and timestamps, sorted by name.
@@ -622,7 +690,8 @@ class SecretStore:
 
 __all__ = [
     "CREDENTIAL_VALUES_TABLE",
-    "OWNER_ONLY_SECRET_PREFIXES",
+    "LEGACY_PUSH_PREFIX",
+    "PUSH_TOKENS_TABLE",
     "SECRETS_DB_NAME",
     "SECRETS_KEY_NAME",
     "SecretInfo",
@@ -630,7 +699,6 @@ __all__ = [
     "SecretStoreError",
     "UPSTREAM_OAUTH_TABLE",
     "holds_credential_values",
-    "is_owner_only_secret",
     "load_or_create_key",
     "validate_secret_name",
 ]
