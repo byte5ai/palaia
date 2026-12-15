@@ -1190,6 +1190,7 @@ class VaultEngine:
         if existing is not None and not caller_set_modified:
             merged["modified"] = now
             text = fm.render(merged, resolved_body)
+        self._refuse_unreadable(relative, text)
 
         if commit:
             self._sweep_external_edits()
@@ -1255,6 +1256,18 @@ class VaultEngine:
             f"refuses to rewrite it (the undecodable bytes would be replaced by U+FFFD for "
             f"good). Fix: convert the file to UTF-8 with your editor, or "
             f"`iconv -f latin1 -t utf-8`, then retry."
+        )
+
+    def _refuse_unreadable(self, relative: str, text: str) -> None:
+        """Never write frontmatter the reader would mark unreadable (issue
+        #928): over its size or nesting limit, the note would be confirmed,
+        then read back without its keys and permalink."""
+        if not fm.parse(text).malformed:
+            return
+        raise MalformedFrontmatterError(
+            f"the frontmatter for {relative!r} in vault {self.name!r} would be too large or "
+            f"too deep to read back ({fm.UNREADABLE_CAUSES}); nothing was written. Fix: put "
+            f"long text in the body and keep frontmatter values short, then retry."
         )
 
     def _refuse_malformed(self, note: Note) -> None:
