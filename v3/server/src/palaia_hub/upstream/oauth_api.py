@@ -18,9 +18,16 @@ It completes only a sign-in this hub started (its ``state``), once, and only
 in a browser the owner is signed in on (the session cookie is ``SameSite=Lax``,
 so it comes along on this top-level return from another site); without one it
 leaves the ``state`` untouched and answers with a page that asks the owner to
-sign in to the dashboard. It then sends the browser to the fixed address
-``/add-ons`` — never to an address taken from the request, so it cannot be
-used to redirect anywhere else.
+sign in to the dashboard. The dashboard's session gate lets this one path
+through without a session for that reason
+(:data:`~palaia_hub.admin_session.SESSION_OPTIONAL_PATHS`): its page, not the
+gate's JSON, is what the browser shows. It then sends the browser to the
+fixed address ``/add-ons`` — never to an address taken from the request, so
+it cannot be used to redirect anywhere else.
+
+Saving a client and starting a sign-in carry the issuer and resource the
+owner saw (:class:`~palaia_hub.upstream.oauth.Confirmed`); when discovery now
+finds others, the answer is ``409`` and nothing was stored or sent.
 """
 
 from __future__ import annotations
@@ -42,7 +49,7 @@ from ..admin_session import (
     session_owner,
 )
 from .models import UpstreamConfig, UpstreamOAuthConfig
-from .oauth import CALLBACK_PATH, SignInState, UpstreamOAuth
+from .oauth import CALLBACK_PATH, Confirmed, SignInChangedError, SignInState, UpstreamOAuth
 from .oauth_protocol import OAuthError
 from .secrets import SecretStoreError
 from .service import UpstreamNotConfiguredError, UpstreamService
@@ -134,6 +141,9 @@ class SignInStartRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     scopes: list[str] = Field(default_factory=list)
+    #: The issuer and resource the owner saw (:class:`SignInOptionsOut`).
+    issuer: str
+    resource: str
 
 
 class SignInStartOut(BaseModel):
@@ -160,6 +170,10 @@ class SignInClientRequest(BaseModel):
 
     client_id: str
     client_secret: str | None = None
+    #: The issuer and resource the owner saw (:class:`SignInOptionsOut`):
+    #: the client is kept for that issuer only.
+    issuer: str
+    resource: str
 
 
 def state_out(key: str, state: SignInState) -> SignInStateOut:
@@ -240,7 +254,8 @@ def build_upstream_oauth_router(
     def _refused(exc: Exception) -> HTTPException:
         # Every message of these errors names servers and steps, never a
         # value (see palaia_hub.upstream.oauth_protocol).
-        return HTTPException(status_code=400, detail=str(exc))
+        status = 409 if isinstance(exc, SignInChangedError) else 400
+        return HTTPException(status_code=status, detail=str(exc))
 
     @router.get("/api/gateway/upstreams/{key}/sign-in", response_model=SignInStateOut)
     async def sign_in_state(key: str) -> SignInStateOut:
@@ -273,7 +288,12 @@ def build_upstream_oauth_router(
         config = _oauth_config(key)
         assert config.url is not None
         try:
-            started = await oauth.start(key, config.url, scopes=_checked_scopes(body.scopes))
+            started = await oauth.start(
+                key,
+                config.url,
+                scopes=_checked_scopes(body.scopes),
+                confirmed=Confirmed(issuer=body.issuer, resource=body.resource),
+            )
         except (OAuthError, SecretStoreError) as exc:
             raise _refused(exc) from exc
         return SignInStartOut(
@@ -301,7 +321,11 @@ def build_upstream_oauth_router(
         assert config.url is not None
         try:
             await oauth.set_client(
-                key, config.url, client_id=body.client_id, client_secret=body.client_secret
+                key,
+                config.url,
+                client_id=body.client_id,
+                client_secret=body.client_secret,
+                confirmed=Confirmed(issuer=body.issuer, resource=body.resource),
             )
         except (OAuthError, SecretStoreError) as exc:
             raise _refused(exc) from exc
@@ -329,13 +353,8 @@ def build_upstream_oauth_router(
         if session_owner(request.scope) is None:
             # Before the state is looked at: it stays pending.
             return _page(403, CALLBACK_OWNER_ONLY_DETAIL)
-        params: dict[str, str] = {}
-        for name, value in request.query_params.multi_items():
-            if name in params:
-                return _page(400, "The sign-in answer carries a value twice; palaia ignored it.")
-            params[name] = value
         try:
-            key = await oauth.complete_callback(params)
+            key = await oauth.complete_callback(request.query_params.multi_items())
         except (OAuthError, SecretStoreError) as exc:
             return _page(400, str(exc))
         await _follow(key)

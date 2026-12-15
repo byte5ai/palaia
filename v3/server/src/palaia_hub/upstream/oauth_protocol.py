@@ -40,26 +40,40 @@ answer.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import ipaddress
 import json
 import secrets
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, quote_plus, urlencode, urlsplit, urlunsplit
 
+import httpcore
 import httpx
 
+from ..credentials.addresses import (
+    CheckedBackend,
+    CheckedTransport,
+    Resolved,
+    Resolver,
+    environment_proxy_mounts,
+    is_public,
+    system_resolve,
+)
 from ..credentials.paths import canonical_path, is_plain
-from ..security.bounded_fetch import ResponseTooLargeError, get_bounded
+from ..security.bounded_fetch import BoundedResponse, ResponseTooLargeError, send_bounded
 
 #: How long one discovery or registration request may take.
 REQUEST_TIMEOUT = 8.0
 #: How long one token request (code exchange or refresh) may take. Bounded so
 #: a refresh never holds a tool call longer than the call's own timeout.
 TOKEN_TIMEOUT = 8.0
+#: How long the whole discovery (challenge and every metadata document) may
+#: take, however the server paces its answers.
+DISCOVERY_TIMEOUT = 20.0
 #: The most a metadata document, registration or token answer may weigh.
 MAX_DOCUMENT_BYTES = 64 * 1024
 
@@ -99,6 +113,36 @@ class RefreshRejectedError(OAuthError):
 class TokenEndpointUnavailableError(OAuthError):
     """The token endpoint could not be reached or answered with a server
     error: the stored sign-in may still be good, try again later."""
+
+
+#: The ``error`` codes palaia repeats from an authorization server's answer
+#: (RFC 6749 sections 4.1.2.1 and 5.2, RFC 7591 section 3.2.2, RFC 8707
+#: section 2). Any other value is the server's own text, which may reflect
+#: what palaia sent; it is replaced by the status, never shown or logged.
+KNOWN_ERROR_CODES = frozenset(
+    {
+        "access_denied",
+        "invalid_client",
+        "invalid_client_metadata",
+        "invalid_grant",
+        "invalid_redirect_uri",
+        "invalid_request",
+        "invalid_scope",
+        "invalid_software_statement",
+        "invalid_target",
+        "server_error",
+        "temporarily_unavailable",
+        "unapproved_software_statement",
+        "unauthorized_client",
+        "unsupported_grant_type",
+        "unsupported_response_type",
+    }
+)
+
+
+def known_error(code: object) -> str | None:
+    """``code`` if it is one of :data:`KNOWN_ERROR_CODES`, else ``None``."""
+    return code if isinstance(code, str) and code in KNOWN_ERROR_CODES else None
 
 
 # ------------------------------------------------------------ challenges
@@ -196,10 +240,11 @@ def check_endpoint(url: str, *, resource_url: str, what: str) -> str:
     HTTPS. The one exception is a server on the hub's own machine
     (``resource_url`` on a loopback address), whose endpoints may be plain
     ``http`` on a loopback address too. An address given as a private,
-    link-local or otherwise non-global IP literal is refused for an outside
-    server, so its metadata cannot point the hub at the network it runs in;
-    a host name must pass HTTPS certificate verification, which an internal
-    host can only do with a publicly trusted certificate for that name.
+    link-local or otherwise non-global IP literal is refused, so a server's
+    metadata cannot point the hub at the network it runs in; only a server
+    on the hub's own machine may name a loopback address. A host name is
+    checked where it is connected to: :func:`sign_in_client` checks the
+    addresses it resolves to by the same rule.
     """
     parts = urlsplit(url)
     if parts.username is not None or parts.password is not None or parts.fragment:
@@ -217,17 +262,28 @@ def check_endpoint(url: str, *, resource_url: str, what: str) -> str:
         raise OAuthError(
             f"the {what} {url!r} does not use HTTPS. palaia sends sign-in requests over HTTPS only."
         )
-    if not local_resource:
-        try:
-            address = ipaddress.ip_address(host)
-        except ValueError:
-            address = None
-        if address is not None and not address.is_global:
-            raise OAuthError(
-                f"the {what} {url!r} points into a private network; palaia does not send "
-                "sign-in requests there for an outside server."
-            )
+    literal = host.strip("[]")
+    try:
+        ipaddress.ip_address(literal)
+    except ValueError:
+        return url
+    if not may_connect(literal, local_resource=local_resource):
+        raise OAuthError(
+            f"the {what} {url!r} points into a private network; palaia does not send "
+            "sign-in requests there."
+        )
     return url
+
+
+def may_connect(address: str, *, local_resource: bool) -> bool:
+    """Whether a sign-in request may go to the IP ``address``: a public one,
+    or a loopback one for a server that is itself on this machine."""
+    if is_public(address):
+        return True
+    try:
+        return local_resource and ipaddress.ip_address(address.split("%", 1)[0]).is_loopback
+    except ValueError:
+        return False
 
 
 def _origin(url: str) -> tuple[str, str, int | None]:
@@ -322,11 +378,95 @@ def resource_matches(resource: str, server_url: str) -> bool:
     """
     if resource == server_url:
         return True
-    if _origin(resource) != _origin(server_url) or urlsplit(resource).query:
+    if _origin(resource) != _origin(server_url):
         return False
-    base = _canonical(urlsplit(resource).path).rstrip("/")
-    path = _canonical(urlsplit(server_url).path).rstrip("/")
+    bound, target = urlsplit(resource), urlsplit(server_url)
+    if bound.query:
+        # A resource with a query names that one address only: the same
+        # path and the same query, in any spelling of the origin.
+        return _canonical(bound.path) == _canonical(target.path) and bound.query == target.query
+    base = _canonical(bound.path).rstrip("/")
+    path = _canonical(target.path).rstrip("/")
     return base == "" or path == base or path.startswith(base + "/")
+
+
+# ------------------------------------------------------------ network
+
+
+class PrivateNetworkError(httpcore.ConnectError):
+    """A host of a sign-in request resolved into a private network; no
+    connection was made."""
+
+
+class SignInBackend(CheckedBackend):
+    """Connects a sign-in's requests only where :func:`may_connect` allows.
+
+    The name is resolved once per connection, every address is checked,
+    and the connection goes to exactly the address checked (issue #933's
+    rule for credentials): a server's metadata cannot name a host that
+    resolves into the hub's own network, whatever certificate it holds
+    there. The host of the server's own address (``owner_host``) is the
+    one exception: the owner chose it, and palaia connects to it for the
+    server's tools anyway.
+    """
+
+    def __init__(self, *, owner_host: str, local_resource: bool, resolve: Resolver) -> None:
+        super().__init__(allow_private=True, resolve=resolve)
+        self._owner_host = owner_host.lower().strip("[]")
+        self._local_resource = local_resource
+
+    async def addresses(self, host: str, port: int) -> Resolved:
+        found = await super().addresses(host, port)
+        if host.lower().strip("[]") == self._owner_host:
+            return found
+        if not all(may_connect(a, local_resource=self._local_resource) for a, _ in found):
+            raise PrivateNetworkError(f"{host} points into a private network")
+        return found
+
+    async def connect_unix_socket(
+        self,
+        path: str,
+        timeout: float | None = None,
+        socket_options: Iterable[httpcore.SOCKET_OPTION] | None = None,
+    ) -> httpcore.AsyncNetworkStream:  # pragma: no cover - never asked for
+        raise httpcore.ConnectError("a sign-in connects only over TCP")
+
+
+def sign_in_client(server_url: str, *, resolve: Resolver = system_resolve) -> httpx.AsyncClient:
+    """The HTTP client for the sign-in steps of the server at ``server_url``:
+    no redirects followed, every connection checked by :class:`SignInBackend`.
+    Behind an outbound proxy of the hub's environment the proxy connects,
+    and the check is the proxy's (as for credentials)."""
+    host = (urlsplit(server_url).hostname or "").lower()
+    backend = SignInBackend(owner_host=host, local_resource=is_loopback_host(host), resolve=resolve)
+    return httpx.AsyncClient(
+        transport=CheckedTransport(verify=True, backend=backend),
+        mounts=environment_proxy_mounts(True),
+        follow_redirects=False,
+        trust_env=False,
+    )
+
+
+def _unreachable(url: str, exc: BaseException) -> str:
+    """Why ``url`` could not be reached, for the owner; never a value."""
+    if isinstance(exc.__cause__, PrivateNetworkError) or isinstance(exc, PrivateNetworkError):
+        return f"{url} points into a private network; palaia does not send sign-in requests there."
+    if isinstance(exc, TimeoutError):
+        return f"{url} did not answer in time."
+    return f"{url} could not be reached ({type(exc).__name__})."
+
+
+async def _send(
+    client: httpx.AsyncClient, method: str, url: str, *, timeout: float, **kwargs: Any
+) -> BoundedResponse:
+    """One request with a capped body and a fixed deadline for all of it:
+    connecting, the headers and every byte of the body. Raises
+    :class:`ResponseTooLargeError`, :class:`httpx.HTTPError` or
+    :class:`TimeoutError`."""
+    async with asyncio.timeout(timeout):
+        return await send_bounded(
+            client, method, url, max_bytes=MAX_DOCUMENT_BYTES, timeout=timeout, **kwargs
+        )
 
 
 # ------------------------------------------------------------ metadata
@@ -377,17 +517,18 @@ class Discovery:
 async def _get_json(client: httpx.AsyncClient, url: str) -> dict[str, Any] | None:
     """``GET url`` as JSON, or ``None`` for a 4xx/5xx; bounded in size and time."""
     try:
-        response = await get_bounded(
+        response = await _send(
             client,
+            "GET",
             url,
-            max_bytes=MAX_DOCUMENT_BYTES,
             timeout=REQUEST_TIMEOUT,
             headers={"Accept": "application/json"},
+            error_body=False,
         )
     except ResponseTooLargeError as exc:
         raise OAuthError(f"{url} answered with a document that is too large.") from exc
-    except httpx.HTTPError as exc:
-        raise OAuthError(f"{url} could not be reached ({type(exc).__name__}).") from exc
+    except (httpx.HTTPError, TimeoutError) as exc:
+        raise OAuthError(_unreachable(url, exc)) from exc
     if response.status_code >= 400:
         return None
     try:
@@ -408,22 +549,32 @@ def _str_list(value: Any) -> tuple[str, ...] | None:
 async def fetch_challenge(client: httpx.AsyncClient, server_url: str) -> Challenge | None:
     """Send an unauthenticated MCP ``initialize``; the ``Bearer`` challenge
     of its ``401``. Raises :class:`NotProtectedError` when the server
-    answers without asking for a sign-in."""
+    answers without asking for a sign-in.
+
+    Only the status and the headers are read: the answer is closed right
+    after them, so a server that answers with an open event stream cannot
+    hold the request, and the whole request has :data:`REQUEST_TIMEOUT`.
+    """
     try:
-        response = await client.post(
-            server_url,
-            json=_INITIALIZE,
-            headers={"Accept": "application/json, text/event-stream"},
-            timeout=REQUEST_TIMEOUT,
-        )
-        await response.aclose()
-    except httpx.HTTPError as exc:
-        raise OAuthError(f"{server_url} could not be reached ({type(exc).__name__}).") from exc
-    if response.status_code != 401:
+        async with (
+            asyncio.timeout(REQUEST_TIMEOUT),
+            client.stream(
+                "POST",
+                server_url,
+                json=_INITIALIZE,
+                headers={"Accept": "application/json, text/event-stream"},
+                timeout=REQUEST_TIMEOUT,
+            ) as response,
+        ):
+            status = response.status_code
+            challenges = response.headers.get_list("www-authenticate")
+    except (httpx.HTTPError, TimeoutError) as exc:
+        raise OAuthError(_unreachable(server_url, exc)) from exc
+    if status != 401:
         raise NotProtectedError(
-            f"{server_url} answered with {response.status_code} and does not ask for a sign-in."
+            f"{server_url} answered with {status} and does not ask for a sign-in."
         )
-    return parse_challenge(response.headers.get_list("www-authenticate"))
+    return parse_challenge(challenges)
 
 
 def _resource_metadata_urls(server_url: str) -> list[str]:
@@ -493,12 +644,23 @@ def _server_metadata(document: dict[str, Any], issuer: str, resource_url: str) -
 
 
 async def discover(client: httpx.AsyncClient, server_url: str) -> Discovery:
-    """Find and check how to sign in to the MCP server at ``server_url``.
+    """Find and check how to sign in to the MCP server at ``server_url``,
+    within :data:`DISCOVERY_TIMEOUT` in all.
 
     Raises:
         NotProtectedError: the server does not ask for a sign-in.
         OAuthError: any check failed; the message says which.
     """
+    try:
+        async with asyncio.timeout(DISCOVERY_TIMEOUT):
+            return await _discover(client, server_url)
+    except TimeoutError as exc:
+        raise OAuthError(
+            f"finding out how to sign in to {server_url} took too long; try again later."
+        ) from exc
+
+
+async def _discover(client: httpx.AsyncClient, server_url: str) -> Discovery:
     challenge = await fetch_challenge(client, server_url)
     if challenge is not None and challenge.resource_metadata:
         candidates = [
@@ -560,7 +722,7 @@ async def detect_sign_in(client: httpx.AsyncClient, server_url: str) -> bool:
 
 async def asks_for_sign_in(server_url: str) -> bool:
     """:func:`detect_sign_in` with a client of its own, for the consent screen."""
-    async with httpx.AsyncClient(follow_redirects=False) as client:
+    async with sign_in_client(server_url) as client:
         return await detect_sign_in(client, server_url)
 
 
@@ -632,19 +794,24 @@ async def register_client(
         "application_type": "native" if loopback else "web",
     }
     try:
-        response = await client.post(
-            server.registration_endpoint, json=body, timeout=REQUEST_TIMEOUT
+        response = await _send(
+            client, "POST", server.registration_endpoint, json=body, timeout=REQUEST_TIMEOUT
         )
-    except httpx.HTTPError as exc:
+    except ResponseTooLargeError as exc:
         raise OAuthError(
-            f"the registration at {server.issuer} could not be reached ({type(exc).__name__})."
+            f"the registration at {server.issuer} answered with a document that is too large."
         ) from exc
-    document = _bounded_json(response)
+    except (httpx.HTTPError, TimeoutError) as exc:
+        raise OAuthError(
+            f"the registration at {server.issuer}: "
+            + _unreachable(server.registration_endpoint, exc)
+        ) from exc
+    document = _json_object(response)
     if response.status_code not in (200, 201) or document is None:
-        code = document.get("error") if document else None
+        code = known_error(document.get("error")) if document else None
         raise OAuthError(
             f"{server.issuer} refused palaia's registration ({response.status_code}"
-            f"{', ' + str(code) if isinstance(code, str) else ''}). It may not accept the "
+            f"{', ' + code if code else ''}). It may not accept the "
             f"redirect address {redirect_uri}; register palaia there yourself and enter "
             "its client ID instead."
         )
@@ -670,9 +837,7 @@ async def register_client(
     )
 
 
-def _bounded_json(response: httpx.Response) -> dict[str, Any] | None:
-    if len(response.content) > MAX_DOCUMENT_BYTES:
-        return None
+def _json_object(response: BoundedResponse) -> dict[str, Any] | None:
     try:
         document = response.json()
     except ValueError:
@@ -749,8 +914,9 @@ def check_authorization_response(
     if error:
         description = (params.get("error_description") or "").strip().splitlines()
         text = description[0][:200] if description else ""
+        label = known_error(error) or "an error"
         raise AuthorizationResponseError(
-            f"{issuer} did not grant the sign-in ({error[:60]}{': ' + text if text else ''})."
+            f"{issuer} did not grant the sign-in ({label}{': ' + text if text else ''})."
         )
     code = params.get("code")
     if not code:
@@ -795,7 +961,12 @@ def _client_auth(
     registration: ClientRegistration, form: dict[str, str]
 ) -> tuple[dict[str, str], httpx.BasicAuth | None]:
     if registration.client_secret and registration.auth_method == "client_secret_basic":
-        return form, httpx.BasicAuth(registration.client_id, registration.client_secret)
+        # RFC 6749 section 2.3.1: each part form-encoded first, so a client
+        # ID with a colon (or any reserved character) stays one value.
+        return form, httpx.BasicAuth(
+            quote_plus(registration.client_id, safe=""),
+            quote_plus(registration.client_secret, safe=""),
+        )
     form = {**form, "client_id": registration.client_id}
     if registration.client_secret and registration.auth_method == "client_secret_post":
         form["client_secret"] = registration.client_secret
@@ -815,26 +986,32 @@ async def _token_request(
 ) -> TokenSet:
     data, basic = _client_auth(registration, form)
     try:
-        response = await client.post(
+        response = await _send(
+            client,
+            "POST",
             server.token_endpoint,
             data=data,
             auth=basic if basic is not None else httpx.USE_CLIENT_DEFAULT,
             headers={"Accept": "application/json"},
             timeout=TOKEN_TIMEOUT,
         )
-    except httpx.HTTPError as exc:
+    except ResponseTooLargeError as exc:
         raise TokenEndpointUnavailableError(
-            f"the token address of {server.issuer} could not be reached ({type(exc).__name__})."
+            f"the token address of {server.issuer} answered with a document that is too large."
         ) from exc
-    document = _bounded_json(response)
+    except (httpx.HTTPError, TimeoutError) as exc:
+        raise TokenEndpointUnavailableError(
+            f"the token address of {server.issuer}: " + _unreachable(server.token_endpoint, exc)
+        ) from exc
+    document = _json_object(response)
     if response.status_code >= 500 or response.status_code == 429:
         raise TokenEndpointUnavailableError(
             f"the token address of {server.issuer} answered {response.status_code}; try again "
             "later."
         )
     if response.status_code != 200 or document is None:
-        code = document.get("error") if document else None
-        label = f" ({code[:60]})" if isinstance(code, str) else f" ({response.status_code})"
+        code = known_error(document.get("error")) if document else None
+        label = f" ({code})" if code else f" ({response.status_code})"
         if refreshing:
             raise RefreshRejectedError(
                 f"{server.issuer} no longer accepts palaia's sign-in{label}. Sign in again."
@@ -944,6 +1121,8 @@ def encode(data: Mapping[str, Any]) -> str:
 
 
 __all__ = [
+    "DISCOVERY_TIMEOUT",
+    "KNOWN_ERROR_CODES",
     "MAX_DOCUMENT_BYTES",
     "REQUEST_TIMEOUT",
     "TOKEN_TIMEOUT",
@@ -954,8 +1133,10 @@ __all__ = [
     "NeedsClientError",
     "NotProtectedError",
     "OAuthError",
+    "PrivateNetworkError",
     "RefreshRejectedError",
     "ServerMetadata",
+    "SignInBackend",
     "TokenEndpointUnavailableError",
     "TokenSet",
     "asks_for_sign_in",
@@ -970,6 +1151,8 @@ __all__ = [
     "host_header_matches",
     "is_loopback_host",
     "is_unambiguous_path",
+    "known_error",
+    "may_connect",
     "parse_challenge",
     "pkce_pair",
     "refresh",
@@ -979,4 +1162,5 @@ __all__ = [
     "secret_auth_method",
     "server_from_json",
     "server_to_json",
+    "sign_in_client",
 ]

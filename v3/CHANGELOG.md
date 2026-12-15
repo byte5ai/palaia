@@ -10,6 +10,35 @@ ADRs, phase-gate records, SPEC index docs, CI and release plumbing) are left
 out on purpose; they moved the project forward but nothing in them is a
 capability a user would notice.
 
+## Unreleased
+
+### Add-ons
+
+- **Signing in to tools holds up in more cases.** Add-ons offers Sign out
+  also while a tool asks for more access. If a tool's sign-in moved to
+  another service after you opened the sign-in, palaia stops, sends
+  nothing and shows where it signs in now. Signing out or changing a
+  tool's own client also cancels a sign-in you started but did not finish.
+  If a new sign-in fails, the old one keeps working. A sign-in the service
+  gives without a way to renew it works until it runs out. A client secret
+  with special characters works. (#PR)
+- **A slow or hostile tool cannot hold up palaia's sign-in.** palaia gives
+  up on a tool's sign-in service after a few seconds, reads only a bounded
+  amount from it and contacts it only at public addresses, unless the tool
+  itself runs on this machine. Tool calls waiting for the same renewal each
+  get an answer within 9 seconds. Errors from the service show only its
+  standard error code. (#PR)
+- **The page after signing in works without a dashboard session.** When
+  your dashboard session has expired, the page asks you to sign in to
+  palaia and the tool's sign-in waits. Server logs no longer keep the code
+  from that page's address. (#PR)
+
+### Install and update
+
+- **The installer says when it is not sure about firewall rules.** When
+  it cannot read older firewall rules, it reports that it is not sure the
+  server is new instead of treating it as new. (#PR)
+
 ## 3.0.0-rc17 — 2026-12-15 (release candidate)
 
 Sign in to tools on the internet that ask for your account instead of a

@@ -54,7 +54,9 @@ cites.
   inserted, then the root. The document's `resource` must name the server:
   identical, or the same origin with a path prefix ending on a segment
   boundary (RFC 9728 §3.3 asks for identity; both real servers below pass
-  the strict form). The first `authorization_servers` entry is used.
+  the strict form), compared in one spelling of scheme, host and port. A
+  `resource` with a query matches only the same path with the same query.
+  The first `authorization_servers` entry is used.
 - **Authorization server metadata (RFC 8414, OpenID Connect Discovery).**
   For an issuer with a path: `oauth-authorization-server` path-inserted,
   `openid-configuration` path-inserted, `openid-configuration`
@@ -76,12 +78,31 @@ cites.
   only on loopback when the MCP server itself is on loopback (tests).
   Addresses with user info or a fragment are refused, and an IP literal
   outside the global range is refused for a server that is not itself
-  local. Discovery documents are capped at 64 KiB and redirects are not
-  followed.
+  local; for a local server only loopback is allowed besides public
+  addresses.
+- **Network boundary.** Every request of a sign-in (discovery,
+  registration, code exchange, renewal) resolves a name once, checks every
+  address it got and connects only to a checked one: a public address, or
+  loopback when the MCP server itself is on loopback. The MCP server's own
+  host is exempt, since the owner chose it. Behind a proxy configured in
+  the environment the proxy resolves and decides.
+- **Bounded answers.** Discovery documents, registration and token answers
+  are read as a stream and cut at 64 KiB; redirects are not followed. Each
+  request has an overall deadline of 8 s however the server paces its
+  bytes, the whole discovery one of 20 s. The unauthenticated `initialize`
+  that looks for the challenge reads only status and headers, so a server
+  that answers with an endless event stream cannot hold it.
+- **Errors from servers.** A refused registration, token request or
+  authorization answer is reported by its OAuth error code only when the
+  code is one RFC 6749 or RFC 7591 defines, else as its status or "an
+  error"; `error_description` and any other text from the server is never
+  shown.
 - **Client credentials are bound to one issuer.** A dynamic registration
-  is reused only with the issuer and return address it was made for.
-- **Step-up.** A `403` with `error="insufficient_scope"` records the
-  missing scopes; the next sign-in preselects the union of the granted and
+  is reused only with the issuer and return address it was made for. With
+  `client_secret_basic`, client ID and secret are form-encoded before they
+  are joined (RFC 6749 §2.3.1).
+- **Step-up.** A `403` with `error="insufficient_scope"`, also on the
+  retry after a renewal, records the missing scopes; the next sign-in preselects the union of the granted and
   the requested scopes.
 - **Token type.** A token answer must say `token_type` `Bearer`; a refresh
   answer without a new refresh token keeps the old one.
@@ -171,7 +192,11 @@ list that shows it.
 1. **Options** (`POST …/sign-in/options`): discovery as above; returns
    issuer, resource, offered and preselected scopes, the registration path
    (`pre-registered`, `dynamic`, `needs-client`) and the return address.
-2. **Start** (`POST …/sign-in/start` with the chosen scopes): registers if
+2. **Start** (`POST …/sign-in/start` with the chosen scopes and the issuer
+   and resource the options showed): discovers again and answers `409`,
+   storing and sending nothing, when the server now names another issuer
+   or resource; the flow keeps the metadata it was started with. Then it
+   registers if
    needed, creates PKCE and a `state` of 32 random bytes, keeps a pending
    flow (one per upstream, at most 32 in all, **10 minutes**) and returns the
    authorization address.
@@ -179,20 +204,36 @@ list that shows it.
    (`GET /api/gateway/upstream-oauth/callback`, owner session required;
    without one it answers a page that asks the owner to sign in and leaves
    the `state` pending) or the pasted address (`POST …/sign-in/complete`).
-   The pasted address must be exactly the loopback return address; repeated
+   The HTTPS callback passes the session gate without a session (only
+   `GET`, `HEAD` and `OPTIONS`, `SESSION_OPTIONAL_PATHS`), so that page also
+   appears with an expired session and in the `open` posture.
+   The pasted address must be exactly
+   `http://127.0.0.1:47863/palaia/oauth/callback` with a query: no user
+   info, other spelling of host or port, fragment or whitespace; repeated
    parameters are refused.
-   The pending flow is **taken out before anything is checked**, so a state
-   works once even when its answer is refused; an expired one is refused.
+   Every pending flow the answer names in a `state` parameter is **taken
+   out before anything is checked**, also when `state` is repeated, so a
+   state works once even when its answer is refused; an expired one is
+   refused.
    A pasted address for another upstream's flow is refused and leaves that
    flow alone. A loopback flow cannot be completed through the HTTPS
    callback.
 4. **Code exchange** with verifier, `resource` and client authentication
    (`client_secret_basic` or `_post` as the server lists, else none); the
-   tokens replace the old ones.
+   tokens replace those of every issuer of the upstream in one transaction,
+   so a new sign-in that fails keeps the old one.
+
+Signing out, saving or removing a client, changing the address and
+removing the upstream end every pending flow of that upstream, also one
+whose code exchange is running: its tokens are not stored. `PUT
+…/sign-in/client` carries the issuer and resource shown, like Start, and
+answers `409` the same way.
 
 The callback answers with a fixed redirect to `/add-ons?signed_in=<key>`
 and takes no target from the request; on an error it shows an escaped
-page with status 400.
+page with status 400. Access logs keep no query: nginx logs the path and
+referrer without it, and the hub's own access logger strips it, so code
+and state of a callback are not written to a log.
 
 ### Use and renewal
 `UpstreamOAuthAuth` puts the access token on every request to the
@@ -207,14 +248,18 @@ else fails with "sign-in needed" before it is sent. One request uses one
 sign-in: the token, a `401` retry and a renewal belong to the sign-in its
 address was checked against. A new sign-in, a sign-out, a changed address,
 a lost sign-in or a removed upstream starts a new one; a retry or renewal
-of an earlier one sends nothing, stores nothing and marks nothing lost. A token within 60 s of expiry is renewed first; a `401` renews
-once and retries; a second `401` marks the sign-in lost. Renewal runs
-under a per-upstream lock with an overall limit of 9 s. Outcomes:
+of an earlier one sends nothing, stores nothing and marks nothing lost.
+A token within 60 s of expiry is renewed first; a token the server gave
+no refresh token for is used until it expires. A `401` renews once and
+retries; a second `401` marks the sign-in lost. Requests that need a
+renewal at the same time share one per sign-in; each waits at most 9 s
+from when it started waiting, and the renewal itself is cut at 9 s.
+Outcomes:
 
 - renewal refused by the server (`invalid_grant` and other `4xx`): tokens
   deleted, state **sign-in needed**;
-- token endpoint unreachable, `5xx` or `429`: the request fails with
-  "the sign-in service is not answering", tokens kept;
+- token endpoint unreachable, `5xx`, `429` or past the 9 s: the request
+  fails with "the sign-in service is not answering", tokens kept;
 - no tokens: the request fails at once with "sign-in needed", **without
   contacting the server**; the health probe reports the same without
   network.
@@ -233,14 +278,16 @@ the install.
 
 ### Dashboard (Add-ons page)
 - Installed list: a row that needs a sign-in shows "Sign-in needed" or
-  "Asks for more access" with **Sign in**; a signed-in row offers **Sign
-  out** (confirmed). Servers connected by hand (not from Browse) that use a
+  "Asks for more access" with **Sign in**; a signed-in row, and one that
+  asks for more access, offers **Sign out** (confirmed). Servers connected by hand (not from Browse) that use a
   sign-in are listed below the installed add-ons.
 - Sign-in dialog: who signs in where (issuer), the **"everyone using it
   through palaia acts as you"** notice, the scopes as checkboxes
   (preselected as above, nothing else), a field for more scope names, the
   scopes a step-up asked for, and the own-client form (with the return
-  address to register) — open by default when the server needs it.
+  address to register) — open by default when the server needs it. When
+  Continue or saving a client meets a `409`, the dialog shows the message
+  and the issuer the server names now; Continue then confirms that one.
 - After **Continue**, a link opens the service's page in a new tab. With
   the loopback address, the dialog explains the error page and takes the
   pasted address; with the HTTPS address, the tab comes back to the
@@ -309,6 +356,19 @@ non-goal.
       `oauth`, reports sign-in needed, and works after signing in
 - [x] dashboard: preselection, chosen scopes sent, paste completion, the
       return flow, own client, step-up notice, sign-out, German
+- [x] an issuer or resource other than the one shown: `409`, nothing
+      stored or sent; the dialog shows the new issuer
+- [x] sign-out, a new or removed client, a changed address and removal end
+      pending flows, also one in its code exchange
+- [x] a name that resolves to a private address is not contacted; answers
+      are capped and bounded in time; the challenge probe does not wait
+      for an event stream
+- [x] concurrent renewals share one; each waiter gets its answer within
+      9 s; a token without refresh token is used until it expires
+- [x] a failed new sign-in keeps the old tokens; repeated `state` values
+      are all consumed; `client_secret_basic` form-encodes
+- [x] the callback page appears without a session; access logs carry no
+      query
 - [ ] owner test against a real server (see "Unverified")
 
 ## Unverified

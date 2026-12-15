@@ -5619,6 +5619,43 @@ def test_legacy_rules_count_although_procfs_reports_size_zero(tmp_path: Path) ->
     assert "(iptables: table filter, chain INPUT)" in verdict
 
 
+@pytest.mark.parametrize(
+    "broken",
+    ["unreadable list", "tables without the save tool", "save fails", "ip6 save fails"],
+)
+def test_legacy_tables_whose_rules_cannot_be_read_are_not_sure(tmp_path: Path, broken: str) -> None:
+    """A read error is not an empty firewall (#1044): a table list that
+    exists but cannot be read, or listed tables whose rules cannot be read,
+    leave it open whether someone's rules are in effect."""
+    server = _new_server(tmp_path)
+    server.path("proc/net").mkdir(parents=True)
+    family = "ip6" if broken.startswith("ip6") else "ip"
+    names = server.path(f"proc/net/{family}_tables_names")
+    if broken == "unreadable list":
+        # Stands in for a list cat cannot read (a directory: cat fails).
+        names.mkdir()
+    else:
+        names.write_text("filter\n", encoding="utf-8")
+    if broken.endswith("save fails"):
+        _stub(tmp_path, f"{family}tables-legacy-save", "echo 'permission denied' >&2\nexit 1\n")
+
+    verdict = _verdict(server)
+
+    assert verdict.startswith("not sure — "), verdict
+    assert f"{family}tables" in verdict
+
+
+def test_an_empty_or_missing_legacy_table_list_leaves_a_server_new(tmp_path: Path) -> None:
+    server = _new_server(tmp_path)
+    server.path("proc/net").mkdir(parents=True)
+    server.path("proc/net/ip_tables_names").write_text("", encoding="utf-8")
+    # No ip6 list at all, and no save tool: nothing to read.
+
+    verdict = _verdict(server)
+
+    assert verdict.startswith("new — "), verdict
+
+
 def _docker_with_supervisor(inspect: str) -> str:
     """`docker` on a server with palaia's own hub, a container named
     palaia-addons (`docker inspect` of it prints ``inspect``) and one add-on."""
