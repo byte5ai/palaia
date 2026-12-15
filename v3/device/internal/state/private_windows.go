@@ -36,7 +36,53 @@ func userOnly(inherit bool) (*windows.SECURITY_DESCRIPTOR, error) {
 	return windows.SecurityDescriptorFromString(fmt.Sprintf("D:P(A;%s;FA;;;%s)", flags, user.User.Sid))
 }
 
-// secureDir gives the folder itself the user-only DACL, inherited by what
+// folder is palaia's config folder, opened itself: a symbolic link or
+// junction in its place is refused, never followed (#993). The handle does
+// not share delete access, so the folder cannot be renamed or replaced
+// while palaia works in it; palaia's own files are opened and removed by
+// their names in it.
+type folder struct {
+	h    windows.Handle
+	path string
+}
+
+// openFolder opens the folder at dir itself (FILE_FLAG_OPEN_REPARSE_POINT).
+// A missing folder gives an error matching fs.ErrNotExist.
+func openFolder(dir string) (*folder, error) {
+	p, err := windows.UTF16PtrFromString(dir)
+	if err != nil {
+		return nil, err
+	}
+	h, err := windows.CreateFile(p,
+		windows.READ_CONTROL|windows.WRITE_DAC|windows.FILE_READ_ATTRIBUTES,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, nil, windows.OPEN_EXISTING,
+		windows.FILE_FLAG_OPEN_REPARSE_POINT|windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
+	if err != nil {
+		perr := &os.PathError{Op: "open", Path: dir, Err: err}
+		if errors.Is(perr, fs.ErrNotExist) {
+			return nil, perr
+		}
+		return nil, cannotRestrict(dir, perr)
+	}
+	var info windows.ByHandleFileInformation
+	if err := windows.GetFileInformationByHandle(h, &info); err != nil {
+		_ = windows.CloseHandle(h)
+		return nil, cannotRestrict(dir, err)
+	}
+	switch {
+	case info.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0:
+		_ = windows.CloseHandle(h)
+		return nil, notOwnFolder(dir, "a link")
+	case info.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY == 0:
+		_ = windows.CloseHandle(h)
+		return nil, notOwnFolder(dir, "not a folder")
+	}
+	return &folder{h: h, path: dir}, nil
+}
+
+func (d *folder) close() { _ = windows.CloseHandle(d.h) }
+
+// restrict gives the folder itself the user-only DACL, inherited by what
 // is created inside from now on. It is set on the folder's handle with
 // SetKernelObjectSecurity, which, unlike SetNamedSecurityInfo and
 // SetSecurityInfo, does not propagate the new ACEs to what is already
@@ -44,23 +90,29 @@ func userOnly(inherit bool) (*windows.SECURITY_DESCRIPTOR, error) {
 // installed there, files the user keeps there) stay as they are; palaia's
 // own files get their own DACL (openOwn). palaia refuses a folder whose
 // DACL it cannot set.
-func secureDir(dir string) error {
-	h, err := openHandle(dir, windows.READ_CONTROL|windows.WRITE_DAC|windows.FILE_READ_ATTRIBUTES, true)
-	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return err
-		}
-		return cannotRestrict(dir, err)
+func (d *folder) restrict() error {
+	return setUserOnly(d.h, d.path, true)
+}
+
+func (d *folder) openOwn(name string) (*os.File, error) {
+	return openOwn(filepath.Join(d.path, name))
+}
+
+// remove removes the entry name from the folder: a link is removed itself,
+// never what it points to. A missing entry is no error.
+func (d *folder) remove(name string) error {
+	err := os.Remove(filepath.Join(d.path, name))
+	if err == nil || errors.Is(err, fs.ErrNotExist) {
+		return nil
 	}
-	defer windows.CloseHandle(h)
-	var info windows.ByHandleFileInformation
-	if err := windows.GetFileInformationByHandle(h, &info); err != nil {
-		return cannotRestrict(dir, err)
-	}
-	if info.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY == 0 {
-		return fmt.Errorf("%s is not a folder", dir)
-	}
-	return setUserOnly(h, dir, true)
+	return err
+}
+
+// notOwnFolder explains why palaia refuses the folder at path.
+func notOwnFolder(path, what string) error {
+	return fmt.Errorf("%s is %s, not a folder palaia keeps its files in; palaia does not read "+
+		"or change what it points to. Make it a plain folder (or point %s at one), then run "+
+		"the command again", path, what, DirEnv)
 }
 
 // openOwn opens one of palaia's own files for reading after giving it the
@@ -72,7 +124,7 @@ func secureDir(dir string) error {
 // must be the same file. A missing file gives an error matching
 // fs.ErrNotExist.
 func openOwn(path string) (*os.File, error) {
-	h, err := openHandle(path, windows.READ_CONTROL|windows.WRITE_DAC|windows.FILE_READ_ATTRIBUTES, false)
+	h, err := openHandle(path, windows.READ_CONTROL|windows.WRITE_DAC|windows.FILE_READ_ATTRIBUTES)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil, err
@@ -95,7 +147,7 @@ func openOwn(path string) (*os.File, error) {
 	if err := setUserOnly(h, path, false); err != nil {
 		return nil, err
 	}
-	r, err := openHandle(path, windows.GENERIC_READ, false)
+	r, err := openHandle(path, windows.GENERIC_READ)
 	if err != nil {
 		return nil, err
 	}
@@ -110,18 +162,13 @@ func openOwn(path string) (*os.File, error) {
 }
 
 // openHandle opens path itself, never what a link at it points to, with
-// the given access; a folder only when folder is set. A missing path gives
-// an error matching fs.ErrNotExist.
-func openHandle(path string, access uint32, folder bool) (windows.Handle, error) {
+// the given access. A missing path gives an error matching fs.ErrNotExist.
+func openHandle(path string, access uint32) (windows.Handle, error) {
 	p, err := windows.UTF16PtrFromString(path)
 	if err != nil {
 		return 0, err
 	}
 	flags := uint32(windows.FILE_FLAG_OPEN_REPARSE_POINT | windows.FILE_FLAG_BACKUP_SEMANTICS)
-	if folder {
-		// The folder itself may be a link the user made; it is followed.
-		flags = windows.FILE_FLAG_BACKUP_SEMANTICS
-	}
 	h, err := windows.CreateFile(p, access,
 		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil,
 		windows.OPEN_EXISTING, flags, 0)

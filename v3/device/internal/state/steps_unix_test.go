@@ -16,11 +16,11 @@ func failACL(t *testing.T, prefix string) {
 	t.Helper()
 	orig := clearACL
 	t.Cleanup(func() { clearACL = orig })
-	clearACL = func(path string, follow bool) error {
-		if strings.HasPrefix(filepath.Base(path), prefix) {
+	clearACL = func(f *os.File) error {
+		if strings.HasPrefix(filepath.Base(f.Name()), prefix) {
 			return errors.New("injected: ACL cannot be removed")
 		}
-		return orig(path, follow)
+		return orig(f)
 	}
 }
 

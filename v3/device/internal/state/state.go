@@ -58,9 +58,11 @@ func dirPath() (string, error) {
 // (private_windows.go). A folder or file from an earlier version, or one put
 // there by hand, may allow more; palaia never reads it so, and one it cannot
 // restrict is refused with an error. A link (symbolic or hard) or anything
-// but a plain file under one of these names is refused too: palaia changes
-// and reads only its own files, never what a link points to. Nothing else
-// in the folder is touched.
+// but a plain file under one of these names is refused too, and so is a
+// link or a reparse point in place of the folder (#993): palaia changes and
+// reads only its own folder and files, through handles it opened and
+// checked, never what a link points to. Nothing else in the folder is
+// touched.
 func Dir(create bool) (string, error) {
 	dir, err := dirPath()
 	if err != nil {
@@ -73,11 +75,16 @@ func Dir(create bool) (string, error) {
 	} else if _, err := os.Lstat(dir); errors.Is(err, fs.ErrNotExist) {
 		return dir, nil
 	}
-	if err := secureDir(dir); err != nil {
+	d, err := openFolder(dir)
+	if err != nil {
+		return "", err
+	}
+	defer d.close()
+	if err := d.restrict(); err != nil {
 		return "", err
 	}
 	for _, name := range ownFiles {
-		f, err := openOwn(filepath.Join(dir, name))
+		f, err := d.openOwn(name)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
@@ -104,7 +111,12 @@ func ReadFile(name string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	f, err := openOwn(filepath.Join(dir, name))
+	d, err := openFolder(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer d.close()
+	f, err := d.openOwn(name)
 	if err != nil {
 		return nil, err
 	}
@@ -182,14 +194,24 @@ func Save(d *Device) error {
 // Clear forgets the sign-in and everything derived from it (the CA).
 func Clear() error {
 	// Removing needs no restricting, and it removes a link itself, never
-	// what it points to; so a folder Dir refuses can still be cleared.
+	// what it points to; so a folder Dir refuses for its modes can still be
+	// cleared. The entries are removed in the folder opened itself, never
+	// through a link in its place (#993).
 	dir, err := dirPath()
 	if err != nil {
 		return err
 	}
+	d, err := openFolder(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer d.close()
 	var errs []error
 	for _, name := range []string{"device.json", "ca.pem", "ca-key.pem", "ca.json"} {
-		if err := os.Remove(filepath.Join(dir, name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		if err := d.remove(name); err != nil {
 			errs = append(errs, err)
 		}
 	}

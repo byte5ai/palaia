@@ -276,3 +276,39 @@ func TestSomethingElseUnderOneOfPalaiasNamesIsRefused(t *testing.T) {
 		t.Fatal("state.Load hangs on a FIFO as device.json")
 	}
 }
+
+// #993: the folder's path is a link to a folder that is not palaia's. A
+// failing `palaia status` changed that folder from 0755 to 0700, and signout
+// removed files in it. Nothing reads, restricts or removes through the link.
+func TestALinkInPlaceOfTheFolderIsRefusedAndItsTargetKept(t *testing.T) {
+	foreign := filepath.Join(t.TempDir(), "foreign")
+	if err := os.Mkdir(foreign, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	record := filepath.Join(foreign, "device.json")
+	if err := os.WriteFile(record, []byte(`{"hub":"https://hub.example"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "palaia")
+	if err := os.Symlink(foreign, link); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(state.DirEnv, link)
+	steps := map[string]func() error{
+		"state.Dir":      func() error { _, err := state.Dir(false); return err },
+		"state.Load":     func() error { _, err := state.Load(); return err },
+		"state.ReadFile": func() error { _, err := state.ReadFile("device.json"); return err },
+		"state.Clear":    state.Clear,
+		"state.Save":     func() error { return state.Save(&state.Device{Hub: hub}) },
+	}
+	for step, run := range steps {
+		if err := run(); err == nil || !strings.Contains(err.Error(), "is a link") {
+			t.Errorf("%s went on through a link in place of the folder: %v", step, err)
+		}
+		onlyTheUser(t, foreign, 0o755)
+		onlyTheUser(t, record, 0o644)
+	}
+	if got, err := os.ReadFile(record); err != nil || !strings.Contains(string(got), "hub.example") {
+		t.Errorf("the folder behind the link lost its file: %q %v", got, err)
+	}
+}

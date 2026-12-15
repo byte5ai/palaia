@@ -50,6 +50,14 @@ capability a user would notice.
   server new when firewall rules are in effect that neither ufw, Docker nor
   Tailscale set, or when nftables runs without starting at boot. (#932)
 
+### Devices
+
+- **The `palaia` command never changes a folder its settings folder only
+  points to.** When palaia's settings folder on a computer is a link to
+  another folder, `palaia status`, sign-in and sign-out stop with a message
+  instead of making that other folder private or removing files from it,
+  on Windows too. (#993)
+
 ## 3.0.0-rc16 — 2026-12-12 (release candidate)
 
 Keep the API keys your AI apps and scripts need in palaia, which adds them
