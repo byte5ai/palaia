@@ -59,10 +59,8 @@ class UpstreamAuthConfig(BaseModel):
     upstream wanting ``X-API-Key: <key>`` sets ``header: X-API-Key`` and
     ``value_template: "{secret}"``.
 
-    Full OAuth *client* flows against a third-party authorization server are
-    an explicit non-goal of this SPEC: the v1 path is pasting a token into
-    the secret store by hand, which the dashboard says plainly rather than
-    implying an automatic login.
+    A server that wants its owner to sign in with OAuth uses
+    :class:`UpstreamOAuthConfig` instead (SPEC-706).
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -90,6 +88,40 @@ class UpstreamAuthConfig(BaseModel):
                 "stored secret is substituted (e.g. 'Bearer {secret}')"
             )
         return value
+
+
+#: One OAuth scope token (RFC 6749 section 3.3: printable ASCII without
+#: space, ``"`` or ``\\``).
+_SCOPE_RE = re.compile(r"^[\x21\x23-\x5b\x5d-\x7e]{1,200}$")
+
+
+class UpstreamOAuthConfig(BaseModel):
+    """Sign-in with OAuth for an ``http`` upstream (SPEC-706).
+
+    The owner signs in once in the dashboard; palaia keeps the tokens in the
+    encrypted secret store (never here) and refreshes them without a browser.
+
+    ``scopes`` is the set to request when the owner has not chosen one in
+    the dashboard yet. ``None`` means: what the server names in its sign-in
+    challenge, else its ``scopes_supported``.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    scopes: list[str] | None = None
+
+    @field_validator("scopes")
+    @classmethod
+    def _check_scopes(cls, value: list[str] | None) -> list[str] | None:
+        if value is None:
+            return None
+        for scope in value:
+            if not _SCOPE_RE.match(scope):
+                raise ValueError(
+                    f"{scope!r} is not an OAuth scope (printable characters, no spaces, "
+                    "quotes or backslashes)"
+                )
+        return list(dict.fromkeys(value))
 
 
 class UpstreamConfig(BaseModel):
@@ -153,6 +185,7 @@ class UpstreamConfig(BaseModel):
 
     headers: dict[str, str] = Field(default_factory=dict)
     auth: UpstreamAuthConfig | None = None
+    oauth: UpstreamOAuthConfig | None = None
 
     tool_renames: dict[str, str] = Field(default_factory=dict)
     connect_timeout: float = DEFAULT_CONNECT_TIMEOUT
@@ -211,6 +244,11 @@ class UpstreamConfig(BaseModel):
                     f"upstream {self.key!r} is kind 'http' but also sets `command`; "
                     "pick one (use kind 'stdio' for a local command)"
                 )
+            if self.auth is not None and self.oauth is not None:
+                raise ValueError(
+                    f"upstream {self.key!r} sets both `auth` and `oauth`; pick one (a stored "
+                    "token, or a sign-in in the dashboard)"
+                )
             if self.env_secrets or self.env:
                 raise ValueError(
                     f"upstream {self.key!r} is kind 'http'; `env`/`env_secrets` only "
@@ -224,9 +262,9 @@ class UpstreamConfig(BaseModel):
                     f"upstream {self.key!r} is kind 'stdio' but also sets `url`; "
                     "pick one (use kind 'http' for a remote endpoint)"
                 )
-            if self.auth or self.headers:
+            if self.auth or self.oauth or self.headers:
                 raise ValueError(
-                    f"upstream {self.key!r} is kind 'stdio'; `auth`/`headers` only "
+                    f"upstream {self.key!r} is kind 'stdio'; `auth`/`oauth`/`headers` only "
                     "apply to an 'http' upstream (use `env_secrets` instead)"
                 )
         for env_var in self.env_secrets:
@@ -296,5 +334,6 @@ __all__ = [
     "UpstreamConfig",
     "UpstreamConflictError",
     "UpstreamKind",
+    "UpstreamOAuthConfig",
     "check_namespace_conflicts",
 ]

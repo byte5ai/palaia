@@ -9,6 +9,7 @@ relations, times, databases, and what is reported.
 from __future__ import annotations
 
 import csv
+import dataclasses
 import io
 import shutil
 import zipfile
@@ -346,3 +347,65 @@ def test_notion_dates_are_read_without_the_locale(raw: str, expected: str) -> No
         _item(f"DB {A}/Row {B}.md", f"# Row\n\nCreated: {raw}"),
     )["Row"]
     assert row.created is not None and row.created.value == expected
+
+
+def _replaced(items: list[SourceItem], path: str, old: str, new: str) -> list[SourceItem]:
+    return [
+        SourceItem(item.path, item.content.replace(old.encode(), new.encode()), mtime=item.mtime)
+        if item.path == path
+        else item
+        for item in items
+    ]
+
+
+@pytest.mark.anyio
+async def test_a_changed_row_property_is_a_change_of_the_row(tmp_path: Path) -> None:
+    """rc16 review (#880): a row whose Status went from Open to Done, prose
+    unchanged, was reported as already imported and kept "Open"."""
+    engine = VaultEngine(tmp_path / "vault", "t")
+    await engine.open()
+
+    async def engine_for(_name: str) -> VaultEngine:
+        return engine
+
+    service = ImportService(engine_for, limits=CLI_LIMITS)
+    row = f"Tasks {A}/Write docs {B}.md"
+
+    async def outcome(items: list[SourceItem]) -> tuple[str, str]:
+        report = await service.apply(LoadResult(items=items), source="notion", vault="t")
+        (entry,) = [item for item in report.items if item.source_path == row]
+        return entry.outcome, entry.detail
+
+    assert (await outcome(_tasks_export()))[0] == "created"
+    assert (await outcome(_tasks_export()))[0] == "already-imported"
+    # The export's bookkeeping is no change.
+    edited = _replaced(_tasks_export(), row, "Last edited time: March 6", "Last edited time: May 6")
+    assert (await outcome(edited))[0] == "already-imported"
+    done, detail = await outcome(_replaced(_tasks_export(), row, "Status: Open", "Status: Done"))
+    assert done == "skipped" and "has changed since" in detail
+
+
+@pytest.mark.anyio
+async def test_a_database_page_waits_for_its_csv_the_loader_left_out(tmp_path: Path) -> None:
+    """rc16 review (#880): a database CSV over the per-file cap was left out
+    by the loader, its page was imported without the rows, and the readable
+    CSV later only got "changed since"."""
+    source = tmp_path / "export"
+    (source / "People").mkdir(parents=True)
+    (source / f"People {A}.md").write_text(f"# People\n\n[People](People%20{A}_all.csv)\n")
+    (source / f"People {A}_all.csv").write_text("Name,Bio\r\n" + "Ada,Lead\r\n" * 40)
+    (source / "People" / f"Ada {B}.md").write_text("# Ada\n\nBio: Lead\n")
+    small = dataclasses.replace(CLI_LIMITS, max_item_bytes=200)
+
+    report = await _preview(items_from_directory(source, limits=small), tmp_path / "a")
+    reasons = {entry.source_path: entry.reason for entry in report.skipped}
+    assert f"People {A}.md" not in {item.source_path for item in report.items}
+    assert reasons[f"People {A}.md"] == (
+        f"the page of the Notion database 'People', whose rows are in "
+        f"'People {A}_all.csv', which cannot be read; not imported without its rows"
+    )
+    assert "over the per-file limit" in reasons[f"People {A}_all.csv"]
+
+    report = await _preview(items_from_directory(source, limits=CLI_LIMITS), tmp_path / "b")
+    page = next(item for item in report.items if item.source_path == f"People {A}.md")
+    assert page.outcome == "created"

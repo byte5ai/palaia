@@ -53,6 +53,16 @@ name. A credential's values are written in one transaction and read in one
 statement (:meth:`SecretStore.put_credential_values`,
 :meth:`~SecretStore.credential_values`), so a rotation of a key pair is
 never seen half done.
+
+**Sign-ins to outside servers (SPEC-706) are a third table.** The client
+registration and the tokens palaia holds for an outside MCP server live in
+``upstream_oauth(upstream, issuer, record, ciphertext, created_at,
+updated_at)``, keyed per server and per authorization server (its
+``issuer``), for the same reason credential values have their own table: no
+server's ``auth.secret_name``, no ``PUT /api/secrets`` and no
+``palaia_secret_set`` can name, read, list, overwrite or delete one, so an
+access token issued for one server can never be sent to another. Only
+:mod:`palaia_hub.upstream.oauth` reads them.
 """
 
 from __future__ import annotations
@@ -120,6 +130,10 @@ _NAME_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$")
 
 #: The table credential values live in (SPEC-705; see the module docstring).
 CREDENTIAL_VALUES_TABLE = "credential_values"
+
+#: The table sign-ins to outside servers live in (SPEC-706; see the module
+#: docstring).
+UPSTREAM_OAUTH_TABLE = "upstream_oauth"
 
 
 class SecretStoreError(RuntimeError):
@@ -217,7 +231,8 @@ def _store_holds_secrets(home: Path) -> bool:
         conn = sqlite3.connect(path)
         try:
             return any(
-                _table_holds_rows(conn, table) for table in ("secrets", CREDENTIAL_VALUES_TABLE)
+                _table_holds_rows(conn, table)
+                for table in ("secrets", CREDENTIAL_VALUES_TABLE, UPSTREAM_OAUTH_TABLE)
             )
         finally:
             conn.close()
@@ -306,6 +321,19 @@ class SecretStore:
                 created_at  REAL NOT NULL,
                 updated_at  REAL NOT NULL,
                 PRIMARY KEY (credential, field)
+            )
+            """
+        )
+        self._conn.execute(
+            f"""
+            CREATE TABLE IF NOT EXISTS {UPSTREAM_OAUTH_TABLE} (
+                upstream    TEXT NOT NULL,
+                issuer      TEXT NOT NULL,
+                record      TEXT NOT NULL,
+                ciphertext  BLOB NOT NULL,
+                created_at  REAL NOT NULL,
+                updated_at  REAL NOT NULL,
+                PRIMARY KEY (upstream, issuer, record)
             )
             """
         )
@@ -506,6 +534,77 @@ class SecretStore:
             logger.info("deleted the values of credential %r", credential)
         return cursor.rowcount
 
+    # ------------------------------------------- outside-server sign-ins
+
+    def put_oauth_record(self, upstream: str, issuer: str, record: str, value: str) -> None:
+        """Store (or replace) one sign-in record of ``upstream`` at ``issuer``
+        (SPEC-706): ``record`` is ``client`` or ``tokens``, ``value`` its JSON.
+
+        For :mod:`palaia_hub.upstream.oauth` only. The value is encrypted
+        like every other secret; nothing here logs it.
+        """
+        if not upstream or not issuer or not record or not value:
+            raise SecretStoreError("a sign-in record needs its server, issuer, kind and value.")
+        ciphertext = self._fernet.encrypt(value.encode("utf-8"))
+        now = time.time()
+        with self._lock, self._conn:
+            self._conn.execute(
+                f"""
+                INSERT INTO {UPSTREAM_OAUTH_TABLE}
+                    (upstream, issuer, record, ciphertext, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(upstream, issuer, record) DO UPDATE SET
+                    ciphertext = excluded.ciphertext,
+                    updated_at = excluded.updated_at
+                """,  # noqa: S608 - fixed table name
+                (upstream, issuer, record, ciphertext, now, now),
+            )
+
+    def oauth_record(self, upstream: str, issuer: str, record: str) -> str | None:
+        """One sign-in record, decrypted, or ``None``. In-process only."""
+        with self._lock:
+            row = self._conn.execute(
+                f"SELECT ciphertext FROM {UPSTREAM_OAUTH_TABLE} "  # noqa: S608
+                "WHERE upstream = ? AND issuer = ? AND record = ?",
+                (upstream, issuer, record),
+            ).fetchone()
+        if row is None:
+            return None
+        return self._decrypt(row[0], f"the {record} of the sign-in to {upstream!r}")
+
+    def oauth_issuers(self, upstream: str, record: str) -> list[tuple[str, float]]:
+        """``(issuer, updated_at)`` of every ``record`` kept for ``upstream``,
+        newest first — never a value."""
+        with self._lock:
+            rows = self._conn.execute(
+                f"SELECT issuer, updated_at FROM {UPSTREAM_OAUTH_TABLE} "  # noqa: S608
+                "WHERE upstream = ? AND record = ? ORDER BY updated_at DESC, issuer",
+                (upstream, record),
+            ).fetchall()
+        return [(row[0], row[1]) for row in rows]
+
+    def delete_oauth_records(
+        self, upstream: str, *, issuer: str | None = None, record: str | None = None
+    ) -> int:
+        """Remove ``upstream``'s sign-in records, all of them or those of one
+        issuer and/or kind; how many there were."""
+        clauses = ["upstream = ?"]
+        params: list[str] = [upstream]
+        if issuer is not None:
+            clauses.append("issuer = ?")
+            params.append(issuer)
+        if record is not None:
+            clauses.append("record = ?")
+            params.append(record)
+        with self._lock, self._conn:
+            cursor = self._conn.execute(
+                f"DELETE FROM {UPSTREAM_OAUTH_TABLE} WHERE {' AND '.join(clauses)}",  # noqa: S608
+                params,
+            )
+        if cursor.rowcount:
+            logger.info("deleted %d sign-in records of %r", cursor.rowcount, upstream)
+        return cursor.rowcount
+
     def _harden(self) -> None:
         """Re-narrow the database, its write-ahead siblings and the home."""
         harden_sqlite_database(self._path)
@@ -529,6 +628,7 @@ __all__ = [
     "SecretInfo",
     "SecretStore",
     "SecretStoreError",
+    "UPSTREAM_OAUTH_TABLE",
     "holds_credential_values",
     "is_owner_only_secret",
     "load_or_create_key",

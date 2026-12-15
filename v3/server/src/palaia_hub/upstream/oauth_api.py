@@ -1,0 +1,322 @@
+"""REST for signing in to outside MCP servers (SPEC-706).
+
+Every route under ``/api/gateway/upstreams/{key}/sign-in`` is the owner's,
+in the dashboard: the dashboard's sign-in and the cross-site guard protect
+them like every other ``/api/`` route. None of their answers has a field a
+token, a refresh token, a code verifier or a client secret could be put in
+(:class:`SignInStateOut`, :class:`SignInOptionsOut`, :class:`SignInStartOut`);
+the one place such a value travels inbound is the client secret in
+``PUT …/sign-in/client``, which goes straight into the secret store.
+
+``GET /api/gateway/upstream-oauth/callback`` is where an authorization server
+sends the owner's browser back to a hub whose dashboard has an HTTPS address.
+It completes only a sign-in this hub started (its ``state``), once, and then
+sends the browser to the fixed address ``/add-ons`` — never to an address
+taken from the request, so it cannot be used to redirect anywhere else.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import html
+import logging
+from collections.abc import Awaitable, Callable
+from typing import Literal
+
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from pydantic import BaseModel, ConfigDict, Field
+
+from .models import UpstreamConfig, UpstreamOAuthConfig
+from .oauth import CALLBACK_PATH, SignInState, UpstreamOAuth
+from .oauth_protocol import OAuthError
+from .secrets import SecretStoreError
+from .service import UpstreamNotConfiguredError, UpstreamService
+
+logger = logging.getLogger("palaia_hub.upstream.oauth_api")
+
+#: Where the browser goes after the HTTPS callback: the dashboard's add-ons
+#: page, fixed. Only the server's key (``[a-z0-9_-]``) is added.
+AFTER_SIGN_IN_PATH = "/add-ons"
+
+_NO_STORE = {"Cache-Control": "no-store"}
+
+
+class SignInStateOut(BaseModel):
+    """One server's sign-in, as the dashboard shows it. No token field, by design."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    key: str
+    state: Literal["signed_in", "sign_in_needed", "step_up_needed"]
+    issuer: str | None
+    #: The scopes granted.
+    scopes: list[str]
+    #: The scopes a ``403 insufficient_scope`` asked for, not granted yet.
+    step_up_scopes: list[str]
+    expires_at: float | None
+    #: ``pre-registered`` (a client ID the owner entered) or ``dynamic``.
+    client: str | None
+    detail: str
+    #: Everyone who uses this server's tools through palaia acts as the
+    #: owner there — said plainly wherever the sign-in is shown.
+    acts_as_owner: bool = True
+
+
+class SignInOptionsOut(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    key: str
+    issuer: str
+    resource: str
+    offered_scopes: list[str]
+    default_scopes: list[str]
+    registration: Literal["pre-registered", "dynamic", "needs-client"]
+    redirect_uri: str
+    #: ``True``: nothing listens at ``redirect_uri``; the owner pastes the
+    #: address the browser lands on (``POST …/sign-in/complete``).
+    paste_address: bool
+
+
+class SignInStartRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    scopes: list[str] = Field(default_factory=list)
+
+
+class SignInStartOut(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    authorization_url: str
+    redirect_uri: str
+    paste_address: bool
+    expires_at: float
+
+
+class SignInCompleteRequest(BaseModel):
+    """The address the browser landed on, pasted by the owner."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    address: str
+
+
+class SignInClientRequest(BaseModel):
+    """A client the owner registered at the authorization server."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    client_id: str
+    client_secret: str | None = None
+
+
+def state_out(key: str, state: SignInState) -> SignInStateOut:
+    return SignInStateOut(
+        key=key,
+        state=state.state,
+        issuer=state.issuer,
+        scopes=list(state.scopes),
+        step_up_scopes=list(state.step_up_scopes),
+        expires_at=state.expires_at,
+        client=state.client,
+        detail=state.detail,
+    )
+
+
+def build_upstream_oauth_router(
+    oauth: UpstreamOAuth,
+    upstream_service: UpstreamService,
+    *,
+    refresh: Callable[[list[str]], Awaitable[object]] | None = None,
+) -> APIRouter:
+    """The sign-in routes, and the hook that follows a sign-in change.
+
+    Args:
+        oauth: the hub's sign-ins.
+        upstream_service: where a server's address and status come from.
+        refresh: how a change of a server's reachability reaches the
+            profiles mounting it — normally
+            :meth:`~palaia_hub.gateway.dynamic.DynamicGateway.refresh_upstreams`.
+    """
+    router = APIRouter(tags=["gateway"])
+    background: set[asyncio.Task[None]] = set()
+
+    async def _follow(key: str) -> None:
+        """Probe ``key`` again and let its profiles follow a change."""
+        try:
+            before = upstream_service.status(key).up
+            await upstream_service.probe(key)
+            if refresh is not None and upstream_service.status(key).up != before:
+                await refresh([key])
+        except UpstreamNotConfiguredError:
+            return
+
+    async def _follow_quietly(key: str) -> None:
+        try:
+            await _follow(key)
+        except Exception:  # noqa: BLE001 - a background follow-up must not break anything
+            logger.exception("following the sign-in change of %r failed", key)
+
+    def _on_change(key: str) -> None:
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:  # pragma: no cover - no loop, nothing to follow
+            return
+        task = loop.create_task(_follow_quietly(key))
+        background.add(task)
+        task.add_done_callback(background.discard)
+
+    oauth.on_change = _on_change
+
+    def _oauth_config(key: str) -> UpstreamConfig:
+        try:
+            config = upstream_service.config(key)
+        except UpstreamNotConfiguredError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        if config.oauth is None or config.url is None:
+            raise HTTPException(
+                status_code=400,
+                detail=f"{config.display_name} does not use a sign-in.",
+            )
+        return config
+
+    def _refused(exc: Exception) -> HTTPException:
+        # Every message of these errors names servers and steps, never a
+        # value (see palaia_hub.upstream.oauth_protocol).
+        return HTTPException(status_code=400, detail=str(exc))
+
+    @router.get("/api/gateway/upstreams/{key}/sign-in", response_model=SignInStateOut)
+    async def sign_in_state(key: str) -> SignInStateOut:
+        _oauth_config(key)
+        return state_out(key, oauth.state(key))
+
+    @router.post("/api/gateway/upstreams/{key}/sign-in/options", response_model=SignInOptionsOut)
+    async def sign_in_options(key: str) -> SignInOptionsOut:
+        """Ask the server how to sign in, and what to offer the owner."""
+        config = _oauth_config(key)
+        assert config.url is not None and config.oauth is not None
+        try:
+            options = await oauth.options(key, config.url, preset=config.oauth.scopes)
+        except OAuthError as exc:
+            raise _refused(exc) from exc
+        return SignInOptionsOut(
+            key=key,
+            issuer=options.issuer,
+            resource=options.resource,
+            offered_scopes=list(options.offered_scopes),
+            default_scopes=list(options.default_scopes),
+            registration=options.registration,  # type: ignore[arg-type]
+            redirect_uri=options.redirect_uri,
+            paste_address=options.loopback,
+        )
+
+    @router.post("/api/gateway/upstreams/{key}/sign-in/start", response_model=SignInStartOut)
+    async def sign_in_start(key: str, body: SignInStartRequest) -> SignInStartOut:
+        """Prepare a sign-in with the scopes the owner chose."""
+        config = _oauth_config(key)
+        assert config.url is not None
+        try:
+            started = await oauth.start(key, config.url, scopes=_checked_scopes(body.scopes))
+        except (OAuthError, SecretStoreError) as exc:
+            raise _refused(exc) from exc
+        return SignInStartOut(
+            authorization_url=started.authorization_url,
+            redirect_uri=started.redirect_uri,
+            paste_address=started.loopback,
+            expires_at=started.expires_at,
+        )
+
+    @router.post("/api/gateway/upstreams/{key}/sign-in/complete", response_model=SignInStateOut)
+    async def sign_in_complete(key: str, body: SignInCompleteRequest) -> SignInStateOut:
+        """Finish a sign-in from the address the owner pasted."""
+        _oauth_config(key)
+        try:
+            await oauth.complete_pasted(key, body.address)
+        except (OAuthError, SecretStoreError) as exc:
+            raise _refused(exc) from exc
+        await _follow(key)
+        return state_out(key, oauth.state(key))
+
+    @router.put("/api/gateway/upstreams/{key}/sign-in/client", response_model=SignInStateOut)
+    async def sign_in_client(key: str, body: SignInClientRequest) -> SignInStateOut:
+        """Keep a client ID (and secret) the owner registered there."""
+        config = _oauth_config(key)
+        assert config.url is not None
+        try:
+            await oauth.set_client(
+                key, config.url, client_id=body.client_id, client_secret=body.client_secret
+            )
+        except (OAuthError, SecretStoreError) as exc:
+            raise _refused(exc) from exc
+        return state_out(key, oauth.state(key))
+
+    @router.delete("/api/gateway/upstreams/{key}/sign-in/client", status_code=204)
+    async def sign_in_client_remove(key: str) -> Response:
+        """Forget the clients palaia uses there, and with them the sign-in."""
+        _oauth_config(key)
+        oauth.remove_clients(key)
+        await _follow(key)
+        return Response(status_code=204)
+
+    @router.delete("/api/gateway/upstreams/{key}/sign-in", status_code=204)
+    async def sign_out(key: str) -> Response:
+        """Drop the tokens; the next tool call says sign-in needed."""
+        _oauth_config(key)
+        oauth.sign_out(key)
+        await _follow(key)
+        return Response(status_code=204)
+
+    @router.get(CALLBACK_PATH, response_model=None)
+    async def callback(request: Request) -> Response:
+        """The authorization server's answer, on a dashboard with HTTPS."""
+        params: dict[str, str] = {}
+        for name, value in request.query_params.multi_items():
+            if name in params:
+                return _page(400, "The sign-in answer carries a value twice; palaia ignored it.")
+            params[name] = value
+        try:
+            key = await oauth.complete_callback(params)
+        except (OAuthError, SecretStoreError) as exc:
+            return _page(400, str(exc))
+        await _follow(key)
+        return RedirectResponse(
+            f"{AFTER_SIGN_IN_PATH}?signed_in={key}", status_code=303, headers=_NO_STORE
+        )
+
+    return router
+
+
+def _checked_scopes(scopes: list[str]) -> list[str]:
+    try:
+        return UpstreamOAuthConfig(scopes=scopes).scopes or []
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail="a scope is printable characters without spaces, quotes or backslashes.",
+        ) from exc
+
+
+def _page(status: int, message: str) -> HTMLResponse:
+    """A plain page for a refused answer; every word escaped."""
+    body = (
+        "<!doctype html><html lang=en><meta charset=utf-8>"
+        "<title>palaia: sign-in not completed</title>"
+        "<body>"
+        "<h1>Sign-in not completed</h1>"
+        f"<p>{html.escape(message)}</p>"
+        f"<p><a href='{AFTER_SIGN_IN_PATH}'>Back to Add-ons</a></p></body></html>"
+    )
+    return HTMLResponse(body, status_code=status, headers=_NO_STORE)
+
+
+__all__ = [
+    "AFTER_SIGN_IN_PATH",
+    "SignInClientRequest",
+    "SignInCompleteRequest",
+    "SignInOptionsOut",
+    "SignInStartOut",
+    "SignInStartRequest",
+    "SignInStateOut",
+    "build_upstream_oauth_router",
+    "state_out",
+]
