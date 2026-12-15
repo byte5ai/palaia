@@ -25,6 +25,15 @@ capability a user would notice.
   renews it on its own. If the service ends it or asks for more access,
   Add-ons says so and nothing changes until you agree. Everyone using the
   tool through palaia acts as you there. (#1021)
+- **Your own add-on catalog adds to palaia's add-ons.** A signed catalog
+  you configured used to replace them, so Finance could not be found;
+  both are listed now. (#931)
+- **A damaged saved catalog no longer breaks Browse.** palaia then shows
+  the add-ons it ships with. (#956)
+- **An add-on installed before rc16 offers a screen only if it has one.**
+  palaia asks the running add-on instead of today's listing. (#966)
+- **An old registry entry is reported once.** Browse leaves it out and the
+  log names it once instead of on every visit. (#913)
 
 ### Credentials
 

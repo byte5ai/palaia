@@ -113,6 +113,10 @@ palaia-homepage repo); the steps below say `<index-url>` for it.
      settable *only* in this owner-only file — no REST route or dashboard
      control can move a hub's trust anchor.
 
+     The hub lists the index's entries next to the add-ons bundled with the
+     release, not instead of them (issue #931). An entry whose id is one of
+     the bundled add-ons' is left out: the bundled entry stays.
+
    - **For every hub, permanently** — make the URL and key the package
      defaults (`DEFAULT_INDEX_URL` in
      `server/src/palaia_hub/market/curated.py`, plus a default public key

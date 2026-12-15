@@ -35,13 +35,21 @@ class ManualEntryError(RuntimeError):
     """A manual-entry request was rejected (e.g. a duplicate id)."""
 
 
+#: Ids of abolished rows already logged in this process: the rows are read
+#: on every marketplace request (#913).
+_REPORTED: set[object] = set()
+
+
 def _row_to_entry(entry_json: str) -> MarketEntry | None:
     raw = json.loads(entry_json)
     # A row added under rc15 may point at a registry listing (``registry_ref``,
     # abolished since rc16). It stays on disk but is no longer listed, and its
     # id is answered like any id the marketplace does not offer.
     if is_abolished_entry(raw):
-        logger.info(
+        if raw.get("id") in _REPORTED:
+            return None
+        _REPORTED.add(raw.get("id"))
+        logger.warning(
             "manual add-on entry %r points at the public MCP registry, which palaia no "
             "longer offers; it is not listed",
             raw.get("id"),
