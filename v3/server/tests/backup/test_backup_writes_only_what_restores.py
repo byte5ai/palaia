@@ -130,8 +130,8 @@ def _also_a_link_with_data(monkeypatch: pytest.MonkeyPatch) -> None:
     for a SQLite file's second name before this fix."""
     original = backup._add_tree
 
-    def add_tree(tar: tarfile.TarFile, home: Path) -> None:
-        original(tar, home)
+    def add_tree(tar: tarfile.TarFile, home: Path, *, plain: bool = False) -> None:
+        original(tar, home, plain=plain)
         info = tarfile.TarInfo("secrets-link.sqlite3")
         info.type = tarfile.LNKTYPE
         info.linkname = "secrets.sqlite3"

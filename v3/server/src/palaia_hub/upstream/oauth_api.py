@@ -35,7 +35,12 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from ..admin_session import owner_only_route, require_owner_session, session_owner
+from ..admin_session import (
+    owner_only_route,
+    refuse_without_owner,
+    require_owner_session,
+    session_owner,
+)
 from .models import UpstreamConfig, UpstreamOAuthConfig
 from .oauth import CALLBACK_PATH, SignInState, UpstreamOAuth
 from .oauth_protocol import OAuthError
@@ -66,6 +71,27 @@ CALLBACK_OWNER_ONLY_DETAIL = (
     "signed in to its dashboard. Sign in to the dashboard in this browser, then "
     "reload this page, or start the sign-in again on the Add-ons page."
 )
+
+
+#: The 403 of changing the address of, removing or uninstalling a server
+#: palaia keeps a sign-in (or a client) for, without an owner session.
+OWNER_ONLY_SIGNED_IN_SERVER_DETAIL = (
+    "Only a signed-in owner can change the address of, remove or uninstall an add-on "
+    "you signed in to: that ends your sign-in there, and nobody is signed in to this "
+    "dashboard. Fix: sign in to the dashboard, or turn on sign-in in "
+    "Settings › Access & sign-in."
+)
+
+
+def refuse_unless_owner_for_sign_in(
+    request: Request, oauth: UpstreamOAuth | None, key: str
+) -> None:
+    """403 without an owner session when palaia keeps a sign-in or a client
+    for ``key``: changing its address or removing it ends that sign-in,
+    which only the owner may do (like signing out). A server without one
+    stays as open as before."""
+    if oauth is not None and oauth.holds_sign_in(key):
+        refuse_without_owner(request, OWNER_ONLY_SIGNED_IN_SERVER_DETAIL)
 
 
 class SignInStateOut(BaseModel):
@@ -347,6 +373,7 @@ def _page(status: int, message: str) -> HTMLResponse:
 __all__ = [
     "AFTER_SIGN_IN_PATH",
     "CALLBACK_OWNER_ONLY_DETAIL",
+    "OWNER_ONLY_SIGNED_IN_SERVER_DETAIL",
     "OWNER_ONLY_SIGN_IN_DETAIL",
     "SignInClientRequest",
     "SignInCompleteRequest",
@@ -355,5 +382,6 @@ __all__ = [
     "SignInStartRequest",
     "SignInStateOut",
     "build_upstream_oauth_router",
+    "refuse_unless_owner_for_sign_in",
     "state_out",
 ]
