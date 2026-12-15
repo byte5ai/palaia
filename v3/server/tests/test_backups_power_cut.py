@@ -74,7 +74,13 @@ class Disk:
 
         def unlink(path: str | Path, **kwargs: object) -> None:
             real_unlink(path, **kwargs)  # type: ignore[arg-type]
-            if self._watched is not None and Path(path).parent == self._watched:
+            # The deletion of an archive (retention), not of the partial file
+            # a finished one was published from (#984).
+            if (
+                self._watched is not None
+                and Path(path).parent == self._watched
+                and Path(path).match(ARCHIVE_GLOB)
+            ):
                 self.after_each_deletion.append(self.after_cut(self._watched))
 
         monkeypatch.setattr(os, "fsync", fsync)

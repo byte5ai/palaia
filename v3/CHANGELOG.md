@@ -50,6 +50,17 @@ capability a user would notice.
   server new when firewall rules are in effect that neither ufw, Docker nor
   Tailscale set, or when nftables runs without starting at boot. (#932)
 
+### Fixed
+
+- **Starting fresh never loses data or leaves palaia stopped.** If palaia
+  is started again while `PALAIA_FRESH=1` works, its data is no longer
+  deleted; a backup from the same second is never replaced or removed; and
+  a palaia that was running runs again when the installer is stopped or
+  cannot make its backup folder. Backups no longer stop at an unreadable
+  model folder they leave out anyway, never wait forever on a special file
+  in palaia's data, and a backup's check now refuses what a restore could
+  not unpack. (#952, #963, #977, #982, #983, #984, #985)
+
 ## 3.0.0-rc16 — 2026-12-12 (release candidate)
 
 Keep the API keys your AI apps and scripts need in palaia, which adds them
