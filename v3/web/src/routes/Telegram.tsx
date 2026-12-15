@@ -56,6 +56,7 @@ import {
 import type {
   GatewayProfile,
   TelegramBotStatus,
+  TelegramChannelSession,
   TelegramDestination,
   TelegramDestinationKind,
   TelegramGrant,
@@ -71,11 +72,15 @@ import { api, ApiError } from "../lib/api/client";
 import { describeApiError } from "../lib/errors";
 import type { EventStreamState } from "../lib/events";
 import { formatAge } from "../lib/format";
+import { DEFAULT_LOCALE, messagesFor, useMessages } from "../lib/i18n";
 import {
   AGENT_REFRESH_COALESCE_MS,
   useDebouncedValue,
 } from "../lib/useDebouncedValue";
 import "./settings.css";
+import { SessionDestinationLabel, SessionNameField } from "./TelegramSession";
+import { telegramSessionMessages } from "./TelegramSession.messages";
+import { sessionName } from "./telegramSessionNames";
 
 /** The connector's own guide — there is no docs-site page for it yet. */
 const SETUP_GUIDE_URL =
@@ -185,9 +190,13 @@ function receiveTitle(bot: TelegramBotStatus): string {
 }
 
 /** A route's destination in plain words — the hub's own `describe()` is
- * `messenger:<to>`, `inbox:<vault>` or `event`. */
+ * `messenger:<to>`, `inbox:<vault>`, `session:<name>` or `event`. */
 function destinationLabel(destination: string | null): string {
   if (!destination) return "nowhere";
+  const channel = sessionName(destination);
+  if (channel !== null) {
+    return messagesFor(telegramSessionMessages, DEFAULT_LOCALE).destination(channel);
+  }
   if (destination.startsWith("messenger:")) {
     return `Messenger → ${destination.slice("messenger:".length)}`;
   }
@@ -572,6 +581,8 @@ function RouteEditor({
   bots,
   vaults,
   messenger,
+  sessions,
+  sessionRouting,
   onSaved,
   onCancel,
 }: {
@@ -579,9 +590,12 @@ function RouteEditor({
   bots: TelegramBotStatus[];
   vaults: string[];
   messenger: boolean;
+  sessions: TelegramChannelSession[];
+  sessionRouting: boolean;
   onSaved: (status: TelegramStatus) => void;
   onCancel: () => void;
 }) {
+  const sessionOption = useMessages(telegramSessionMessages).option;
   const toast = useToast();
   const botId = useId();
   const vaultId = useId();
@@ -603,6 +617,9 @@ function RouteEditor({
     draft.destination.vault ?? vaults[0] ?? "",
   );
   const [eventLabel, setEventLabel] = useState(draft.destination.label ?? "");
+  const [channel, setChannel] = useState(
+    draft.destination.session ?? "claude-code",
+  );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -616,6 +633,7 @@ function RouteEditor({
       return { kind, to: to.trim(), message_type: messageType, urgency };
     }
     if (kind === "inbox") return { kind, vault };
+    if (kind === "session") return { kind, session: channel.trim() };
     return { kind, label: eventLabel.trim() || null };
   }
 
@@ -647,7 +665,8 @@ function RouteEditor({
   const incomplete =
     !bot ||
     (kind === "messenger" && !to.trim()) ||
-    (kind === "inbox" && !vault);
+    (kind === "inbox" && !vault) ||
+    (kind === "session" && !channel.trim());
 
   return (
     <div className="settings-form">
@@ -683,6 +702,7 @@ function RouteEditor({
               { value: "messenger", label: "An agent's inbox" },
               { value: "inbox", label: "A memory, to file" },
               { value: "event", label: "An event for automations" },
+              { value: "session", label: sessionOption },
             ]}
           />
         </Field>
@@ -760,6 +780,14 @@ function RouteEditor({
             )}
           </Field>
         ) : null}
+        {kind === "session" ? (
+          <SessionNameField
+            value={channel}
+            onChange={setChannel}
+            sessions={sessions}
+            available={sessionRouting}
+          />
+        ) : null}
         {kind === "event" ? (
           <LabeledInput
             label="Label"
@@ -794,12 +822,14 @@ interface RouteRow extends TelegramRoute {
 function RoutesTable({
   routes,
   labels,
+  sessions,
   editable,
   onEdit,
   onSaved,
 }: {
   routes: TelegramRoute[];
   labels: Map<string, string>;
+  sessions: TelegramChannelSession[];
   editable: boolean;
   onEdit: (route: TelegramRoute) => void;
   onSaved: (status: TelegramStatus) => void;
@@ -824,11 +854,16 @@ function RoutesTable({
     {
       key: "destination",
       header: "Goes to",
-      render: (route) => (
-        <span title={destinationTitle(route.destination)}>
-          {destinationLabel(route.destination)}
-        </span>
-      ),
+      render: (route) => {
+        const channel = sessionName(route.destination);
+        return channel !== null ? (
+          <SessionDestinationLabel name={channel} sessions={sessions} />
+        ) : (
+          <span title={destinationTitle(route.destination)}>
+            {destinationLabel(route.destination)}
+          </span>
+        );
+      },
     },
   ];
   if (editable) {
@@ -1328,7 +1363,7 @@ export function Telegram() {
       <Card id="telegram-rules">
         <CardHeader
           title="Where messages go"
-          description="A rule sends a bot's messages from a chat to a memory, an agent or an automation."
+          description="A rule sends a bot's messages from a chat to a memory, an agent, an automation or a Claude Code session."
           actions={
             editable && bots.length > 0 && routeDraft === null ? (
               <Button size="sm" onClick={() => startRule(bots[0].key, EVERY)}>
@@ -1344,6 +1379,8 @@ export function Telegram() {
             bots={bots}
             vaults={status.vaults}
             messenger={status.messenger}
+            sessions={status.sessions}
+            sessionRouting={status.session_routing}
             onSaved={(next) => {
               setStatus(next);
               setRouteDraft(null);
@@ -1369,6 +1406,7 @@ export function Telegram() {
           <RoutesTable
             routes={status.routes}
             labels={labels}
+            sessions={status.sessions}
             editable={editable}
             onEdit={(route) =>
               setRouteDraft({
