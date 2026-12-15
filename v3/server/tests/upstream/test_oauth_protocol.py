@@ -12,8 +12,11 @@ from palaia_hub.upstream.oauth_protocol import (
     OAuthError,
     check_authorization_response,
     check_endpoint,
+    host_header_matches,
+    is_unambiguous_path,
     parse_challenge,
     resource_matches,
+    same_address,
 )
 
 ISSUER = "https://auth.example"
@@ -69,6 +72,63 @@ def test_resource_metadata_must_describe_this_server(
     resource: str, server: str, expected: bool
 ) -> None:
     assert resource_matches(resource, server) is expected
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "expected"),
+    [
+        ("https://notes.example/mcp", "https://Notes.EXAMPLE/mcp", True),
+        ("https://notes.example/mcp", "https://notes.example:443/mcp", True),
+        ("HTTPS://notes.example/mcp", "https://notes.example/%6Dcp", True),
+        ("http://notes.example:80/mcp", "http://notes.example/mcp", True),
+        ("https://notes.example/mcp", "https://notes.example:8443/mcp", False),
+        ("https://notes.example/mcp", "http://notes.example/mcp", False),
+        ("https://notes.example/mcp", "https://notes.example/mcp/v2", False),
+        ("https://notes.example/mcp", "https://notes.example/mcp?tenant=b", False),
+        ("https://notes.example/mcp", "https://other.example/mcp", False),
+    ],
+)
+def test_only_a_real_change_of_address_counts(first: str, second: str, expected: bool) -> None:
+    """The case of the host or a default port written out is the same
+    address: such an edit must not end the owner's sign-in."""
+    assert same_address(first, second) is expected
+
+
+@pytest.mark.parametrize(
+    ("url", "expected"),
+    [
+        ("https://notes.example/mcp", True),
+        ("https://notes.example/mcp/session?x=../y", True),
+        ("https://notes.example/mcp/%2e%2e/admin", False),
+        ("https://notes.example/mcp/%2E%2E/admin", False),
+        ("https://notes.example/mcp/.%2e/admin", False),
+        ("https://notes.example/mcp/%2e/admin", False),
+        ("https://notes.example/mcp/..%2fadmin", False),
+        ("https://notes.example/mcp%2F..%2Fadmin", False),
+        ("https://notes.example/mcp/a%5c..%5cadmin", False),
+        ("https://notes.example/mcp/a\\..\\admin", False),
+        ("https://notes.example/mcp//admin", False),
+    ],
+)
+def test_a_path_a_proxy_could_read_differently_is_ambiguous(url: str, expected: bool) -> None:
+    assert is_unambiguous_path(url) is expected
+
+
+@pytest.mark.parametrize(
+    ("host", "expected"),
+    [
+        ("notes.example", True),
+        ("NOTES.example:443", True),
+        ("notes.example:8443", False),
+        ("other.example", False),
+        ("notes.example.other.example", False),
+        ("notes.example/x", False),
+        ("user@notes.example", False),
+        ("notes.example:bad", False),
+    ],
+)
+def test_a_host_header_must_name_the_host_of_the_address(host: str, expected: bool) -> None:
+    assert host_header_matches("https://notes.example/mcp", host) is expected
 
 
 def test_endpoints_must_use_https_for_an_outside_server() -> None:

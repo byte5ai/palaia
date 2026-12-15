@@ -150,8 +150,17 @@ The newest issuer of an upstream is the one in use. Removing the upstream
 deletes all its records; signing out deletes the tokens and keeps the
 client. Changing its address deletes the tokens, its pending flows and a
 client palaia registered itself, and keeps a client the owner entered.
+Another spelling of the same address (the case of scheme or host, a
+default port written out, an escaped unreserved character in the path) is
+no change. While palaia keeps tokens or a client for an upstream,
+changing its address, removing it and uninstalling its add-on end that
+sign-in and need a signed-in owner in every mode, like signing out;
+an upstream without one stays as open as before.
 The store's names-only listing does not include this table. A row in it
-makes every backup encrypted, like a credential (SPEC-705).
+makes every backup encrypted, like a credential (SPEC-705). A plain backup
+also checks the snapshot of the secret store that goes into the archive,
+so a first sign-in stored after the backup started stops it instead of
+being written unencrypted.
 
 ### Flow
 Every step below that starts, completes, changes or ends a sign-in needs a
@@ -189,8 +198,16 @@ page with status 400.
 `UpstreamOAuthAuth` puts the access token on every request to the
 upstream, and only there: the request's address must be the sign-in's
 `resource` as discovery accepts it (same origin, path on a segment
-boundary) and HTTPS, plain HTTP only on loopback; anything else fails with
-"sign-in needed" before it is sent. A token within 60 s of expiry is renewed first; a `401` renews
+boundary, compared in one spelling) and HTTPS, plain HTTP only on
+loopback. A path a server on the way could read differently (a dot
+segment, raw or encoded, an encoded slash, a backslash, an empty segment)
+is refused before that comparison, and so is a `Host` header configured on
+the upstream that names another host or port than the address. Anything
+else fails with "sign-in needed" before it is sent. One request uses one
+sign-in: the token, a `401` retry and a renewal belong to the sign-in its
+address was checked against. A new sign-in, a sign-out, a changed address,
+a lost sign-in or a removed upstream starts a new one; a retry or renewal
+of an earlier one sends nothing, stores nothing and marks nothing lost. A token within 60 s of expiry is renewed first; a `401` renews
 once and retries; a second `401` marks the sign-in lost. Renewal runs
 under a per-upstream lock with an overall limit of 9 s. Outcomes:
 
