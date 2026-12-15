@@ -88,7 +88,10 @@ def test_cleanup_removes_a_key_the_caller_cannot_see_without_sudo(tmp_path: Path
     )
     try:
         result = _run(
-            _function("fresh_unstage") + _function("cleanup") + "cleanup\n",
+            _function("fresh_unstage")
+            + _function("fresh_restart")
+            + _function("cleanup")
+            + "cleanup\n",
             {"SUDO": "fakesudo", "KEYFILE": str(key), "UFW_OPENED": "0"},
             tmp_path,
         )
@@ -1027,6 +1030,7 @@ def test_a_closed_output_pipe_still_removes_the_key_file(tmp_path: Path) -> None
         HELPERS
         + 'SUDO=""\n'
         + _function("fresh_unstage")
+        + _function("fresh_restart")
         + _function("cleanup")
         + "\n".join(traps)
         + "\nwhile :; do echo still here; sleep 0.05; done\n"
@@ -1555,11 +1559,20 @@ case "$1" in
     esac
     [ -f "$FAKE/state.txt" ] || exit 1
     case "$3" in
+      *.Id*) echo "c0ffee-palaia" ;;
       *Config.Entrypoint*)
         cat "$FAKE/hub.txt" 2>/dev/null || echo '["/opt/palaia/entrypoint.sh"]|/data' ;;
       *PortBindings*) cat "$FAKE/bindings.txt" 2>/dev/null ;;
       *Mounts*) cat "$FAKE/mounts.txt" 2>/dev/null ;;
-      *State.Status*) cat "$FAKE/state.txt" ;;
+      *State.Status*)
+        cat "$FAKE/state.txt"
+        # starts-after-inspect-N: something starts the container right after
+        # the N-th look at its state.
+        looks=$(( $(cat "$FAKE/looks" 2>/dev/null || echo 0) + 1 ))
+        echo "$looks" > "$FAKE/looks"
+        if [ -f "$FAKE/starts-after-inspect-$looks" ]; then
+          echo "running 2026-12-12T10:45:00.000000000Z" > "$FAKE/state.txt"
+        fi ;;
     esac
     exit 0 ;;
   volume)
@@ -1570,6 +1583,10 @@ case "$1" in
     exit 0 ;;
   rm)
     log "$@"
+    if [ "$2" != -f ] && grep -q "^running" "$FAKE/state.txt" 2>/dev/null; then
+      echo "Error response from daemon: cannot remove container $last: container is running" >&2
+      exit 1
+    fi
     case "$last" in
       *-addons) rm -f "$FAKE/addons-$last.txt" ;;
       *) rm -f "$FAKE/state.txt" ;;
@@ -2441,7 +2458,7 @@ args = sys.argv[2:]  # after "run"
 mounts, entrypoint, user = {}, None, None
 while args[0].startswith("-"):
     flag = args.pop(0)
-    if flag == "--rm":
+    if flag in ("--rm", "-it", "-i", "-t"):
         continue
     value = args.pop(0)
     if flag == "-v":
@@ -2542,6 +2559,9 @@ def _fresh(
     linked: bool = False,
     container: str = "running",
     starts_during_backup: bool = False,
+    starts_after_inspect: int | None = None,
+    earlier_backups: tuple[str, ...] = (),
+    backup_dir_fails: bool = False,
 ) -> tuple[subprocess.CompletedProcess[str], Path]:
     data = tmp_path / "volume-data"
     data.mkdir(exist_ok=True)
@@ -2584,6 +2604,8 @@ def _fresh(
         (fake / container).touch()
     if starts_during_backup:
         (fake / "starts-during-backup").touch()
+    if starts_after_inspect is not None:
+        (fake / f"starts-after-inspect-{starts_after_inspect}").touch()
     run = fake / "run"
     run.write_text(f"#!{sys.executable}\n" + _FAKE_RUN, encoding="utf-8")
     run.chmod(0o755)
@@ -2601,14 +2623,30 @@ def _fresh(
     if abort:
         (fake / "abort").touch()
     backups = tmp_path / "backups"
+    for name in earlier_backups:
+        backups.mkdir(mode=0o700, exist_ok=True)
+        (backups / name).write_bytes(b"an earlier backup")
+    if backup_dir_fails:
+        # The backup folder cannot be made: its parent is read-only.
+        locked = tmp_path / "locked"
+        locked.mkdir()
+        locked.chmod(0o500)
+        backups = locked / "backups"
     body = (
         _function("fresh_unstage")
+        + _function("fresh_restart")
         + _function("cleanup")
         + "trap cleanup EXIT\ntrap 'cleanup; exit 130' INT TERM HUP\n"
         + f'echo $$ > "{fake / "shell.pid"}"\n'
         + "".join(
             _function(name)
-            for name in ("fresh_check", "fresh_hub_state", "fresh_stop", "start_fresh")
+            for name in (
+                "fresh_check",
+                "fresh_hub_state",
+                "fresh_stop",
+                "fresh_publish",
+                "start_fresh",
+            )
         )
         + 'start_fresh\necho "volume=$VOLUME"\n'
     )
@@ -2617,6 +2655,7 @@ def _fresh(
         "FRESH_BACKUP_DIR": str(backups),
         "IMAGE": "palaia:new",
         "FRESH_STAGING": "",
+        "FRESH_RESTART": "0",
         "KEYFILE": "",
         "UFW_OPENED": "0",
     }
@@ -2626,6 +2665,8 @@ def _fresh(
     finally:
         if closed:
             (data / closed).chmod(0o700)
+        if backup_dir_fails:
+            (tmp_path / "locked").chmod(0o700)
 
 
 def _fresh_check_py() -> str:
@@ -2698,7 +2739,7 @@ def test_a_fresh_start_backs_up_first_then_deletes_only_palaias_data(tmp_path: P
         "docker run palaia",
         "docker run python3",
         f"sync {files[0]} {backups} {tmp_path}",
-        "docker rm -f palaia",
+        "docker rm c0ffee-palaia",
         "docker volume rm palaia_home",
     ]
     assert _run_commands(tmp_path) == ["duty", "readable", "plain"]
@@ -2733,7 +2774,10 @@ def test_a_fresh_start_with_a_backup_password_leaves_only_an_encrypted_backup(
     assert stat.S_IMODE(archive.stat().st_mode) == 0o600
     assert "encrypted with your backup password" in result.stdout
     assert _run_commands(tmp_path) == ["duty", "writer", "readable", "sealed"]
-    assert _docker_steps(tmp_path)[-2:] == ["docker rm -f palaia", "docker volume rm palaia_home"]
+    assert _docker_steps(tmp_path)[-2:] == [
+        "docker rm c0ffee-palaia",
+        "docker volume rm palaia_home",
+    ]
 
     restored = tmp_path / "restored"
     report = restore_archive(archive, restored, password=lambda: _BACKUP_PASSWORD)
@@ -2752,7 +2796,7 @@ def _kept(tmp_path: Path, result: subprocess.CompletedProcess[str], backups: Pat
     steps = _docker_steps(tmp_path)
     assert steps[-1] == "docker start palaia"
     assert "docker volume rm palaia_home" not in steps
-    assert "docker rm -f palaia" not in steps
+    assert not any(step.startswith("docker rm ") for step in steps)
     assert (tmp_path / "volume-data" / "config.yaml").exists()
     assert not backups.exists() or _left_in(backups) == []
 
@@ -2883,15 +2927,139 @@ def test_data_without_a_container_is_still_backed_up_and_deleted(tmp_path: Path)
     assert _docker_steps(tmp_path)[-1] == "docker volume rm palaia_home"
 
 
+DOCS_RESTORE = (
+    Path(__file__).resolve().parents[3] / "site" / "docs" / "src" / "content" / "docs"
+) / "backup-restore.md"
+
+
+def _doc_block(after: str) -> str:
+    """The first ```bash block of the restore guide after the line holding
+    ``after``, as a person copies it."""
+    text = DOCS_RESTORE.read_text(encoding="utf-8")
+    start = text.index("```bash\n", text.index(after)) + len("```bash\n")
+    return text[start : text.index("```", start)]
+
+
+def test_the_documented_restore_of_a_fresh_start_backup_works(tmp_path: Path) -> None:
+    """#952: the guide's own commands, as written, restore the encrypted
+    backup a fresh start left in the root-only folder: copied out for
+    palaia's user first, then restored with palaia's `restore`. Only `sudo`
+    and the owner change (a test is not root) stand in."""
+    result, backups = _fresh(tmp_path, password=True)
+    assert result.returncode == 0, result.stderr
+    (archive,) = backups.iterdir()
+    assert archive.name.endswith(".zip")
+    # The data volume the fresh start deleted, made again (empty).
+    restored = tmp_path / "restored-volume"
+    restored.mkdir()
+    (tmp_path / "fake" / "volume-palaia_home").write_text(f"{restored}\n", encoding="utf-8")
+    copy_dir = tmp_path / "copy"
+    copy_dir.mkdir()
+    copy = (
+        _doc_block("the file out for it first")
+        .replace("/tmp/", f"{copy_dir}/")
+        .replace("cd /tmp", f"cd {copy_dir}")
+        .replace("/var/backups/palaia/palaia-backup-YOUR-FILE.zip", str(archive))
+    )
+    restore = _doc_block("### An encrypted backup").replace(
+        "palaia-backup-YOUR-FILE.zip", archive.name
+    )
+    assert "sudo install" in copy and "restore /backup/" in restore
+    _stub(tmp_path, "sudo", 'exec "$@"\n')
+    # Not root: `install` keeps the file's owner instead of giving it to 1000.
+    _stub(
+        tmp_path,
+        "install",
+        'args=""\nwhile [ $# -gt 0 ]; do case "$1" in -o|-g) shift 2 ;; '
+        '*) args="$args $1"; shift ;; esac; done\nexec /usr/bin/install $args\n',
+    )
+    done = subprocess.run(
+        ["sh", "-c", f"set -eu\n{copy}\n{restore}"],
+        env={
+            "PATH": f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}",
+            "FAKE": str(tmp_path / "fake"),
+        },
+        input=f"{_BACKUP_PASSWORD}\n",
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    assert (restored / "config.yaml").read_text(encoding="utf-8") == "owner: me\n"
+    assert (restored / "secrets.key").read_text(encoding="utf-8") == _SECRET
+    assert (restored / "vaults" / "main" / "projects" / "control.md").exists()
+
+
 def test_a_stopped_fresh_start_leaves_no_backup_file(tmp_path: Path) -> None:
     """The installer is stopped while the backup is being written: what was
-    written is removed on the way out, and nothing is deleted."""
+    written is removed on the way out, nothing is deleted, and the palaia it
+    stopped runs again (#985)."""
     result, backups = _fresh(tmp_path, abort=True)
     assert result.returncode == 130, result.stderr
     assert _left_in(backups) == []
     steps = _docker_steps(tmp_path)
     assert "docker volume rm palaia_home" not in steps
-    assert steps[-1] == "docker run palaia"
+    assert steps[-2:] == ["docker run palaia", "docker start palaia"]
+
+
+def test_a_backup_folder_that_cannot_be_made_leaves_palaia_running(tmp_path: Path) -> None:
+    """#985: the stopped palaia is started again; nothing is deleted."""
+    result, _backups = _fresh(tmp_path, backup_dir_fails=True)
+    assert result.returncode == 1, result.stdout
+    assert "could not make the backup folder" in result.stderr
+    steps = _docker_steps(tmp_path)
+    assert steps == ["docker stop palaia", *_PRECHECKS, "docker start palaia"]
+    assert (tmp_path / "volume-data" / "config.yaml").exists()
+
+
+def test_a_container_started_after_the_last_look_is_not_deleted(tmp_path: Path) -> None:
+    """#983: palaia is started again right after the last look at it, before
+    the deletion: its container is not forced out, its data stays, and the
+    backup that may lack what it wrote since goes."""
+    result, backups = _fresh(tmp_path, starts_after_inspect=3)
+    assert result.returncode == 1, result.stdout
+    assert "was started again before its data could be deleted" in result.stderr
+    steps = _docker_steps(tmp_path)
+    assert "docker rm c0ffee-palaia" in steps
+    assert not any(step.startswith("docker rm -f") for step in steps)
+    assert "docker volume rm palaia_home" not in steps
+    assert (tmp_path / "volume-data" / "config.yaml").exists()
+    assert _left_in(backups) == []
+
+
+def _same_second_names() -> tuple[str, ...]:
+    """A backup's name for every second of the next two minutes: whichever
+    second the backup is written in, an earlier one has its name."""
+    now = int(time.time())
+    return tuple(
+        time.strftime("palaia-backup-%Y%m%dT%H%M%SZ.tar.gz", time.gmtime(now + offset))
+        for offset in range(-5, 120)
+    )
+
+
+def test_a_failed_fresh_start_never_deletes_an_earlier_backup_of_the_same_second(
+    tmp_path: Path,
+) -> None:
+    """#984: the check of the new backup fails; an earlier backup that has
+    the very same name stays."""
+    names = _same_second_names()
+    result, backups = _fresh(tmp_path, damage="crc", earlier_backups=names)
+    assert result.returncode == 1, result.stdout
+    assert sorted(p.name for p in backups.iterdir()) == sorted(names)
+    assert all((backups / n).read_bytes() == b"an earlier backup" for n in names)
+
+
+def test_a_fresh_start_never_replaces_an_earlier_backup_of_the_same_second(
+    tmp_path: Path,
+) -> None:
+    names = _same_second_names()
+    result, backups = _fresh(tmp_path, earlier_backups=names)
+    assert result.returncode == 0, result.stderr
+    assert all((backups / n).read_bytes() == b"an earlier backup" for n in names)
+    (new,) = [p for p in backups.iterdir() if p.name not in names]
+    assert new.name.endswith("-2.tar.gz")
+    assert f"backed up to {new}" in result.stdout
 
 
 def test_a_failed_backup_deletes_nothing_and_palaia_runs_on(tmp_path: Path) -> None:
@@ -3507,6 +3675,7 @@ SECURE_FUNCTIONS = (
     "open_setup_rule",
     "drop_setup_rules",
     "fresh_unstage",
+    "fresh_restart",
     "cleanup",
     # The check's firewall line (#858).
     "check_firewall",

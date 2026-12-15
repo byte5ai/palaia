@@ -579,6 +579,8 @@ async def build_production_app(
         admin_server=admin_toolkit.server,
         credential_service=credential_service,
         profile_generations=ProfileGenerations(stash_home),
+        # SPEC-707: where a profile change keeps its journal.
+        state_root=stash_home,
         # Issue #971: a profile added or removed while the hub runs is
         # served or withdrawn by the sign-in server in the same step.
         oauth_profiles=oauth_server,
@@ -591,10 +593,13 @@ async def build_production_app(
     # at every start, this also finishes a revocation an earlier run could
     # not complete.
     token_store.generation_of = dynamic_gateway.generation
+    token_store.history_of = dynamic_gateway.history_of
     if oauth_server is not None:
         oauth_server.profile_generation = dynamic_gateway.generation
         if isinstance(hub_auth, HubAuth):
-            hub_auth.bind_generations(dynamic_gateway.generation, oauth_server.resources)
+            hub_auth.bind_generations(
+                dynamic_gateway.generation, oauth_server.resources, oauth_server.scopes_for
+            )
     for ended_path in dynamic_gateway.ended_generations():
         revoke_ended_connection(ended_path, token_store=token_store, oauth_server=oauth_server)
     upstream_monitor = UpstreamHealthMonitor(

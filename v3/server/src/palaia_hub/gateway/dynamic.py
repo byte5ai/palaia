@@ -81,7 +81,8 @@ import asyncio
 import contextlib
 import logging
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Protocol
 
 from fastmcp import FastMCP
@@ -97,6 +98,7 @@ from ..credentials.service import CredentialService
 from ..directory.service import DirectoryService
 from ..messenger.service import MessengerService
 from ..stash.service import StashService
+from ..state import Transaction
 from ..telegram.service import TelegramService
 from ..upstream.models import UpstreamConfig
 from ..upstream.service import UpstreamCredentialError, UpstreamService
@@ -108,7 +110,7 @@ from .build import (
     _build_vault_servers,
 )
 from .config import GatewayConfig, ProfileConfig, VaultMountConfig, profile_scopes
-from .generations import Generation, ProfileGenerations, Snapshot
+from .generations import Generation, ProfileGenerations
 from .mounts import McpMount
 from .vault_protocol import VaultService
 
@@ -207,24 +209,36 @@ class OAuthProfiles(Protocol):
 
     def withdraw_profile(self, profile: str) -> None: ...
 
-
-@dataclass(frozen=True)
-class ProfileSnapshot:
-    """The generation record and what the sign-in server served, before a
-    create, for :meth:`DynamicGateway.undo_create`."""
-
-    generations: Snapshot
-    oauth: Any = None
+    def grantable_scopes(self) -> dict[str, tuple[str, ...]]: ...
 
 
-@dataclass(frozen=True)
-class RemovedProfile:
-    """What :meth:`DynamicGateway.remove_profile` took away, to put it back."""
+#: Writes ``config.yaml``'s ``gateway:`` section for a new gateway shape,
+#: as one part of a change (SPEC-707): the caller that owns the file
+#: passes it, so the file changes together with everything else.
+PersistGateway = Callable[[Transaction, GatewayConfig], None]
+
+
+class ProfileExistsError(GatewayConfigError):
+    """A profile is created at a path that has one already (#991)."""
+
+
+@dataclass
+class _Prepared:
+    """A profile's new build, started but not yet serving (SPEC-707)."""
 
     profile: ProfileConfig
-    verifier: TokenVerifier | None
-    snapshot: Snapshot
-    oauth: Any = None
+    server: FastMCP
+    generation: _Generation
+
+
+@dataclass
+class _Plan:
+    """The gateway shape a change builds against, before it is taken."""
+
+    config: GatewayConfig
+    verifiers: dict[str, TokenVerifier]
+    vault_servers: dict[str, FastMCP] = field(default_factory=dict)
+    vault_services: dict[str, VaultService] = field(default_factory=dict)
 
 
 class DynamicGateway:
@@ -315,8 +329,16 @@ class DynamicGateway:
         credential_service: CredentialService | None = None,
         profile_generations: ProfileGenerations | None = None,
         oauth_profiles: OAuthProfiles | None = None,
+        state_root: Path | None = None,
     ) -> None:
         self._config = config
+        #: SPEC-707: the hub home, where a change's journal is kept; ``None``
+        #: keeps changes in memory only (tests without a home).
+        self._state_root = (
+            state_root
+            if state_root is not None
+            else (profile_generations.home if profile_generations is not None else None)
+        )
         #: Issue #971: the sign-in server, kept in step with the profiles
         #: this gateway adds and removes. ``None`` when sign-in is off.
         self._oauth_profiles = oauth_profiles
@@ -367,6 +389,12 @@ class DynamicGateway:
         #: flight against them; each closes itself when idle (issue #352).
         self._retired: set[_Generation] = set()
 
+    def use_state_root(self, home: Path) -> None:
+        """Keep change journals in ``home`` when no home was given (the
+        profile editor writes ``config.yaml`` there, SPEC-707)."""
+        if self._state_root is None:
+            self._state_root = home
+
     @property
     def asgi_app(self) -> ASGIApp:
         """The single ASGI app to mount once, at a fixed parent path (``/mcp``)."""
@@ -396,6 +424,7 @@ class DynamicGateway:
         service: VaultService,
         *,
         profile_paths: list[str],
+        persist: PersistGateway | None = None,
     ) -> None:
         """Register a new vault and rebuild-and-swap every profile that mounts it.
 
@@ -405,6 +434,13 @@ class DynamicGateway:
         profile path not yet in the config becomes a brand-new one-vault
         profile. Either way, only the named profiles are rebuilt — every
         other already-mounted profile is untouched.
+
+        SPEC-707 (#1004): every new build is prepared first while the old
+        ones keep serving; only when all of them started, and the
+        generation record (and ``config.yaml``, with ``persist``) is
+        committed, do they switch together. Any failure or cancellation
+        before that leaves every endpoint, the sign-in server and the
+        record exactly as they were.
         """
         async with self._lock:
             if vault.key in self._vault_services:
@@ -424,114 +460,111 @@ class DynamicGateway:
                     "uses. Fix: name the vault differently, or give that server "
                     "another namespace."
                 )
-            # SPEC-504 first-run funnel audit fix: a profile path that has
-            # never been mounted before (the overwhelmingly common case for
-            # the very first vault a fresh install's wizard creates — see
-            # this class's docstring on `auth_provider_factory`) has no
-            # entry in `self._token_verifiers` yet, because it did not
-            # exist when this gateway — or the last config-driven rebuild
-            # that repopulated `token_verifiers` — was built. Left
-            # unfilled, `_request_mount` below would mount it with no
-            # verifier at all, silently serving it unauthenticated even on
-            # a hub with `auth_enabled: true` (the default in every mode,
-            # not only cloud/open). Ask the factory once per path; cache
-            # whatever it returns so every later rebuild of this same path
-            # reuses it without calling the factory again.
-            previous_verifiers = dict(self._token_verifiers)
+            # SPEC-504 first-run funnel audit fix: a profile path never
+            # mounted before has no verifier yet; ask the factory once per
+            # path, so it is not mounted unauthenticated (see the class doc).
+            verifiers = dict(self._token_verifiers)
             if self._auth_provider_factory is not None:
                 for path in profile_paths:
-                    if path not in self._token_verifiers:
+                    if path not in verifiers:
                         verifier = self._auth_provider_factory(path)
                         if verifier is not None:
-                            self._token_verifiers[path] = verifier
-            # Issue #315: refuse *before* the config or the mounts change.
-            try:
-                self._refuse_unauthenticated(profile_paths)
-            except BaseException:
-                self._token_verifiers = previous_verifiers
-                raise
-            # SPEC-705: a profile this creates is a new connection, like one
-            # created in the dashboard. Written before anything changes: if
-            # it cannot be, nothing did. Issue #971: the whole change is all
-            # or nothing — the generation, what the sign-in server serves,
-            # the config and every mount go back if any step fails or the
-            # call is cancelled.
-            previous_config = self._config
-            previous_by_path = {p.path: p for p in previous_config.profiles}
-            snapshot = self._profile_generations.snapshot()
-            oauth_before = self._oauth_snapshot()
-            mounted: list[str] = []
-            try:
-                for path in profile_paths:
-                    if path not in previous_by_path:
-                        self._profile_generations.begin(path)
-
-                profiles_by_path = dict(previous_by_path)
-                for path in profile_paths:
-                    existing = profiles_by_path.get(path)
-                    if existing is None:
-                        new_profile = ProfileConfig(path=path, vaults=[vault.key])
-                    else:
-                        new_profile = existing.model_copy(
-                            update={"vaults": [*existing.vaults, vault.key]}
-                        )
-                    profiles_by_path[path] = new_profile
-                    self._oauth_serve(new_profile)
-
-                self._config = previous_config.model_copy(
+                            verifiers[path] = verifier
+            # Issue #315: refuse *before* anything changes.
+            self._refuse_unauthenticated(profile_paths, verifiers)
+            previous_by_path = {p.path: p for p in self._config.profiles}
+            profiles_by_path = dict(previous_by_path)
+            for path in profile_paths:
+                existing = profiles_by_path.get(path)
+                profiles_by_path[path] = (
+                    ProfileConfig(path=path, vaults=[vault.key])
+                    if existing is None
+                    else existing.model_copy(update={"vaults": [*existing.vaults, vault.key]})
+                )
+            plan = _Plan(
+                config=self._config.model_copy(
                     update={
-                        "vaults": [*previous_config.vaults, vault],
+                        "vaults": [*self._config.vaults, vault],
                         "profiles": list(profiles_by_path.values()),
                     }
-                )
-                self._vault_services[vault.key] = service
-                self._vault_servers[vault.key] = _build_vault_servers(
-                    GatewayConfig(vaults=[vault]), {vault.key: service}
-                )[vault.key]
-
+                ),
+                verifiers=verifiers,
+                vault_servers={
+                    **self._vault_servers,
+                    vault.key: _build_vault_servers(
+                        GatewayConfig(vaults=[vault]), {vault.key: service}
+                    )[vault.key],
+                },
+                vault_services={**self._vault_services, vault.key: service},
+            )
+            with Transaction(self._state_root, f"add the memory {vault.key!r}") as tx:
                 for path in profile_paths:
-                    await self._request_mount(profiles_by_path[path])
-                    mounted.append(path)
-            except BaseException:
-                self._config = previous_config
-                self._vault_services.pop(vault.key, None)
-                self._vault_servers.pop(vault.key, None)
-                self._token_verifiers = previous_verifiers
-                self._profile_generations.restore(snapshot)
-                self._oauth_restore(oauth_before)
-                for path in mounted:
-                    await self._remount_previous(path, previous_by_path.get(path))
-                raise
-
+                    if path not in previous_by_path:
+                        # SPEC-705: a profile this creates is a new connection.
+                        self._profile_generations.begin(path, tx)
+                if persist is not None:
+                    persist(tx, plan.config)
+                prepared = await self._prepare_all(
+                    [profiles_by_path[path] for path in profile_paths], plan, tx
+                )
+                tx.on_commit(lambda: self._take(plan, prepared))
         check_gateway_auth_policy(self._mode, self._profile_servers)
 
-    async def _remount_previous(self, path: str, previous: ProfileConfig | None) -> None:
-        """Put ``path`` back as it was before a change that failed half-way.
+    async def _prepare_all(
+        self, profiles: Sequence[ProfileConfig], plan: _Plan, tx: Transaction
+    ) -> list[_Prepared]:
+        """Build and start every profile of a change without serving any.
 
-        A path that did not exist is unmounted; one that did is mounted with
-        its previous shape again. Caller holds ``self._lock``; the gateway's
-        config is already the previous one.
+        A failure or a cancellation part-way closes the builds made so far;
+        a later rollback of ``tx`` closes them all.
         """
-        if previous is None:
-            await self._request_unmount(path)
-            return
-        try:
-            await self._request_mount(previous)
-        except Exception:
-            logger.exception("could not put profile %r back as it was", path)
+        prepared: list[_Prepared] = []
 
-    def _oauth_snapshot(self) -> Any:
-        """What the sign-in server serves now (``None`` without one)."""
-        return self._oauth_profiles.served_profiles() if self._oauth_profiles is not None else None
+        def discard() -> None:
+            for item in prepared:
+                self._discard(item)
 
-    def _oauth_restore(self, served: Any) -> None:
-        if self._oauth_profiles is not None and served is not None:
-            self._oauth_profiles.restore_served_profiles(served)
+        tx.on_rollback(discard)
+        for profile in profiles:
+            prepared.append(await self._prepare_mount(profile, plan))
+        return prepared
+
+    def _take(
+        self, plan: _Plan, prepared: Sequence[_Prepared], *, gone: Sequence[str] = ()
+    ) -> None:
+        """Commit a change in memory: the new shape, the sign-in server's
+        profiles and scopes, and every endpoint switched together."""
+        self._config = plan.config
+        self._token_verifiers = plan.verifiers
+        if plan.vault_servers:
+            self._vault_servers = plan.vault_servers
+        if plan.vault_services:
+            self._vault_services = plan.vault_services
+        for path in gone:
+            if self._oauth_profiles is not None:
+                self._oauth_profiles.withdraw_profile(path)
+            self._unmount(path)
+        for item in prepared:
+            self._oauth_serve(item.profile)
+            self._switch(item)
 
     def _oauth_serve(self, profile: ProfileConfig) -> None:
-        """The sign-in server issues tokens for ``profile`` as it is now."""
-        if self._oauth_profiles is not None:
-            self._oauth_profiles.serve_profile(profile.path, profile_scopes(profile))
+        """The sign-in server issues tokens for ``profile`` as it is now.
+
+        Its ceiling is what the profile carries now, plus the memory scopes
+        config.yaml reserved for memories not created yet (#273) — nothing
+        it carried before and no longer does (#1001).
+        """
+        if self._oauth_profiles is None:
+            return
+        mounted = {v.key for v in self._config.vaults}
+        before = self._oauth_profiles.grantable_scopes().get(profile.path, ())
+        reserved = [
+            scope
+            for scope in before
+            if scope.startswith("vault:") and scope.split(":")[1] not in mounted
+        ]
+        self._oauth_profiles.serve_profile(profile.path, [*profile_scopes(profile), *reserved])
 
     async def refresh_upstreams(self, keys: Sequence[str] | None = None) -> list[str]:
         """Rebuild every profile that mounts one of ``keys`` (SPEC-302).
@@ -570,6 +603,8 @@ class DynamicGateway:
         semantic_routing: bool = False,
         upstreams: Sequence[str] | None = None,
         auth: TokenVerifier | None = None,
+        persist: PersistGateway | None = None,
+        create: bool = False,
     ) -> None:
         """Create a new profile, or fully replace an existing one's shape.
 
@@ -619,6 +654,9 @@ class DynamicGateway:
                 at startup). ``None`` leaves an existing path's verifier
                 untouched — the normal case for editing only the vault
                 list of an already-authenticated profile.
+            persist: writes ``config.yaml`` as part of the same change.
+            create: refuse with :class:`ProfileExistsError` if ``path``
+                has a profile already (decided under the change's lock).
 
         Raises:
             GatewayConfigError: a vault key in ``vault_keys`` is not
@@ -633,12 +671,19 @@ class DynamicGateway:
                     f"cannot mount profile {path!r}: vault key(s) {missing} are not "
                     "mounted at this gateway. Fix: create the vault first."
                 )
-            previous_auth = self._token_verifiers.get(path)
-            if auth is not None:
-                self._token_verifiers[path] = auth
-            # Issue #315: refuse *before* the config or the mounts change.
-            self._refuse_unauthenticated([path])
             profiles_by_path = {p.path: p for p in self._config.profiles}
+            if create and path in profiles_by_path:
+                # #991: checked under the lock the whole change holds, so two
+                # creations of one path cannot both pass it.
+                raise ProfileExistsError(
+                    f"a profile at path {path!r} already exists. Fix: PATCH it instead, "
+                    "or choose a different path."
+                )
+            verifiers = dict(self._token_verifiers)
+            if auth is not None:
+                verifiers[path] = auth
+            # Issue #315: refuse *before* anything changes.
+            self._refuse_unauthenticated([path], verifiers)
             if upstreams is None:
                 previous = profiles_by_path.get(path)
                 resolved_upstreams = list(previous.upstreams) if previous is not None else []
@@ -656,7 +701,6 @@ class DynamicGateway:
                     "server first."
                 )
             is_new = path not in profiles_by_path
-            previous_config = self._config
             new_profile = ProfileConfig(
                 path=path,
                 label=label,
@@ -670,60 +714,27 @@ class DynamicGateway:
                 upstreams=resolved_upstreams,
             )
             profiles_by_path[path] = new_profile
-            snapshot = self._profile_generations.snapshot()
-            oauth_before = self._oauth_snapshot()
-            try:
+            plan = _Plan(
+                config=self._config.model_copy(
+                    update={"profiles": list(profiles_by_path.values())}
+                ),
+                verifiers=verifiers,
+            )
+            # SPEC-707 (#991, #1002): the generation, config.yaml, the mount
+            # and the sign-in server's rights are one change. The new build
+            # is prepared while the old one serves; it switches, and the
+            # rights change, only once the files are committed. A failure
+            # or cancellation before leaves everything as it was.
+            with Transaction(self._state_root, f"save the AI-app connection {path!r}") as tx:
                 if is_new:
                     # A new connection, even under a path used before:
-                    # nothing issued or granted to an earlier one reaches
-                    # it. Written first: if it cannot be, nothing changed.
-                    self._profile_generations.begin(path)
-                # Issue #971: the sign-in server issues tokens for it, with
-                # the scopes of what it carries now.
-                self._oauth_serve(new_profile)
-                self._config = self._config.model_copy(
-                    update={"profiles": list(profiles_by_path.values())}
-                )
-                await self._request_mount(new_profile)
-            except BaseException:
-                # All or nothing: the config, the verifier and the
-                # generation go back to what they were. A failed mount left
-                # the previous one (if any) serving untouched.
-                self._config = previous_config
-                if auth is not None:
-                    if previous_auth is None:
-                        self._token_verifiers.pop(path, None)
-                    else:
-                        self._token_verifiers[path] = previous_auth
-                if is_new:
-                    self._profile_generations.restore(snapshot)
-                self._oauth_restore(oauth_before)
-                raise
+                    # nothing issued or granted to an earlier one reaches it.
+                    self._profile_generations.begin(path, tx)
+                if persist is not None:
+                    persist(tx, plan.config)
+                prepared = await self._prepare_all([new_profile], plan, tx)
+                tx.on_commit(lambda: self._take(plan, prepared))
         check_gateway_auth_policy(self._mode, self._profile_servers)
-
-    def profile_snapshot(self) -> ProfileSnapshot:
-        """The generation record and what the sign-in server serves, as they
-        are now, for :meth:`undo_create`."""
-        return ProfileSnapshot(
-            generations=self._profile_generations.snapshot(), oauth=self._oauth_snapshot()
-        )
-
-    async def undo_create(self, path: str, snapshot: ProfileSnapshot) -> None:
-        """Take back a profile :meth:`upsert_profile` just created.
-
-        The step after the creation (writing ``config.yaml``) failed: the
-        profile leaves the live config and the router, its verifier goes,
-        and the generation record and the sign-in server go back to
-        ``snapshot``.
-        """
-        async with self._lock:
-            self._config = self._config.model_copy(
-                update={"profiles": [p for p in self._config.profiles if p.path != path]}
-            )
-            await self._request_unmount(path)
-            self._token_verifiers.pop(path, None)
-            self._profile_generations.restore(snapshot.generations)
-            self._oauth_restore(snapshot.oauth)
 
     async def set_profile_upstreams(self, path: str, upstreams: Sequence[str]) -> None:
         """Replace one existing profile's ``upstreams`` and nothing else.
@@ -786,6 +797,15 @@ class DynamicGateway:
     def ended_generations(self) -> list[str]:
         """Every path whose generation ended (deleted, or gone from ``config.yaml``)."""
         return self._profile_generations.ended()
+
+    def history_of(self, path: str) -> str:
+        """What the generation record says of ``path`` (#988): ``current``,
+        ``ended``, ``none`` (never a profile) or ``locked`` (damaged)."""
+        if self._profile_generations.problem is not None:
+            return "locked"
+        if self.generation(path) is not None:
+            return "current"
+        return "ended" if path in self._profile_generations.ended() else "none"
 
     def generation_id(self, path: str) -> str | None:
         """:meth:`generation`'s id: what a credential grant to ``path`` is bound to."""
@@ -879,58 +899,39 @@ class DynamicGateway:
         check_gateway_auth_policy(self._mode, self._profile_servers)
         return [p.path for p in affected]
 
-    async def remove_profile(self, path: str) -> RemovedProfile:
+    async def remove_profile(self, path: str, *, persist: PersistGateway | None = None) -> None:
         """Unmount ``path`` (SPEC-301's ``DELETE /api/gateway/profiles/{path}``).
 
-        SPEC-705: the profile's generation ends first, and durably — every
-        key, sign-in and grant issued to it stops counting at that moment —
-        and only then does anything else change, so a generation that
-        cannot be written leaves the profile exactly as it was. Its verifier
-        goes too (a later profile under this path brings its own). Its
+        SPEC-705/707 (#992): ending the profile's generation, removing it
+        from ``config.yaml`` (with ``persist``) and taking it off the
+        sign-in server and the router are one change: the files commit
+        together, and only then does anything in memory change. Cut off
+        before the commit — an error, a cancellation, a process end — the
+        profile stays exactly as it was, with its generation, so nothing
+        issued to it is lost and no new connection takes its place. Its
         credential grants are forgotten with :meth:`forget_profile_grants`
-        once the deletion is saved; they count for this generation only
-        anyway. Returns what :meth:`restore_profile` needs to undo it.
+        once the deletion is saved.
 
         Raises:
             KeyError: no profile named ``path`` is currently mounted.
-            OSError: the generation record could not be written; nothing
-                changed.
+            OSError: a file could not be written; nothing changed.
         """
         async with self._lock:
             profile = next((p for p in self._config.profiles if p.path == path), None)
             if profile is None:
                 raise KeyError(f"no profile {path!r} mounted at this gateway")
-            snapshot = self._profile_generations.snapshot()
-            self._profile_generations.end(path)
-            # Issue #971: from here on nothing is issued for it any more.
-            oauth_before = self._oauth_snapshot()
-            if self._oauth_profiles is not None:
-                self._oauth_profiles.withdraw_profile(path)
-            self._config = self._config.model_copy(
-                update={"profiles": [p for p in self._config.profiles if p.path != path]}
+            verifiers = {k: v for k, v in self._token_verifiers.items() if k != path}
+            plan = _Plan(
+                config=self._config.model_copy(
+                    update={"profiles": [p for p in self._config.profiles if p.path != path]}
+                ),
+                verifiers=verifiers,
             )
-            await self._request_unmount(path)
-            verifier = self._token_verifiers.pop(path, None)
-            return RemovedProfile(
-                profile=profile, verifier=verifier, snapshot=snapshot, oauth=oauth_before
-            )
-
-    async def restore_profile(self, removed: RemovedProfile) -> None:
-        """Undo :meth:`remove_profile`: the step after it failed.
-
-        The profile comes back with the generation it had, so what was
-        issued to it counts again exactly as before.
-        """
-        async with self._lock:
-            path = removed.profile.path
-            self._profile_generations.restore(removed.snapshot)
-            self._oauth_restore(removed.oauth)
-            if removed.verifier is not None:
-                self._token_verifiers[path] = removed.verifier
-            self._config = self._config.model_copy(
-                update={"profiles": [*self._config.profiles, removed.profile]}
-            )
-            await self._request_mount(removed.profile)
+            with Transaction(self._state_root, f"delete the AI-app connection {path!r}") as tx:
+                self._profile_generations.end(path, tx)
+                if persist is not None:
+                    persist(tx, plan.config)
+                tx.on_commit(lambda: self._take(plan, [], gone=[path]))
 
     def forget_profile_grants(self, path: str) -> None:
         """Drop the credential grants to the deleted profile at ``path``."""
@@ -1030,7 +1031,9 @@ class DynamicGateway:
             mounts[key] = UpstreamMount(config=config, server=proxy)
         return mounts
 
-    def _refuse_unauthenticated(self, paths: Sequence[str]) -> None:
+    def _refuse_unauthenticated(
+        self, paths: Sequence[str], verifiers: Mapping[str, TokenVerifier] | None = None
+    ) -> None:
         """Issue #315: the operating-mode auth rule, applied *before* any
         config mutation or mount. ``check_gateway_auth_policy`` after the
         fact used to be the only check, which left an unauthenticated
@@ -1040,7 +1043,8 @@ class DynamicGateway:
         "would be mounted unauthenticated"."""
         if self._mode not in ("cloud", "open"):
             return
-        missing = sorted(p for p in paths if p not in self._token_verifiers)
+        known = self._token_verifiers if verifiers is None else verifiers
+        missing = sorted(p for p in paths if p not in known)
         if missing:
             raise AuthPolicyError(
                 f"mode {self._mode!r} requires every mounted MCP profile to have a "
@@ -1052,10 +1056,27 @@ class DynamicGateway:
             )
 
     async def _request_mount(self, profile: ProfileConfig) -> None:
+        """Build one profile, start it, and swap the route to it.
+        Caller holds ``self._lock``."""
+        self._switch(await self._prepare_mount(profile))
+
+    async def _prepare_mount(self, profile: ProfileConfig, plan: _Plan | None = None) -> _Prepared:
         """Build one profile's FastMCP app (plain construction — safe in the
-        caller's own task), start its generation's owner task, and swap the
-        route to it. Caller holds ``self._lock``."""
-        auth = self._token_verifiers.get(profile.path)
+        caller's own task) and start its generation's owner task, without
+        serving it: the previous build keeps serving until :meth:`_switch`.
+        ``plan`` is the shape of a change not yet taken. Caller holds
+        ``self._lock``."""
+        config = plan.config if plan is not None else self._config
+        verifiers = plan.verifiers if plan is not None else self._token_verifiers
+        vault_servers = (
+            plan.vault_servers if plan is not None and plan.vault_servers else self._vault_servers
+        )
+        vault_services = (
+            plan.vault_services
+            if plan is not None and plan.vault_services
+            else self._vault_services
+        )
+        auth = verifiers.get(profile.path)
         bind = getattr(auth, "bind_generation", None)
         if callable(bind):
             path = profile.path
@@ -1068,13 +1089,13 @@ class DynamicGateway:
         # rebuilt profile — no error, just missing tools (issue #439).
         server = _build_profile_server(
             profile,
-            self._config,
-            self._vault_servers,
+            config,
+            vault_servers,
             auth,
             middleware,
             tool_servers=self._tool_servers,
             upstream_mounts=upstream_mounts,
-            vault_services=self._vault_services,
+            vault_services=vault_services,
             client_usage=self._client_usage,
             admin_server=self._admin_server,
         )
@@ -1088,20 +1109,32 @@ class DynamicGateway:
         # A lifespan that fails to start raises here, and nothing changed:
         # the previous generation (if any) is still the one being served.
         await generation.start()
-        new_mount = McpMount(f"/{profile.path}", app=generation)
+        return _Prepared(profile=profile, server=server, generation=generation)
+
+    def _switch(self, prepared: _Prepared) -> None:
+        """Serve a prepared build; the previous one closes once idle."""
+        path = prepared.profile.path
+        new_mount = McpMount(f"/{path}", app=prepared.generation)
         kept = [
             route for route in self.router.routes if getattr(route, "path", None) != new_mount.path
         ]
         self.router.routes = [*kept, new_mount]  # atomic swap — see class docstring
-        previous = self._generations.get(profile.path)
-        self._generations[profile.path] = generation
-        self._profile_servers[profile.path] = server
+        previous = self._generations.get(path)
+        self._generations[path] = prepared.generation
+        self._profile_servers[path] = prepared.server
         if previous is not None:
             self._retire(previous)
 
+    def _discard(self, prepared: _Prepared) -> None:
+        """Close a prepared build that never served (its change failed)."""
+        self._retire(prepared.generation)
+
     async def _request_unmount(self, path: str) -> None:
-        """Drop ``path`` from the router; its generation closes once idle.
-        Caller holds ``self._lock``."""
+        """Drop ``path`` from the router. Caller holds ``self._lock``."""
+        self._unmount(path)
+
+    def _unmount(self, path: str) -> None:
+        """Drop ``path`` from the router; its generation closes once idle."""
         target = f"/{path}"
         self.router.routes = [
             route for route in self.router.routes if getattr(route, "path", None) != target
@@ -1133,4 +1166,4 @@ class DynamicGateway:
             await asyncio.gather(*(generation.close() for generation in generations))
 
 
-__all__ = ["DynamicGateway", "OAuthProfiles", "ProfileSnapshot", "RemovedProfile"]
+__all__ = ["DynamicGateway", "OAuthProfiles", "PersistGateway", "ProfileExistsError"]

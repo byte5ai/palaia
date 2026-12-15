@@ -91,17 +91,21 @@ every ``/api/*`` route is gated by construction.
 from __future__ import annotations
 
 import contextlib
+import errno
+import itertools
 import logging
 import os
 import queue
 import socket
 import sqlite3
+import stat
 import tarfile
 import tempfile
 import threading
 import time
 from collections.abc import Generator, Iterator
 from pathlib import Path
+from typing import BinaryIO
 
 from . import backup_check, backup_crypto
 from .index.db import INDEX_RELATIVE_PATH
@@ -263,11 +267,39 @@ def _is_model_cache_path(rel_posix: str) -> bool:
     )
 
 
-def _looks_like_sqlite(path: Path) -> bool:
-    """Whether ``path`` starts with SQLite's magic header. A file that cannot
-    be read raises, and fails the archive (:func:`_add_tree`)."""
-    with path.open("rb") as handle:
-        header = handle.read(len(_SQLITE_MAGIC))
+def _is_left_out(rel_posix: str) -> bool:
+    """Whether the archive leaves ``rel_posix`` out: a search index or a
+    downloaded model (rebuilt or fetched again after a restore)."""
+    return _is_excluded_index_path(rel_posix) or _is_model_cache_path(rel_posix)
+
+
+def _open_regular(path: Path) -> BinaryIO | None:
+    """``path`` opened for reading if it is a regular file, else ``None``.
+
+    #977: opened without following a link and without blocking, and its
+    type taken from the open file itself: a named pipe, socket or device
+    holds no data to back up and must never be read (a pipe blocks the
+    backup forever). A file that cannot be read raises, and fails the
+    archive (:func:`_add_tree`).
+    """
+    flags = os.O_RDONLY | os.O_NONBLOCK | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(path, flags)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            os.close(fd)
+            return None
+        os.set_blocking(fd, True)
+        return open(fd, "rb")  # noqa: SIM115 - the caller closes it
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def _looks_like_sqlite(handle: BinaryIO) -> bool:
+    """Whether the open file starts with SQLite's magic header (it is read
+    from the start again afterwards)."""
+    header = handle.read(len(_SQLITE_MAGIC))
+    handle.seek(0)
     return header == _SQLITE_MAGIC
 
 
@@ -327,8 +359,12 @@ def _sorted_walk(home: Path) -> Generator[Path, None, None]:
     lock — see this module's docstring for why (issue #605).
     """
     for dirpath, dirnames, filenames in os.walk(home, onerror=_walk_failed, followlinks=False):
-        dirnames.sort()
         current = Path(dirpath)
+        # #963: a folder the archive leaves out (a model cache) is never
+        # entered, so one that cannot be read fails nothing.
+        dirnames[:] = sorted(
+            d for d in dirnames if not _is_left_out((current / d).relative_to(home).as_posix())
+        )
         if current != home:
             yield current
         for name in sorted(filenames):
@@ -505,7 +541,7 @@ def _add_member(tar: tarfile.TarFile, home: Path, path: Path, sqlite_bases: set[
     can unpack (extra round J1.2).
     """
     rel_posix = path.relative_to(home).as_posix()
-    if _is_excluded_index_path(rel_posix) or _is_model_cache_path(rel_posix):
+    if _is_left_out(rel_posix):
         return
     if rel_posix == backup_crypto.LOCK_FILE_NAME:
         # The empty lock file of the archive running right now.
@@ -517,7 +553,23 @@ def _add_member(tar: tarfile.TarFile, home: Path, path: Path, sqlite_bases: set[
     if path.is_symlink():
         # No legitimate use in a hub home; never followed, never stored.
         return
-    if _looks_like_sqlite(path):
+    handle = _open_regular(path)
+    if handle is None:
+        logger.warning("left %s out of the backup: it is not a regular file", rel_posix)
+        return
+    with handle:
+        _add_file(tar, home, path, rel_posix, handle, sqlite_bases)
+
+
+def _add_file(
+    tar: tarfile.TarFile,
+    home: Path,
+    path: Path,
+    rel_posix: str,
+    handle: BinaryIO,
+    sqlite_bases: set[Path],
+) -> None:
+    if _looks_like_sqlite(handle):
         data = _snapshot_sqlite(path)
         # The live file's owner, like every other member: a restore that
         # keeps ownership (tar run as root, the documented way) must hand
@@ -532,12 +584,11 @@ def _add_member(tar: tarfile.TarFile, home: Path, path: Path, sqlite_bases: set[
         # Represented by the snapshot above — its pages are exactly what
         # this write-ahead/journal file holds.
         return
-    with path.open("rb") as handle:
-        # The size of the file that is read, not of the name a moment ago.
-        info = _regular(
-            tar.gettarinfo(arcname=rel_posix, fileobj=handle), os.fstat(handle.fileno()).st_size
-        )
-        tar.addfile(info, handle)
+    # The size of the file that is read, not of the name a moment ago.
+    info = _regular(
+        tar.gettarinfo(arcname=rel_posix, fileobj=handle), os.fstat(handle.fileno()).st_size
+    )
+    tar.addfile(info, handle)
 
 
 def _regular(info: tarfile.TarInfo, size: int) -> tarfile.TarInfo:
@@ -890,9 +941,21 @@ def _iter_sealed_archive_bytes(home: Path, sealing: backup_crypto.Sealing) -> It
 
 
 def write_archive_file(
-    home: Path, target: Path, *, mode: int, plan: ArchivePlan | None = None
-) -> int:
-    """Write the archive of ``home`` to the file ``target``; return its size.
+    home: Path,
+    target: Path,
+    *,
+    mode: int,
+    plan: ArchivePlan | None = None,
+    overwrite: bool = False,
+) -> tuple[Path, int]:
+    """Write the archive of ``home`` to the file ``target``; return where it
+    is and its size.
+
+    #984: an archive never replaces another one. Two backups started in the
+    same second get the same timestamped name; the second is published
+    under the next free name (``…-2.tar.gz``) in one step that fails rather
+    than replace a file (a hard link). Only ``overwrite`` (a file the person
+    named themselves) replaces ``target``.
 
     The archive streams into a new file next to ``target`` whose name ends in
     :data:`PARTIAL_SUFFIX`, so a run killed midway never leaves a cut-off file
@@ -930,7 +993,11 @@ def write_archive_file(
             # a mode the caller did not ask for.
             partial.chmod(mode)
             os.fsync(handle.fileno())
-        partial.replace(target)
+        if overwrite:
+            partial.replace(target)
+            final = target
+        else:
+            final = _publish_new(partial, target)
     except BaseException:
         # A partial file left behind would be dead weight in a directory
         # retention deliberately does not touch; but never replace the real
@@ -941,7 +1008,36 @@ def write_archive_file(
             logger.warning("could not remove the partial archive %s", partial)
         raise
     fsync_dir(target.parent)
-    return written
+    return final, written
+
+
+def _publish_new(partial: Path, target: Path) -> Path:
+    """Give ``partial`` the first free name of ``target``, ``target-2``, …;
+    never replace a file that is there."""
+    suffix = next((s for s in (SEALED_SUFFIX, PLAIN_SUFFIX) if target.name.endswith(s)), "")
+    stem = target.name[: len(target.name) - len(suffix)]
+    for number in itertools.count(1):
+        candidate = target if number == 1 else target.with_name(f"{stem}-{number}{suffix}")
+        try:
+            os.link(partial, candidate)
+        except FileExistsError:
+            continue
+        except OSError as exc:
+            if exc.errno not in (errno.EPERM, errno.EOPNOTSUPP, errno.EXDEV, errno.EMLINK):
+                raise
+            # No hard links here (a FAT drive): claim the name, then fill it.
+            try:
+                os.close(os.open(candidate, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+            except FileExistsError:
+                continue
+            partial.replace(candidate)
+            return candidate
+        # The new name is on the disk before the partial one goes: never a
+        # moment where a power cut could leave neither.
+        fsync_dir(target.parent)
+        partial.unlink()
+        return candidate
+    raise AssertionError("unreachable")  # pragma: no cover
 
 
 __all__ = [

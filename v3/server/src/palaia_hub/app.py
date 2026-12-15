@@ -10,6 +10,7 @@ point (SPEC-105, opt-in via the ``gateway`` parameter), the
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
@@ -1260,6 +1261,12 @@ def create_app(
             credential_service.on_profiles_changed = dynamic_gateway.rebuild_profiles
             credential_service.profile_verified = dynamic_gateway.verifies
             credential_service.profile_generation = dynamic_gateway.generation_id
+            try:
+                credential_service.adopt_legacy_grants(dynamic_gateway.generation)
+            except Exception:  # noqa: BLE001 - grants stay as they are; logged
+                logging.getLogger(__name__).exception(
+                    "could not take over credential grants from before generations"
+                )
 
     # SPEC-705: device sign-in, the installers and the Devices screen.
     # Always mounted, like the modes router: the registry file is opened

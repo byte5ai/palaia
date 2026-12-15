@@ -162,6 +162,8 @@ _LATER_COLUMNS: tuple[tuple[str, str, str], ...] = (
     # given to; NULL on rows from before generations (legacy profiles only).
     ("codes", "generation", "TEXT"),
     ("grants", "generation", "TEXT"),
+    # #989/#970: the generation a machine client was set up for.
+    ("clients", "pinned_generation", "TEXT"),
 )
 
 
@@ -316,8 +318,8 @@ class OAuthStore:
             conn.execute(
                 "INSERT INTO clients(client_id, source, client_name, redirect_uris, "
                 "grant_types, scopes, client_secret_hash, pinned_audience, is_machine, "
-                "created_at, last_seen_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "created_at, last_seen_at, pinned_generation) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT(client_id) DO UPDATE SET "
                 "  source = excluded.source,"
                 "  client_name = excluded.client_name,"
@@ -337,6 +339,7 @@ class OAuthStore:
                     int(client.is_machine),
                     client.created_at,
                     client.last_seen_at,
+                    client.pinned_generation,
                 ),
             )
 
@@ -485,6 +488,10 @@ class OAuthStore:
         with self._write() as conn:
             conn.execute(
                 "DELETE FROM codes WHERE audience = ? AND consumed_at IS NULL", (audience,)
+            )
+            # #989/#970: a machine client pinned to it goes with it.
+            conn.execute(
+                "DELETE FROM clients WHERE pinned_audience = ? AND is_machine = 1", (audience,)
             )
             grant_ids = [
                 str(row["grant_id"])
@@ -1088,6 +1095,9 @@ def _client_from_row(row: sqlite3.Row) -> ClientRow:
         ),
         pinned_audience=(None if row["pinned_audience"] is None else str(row["pinned_audience"])),
         is_machine=bool(row["is_machine"]),
+        pinned_generation=(
+            None if row["pinned_generation"] is None else str(row["pinned_generation"])
+        ),
     )
 
 

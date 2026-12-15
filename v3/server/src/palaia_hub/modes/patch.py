@@ -131,17 +131,23 @@ def replace_config_section(path: Path, section: str, rendered_body: str) -> None
     *inside* it, only around it.
     """
     text = path.read_text(encoding="utf-8") if path.exists() else ""
+    text = config_with_section(text, section, rendered_body)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    atomic_write_text(path, text)
+    harden_config_file(path)
+
+
+def config_with_section(text: str, section: str, rendered_body: str) -> str:
+    """``text`` with the top-level ``section``'s body replaced (or added),
+    every other line untouched — what :func:`replace_config_section`
+    writes, for a caller that writes it as part of a larger change."""
     span = _section_span(text, section)
     if span is None:
         if text and not text.endswith("\n"):
             text += "\n"
-        text += f"{section}:\n{rendered_body}"
-    else:
-        start, end = span
-        text = text[:start] + rendered_body + text[end:]
-    path.parent.mkdir(parents=True, exist_ok=True)
-    atomic_write_text(path, text)
-    harden_config_file(path)
+        return text + f"{section}:\n{rendered_body}"
+    start, end = span
+    return text[:start] + rendered_body + text[end:]
 
 
 def patch_config_values(path: Path, updates: dict[str, Any]) -> None:

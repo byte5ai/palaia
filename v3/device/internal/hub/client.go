@@ -251,6 +251,9 @@ type Authorization struct {
 	VerificationURIComplete string `json:"verification_uri_complete"`
 	ExpiresIn               int    `json:"expires_in"`
 	Interval                int    `json:"interval"`
+	// Message, sent when the hub knows no trusted address for the
+	// dashboard (both links are then empty): where to confirm the code.
+	Message string `json:"message"`
 }
 
 // Authorize starts a sign-in.

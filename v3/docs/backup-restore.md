@@ -507,6 +507,17 @@ docker run --rm -it -v palaia_home:/data -v "$PWD":/backup \
   restore /backup/palaia-backup-YYYYMMDDTHHMMSSZ.zip --into /data --replace
 ```
 
+A fresh start's backup (`PALAIA_FRESH=1`) lies in `/var/backups/palaia/`,
+which only root can read; `restore` runs as palaia's user (uid 1000), so
+copy it out for that user first and run the command above from there
+(#952; `server/tests/deploy/test_get_palaia_sh.py` runs the user guide's
+own commands for this):
+
+```bash
+sudo install -o 1000 -g 1000 -m 600 /var/backups/palaia/palaia-backup-YYYYMMDDTHHMMSSZ.zip /tmp/
+cd /tmp
+```
+
 `palaia restore ARCHIVE --into DIR [--replace] [--password-stdin]` takes
 both kinds of archive. For an encrypted one it decrypts `key.age` with the
 password first: a wrong password exits 1 and leaves `DIR` untouched.

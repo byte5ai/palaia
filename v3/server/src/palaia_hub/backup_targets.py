@@ -225,12 +225,12 @@ class LocalDirectoryTarget(BackupTarget):
             # so the retention below never deletes older archives while the
             # new one could still come back empty after a power cut (#840).
             # A failed run leaves no partial file behind.
-            written = write_archive_file(home, target, mode=FILE_MODE, plan=plan)
+            final, written = write_archive_file(home, target, mode=FILE_MODE, plan=plan)
         except (OSError, BackupError) as exc:
             raise BackupTargetError(
                 f"backup target {self.name!r} could not write into {self.directory}: {exc}"
             ) from exc
-        return target.name, written, self.prune()
+        return final.name, written, self.prune()
 
     def _refuse_inside_home(self, home: Path) -> None:
         """A hub must not back itself up into itself.
