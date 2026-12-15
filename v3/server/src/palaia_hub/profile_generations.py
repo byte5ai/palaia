@@ -43,6 +43,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import secrets
 import threading
 import time
@@ -50,7 +51,14 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
-from .state import write_file
+from .state import (
+    StateDamaged,
+    StateError,
+    StateUnreadable,
+    Transaction,
+    read_bytes,
+    write_file,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -102,10 +110,18 @@ class Snapshot:
 
 
 class ProfileGenerations:
-    """The current generation of every profile path, kept in ``home``."""
+    """The current generation of every profile path, kept in ``home``.
+
+    A change is written alone (:meth:`begin`, :meth:`end` without ``tx``),
+    or as one part of a :class:`~palaia_hub.state.Transaction` with the
+    other files of the same change (``config.yaml``): then memory changes
+    only when the transaction commits, and a rollback or a process end
+    leaves the record as it was (SPEC-707, #992).
+    """
 
     def __init__(self, home: Path | None, *, clock: Callable[[], float] = time.time) -> None:
         """``home`` ``None`` keeps the record in memory only (tests)."""
+        self._home = home
         self._file = home / FILE_NAME if home is not None else None
         self._marker = home / MIGRATED_FILE_NAME if home is not None else None
         self._clock = clock
@@ -113,11 +129,18 @@ class ProfileGenerations:
         #: Paths whose generation ended; a profile there again is a new one.
         self._ended: set[str] = set()
         self._current: dict[str, Generation] = {}
+        #: The record as each open transaction will leave it, by its id.
+        self._staged: dict[str, tuple[dict[str, Generation], set[str]]] = {}
         #: Why every connection is locked, ``None`` when none is.
         self.problem: str | None = None
         #: Whether this start still has to adopt the profiles as legacy.
         self._first = False
         self._load()
+
+    @property
+    def home(self) -> Path | None:
+        """The hub home the record is kept in (``None``: memory only)."""
+        return self._home
 
     # ------------------------------------------------------------- reading
 
@@ -127,8 +150,14 @@ class ProfileGenerations:
             return
         migrated = self._marker is not None and self._marker.exists()
         try:
-            text = self._file.read_text(encoding="utf-8")
-        except FileNotFoundError:
+            data = read_bytes(self._file, _WHAT)
+        except StateDamaged as exc:
+            self._lock_all(f"it is damaged ({exc.reason})")
+            return
+        except StateUnreadable as exc:
+            self._lock_all(f"it cannot be read ({exc.cause})")
+            return
+        if data is None:
             # No record: the first start, or a record deleted after the
             # migration (the way out of a damaged one) — then every profile
             # becomes a new connection at adoption.
@@ -140,11 +169,8 @@ class ProfileGenerations:
                     self._file,
                 )
             return
-        except OSError as exc:
-            self._lock_all(f"it cannot be read ({exc})")
-            return
         try:
-            self._current, self._ended = _parse(json.loads(text))
+            self._current, self._ended = _parse_bytes(data)
         except ValueError as exc:
             self._lock_all(f"it is damaged ({exc})")
             return
@@ -164,25 +190,47 @@ class ProfileGenerations:
 
     # ------------------------------------------------------------- writing
 
-    def _save(self, current: dict[str, Generation], ended: set[str]) -> None:
-        if self._file is None:
-            return
-        data = {
-            "version": _VERSION,
-            "profiles": {
-                p: {"id": g.id, "born": g.born, "legacy": g.legacy}
-                for p, g in sorted(current.items())
-            },
-            "ended": sorted(ended),
-        }
-        _write_atomic(self._file, json.dumps(data))
+    def _working(self, tx: Transaction | None) -> tuple[dict[str, Generation], set[str]]:
+        """The record as ``tx`` will leave it so far (as it is, without one)."""
+        if tx is not None and tx.id in self._staged:
+            current, ended = self._staged[tx.id]
+            return dict(current), set(ended)
+        return dict(self._current), set(self._ended)
 
-    def _commit(self, current: dict[str, Generation], ended: set[str]) -> None:
-        """Write the new state, then take it; nothing changes if the write fails."""
+    def _commit(
+        self, current: dict[str, Generation], ended: set[str], tx: Transaction | None = None
+    ) -> None:
+        """Write the new state, then take it; nothing changes if the write fails.
+
+        With ``tx`` the write is one part of that change, and memory takes
+        the new state only when it commits.
+        """
         if self.problem is not None:
             raise GenerationsLocked(self.problem)
-        self._save(current, ended)
-        self._current, self._ended = current, ended
+        if tx is None:
+            if self._file is not None:
+                write_file(self._file, _dump(current, ended), what=_WHAT)
+            self._current, self._ended = current, ended
+            return
+        first = tx.id not in self._staged
+        self._staged[tx.id] = (current, ended)
+        if self._file is not None:
+            tx.write(self._file, _dump(current, ended), what=_WHAT, check=_parse_bytes)
+        if first:
+            txid = tx.id
+
+            def take() -> None:
+                with self._lock:
+                    staged = self._staged.pop(txid, None)
+                    if staged is not None:
+                        self._current, self._ended = staged
+
+            def drop() -> None:
+                with self._lock:
+                    self._staged.pop(txid, None)
+
+            tx.on_commit(take)
+            tx.on_rollback(drop)
 
     # ---------------------------------------------------------------- API
 
@@ -190,11 +238,12 @@ class ProfileGenerations:
         """Record the profiles ``config.yaml`` names at a start.
 
         The first start adopts them as legacy generations and marks that
-        durably. Later, a path with no current generation is a new
-        connection, and a current path missing from ``paths`` ended (its
-        profile was removed from ``config.yaml``). Returns the paths whose
-        generation ended here, for the caller to revoke what was issued to
-        them. A record that cannot be written locks every connection.
+        durably, the record and the mark in one change. Later, a path with
+        no current generation is a new connection, and a current path
+        missing from ``paths`` ended (its profile was removed from
+        ``config.yaml``). Returns the paths whose generation ended here, for
+        the caller to revoke what was issued to them. A record that cannot
+        be written locks every connection.
         """
         keep = list(dict.fromkeys(paths))
         with self._lock:
@@ -215,27 +264,31 @@ class ProfileGenerations:
             for path in gone:
                 del current[path]
                 ended.add(path)
-            marker_missing = self._marker is not None and not self._marker.exists()
-            try:
-                if current != self._current or ended != self._ended or self._file_missing():
-                    self._save(current, ended)
-                if marker_missing:
-                    assert self._marker is not None
-                    _write_atomic(self._marker, json.dumps({"migrated": now}))
-            except OSError as exc:
-                # Nothing may verify against generations that are not on
-                # disk; the next start adopts again from what is.
-                self._lock_all(
-                    f"it could not be written ({exc})",
-                    "Fix: free disk space and restart palaia.",
-                )
-                return []
+            if self._home is not None and self._file is not None and self._marker is not None:
+                changed = current != self._current or ended != self._ended
+                try:
+                    with Transaction(self._home, "adopt the profiles of config.yaml") as tx:
+                        if changed or not self._file.exists():
+                            tx.write(
+                                self._file, _dump(current, ended), what=_WHAT, check=_parse_bytes
+                            )
+                        if not self._marker.exists():
+                            tx.write(
+                                self._marker,
+                                json.dumps({"migrated": now}).encode("utf-8"),
+                                what="the profile generation mark",
+                            )
+                except (OSError, StateError) as exc:
+                    # Nothing may verify against generations that are not on
+                    # disk; the next start adopts again from what is.
+                    self._lock_all(
+                        f"it could not be written ({exc})",
+                        "Fix: free disk space and restart palaia.",
+                    )
+                    return []
             self._current, self._ended = current, ended
             self._first = False
             return gone
-
-    def _file_missing(self) -> bool:
-        return self._file is not None and not self._file.exists()
 
     def current(self, path: str) -> Generation | None:
         """The generation ``path`` is in; ``None`` for no profile, or when locked."""
@@ -244,31 +297,35 @@ class ProfileGenerations:
                 return None
             return self._current.get(path)
 
-    def begin(self, path: str) -> Generation:
+    def begin(self, path: str, tx: Transaction | None = None) -> Generation:
         """A profile was created at ``path``: a new generation, born now.
 
         Raises :class:`OSError` when it cannot be written, and
         :class:`GenerationsLocked` when the record is damaged; either way
-        nothing changed.
+        nothing changed. With ``tx``, it counts once ``tx`` commits.
         """
         with self._lock:
             generation = Generation(id=secrets.token_hex(8), born=self._clock())
-            current = {**self._current, path: generation}
-            self._commit(current, self._ended - {path})
+            current, ended = self._working(tx)
+            current[path] = generation
+            ended.discard(path)
+            self._commit(current, ended, tx)
             return generation
 
-    def end(self, path: str) -> None:
+    def end(self, path: str, tx: Transaction | None = None) -> None:
         """The profile at ``path`` was deleted: its generation is over.
 
         Raises :class:`OSError` when it cannot be written; nothing changed
         then. A locked record changes nothing either: no generation is
-        current anyway.
+        current anyway. With ``tx``, it ends once ``tx`` commits.
         """
         with self._lock:
             if self.problem is not None:
                 return
-            current = {p: g for p, g in self._current.items() if p != path}
-            self._commit(current, self._ended | {path})
+            current, ended = self._working(tx)
+            current.pop(path, None)
+            ended.add(path)
+            self._commit(current, ended, tx)
 
     def snapshot(self) -> Snapshot:
         """The record as it is now, to put back with :meth:`restore`."""
@@ -287,8 +344,8 @@ class ProfileGenerations:
         with self._lock:
             current, ended = dict(snapshot.current), set(snapshot.ended)
             try:
-                if self.problem is None:
-                    self._save(current, ended)
+                if self.problem is None and self._file is not None:
+                    write_file(self._file, _dump(current, ended), what=_WHAT)
             except OSError as exc:
                 logger.warning("could not write %s while undoing a change: %s", self._file, exc)
             self._current, self._ended = current, ended
@@ -297,6 +354,29 @@ class ProfileGenerations:
         """Every path whose generation ended (for revocation at a start)."""
         with self._lock:
             return sorted(self._ended)
+
+
+_WHAT = "the profile generation record"
+
+
+def _dump(current: dict[str, Generation], ended: set[str]) -> bytes:
+    data = {
+        "version": _VERSION,
+        "profiles": {
+            p: {"id": g.id, "born": g.born, "legacy": g.legacy} for p, g in sorted(current.items())
+        },
+        "ended": sorted(ended),
+    }
+    return json.dumps(data).encode("utf-8")
+
+
+def _parse_bytes(data: bytes) -> tuple[dict[str, Generation], set[str]]:
+    """The record in ``data``; :class:`ValueError` when it is not one."""
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise ValueError(f"it is not valid UTF-8 text ({exc.reason})") from exc
+    return _parse(json.loads(text))
 
 
 def _parse(raw: object) -> tuple[dict[str, Generation], set[str]]:
@@ -332,14 +412,25 @@ def _parse(raw: object) -> tuple[dict[str, Generation], set[str]]:
         ):
             raise ValueError(f"the entry for {path!r} is not a generation")
         born = float(entry["born"])
-        legacy = born == 0.0 if legacy_by_born else entry.get("legacy") is True
+        if not math.isfinite(born) or born < 0:
+            raise ValueError(f"the entry for {path!r} has an impossible birth date")
+        legacy_raw = entry.get("legacy", False)
+        if not legacy_by_born and not isinstance(legacy_raw, bool):
+            raise ValueError(f"the entry for {path!r} is not a generation")
+        legacy = born == 0.0 if legacy_by_born else legacy_raw is True
+        if legacy and born != 0.0:
+            # #990: a legacy generation is the first start's, born 0.
+            raise ValueError(f"the entry for {path!r} is legacy with a later birth date")
         current[path] = Generation(id=entry["id"], born=born, legacy=legacy)
-    return current, set(ended_raw)
-
-
-def _write_atomic(target: Path, text: str) -> None:
-    """Write ``text`` aside, sync and verify it, swap it in, sync the folder."""
-    write_file(target, text.encode("utf-8"), mode=0o600, what="the profile generation record")
+    ended = set(ended_raw)
+    both = sorted(ended & set(current))
+    if both:
+        # #990: a path whose generation is current cannot have ended.
+        raise ValueError(f"the profile {both[0]!r} is both current and ended")
+    ids = [g.id for g in current.values()]
+    if len(ids) != len(set(ids)):
+        raise ValueError("two profiles share one generation")
+    return current, ended
 
 
 def read_generation(home: Path, path: str) -> Generation | None:
@@ -350,8 +441,11 @@ def read_generation(home: Path, path: str) -> Generation | None:
     or damaged — what is then issued counts for a legacy generation only.
     """
     try:
-        current, _ended = _parse(json.loads((home / FILE_NAME).read_text(encoding="utf-8")))
-    except (OSError, ValueError):
+        data = read_bytes(home / FILE_NAME, _WHAT)
+        if data is None:
+            return None
+        current, _ended = _parse_bytes(data)
+    except (StateError, ValueError):
         return None
     return current.get(path)
 

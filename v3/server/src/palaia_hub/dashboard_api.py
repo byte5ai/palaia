@@ -38,8 +38,12 @@ an error — it is not a graph edge until the target note exists.
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
+import errno
 import logging
+import shutil
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Literal
@@ -64,6 +68,7 @@ from .gateway.vault_protocol import (
 )
 from .gateway.wiring import EngineVaultService
 from .index import IndexStatus, VaultIndex, embed_progress
+from .state import Transaction
 from .vault import (
     AmbiguousReferenceError,
     CommitInfo,
@@ -79,6 +84,7 @@ from .vault import (
 )
 from .vault import permalink as pl
 from .vault.links import iter_links
+from .vault.registry import UNDO_CREATE
 from .vault.watcher import VaultWatcher
 
 # Two starter notes offered by the wizard's "start from a template" switch
@@ -88,6 +94,46 @@ from .vault.watcher import VaultWatcher
 # example note links to it instead, demonstrating that a link works before
 # its target note is read again.
 logger = logging.getLogger("palaia_hub.dashboard_api")
+
+
+async def _async(action: Callable[..., object], *args: object) -> None:
+    action(*args)
+
+
+async def _unregister(registry: VaultRegistry, key: str, path: Path, created: bool) -> None:
+    """Undo a registration: the memory leaves ``vaults.yaml``, and its folder
+    goes if this creation made it."""
+    await registry.discard(key)
+    if created and path.is_dir() and not path.is_symlink():
+        await asyncio.to_thread(shutil.rmtree, path)
+
+
+async def _drop_index(indexes: dict[str, VaultIndex], key: str, index: VaultIndex) -> None:
+    if indexes.get(key) is index:
+        del indexes[key]
+    await index.close()
+
+
+async def _drop_watcher(watchers: dict[str, VaultWatcher], key: str, watcher: VaultWatcher) -> None:
+    if watchers.get(key) is watcher:
+        del watchers[key]
+    await watcher.stop()
+
+
+def _not_saved(exc: OSError) -> HTTPException:
+    """A change palaia could not write; every step taken was undone."""
+    if exc.errno in (errno.ENOSPC, errno.EDQUOT):
+        return HTTPException(
+            status_code=507,
+            detail="palaia could not save the change: the disk is full. Nothing was "
+            "changed. Fix: free disk space, then try again.",
+        )
+    return HTTPException(
+        status_code=500,
+        detail=f"palaia could not save the change ({exc.strerror or exc}). Nothing was "
+        "changed. Fix: check that palaia's data folder is writable, then try again.",
+    )
+
 
 _TEMPLATE_NOTES: tuple[tuple[str, str], ...] = (
     (
@@ -432,51 +478,86 @@ def build_dashboard_router(
             if body.ttl_days is not None
             else None
         )
+        # SPEC-707 (#1003): registering the memory, its index and watcher,
+        # the curator and the mounts are one change. Recorded first, so a
+        # process end anywhere in between is undone at the next start; a
+        # failure or cancellation here undoes every step taken.
+        tx = Transaction(registry.home, f"create the memory {body.key!r}")
         try:
-            engine = await registry.create(
-                body.key, path, purpose=body.purpose, ephemeral=body.ephemeral, expires=expires
+            tx.intent(
+                UNDO_CREATE,
+                {"key": body.key, "path": str(path), "created": not path.exists()},
             )
-        except VaultConfigError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        if body.template:
-            for title, note_body in _TEMPLATE_NOTES:
-                await engine.write_note(f"{pl.slugify(title)}.md", body=note_body, title=title)
+        except OSError as exc:
+            tx.rollback()
+            raise _not_saved(exc) from exc
+        undo: list[Callable[[], Awaitable[object]]] = []
+        try:
+            created_dir = not path.exists()
+            try:
+                engine = await registry.create(
+                    body.key,
+                    path,
+                    purpose=body.purpose,
+                    ephemeral=body.ephemeral,
+                    expires=expires,
+                )
+            except VaultConfigError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            undo.append(lambda: _unregister(registry, body.key, path, created_dir))
+            if body.template:
+                for title, note_body in _TEMPLATE_NOTES:
+                    await engine.write_note(f"{pl.slugify(title)}.md", body=note_body, title=title)
 
-        index: VaultIndex | None = None
-        if indexes is not None:
-            index = VaultIndex(engine)
-            await index.open()
-            # Issue #440: the same background doctor pass a vault that
-            # existed at startup gets (`palaia_hub.serve`).
-            index.start_findings_scan()
-            indexes[body.key] = index
-        # Issue #316: a vault created through the wizard gets its external-
-        # edit watcher right away, same as a vault that existed at startup
-        # (`palaia_hub.serve`); the app lifespan stops it with the others.
-        if watchers is not None:
-            watcher = VaultWatcher(engine)
-            await watcher.start()
-            watchers[body.key] = watcher
+            index: VaultIndex | None = None
+            if indexes is not None:
+                index = VaultIndex(engine)
+                await index.open()
+                undo.append(lambda: _drop_index(indexes, body.key, index))
+                # Issue #440: the same background doctor pass a vault that
+                # existed at startup gets (`palaia_hub.serve`).
+                index.start_findings_scan()
+                indexes[body.key] = index
+            # Issue #316: a vault created through the wizard gets its
+            # external-edit watcher right away, same as a vault that existed
+            # at startup (`palaia_hub.serve`); the app lifespan stops it.
+            if watchers is not None:
+                watcher = VaultWatcher(engine)
+                await watcher.start()
+                undo.append(lambda: _drop_watcher(watchers, body.key, watcher))
+                watchers[body.key] = watcher
 
-        if dynamic_gateway is not None:
-            # The same caller lookup the vaults mounted at startup got, so a
-            # memory created later attributes its writes too.
-            service = EngineVaultService(engine, index, attribution=attribution)
-            mount = VaultMountConfig(
-                key=body.key,
-                name=body.key,
-                purpose=body.purpose or "A palaia memory vault.",
-            )
-            # Curator wiring first: by the time the curator profile becomes
-            # reachable with this vault mounted (next), its guard already
-            # recognizes the vault's tools — fail-closed in between rather
-            # than briefly wide open.
-            if curator is not None:
-                await curator.add_vault(engine, mount)
-            profile_paths = [DEFAULT_GATEWAY_PROFILE]
-            if curator is not None:
-                profile_paths.append(CURATOR_PROFILE_PATH)
-            await dynamic_gateway.add_vault(mount, service, profile_paths=profile_paths)
+            if dynamic_gateway is not None:
+                # The same caller lookup the vaults mounted at startup got,
+                # so a memory created later attributes its writes too.
+                service = EngineVaultService(engine, index, attribution=attribution)
+                mount = VaultMountConfig(
+                    key=body.key,
+                    name=body.key,
+                    purpose=body.purpose or "A palaia memory vault.",
+                )
+                # Curator wiring first: by the time the curator profile
+                # becomes reachable with this vault mounted (next), its guard
+                # already recognizes the vault's tools — fail-closed in
+                # between rather than briefly wide open.
+                if curator is not None:
+                    await curator.add_vault(engine, mount)
+                    undo.append(lambda: _async(curator.remove_vault, body.key))
+                profile_paths = [DEFAULT_GATEWAY_PROFILE]
+                if curator is not None:
+                    profile_paths.append(CURATOR_PROFILE_PATH)
+                await dynamic_gateway.add_vault(mount, service, profile_paths=profile_paths)
+            tx.commit()
+        except BaseException as exc:
+            for step in reversed(undo):
+                try:
+                    await step()
+                except Exception:
+                    logger.exception("could not undo a step of creating the memory %r", body.key)
+            tx.rollback()
+            if isinstance(exc, OSError):
+                raise _not_saved(exc) from exc
+            raise
 
         if event_bus is not None:
             publish_event(

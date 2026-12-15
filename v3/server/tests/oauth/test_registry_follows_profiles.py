@@ -304,21 +304,21 @@ async def test_a_create_whose_mount_fails_or_is_cancelled_leaves_the_sign_in_ser
 ) -> None:
     async with _hub(tmp_path, ["default"]) as (built, server):
         before = _served(server)
-        real = DynamicGateway._request_mount
+        real = DynamicGateway._prepare_mount
         for failure in (RuntimeError("no mount"), asyncio.CancelledError()):
 
             async def broken(
-                self: DynamicGateway, profile: Any, exc: BaseException = failure
-            ) -> None:
+                self: DynamicGateway, profile: Any, plan: Any = None, exc: BaseException = failure
+            ) -> Any:
                 raise exc
 
-            monkeypatch.setattr(DynamicGateway, "_request_mount", broken)
+            monkeypatch.setattr(DynamicGateway, "_prepare_mount", broken)
             async with _rest(built) as rest:
                 with contextlib.suppress(BaseException):
                     await rest.post(
                         "/api/gateway/profiles", json={"path": "third", "vaults": ["work"]}
                     )
-            monkeypatch.setattr(DynamicGateway, "_request_mount", real)
+            monkeypatch.setattr(DynamicGateway, "_prepare_mount", real)
             assert _served(server) == before
             _assert_not_served(server, "third")
 
@@ -340,15 +340,15 @@ async def test_an_edit_keeps_what_config_yaml_reserved_and_a_failed_one_changes_
         assert "vault:more:read" in server.grantable_scopes()["later"]
         before = _served(server)
 
-        async def broken(self: DynamicGateway, profile: Any) -> None:
+        async def broken(self: DynamicGateway, profile: Any, plan: Any = None) -> Any:
             raise RuntimeError("no mount")
 
-        real = DynamicGateway._request_mount
-        monkeypatch.setattr(DynamicGateway, "_request_mount", broken)
+        real = DynamicGateway._prepare_mount
+        monkeypatch.setattr(DynamicGateway, "_prepare_mount", broken)
         async with _rest(built) as rest:
             with contextlib.suppress(Exception):
                 await rest.patch("/api/gateway/profiles/later", json={"vaults": ["work"]})
-        monkeypatch.setattr(DynamicGateway, "_request_mount", real)
+        monkeypatch.setattr(DynamicGateway, "_prepare_mount", real)
         assert _served(server) == before
         async with _rest(built) as rest:
             patched = await rest.patch("/api/gateway/profiles/later", json={"vaults": ["work"]})
@@ -418,20 +418,20 @@ async def test_a_first_memory_that_cannot_be_mounted_leaves_the_sign_in_server_a
         profile_generations=ProfileGenerations(tmp_path),
     )
     vault = VaultMountConfig(key="work", name="work", purpose="Work.")
-    real = DynamicGateway._request_mount
+    real = DynamicGateway._prepare_mount
     calls: list[str] = []
 
-    async def second_fails(self: DynamicGateway, profile: Any) -> None:
+    async def second_fails(self: DynamicGateway, profile: Any, plan: Any = None) -> Any:
         calls.append(profile.path)
         if len(calls) == 2:
             raise RuntimeError("no mount") if failure == "mount" else asyncio.CancelledError()
-        await real(self, profile)
+        return await real(self, profile, plan)
 
     try:
         if failure == "enospc":
             free = _fail_writes(monkeypatch, FILE_NAME)
         else:
-            monkeypatch.setattr(DynamicGateway, "_request_mount", second_fails)
+            monkeypatch.setattr(DynamicGateway, "_prepare_mount", second_fails)
         with pytest.raises((OSError, RuntimeError, asyncio.CancelledError)):
             await gateway.add_vault(vault, FakeVaultService(), profile_paths=["default", "curator"])
         assert server.resources.profiles == ()
@@ -441,7 +441,7 @@ async def test_a_first_memory_that_cannot_be_mounted_leaves_the_sign_in_server_a
         if failure == "enospc":
             free()
         else:
-            monkeypatch.setattr(DynamicGateway, "_request_mount", real)
+            monkeypatch.setattr(DynamicGateway, "_prepare_mount", real)
         await gateway.add_vault(vault, FakeVaultService(), profile_paths=["default", "curator"])
         assert set(server.resources.profiles) == {"default", "curator"}
     finally:

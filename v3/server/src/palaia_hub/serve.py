@@ -579,6 +579,8 @@ async def build_production_app(
         admin_server=admin_toolkit.server,
         credential_service=credential_service,
         profile_generations=ProfileGenerations(stash_home),
+        # SPEC-707: where a profile change keeps its journal.
+        state_root=stash_home,
         # Issue #971: a profile added or removed while the hub runs is
         # served or withdrawn by the sign-in server in the same step.
         oauth_profiles=oauth_server,
