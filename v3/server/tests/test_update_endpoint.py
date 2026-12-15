@@ -89,7 +89,7 @@ def test_update_available_reaches_the_rest_response(
     assert body["guidance"] == {
         "kind": "command",
         "message": guidance.message,
-        "commands": ["docker compose pull && docker compose up -d"],
+        "commands": list(guidance.commands),
         "docs_url": "https://palaia.byte5.ai/docs/install/#later-updating",
     }
     assert seen == ["stable"]

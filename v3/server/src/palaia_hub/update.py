@@ -196,6 +196,54 @@ def docker_run_commands(*, tag: str, desktop: bool) -> tuple[str, str]:
     )
 
 
+#: What a compose install runs to download and start what its file names:
+#: the last part of the dashboard's compose line, and the line
+#: ``palaia update`` prints after it set the tag itself.
+COMPOSE_UPDATE_LINE = "docker compose pull && docker compose up -d"
+#: The compose file the install guide ships.
+COMPOSE_FILE = "docker-compose.yml"
+
+
+def _compose_retag_line(tag: str) -> str:
+    """The ``sed`` call that points every ``IMAGE_REPO:<tag>`` in the compose
+    file at ``tag``: both palaia services, whatever tag or version they
+    named."""
+    repo = IMAGE_REPO.replace(".", "\\.")
+    return f"sed -i.bak -E 's#({repo}):[A-Za-z0-9_.-]+#\\1:{tag}#' {COMPOSE_FILE}"
+
+
+def _docker_guidance(target: str, tag: str, *, desktop: bool) -> UpdateGuidance:
+    """Issue #881: the old palaia is removed only once the new version is
+    downloaded. A failed download used to remove it anyway, and the start
+    commands after it failed too: palaia was down. On Linux one command
+    chains the steps with ``&&``. Docker Desktop's commands are pasted into
+    Windows PowerShell too, which has no ``&&``: there the download is a
+    step of its own, run before the rest."""
+    pull = f"docker pull {IMAGE_REPO}:{tag}"
+    remove = "docker rm -f palaia palaia-addons"
+    hub, addons = docker_run_commands(tag=tag, desktop=desktop)
+    keeps = (
+        "Your data stays in the palaia_home volume. If you changed a name or port in "
+        "those commands when you installed palaia, change it here the same way."
+    )
+    if desktop:
+        return UpdateGuidance(
+            kind="command",
+            message=f"Run these on the computer palaia runs on, one after the other. The "
+            f"first downloads {target}. Run the second only once that worked: it removes "
+            f"the old palaia and starts the new one with the install guide's commands. "
+            f"{keeps}",
+            commands=(pull, f"{remove}\n{hub}\n{addons}"),
+        )
+    return UpdateGuidance(
+        kind="command",
+        message=f"Run this command on the computer palaia runs on. It downloads {target} "
+        f"and, only once that worked, removes the old palaia and starts the new one with "
+        f"the install guide's commands. {keeps}",
+        commands=(f"{pull} && \\\n  {remove} && \\\n  {hub} && \\\n  {addons}",),
+    )
+
+
 def _rerun_assignments(install_options: str) -> list[str]:
     """``KEY=value`` words for the installer line, from the whitespace-
     separated ``PALAIA_INSTALL_OPTIONS``: only the re-run options, without
@@ -293,31 +341,21 @@ def update_guidance(
             ),
         )
     if deployment == "docker":
-        return UpdateGuidance(
-            kind="command",
-            message=f"Run these commands on the computer palaia runs on. They download "
-            f"{target}, remove the old palaia and start the new one with the install guide's "
-            "commands. Your data stays in the palaia_home volume. If you changed a name or "
-            "port in those commands when you installed palaia, change it here the same way.",
-            commands=(
-                f"docker pull {IMAGE_REPO}:{tag}",
-                "docker rm -f palaia palaia-addons",
-                *docker_run_commands(tag=tag, desktop=docker_desktop),
-            ),
-        )
+        return _docker_guidance(target, tag, desktop=docker_desktop)
     if deployment == "compose":
-        # The command gets what the compose file names; a test version is
-        # published only under the beta tag.
-        test_version = (
-            f" For test versions, your compose file has to say {IMAGE_REPO}:beta."
-            if tag == "beta"
-            else ""
-        )
+        # Issue #881: `docker compose pull` gets what the compose file names,
+        # which may be another tag than the offer's, or a version number. The
+        # line first sets both services' image to the offered tag; `sed -i.bak`
+        # is the in-place edit GNU and BSD sed (macOS) both understand.
         return UpdateGuidance(
             kind="command",
-            message=f"Run this command in the folder with your compose file. It downloads "
-            f"{target} and restarts palaia with it. Your data stays.{test_version}",
-            commands=("docker compose pull && docker compose up -d",),
+            message=f"Run this command in the folder with your compose file. It first changes "
+            f"{COMPOSE_FILE} to get {target} (the old file stays as {COMPOSE_FILE}.bak), then "
+            f"downloads it and restarts palaia with it. Your data stays. If your compose file "
+            f"has another name, put that name in the command. Without sed (Windows): in both "
+            f"palaia lines of the file, change what follows 'palaia:' to '{tag}' yourself, "
+            f"then run the rest of the command.",
+            commands=(f"{_compose_retag_line(tag)} && {COMPOSE_UPDATE_LINE}",),
         )
     return UpdateGuidance(
         kind="link",

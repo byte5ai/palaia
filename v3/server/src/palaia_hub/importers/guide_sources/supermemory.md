@@ -9,6 +9,8 @@ into `supermemory-export/`. For forgotten and expired memories too, send
 ```python
 import json
 import os
+import sys
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -23,8 +25,11 @@ for namespace in ["user_alex"]:  # every namespace (container tag) to bring
             data=b"{}",
             headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
         )
-        with urllib.request.urlopen(request) as response:
-            result = json.load(response)
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response:
+                result = json.load(response)
+        except (urllib.error.URLError, TimeoutError) as error:
+            sys.exit(f"Supermemory did not answer page {page} ({error}); run this script again.")
         with open(f"supermemory-export/{namespace}-{page:03d}.json", "w", encoding="utf-8") as f:
             json.dump({"namespace": namespace, **result}, f, ensure_ascii=False, indent=2)
         cursor = result["pagination"].get("nextCursor")

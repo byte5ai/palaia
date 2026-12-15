@@ -78,6 +78,37 @@ def _snapshot(document: Any) -> Mapping[str, Any] | None:
     return document if isinstance(document.get("FACTS"), list) else None
 
 
+#: The parts of a map the import reads, and the JSON shape each must have.
+_SHAPES: tuple[tuple[str, type, bool], ...] = (
+    ("SNAP", dict, True),
+    ("TOMBS", list, True),
+    ("HIDDEN", list, True),
+    ("ENT", list, False),
+    ("CONFLICTS", list, False),
+)
+
+
+def _malformed(snapshot: Mapping[str, Any]) -> str | None:
+    """Why the map cannot be read, when one of its parts has the wrong shape
+    (rc16 review, issue #906): reported, never a crash of the import."""
+    for key, shape, required in _SHAPES:
+        value = snapshot.get(key)
+        if value is None and not required:
+            continue
+        if not isinstance(value, shape):
+            kind = "an object" if shape is dict else "a list"
+            return (
+                f"a Holographic memory map whose {key!r} is not {kind}; the file is damaged "
+                f"or no map of 'memory_map.py --json'; not imported. Fix: export the map again."
+            )
+    return None
+
+
+def _list(value: Any) -> list[Any]:
+    """``value`` when it is a list, else nothing (a damaged field)."""
+    return value if isinstance(value, list) else []
+
+
 def _is_fact(entry: Any) -> bool:
     return isinstance(entry, dict) and isinstance(entry.get("id"), int)
 
@@ -110,6 +141,10 @@ class HolographicSource:
             if snapshot is None:
                 yield SkippedItem(item.path, NOT_AN_EXPORT_REASON)
                 continue
+            problem = _malformed(snapshot)
+            if problem is not None:
+                yield SkippedItem(item.path, problem)
+                continue
             store = file_stem(item)
             yield from _snapshot_skips(item, snapshot)
             names = _names(snapshot.get("ENT"))
@@ -122,14 +157,22 @@ class HolographicSource:
                     )
                     continue
                 records.extend(_records(entry, store, snapshot, names, conflicts))
+            # The map says when it was made: the day expired facts are
+            # judged by, when no export date was given (issue #906).
             yield from map_records(
-                NAME, label=LABEL, item=item, records=records, options=options, seen=seen
+                NAME,
+                label=LABEL,
+                item=item,
+                records=records,
+                options=options,
+                seen=seen,
+                made=snapshot["SNAP"].get("made"),
             )
 
 
 def _snapshot_skips(item: SourceItem, snapshot: Mapping[str, Any]) -> Iterator[SkippedItem]:
     """What the map says is in the store but carries no text to import."""
-    limits = (snapshot.get("SNAP") or {}).get("limits") or {}
+    limits = snapshot["SNAP"].get("limits") or {}
     facts = limits.get("facts") if isinstance(limits, dict) else None
     if isinstance(facts, dict) and isinstance(facts.get("total"), int):
         shown, total = facts.get("shown"), facts["total"]
@@ -139,14 +182,14 @@ def _snapshot_skips(item: SourceItem, snapshot: Mapping[str, Any]) -> Iterator[S
                 f"the map holds {shown} of the store's {total} facts; the others are not in "
                 f"the file. Fix: export again with --max-facts 0 --max-entities 0.",
             )
-    tombs = [t for t in snapshot.get("TOMBS") or [] if isinstance(t, dict)]
+    tombs = [t for t in snapshot["TOMBS"] if isinstance(t, dict)]
     if tombs:
         yield SkippedItem(
             f"{item.path}#forgotten",
             f"{len(tombs)} forgotten fact{'' if len(tombs) == 1 else 's'}: Holographic keeps "
             f"only the number and the day, no text; not imported",
         )
-    for hidden in snapshot.get("HIDDEN") or []:
+    for hidden in snapshot["HIDDEN"]:
         if not isinstance(hidden, dict):
             continue
         why = _HIDDEN_WHY.get(str(hidden.get("why")), "something its screen refuses")
@@ -160,7 +203,7 @@ def _snapshot_skips(item: SourceItem, snapshot: Mapping[str, Any]) -> Iterator[S
 def _names(entities: Any) -> dict[int, str]:
     return {
         e["id"]: str(e["name"])
-        for e in entities or []
+        for e in _list(entities)
         if isinstance(e, dict) and isinstance(e.get("id"), int) and is_text(e.get("name"))
     }
 
@@ -168,7 +211,7 @@ def _names(entities: Any) -> dict[int, str]:
 def _conflicts(conflicts: Any) -> dict[int, list[int]]:
     """Fact id → the ids of the facts Holographic sees it contradict."""
     pairs: dict[int, list[int]] = {}
-    for conflict in conflicts or []:
+    for conflict in _list(conflicts):
         if not isinstance(conflict, dict):
             continue
         a, b = conflict.get("a"), conflict.get("b")
@@ -186,13 +229,13 @@ def _records(
     conflicts: Mapping[int, list[int]],
 ) -> Iterator[Record]:
     fact_id = int(fact["id"])
-    linked = [names[i] for i in fact.get("ents") or [] if isinstance(i, int) and i in names]
+    linked = [names[i] for i in _list(fact.get("ents")) if isinstance(i, int) and i in names]
     category = fact.get("cat") if is_text(fact.get("cat")) else None
     owner = f"store {store}"
     common = without_none(
         {
             "store": store,
-            "store_file": (snapshot.get("SNAP") or {}).get("store"),
+            "store_file": snapshot["SNAP"].get("store"),
             "fact_id": fact_id,
             "category": category,
             "entities": linked or None,
@@ -245,7 +288,7 @@ def _records(
                     "weak": fact.get("weak") or None,
                     "contradicts": contradicts or None,
                     "merged_from": [
-                        m.get("id") for m in fact.get("mergedFrom") or [] if isinstance(m, dict)
+                        m.get("id") for m in _list(fact.get("mergedFrom")) if isinstance(m, dict)
                     ]
                     or None,
                 }
@@ -255,7 +298,7 @@ def _records(
         valid_until=day(fact.get("to")) if ended else None,
     )
     current = fact.get("text")
-    for version in fact.get("versions") or []:
+    for version in _list(fact.get("versions")):
         if not isinstance(version, dict) or version.get("status") != "changed":
             continue
         text = version.get("text")

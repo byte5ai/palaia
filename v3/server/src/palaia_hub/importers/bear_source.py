@@ -37,13 +37,12 @@ is reported as a binary file): make a backup (``.bear2bk``) instead.
 
 from __future__ import annotations
 
-import json
 import re
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import replace
 from typing import Any
 
-from .items import SourceItem
+from .items import SourceItem, parse_json
 from .markdown import (
     Doc,
     LinkIndex,
@@ -184,7 +183,7 @@ def _info(item: SourceItem | None) -> dict[str, Any] | None:
     if item is None:
         return None
     try:
-        data = json.loads(item.text)
+        data = parse_json(item.text)
     except ValueError:
         return None
     meta = data.get(BEAR_KEY) if isinstance(data, dict) else None

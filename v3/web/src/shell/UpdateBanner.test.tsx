@@ -42,20 +42,20 @@ const GUIDANCE: Record<"installer" | "pi" | "docker" | "compose" | "umbrel" | "u
   docker: {
     kind: "command",
     message:
-      "Run these commands on the computer palaia runs on. They download version 9.0.0, remove the old palaia and start the new one with the install guide's commands. Your data stays in the palaia_home volume. If you changed a name or port in those commands when you installed palaia, change it here the same way.",
+      "Run these on the computer palaia runs on, one after the other. The first downloads version 9.0.0. Run the second only once that worked: it removes the old palaia and starts the new one with the install guide's commands. Your data stays in the palaia_home volume. If you changed a name or port in those commands when you installed palaia, change it here the same way.",
     commands: [
       "docker pull ghcr.io/byte5ai/palaia:stable",
-      "docker rm -f palaia palaia-addons",
-      "docker run -d --name palaia -p 8420:8420 -e PALAIA_INSTALL=docker ghcr.io/byte5ai/palaia:stable",
-      "docker run -d --name palaia-addons --entrypoint palaia ghcr.io/byte5ai/palaia:stable supervisor",
+      "docker rm -f palaia palaia-addons\ndocker run -d --name palaia -p 8420:8420 -e PALAIA_INSTALL=docker ghcr.io/byte5ai/palaia:stable\ndocker run -d --name palaia-addons --entrypoint palaia ghcr.io/byte5ai/palaia:stable supervisor",
     ],
     docs_url: GUIDE,
   },
   compose: {
     kind: "command",
     message:
-      "Run this command in the folder with your compose file. It downloads version 9.0.0 and restarts palaia with it. Your data stays.",
-    commands: ["docker compose pull && docker compose up -d"],
+      "Run this command in the folder with your compose file. It first changes docker-compose.yml to get version 9.0.0 (the old file stays as docker-compose.yml.bak), then downloads it and restarts palaia with it. Your data stays.",
+    commands: [
+      "sed -i.bak -E 's#(ghcr\\.io/byte5ai/palaia):[A-Za-z0-9_.-]+#\\1:stable#' docker-compose.yml && docker compose pull && docker compose up -d",
+    ],
     docs_url: GUIDE,
   },
   umbrel: {
@@ -339,6 +339,104 @@ describe("UpdateBanner", () => {
       expect(await screen.findByRole("alert")).toHaveTextContent("An update is already under way.");
     });
 
+    it("when the offer moved on, it checks again and offers the version there is now", async () => {
+      vi.spyOn(api, "updateStatus").mockResolvedValue(WITH_UPDATER);
+      const check = vi
+        .spyOn(api, "updateCheck")
+        .mockResolvedValue({ ...OFFER, updater_present: true });
+      const install = vi
+        .spyOn(api, "requestUpdateInstall")
+        .mockRejectedValueOnce(
+          new ApiError("/api/update/install", 409, {
+            detail: { code: "version_not_available", message: "9.0.0 is not on offer." },
+          }),
+        )
+        .mockResolvedValue({ request_id: "r2", version: "9.0.1" });
+
+      mount();
+      const button = await screen.findByRole("button", { name: "Update now" });
+      check.mockResolvedValue({ ...OFFER, latest_version: "9.0.1", updater_present: true });
+      fireEvent.click(button);
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "That version is no longer on offer, so palaia checked again.",
+      );
+      expect(await screen.findByText(/→ 9\.0\.1/)).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Open Updates" })).toHaveAttribute(
+        "href",
+        "/settings/updates",
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Update now" }));
+      await waitFor(() => expect(install).toHaveBeenLastCalledWith("9.0.1"));
+    });
+
+    it("an update started elsewhere is followed here once the request learns of it", async () => {
+      const status = vi.spyOn(api, "updateStatus").mockResolvedValue(WITH_UPDATER);
+      vi.spyOn(api, "updateCheck").mockResolvedValue({ ...OFFER, updater_present: true });
+      vi.spyOn(api, "requestUpdateInstall").mockRejectedValue(
+        new ApiError("/api/update/install", 409, {
+          detail: { code: "already_running", message: "An update is running right now." },
+        }),
+      );
+
+      mount();
+      const button = await screen.findByRole("button", { name: "Update now" });
+      // Another tab asked for it after this one loaded.
+      status.mockResolvedValue({
+        ...WITH_UPDATER,
+        pending: { request_id: "r9", version: "9.0.0", requested_at: "x", taken: true },
+      });
+      fireEvent.click(button);
+
+      expect(await screen.findByText("Updating to 9.0.0…")).toBeInTheDocument();
+    });
+
+    it("closing one result still shows the result of the retry", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const failed = {
+        request_id: "r1",
+        state: "failed" as const,
+        version: "9.0.0",
+        from_version: __version__,
+        message: "The new version did not start.",
+        log_tail: [],
+        started_at: "x",
+        finished_at: "y",
+      };
+      const status = vi.spyOn(api, "updateStatus").mockResolvedValue({
+        ...WITH_UPDATER,
+        pending: { request_id: "r1", version: "9.0.0", requested_at: "x", taken: true },
+      });
+      vi.spyOn(api, "updateCheck").mockResolvedValue({ ...OFFER, updater_present: true });
+      vi.spyOn(api, "requestUpdateInstall").mockResolvedValue({
+        request_id: "r2",
+        version: "9.0.0",
+      });
+
+      mount();
+      expect(await screen.findByText("Updating to 9.0.0…")).toBeInTheDocument();
+      status.mockResolvedValue({ ...WITH_UPDATER, last_run: failed });
+      await act(() => vi.advanceTimersByTimeAsync(3_000));
+      expect(await screen.findByText("The update to 9.0.0 didn't work.")).toBeInTheDocument();
+      fireEvent.click(within(banner()).getByRole("button", { name: "Dismiss" }));
+
+      status.mockResolvedValue({
+        ...WITH_UPDATER,
+        pending: { request_id: "r2", version: "9.0.0", requested_at: "z", taken: true },
+        last_run: failed,
+      });
+      fireEvent.click(await screen.findByRole("button", { name: "Update now" }));
+      expect(await screen.findByText("Updating to 9.0.0…")).toBeInTheDocument();
+      status.mockResolvedValue({
+        ...WITH_UPDATER,
+        current_version: "9.0.0",
+        last_run: { ...failed, request_id: "r2", state: "done", message: "palaia was updated." },
+      });
+      await act(() => vi.advanceTimersByTimeAsync(3_000));
+      expect(await screen.findByText("Updated to 9.0.0.")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Reload" })).toBeInTheDocument();
+    });
+
     it("when the button turns out not to work, it shows the command instead", async () => {
       const status = vi.spyOn(api, "updateStatus").mockResolvedValue(WITH_UPDATER);
       const check = vi
@@ -397,7 +495,7 @@ describe("UpdateBanner", () => {
       expect(within(banner()).getByRole("button", { name: "Copy the command" })).toBeInTheDocument();
     });
 
-    it("a docker install gets all its commands as one block, copied as one", async () => {
+    it("several commands are steps, each copied on its own (issue 881)", async () => {
       offer("docker");
       const writeText = vi.fn(() => Promise.resolve());
       Object.defineProperty(window, "isSecureContext", { value: true, configurable: true });
@@ -406,12 +504,19 @@ describe("UpdateBanner", () => {
       mount();
 
       await screen.findByText(/Your data stays in the palaia_home volume/);
-      const buttons = within(banner()).getAllByRole("button", { name: "Copy the command" });
-      expect(buttons).toHaveLength(1);
-      fireEvent.click(buttons[0]);
-      await waitFor(() =>
-        expect(writeText).toHaveBeenCalledWith(GUIDANCE.docker.commands.join("\n")),
+      // The download is a step of its own: pasting the rest with it would
+      // remove palaia although the download failed.
+      expect(
+        within(banner()).queryByRole("button", { name: "Copy the command" }),
+      ).not.toBeInTheDocument();
+      const steps = within(banner()).getAllByRole("listitem");
+      expect(steps.map((step) => step.querySelector("code")?.textContent)).toEqual(
+        GUIDANCE.docker.commands,
       );
+      fireEvent.click(within(banner()).getByRole("button", { name: "Copy step 1" }));
+      await waitFor(() => expect(writeText).toHaveBeenCalledWith(GUIDANCE.docker.commands[0]));
+      fireEvent.click(within(banner()).getByRole("button", { name: "Copy step 2" }));
+      await waitFor(() => expect(writeText).toHaveBeenLastCalledWith(GUIDANCE.docker.commands[1]));
     });
 
     it("a compose install gets its one line", async () => {
@@ -420,9 +525,8 @@ describe("UpdateBanner", () => {
       mount();
 
       expect(await screen.findByText(/in the folder with your compose file/)).toBeInTheDocument();
-      expect(
-        within(banner()).getByText("docker compose pull && docker compose up -d"),
-      ).toBeInTheDocument();
+      expect(within(banner()).getByText(GUIDANCE.compose.commands[0])).toBeInTheDocument();
+      expect(within(banner()).getByRole("button", { name: "Copy the command" })).toBeInTheDocument();
     });
 
     it("an app store install is pointed at the store by name, with no command", async () => {
@@ -529,6 +633,7 @@ describe("UpdateBanner copy — no jargon (system.md §3 rule 0)", () => {
       for (const pattern of BANNED) expect(prose()).not.toMatch(pattern);
       const actions = [
         within(banner()).queryByRole("button", { name: "Copy the command" }),
+        within(banner()).queryByRole("button", { name: "Copy step 1" }),
         within(banner()).queryByRole("link", { name: "Open the update guide" }),
         GUIDANCE[kind].kind === "store" ? within(banner()).queryByText(/Umbrel/) : null,
       ].filter(Boolean);
