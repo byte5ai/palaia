@@ -50,6 +50,7 @@ from .events import EventBus, publish_event
 from .funnel import FunnelStore
 from .gateway.config import CURATOR_PROFILE_PATH
 from .security.files import harden_file
+from .startup import Problem
 from .vault import VaultRegistry
 from .vault.atomic import atomic_write_text
 
@@ -194,8 +195,8 @@ def build_setup_router(
     oauth_server: AuthorizationServer | None,
     funnel_store: FunnelStore | None = None,
     event_bus: EventBus | None = None,
-    problems: Sequence[str] = (),
-    problem_pages: Mapping[str, str] | None = None,
+    problems: Sequence[Problem] = (),
+    problem_pages: Mapping[Problem, str] | None = None,
 ) -> APIRouter:
     """Build the setup-status router.
 
@@ -205,10 +206,10 @@ def build_setup_router(
         oauth_server: the running sign-in server, if any.
         problems: start-up problems worth showing the owner (for example a
             sign-in server that could not start).
-        problem_pages: the dashboard page each problem is fixed on, by message.
+        problem_pages: the dashboard page each problem is fixed on.
     """
     router = APIRouter(tags=["setup"])
-    pages: Mapping[str, str] = problem_pages if problem_pages is not None else {}
+    pages: Mapping[Problem, str] = problem_pages if problem_pages is not None else {}
     # Polled by the wizard: re-read config.yaml only when it changed (#348).
     from .modes.api import _ConfiguredConfig
 
@@ -309,8 +310,9 @@ def build_setup_router(
             cloud_verified=cloud_verified,
             client_connected=bool(funnel and funnel.client_connected_at),
             first_memory_saved=bool(funnel and funnel.first_memory_at),
-            problems=list(problems),
-            problem_pages={message: pages[message] for message in problems if message in pages},
+            # In the language of the request asking (issue 718).
+            problems=[str(problem) for problem in problems],
+            problem_pages={str(p): pages[p] for p in problems if p in pages},
         )
 
     @router.get("/api/setup", response_model=SetupStatus)
