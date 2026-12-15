@@ -103,6 +103,11 @@ capability a user would notice.
 - **Firewall rules loaded by hand count.** The check no longer calls a
   server new when firewall rules are in effect that neither ufw, Docker nor
   Tailscale set, or when nftables runs without starting at boot. (#932)
+### Memory & search
+
+- **A note too large to read back is refused.** A write whose frontmatter
+  palaia could not read back (over 256 KB or nested too deep) is refused
+  with a fix instead of being confirmed and then shown as broken. (#928)
 
 ### Credentials and devices
 
