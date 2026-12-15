@@ -54,7 +54,12 @@ const NO_FUNNEL: FunnelStatus = {
   time_to_first_memory_display: null,
 };
 
-const SETUP = { restart_required: false, restart_supported: false } as SetupStatus;
+const SETUP = {
+  restart_required: false,
+  restart_supported: false,
+  problems: [],
+  problem_pages: {},
+} as unknown as SetupStatus;
 
 function mount(stream: EventStreamState = RUNNING) {
   const router = createMemoryRouter(
@@ -222,6 +227,38 @@ describe("Overview — the verdict comes first (issue 570)", () => {
 
     expect(await screen.findByText("Restart palaia to apply your changes")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /restart now/i })).toBeInTheDocument();
+  });
+});
+
+describe("Overview — start-up problems (issue 1058)", () => {
+  const GRANT_AGAIN =
+    "Some credentials were granted to AI-app connections before palaia told connections " +
+    "apart. Fix: open Settings › Credentials and grant them to the connections again.";
+  const NO_SIGN_IN = "Sign-in did not start. Fix: restart the hub.";
+
+  it("shows each with a link to the page that fixes it, where there is one", async () => {
+    mockApi({
+      setup: {
+        problems: [GRANT_AGAIN, NO_SIGN_IN],
+        problem_pages: { [GRANT_AGAIN]: "/settings/credentials" },
+      },
+    });
+    mount();
+
+    const box = await screen.findByTestId("start-up-problems");
+    expect(within(box).getByText(GRANT_AGAIN)).toBeInTheDocument();
+    expect(within(box).getByText(NO_SIGN_IN)).toBeInTheDocument();
+    const links = within(box).getAllByRole("link");
+    expect(links).toHaveLength(1);
+    expect(links[0]).toHaveTextContent("Open Credentials");
+    expect(links[0]).toHaveAttribute("href", "/settings/credentials");
+  });
+
+  it("shows nothing when the start went well", async () => {
+    mockApi();
+    mount();
+    await screen.findByRole("heading", { name: "palaia is running" });
+    expect(screen.queryByTestId("start-up-problems")).toBeNull();
   });
 });
 

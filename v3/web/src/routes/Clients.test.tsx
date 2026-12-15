@@ -4,7 +4,13 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ToastProvider } from "../components/Toast";
-import type { GatewayProfile, ModeStatus, SignedInApp, TokenInfo } from "../lib/api/client";
+import type {
+  GatewayProfile,
+  ModeStatus,
+  SetupStatus,
+  SignedInApp,
+  TokenInfo,
+} from "../lib/api/client";
 import { api, ApiError } from "../lib/api/client";
 import { CHATGPT_DESKTOP_LABEL, CLAUDE_CODE_CLIENT_ID, CLIENTS } from "../lib/clients";
 import { Clients } from "./Clients";
@@ -43,6 +49,7 @@ function stub({
   tokens = [],
   profiles = [DEFAULT_PROFILE],
   signIns = null,
+  signInActive = false,
 }: {
   mode?: "locked" | "cloud" | "open";
   issuer?: string | null;
@@ -50,7 +57,14 @@ function stub({
   profiles?: GatewayProfile[];
   /** `null`: a palaia without a sign-in server (the route answers 404). */
   signIns?: SignedInApp[] | null;
+  /** Whether palaia's sign-in runs; `null`: the setup status is unknown. */
+  signInActive?: boolean | null;
 } = {}) {
+  if (signInActive === null) vi.spyOn(api, "setupStatus").mockRejectedValue(new Error("offline"));
+  else
+    vi.spyOn(api, "setupStatus").mockResolvedValue({
+      sign_in_active: signInActive,
+    } as SetupStatus);
   if (signIns === null) {
     vi.spyOn(api, "listSignIns").mockRejectedValue(new ApiError("/api/auth/sign-ins", 404, {}));
   } else {
@@ -362,6 +376,35 @@ describe("AI apps › Apps (report §3.5)", () => {
 });
 
 describe("Claude Desktop — the one-click extension (SPEC-306)", () => {
+  it("mentions a new access key only for the extension that carries one (issue 1059)", async () => {
+    const steps = async () => {
+      await openApp("Claude Desktop");
+      return screen.findByTestId("desktop-install-steps");
+    };
+    stub({ signInActive: false });
+    let view = mount();
+    const keySteps = await steps();
+    await waitFor(() =>
+      expect(keySteps).toHaveTextContent(
+        "Claude Desktop shows palaia’s address and a new access key. Click Install.",
+      ),
+    );
+    view.unmount();
+
+    vi.restoreAllMocks();
+    stub({ signInActive: true });
+    view = mount();
+    const signInSteps = await steps();
+    await waitFor(() => expect(signInSteps).toHaveTextContent("a browser window opens"));
+    expect(signInSteps).not.toHaveTextContent("access key");
+    view.unmount();
+
+    vi.restoreAllMocks();
+    stub({ signInActive: null });
+    mount();
+    expect(await steps()).toHaveTextContent("Without palaia’s sign-in the file brings a new access key");
+  });
+
   it("says the extension is only needed without cloud access (issue 734)", async () => {
     stub({ mode: "locked" });
     const privateHub = mount();

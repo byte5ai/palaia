@@ -35,6 +35,7 @@ function setUp(overrides: Partial<SetupStatus> = {}): SetupStatus {
     client_connected: true,
     first_memory_saved: false,
     problems: [],
+    problem_pages: {},
     ...overrides,
   };
 }

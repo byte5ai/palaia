@@ -56,7 +56,7 @@ from urllib.parse import urlsplit
 
 from .events.schema import HubEventHook
 from .security.files import FILE_MODE, enforce_private_mode
-from .startup import report_problem
+from .startup import BACKUPS_PAGE, report_problem
 from .state import StateError, StateFile
 from .upstream.secrets import LEGACY_PUSH_PREFIX, SecretStore, SecretStoreError
 
@@ -799,7 +799,8 @@ class VaultRemotes:
                     report_problem(
                         f"The secret {name!r} is named by an external server or bot and was "
                         f"also the access token of vault {vault!r}'s git push. palaia uses it "
-                        "for neither until you decide. Fix: open Backups and say what it is."
+                        "for neither until you decide. Fix: open Backups and say what it is.",
+                        page=BACKUPS_PAGE,
                     )
                     continue
                 if remote.token_id is None:

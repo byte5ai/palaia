@@ -18,6 +18,7 @@ from typing import Any
 
 import pytest
 
+from palaia_hub.startup import PROBLEM_PAGES
 from palaia_hub.state.harness import Scenario, run_matrix
 from palaia_hub.upstream.secrets import SecretStore
 from palaia_hub.vault_remote import REMOTES_FILENAME, VaultRemoteError, VaultRemotes
@@ -158,6 +159,10 @@ def test_a_secret_both_name_is_held_until_the_owner_decides(tmp_path: Path, use_
             remotes.push("work", trigger="manual")
         (listed,) = remotes.describe()
         assert listed["legacy_secret"] == "vault-remote.work"
+        # Issue #1058: the start-up message links to Backups.
+        assert "/settings/backups" in {
+            page for message, page in PROBLEM_PAGES.items() if "'vault-remote.work'" in message
+        }
         remotes.decide_legacy_secret("work", use_for=use_for)
         remote = remotes.get("work")
         assert remote is not None

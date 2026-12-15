@@ -110,6 +110,7 @@ from .security import (
     build_ws_ticket_router,
 )
 from .setup_api import build_setup_router
+from .startup import PROBLEM_PAGES as STARTUP_PROBLEM_PAGES
 from .startup import PROBLEMS as STARTUP_PROBLEMS
 from .stash.service import StashService
 from .stash_api import build_stash_router
@@ -1030,6 +1031,7 @@ def create_app(
             funnel_store=funnel_store,
             event_bus=event_bus,
             problems=STARTUP_PROBLEMS,
+            problem_pages=STARTUP_PROBLEM_PAGES,
         )
     )
 

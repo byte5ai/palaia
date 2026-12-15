@@ -54,6 +54,10 @@ export const connectStepMessages = defineMessages("connectStep", {
     extensionDownload: "Download the palaia extension for Claude Desktop.",
     extensionOpen: "Open the file. Claude Desktop shows palaia's address and a new access key.",
     extensionInstall: "Click Install.",
+    extensionOpenSignIn: "Open the file. Claude Desktop shows palaia's address.",
+    extensionInstallSignIn:
+      "Click Install. The first time Claude Desktop uses palaia, a browser window opens: sign " +
+      "in with your palaia account and choose Allow.",
     extensionWhere:
       "For a computer on your private network. For the Claude app on your phone, use cloud " +
       "access with the Claude connector.",
@@ -107,6 +111,10 @@ export const connectStepMessages = defineMessages("connectStep", {
     extensionOpen:
       "Öffne die Datei. Claude Desktop zeigt palaias Adresse und einen neuen Zugangsschlüssel an.",
     extensionInstall: "Klick auf Install.",
+    extensionOpenSignIn: "Öffne die Datei. Claude Desktop zeigt palaias Adresse an.",
+    extensionInstallSignIn:
+      "Klick auf Install. Wenn Claude Desktop palaia zum ersten Mal nutzt, öffnet sich ein " +
+      "Browserfenster: Melde dich mit deinem palaia-Konto an und wähl Allow.",
     extensionWhere:
       "Für einen Computer in deinem privaten Netzwerk. Für die Claude-App auf deinem Handy " +
       "nimm den Cloud-Zugang mit dem Claude-Connector.",
