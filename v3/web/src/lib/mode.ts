@@ -16,13 +16,8 @@ export type HubMode = "locked" | "cloud" | "open";
 
 const MODES: readonly HubMode[] = ["locked", "cloud", "open"];
 
-/** The name of each mode, everywhere in the dashboard (the config values
- * stay locked/cloud/open). */
-export const MODE_LABEL: Record<HubMode, string> = {
-  locked: "Private",
-  cloud: "Cloud",
-  open: "Public",
-};
+/** The name of each mode, everywhere in the dashboard: see `modeLabel.ts`. */
+export { MODE_LABEL } from "./modeLabel";
 
 /** What each mode means for the person choosing it, in one line. */
 export const MODE_OUTCOME: Record<HubMode, string> = {

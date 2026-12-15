@@ -9,8 +9,8 @@ Custom (bring-your-own) `MCP` connectors — web/iOS/Android
 
 ## What has to be true first
 
-- **Locked mode.** Grok connects from the internet, so it needs cloud access. Turn it on in setup or in Settings › Access & sign-in; your dashboard stays on your private network.
-- **Cloud mode or Open mode.** Grok signs in to palaia with your account, and sign-in is not on yet. Finish turning on cloud access, then come back here. Connect from web, iOS or Android once it is on.
+- **If your palaia is Private:** Grok connects from the internet, so it needs cloud access. Turn it on in setup or in Settings › Access & sign-in; your dashboard stays on your private network.
+- **If your palaia is Cloud or Public:** Grok signs in to palaia with your account, so palaia's sign-in has to be on. If it is not on yet, finish turning on cloud access in Settings › Access & sign-in. Connect from web, iOS or Android once it is on.
 
 ## Once sign-in is on
 
@@ -19,6 +19,8 @@ In Grok, add a custom connector with this address. When it asks, sign in with yo
 ```text
 https://palaia.example.com/mcp/default
 ```
+
+“default” in the address is palaia's default tool set, not a memory. It includes all your memories, unless you change that under Settings › Advanced.
 
 ## Teach it to look things up and save things on its own
 

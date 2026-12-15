@@ -9,8 +9,8 @@ The Claude app on Mac, Windows and phones, and claude.ai — a custom connector
 
 ## What has to be true first
 
-- **Locked mode.** Claude connects from the internet, so it needs cloud access. Turn it on in setup or in Settings › Access & sign-in; your dashboard stays on your private network.
-- **Cloud mode or Open mode.** Claude signs in to palaia with your account, and sign-in is not on yet. Finish turning on cloud access, then come back here. Every plan (including Free) can add palaia as a custom connector.
+- **If your palaia is Private:** Claude connects from the internet, so it needs cloud access. Turn it on in setup or in Settings › Access & sign-in; your dashboard stays on your private network.
+- **If your palaia is Cloud or Public:** Claude signs in to palaia with your account, so palaia's sign-in has to be on. If it is not on yet, finish turning on cloud access in Settings › Access & sign-in. Every plan (including Free) can add palaia as a custom connector.
 
 ## Once sign-in is on
 
@@ -20,15 +20,19 @@ In Claude on the web or in the desktop app, open Customize → Connectors, click
 https://palaia.example.com/mcp/default
 ```
 
+“default” in the address is palaia's default tool set, not a memory. It includes all your memories, unless you change that under Settings › Advanced.
+
 In palaia's dashboard, the **Add to Claude** button opens Claude's Add custom connector dialog with the name and this address already filled in. Check both and confirm; Claude adds nothing before you do. The button appears once cloud access is on.
 
 ## Teach it to look things up and save things on its own
+
+The skill files are in your palaia dashboard: open **AI apps** and choose the app. **Install skill** has the main one, with **Copy the skill** and **Download SKILL.md**; **More skills** has the others. They are also in the palaia repository, under [`v3/clients/skills/`](https://github.com/byte5ai/palaia/tree/main/v3/clients/skills).
 
 Add it as a skill to your Claude account.
 
 1. Download SKILL.md and zip its folder (the folder name must match the skill's name).
 2. In claude.ai, open Customize → Skills, click + → Create skill → Upload a skill, and choose the zip.
-3. It then applies to web, desktop, mobile and Cowork — the memory itself still needs the connector below.
+3. It then applies to web, desktop, mobile and Cowork — the memory itself still needs the connector.
 
 ## Check it worked
 

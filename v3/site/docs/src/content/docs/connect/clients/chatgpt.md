@@ -11,8 +11,8 @@ On the same private network as your hub, use [ChatGPT desktop / Codex](/connect/
 
 ## What has to be true first
 
-- **Locked mode.** ChatGPT connects from the internet, so it needs cloud access. Turn it on in setup or in Settings › Access & sign-in; your dashboard stays on your private network.
-- **Cloud mode or Open mode.** ChatGPT signs in to palaia with your account, and sign-in is not on yet. Finish turning on cloud access, then come back here. For the web connection, saving notes needs a ChatGPT Business, Enterprise or Edu workspace, where an admin may have to add palaia or allow you to. On Pro, ChatGPT can only look things up; OpenAI does not list Plus, Go or Free (OpenAI help center, checked 2026-11-28).
+- **If your palaia is Private:** ChatGPT connects from the internet, so it needs cloud access. Turn it on in setup or in Settings › Access & sign-in; your dashboard stays on your private network.
+- **If your palaia is Cloud or Public:** ChatGPT signs in to palaia with your account, so palaia's sign-in has to be on. If it is not on yet, finish turning on cloud access in Settings › Access & sign-in. For the web connection, saving notes needs a ChatGPT Business, Enterprise or Edu workspace, where an admin may have to add palaia or allow you to. On Pro, ChatGPT can only look things up; OpenAI does not list Plus, Go or Free (OpenAI help center, checked 2026-11-28).
 
 ## Once sign-in is on
 
@@ -22,13 +22,17 @@ In ChatGPT, add a custom connector with this address. When it asks, sign in with
 https://palaia.example.com/mcp/default
 ```
 
+“default” in the address is palaia's default tool set, not a memory. It includes all your memories, unless you change that under Settings › Advanced.
+
 ## Teach it to look things up and save things on its own
+
+The skill files are in your palaia dashboard: open **AI apps** and choose the app. **Install skill** has the main one, with **Copy the skill** and **Download SKILL.md**; **More skills** has the others. They are also in the palaia repository, under [`v3/clients/skills/`](https://github.com/byte5ai/palaia/tree/main/v3/clients/skills).
 
 Skills and connectors live in one plugin directory, shared with Codex.
 
 1. Save SKILL.md into a folder named after the skill.
 2. Add it to the plugin directory ChatGPT and Codex share.
-3. Write access to the memory itself is plan-gated — see the connector note for this client.
+3. The memory itself still needs the connector, and saving notes through it depends on your ChatGPT plan.
 
 ## Check it worked
 

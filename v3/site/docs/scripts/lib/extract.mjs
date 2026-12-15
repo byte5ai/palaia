@@ -15,6 +15,8 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const WEB_LIB = path.resolve(__dirname, "../../../../web/src/lib");
 const CLIENTS_TS = path.join(WEB_LIB, "clients.ts");
 const SKILLS_TS = path.join(WEB_LIB, "skills.ts");
+// Issue 1053: the access modes' names, as the dashboard shows them.
+const MODE_LABEL_TS = path.join(WEB_LIB, "modeLabel.ts");
 
 /** Vite's `?raw` string-import convention, used by skills.ts — esbuild has
  * no built-in equivalent, so this plugin reads the target file itself and
@@ -60,6 +62,7 @@ export async function loadCatalog() {
   const entry = [
     `export * as clientsModule from ${JSON.stringify(CLIENTS_TS)};`,
     `export * as skillsModule from ${JSON.stringify(SKILLS_TS)};`,
+    `export { MODE_LABEL } from ${JSON.stringify(MODE_LABEL_TS)};`,
   ].join("\n");
 
   const result = await build({
@@ -80,6 +83,9 @@ export async function loadCatalog() {
     return {
       clients: mod.clientsModule.CLIENTS,
       signInAddress: mod.clientsModule.signInAddress,
+      clientTexts: mod.clientsModule.CLIENT_TEXTS,
+      modeLabel: mod.MODE_LABEL,
+      skillFilesWhere: mod.skillsModule.SKILL_FILES_WHERE,
       skills: mod.skillsModule.SKILLS,
       skillSupportFor: mod.skillsModule.skillSupportFor,
       frontmatterValue: mod.skillsModule.frontmatterValue,

@@ -921,7 +921,10 @@ export function ConnectPanel({
                     </div>
                   </>
                 ) : (
-                  snippet(command, t.command)
+                  <>
+                    {snippet(command, t.command)}
+                    {terminalHint ? <p className="t-sm t-muted">{terminalHint}</p> : null}
+                  </>
                 )}
               </div>
               <p className="t-sm t-muted">{t.desktopTestThen}</p>

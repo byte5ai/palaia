@@ -17,11 +17,16 @@ export const PLACEHOLDER_ISSUER = "https://palaia.example.com";
 // one — a token exists only in the dashboard, shown once). This sentence
 // tells the reader what to put there; the shorter form follows the second
 // and third snippet on the same page so it is never left implicit.
+// Issue 1053: the address is a placeholder too — the dashboard fills in the
+// one it was opened at (often `http://palaia` after a get.palaia.ai install).
 const TOKEN_PLACEHOLDER = "<paste-your-token>";
 const TOKEN_NOTE =
   `Replace \`${TOKEN_PLACEHOLDER}\` with the key the dashboard shows when you click **Create access key** ` +
-  "on its connect page — it is shown once, so copy it then. Every request needs it; without it the hub turns the tool away.";
-const TOKEN_NOTE_AGAIN = `Same here: replace \`${TOKEN_PLACEHOLDER}\` with your key.`;
+  "on its **AI apps** page — it is shown once, so copy it then. Every request needs it; without it the hub turns the tool away. " +
+  `Replace \`${PLACEHOLDER_ORIGIN}\` with your hub's address, the one you open the dashboard at ` +
+  "(often `http://palaia` after an install with `get.palaia.ai`). Or copy the line from the **AI apps** page, " +
+  "which has both filled in.";
+const TOKEN_NOTE_AGAIN = `Same here: replace \`${TOKEN_PLACEHOLDER}\` with your key and the address with your hub's.`;
 
 // A YAML comment, not an HTML one — it has to live *inside* the
 // frontmatter fence, because the fence must be the first bytes of the
@@ -52,8 +57,11 @@ function codeSpanProtocolAcronyms(text) {
   return text.replace(/\bMCP\b/g, "`MCP`");
 }
 
-function renderSkillSection(support) {
+function renderSkillSection(support, catalog) {
   const lines = ["## Teach it to look things up and save things on its own", ""];
+  // Issue 1053: the dashboard shows the files next to the steps; here they
+  // need a pointer to where they are.
+  if (support.kind !== "unsupported") lines.push(catalog.skillFilesWhere, "");
   if (support.kind === "supported") {
     lines.push(support.install.headline, "");
     for (const [i, step] of support.install.steps.entries()) {
@@ -73,21 +81,18 @@ function renderSkillSection(support) {
 // client.reason(mode) legitimately returns the identical string for two
 // modes when the underlying condition is the same (today: cloud and open
 // both just need sign-in turned on) — grouping those modes under one
-// bullet keeps the page honest without repeating a sentence twice.
-function modeReasonBlock(client) {
-  const modes = [
-    ["locked", "Locked mode"],
-    ["cloud", "Cloud mode"],
-    ["open", "Open mode"],
-  ];
+// bullet keeps the page honest without repeating a sentence twice. The
+// modes go by the names the dashboard shows (`MODE_LABEL`, issue 1053),
+// and as a condition: the page cannot know which one the reader's hub is in.
+function modeReasonBlock(client, modeLabel) {
   const byReason = new Map();
-  for (const [mode, label] of modes) {
+  for (const mode of ["locked", "cloud", "open"]) {
     const reason = client.reason(mode);
     if (!byReason.has(reason)) byReason.set(reason, []);
-    byReason.get(reason).push(label);
+    byReason.get(reason).push(modeLabel[mode]);
   }
   return [...byReason.entries()]
-    .map(([reason, labels]) => `- **${labels.join(" or ")}.** ${reason}`)
+    .map(([reason, labels]) => `- **If your palaia is ${labels.join(" or ")}:** ${reason}`)
     .join("\n");
 }
 
@@ -105,10 +110,10 @@ function renderSignInSection(client, signInAddress) {
     "",
     fence("bash", client.signIn.command(placeholderAddress)).trimEnd(),
     "",
-    `The dashboard's connect page shows it with your hub's public address in place of \`${PLACEHOLDER_ISSUER}\`. ` +
+    `The dashboard's **AI apps** page shows it with your hub's public address in place of \`${PLACEHOLDER_ISSUER}\`. ` +
       "A browser window opens: sign in and choose **Allow**. If none opens, the terminal shows the link to open yourself.",
     "",
-    `The connect page says "Waiting for ${client.name} …" until the sign-in is done, then **Connected** with ` +
+    `The **AI apps** page says "Waiting for ${client.name} …" until the sign-in is done, then **Connected** with ` +
       `the time ${client.name} signed in. From then on it offers **Connect again**, for another computer or after ` +
       `you removed palaia from ${client.name}, and **Sign out**.`,
     "",
@@ -117,7 +122,8 @@ function renderSignInSection(client, signInAddress) {
   ].join("\n");
 }
 
-export function renderGuidedPage(client, skillSupport, signInAddress) {
+export function renderGuidedPage(client, skillSupport, catalog) {
+  const { signInAddress } = catalog;
   const command = client.command(PLACEHOLDER_ORIGIN, PLACEHOLDER_PROFILE);
   const prompt = client.prompt(PLACEHOLDER_ORIGIN, PLACEHOLDER_PROFILE);
   const desktop = client.desktopSetup;
@@ -151,10 +157,11 @@ export function renderGuidedPage(client, skillSupport, signInAddress) {
     client.signIn
       ? "Without cloud access, or if you would rather use a key, paste this into a terminal instead. " +
           "Like the sign-in paste, it first removes an earlier palaia entry, so it works again for a new key. " +
-          "With cloud access on, the connect page has the key under **More options** › **Use an access key instead**."
-      : "Paste this into a terminal where the tool is already set up. It adds the connection; nothing else changes.",
+          "With cloud access on, the **AI apps** page has the key under **More options** › **Use an access key instead**."
+      : client.snippetWhere ?? "Paste this into a terminal where the tool is already set up. It adds the connection.",
     "",
-    fence("bash", command).trimEnd(),
+    // Issue 1053: a settings entry or an address is no shell command.
+    fence(client.snippetWhere ? "text" : "bash", command).trimEnd(),
     "",
     TOKEN_NOTE,
     "",
@@ -173,10 +180,12 @@ export function renderGuidedPage(client, skillSupport, signInAddress) {
   );
   if (client.configFile && !desktop) {
     const file = client.configFile(PLACEHOLDER_ORIGIN, PLACEHOLDER_PROFILE);
+    // Issue 1053: name the app's real file, and that this copy replaces it.
     parts.push(
       "## Or save a file",
       "",
-      `Some setups read this from a file instead of a command. Save it as \`${file.filename}\`:`,
+      `This is a complete \`${file.target}\` with only palaia in it. Use it only if that file holds nothing else yet: ` +
+        "saved there, it replaces everything in it. Otherwise add the entry above to the file you have.",
       "",
       fence(file.mimeType.includes("json") ? "json" : "toml", file.content).trimEnd(),
       "",
@@ -185,7 +194,7 @@ export function renderGuidedPage(client, skillSupport, signInAddress) {
     );
   }
   parts.push(
-    renderSkillSection(skillSupport),
+    renderSkillSection(skillSupport, catalog),
     "",
     "## Check it worked",
     "",
@@ -197,19 +206,27 @@ export function renderGuidedPage(client, skillSupport, signInAddress) {
   return tidy(parts.join("\n"));
 }
 
-export function renderDownloadPage(client, skillSupport) {
+export function renderDownloadPage(client, skillSupport, catalog) {
   const parts = [
     frontmatter(client.name, `Connect ${client.name} to your shared memory.`),
     codeSpanProtocolAcronyms(client.subtitle),
     "",
+    // Issue 1053: with cloud access the Claude connector covers this app.
+    ...(client.whenCloudReady
+      ? [`${client.whenCloudReady} With cloud access on, use the [Claude](/connect/clients/claude-ai/) connector instead.`, ""]
+      : []),
     "## Download and open it",
     "",
-    "1. Open your dashboard's connect page and choose this tool — the download button builds a file addressed to your own hub, so " +
-      "there is nothing to type or paste.",
+    `1. Open your dashboard's **AI apps** page, choose ${client.name} and click **Download extension**. It builds a file ` +
+      "addressed to your own hub, so there is nothing to type or paste.",
     "2. Open the downloaded file. The tool recognizes it and asks you to confirm the connection.",
-    "3. Confirm. You are connected.",
+    "3. Confirm. Without sign-in, you are connected.",
+    // Issue 1053: with palaia's sign-in on, the extension has no key in it
+    // and signs in in the browser on first use (mcpb/routes.py).
+    "4. With palaia's sign-in on (it is whenever cloud access is on), the extension carries no key: the first time " +
+      `${client.name} uses palaia, a browser window opens. Sign in with your palaia account and choose **Allow**.`,
     "",
-    renderSkillSection(skillSupport),
+    renderSkillSection(skillSupport, catalog),
     "",
     "## Check it worked",
     "",
@@ -221,7 +238,7 @@ export function renderDownloadPage(client, skillSupport) {
   return tidy(parts.join("\n"));
 }
 
-export function renderNotYetPage(client, skillSupport) {
+export function renderNotYetPage(client, skillSupport, catalog) {
   const parts = [
     frontmatter(client.name, `Connect ${client.name} to your shared memory.`),
     codeSpanProtocolAcronyms(client.subtitle),
@@ -235,7 +252,7 @@ export function renderNotYetPage(client, skillSupport) {
   parts.push(
     "## What has to be true first",
     "",
-    modeReasonBlock(client),
+    modeReasonBlock(client, catalog.modeLabel),
     "",
   );
   if (client.oauthConnect) {
@@ -246,6 +263,9 @@ export function renderNotYetPage(client, skillSupport) {
       example.note,
       "",
       fence("text", example.url).trimEnd(),
+      "",
+      // Issue 1053: the address ends in a tool set, which reads like a memory.
+      catalog.clientTexts.toolSetAddress(PLACEHOLDER_PROFILE),
       "",
     );
     if (example.installLink) {
@@ -258,7 +278,7 @@ export function renderNotYetPage(client, skillSupport) {
     }
   }
   parts.push(
-    renderSkillSection(skillSupport),
+    renderSkillSection(skillSupport, catalog),
     "",
     "## Check it worked",
     "",
@@ -280,10 +300,10 @@ function tidy(markdown) {
   return markdown.replace(/\n{3,}/g, "\n\n");
 }
 
-export function renderClientPage(client, skillSupport, signInAddress) {
-  if (client.kind === "guided") return renderGuidedPage(client, skillSupport, signInAddress);
-  if (client.kind === "download") return renderDownloadPage(client, skillSupport);
-  return renderNotYetPage(client, skillSupport);
+export function renderClientPage(client, skillSupport, catalog) {
+  if (client.kind === "guided") return renderGuidedPage(client, skillSupport, catalog);
+  if (client.kind === "download") return renderDownloadPage(client, skillSupport, catalog);
+  return renderNotYetPage(client, skillSupport, catalog);
 }
 
 export function slugFor(client) {
@@ -293,10 +313,11 @@ export function slugFor(client) {
 export function renderIndexPage(clients) {
   const readyNow = clients.filter((c) => c.kind !== "notYet");
   const needsSignIn = clients.filter((c) => c.kind === "notYet");
+  // Issue 1053: an app that is only needed without cloud access says so.
   const line = (c) => `- **[${c.desktopSetup?.label ?? c.name}](/connect/clients/${slugFor(c)}/)** — ${
     c.desktopSetup ? "Direct access over your private network"
       : c.kind === "guided" ? `about ${c.estimate}` : codeSpanProtocolAcronyms(c.subtitle)
-  }`;
+  }${c.whenCloudReady ? `. ${c.whenCloudReady}` : ""}`;
   const parts = [
     frontmatter("Connect your AI", "Every AI tool palaia can connect to, and how to do it."),
     "Pick the tool you use. Connected tools can share the same memory, within the permissions you give them and the features their plans support.",

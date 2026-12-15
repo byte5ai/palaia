@@ -39,6 +39,9 @@ export interface ConfigFile {
   filename: string;
   content: string;
   mimeType: string;
+  /** Issue 1053: the app's own file this one is a complete copy of, for the
+   * docs site, which says where to save it and that it replaces that file. */
+  target?: string;
 }
 
 /**
@@ -88,6 +91,10 @@ export interface GuidedClient extends WhenToUse {
    * person sees there and where to find one (an English `CLIENT_TEXTS`
    * value, so the page can show it in its own language). */
   terminalHint?: string;
+  /** Issue 1053: where the snippet goes when it is not a terminal command
+   * (a settings file, an app's form), for the docs site (Markdown). The
+   * dashboard's panel names the app instead. */
+  snippetWhere?: string;
   /** Issue 703: what to do where an earlier setup of the app still sits in
    * one folder and would win over the new one there (a `CLIENT_TEXTS`
    * value, like `terminalHint`). */
@@ -229,6 +236,10 @@ export const CLIENT_TEXTS = {
     'Lines saying "No MCP server named palaia" are fine. No terminal open? In the Claude app\'s ' +
     'Code tab, choose Terminal (Ctrl+`). It says "command not found: claude"? Then install ' +
     "Claude Code for the terminal first: code.claude.com/docs/en/setup",
+  codexTokenEnv:
+    "The export line sets the key only in this terminal, and Codex reads it whenever it starts. " +
+    "Add that line to your shell's startup file too (for example ~/.zshrc or ~/.bashrc), " +
+    "or Codex loses the connection in the next terminal.",
   claudeCodeEarlierFolder:
     "Added palaia to Claude Code before, for one folder only? Paste this once in that folder " +
     "too, or Claude Code keeps the old setup there.",
@@ -257,8 +268,8 @@ const CLOUD_CONNECTOR_REASON =
     mode === "locked"
       ? `${name} connects from the internet, so it needs cloud access. Turn it on in setup or ` +
         `in Settings › Access & sign-in; your dashboard stays on your private network.`
-      : `${name} signs in to palaia with your account, and sign-in is not on yet. Finish ` +
-        `turning on cloud access, then come back here. ${planNote}`;
+      : `${name} signs in to palaia with your account, so palaia's sign-in has to be on. If it ` +
+        `is not on yet, finish turning on cloud access in Settings › Access & sign-in. ${planNote}`;
 
 /** A cloud app's plan note, and the "not yet" reason that ends with it. */
 const CLOUD_CONNECTOR = (name: string, planNote: string) => ({
@@ -426,6 +437,7 @@ export const CLIENTS: ClientEntry[] = [
     // variable holding it (`codex mcp add <name> --url <url>
     // --bearer-token-env-var VAR`, client-matrix-results.md §3), so the
     // export comes first and has to be in place whenever Codex starts.
+    terminalHint: CLIENT_TEXTS.codexTokenEnv,
     command: (origin, profile, token) =>
       `export ${CODEX_TOKEN_ENV}=${tokenOr(token)}\n` +
       `codex mcp add palaia --url ${origin}/mcp/${profile} --bearer-token-env-var ${CODEX_TOKEN_ENV}`,
@@ -494,11 +506,15 @@ export const CLIENTS: ClientEntry[] = [
       `# add to ~/.gemini/settings.json under "mcpServers"\n` +
       `{"palaia": {"httpUrl": "${origin}/mcp/${profile}", ` +
       `"headers": {"Authorization": "${authHeader(token)}"}}}`,
+    snippetWhere:
+      "Add the `palaia` entry to `~/.gemini/settings.json`, inside its `mcpServers` section " +
+      "(add that section if the file has none), then start Gemini CLI again.",
     prompt: connectPrompt,
     // A real, complete ~/.gemini/settings.json — not just the snippet to
     // merge in, since a settings.json with only this key is itself valid.
     configFile: (origin, profile, token) => ({
       filename: "palaia-gemini-settings.json",
+      target: "~/.gemini/settings.json",
       mimeType: "application/json",
       content: `${JSON.stringify(
         {
@@ -537,9 +553,13 @@ export const CLIENTS: ClientEntry[] = [
       `# LM Studio → Program → mcp.json\n` +
       `{"mcpServers": {"palaia": {"type": "streamable-http", "url": "${origin}/mcp/${profile}", ` +
       `"headers": {"Authorization": "${authHeader(token)}"}}}}`,
+    snippetWhere:
+      "In LM Studio, open `mcp.json` (Program › mcp.json) and add the `palaia` entry inside its " +
+      "`mcpServers` section.",
     prompt: connectPrompt,
     configFile: (origin, profile, token) => ({
       filename: "palaia-lmstudio-mcp.json",
+      target: "mcp.json",
       mimeType: "application/json",
       content: `${JSON.stringify(
         {
@@ -565,6 +585,9 @@ export const CLIENTS: ClientEntry[] = [
     when: CLIENT_TEXTS.genericWhen,
     // No vendor syntax to follow here: the address, and the one header
     // every request to it must carry.
+    snippetWhere:
+      "Where your app adds a server by its address, enter the first line as the address and " +
+      "the second as a header it sends with every request.",
     command: (origin, profile, token) =>
       `${origin}/mcp/${profile}\nAuthorization: ${authHeader(token)}`,
     prompt: connectPrompt,
