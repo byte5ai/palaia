@@ -51,6 +51,28 @@ FIELD_RE = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 HEADER_RE = re.compile(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,64}$")
 #: An environment variable name.
 ENV_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
+#: Environment variables a credential's placeholder may never go into, in any
+#: case (issue #942): ``palaia run`` sets them itself, or they decide where a
+#: program's requests go and whom it trusts. The device program keeps the
+#: same list (``v3/device/internal/run/env.go``, ``Reserved``; a test keeps
+#: them equal) and leaves such a name out for a credential saved before.
+RESERVED_ENV = frozenset(
+    {
+        "HTTPS_PROXY",
+        "HTTP_PROXY",
+        "ALL_PROXY",
+        "NO_PROXY",
+        "SSL_CERT_FILE",
+        "SSL_CERT_DIR",
+        "REQUESTS_CA_BUNDLE",
+        "CURL_CA_BUNDLE",
+        "NODE_EXTRA_CA_CERTS",
+        "NODE_USE_ENV_PROXY",
+        "CURL_HOME",
+        "PATH",
+        "HOME",
+    }
+)
 #: A host name: exact, lowercase, no wildcard, no port, no address literal.
 HOST_RE = re.compile(
     r"^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$"
@@ -254,10 +276,10 @@ class EnvVar(BaseModel):
 
     @field_validator("name")
     @classmethod
-    def _check_name(cls, value: str) -> str:
+    def _check_name(cls, value: str, info: ValidationInfo) -> str:
         if not ENV_RE.match(value):
             raise ValueError("this is not an environment variable name")
-        if value.upper() in {"PATH", "HOME", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY"}:
+        if value.upper() in RESERVED_ENV and not _stored(info):
             raise ValueError("this environment variable is needed for something else")
         return value
 
@@ -396,6 +418,7 @@ __all__ = [
     "DEFAULT_SIZE_LIMIT_MB",
     "STORED",
     "MAX_SIZE_LIMIT_MB",
+    "RESERVED_ENV",
     "Binding",
     "Credential",
     "EnvVar",

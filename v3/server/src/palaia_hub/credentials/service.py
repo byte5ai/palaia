@@ -218,9 +218,9 @@ class CredentialService:
         ):
             data["binding"]["query"]["param"] = query_param
         if env is not None and (preset is None or preset.editable_env):
-            data["env"] = [
-                EnvVar(name=e, placeholder=single_placeholder(name)).model_dump() for e in env
-            ]
+            # Checked with the rest below: a name that is no environment
+            # variable, or one palaia needs (issue #942), is a plain refusal.
+            data["env"] = [{"name": e, "placeholder": single_placeholder(name)} for e in env]
         if size_limit_mb is not None:
             data["size_limit_mb"] = size_limit_mb
         try:
