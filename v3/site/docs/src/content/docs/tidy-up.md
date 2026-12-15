@@ -27,7 +27,7 @@ There are three answers:
 
 You also choose when: after every import into the memory, every day or
 every week at a time you pick, or only when you press **Run now**. Your AI
-can start a run too when you ask it to (`<memory>_consolidate_run`), and on
+can start a run too when you ask it to (`<memory>_memory_consolidate_run`), and on
 the command line `palaia consolidate <memory>` does the same.
 
 ## What a run does

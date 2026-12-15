@@ -73,7 +73,7 @@ bevor irgendwas passiert, was der User vielleicht nicht möchte."
 | `runner` | one of SPEC-701's runners | which model does the judging |
 
 A run can always be started by hand: dashboard button, CLI
-`palaia consolidate <memory>`, MCP tool `<memory>_consolidate_run` (write
+`palaia consolidate <memory>`, MCP tool `<memory>_memory_consolidate_run` (write
 scope), all honouring `mode` (`off`/`unset` refuse with a pointer to the
 setting).
 
@@ -227,7 +227,7 @@ Where the build differs from or settles what is written above:
   Proposals are not undone from the journal; they are decided in the review
   queue.
 - **Triggers.** Dashboard "Run now", `POST /api/vaults/<m>/consolidation/run`,
-  the MCP tool `<memory>_consolidate_run`, the schedule (checked every
+  the MCP tool `<memory>_memory_consolidate_run`, the schedule (checked every
   minute, each slot once), the end of an import job (its answer, else the
   memory's `after_import`), and for one-shot MCP import batches 60 seconds
   after the last batch. `palaia consolidate <memory>` and `palaia import`
@@ -236,9 +236,12 @@ Where the build differs from or settles what is written above:
   it at the next group.
 - **Surfaces for the setting.** Dashboard (setup step, import screen,
   Memories › Consolidation), REST, CLI (`palaia consolidate <m> --mode`,
-  `--runs`, `--undo <run>`, `palaia import --consolidate`). Over MCP an
-  agent passes the user's answer with an import (`consolidation`) and can
-  start a run; it cannot change the standing setting.
+  `--runs`, `--undo <run>`, `palaia import --consolidate`). Over MCP a
+  memory's tools take the user's answer with an import (`consolidation`)
+  and start a run; changing the standing setting, listing runs and undo are
+  admin tools (SPEC-703, `hub:admin`): `palaia_memory_consolidation_status`,
+  `_set`, `_run`, `_runs`, `_undo`, `_undo_change`, and
+  `palaia_memory_import` takes `consolidation` too.
 - **Limits.** A model session that reports its usage limit stops the run
   (`stopped`), the memory shows "paused" until a session runs again, and
   the unjudged groups wait for the next run. Three failed sessions in a row
