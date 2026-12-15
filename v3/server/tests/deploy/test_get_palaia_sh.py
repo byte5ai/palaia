@@ -2606,6 +2606,11 @@ def _fresh(
         with sqlite3.connect(data / "secrets.sqlite3") as db:
             db.execute("create table credential_values (credential text, value blob)")
             db.execute("insert into credential_values values ('mail', x'00')")
+    elif credentials == "sign-in":
+        # A sign-in to an outside server, its tokens in the secret store (SPEC-706).
+        with sqlite3.connect(data / "secrets.sqlite3") as db:
+            db.execute("create table upstream_oauth (upstream text, record text, value blob)")
+            db.execute("insert into upstream_oauth values ('notes', 'tokens', x'00')")
     elif credentials == "shape":
         with sqlite3.connect(data / "credentials.sqlite3") as db:
             db.execute("create table credentials (name text)")
@@ -2865,7 +2870,7 @@ def test_a_fresh_start_never_writes_a_plain_backup_when_a_password_is_set(
     assert (tmp_path / "volume-data" / "secrets.key").exists()
 
 
-@pytest.mark.parametrize("credentials", ["value", "shape"])
+@pytest.mark.parametrize("credentials", ["value", "shape", "sign-in"])
 @pytest.mark.parametrize("image_plain", [False, True], ids=["new-image", "older-image"])
 def test_stored_credentials_without_a_key_file_stop_before_any_backup(
     tmp_path: Path, credentials: str, image_plain: bool
@@ -2875,9 +2880,10 @@ def test_stored_credentials_without_a_key_file_stop_before_any_backup(
     or otherwise (finding H1.4)."""
     result, backups = _fresh(tmp_path, credentials=credentials, image_plain=image_plain)
     _kept(tmp_path, result, backups)
-    assert "palaia stores credentials on this server, but its backup key file is missing" in (
-        result.stderr
-    )
+    assert (
+        "palaia stores credentials or sign-ins to outside servers on this server, but its "
+        "backup key file is missing"
+    ) in result.stderr
     assert "docker run palaia" not in _docker_steps(tmp_path)
     assert _run_commands(tmp_path) == ["duty"]
 

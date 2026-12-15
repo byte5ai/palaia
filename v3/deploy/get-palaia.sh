@@ -5577,6 +5577,7 @@ CREDENTIALS_DB_NAME = "credentials.sqlite3"
 CREDENTIALS_TABLE = "credentials"
 SECRETS_DB_NAME = "secrets.sqlite3"
 CREDENTIAL_VALUES_TABLE = "credential_values"
+UPSTREAM_OAUTH_TABLE = "upstream_oauth"
 
 AGE_HEADER = b"age-encryption.org/v1\n"
 
@@ -5950,10 +5951,14 @@ def _holds_rows(path: Path, table: str) -> bool:
 
 def credentials_stored(home: Path) -> bool:
     """Whether the hub at ``home`` stores a credential: its shape in the
-    credential store or its value in the secret store (SPEC-705). Once one
-    exists every archive must be encrypted, key file or not."""
-    return _holds_rows(home / SECRETS_DB_NAME, CREDENTIAL_VALUES_TABLE) or _holds_rows(
-        home / CREDENTIALS_DB_NAME, CREDENTIALS_TABLE
+    credential store or its value in the secret store (SPEC-705), or a
+    sign-in to an outside server with its tokens or client secret
+    (SPEC-706). Once one exists every archive must be encrypted, key file
+    or not."""
+    return (
+        _holds_rows(home / SECRETS_DB_NAME, CREDENTIAL_VALUES_TABLE)
+        or _holds_rows(home / SECRETS_DB_NAME, UPSTREAM_OAUTH_TABLE)
+        or _holds_rows(home / CREDENTIALS_DB_NAME, CREDENTIALS_TABLE)
     )
 
 
@@ -6165,7 +6170,7 @@ start_fresh() {
     duty="$(fresh_check "${data}:/data" duty /data)" || duty=""
     case "$duty" in
         plain|sealed) ;;
-        no-key) fresh_stop "palaia stores credentials on this server, but its backup key file is missing, so a backup would carry them unencrypted; nothing was deleted, palaia runs on. Set a backup password in palaia's dashboard (Settings › Backups), then run this again." ;;
+        no-key) fresh_stop "palaia stores credentials or sign-ins to outside servers on this server, but its backup key file is missing, so a backup would carry them unencrypted; nothing was deleted, palaia runs on. Set a backup password in palaia's dashboard (Settings › Backups), then run this again." ;;
         *) fresh_stop "could not read whether palaia's backups must be encrypted; nothing was deleted, palaia runs on. Run this again; if it happens again, start without PALAIA_FRESH." ;;
     esac
     if [ "$duty" = "sealed" ] && ! fresh_check "${data}:/data" writer >/dev/null 2>&1; then
