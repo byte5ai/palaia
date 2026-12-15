@@ -33,7 +33,9 @@ const usage = `palaia — use the credentials kept in your palaia hub from this 
 
 Usage:
   palaia signin [--hub URL]    sign this device in to your palaia hub
-  palaia signout               sign this device out and remove its key
+  palaia signout [--local]     sign this device out and remove its key
+                               (--local: forget it here only, after you
+                               removed the device in your dashboard)
   palaia status                show the hub, this device and its credentials
   palaia run -- COMMAND [ARG…] run a command that can use your credentials
   palaia version               show the version
@@ -78,6 +80,13 @@ func report(stderr io.Writer, err error) int {
 	fmt.Fprintf(stderr, "palaia: %v\n", err)
 	return 1
 }
+
+// The keystore as signout uses it; variables so tests can make a keychain
+// that cannot be read or written now (issue #934).
+var (
+	loadKey   = keystore.Load
+	deleteKey = keystore.DeleteFrom
+)
 
 // Platform is how the hub lists this device, e.g. linux-amd64.
 func Platform() string { return runtime.GOOS + "-" + runtime.GOARCH }
@@ -249,8 +258,14 @@ func openBrowser(link string) bool {
 }
 
 func signout(ctx context.Context, args []string, stdout io.Writer) error {
-	if len(args) > 0 {
-		return fmt.Errorf("unexpected argument %q", args[0])
+	fs := flag.NewFlagSet("signout", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	local := fs.Bool("local", false, "forget the sign-in on this device only, without telling the hub")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() > 0 {
+		return fmt.Errorf("unexpected argument %q", fs.Arg(0))
 	}
 	dev, err := state.Load()
 	if errors.Is(err, state.ErrNotSignedIn) {
@@ -261,32 +276,63 @@ func signout(ctx context.Context, args []string, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	var hubErr error
-	if key, kerr := keystore.Load(dev.Hub, dev.KeyStore); kerr == nil {
-		c, cerr := hub.New(dev.Hub, key)
-		if cerr == nil {
-			hubErr = c.SignOut(ctx)
-			var apiErr *hub.APIError
-			if errors.As(hubErr, &apiErr) && apiErr.Status == 401 {
-				hubErr = nil // already revoked
-			}
-		} else {
-			hubErr = cerr
+	where := keystore.Describe(dev.KeyStore)
+	// Issue #934: say "signed out" only when the hub no longer accepts the
+	// key. Anything that keeps palaia from telling the hub changes nothing
+	// here, so the person can try again, or revoke the key in the dashboard
+	// and then forget the sign-in with --local.
+	retry := fmt.Sprintf("Nothing was changed on this device, and your hub still accepts its key. "+
+		"Run `palaia signout` again once that works, or remove %q under Devices in your dashboard "+
+		"and then run `palaia signout --local`", dev.Name)
+	if *local {
+		if err := forget(dev); err != nil {
+			return err
 		}
-	}
-	if err := keystore.Delete(dev.Hub); err != nil {
-		return fmt.Errorf("cannot remove the device key: %w", err)
-	}
-	if err := state.Clear(); err != nil {
-		return err
-	}
-	if hubErr != nil {
-		fmt.Fprintf(stdout, "The key is removed from this device, but your hub could not be told (%v).\n", hubErr)
-		fmt.Fprintf(stdout, "Remove %q under Devices in your dashboard to revoke it there too.\n", dev.Name)
+		fmt.Fprintf(stdout, "This device forgot its sign-in to %s and its key. Your hub was not told: "+
+			"remove %q under Devices in your dashboard if you have not done so.\n", dev.Hub, dev.Name)
 		return nil
+	}
+	key, err := loadKey(dev.Hub, dev.KeyStore)
+	if errors.Is(err, keystore.ErrNotFound) {
+		// The key is gone from this device already: the hub cannot be told
+		// with it, and there is nothing left to retry with.
+		if err := forget(dev); err != nil {
+			return err
+		}
+		return fmt.Errorf("this device's key was no longer in %s, so your hub could not be told and "+
+			"may still accept it. The sign-in is removed from this device; remove %q under Devices "+
+			"in your dashboard to revoke the key", where, dev.Name)
+	}
+	if err != nil {
+		return fmt.Errorf("cannot read this device's key from %s (%v). %s", where, err, retry)
+	}
+	c, err := hub.New(dev.Hub, key)
+	if err != nil {
+		return fmt.Errorf("%v. %s", err, retry)
+	}
+	if err := c.SignOut(ctx); err != nil && !alreadyRevoked(err) {
+		return fmt.Errorf("your hub could not be told (%v). %s", err, retry)
+	}
+	if err := forget(dev); err != nil {
+		return fmt.Errorf("your hub no longer accepts this device's key, but %v", err)
 	}
 	fmt.Fprintf(stdout, "This device is signed out of %s and its key is removed.\n", dev.Hub)
 	return nil
+}
+
+// alreadyRevoked: the hub itself answered that it does not know the key
+// (its own refusal, not a 401 from something in between).
+func alreadyRevoked(err error) bool {
+	var apiErr *hub.APIError
+	return errors.As(err, &apiErr) && apiErr.Status == 401 && apiErr.Code == "unauthenticated"
+}
+
+// forget removes the key from where it is kept and the sign-in record.
+func forget(dev *state.Device) error {
+	if err := deleteKey(dev.Hub, dev.KeyStore); err != nil {
+		return fmt.Errorf("cannot remove the device key from %s: %w", keystore.Describe(dev.KeyStore), err)
+	}
+	return state.Clear()
 }
 
 func status(ctx context.Context, args []string, stdout io.Writer) error {
