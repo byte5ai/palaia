@@ -89,6 +89,15 @@ capability a user would notice.
   (#880)
 - **Logseq block references after a list-item code block resolve.** (#880)
 
+- **Imports survive a power cut and a damaged job.** The files of an
+  import batch reach the disk before palaia counts the batch, so a power
+  cut right after can no longer leave them empty; a read error on a
+  batch's records keeps the batch for the next try instead of losing the
+  files' times; and one damaged import job no longer stops palaia from
+  starting — it is set aside with a message saying what to do. (#998,
+  #999, #1000)
+
+
 ### Install and update
 
 - **Add-ons count as ready only once they can run.** The add-on helper
