@@ -35,9 +35,8 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
-from .admin_session import require_owner_session
+from .admin_session import owner_only_route, require_owner_session
 from .backup_schedule import MANUAL_TRIGGER
-from .security.quiet_validation import QuietValidationRoute
 from .upstream.secrets import SecretStoreError
 from .vault_remote import VaultRemoteBusyError, VaultRemoteError, VaultRemotes
 
@@ -83,7 +82,7 @@ def build_vault_remote_router(remotes: VaultRemotes) -> APIRouter:
     router = APIRouter(
         tags=["backup"],
         dependencies=[require_owner_session(UNGATED_VAULT_REMOTES_DETAIL)],
-        route_class=QuietValidationRoute,
+        route_class=owner_only_route(UNGATED_VAULT_REMOTES_DETAIL),
     )
 
     def _one(vault: str) -> dict[str, Any]:

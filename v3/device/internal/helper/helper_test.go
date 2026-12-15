@@ -265,6 +265,31 @@ func TestARefusalReachesTheProgramAndThePerson(t *testing.T) {
 	}
 }
 
+// Issue #939: a notice names method, host and path; never the query, which
+// may hold a signed URL's signature or a token.
+func TestNoticesNeverShowTheQuery(t *testing.T) {
+	e := setup(t)
+	const secret = "X-Amz-Signature=SIGNED-SECRET-939&token=tok-939"
+	resp, err := e.client(t, e.h.URL()).Get("https://" + unbound + "/upload?" + secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp, err = e.client(t, e.h.URL()).Get("https://" + bound + "/truncated?" + secret); err == nil {
+		_, _ = io.ReadAll(resp.Body)
+		resp.Body.Close()
+	}
+	got := e.notice.String()
+	if !strings.Contains(got, "GET https://"+unbound+"/upload: ") || !strings.Contains(got, "/truncated: ") {
+		t.Errorf("notices lack method, host and path: %q", got)
+	}
+	for _, leak := range []string{"SIGNED-SECRET-939", "tok-939", "?"} {
+		if strings.Contains(got, leak) {
+			t.Errorf("a notice shows %q: %q", leak, got)
+		}
+	}
+}
+
 func TestRedirectsAreReturnedNotFollowed(t *testing.T) {
 	e := setup(t)
 	resp, err := e.client(t, e.h.URL()).Get("https://" + bound + "/redirect")

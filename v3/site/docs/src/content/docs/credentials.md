@@ -141,7 +141,7 @@ into `~/.local/bin` (Mac and Linux) or your user's `Programs\palaia` folder
 | `palaia run -- <command>` | Starts a program that can use the credentials granted to this computer |
 | `palaia status` | Shows your palaia, this computer and the credentials it may use, never their values |
 | `palaia signin --hub <address>` | Signs the computer in again, for example after it was signed out; `<address>` is the one you open the dashboard at |
-| `palaia signout` | Signs the computer out and removes its key |
+| `palaia signout` | Signs the computer out and removes its key. If palaia cannot reach your hub or read the key, nothing changes and it tells you; remove the computer under **Settings › Devices**, then run `palaia signout --local` |
 | `palaia version` | Shows the version |
 
 The computer's own key, which proves to palaia that it is this computer, is

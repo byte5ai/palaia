@@ -69,6 +69,28 @@ capability a user would notice.
   server new when firewall rules are in effect that neither ufw, Docker nor
   Tailscale set, or when nftables runs without starting at boot. (#932)
 
+### Credentials and devices
+
+- **Saving who may use a key works after a computer signed out.** A
+  Credentials page opened before a computer was signed out no longer fails
+  to save; the signed-out computer is simply left out. (#953)
+- **Fixed:** without dashboard sign-in, a malformed request to an owner-only
+  page was answered "invalid" instead of "not allowed". (#954)
+
+### The `palaia` command
+
+- **`palaia signout` no longer says "signed out" while your hub still
+  accepts the key.** If it cannot read the key (a locked keychain) or reach
+  your hub, nothing changes and it tells you what to do; after removing
+  the computer in the dashboard, `palaia signout --local` forgets the
+  sign-in on the computer. (#934)
+- **A credential cannot take over a variable palaia needs.** Names such as
+  `SSL_CERT_FILE` or `CURL_HOME` are refused for a credential, and
+  `palaia run` leaves them alone. (#942)
+- **Fixed:** a refused request's message showed the full address including
+  a signed query (#939); a sign-in folder with something unexpected in it
+  had its permissions changed even though palaia then stopped (#979).
+
 ### Backups
 
 - **Copying memories to Git keeps the address and its token together.**
@@ -78,6 +100,7 @@ capability a user would notice.
   and a key from an earlier version that a connected tool also uses is
   used for neither until you say on the Backups screen whose it is; a key
   only a tool uses works for it again. (#986, #987)
+
 
 ## 3.0.0-rc16 — 2026-12-12 (release candidate)
 
