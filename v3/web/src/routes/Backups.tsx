@@ -920,6 +920,20 @@ function VaultRemotesCard({ scheduled }: { scheduled: boolean }) {
     }
   }
 
+  async function decide(vault: string, useFor: "push" | "connector") {
+    setPending((prev) => ({ ...prev, [vault]: true }));
+    setErrors((prev) => ({ ...prev, [vault]: null }));
+    try {
+      await api.decideLegacySecret(vault, useFor);
+      toast.show(useFor === "push" ? `${vault} copies with it again.` : "Left for the tool.");
+    } catch (err) {
+      setErrors((prev) => ({ ...prev, [vault]: describeApiError(err) }));
+    } finally {
+      setPending((prev) => ({ ...prev, [vault]: false }));
+      await load();
+    }
+  }
+
   async function remove(vault: string) {
     setPending((prev) => ({ ...prev, [vault]: true }));
     setErrors((prev) => ({ ...prev, [vault]: null }));
@@ -975,6 +989,27 @@ function VaultRemotesCard({ scheduled }: { scheduled: boolean }) {
                     )}
                     {entry.remote && editing !== entry.vault ? (
                       <LastPushLine lastPush={entry.last_push} />
+                    ) : null}
+                    {entry.legacy_secret ? (
+                      <span className="listrow__desc" data-testid={`legacy-secret-${entry.vault}`}>
+                        The saved key <code>{entry.legacy_secret}</code> was used for this copy and
+                        is also named by a connected tool. palaia uses it for neither until you
+                        say whose it is.{" "}
+                        <Button
+                          size="sm"
+                          onClick={() => void decide(entry.vault, "push")}
+                          disabled={busy}
+                        >
+                          It's this copy's
+                        </Button>{" "}
+                        <Button
+                          size="sm"
+                          onClick={() => void decide(entry.vault, "connector")}
+                          disabled={busy}
+                        >
+                          It's the tool's
+                        </Button>
+                      </span>
                     ) : null}
                     {errors[entry.vault] ? (
                       <span className="field__error">{errors[entry.vault]}</span>

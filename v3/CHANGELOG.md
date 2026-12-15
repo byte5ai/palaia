@@ -176,6 +176,16 @@ capability a user would notice.
 - **Synology updates download the new version.** The guide now updates the
   image in Container Manager before it builds the project again. (#883)
 
+### Backups
+
+- **Copying memories to Git keeps the address and its token together.**
+  When you change where a memory is copied and its access token at once,
+  a full disk or a restart can no longer leave the old address with the
+  new token. The token now lives where no connected tool can reach it,
+  and a key from an earlier version that a connected tool also uses is
+  used for neither until you say on the Backups screen whose it is; a key
+  only a tool uses works for it again. (#986, #987)
+
 ### Fixed
 
 - **Tool sets change all at once or not at all.** Creating, changing or
@@ -189,6 +199,7 @@ capability a user would notice.
   stays half registered. A damaged record of tool sets is recognised in
   more cases and closes every connection with a message saying what to
   do. (#990, #991, #992, #1002, #1003, #1004)
+
 
 
 ## 3.0.0-rc16 — 2026-12-12 (release candidate)
