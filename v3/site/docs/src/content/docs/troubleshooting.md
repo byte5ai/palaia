@@ -105,16 +105,25 @@ which memory each connection reaches.
 Earlier versions did not tell tool sets apart when you granted a
 credential to one. On its first start after the update, palaia keeps every
 grant where it can tell it is the same tool set. A grant to a tool set that
-was deleted or created anew since is no longer used, and palaia names each
-such credential in its start-up messages. The dashboard's setup page shows
-them under "palaia needs a look": add `/onboarding` to the address you open
-the dashboard at. Grant each one again: open **Settings ›
-Credentials**, open the credential and tick the tool set under **Who may use
-it › AI app connections**.
+was deleted or created anew since is no longer used. The dashboard's
+**Overview** says so under "palaia found this while starting", with a button
+to **Settings › Credentials**, and that page lists each credential to grant
+again under "Grant these credentials again". Open the credential there, tick
+the tool set under **Who may use it › AI app connections** and save.
 
 The same update also stops using a saved git push key that a connected tool
 names too. Under **Settings › Backups › Copy notes to Git**, the memory says
 so: click **It's this copy's** or **It's the tool's**.
+
+## "Claude shows a placeholder instead of palaia's icon"
+
+That is Claude's doing, and it does not affect the connection. Claude
+takes a custom connector's icon from Google's favicon service for the
+last two parts of its address. palaia's cloud address ends in `ts.net`,
+Tailscale's domain, so Claude looks up `ts.net` and shows its placeholder,
+as it does for every connector on a `ts.net` address. Claude does not yet
+read the icon a server announces itself
+([anthropics/claude-ai-mcp#152](https://github.com/anthropics/claude-ai-mcp/issues/152)).
 
 ## Still stuck?
 

@@ -950,7 +950,9 @@ export function ConnectPanel({
                   <a className="btn btn--sm" href={configFileHref} download={configFile.filename}>
                     {t.download(configFile.filename)}
                   </a>
-                  <span className="t-sm t-muted">{t.saveWhere(app)}</span>
+                  <span className="t-sm t-muted">
+                    {configFile.target ? ct.replacesFile(configFile.target) : t.saveWhere(app)}
+                  </span>
                 </div>
               ) : null}
               {keyLine}

@@ -37,7 +37,7 @@ import logging
 import os
 import signal
 import threading
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, get_args
 
@@ -109,6 +109,9 @@ class SetupStatus(BaseModel):
     first_memory_saved: bool
     #: Plain-language problems the hub found while starting.
     problems: list[str]
+    #: The dashboard page each of ``problems`` is fixed on, by its message;
+    #: a problem with no page there is fixed outside the dashboard.
+    problem_pages: dict[str, str]
 
 
 class SetupUpdate(BaseModel):
@@ -192,6 +195,7 @@ def build_setup_router(
     funnel_store: FunnelStore | None = None,
     event_bus: EventBus | None = None,
     problems: Sequence[str] = (),
+    problem_pages: Mapping[str, str] | None = None,
 ) -> APIRouter:
     """Build the setup-status router.
 
@@ -201,8 +205,10 @@ def build_setup_router(
         oauth_server: the running sign-in server, if any.
         problems: start-up problems worth showing the owner (for example a
             sign-in server that could not start).
+        problem_pages: the dashboard page each problem is fixed on, by message.
     """
     router = APIRouter(tags=["setup"])
+    pages: Mapping[str, str] = problem_pages if problem_pages is not None else {}
     # Polled by the wizard: re-read config.yaml only when it changed (#348).
     from .modes.api import _ConfiguredConfig
 
@@ -304,6 +310,7 @@ def build_setup_router(
             client_connected=bool(funnel and funnel.client_connected_at),
             first_memory_saved=bool(funnel and funnel.first_memory_at),
             problems=list(problems),
+            problem_pages={message: pages[message] for message in problems if message in pages},
         )
 
     @router.get("/api/setup", response_model=SetupStatus)

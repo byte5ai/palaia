@@ -69,6 +69,7 @@ const SETUP: SetupStatus = {
   client_connected: true,
   first_memory_saved: true,
   problems: [],
+  problem_pages: {},
   skipped: [],
 };
 
