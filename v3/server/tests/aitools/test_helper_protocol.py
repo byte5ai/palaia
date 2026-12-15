@@ -170,6 +170,33 @@ def test_socket_is_private(helper: HelperClient) -> None:
     assert stat.S_IMODE(os.stat(helper.path).st_mode) == 0o600
 
 
+def test_socket_path_appears_only_once_it_listens(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1040: ``bind`` creates the socket file, so a client that waits for the
+    path and connects at once must not see it before ``listen`` ran."""
+    target = tmp_path / "h.sock"
+    seen: dict[str, bool] = {}
+    real_socket = h.socket.socket
+
+    class Probe(real_socket):  # type: ignore[misc, valid-type]
+        def listen(self, backlog: int = 0, /) -> None:
+            seen["path_visible_at_listen"] = target.exists()
+            super().listen(backlog)
+
+    monkeypatch.setattr(h.socket, "socket", Probe)
+    sock = h._bind_socket(str(target))
+    try:
+        assert seen == {"path_visible_at_listen": False}
+        assert stat.S_IMODE(os.stat(target).st_mode) == 0o600
+        client = real_socket(h.socket.AF_UNIX, h.socket.SOCK_STREAM)
+        with client:
+            client.connect(str(target))
+        assert [p.name for p in tmp_path.iterdir()] == ["h.sock"]
+    finally:
+        sock.close()
+
+
 def test_foreign_peer_uid_is_closed_without_reply(start_helper: Any, henv: HelperEnv) -> None:
     henv.add_tool("claude", signed_in=True)
     client = start_helper(PALAIA_TOOLS_HUB_UID=str(os.getuid() + 1))
