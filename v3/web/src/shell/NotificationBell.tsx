@@ -12,26 +12,19 @@ import { InlineEmpty } from "../components/EmptyState";
 import type { NotificationRecord } from "../lib/api/client";
 import { api, ApiError } from "../lib/api/client";
 import { describeApiError } from "../lib/errors";
+import { timeAgo } from "../lib/format";
+import { useLocale, useMessages } from "../lib/i18n";
 import { BellIcon } from "./icons";
+import { shellMessages } from "./Shell.messages";
 
 const POLL_INTERVAL_MS = 20_000;
 const PANEL_GAP = 8;
 const EDGE = 16;
 const PANEL_WIDTH = 360;
 
-function relativeTime(iso: string): string {
-  const then = new Date(iso).getTime();
-  const seconds = Math.max(0, Math.round((Date.now() - then) / 1000));
-  if (seconds < 60) return "just now";
-  const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return `${minutes} min ago`;
-  const hours = Math.round(minutes / 60);
-  if (hours < 24) return `${hours} h ago`;
-  const days = Math.round(hours / 24);
-  return `${days} d ago`;
-}
-
 export function NotificationBell() {
+  const t = useMessages(shellMessages);
+  const locale = useLocale();
   const [available, setAvailable] = useState(true);
   const [unreadCount, setUnreadCount] = useState(0);
   const [open, setOpen] = useState(false);
@@ -135,8 +128,8 @@ export function NotificationBell() {
         onClick={toggleOpen}
         aria-expanded={open}
         aria-haspopup="dialog"
-        title="Notifications"
-        aria-label={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : "Notifications"}
+        title={t.notifications}
+        aria-label={unreadCount > 0 ? t.notificationsUnread(unreadCount) : t.notifications}
       >
         <BellIcon className="icon" />
         {unreadCount > 0 ? (
@@ -151,14 +144,14 @@ export function NotificationBell() {
               ref={panelRef}
               className="popover"
               role="dialog"
-              aria-label="Notifications"
+              aria-label={t.notifications}
               style={{ top: position.top, left: position.left }}
             >
               <div className="popover__head">
-                <span className="popover__title">Notifications</span>
+                <span className="popover__title">{t.notifications}</span>
                 {entries && entries.some((n) => !n.read) ? (
                   <Button variant="plain" size="sm" onClick={markAllRead}>
-                    Mark all as read
+                    {t.markAllRead}
                   </Button>
                 ) : null}
               </div>
@@ -169,9 +162,9 @@ export function NotificationBell() {
                   </p>
                 ) : null}
                 {entries === null ? (
-                  <InlineEmpty>Loading…</InlineEmpty>
+                  <InlineEmpty>{t.loading}</InlineEmpty>
                 ) : entries.length === 0 ? (
-                  <InlineEmpty>No notifications. Automations can send them here.</InlineEmpty>
+                  <InlineEmpty>{t.noNotifications}</InlineEmpty>
                 ) : (
                   entries.map((entry) => (
                     <button
@@ -179,14 +172,14 @@ export function NotificationBell() {
                       type="button"
                       className="listrow"
                       onClick={() => markRead(entry.id)}
-                      title={entry.read ? undefined : "Mark as read"}
+                      title={entry.read ? undefined : t.markAsRead}
                     >
-                      {entry.read ? null : <span className="dot dot--info" aria-label="Unread" />}
+                      {entry.read ? null : <span className="dot dot--info" aria-label={t.unread} />}
                       <span className="listrow__main">
                         <span className="listrow__title">{entry.title}</span>
                         {entry.body ? <span className="listrow__desc">{entry.body}</span> : null}
                         <span className="listrow__meta" title={entry.created_at}>
-                          {relativeTime(entry.created_at)}
+                          {timeAgo(entry.created_at, undefined, locale)}
                         </span>
                       </span>
                     </button>

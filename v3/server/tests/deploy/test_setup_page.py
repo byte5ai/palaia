@@ -488,8 +488,9 @@ def test_the_page_shows_the_time_it_has_left(running) -> None:
 
 
 def test_a_german_browser_gets_the_page_in_german(running) -> None:
-    """#704: the language follows the browser's Accept-Language header, on
-    every screen and also for a wrong code; others get English."""
+    """#704, #718: the language follows the browser's Accept-Language header,
+    on every screen and also for a wrong code; a language the page does not
+    speak gets English."""
     _, port = running
     german = "de-DE,de;q=0.9,en;q=0.8"
     status, body, headers = _get_with_headers(f"http://127.0.0.1:{port}/", german)
@@ -505,6 +506,8 @@ def test_a_german_browser_gets_the_page_in_german(running) -> None:
     assert "Mit Tailscale verbinden" in body and 'href="/login?code=ABCDEFGHJKLM"' in body
     assert "Diese Seite schließt sich in" in body
     status, body = _get(f"http://127.0.0.1:{port}/", "fr-FR,fr;q=0.9")
+    assert '<html lang="fr">' in body and "Code de configuration" in body
+    status, body = _get(f"http://127.0.0.1:{port}/", "nl-NL,nl;q=0.9")
     assert '<html lang="en">' in body and "Setup code" in body
 
 

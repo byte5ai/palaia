@@ -97,6 +97,13 @@ Raspberry Pi OS Lite.
   the helper as: it runs as the system user `palaia-tools` (home
   `/var/lib/palaia-tools/home`), never as root. Tools installed and signed
   in to from the dashboard land in that home.
+- **The backup folder** (issue #1057): `palaia.service` mounts
+  `/var/lib/palaia/backups/palaia` as `/backups`, the same folder the
+  installer gives the hub, for a backup target with `path: /backups`. Its
+  `ExecStartPre` creates it before every start when it is missing (uid
+  1000, mode `0700`) and leaves one that exists as it is, so a drive
+  mounted there keeps its owner. See "Backup folder" in
+  [`../README.md`](../README.md).
 - **SSH off by default** — the base image's own default, left untouched
   and asserted by CI (see [Verification](#verification)). To enable it:
   flash the image, then before first boot, use Raspberry Pi Imager's own
