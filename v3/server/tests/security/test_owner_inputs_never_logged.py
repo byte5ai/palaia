@@ -164,7 +164,7 @@ async def _owner_only_routes(home: Path) -> set[tuple[str, str]]:
             for route in walk_routes(app.routes)
             if isinstance(route, APIRoute)
         }
-        for method, path, body, query in _requests(app):
+        for method, path, body, query in _requests(app, running.path_values[:1]):
             try:
                 response = await asyncio.wait_for(
                     running.client.request(

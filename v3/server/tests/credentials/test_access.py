@@ -184,6 +184,32 @@ async def test_without_an_owner_session_every_owner_only_route_refuses(
         assert response.status_code == 403, (method, path, response.status_code, response.text)
 
 
+@pytest.mark.parametrize("ungated", ["locked without sign-in", "first start"], indirect=True)
+@pytest.mark.parametrize(
+    "body",
+    [b"{not json", b"[1, 2", b'{"values": 5}', b'{"unknown": true}'],
+    ids=["broken", "cut-off", "wrong-type", "unknown-field"],
+)
+async def test_whatever_body_an_anonymous_caller_sends_the_answer_is_403(
+    hub: Hub, ungated: httpx.AsyncClient, body: bytes
+) -> None:
+    """Issue #954: the owner check comes before the body is read.
+
+    FastAPI parses JSON before it solves a route's dependencies, so broken
+    JSON got ``422`` there: an anonymous caller could tell which routes
+    exist and what they take. Every owner-only route now answers ``403``,
+    whatever the body.
+    """
+    await hub.higgsfield(grant_device=None)
+    for method, path in _owner_only_requests(ungated._transport.app):  # type: ignore[attr-defined]
+        if method in ("GET", "DELETE"):
+            continue
+        response = await ungated.request(
+            method, path, content=body, headers={"content-type": "application/json"}
+        )
+        assert response.status_code == 403, (method, path, response.status_code, response.text)
+
+
 async def test_a_signed_in_owner_changes_grants_on_a_hub_with_sign_in(hub: Hub) -> None:
     config = HubConfig(
         mode="locked",
@@ -246,7 +272,12 @@ async def test_the_admin_tool_still_prepares_a_credential_in_process(hub: Hub) -
 
 async def test_a_signed_out_device_in_the_grants_does_not_block_other_changes(hub: Hub) -> None:
     await hub.higgsfield(grant_device="dev_laptop")
-    hub.devices.revoke(DEVICE_KEY)  # the device signs out; its grant is still stored
+    # The device signs out, and its grants go with it at once, as on a real
+    # hub (``on_revoked``) — while a grants form loaded before still lists
+    # it (issue #953).
+    hub.devices.revoke(DEVICE_KEY)
+    assert hub.service.forget_device("dev_laptop") == ["hf"]
+    assert hub.service.store.require("hf").grants == []
     response = await hub.client.put(
         "/api/credentials/hf/grants",
         json={

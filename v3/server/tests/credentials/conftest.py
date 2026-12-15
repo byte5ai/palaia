@@ -21,7 +21,7 @@ import ssl
 import threading
 import urllib.parse
 import zlib
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -415,6 +415,7 @@ class FakeDevices:
             OTHER_DEVICE_KEY: DeviceRef(id="dev_server", name="server", platform="linux-arm64"),
         }
         self.touched: list[str] = []
+        self.revoked: set[str] = set()
 
     async def verify(self, presented: str) -> DeviceRef | None:
         return self.keys.get(presented)
@@ -425,8 +426,14 @@ class FakeDevices:
     async def touch(self, device_id: str) -> None:
         self.touched.append(device_id)
 
+    def signed_out(self, device_ids: Iterable[str]) -> set[str]:
+        return self.revoked & set(device_ids)
+
     def revoke(self, key: str) -> None:
-        self.keys.pop(key, None)
+        """Sign the device out, as the registry does: its row stays, marked revoked."""
+        device = self.keys.pop(key, None)
+        if device is not None:
+            self.revoked.add(device.id)
 
 
 # ------------------------------------------------------------------ the hub side
