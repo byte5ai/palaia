@@ -19,15 +19,19 @@ interface Finding {
 }
 
 const sources = import.meta.glob<string>(
-  ["../**/*.{ts,tsx}", "!../**/*.messages.{ts,tsx}", "!../**/*.test.{ts,tsx}", "!../**/*.stories.tsx", "!../**/*.d.ts"],
+  [
+    "../**/*.{ts,tsx}",
+    "!../**/*.messages.{ts,tsx}",
+    "!../**/*.test.{ts,tsx}",
+    "!../**/*.stories.tsx",
+    "!../**/*.d.ts",
+  ],
   { eager: true, query: "?raw", import: "default" },
 );
 
 /** Literal values that are not language: an example a person types as is,
  * or a key's name. Each is `file: text` as the finder reports it. */
-const NOT_LANGUAGE = new Set([
-  "routes/ToolProfiles.tsx: placeholder=\"codex\"",
-]);
+const NOT_LANGUAGE = new Set(['routes/ToolProfiles.tsx: placeholder="codex"']);
 
 describe("the dashboard's text", () => {
   it("reads every source file", () => {

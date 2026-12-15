@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ToastProvider } from "../../components/Toast";
 import type { AiToolRow, AiToolsView } from "../../lib/api/client";
+import { BrowserLocaleProvider } from "../../lib/LocaleProvider";
 import { AiTools } from "./AiTools";
 
 const xterm = vi.hoisted(() => {
@@ -212,6 +213,7 @@ function renderPage() {
         <AiTools />
       </ToastProvider>
     </MemoryRouter>,
+    { wrapper: BrowserLocaleProvider },
   );
 }
 
