@@ -535,6 +535,14 @@ move between file systems would be a copy; the restore needs room for a
 second copy of the hub until it is done. Files belong to the user running
 the command — `palaia` (uid 1000) in the image, so no `chown` is needed.
 
+A restore that is cut off (the container is killed, the server loses
+power) never leaves `DIR` a mix of old and restored files. Before the
+first move, everything unpacked is synced to disk and a journal
+`DIR/.palaia-restore.json` is written. The next `palaia restore` into
+`DIR`, or the next start of palaia on it, finishes the moves the journal
+names. A restore cut off before its journal changed nothing in `DIR`, and
+its private folder is removed then.
+
 Without palaia, the standard `age` command:
 
 ```bash

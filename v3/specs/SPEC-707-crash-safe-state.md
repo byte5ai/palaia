@@ -98,7 +98,9 @@ that writes its files one by one (`tests/state/test_transaction.py`).
 **Code the Python harness cannot drive.** `run_matrix` runs Python
 operations in the test process; it cannot fail a step inside the Go device
 program or the installer's shell script (`deploy/get-palaia.sh`, the fresh
-start). Those parts count as covered when their own tests do what the
+start; the restore it documents is Python, `palaia restore`, and runs
+under `run_matrix` in `server/tests/backup/test_restore_crash_safe.py`).
+Those parts count as covered when their own tests do what the
 matrix does: fail each write step in turn, with an error and as the end of
 the process, then start again (run the program or script anew) and check
 that the state is the last consistent one. For the device program that is

@@ -138,6 +138,10 @@ capability a user would notice.
 - **Firewall rules loaded by hand count.** The check no longer calls a
   server new when firewall rules are in effect that neither ufw, Docker nor
   Tailscale set, or when nftables runs without starting at boot. (#932)
+- **A restore cut off midway is finished, never left half done.** A
+  `palaia restore --replace` that is killed or loses power while it moves
+  files keeps a journal; the next restore or start of palaia completes it,
+  so the folder holds the old data or the whole backup, never a mix. (#981)
 - **A fresh start cut off midway leaves nothing behind.** The half-written
   backup folder of a fresh start (`PALAIA_FRESH=1`) that was killed is
   removed when the installer runs again. (#981)
