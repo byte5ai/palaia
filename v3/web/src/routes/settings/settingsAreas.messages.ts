@@ -30,7 +30,7 @@ export const settingsAreasMessages = defineMessages("settingsAreas", {
     advanced: "Erweitert",
     activity: "Aktivität",
     updates: "Updates",
-    about: "Info",
+    about: "Über palaia",
   },
   es: {
     navLabel: "Ajustes",
@@ -65,7 +65,7 @@ export const settingsAreasMessages = defineMessages("settingsAreas", {
   it: {
     navLabel: "Impostazioni",
     general: "Generale",
-    access: "Accesso",
+    access: "Accesso e login",
     devices: "Dispositivi",
     backups: "Backup",
     credentials: "Credenziali",

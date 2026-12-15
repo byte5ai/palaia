@@ -26,8 +26,8 @@ import type {
 import { api, ApiError } from "../../lib/api/client";
 import type { EventStreamState } from "../../lib/events";
 import { hubHealth } from "../../lib/health";
-import { useMessages } from "../../lib/i18n";
-import { isHubMode, MODE_LABEL } from "../../lib/mode";
+import { type Locale, useLocale, useMessages } from "../../lib/i18n";
+import { isHubMode, modeLabel } from "../../lib/mode";
 import { useSession } from "../../lib/session";
 import { type ThemeMode, useTheme } from "../../lib/theme";
 import { __version__ } from "../../version";
@@ -105,10 +105,11 @@ function accessSummary(
   mode: ModeStatus | null | undefined,
   signIn: SignInInfo | undefined,
   t: Text,
+  locale: Locale,
 ): string {
   if (mode === undefined) return t.loading;
   if (mode === null) return t.accessUnknown;
-  const name = isHubMode(mode.active_mode) ? MODE_LABEL[mode.active_mode] : mode.active_mode;
+  const name = isHubMode(mode.active_mode) ? modeLabel(mode.active_mode, locale) : mode.active_mode;
   const dashboard = signIn?.required ? t.signInOn : t.signInOff;
   return `${name} · ${dashboard}`;
 }
@@ -140,8 +141,9 @@ function updateSummary(check: Loaded<UpdateCheckResponse>, t: Text): ReactNode {
 
 export function SettingsHub() {
   const t = useMessages(settingsHubMessages);
+  const locale = useLocale();
   const stream = useOutletContext<EventStreamState | undefined>();
-  const health = hubHealth(stream ?? { connection: "connecting", health: null });
+  const health = hubHealth(stream ?? { connection: "connecting", health: null }, locale);
   const { mode: theme, setMode: setTheme } = useTheme();
   const { session, signOut } = useSession();
   const info = useLoad(() => api.info());
@@ -152,7 +154,7 @@ export function SettingsHub() {
   const backups = useBackupState();
 
   const signIn = info?.sign_in as SignInInfo | undefined;
-  const runningMode = isHubMode(info?.mode) ? MODE_LABEL[info.mode] : "…";
+  const runningMode = isHubMode(info?.mode) ? modeLabel(info.mode, locale) : "…";
   const version = typeof info?.version === "string" ? info.version : __version__;
   const channel = typeof info?.channel === "string" ? info.channel : null;
   const signedInAs = session?.signed_in ? session.username : null;
@@ -203,7 +205,7 @@ export function SettingsHub() {
           to="/settings/access"
           icon={<LockIcon className="icon" />}
           title={t.accessTitle}
-          description={accessSummary(mode, signIn, t)}
+          description={accessSummary(mode, signIn, t, locale)}
         />
         <ListRow
           to="/settings/backups"

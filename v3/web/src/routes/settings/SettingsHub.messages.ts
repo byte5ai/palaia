@@ -80,7 +80,7 @@ export const settingsHubMessages = defineMessages("settingsHub", {
     activityTitle: "Aktivität",
     activityDescription: "Was KI-Apps, denen du die Verwaltung von palaia erlaubt hast, hier getan haben.",
     updatesTitle: "Updates",
-    aboutTitle: "Info",
+    aboutTitle: "Über palaia",
     aboutDescription: "Version und wie du dich am Dashboard anmeldest.",
   },
   es: {
@@ -176,7 +176,7 @@ export const settingsHubMessages = defineMessages("settingsHub", {
     on: "Attivo",
     off: "Disattivato",
     signOut: "Esci",
-    accessTitle: "Accesso",
+    accessTitle: "Accesso e login",
     accessUnknown: "Chi può raggiungere palaia e chi deve accedere",
     signInOn: "Accesso al dashboard attivo",
     signInOff: "Accesso al dashboard disattivato",

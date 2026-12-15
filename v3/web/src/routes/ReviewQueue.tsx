@@ -25,7 +25,7 @@ import type { ProposalSummary } from "../lib/api/client";
 import { api } from "../lib/api/client";
 import { describeApiError } from "../lib/errors";
 import { exactTime, shortDate } from "../lib/format";
-import { useMessages } from "../lib/i18n";
+import { useLocale, useMessages } from "../lib/i18n";
 import { ReviewIcon } from "../shell/icons";
 import { reviewQueueMessages } from "./ReviewQueue.messages";
 import "./memories.css";
@@ -41,6 +41,7 @@ function keyOf(item: QueuedProposal): string {
 
 export function ReviewQueue() {
   const t = useMessages(reviewQueueMessages);
+  const locale = useLocale();
   const toast = useToast();
   const [items, setItems] = useState<QueuedProposal[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -131,8 +132,8 @@ export function ReviewQueue() {
                 <span className="review-meta">
                   <span>{item.vault}</span>
                   {created ? (
-                    <span title={exactTime(created)}>
-                      {t.proposed(shortDate(created) || created)}
+                    <span title={exactTime(created, locale)}>
+                      {t.proposed(shortDate(created, locale) || created)}
                     </span>
                   ) : null}
                 </span>

@@ -25,7 +25,7 @@ import type { NoteSummary, VaultSummary } from "../lib/api/client";
 import { api } from "../lib/api/client";
 import { describeApiError } from "../lib/errors";
 import { shortDate } from "../lib/format";
-import { useMessages } from "../lib/i18n";
+import { useLocale, useMessages } from "../lib/i18n";
 import { InfoIcon, WarningIcon } from "../shell/icons";
 import { temporaryMemoryMessages } from "./TemporaryMemory.messages";
 
@@ -305,6 +305,7 @@ export function TemporaryMemoryBanner({
   now?: number;
 }) {
   const t = useMessages(temporaryMemoryMessages);
+  const locale = useLocale();
   const [panel, setPanel] = useState<"keep" | "close" | null>(null);
   // Read once per mount: "overdue" is a day-level fact, not a ticking clock.
   const [now] = useState(() => nowProp ?? Date.now());
@@ -323,8 +324,8 @@ export function TemporaryMemoryBanner({
         <p className="callout__text">
           {vault.expires
             ? overdue
-              ? t.wasDue(shortDate(vault.expires))
-              : t.isDue(shortDate(vault.expires))
+              ? t.wasDue(shortDate(vault.expires, locale))
+              : t.isDue(shortDate(vault.expires, locale))
             : t.noDueDate}{" "}
           {t.keepThenClose}
         </p>
