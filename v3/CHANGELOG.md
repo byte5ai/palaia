@@ -43,6 +43,10 @@ capability a user would notice.
   storage, a key is used first when you have one, and the extension can
   run only palaia's check, its installer and a read of the install's log.
   The install page and the AI-guided setup offer it. (#656)
+- **The compose update line stops before the download** when the compose
+  file lets a variable or a pinned digest pick the palaia version, instead
+  of restarting the old version and reporting success. `palaia update
+  --channel` refuses such a file. (#1049)
 - **The installer says when it is not sure about firewall rules.** When
   it cannot read older firewall rules, it reports that it is not sure the
   server is new instead of treating it as new. (#1073)
@@ -53,6 +57,16 @@ capability a user would notice.
   what palaia found while starting, with a button to the page that fixes it,
   and Settings › Credentials lists each credential to grant again. Before,
   only the setup page at `/onboarding` showed them.
+
+### Imports
+
+- **Importing on the dashboard no longer cancels someone else's import.**
+  Choosing another file cancels only an open import this browser tab
+  started, and only once the new one exists. An open import from another
+  window or an AI app stays; the page shows it and lets you cancel it
+  yourself. (#1049)
+- **A JSON file holding just `null`, a number or `true` no longer stops
+  an import's check.** (#1049)
 
 ### AI apps
 
@@ -87,6 +101,9 @@ capability a user would notice.
 
 ### Backups
 
+- **The backup check refuses an archive that cannot be restored** because
+  it holds a file with the name of a folder it already filled; the
+  installer's fresh start uses the same check. (#1049)
 - **Old push tokens stay locked when the push settings cannot be read.** A
   `vault-remote.*` secret from rc15 stays for the owner only until palaia has
   read what the owner decided about it.

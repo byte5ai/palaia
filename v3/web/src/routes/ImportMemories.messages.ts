@@ -71,6 +71,10 @@ export const importMessages = defineMessages("importMemories", {
       "Notes are in the folder imported/, inbox items wait for the curator. Importing the same export again adds nothing.",
     openMemory: "Open the memory",
     importMore: "Import more",
+    cancelImport: "Cancel this import",
+    otherOpenTitle: "Another import is open here",
+    otherOpenText: (name: string) =>
+      `“${name}” was started from another window or app. Checking another file leaves it as it is; cancel it here if nobody needs it any more.`,
   },
   de: {
     title: "Gedächtnis importieren",
@@ -139,5 +143,9 @@ export const importMessages = defineMessages("importMemories", {
       "Notizen liegen im Ordner imported/, Einträge im Eingang warten auf den Kurator. Denselben Export noch einmal zu importieren, fügt nichts hinzu.",
     openMemory: "Gedächtnis öffnen",
     importMore: "Mehr importieren",
+    cancelImport: "Diesen Import abbrechen",
+    otherOpenTitle: "Hier ist noch ein anderer Import offen",
+    otherOpenText: (name: string) =>
+      `„${name}“ wurde aus einem anderen Fenster oder einer anderen App begonnen. Prüfst du eine andere Datei, bleibt er, wie er ist; brich ihn hier ab, wenn ihn niemand mehr braucht.`,
   },
 });

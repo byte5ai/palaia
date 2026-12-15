@@ -662,8 +662,10 @@ pretend otherwise. What it does ship:
     PowerShell has no `&&`. `install.sh` sets `docker` only when it runs
     that pair as written (name, port, volume and image).
   - `compose`: a `sed -i.bak` that sets both palaia images in
-    `docker-compose.yml` to the offered tag, then `docker compose pull &&
-    docker compose up -d`.
+    `docker-compose.yml` to the offered tag, a check that `docker compose
+    config --images` resolves every palaia image to exactly that tag (a
+    variable or a digest pin stops it before the download), then `docker
+    compose pull && docker compose up -d`.
   - App stores: the store's name; it updates palaia.
   - `unknown`: the update section of the install guide.
 - **`palaia update`** — the compose helper (deliverable #4): edits
@@ -673,7 +675,10 @@ pretend otherwise. What it does ship:
   palaia update --channel stable --file docker-compose.yml
   docker compose pull && docker compose up -d
   ```
-  It never runs that line itself.
+  With `--channel`, the printed line first checks that compose resolves
+  every palaia image to that channel; a file whose palaia image is a
+  variable or carries a digest is refused and left unchanged. It never
+  runs that line itself.
 - **Watchtower.** The image carries
   `com.centurylinklabs.watchtower.enable=true`
   ([label docs](https://containrrr.dev/watchtower/container-selection/))

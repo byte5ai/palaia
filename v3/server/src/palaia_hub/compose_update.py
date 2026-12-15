@@ -64,4 +64,25 @@ def rewrite_compose_channel(
     return text, "already" if matched else "not_found"
 
 
-__all__ = ["DEFAULT_IMAGE", "RewriteOutcome", "rewrite_compose_channel"]
+#: Every ``image:`` value, bare or quoted, one per line.
+_IMAGE_VALUE = re.compile(r"^\s*image:\s*(?P<quote>[\"']?)(?P<value>[^\s\"']+)(?P=quote)\s*(#.*)?$")
+
+
+def other_references(text: str, channel: str, *, image: str = DEFAULT_IMAGE) -> list[str]:
+    """The ``image:`` values for ``image`` that do not name exactly
+    ``image:channel`` (issue #1049): a variable (``palaia:${TAG}``) or a
+    digest (``palaia:stable@sha256:…``) decides the image there, so
+    retagging the file would leave compose starting the version before."""
+    found: list[str] = []
+    for line in text.splitlines():
+        match = _IMAGE_VALUE.match(line)
+        if match is None:
+            continue
+        value = match.group("value")
+        if value.startswith((f"{image}:", f"{image}@", f"{image}$")) or value == image:
+            if value != f"{image}:{channel}":
+                found.append(value)
+    return found
+
+
+__all__ = ["DEFAULT_IMAGE", "RewriteOutcome", "other_references", "rewrite_compose_channel"]
