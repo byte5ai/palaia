@@ -55,11 +55,11 @@ Ask this first, in plain words:
   one that already runs other things is fine. Step 2.
 - **A home NAS** — no NAS app store lists palaia yet (Synology, Umbrel, TrueNAS, CasaOS):
   say so and recommend a rented server (Step 2).
-- **A Raspberry Pi** — a release candidate (`v3/VERSION` with a suffix, like 3.0.0-rc10)
-  has no boot-tested Pi image yet: say so and recommend a rented server (Step 2). From 3.0.0
-  on: Raspberry Pi Imager with `palaia-appliance-v<version>.img.xz` from
-  `https://github.com/byte5ai/palaia/releases/tag/v3.<version>`, then Step 5 at
-  http://palaia.local/.
+- **A Raspberry Pi** (4 or 5) — recommend 64-bit Raspberry Pi OS with Docker, then it is a
+  server that exists (Step 2, Step 3). palaia's card image is **experimental**: it has
+  never been started on a real Pi. Say so; only if they still want it: Raspberry Pi Imager
+  with `palaia-appliance-v<version>.img.xz` from
+  `https://github.com/byte5ai/palaia/releases/tag/v3.<version>`, then Step 5 at http://palaia.local/.
 - **Their own computer** — a quick try, private only. Linux: Step 3. Mac or Windows:
   Docker Desktop, then the two Docker Desktop lines of "Quick start" in `v3/deploy/README.md`,
   as it is, in Terminal or PowerShell; then `http://localhost:8420/` and Step 5.

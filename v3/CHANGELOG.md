@@ -35,6 +35,10 @@ capability a user would notice.
 
 ### Install and update
 
+- **The Raspberry Pi card image is marked experimental.** It has never been
+  started on a real Pi, so the install guide, the setup page and the setup
+  assistant now recommend 64-bit Raspberry Pi OS with Docker on a Pi, and
+  offer the card image only to try it out.
 - **The installer says when it is not sure about firewall rules.** When
   it cannot read older firewall rules, it reports that it is not sure the
   server is new instead of treating it as new. (#1073)

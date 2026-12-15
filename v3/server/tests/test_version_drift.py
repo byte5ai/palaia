@@ -315,6 +315,25 @@ def test_release_notes_exist_for_this_version() -> None:
     )
 
 
+def test_final_release_notes_call_the_pi_image_experimental() -> None:
+    """Owner decision for 3.0.0: the Raspberry Pi card image ships as
+    experimental, since it has never been started on real hardware (#280,
+    #443), and the notes recommend Raspberry Pi OS with Docker until a
+    hardware boot test has passed (RELEASING.md §3). Release candidates'
+    notes are published already; the final release's must say it."""
+    version = _read_version_file()
+    if "-" in version:
+        pytest.skip(f"VERSION {version!r} is a pre-release; RELEASING.md §3 asks it of 3.0.0")
+    notes = (V3_ROOT / "docs" / "release-notes" / f"{version}.md").read_text(encoding="utf-8")
+    paragraphs = [p for p in notes.split("\n\n") if "Raspberry Pi" in p]
+    assert any("experimental" in p.lower() for p in paragraphs), (
+        "the release notes must say the Raspberry Pi card image is experimental"
+    )
+    assert any("Raspberry Pi OS" in p and "Docker" in p for p in paragraphs), (
+        "the release notes must recommend Raspberry Pi OS with Docker on a Pi"
+    )
+
+
 #: Wording that is true only while v3 has no final release. Allowed (not
 #: required) while VERSION is a pre-release; refused once it is not.
 _PRERELEASE_ONLY_WORDING = (
