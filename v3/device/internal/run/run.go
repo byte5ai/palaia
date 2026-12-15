@@ -90,7 +90,11 @@ func (r *Runner) Run(ctx context.Context, args []string) (int, error) {
 	if err != nil {
 		return ExitSetupFailed, &SetupError{err}
 	}
-	env := ChildEnv(os.Environ(), h.URL(), files, cfg.Credentials)
+	env, skipped := ChildEnv(os.Environ(), h.URL(), files, cfg.Credentials)
+	for _, name := range skipped {
+		fmt.Fprintf(r.Stderr, "palaia: %s is not set for this program: palaia needs that variable itself. "+
+			"Give the credential another variable name in your dashboard.\n", name)
+	}
 	if r.BeforeStart != nil {
 		r.BeforeStart(env, files)
 	}

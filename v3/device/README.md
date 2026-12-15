@@ -6,7 +6,8 @@ holding them (SPEC-705, "Programs on a device"; language: ADR-009).
 
 ```
 palaia signin [--hub URL]      sign this device in (browser or one-time code)
-palaia signout                 sign out and remove the device key
+palaia signout [--local]       sign out and remove the device key
+                               (--local: forget the sign-in here only)
 palaia status                  hub, device, granted credentials (never values)
 palaia run -- COMMAND [ARG…]   run a command that can use the credentials
 palaia version
@@ -49,7 +50,18 @@ palaia version
    `HTTPS_PROXY`, `https_proxy`, `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`,
    `CURL_CA_BUNDLE` (roots + CA), `NODE_EXTRA_CA_CERTS` (CA),
    `NODE_USE_ENV_PROXY=1`, and each granted credential's `env` names with
-   their placeholders. On Windows also `CURL_HOME` (next section).
+   their placeholders. On Windows also `CURL_HOME` (next section). A
+   credential's `env` name never replaces one of these, a proxy variable
+   (`HTTP_PROXY`, `ALL_PROXY`, `NO_PROXY`), `SSL_CERT_DIR`, `PATH` or
+   `HOME`, in any case of the name (`run.Reserved`, issue #942): such a
+   name is left out with a notice on stderr.
+
+`palaia signout` says the device is signed out only when the hub no longer
+accepts its key. If the key cannot be read (a locked keychain) or the hub
+cannot be told, nothing changes on the device and the error says so; after
+removing the device in the dashboard, `palaia signout --local` forgets the
+sign-in on the device without the hub (issue #934). Refusal notices on
+stderr name method, host and path, never the query (issue #939).
 6. Passes `SIGINT`, `SIGTERM`, `SIGHUP`, `SIGQUIT`, `SIGUSR1`, `SIGUSR2` on
    to the child (a Ctrl+C typed at the terminal already reaches it, so it is
    not sent twice); on Windows the console delivers Ctrl+C to both. Exits

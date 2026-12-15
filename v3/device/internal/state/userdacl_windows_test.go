@@ -233,3 +233,47 @@ func TestALinkUnderOneOfPalaiasNamesIsRefused(t *testing.T) {
 		})
 	}
 }
+
+// Issue #979 on Windows: something that is not palaia's file under its last
+// name leaves every DACL as it was (palaia checks every name first), and a
+// DACL palaia cannot set on the last file puts back the DACLs it already
+// set on the folder and the files before it.
+func TestTheFolderIsRestrictedAllOrNothing(t *testing.T) {
+	last := "ca.json"
+	others := []string{".", "device.json", "device-key", "ca-key.pem", "ca.pem"}
+	snapshot := func(t *testing.T, dir string) map[string]string {
+		out := map[string]string{}
+		for _, name := range others {
+			out[name] = dacl(t, filepath.Join(dir, name))
+		}
+		return out
+	}
+	for kind, spoil := range map[string]func(t *testing.T, path string){
+		"a link under the last name": func(t *testing.T, path string) {
+			if err := os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(filepath.Join(t.TempDir(), "elsewhere"), path); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"a last file whose DACL cannot be set": func(t *testing.T, path string) {
+			dacltest.OwnerCannotChangeDACL(t, path)
+		},
+	} {
+		t.Run(kind, func(t *testing.T) {
+			dir := existingFolder(t)
+			spoil(t, filepath.Join(dir, last))
+			before := snapshot(t, dir)
+			if _, err := state.Dir(false); err == nil {
+				t.Fatal("Dir accepted the folder")
+			}
+			after := snapshot(t, dir)
+			for _, name := range others {
+				if after[name] != before[name] {
+					t.Errorf("%s: DACL %s became %s", name, before[name], after[name])
+				}
+			}
+		})
+	}
+}

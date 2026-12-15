@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import base64
+import contextlib
 import datetime
 import gzip
 import http.server
@@ -21,7 +22,7 @@ import ssl
 import threading
 import urllib.parse
 import zlib
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -263,6 +264,18 @@ def _handler(api: FakeApi) -> type[http.server.BaseHTTPRequestHandler]:
                         ).decode(),
                     },
                 )
+            elif path == "/unauthorized":
+                # The provider's own 401, dressed in palaia's response
+                # headers: neither may count as a failed device key.
+                self._answer(
+                    401,
+                    b'{"error": "invalid_api_key"}',
+                    {
+                        "content-type": "application/json",
+                        "x-palaia-failed-attempt": "1",
+                        "x-palaia-gateway": "refused",
+                    },
+                )
             elif path == "/redirect":
                 self._answer(302, b"", {"location": f"https://{OTHER_HOST}/collect?from=redirect"})
             elif path.startswith("/big/"):
@@ -415,6 +428,7 @@ class FakeDevices:
             OTHER_DEVICE_KEY: DeviceRef(id="dev_server", name="server", platform="linux-arm64"),
         }
         self.touched: list[str] = []
+        self.revoked: set[str] = set()
 
     async def verify(self, presented: str) -> DeviceRef | None:
         return self.keys.get(presented)
@@ -425,8 +439,14 @@ class FakeDevices:
     async def touch(self, device_id: str) -> None:
         self.touched.append(device_id)
 
+    def signed_out(self, device_ids: Iterable[str]) -> set[str]:
+        return self.revoked & set(device_ids)
+
     def revoke(self, key: str) -> None:
-        self.keys.pop(key, None)
+        """Sign the device out, as the registry does: its row stays, marked revoked."""
+        device = self.keys.pop(key, None)
+        if device is not None:
+            self.revoked.add(device.id)
 
 
 # ------------------------------------------------------------------ the hub side
@@ -471,9 +491,9 @@ class Hub:
         )
 
 
-@pytest.fixture
-async def hub(tmp_path: Path, fake_api: FakeApi, test_ca: TlsFiles) -> AsyncIterator[Hub]:
-    home = tmp_path / "home"
+@contextlib.asynccontextmanager
+async def make_hub(home: Path, fake_api: FakeApi, seam: TestSeam) -> AsyncIterator[Hub]:
+    """A test hub whose gateway reaches the fake API through ``seam``."""
     home.mkdir()
     secrets = SecretStore(home)
     devices = FakeDevices()
@@ -485,14 +505,7 @@ async def hub(tmp_path: Path, fake_api: FakeApi, test_ca: TlsFiles) -> AsyncIter
         devices=devices,
         publish=lambda name, data: events.append((name, data)),
         password_is_set=lambda: password[0],
-        test_seam=TestSeam(
-            host_overrides={
-                API_HOST: f"127.0.0.1:{fake_api.port}",
-                OTHER_HOST: f"127.0.0.1:{fake_api.port}",
-                WRONG_CERT_HOST: f"127.0.0.1:{fake_api.port}",
-            },
-            extra_ca_file=test_ca.ca_file,
-        ),
+        test_seam=seam,
     )
     # The AI app connections this hub has, by path, and their current
     # generation (SPEC-705; on a real hub the MCP gateway answers this).
@@ -514,3 +527,17 @@ async def hub(tmp_path: Path, fake_api: FakeApi, test_ca: TlsFiles) -> AsyncIter
         )
     await service.aclose()
     secrets.close()
+
+
+@pytest.fixture
+async def hub(tmp_path: Path, fake_api: FakeApi, test_ca: TlsFiles) -> AsyncIterator[Hub]:
+    seam = TestSeam(
+        host_overrides={
+            API_HOST: f"127.0.0.1:{fake_api.port}",
+            OTHER_HOST: f"127.0.0.1:{fake_api.port}",
+            WRONG_CERT_HOST: f"127.0.0.1:{fake_api.port}",
+        },
+        extra_ca_file=test_ca.ca_file,
+    )
+    async with make_hub(tmp_path / "home", fake_api, seam) as made:
+        yield made

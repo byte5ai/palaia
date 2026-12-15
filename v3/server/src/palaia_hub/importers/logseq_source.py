@@ -206,24 +206,9 @@ def _references(value: str) -> list[str]:
     return unique(found)
 
 
-#: The most characters of a block's text a block reference shows.
-_LABEL_LIMIT = 60
-
-
-def block_label(text: str) -> str:
-    """What a reference to a block shows of its text: without link brackets,
-    at most :data:`_LABEL_LIMIT` characters."""
-    return re.sub(r"\[\[|\]\]|\||\(\(|\)\)", "", text).strip()[:_LABEL_LIMIT].strip()
-
-
 def anchor_blocks(body: str) -> tuple[str, dict[str, tuple[str, str]]]:
     """Replace each block's ``id:: <uuid>`` line by a ``^<hex>`` anchor on the
-    block's first line; return the new body and ``uuid -> (anchor, label)``.
-
-    Only the label a reference shows (:func:`block_label`) is kept, not the
-    block's text: the import's link index holds every addressable block of
-    the graph while it maps, so a long block per page would otherwise keep
-    the whole graph in memory (rc16 review, #913)."""
+    block's first line; return the new body and ``uuid -> (anchor, text)``."""
     out: list[str] = []
     blocks: dict[str, tuple[str, str]] = {}
     last_bullet: int | None = None
@@ -235,7 +220,7 @@ def anchor_blocks(body: str) -> tuple[str, dict[str, tuple[str, str]]]:
             bullet = _BULLET_RE.match(out[last_bullet])
             text = bullet.group("text").strip() if bullet else out[last_bullet].strip()
             out[last_bullet] = f"{out[last_bullet].rstrip()} ^{anchor}"
-            blocks[uuid] = (anchor, block_label(text))
+            blocks[uuid] = (anchor, text)
             continue
         if _BULLET_RE.match(line):
             last_bullet = len(out)
@@ -388,7 +373,8 @@ class LogseqSource(MarkdownSource):
             found = index.block(match.group("uuid").lower())
             if found is None:
                 return match.group(0)
-            target, anchor, shown = found
+            target, anchor, text = found
+            shown = re.sub(r"\[\[|\]\]|\||\(\(|\)\)", "", text).strip()[:60].strip()
             label = f"|{shown}" if shown else ""
             return f"[[{target.permalink}#^{anchor}{label}]]"
 
