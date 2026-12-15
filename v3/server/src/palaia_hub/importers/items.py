@@ -367,7 +367,10 @@ def parse_json(text: str) -> Any:
         document = json.loads(text)
     except RecursionError:
         raise ValueError(too_deep) from None
-    stack: list[tuple[Any, int]] = [(document, 1)]
+    # Only a list or an object has children; a scalar root (``null``,
+    # ``42``, ``true``, a string) is returned as it is, for the importer to
+    # recognise or refuse (issue #1049).
+    stack: list[tuple[Any, int]] = [(document, 1)] if isinstance(document, (dict, list)) else []
     while stack:
         value, depth = stack.pop()
         if depth > MAX_JSON_DEPTH:
