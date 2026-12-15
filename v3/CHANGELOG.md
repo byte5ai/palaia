@@ -65,6 +65,14 @@ capability a user would notice.
 - **The "Add a device" lines are safe to paste whatever your address
   contains.** The address is quoted for the shell. (#941)
 
+### Credentials and devices
+
+- **Saving who may use a key works after a computer signed out.** A
+  Credentials page opened before a computer was signed out no longer fails
+  to save; the signed-out computer is simply left out. (#953)
+- **Fixed:** without dashboard sign-in, a malformed request to an owner-only
+  page was answered "invalid" instead of "not allowed". (#954)
+
 ## 3.0.0-rc16 — 2026-12-12 (release candidate)
 
 Keep the API keys your AI apps and scripts need in palaia, which adds them

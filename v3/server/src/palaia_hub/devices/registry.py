@@ -45,7 +45,7 @@ import secrets
 import sqlite3
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
@@ -486,6 +486,24 @@ class DeviceRegistry:
                 del self._verified[key]
         return identity
 
+    def signed_out(self, device_ids: Iterable[str]) -> set[str]:
+        """Those of ``device_ids`` that were signed in here once and are signed out now.
+
+        A revoked device keeps its row (without its key), so a grant form
+        that still lists it can be told apart from one naming a device this
+        hub never had (issue #953).
+        """
+        wanted = sorted(set(device_ids))
+        if not wanted:
+            return set()
+        marks = ", ".join("?" for _ in wanted)
+        with self._lock:
+            rows = self._conn.execute(
+                f"SELECT id FROM devices WHERE revoked_at IS NOT NULL AND id IN ({marks})",  # noqa: S608
+                wanted,
+            ).fetchall()
+        return {str(row["id"]) for row in rows}
+
     # -- listing and last use -------------------------------------------------
 
     def list(self) -> list[DeviceInfo]:
@@ -590,6 +608,11 @@ def touch(home: Path, device_id: str) -> None:
     registry_for(home).touch(device_id)
 
 
+def signed_out_devices(home: Path, device_ids: Iterable[str]) -> set[str]:
+    """Those of ``device_ids`` that signed in to this hub once and are signed out now."""
+    return registry_for(home).signed_out(device_ids)
+
+
 __all__ = [
     "DEVICES_RELATIVE_PATH",
     "MAX_PENDING_PER_SOURCE",
@@ -608,6 +631,7 @@ __all__ = [
     "close_registries",
     "list_devices",
     "registry_for",
+    "signed_out_devices",
     "touch",
     "verify_device_key",
 ]

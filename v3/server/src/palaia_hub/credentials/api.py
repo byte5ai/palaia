@@ -33,8 +33,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from ..admin_session import require_owner_session
-from ..security.quiet_validation import QuietValidationRoute
+from ..admin_session import owner_only_route, require_owner_session
 from .models import MAX_SIZE_LIMIT_MB, Credential, Grant, GrantKind, Rule
 from .presets import PRESETS
 from .service import CredentialService, plain_error
@@ -318,7 +317,7 @@ def build_credentials_router(service: CredentialService) -> APIRouter:
     router = APIRouter(
         tags=["credentials"],
         dependencies=[require_owner_session(OWNER_ONLY_DETAIL)],
-        route_class=QuietValidationRoute,
+        route_class=owner_only_route(OWNER_ONLY_DETAIL),
     )
 
     @router.get("/api/credentials", response_model=CredentialsOverview)
