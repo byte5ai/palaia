@@ -570,6 +570,9 @@ def test_the_skill_quotes_the_connect_steps_status_label() -> None:
 #: pages give two ways, "Add custom connector" (11175166, add-unlisted) and
 #: "Custom" then "Web" (11176164), so the steps name both. The help pages
 #: write "Customize > Connectors"; palaia writes the arrow it uses elsewhere.
+#: Issue 718: Spanish, French and Italian as the same two articles name the
+#: labels there (checked 2026-12-15); they name the connectors page only by
+#: its link, not by a menu label, so palaia's steps do the same.
 _CLAUDE_MENU: dict[str, tuple[str, ...]] = {
     "en": (
         "Customize → Connectors",
@@ -586,6 +589,30 @@ _CLAUDE_MENU: dict[str, tuple[str, ...]] = {
         "Benutzerdefiniert → Web",
         "Weiter",
         "Verbinden",
+    ),
+    "es": (
+        "página de conectores",
+        "Añadir",
+        "Añadir conector personalizado",
+        "Personalizado → Web",
+        "Continuar",
+        "Conectar",
+    ),
+    "fr": (
+        "page des connecteurs",
+        "Ajouter",
+        "Ajouter un connecteur personnalisé",
+        "Personnalisé → Web",
+        "Continuer",
+        "Connecter",
+    ),
+    "it": (
+        "pagina dei connettori",
+        "Aggiungi",
+        "Aggiungi connettore personalizzato",
+        "Personalizzato → Web",
+        "Continua",
+        "Connetti",
     ),
 }
 #: Where palaia used to send people; Claude shows no such menu any more.
@@ -1822,18 +1849,23 @@ def _dashboard_places() -> set[str]:
     """Every place the dashboard's menu leads to, as `Area` or `Area › Tab`:
     the menu's items, the tabs of AI apps and Memories, Settings' areas,
     and AI apps' "Manage palaia" card."""
+    # The menu's and the tabs' names are catalog texts (issue 718); the tour
+    # names them in English.
     nav = (WEB_SRC / "shell" / "navConfig.tsx").read_text(encoding="utf-8")
-    areas = set(re.findall(r'label: "([^"]+)"', nav))
+    shell = _web_catalog(WEB_SRC / "shell" / "Shell.messages.ts")["en"]
+    areas = {shell[key] for key in re.findall(r'labelKey: "(\w+)"', nav)}
     assert {"Memories", "AI apps", "Add-ons", "Automations", "Settings"} <= areas, areas
     places = set(areas)
-    for area, path in (
-        ("AI apps", WEB_SRC / "routes" / "AiApps.tsx"),
-        ("Memories", WEB_SRC / "routes" / "Memories.tsx"),
-        ("Settings", WEB_SRC / "routes" / "settings" / "settingsAreas.ts"),
-    ):
-        tabs = re.findall(r'\{ to: "[^"]+", label: "([^"]+)"', path.read_text(encoding="utf-8"))
-        assert tabs, path
+    for area, page in (("AI apps", "AiApps"), ("Memories", "Memories")):
+        source = (WEB_SRC / "routes" / f"{page}.tsx").read_text(encoding="utf-8")
+        texts = _web_catalog(WEB_SRC / "routes" / f"{page}.messages.ts")["en"]
+        tabs = [texts[key] for key in re.findall(r'\{ to: "[^"]+", label: t\.(\w+)', source)]
+        assert tabs, page
         places |= {f"{area} › {tab}" for tab in tabs}
+    areas_source = (WEB_SRC / "routes" / "settings" / "settingsAreas.ts").read_text(encoding="utf-8")
+    tabs = re.findall(r'\{ to: "[^"]+", label: "([^"]+)"', areas_source)
+    assert tabs, "settingsAreas.ts"
+    places |= {f"Settings › {tab}" for tab in tabs}
     card = (WEB_SRC / "routes" / "ManagePalaiaCard.tsx").read_text(encoding="utf-8")
     assert 'title="Manage palaia"' in card
     places.add("AI apps › Manage palaia")
@@ -1964,7 +1996,7 @@ def test_the_last_question_hands_over_to_the_hubs_migration_guide() -> None:
     phrases = {
         lang: texts["migratePhrase"] for lang, texts in _web_catalog(_ONBOARDING_TEXTS).items()
     }
-    assert set(phrases) == {"en", "de"}, phrases
+    assert set(phrases) == {"en", "de", "es", "fr", "it"}, phrases
     for lang, phrase in phrases.items():
         assert phrase in hub.instructions, (
             f"the hub's instructions do not name the {lang!r} sentence {phrase!r}, so a new "

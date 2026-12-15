@@ -3,11 +3,13 @@ import { NavLink } from "react-router-dom";
 
 import { api } from "../lib/api/client";
 import type { HubHealth } from "../lib/health";
-import { type HubMode, MODE_LABEL } from "../lib/mode";
+import { useLocale, useMessages } from "../lib/i18n";
+import { type HubMode, modeLabel } from "../lib/mode";
 import { paletteShortcut } from "../lib/palette";
 import { __version__ } from "../version";
 import { PalaiaMark, SearchIcon } from "./icons";
 import { NAV_ITEMS, type NavItemConfig, SETTINGS_ITEM } from "./navConfig";
+import { shellMessages } from "./Shell.messages";
 
 const TONE_DOT: Record<HubHealth["tone"], string> = {
   ok: "dot--ok",
@@ -18,19 +20,21 @@ const TONE_DOT: Record<HubHealth["tone"], string> = {
 };
 
 function NavItem({ item, count, onNavigate }: { item: NavItemConfig; count?: number; onNavigate?: () => void }) {
+  const t = useMessages(shellMessages);
   const Icon = item.icon;
+  const label = t[item.labelKey];
   return (
     <NavLink
       to={item.path}
       end={item.end}
-      title={item.label}
+      title={label}
       onClick={onNavigate}
       className={({ isActive }) => ["nav__item", isActive ? "nav__item--on" : ""].filter(Boolean).join(" ")}
     >
       <Icon className="icon" />
-      <span className="nav__label">{item.label}</span>
+      <span className="nav__label">{label}</span>
       {count ? (
-        <span className="nav__count" aria-label={`${count} new`}>
+        <span className="nav__count" aria-label={t.newCount(count)}>
           {count}
         </span>
       ) : null}
@@ -40,8 +44,9 @@ function NavItem({ item, count, onNavigate }: { item: NavItemConfig; count?: num
 
 /** The wordmark: the palaia star and "palaia" in Days One. */
 export function Brand({ onNavigate }: { onNavigate?: () => void }) {
+  const t = useMessages(shellMessages);
   return (
-    <NavLink className="brand" to="/" aria-label="palaia, Overview" onClick={onNavigate}>
+    <NavLink className="brand" to="/" aria-label={t.brandLabel} onClick={onNavigate}>
       <PalaiaMark className="brand__mark" />
       <span className="brand__name">palaia</span>
     </NavLink>
@@ -79,6 +84,8 @@ export function Sidebar({
   onSearch?: () => void;
   id?: string;
 }) {
+  const t = useMessages(shellMessages);
+  const locale = useLocale();
   // SPEC-501 #5: the hub's release channel next to the build's version.
   // Quiet failure: the line is just shorter.
   const [channel, setChannel] = useState<string | null>(null);
@@ -95,14 +102,14 @@ export function Sidebar({
     };
   }, []);
 
-  const statusText = [health.label, health.tone === "ok" || health.tone === "warn" ? (mode ? MODE_LABEL[mode] : null) : null]
+  const statusText = [health.label, health.tone === "ok" || health.tone === "warn" ? (mode ? modeLabel(mode, locale) : null) : null]
     .filter(Boolean)
     .join(" · ");
 
   const shortcut = paletteShortcut();
 
   return (
-    <aside className="sidebar" id={id} aria-label="Main">
+    <aside className="sidebar" id={id} aria-label={t.mainLabel}>
       <div className="sidebar__top">
         <Brand onNavigate={onNavigate} />
         {topEnd}
@@ -111,18 +118,18 @@ export function Sidebar({
         <button
           type="button"
           className="sidebar__search"
-          title="Search or jump to"
-          aria-label="Search or jump to"
+          title={t.searchOrJump}
+          aria-label={t.searchOrJump}
           aria-keyshortcuts={shortcut.aria}
           aria-haspopup="dialog"
           onClick={onSearch}
         >
           <SearchIcon className="icon icon--sm" />
-          <span className="sidebar__search-label">Search</span>
+          <span className="sidebar__search-label">{t.search}</span>
           <kbd className="kbd">{shortcut.label}</kbd>
         </button>
       ) : null}
-      <nav className="nav" aria-label="Primary">
+      <nav className="nav" aria-label={t.primaryLabel}>
         {NAV_ITEMS.map((item) => (
           <NavItem
             key={item.path}
@@ -150,11 +157,11 @@ export function Sidebar({
         </div>
         {signedInAs && onSignOut ? (
           <div className="sidebar__user">
-            <span className="grow" title={`Signed in as ${signedInAs}`}>
+            <span className="grow" title={t.signedInAs(signedInAs)}>
               {signedInAs}
             </span>
             <button type="button" className="btn btn--plain btn--sm" onClick={onSignOut}>
-              Sign out
+              {t.signOut}
             </button>
           </div>
         ) : null}

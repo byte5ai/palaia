@@ -17,4 +17,28 @@ export const errorMessages = defineMessages("errors", {
       `palaia hat mit einem unerwarteten Fehler geantwortet (Status ${status}). ` +
       "Versuch es noch einmal; wenn es wieder passiert, starte palaia neu.",
   },
+  es: {
+    unreachable:
+      "No se puede acceder a palaia. Comprueba que sigue en marcha y que este navegador está " +
+      "en la dirección que se mostró al instalar; luego vuelve a intentarlo.",
+    unexpected: (status: number) =>
+      `palaia respondió con un error inesperado (estado ${status}). ` +
+      "Vuelve a intentarlo; si sigue pasando, reinicia palaia.",
+  },
+  fr: {
+    unreachable:
+      "palaia est injoignable. Vérifie qu'il tourne toujours et que ce navigateur est sur " +
+      "l'adresse affichée lors de l'installation, puis réessaie.",
+    unexpected: (status: number) =>
+      `palaia a répondu par une erreur inattendue (statut ${status}). ` +
+      "Réessaie ; si cela continue, redémarre palaia.",
+  },
+  it: {
+    unreachable:
+      "palaia non è raggiungibile. Controlla che sia ancora in esecuzione e che questo browser " +
+      "sia all'indirizzo mostrato durante l'installazione, poi riprova.",
+    unexpected: (status: number) =>
+      `palaia ha risposto con un errore imprevisto (stato ${status}). ` +
+      "Riprova; se succede ancora, riavvia palaia.",
+  },
 });

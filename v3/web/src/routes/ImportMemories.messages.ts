@@ -1,5 +1,5 @@
 /**
- * Memories › Import (issue 739), in English and German — see `lib/i18n.ts`.
+ * Memories › Import (issue 739), in English, German, Spanish, French and Italian — see `lib/i18n.ts`.
  * Reasons and errors the hub sends stay in its English.
  */
 import { defineMessages } from "../lib/i18n";
@@ -139,5 +139,206 @@ export const importMessages = defineMessages("importMemories", {
       "Notizen liegen im Ordner imported/, Einträge im Eingang warten auf den Kurator. Denselben Export noch einmal zu importieren, fügt nichts hinzu.",
     openMemory: "Gedächtnis öffnen",
     importMore: "Mehr importieren",
+  },
+  es: {
+    title: "Importar memoria",
+    description:
+      "Trae lo que recuerda otra herramienta: elige su exportación, comprueba qué haría palaia y luego importa. palaia importa por su cuenta: puedes cerrar esta página.",
+    back: "Memorias",
+    loading: "Cargando…",
+    loadErrorTitle: "No se pudieron cargar las opciones de importación",
+    loadErrorText: "palaia no devolvió sus memorias ni sus fuentes de importación.",
+    noMemoryTitle: "No hay ninguna memoria donde importar",
+    noMemoryText: "Crea primero una memoria y vuelve aquí.",
+    memoryLabel: "Memoria",
+    memoryHint: "Aquí van las notas importadas. Lo que ya contiene no cambia.",
+    sourceLabel: "Procede de",
+    sourceAuto: "Detectar automáticamente",
+    sourceHint: "palaia reconoce la exportación por sus archivos. Elige la herramienta si no lo consigue.",
+    fileLabel: "Archivo de exportación",
+    fileHint: (max: string) =>
+      `Un .zip de la carpeta exportada, o un archivo de exportación (por ejemplo un .enex de Evernote), de hasta ${max}.`,
+    tooBig: (size: string, max: string) =>
+      `Este archivo pesa ${size} y supera el límite de ${max}. Divide la exportación en varios archivos ` +
+      `e impórtalos uno tras otro: los archivos ya importados se omiten.`,
+    uploading: (sent: string, total: string) => `Subiendo… ${sent} de ${total}`,
+    uploadCutTitle: "Se interrumpió una subida",
+    uploadCutText: (name: string, sent: string, total: string) =>
+      `Llegaron ${sent} de ${total} de «${name}». Elige de nuevo el mismo archivo y comprueba: la subida continúa donde se quedó.`,
+    runningTitle: (memory: string) => `Importando en «${memory}»`,
+    runningText:
+      "palaia importa por su cuenta: puedes cerrar esta página y recibirás una notificación cuando termine.",
+    failedTitle: "La importación se detuvo",
+    failedText: (reason: string) =>
+      `${reason} Lo ya importado se conserva. «Continuar» sigue donde se quedó.`,
+    continueButton: "Continuar",
+    reportTitle: "Lo que hizo la importación",
+    moreRows: (n: number) => (n === 1 ? "… y 1 más." : `… y ${n} más.`),
+    check: "Comprobar",
+    checking: "Comprobando…",
+    ambiguousTitle: "¿De qué herramienta procede?",
+    ambiguousText: (names: string) =>
+      `Estos archivos podrían proceder de más de una herramienta: ${names}. Elige la correcta en «Procede de» y comprueba de nuevo.`,
+    errorTitle: "No ha funcionado",
+    pollProblemTitle: "palaia no ha respondido ahora mismo",
+    pollProblemText: (reason: string) =>
+      `${reason} La importación sigue en el servidor de palaia; esta página vuelve a preguntar cada segundo.`,
+    previewTitle: "Lo que haría una importación",
+    summary: (memory: string, source: string) => `En «${memory}», leído como ${source}.`,
+    recognised: " (reconocido por sus archivos)",
+    newNotes: "Notas nuevas",
+    newCaptures: "Elementos de la bandeja por revisar",
+    alreadyImported: "Importado antes",
+    notImported: "No se puede importar",
+    capturesHint:
+      "Los elementos de la bandeja son cosas que nadie ha revisado aún. El curador las archiva o te pregunta.",
+    skippedTitle: "No importado",
+    fileColumn: "Archivo",
+    reasonColumn: "Motivo",
+    createdList: "Lo que se crea",
+    importButton: (n: number) => (n === 1 ? "Importar 1 elemento" : `Importar ${n} elementos`),
+    nothingNew: "No hay nada nuevo que importar: todos los archivos se importaron antes o no se pueden importar.",
+    importing: "Importando…",
+    importingProgress: (done: number, total: number) => `Importando… ${done} de ${total}`,
+    doneTitle: (n: number, memory: string) =>
+      n === 1 ? `1 elemento importado en «${memory}»` : `${n} elementos importados en «${memory}»`,
+    doneText:
+      "Las notas están en la carpeta imported/, los elementos de la bandeja esperan al curador. Importar de nuevo la misma exportación no añade nada.",
+    openMemory: "Abrir la memoria",
+    importMore: "Importar más",
+  },
+  fr: {
+    title: "Importer une mémoire",
+    description:
+      "Récupère ce qu'un autre outil a gardé en mémoire : choisis son export, vérifie ce que palaia ferait, puis importe. palaia importe tout seul : tu peux fermer cette page.",
+    back: "Mémoires",
+    loading: "Chargement…",
+    loadErrorTitle: "Impossible de charger les options d'import",
+    loadErrorText: "palaia n'a pas renvoyé ses mémoires ni ses sources d'import.",
+    noMemoryTitle: "Aucune mémoire où importer",
+    noMemoryText: "Crée d'abord une mémoire, puis reviens ici.",
+    memoryLabel: "Mémoire",
+    memoryHint: "C'est ici que vont les notes importées. Ce qu'elle contient déjà ne change pas.",
+    sourceLabel: "Provient de",
+    sourceAuto: "Détecter automatiquement",
+    sourceHint: "palaia reconnaît l'export à ses fichiers. Choisis l'outil s'il n'y arrive pas.",
+    fileLabel: "Fichier d'export",
+    fileHint: (max: string) =>
+      `Un .zip du dossier exporté, ou un fichier d'export (par exemple un .enex d'Evernote), jusqu'à ${max}.`,
+    tooBig: (size: string, max: string) =>
+      `Ce fichier fait ${size}, au-delà de la limite de ${max}. Découpe l'export en plusieurs fichiers ` +
+      `et importe-les l'un après l'autre : les fichiers déjà importés sont ignorés.`,
+    uploading: (sent: string, total: string) => `Envoi en cours… ${sent} sur ${total}`,
+    uploadCutTitle: "Un envoi a été interrompu",
+    uploadCutText: (name: string, sent: string, total: string) =>
+      `${sent} sur ${total} de « ${name} » sont arrivés. Choisis à nouveau le même fichier et vérifie : l'envoi reprend là où il s'est arrêté.`,
+    runningTitle: (memory: string) => `Import dans « ${memory} »`,
+    runningText:
+      "palaia importe tout seul : tu peux fermer cette page et tu recevras une notification quand c'est terminé.",
+    failedTitle: "L'import s'est arrêté",
+    failedText: (reason: string) =>
+      `${reason} Ce qui a déjà été importé reste. « Continuer » reprend là où il s'est arrêté.`,
+    continueButton: "Continuer",
+    reportTitle: "Ce que l'import a fait",
+    moreRows: (n: number) => (n <= 1 ? "… et 1 de plus." : `… et ${n} de plus.`),
+    check: "Vérifier",
+    checking: "Vérification…",
+    ambiguousTitle: "De quel outil cela provient-il ?",
+    ambiguousText: (names: string) =>
+      `Ces fichiers peuvent provenir de plusieurs outils : ${names}. Choisis le bon sous « Provient de » et vérifie à nouveau.`,
+    errorTitle: "Ça n'a pas marché",
+    pollProblemTitle: "palaia n'a pas répondu à l'instant",
+    pollProblemText: (reason: string) =>
+      `${reason} L'import continue sur le serveur palaia ; cette page redemande chaque seconde.`,
+    previewTitle: "Ce qu'un import ferait",
+    summary: (memory: string, source: string) => `Dans « ${memory} », lu comme ${source}.`,
+    recognised: " (reconnu à ses fichiers)",
+    newNotes: "Nouvelles notes",
+    newCaptures: "Éléments de la boîte de réception à vérifier",
+    alreadyImported: "Déjà importé",
+    notImported: "Impossible à importer",
+    capturesHint:
+      "Les éléments de la boîte de réception sont des choses que personne n'a encore vérifiées. Le curateur les classe ou te demande.",
+    skippedTitle: "Non importé",
+    fileColumn: "Fichier",
+    reasonColumn: "Raison",
+    createdList: "Ce qui sera créé",
+    importButton: (n: number) => (n <= 1 ? `Importer ${n} élément` : `Importer ${n} éléments`),
+    nothingNew: "Rien de nouveau à importer : chaque fichier a déjà été importé ou ne peut pas l'être.",
+    importing: "Import en cours…",
+    importingProgress: (done: number, total: number) => `Import en cours… ${done} sur ${total}`,
+    doneTitle: (n: number, memory: string) =>
+      n <= 1 ? `${n} élément importé dans « ${memory} »` : `${n} éléments importés dans « ${memory} »`,
+    doneText:
+      "Les notes sont dans le dossier imported/, les éléments de la boîte de réception attendent le curateur. Réimporter le même export n'ajoute rien.",
+    openMemory: "Ouvrir la mémoire",
+    importMore: "Importer d'autres éléments",
+  },
+  it: {
+    title: "Importa memoria",
+    description:
+      "Porta qui ciò che un altro strumento ricorda: scegli la sua esportazione, controlla cosa farebbe palaia, poi importa. palaia importa da sola: puoi chiudere questa pagina.",
+    back: "Memorie",
+    loading: "Caricamento…",
+    loadErrorTitle: "Impossibile caricare le opzioni di importazione",
+    loadErrorText: "palaia non ha restituito le sue memorie e le fonti di importazione.",
+    noMemoryTitle: "Nessuna memoria in cui importare",
+    noMemoryText: "Crea prima una memoria, poi torna qui.",
+    memoryLabel: "Memoria",
+    memoryHint: "Qui finiscono le note importate. Ciò che contiene già non cambia.",
+    sourceLabel: "Proviene da",
+    sourceAuto: "Rileva automaticamente",
+    sourceHint: "palaia riconosce l'esportazione dai suoi file. Scegli lo strumento se non ci riesce.",
+    fileLabel: "File di esportazione",
+    fileHint: (max: string) =>
+      `Uno .zip della cartella esportata, oppure un file di esportazione (ad esempio un .enex di Evernote), fino a ${max}.`,
+    tooBig: (size: string, max: string) =>
+      `Questo file è di ${size}, oltre il limite di ${max}. Dividi l'esportazione in più file ` +
+      `e importali uno dopo l'altro: i file già importati vengono saltati.`,
+    uploading: (sent: string, total: string) => `Caricamento… ${sent} di ${total}`,
+    uploadCutTitle: "Un caricamento è stato interrotto",
+    uploadCutText: (name: string, sent: string, total: string) =>
+      `Sono arrivati ${sent} di ${total} di «${name}». Scegli di nuovo lo stesso file e controlla: il caricamento riprende da dove si era fermato.`,
+    runningTitle: (memory: string) => `Importazione in «${memory}»`,
+    runningText:
+      "palaia importa da sola: puoi chiudere questa pagina e riceverai una notifica quando ha finito.",
+    failedTitle: "L'importazione si è fermata",
+    failedText: (reason: string) =>
+      `${reason} Ciò che è già stato importato resta. «Continua» riprende da dove si era fermata.`,
+    continueButton: "Continua",
+    reportTitle: "Cosa ha fatto l'importazione",
+    moreRows: (n: number) => (n === 1 ? "… e 1 altro." : `… e altri ${n}.`),
+    check: "Controlla",
+    checking: "Controllo…",
+    ambiguousTitle: "Da quale strumento proviene?",
+    ambiguousText: (names: string) =>
+      `Questi file potrebbero provenire da più di uno strumento: ${names}. Scegli quello giusto sotto «Proviene da» e controlla di nuovo.`,
+    errorTitle: "Non ha funzionato",
+    pollProblemTitle: "palaia non ha risposto proprio ora",
+    pollProblemText: (reason: string) =>
+      `${reason} L'importazione continua sul server palaia; questa pagina richiede lo stato ogni secondo.`,
+    previewTitle: "Cosa farebbe un'importazione",
+    summary: (memory: string, source: string) => `In «${memory}», letto come ${source}.`,
+    recognised: " (riconosciuto dai suoi file)",
+    newNotes: "Note nuove",
+    newCaptures: "Elementi della posta in arrivo da controllare",
+    alreadyImported: "Già importato",
+    notImported: "Non importabile",
+    capturesHint:
+      "Gli elementi della posta in arrivo sono cose che nessuno ha ancora controllato. Il curatore le archivia o ti chiede.",
+    skippedTitle: "Non importato",
+    fileColumn: "File",
+    reasonColumn: "Motivo",
+    createdList: "Cosa viene creato",
+    importButton: (n: number) => (n === 1 ? "Importa 1 elemento" : `Importa ${n} elementi`),
+    nothingNew: "Niente di nuovo da importare: ogni file è già stato importato oppure non è importabile.",
+    importing: "Importazione…",
+    importingProgress: (done: number, total: number) => `Importazione… ${done} di ${total}`,
+    doneTitle: (n: number, memory: string) =>
+      n === 1 ? `1 elemento importato in «${memory}»` : `${n} elementi importati in «${memory}»`,
+    doneText:
+      "Le note sono nella cartella imported/, gli elementi della posta in arrivo aspettano il curatore. Importare di nuovo la stessa esportazione non aggiunge nulla.",
+    openMemory: "Apri la memoria",
+    importMore: "Importa altro",
   },
 });
