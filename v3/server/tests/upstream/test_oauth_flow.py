@@ -10,6 +10,10 @@ match. A sign-in that succeeds against it therefore proves palaia sent them.
 
 from __future__ import annotations
 
+import asyncio
+import base64
+import logging
+import sqlite3
 import time
 from collections.abc import AsyncIterator, Callable
 from dataclasses import replace
@@ -25,7 +29,10 @@ from palaia_hub.upstream.models import UpstreamConfig, UpstreamOAuthConfig
 from palaia_hub.upstream.oauth import (
     ADDRESS_CHANGED_DETAIL,
     LOOPBACK_REDIRECT_URI,
+    Confirmed,
+    SignInChangedError,
     SignInNeededError,
+    SignInUnavailableError,
     UnknownSignInError,
     UpstreamOAuth,
 )
@@ -200,7 +207,7 @@ async def test_a_state_is_used_once_and_an_unknown_one_is_refused(
     with pytest.raises(UnknownSignInError):
         await oauth.complete_pasted(KEY, landing)
     with pytest.raises(UnknownSignInError):
-        await oauth.complete_callback({"state": "made-up", "code": "x"})
+        await oauth.complete_callback([("state", "made-up"), ("code", "x")])
     assert len(fixture.token_requests) == 1
 
 
@@ -242,7 +249,7 @@ async def test_a_loopback_sign_in_cannot_end_on_the_https_callback(
     started = await oauth.start(KEY, fixture.mcp_url, scopes=[READ_SCOPE])
     landing = await fixture.browser(started.authorization_url)
     with pytest.raises(UnknownSignInError):
-        await oauth.complete_callback(query_of(landing))
+        await oauth.complete_callback(list(query_of(landing).items()))
     assert fixture.token_requests == []
 
 
@@ -363,7 +370,7 @@ async def test_the_dashboards_https_address_is_the_redirect_when_it_has_one(
     assert fixture.registrations[0]["redirect_uris"] == [redirect]
     assert fixture.registrations[0]["application_type"] == "web"
     landing = await fixture.browser(started.authorization_url)
-    assert await oauth.complete_callback(query_of(landing)) == KEY
+    assert await oauth.complete_callback(list(query_of(landing).items())) == KEY
 
 
 async def test_removing_the_server_forgets_its_sign_in(
@@ -570,3 +577,258 @@ async def test_a_renewal_finishing_after_a_sign_out_does_not_bring_the_tokens_ba
         await oauth.access_token(KEY)
     assert not oauth.is_signed_in(KEY)
     assert oauth.state(KEY).detail == "Signed out."
+
+
+# ------------------------------------------------- issue #1044 (rc17 review)
+
+
+async def test_a_client_or_sign_in_for_another_issuer_than_confirmed_keeps_and_sends_nothing(
+    oauth: UpstreamOAuth, fixture: OAuthFixture, secret_store: SecretStore
+) -> None:
+    """The dashboard showed one issuer; discovery at save or start now names
+    another. Its client secret must not be kept for, or sent to, that one."""
+    fixture.clients["owner-client"] = [LOOPBACK_REDIRECT_URI]
+    fixture.confidential["owner-client"] = "owner-secret"
+    elsewhere = Confirmed(issuer="https://shown.example", resource=fixture.mcp_url)
+    with pytest.raises(SignInChangedError, match="check the sign-in again"):
+        await oauth.set_client(
+            KEY,
+            fixture.mcp_url,
+            client_id="owner-client",
+            client_secret="owner-secret",
+            confirmed=elsewhere,
+        )
+    assert secret_store.oauth_issuers(KEY, "client") == []
+
+    other_resource = Confirmed(issuer=fixture.issuer, resource=fixture.mcp_url + "/other")
+    with pytest.raises(SignInChangedError):
+        await oauth.start(KEY, fixture.mcp_url, scopes=[READ_SCOPE], confirmed=other_resource)
+    assert fixture.registrations == []
+    assert fixture.authorize_requests == []
+    assert secret_store.oauth_issuers(KEY, "client") == []
+
+    # What the owner saw is what is used.
+    seen = Confirmed(issuer=fixture.issuer, resource=fixture.mcp_url)
+    await oauth.set_client(
+        KEY, fixture.mcp_url, client_id="owner-client", client_secret="owner-secret", confirmed=seen
+    )
+    started = await oauth.start(KEY, fixture.mcp_url, scopes=[READ_SCOPE], confirmed=seen)
+    landing = await fixture.browser(started.authorization_url)
+    assert await oauth.complete_pasted(KEY, landing) == KEY
+
+
+def _ends_sign_ins(oauth: UpstreamOAuth, how: str, fixture: OAuthFixture) -> Any:
+    if how == "sign_out":
+        return oauth.sign_out(KEY)
+    if how == "remove_clients":
+        return oauth.remove_clients(KEY)
+    return oauth.address_changed(KEY)
+
+
+@pytest.mark.parametrize("how", ["sign_out", "remove_clients", "address_changed"])
+async def test_ending_a_sign_in_ends_the_one_pending_and_the_one_finishing(
+    oauth: UpstreamOAuth,
+    fixture: OAuthFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    how: str,
+) -> None:
+    started = await oauth.start(KEY, fixture.mcp_url, scopes=[READ_SCOPE])
+    landing = await fixture.browser(started.authorization_url)
+    _ends_sign_ins(oauth, how, fixture)
+    with pytest.raises(UnknownSignInError):
+        await oauth.complete_pasted(KEY, landing)
+    assert not oauth.is_signed_in(KEY)
+
+    # The same while its code exchange is under way.
+    started = await oauth.start(KEY, fixture.mcp_url, scopes=[READ_SCOPE])
+    landing = await fixture.browser(started.authorization_url)
+    real_exchange = oauth_module.exchange_code
+
+    async def ended_meanwhile(*args: Any, **kwargs: Any) -> Any:
+        tokens = await real_exchange(*args, **kwargs)
+        _ends_sign_ins(oauth, how, fixture)
+        return tokens
+
+    monkeypatch.setattr(oauth_module, "exchange_code", ended_meanwhile)
+    with pytest.raises(UnknownSignInError, match="ended while it finished"):
+        await oauth.complete_pasted(KEY, landing)
+    assert not oauth.is_signed_in(KEY)
+
+
+async def test_a_new_client_ends_the_sign_ins_started_with_the_old_one(
+    oauth: UpstreamOAuth, fixture: OAuthFixture
+) -> None:
+    started = await oauth.start(KEY, fixture.mcp_url, scopes=[READ_SCOPE])
+    landing = await fixture.browser(started.authorization_url)
+    fixture.clients["owner-client"] = [LOOPBACK_REDIRECT_URI]
+    await oauth.set_client(KEY, fixture.mcp_url, client_id="owner-client", client_secret=None)
+    with pytest.raises(UnknownSignInError):
+        await oauth.complete_pasted(KEY, landing)
+    assert fixture.token_requests == []
+
+
+async def test_requests_waiting_for_a_renewal_share_it_and_its_failure(
+    oauth: UpstreamOAuth, fixture: OAuthFixture, clock: Clock
+) -> None:
+    await _sign_in(oauth, fixture)
+    clock.offset = 7200
+    fixture.refresh_answer = (503, {"error": "temporarily_unavailable"})
+    results = await asyncio.gather(
+        *(oauth.access_token(KEY) for _ in range(5)), return_exceptions=True
+    )
+    assert all(isinstance(r, SignInUnavailableError) for r in results), results
+    refreshes = [r for r in fixture.token_requests if r["grant_type"] == "refresh_token"]
+    assert len(refreshes) == 1
+    assert oauth.is_signed_in(KEY)  # an unreachable server keeps the sign-in
+
+    fixture.refresh_answer = None
+    tokens = await asyncio.gather(*(oauth.access_token(KEY) for _ in range(5)))
+    assert len(set(tokens)) == 1
+    refreshes = [r for r in fixture.token_requests if r["grant_type"] == "refresh_token"]
+    assert len(refreshes) == 2
+
+
+async def test_the_renewal_deadline_counts_from_when_a_request_begins_to_wait(
+    oauth: UpstreamOAuth,
+    fixture: OAuthFixture,
+    clock: Clock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A token address that hangs: every waiting request gives up within its
+    own deadline, not one deadline after another."""
+    await _sign_in(oauth, fixture)
+    clock.offset = 7200
+    monkeypatch.setattr(oauth_module, "RENEWAL_DEADLINE", 0.5)
+    fixture.token_delay = 3.0
+    began = time.monotonic()
+    results = await asyncio.gather(
+        *(oauth.access_token(KEY) for _ in range(4)), return_exceptions=True
+    )
+    assert time.monotonic() - began < 1.5
+    assert all(isinstance(r, SignInUnavailableError) for r in results), results
+    refreshes = [r for r in fixture.token_requests if r["grant_type"] == "refresh_token"]
+    assert len(refreshes) == 1
+
+
+async def test_a_short_lived_token_without_a_refresh_token_is_used_until_it_expires(
+    oauth: UpstreamOAuth, fixture: OAuthFixture, clock: Clock
+) -> None:
+    fixture.issue_refresh = False
+    fixture.expires_in = 30
+    await _sign_in(oauth, fixture)
+    [sent] = await _sent_with_sign_in(oauth, fixture.mcp_url)
+    assert sent.headers["authorization"].startswith("Bearer ")
+    assert oauth.is_signed_in(KEY)
+    clock.offset = 31
+    with pytest.raises(SignInNeededError):
+        await oauth.access_token(KEY)
+    assert oauth.state(KEY).state == "sign_in_needed"
+
+
+async def test_a_failed_new_sign_in_keeps_the_one_that_worked(
+    oauth: UpstreamOAuth, fixture: OAuthFixture, secret_store: SecretStore
+) -> None:
+    await _sign_in(oauth, fixture)
+    before = oauth._load(KEY)  # noqa: SLF001
+    assert before is not None
+    # The disk refuses the next write of tokens, after the delete has run.
+    secret_store._conn.execute(  # noqa: SLF001 - a write failure is what is tested
+        "CREATE TRIGGER fail_tokens BEFORE INSERT ON upstream_oauth "
+        "WHEN NEW.record = 'tokens' BEGIN SELECT RAISE(ABORT, 'disk full'); END"
+    )
+    with pytest.raises(sqlite3.Error):
+        await _sign_in(oauth, fixture)
+    after = oauth._load(KEY)  # noqa: SLF001
+    assert after is not None
+    assert after.tokens.access_token == before.tokens.access_token
+
+
+@pytest.mark.parametrize("repeated", ["code", "iss", "state"])
+async def test_an_answer_with_a_repeated_value_uses_its_state_up(
+    oauth: UpstreamOAuth, fixture: OAuthFixture, repeated: str
+) -> None:
+    started = await oauth.start(KEY, fixture.mcp_url, scopes=[READ_SCOPE])
+    landing = await fixture.browser(started.authorization_url)
+    params = query_of(landing)
+    with pytest.raises(AuthorizationResponseError, match="twice"):
+        await oauth.complete_pasted(KEY, f"{landing}&{repeated}={params[repeated]}x")
+    with pytest.raises(UnknownSignInError):
+        await oauth.complete_pasted(KEY, landing)
+    assert fixture.token_requests == []
+
+
+async def test_a_callback_with_a_repeated_value_uses_its_state_up(
+    secret_store: SecretStore, fixture: OAuthFixture
+) -> None:
+    oauth = UpstreamOAuth(secret_store, https_base=lambda: "https://hub.example")
+    started = await oauth.start(KEY, fixture.mcp_url, scopes=[READ_SCOPE])
+    pairs = list(query_of(await fixture.browser(started.authorization_url)).items())
+    with pytest.raises(AuthorizationResponseError, match="twice"):
+        await oauth.complete_callback([*pairs, ("code", "another")])
+    with pytest.raises(UnknownSignInError):
+        await oauth.complete_callback(pairs)
+    assert fixture.token_requests == []
+
+
+async def test_a_refused_renewal_shows_and_logs_no_text_of_the_server(
+    oauth: UpstreamOAuth,
+    fixture: OAuthFixture,
+    clock: Clock,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A provider may reflect what palaia sent in its ``error``: only a
+    known OAuth error code is repeated, anything else becomes the status."""
+    caplog.set_level(logging.DEBUG)
+    await _sign_in(oauth, fixture)
+    clock.offset = 7200
+    reflected = "reflected-value-4711"
+    fixture.refresh_answer = (400, {"error": reflected, "error_description": reflected})
+    with pytest.raises(SignInNeededError) as caught:
+        await oauth.access_token(KEY)
+    state = oauth.state(KEY)
+    assert state.state == "sign_in_needed"
+    assert "(400)" in state.detail
+    for text in (str(caught.value), state.detail, caplog.text):
+        assert reflected not in text
+
+    await _sign_in(oauth, fixture)
+    clock.offset = 14400
+    fixture.refresh_answer = (400, {"error": "invalid_grant"})
+    with pytest.raises(SignInNeededError, match="invalid_grant"):
+        await oauth.access_token(KEY)
+
+
+async def test_client_secret_basic_form_encodes_the_client_id_and_secret(
+    oauth: UpstreamOAuth, fixture: OAuthFixture
+) -> None:
+    """RFC 6749 section 2.3.1: a client ID with a colon stays one value."""
+    client_id, secret = "palaia:hub one", "p@ss:word+&%"
+    fixture.clients[client_id] = [LOOPBACK_REDIRECT_URI]
+    fixture.confidential[client_id] = secret
+    await oauth.set_client(KEY, fixture.mcp_url, client_id=client_id, client_secret=secret)
+    await _sign_in(oauth, fixture)
+    assert oauth.state(KEY).state == "signed_in"
+    header = fixture.token_auth_headers[0]
+    assert header is not None
+    assert base64.b64decode(header[6:]).decode() == "palaia%3Ahub+one:p%40ss%3Aword%2B%26%25"
+
+
+async def test_insufficient_scope_on_the_retry_after_a_renewal_asks_the_owner(
+    oauth: UpstreamOAuth, fixture: OAuthFixture
+) -> None:
+    await _sign_in(oauth, fixture, scopes=[READ_SCOPE])
+    fixture.expire_access_tokens()  # the server refuses the token: 401, renewal, retry
+    call = {
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "tools/call",
+        "params": {"name": "write_note", "arguments": {"text": "hi"}},
+    }
+    async with httpx.AsyncClient(auth=oauth.auth(KEY)) as client:
+        answer = await client.post(fixture.mcp_url, json=call)
+    assert answer.status_code == 403
+    refreshes = [r for r in fixture.token_requests if r["grant_type"] == "refresh_token"]
+    assert len(refreshes) == 1
+    state = oauth.state(KEY)
+    assert state.state == "step_up_needed"
+    assert state.step_up_scopes == (WRITE_SCOPE,)

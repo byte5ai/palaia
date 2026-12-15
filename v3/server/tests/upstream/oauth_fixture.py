@@ -33,7 +33,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from typing import Any
-from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.parse import parse_qs, unquote_plus, urlencode, urlsplit
 
 import httpx
 import uvicorn
@@ -75,6 +75,12 @@ class OAuthFixture:
     expires_in: int = 3600
     #: Pre-registered confidential clients: ``{client_id: secret}``.
     confidential: dict[str, str] = field(default_factory=dict)
+    #: Whether token answers carry a refresh token.
+    issue_refresh: bool = True
+    #: When set, every refresh is answered with this ``(status, JSON)``.
+    refresh_answer: tuple[int, dict[str, Any]] | None = None
+    #: Seconds the token endpoint waits before it answers.
+    token_delay: float = 0.0
 
     registrations: list[dict[str, Any]] = field(default_factory=list)
     authorize_requests: list[dict[str, str]] = field(default_factory=list)
@@ -198,7 +204,9 @@ class OAuthFixture:
         self.token_auth_headers.append(header)
         if header and header.lower().startswith("basic "):
             raw = base64.b64decode(header[6:]).decode()
-            client_id, _, secret = raw.partition(":")
+            # RFC 6749 section 2.3.1: both parts are form-encoded.
+            encoded_id, _, encoded_secret = raw.partition(":")
+            client_id, secret = unquote_plus(encoded_id), unquote_plus(encoded_secret)
             if self.confidential.get(client_id) != secret:
                 return None
             return client_id
@@ -213,17 +221,26 @@ class OAuthFixture:
         self.access[access] = scopes
         self.refresh_tokens[refresh] = (client_id, scopes)
         self.issued.update({access, refresh})
-        return {
+        answer: dict[str, Any] = {
             "access_token": access,
             "token_type": "Bearer",
             "expires_in": self.expires_in,
             "refresh_token": refresh,
             "scope": " ".join(scopes),
         }
+        if not self.issue_refresh:
+            del answer["refresh_token"]
+            self.refresh_tokens.pop(refresh, None)
+        return answer
 
     async def _token(self, request: Request) -> Response:
         form = {k: v for k, v in (await request.form()).items() if isinstance(v, str)}
         self.token_requests.append(form)
+        if self.token_delay:
+            await asyncio.sleep(self.token_delay)
+        if self.refresh_answer is not None and form.get("grant_type") == "refresh_token":
+            status, document = self.refresh_answer
+            return JSONResponse(document, status_code=status)
         client_id = self._client_of(request, form)
         if client_id is None:
             return JSONResponse({"error": "invalid_client"}, status_code=401)
