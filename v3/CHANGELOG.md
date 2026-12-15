@@ -12,6 +12,16 @@ capability a user would notice.
 
 ## Unreleased
 
+### Your AI apps
+
+- **Ask your AI what palaia can do.** Every AI app connected to a memory can
+  now look up palaia's own docs, for the version you run: "what can palaia
+  do with Telegram?" gets the Telegram page, not a guess.
+- **The same memory habits for every app.** Each connected app is now told,
+  in six short lines, to check its memory before answering about your work,
+  save what it learns as it goes, update a note instead of writing a second
+  one, keep each note in one memory, and ask you rather than guess. This is
+  what the palaia-memory skill teaches, for apps without the skill.
 - **A crash or a full disk never leaves half a state on drives without
   hard links.** palaia's own files, and a backup written to such a drive,
   appear under their final name only once they are whole; a cut-off backup
