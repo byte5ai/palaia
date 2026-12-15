@@ -221,8 +221,10 @@ class OpenVikingSource:
 
     @staticmethod
     def _link_index(planned: Sequence[SkippedItem | _Memory], options: ImportOptions) -> LinkIndex:
-        """Where each memory this import brings lands, by its URI."""
-        index = LinkIndex()
+        """Where each memory this import brings lands, by its URI: exactly as
+        written, since ``entities/ACME.md`` and ``entities/acme.md`` are two
+        memories with two permalinks (rc16 review, #913)."""
+        index = LinkIndex(case_sensitive=True)
         seen: set[str] = set()
         for entry in planned:
             if isinstance(entry, SkippedItem):
@@ -289,7 +291,8 @@ def _linked(text: str, uri: str, index: LinkIndex) -> str:
     (``openviking/session/memory/utils/link_renderer.py``, read as a format
     reference). Such a link becomes ``[[<permalink>|text]]`` as in the
     Markdown imports; a link to anything this import does not bring, and
-    any link in code, stays as written.
+    any link in code (inline, fenced or indented: OpenViking writes plain
+    CommonMark), stays as written.
     """
     here = _link_path(uri)
 
@@ -301,7 +304,7 @@ def _linked(text: str, uri: str, index: LinkIndex) -> str:
         hit = index.relative(unquote(path), "")
         return (hit, unquote(anchor) or None) if hit is not None else None
 
-    return rewrite_links(text, wiki=None, markdown=markdown)
+    return rewrite_links(text, wiki=None, markdown=markdown, indented_code=True)
 
 
 def _record(item: SourceItem, uri: str, match: re.Match[str]) -> Record:
