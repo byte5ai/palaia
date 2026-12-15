@@ -141,6 +141,9 @@ func LoadOrCreate(hosts []string) (*CA, bool, error) {
 	if err != nil {
 		return nil, false, err
 	}
+	if err := finishSave(dir); err != nil {
+		return nil, false, err
+	}
 	if ca, err := load(); err == nil && slices.Equal(ca.Hosts, hosts) && !ca.nearEnd(time.Now()) {
 		return ca, false, nil
 	}
@@ -166,15 +169,20 @@ func (ca *CA) nearEnd(now time.Time) bool {
 // load reads the CA through state.ReadFile, which makes each file readable
 // only by the user before reading it and refuses one it cannot restrict.
 func load() (*CA, error) {
-	certPEM, err := state.ReadFile("ca.pem")
+	return loadWith(state.ReadFile)
+}
+
+// loadWith reads the three files through read, by their published names.
+func loadWith(read func(name string) ([]byte, error)) (*CA, error) {
+	certPEM, err := read("ca.pem")
 	if err != nil {
 		return nil, err
 	}
-	keyPEM, err := state.ReadFile("ca-key.pem")
+	keyPEM, err := read("ca-key.pem")
 	if err != nil {
 		return nil, err
 	}
-	rawMeta, err := state.ReadFile("ca.json")
+	rawMeta, err := read("ca.json")
 	if err != nil {
 		return nil, err
 	}
@@ -338,15 +346,75 @@ func (ca *CA) save(dir string) error {
 	if err != nil {
 		return err
 	}
-	if err := state.WriteFileAtomic(filepath.Join(dir, "ca-key.pem"), keyPEM, 0o600); err != nil {
-		return err
-	}
 	// The certificates and their host list decide what the device trusts,
 	// so they are kept like the key: only the user may change them.
-	if err := state.WriteFileAtomic(filepath.Join(dir, "ca.pem"), ca.CertPEM, 0o600); err != nil {
-		return err
+	//
+	// The key, the certificates and the host list belong together, so the
+	// three change as one (SPEC-707): each is written aside under its
+	// ".next" name first, ca.json last, and only then published in the same
+	// order. ca.json's rename is the commit: until then the CA the system
+	// trusts stays whole on disk (finishSave).
+	data := map[string][]byte{"ca-key.pem": keyPEM, "ca.pem": ca.CertPEM, "ca.json": rawMeta}
+	for _, name := range caFiles {
+		if err := state.WriteFileAtomic(filepath.Join(dir, name+nextSuffix), data[name], 0o600); err != nil {
+			return err
+		}
 	}
-	return state.WriteFileAtomic(filepath.Join(dir, "ca.json"), rawMeta, 0o600)
+	return publishNext(dir)
+}
+
+// caFiles are the device CA's files, in the order they are saved and
+// published; ca.json, last, is the commit.
+var caFiles = []string{"ca-key.pem", "ca.pem", "ca.json"}
+
+const nextSuffix = ".next"
+
+// publishNext renames every ".next" file that is still there over its
+// published name, in caFiles order, and syncs the folder.
+func publishNext(dir string) error {
+	for _, name := range caFiles {
+		next := filepath.Join(dir, name+nextSuffix)
+		if _, err := os.Lstat(next); errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err := state.Rename(next, filepath.Join(dir, name)); err != nil {
+			return err
+		}
+	}
+	return state.SyncDir(dir)
+}
+
+// finishSave completes or discards a CA save a process end (a crash, a
+// power cut) or an error cut off. With ca.json.next there, every file was
+// written aside: the save is published to its end if the set it leaves
+// (".next" where there is one, the published file otherwise) is a whole CA.
+// Without it the save never got that far: what was written aside goes, and
+// the published CA, untouched, stays the one the system trusts.
+func finishSave(dir string) error {
+	next := func(name string) string { return filepath.Join(dir, name+nextSuffix) }
+	if !slices.ContainsFunc(caFiles, func(name string) bool {
+		_, err := os.Lstat(next(name))
+		return err == nil
+	}) {
+		return nil
+	}
+	if _, err := os.Lstat(next("ca.json")); err == nil {
+		read := func(name string) ([]byte, error) {
+			if _, err := os.Lstat(next(name)); err == nil {
+				return state.ReadFile(name + nextSuffix)
+			}
+			return state.ReadFile(name)
+		}
+		if _, err := loadWith(read); err == nil {
+			return publishNext(dir)
+		}
+	}
+	for _, name := range caFiles {
+		if err := state.Remove(next(name)); err != nil {
+			return err
+		}
+	}
+	return state.SyncDir(dir)
 }
 
 // Certs are the authorities' certificates.

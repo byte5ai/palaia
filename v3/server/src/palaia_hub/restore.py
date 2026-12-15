@@ -23,11 +23,22 @@ next to it: the target is often a mounted volume (the Docker command in
 the guide restores into ``/data``), and a move between two file systems is
 a copy, not a rename. The restore therefore needs room for a second copy
 of the hub until it is done.
+
+**A restore a process end cut off is finished at the next start**
+(SPEC-707). Once the archive is unpacked and synced, a journal
+(``.palaia-restore.json``) names the private folders and what the archive
+holds; it is the commit point. Writing it, every move and every removal is
+a step the fault-injection harness can fail. Before the journal, a cut-off
+restore changed nothing in the target, and its leftovers are removed. With
+the journal, the next ``palaia restore`` or ``palaia serve`` finishes the
+moves (:func:`finish_interrupted`), so the target never stays a mix of old
+and restored files.
 """
 
 from __future__ import annotations
 
 import contextlib
+import json
 import shutil
 import tarfile
 import tempfile
@@ -37,6 +48,8 @@ from pathlib import Path
 from typing import IO
 
 from . import backup_check, backup_crypto
+from .state import faults
+from .state import fs as state_fs
 
 
 class RestoreError(RuntimeError):
@@ -70,6 +83,8 @@ _UNPACK_ERRORS = (tarfile.TarError, backup_check.ArchiveDamaged, *backup_check.G
 #: The private folders a restore keeps inside the target while it runs.
 _STAGING_PREFIX = ".palaia-restore-"
 _OLD_PREFIX = ".palaia-restore-old-"
+#: The journal of a restore that is moving its files in: the commit point.
+JOURNAL_NAME = ".palaia-restore.json"
 
 
 def _remove(path: Path) -> None:
@@ -110,44 +125,130 @@ def _unpack(source: IO[bytes], staging: Path, *, encrypted: bool) -> int:
     return members
 
 
+def _move(src: Path, dst: Path) -> None:
+    """One move of a restore: a step the harness can fail."""
+    faults.point("move", dst)
+    src.rename(dst)
+
+
+def _write_journal(into: Path, staging: Path, old: Path) -> None:
+    names = sorted(child.name for child in staging.iterdir())
+    body = {"staging": staging.name, "old": old.name, "restored": names}
+    state_fs.write_file(
+        into / JOURNAL_NAME,
+        json.dumps(body).encode("utf-8"),
+        what="the journal of the restore",
+        strict=True,
+    )
+
+
+def _complete(into: Path, staging: Path, old: Path, restored: set[str]) -> None:
+    """Move every old entry aside and every restored one in, from wherever a
+    cut-off run left them; then remove the old ones, the private folders and
+    the journal. Safe to run again after any step of it."""
+    skip = {staging.name, old.name, JOURNAL_NAME}
+    for child in sorted(into.iterdir()):
+        if child.name in skip:
+            continue
+        if child.name in restored and not (staging / child.name).exists():
+            continue  # already the restored one
+        _move(child, old / child.name)
+    for child in sorted(staging.iterdir()):
+        _move(child, into / child.name)
+    state_fs.fsync_dir(into)
+    state_fs.remove_tree(old)
+    state_fs.remove_tree(staging)
+    state_fs.remove(into / JOURNAL_NAME)
+    state_fs.fsync_dir(into)
+
+
+def finish_interrupted(into: Path) -> bool:
+    """Finish a restore into ``into`` that a process end cut off; ``True``
+    if there was one. Without a journal the cut-off run had changed nothing
+    in ``into``: its private folders go. With one, its moves are completed.
+    Run before anything reads ``into``: ``palaia restore`` and ``palaia
+    serve`` do."""
+    if not into.is_dir():
+        return False
+    journal = into / JOURNAL_NAME
+    # A journal never written to its name: the restore had not committed.
+    state_fs.sweep_staged(journal)
+    data = state_fs.read_bytes(journal, "the journal of the restore")
+    if data is not None:
+        try:
+            body = json.loads(data)
+            staging, old = into / body["staging"], into / body["old"]
+            restored = set(body["restored"])
+        except (ValueError, KeyError, TypeError) as exc:
+            raise RestoreError(
+                f"{journal} is damaged ({exc}); palaia cannot tell which files there are "
+                "the restored ones. Restore the backup again with --replace."
+            ) from exc
+        for folder in (staging, old):
+            if not folder.name.startswith(_STAGING_PREFIX) or folder.parent != into:
+                raise RestoreError(f"{journal} names a folder palaia did not make.")
+            folder.mkdir(mode=0o700, exist_ok=True)
+        _complete(into, staging, old, restored)
+        return True
+    left = [c for c in into.iterdir() if c.name.startswith(_STAGING_PREFIX) and c.is_dir()]
+    for folder in left:
+        state_fs.remove_tree(folder)
+    return bool(left)
+
+
 def _swap_in(into: Path, staging: Path) -> None:
     """Move ``into``'s old contents aside and ``staging``'s in, then delete
     the old ones. A move that fails is undone, so ``into`` holds either
-    everything it held before or everything the archive held."""
+    everything it held before or everything the archive held. A process end
+    after the journal is finished at the next start."""
     old = Path(tempfile.mkdtemp(prefix=_OLD_PREFIX, dir=into))
+    faults.note("created", old)
+    # Everything unpacked reaches the disk before the journal says so.
+    state_fs.sync_tree(staging)
+    try:
+        _write_journal(into, staging, old)
+    except BaseException:
+        faults.quietly(state_fs.remove_tree, old)
+        raise
     moved_out: list[str] = []
     moved_in: list[str] = []
     try:
         for child in sorted(into.iterdir()):
-            if child in (staging, old):
+            if child in (staging, old) or child.name == JOURNAL_NAME:
                 continue
-            child.rename(old / child.name)
+            _move(child, old / child.name)
             moved_out.append(child.name)
         for child in sorted(staging.iterdir()):
-            child.rename(into / child.name)
+            _move(child, into / child.name)
             moved_in.append(child.name)
+        state_fs.fsync_dir(into)
     except OSError as exc:
         try:
             for name in reversed(moved_in):
-                (into / name).rename(staging / name)
+                _move(into / name, staging / name)
             for name in reversed(moved_out):
-                (old / name).rename(into / name)
+                _move(old / name, into / name)
+            state_fs.fsync_dir(into)
+            state_fs.remove(into / JOURNAL_NAME)
         except OSError as undo:
             raise _StrandedError(
                 f"The restored files could not be moved into {into} ({exc}), and moving "
-                f"the old ones back failed too ({undo}). The old files are in {old}, the "
-                f"restored ones in {staging}: move them back by hand before you start palaia."
+                f"the old ones back failed too ({undo}). Run the same `palaia restore` "
+                "again, or start palaia: either finishes this restore."
             ) from exc
-        old.rmdir()
+        state_fs.remove_tree(old)
         raise RestoreError(
             f"The restored files could not be moved into {into} ({exc}). Nothing was changed there."
         ) from exc
     try:
-        shutil.rmtree(old)
+        state_fs.remove_tree(old)
+        state_fs.remove(into / JOURNAL_NAME)
+        state_fs.fsync_dir(into)
     except OSError as exc:
         raise RestoreError(
             f"The backup was restored into {into}, but the old files set aside in {old} "
-            f"could not be deleted ({exc}). Delete that folder before you start palaia."
+            f"could not be deleted ({exc}). Run `palaia restore` again or start palaia; "
+            "either deletes them."
         ) from exc
 
 
@@ -177,6 +278,7 @@ def restore_archive(
         )
     if into.exists() and not into.is_dir():
         raise RestoreError(f"{into} is not a folder.")
+    finish_interrupted(into)
     if into.is_dir() and any(into.iterdir()) and not replace:
         raise RestoreError(
             f"{into} is not empty. Fix: restore into an empty folder, or add --replace to "
@@ -196,9 +298,11 @@ def restore_archive(
         # 0700, and a new name on every run: nobody else reads the restored
         # keys while they are unpacked, and nothing from an earlier run is
         # written into again.
+        faults.point("stage", into)
         staging = Path(tempfile.mkdtemp(prefix=_STAGING_PREFIX, dir=into))
         try:
             try:
+                faults.point("write", staging)
                 members = _unpack(source, staging, encrypted=encrypted)
             except _UNPACK_ERRORS as exc:
                 raise RestoreError(
@@ -206,17 +310,19 @@ def restore_archive(
                     "was changed."
                 ) from exc
             _swap_in(into, staging)
-            staging.rmdir()
+            state_fs.remove_tree(staging)
         except _StrandedError:
             raise
         except BaseException:
-            with contextlib.suppress(OSError):
-                if staging.exists():
-                    shutil.rmtree(staging)
-                if created:
-                    into.rmdir()
+            # After a process end nothing more happens (a modelled one in
+            # tests); the next start removes or finishes what is left.
+            with contextlib.suppress(OSError, faults.Crash):
+                if staging.exists() and not (into / JOURNAL_NAME).exists():
+                    state_fs.remove_tree(staging)
+                    if created:
+                        into.rmdir()
             raise
     return RestoreReport(into=into, members=members, encrypted=encrypted)
 
 
-__all__ = ["RestoreError", "RestoreReport", "restore_archive"]
+__all__ = ["JOURNAL_NAME", "RestoreError", "RestoreReport", "finish_interrupted", "restore_archive"]

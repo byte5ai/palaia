@@ -96,6 +96,7 @@ from .oauth import (
 )
 from .profile_generations import read_generation
 from .restore import RestoreError, restore_archive
+from .restore import finish_interrupted as finish_interrupted_restore
 from .serve import build_production_app
 from .startup import report_problem
 from .state import StateError
@@ -479,8 +480,11 @@ def serve(host: str | None = None, port: int | None = None) -> None:
     # SPEC-707: a change a process end interrupted is finished or undone
     # before anything reads the state it touched, config.yaml included.
     try:
+        # A restore into the home that a process end cut off first: its
+        # files are the state the rest recovers (palaia_hub.restore).
+        finish_interrupted_restore(palaia_home())
         recover_home(palaia_home())
-    except StateError as exc:
+    except (StateError, RestoreError) as exc:
         print(f"palaia: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
     try:

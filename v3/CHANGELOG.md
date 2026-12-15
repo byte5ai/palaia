@@ -138,6 +138,13 @@ capability a user would notice.
 - **Firewall rules loaded by hand count.** The check no longer calls a
   server new when firewall rules are in effect that neither ufw, Docker nor
   Tailscale set, or when nftables runs without starting at boot. (#932)
+- **A restore cut off midway is finished, never left half done.** A
+  `palaia restore --replace` that is killed or loses power while it moves
+  files keeps a journal; the next restore or start of palaia completes it,
+  so the folder holds the old data or the whole backup, never a mix. (#981)
+- **A fresh start cut off midway leaves nothing behind.** The half-written
+  backup folder of a fresh start (`PALAIA_FRESH=1`) that was killed is
+  removed when the installer runs again. (#981)
 
 ### Memory & search
 
@@ -220,6 +227,12 @@ capability a user would notice.
   another folder, `palaia status`, sign-in and sign-out stop with a message
   instead of making that other folder private or removing files from it,
   on Windows too. (#993)
+- **A sign-in or a new device certificate cut off midway keeps the old
+  one.** The device's key, certificate and host list are saved as one: a
+  crash or power cut while they change leaves the certificate your system
+  already trusts, or the whole new one, never a mix that made the next run
+  create yet another certificate to trust. A file a cut-off save left
+  behind is removed later. (#981)
 
 
 ### Fixed
