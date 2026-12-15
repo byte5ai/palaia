@@ -112,6 +112,19 @@ class CuratedIndexResult:
     warning: str = ""
 
 
+#: What :func:`_log_once` has said in this process.
+_LOGGED: set[str] = set()
+
+
+def _log_once(key: str, message: str, *args: object) -> None:
+    """Log ``message`` the first time ``key`` comes up in this process: the
+    index is read on every marketplace request (#913)."""
+    if key in _LOGGED:
+        return
+    _LOGGED.add(key)
+    logger.warning(message, *args)
+
+
 def load_starter_index() -> dict[str, Any]:
     """The small starter index shipped in the package (SPEC-303 deliverable
     #2's "ship a small starter index as a repo file") — what a hub with no
@@ -185,7 +198,8 @@ def index_entries(document: dict[str, Any]) -> tuple[MarketEntry, ...]:
     entries: list[MarketEntry] = []
     for raw in raw_entries:
         if is_abolished_entry(raw):
-            logger.info(
+            _log_once(
+                f"abolished:{raw.get('id')}",
                 "curated index entry %r points at the public MCP registry, which palaia "
                 "no longer offers; it is not listed",
                 raw.get("id"),
@@ -331,11 +345,21 @@ class CuratedIndexClient:
     # ---------------------------------------------------------------- disk
 
     def _read_last_good(self) -> dict[str, Any] | None:
+        """The last verified copy on disk, or ``None`` when there is none
+        this hub can use: missing, not UTF-8 or not JSON, not an object, or
+        without the ``generated_at`` every verified document has (issue
+        #956: those used to raise instead of falling back to the shipped
+        start index)."""
         try:
             data: Any = json.loads(self.last_good_path.read_text(encoding="utf-8"))
-        except (FileNotFoundError, json.JSONDecodeError, OSError):
+        except (OSError, ValueError) as exc:  # ValueError: bad UTF-8 or JSON
+            if not isinstance(exc, FileNotFoundError):
+                logger.warning("the last curated index copy is unreadable: %s", exc)
             return None
-        return data if isinstance(data, dict) else None
+        if not isinstance(data, dict) or not isinstance(data.get("generated_at"), str):
+            logger.warning("the last curated index copy is not a curated index; ignoring it")
+            return None
+        return data
 
     def _write_last_good(self, document: dict[str, Any]) -> None:
         self.last_good_path.parent.mkdir(parents=True, exist_ok=True)
@@ -398,13 +422,38 @@ class CuratedIndexClient:
         )
 
     @staticmethod
+    def _with_official(entries: tuple[MarketEntry, ...]) -> tuple[MarketEntry, ...]:
+        """Issue #931: palaia's own add-ons (the bundled start index) next
+        to the entries of an index the owner configured, which used to
+        replace them. An id the configured index shares with an official
+        add-on keeps the official entry: the release vouches for it."""
+        try:
+            official = index_entries(load_starter_index())
+        except (FileNotFoundError, ModuleNotFoundError, IndexVerificationError) as exc:
+            logger.warning("bundled starter index unusable: %s", exc)
+            return entries
+        ids = {entry.id for entry in official}
+        for entry in entries:
+            if entry.id in ids:
+                _log_once(
+                    f"shadow:{entry.id}",
+                    "the configured curated index lists %r, the id of one of palaia's own "
+                    "add-ons; the bundled entry is kept",
+                    entry.id,
+                )
+        return official + tuple(entry for entry in entries if entry.id not in ids)
+
+    @classmethod
     def _fresh_result(
-        document: dict[str, Any], entries: tuple[MarketEntry, ...] | None = None
+        cls, document: dict[str, Any], entries: tuple[MarketEntry, ...] | None = None
     ) -> CuratedIndexResult:
         if entries is None:
             entries = index_entries(document)
         return CuratedIndexResult(
-            entries=entries, generated_at=str(document["generated_at"]), stale=False, warning=""
+            entries=cls._with_official(entries),
+            generated_at=str(document["generated_at"]),
+            stale=False,
+            warning="",
         )
 
     def _fallback_result(
@@ -414,7 +463,7 @@ class CuratedIndexClient:
         entries: tuple[MarketEntry, ...] = ()
         if last_good is not None:
             try:
-                entries = index_entries(last_good)
+                entries = self._with_official(index_entries(last_good))
             except IndexVerificationError as exc:
                 logger.warning("the last verified curated index copy is unreadable: %s", exc)
                 last_good = None
