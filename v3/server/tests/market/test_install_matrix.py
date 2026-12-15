@@ -1,0 +1,252 @@
+"""Marketplace install and update under the SPEC-707 harness (#994).
+
+Every disk step of an install and an update — the install record (its
+pending change and its commit), the add-on's secrets, ``config.yaml`` — and
+every request to the add-on supervisor fails once with an error, a process
+end or a power cut; then the hub starts again, as ``palaia serve`` does
+(:func:`~palaia_hub.state.startup.recover_home`, then the start-up's own
+reconcile, which undoes an interrupted install and completes or undoes an
+interrupted update). What the restarted hub has must be the state before or
+after, with no part of one mixed into the other: no container without its
+record, no record of a version that does not run, no secret or server of an
+install that did not happen.
+
+The supervisor here is a fake whose containers outlive the hub process, as
+real ones do; a power cut leaves them running.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import errno
+from collections.abc import Callable, Coroutine, Iterator
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit
+
+import pytest
+
+from palaia_hub.config import load_config
+from palaia_hub.serve import ProductionApp, build_production_app
+from palaia_hub.state import faults
+from palaia_hub.state.harness import Scenario, run_matrix
+from palaia_hub.state.startup import recover_home
+from palaia_hub.supervisor.policy import AddonSpec
+from palaia_hub.supervisor.service import AddonStatus
+from palaia_hub.vault import VaultRegistry
+
+from .conftest import HttpUpstream
+from .test_install_container import (
+    DIGEST_1,
+    DIGEST_2,
+    SECRET,
+    FakeSupervisor,
+    _consent,
+    _entry,
+    _follow,
+    _install,
+    _market_secrets,
+    _running,
+)
+from .test_install_transactions import _config_upstreams
+
+pytestmark = pytest.mark.integration
+
+KEY = "acme-tool"
+
+
+@dataclass
+class _Supervisor(FakeSupervisor):
+    """The fake supervisor, with each request that changes a container a
+    step the harness can fail or cut off."""
+
+    async def apply(self, key: str, spec: AddonSpec) -> AddonStatus:
+        faults.point("supervisor-apply")
+        return await super().apply(key, spec)
+
+    async def remove(self, key: str, *, keep_data: bool = False) -> None:
+        faults.point("supervisor-remove")
+        await super().remove(key, keep_data=keep_data)
+
+
+@contextlib.contextmanager
+def _unwatched() -> Iterator[None]:
+    """Steps outside the change under test (the hub's own start) are not
+    counted or failed."""
+    previous = faults._injector
+    faults._injector = None
+    try:
+        yield
+    finally:
+        faults._injector = previous
+
+
+def _run(coroutine: Coroutine[Any, Any, Any]) -> Any:
+    """Run one hub process; a failure inside a task group comes out as itself."""
+    try:
+        return asyncio.run(coroutine)
+    except BaseExceptionGroup as group:
+        leaf: BaseException = group
+        while isinstance(leaf, BaseExceptionGroup):
+            leaf = leaf.exceptions[0]
+        raise leaf from None
+
+
+class _Hubs:
+    """One fake supervisor per run's home, outliving each hub process."""
+
+    def __init__(self, upstream: HttpUpstream) -> None:
+        self.upstream = upstream
+        self.fakes: dict[Path, _Supervisor] = {}
+        self.v1 = _entry("acme.tool", upstream, permissions=[])
+        port = self.v1["container"]["port"]
+        self.v2 = _entry(
+            "acme.tool",
+            upstream,
+            permissions=["network"],
+            container={"port": port, "path": "/v2", "web_port": 6080},
+        )
+
+    async def build(self, home: Path, listing: dict[str, Any]) -> ProductionApp:
+        production = await build_production_app(load_config(home=home), home=home)
+        assert production.install_service is not None
+        production.install_service.runtime = self.fakes[home]
+        _follow(production, listing)
+        return production
+
+    def setup(self, *, installed: bool) -> Callable[[Path], None]:
+        def setup(home: Path) -> None:
+            self.fakes[home] = _Supervisor(host=str(urlsplit(self.upstream.url).hostname))
+
+            async def go() -> None:
+                registry = VaultRegistry(home)
+                await registry.create("work", home / "vaults" / "work", purpose="Work vault.")
+                production = await self.build(home, self.v1)
+                async with _running(production) as http:
+                    await _started(production)
+                    if installed:
+                        consent = await _consent(http, "acme.tool")
+                        response = await _install(http, "acme.tool", consent["token"])
+                        assert response.status_code == 200, response.text
+
+            _run(go())
+            if installed:
+                # The listing now offers v2, from a new digest.
+                self.fakes[home].digest = DIGEST_2
+
+        return setup
+
+    def operation(self, *, update: bool) -> Callable[[Path], None]:
+        def operation(home: Path) -> None:
+            async def go() -> None:
+                async with contextlib.AsyncExitStack() as stack:
+                    with _unwatched():
+                        production = await self.build(home, self.v2 if update else self.v1)
+                        http = await stack.enter_async_context(_running(production))
+                        await _started(production)
+                        consent = await _consent(http, "acme.tool")
+                    if update:
+                        response = await http.post(
+                            f"/api/market/installed/{KEY}/update",
+                            json={"consent_token": consent["token"]},
+                        )
+                    else:
+                        response = await _install(http, "acme.tool", consent["token"])
+                    if response.status_code != 200:
+                        # The hub reported the failure: for the harness, an error.
+                        raise OSError(errno.ENOSPC, response.text)
+
+            _run(go())
+
+        return operation
+
+    def observe(self, *, update: bool) -> Callable[[Path], tuple[Any, ...]]:
+        def observe(home: Path) -> tuple[Any, ...]:
+            async def go() -> tuple[Any, ...]:
+                recover_home(home)
+                fake = self.fakes[home]
+                production = await self.build(home, self.v2 if update else self.v1)
+                async with _running(production):
+                    await _started(production)
+                    service = production.install_service
+                    assert service is not None
+                    record = service.installed_store.get(KEY)
+                    kept = (
+                        None
+                        if record is None
+                        else (record.image, record.spec, record.pending is not None)
+                    )
+                    running = fake.running.get(KEY)
+                    assert production.upstream_service is not None
+                    configs = production.upstream_service.configs
+                    upstream = configs[KEY] if KEY in configs else None
+                    return (
+                        kept,
+                        None if running is None else (running.image, running.fingerprint()),
+                        tuple(sorted(_market_secrets(production).items())),
+                        None if upstream is None else (upstream.url, upstream.enabled),
+                        KEY in _config_upstreams(home),
+                    )
+
+            state: tuple[Any, ...] = _run(go())
+            return state
+
+        return observe
+
+
+async def _started(production: ProductionApp) -> None:
+    """The start-up's reconcile has finished (it undoes or completes an
+    interrupted change)."""
+    assert production.install_service is not None
+    task = production.install_service._reconcile_task
+    if task is not None:
+        await asyncio.wait_for(task, 30)
+
+
+def _steps(matrix: Any) -> set[str]:
+    return {step.name for step in matrix.steps}
+
+
+def test_an_install_is_all_or_nothing_at_every_step(
+    tmp_path: Path, http_upstream: HttpUpstream
+) -> None:
+    hubs = _Hubs(http_upstream)
+    matrix = run_matrix(
+        tmp_path / "runs",
+        Scenario(
+            setup=hubs.setup(installed=False),
+            operation=hubs.operation(update=False),
+            observe=hubs.observe(update=False),
+        ),
+    )
+    assert matrix.before == (None, None, (), None, False)
+    record, running, secrets, upstream, mounted = matrix.after
+    assert record is not None and record[0].endswith(DIGEST_1) and record[2] is False
+    assert running is not None and running[0] == record[0] and running[1] == record[1]
+    assert SECRET in dict(secrets).values()
+    assert upstream is not None and upstream[1] is True and mounted
+    assert {"supervisor-apply", "db-write", "publish", "commit"} <= _steps(matrix)
+
+
+def test_an_update_is_all_or_nothing_at_every_step(
+    tmp_path: Path, http_upstream: HttpUpstream
+) -> None:
+    hubs = _Hubs(http_upstream)
+    matrix = run_matrix(
+        tmp_path / "runs",
+        Scenario(
+            setup=hubs.setup(installed=True),
+            operation=hubs.operation(update=True),
+            observe=hubs.observe(update=True),
+        ),
+    )
+    old, new = matrix.before, matrix.after
+    assert old[0] is not None and old[0][0].endswith(DIGEST_1)
+    assert new[0] is not None and new[0][0].endswith(DIGEST_2) and new[0][2] is False
+    # The container that runs is the recorded one, before and after.
+    for state in (old, new):
+        assert state[1] == (state[0][0], state[0][1])
+    assert old[3] != new[3] and new[3] is not None and "/v2" in new[3][0]
+    assert {"supervisor-apply", "publish", "commit"} <= _steps(matrix)

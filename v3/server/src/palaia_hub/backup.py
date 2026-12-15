@@ -110,7 +110,8 @@ from typing import BinaryIO
 from . import backup_check, backup_crypto
 from .index.db import INDEX_RELATIVE_PATH
 from .index.embeddings import FASTEMBED_CACHE_RELATIVE_PATH, HF_HOME_RELATIVE_PATH
-from .vault.atomic import fsync_dir
+from .state import faults
+from .state import fs as state_fs
 
 logger = logging.getLogger("palaia_hub.backup")
 
@@ -978,11 +979,16 @@ def write_archive_file(
     The caller creates ``target``'s directory. If this raises, the partial
     file is removed.
     """
+    # Each disk step is announced to the SPEC-707 fault points, so the
+    # shared harness can fail or cut it off (tests only; a no-op otherwise).
+    faults.point("stage", target.with_name(f"{target.name}{PARTIAL_SUFFIX}"))
     fd, name = tempfile.mkstemp(prefix=f"{target.name}.", suffix=PARTIAL_SUFFIX, dir=target.parent)
     partial = Path(name)
+    faults.note("created", partial)
     written = 0
     try:
         with os.fdopen(fd, "wb") as handle:
+            faults.point("write", partial)
             chunks = (plan if plan is not None else ArchivePlan(home)).iter_bytes()
             for chunk in chunks:
                 handle.write(chunk)
@@ -992,22 +998,30 @@ def write_archive_file(
             # there would be a window where a finished-looking archive sits at
             # a mode the caller did not ask for.
             partial.chmod(mode)
+            faults.point("fsync", partial)
             os.fsync(handle.fileno())
+        faults.note("synced", partial)
+        # The commit point: from the next step on, the archive may be under
+        # its final name.
+        faults.point("commit", target)
         if overwrite:
-            partial.replace(target)
+            state_fs.publish(partial, target)
             final = target
         else:
             final = _publish_new(partial, target)
     except BaseException:
         # A partial file left behind would be dead weight in a directory
         # retention deliberately does not touch; but never replace the real
-        # error with one from this cleanup.
+        # error with one from this cleanup. After a process end nothing more
+        # happens (a modelled one in tests).
         try:
-            partial.unlink(missing_ok=True)
+            state_fs.remove(partial)
+        except faults.Crash:
+            pass
         except OSError:  # pragma: no cover - the unlink of a file this call made
             logger.warning("could not remove the partial archive %s", partial)
         raise
-    fsync_dir(target.parent)
+    state_fs.fsync_dir(target.parent)
     return final, written
 
 
@@ -1019,6 +1033,7 @@ def _publish_new(partial: Path, target: Path) -> Path:
     for number in itertools.count(1):
         candidate = target if number == 1 else target.with_name(f"{stem}-{number}{suffix}")
         try:
+            faults.point("publish", candidate)
             os.link(partial, candidate)
         except FileExistsError:
             continue
@@ -1030,12 +1045,19 @@ def _publish_new(partial: Path, target: Path) -> Path:
                 os.close(os.open(candidate, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
             except FileExistsError:
                 continue
-            partial.replace(candidate)
+            faults.note("created", candidate)
+            state_fs.publish(partial, candidate)
             return candidate
+        faults.note("created", candidate)
         # The new name is on the disk before the partial one goes: never a
         # moment where a power cut could leave neither.
-        fsync_dir(target.parent)
-        partial.unlink()
+        state_fs.fsync_dir(target.parent)
+        try:
+            state_fs.remove(partial)
+        except OSError as exc:
+            # The archive is complete and durable under its name; the second
+            # name of the same file is only a leftover now.
+            logger.warning("could not remove the partial archive %s (%s)", partial, exc)
         return candidate
     raise AssertionError("unreachable")  # pragma: no cover
 

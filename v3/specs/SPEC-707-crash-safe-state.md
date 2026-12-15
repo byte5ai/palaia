@@ -95,6 +95,17 @@ before writing it, so either both stand or both are undone.
 The harness is shown not to be circular: the same matrix fails a change
 that writes its files one by one (`tests/state/test_transaction.py`).
 
+**Code the Python harness cannot drive.** `run_matrix` runs Python
+operations in the test process; it cannot fail a step inside the Go device
+program or a shell script (`deploy/get-palaia.sh`: fresh start, restore).
+Those parts count as covered when their own tests do what the matrix
+does: fail each write step in turn, then start again (run the program or
+script anew) and check that the state is the last consistent one. For the
+device program those are the step tests in `device/internal/state`
+(`steps_unix_test.go` and the Windows tests), for the shell parts the fake-docker
+tests in `server/tests/deploy/test_get_palaia_sh.py`. A new write step in
+either place gets such a test in the same change.
+
 ## Deliverables
 1. Core: `palaia_hub.state` (above), `recover` in `palaia serve`, the
    harness, and their tests (`server/tests/state/`).

@@ -22,7 +22,7 @@ from typing import Any
 import yaml
 
 from ..config import harden_config_file
-from ..vault.atomic import atomic_write_text
+from ..state import fs as state_fs
 
 
 def _format_scalar(value: Any) -> str:
@@ -132,8 +132,15 @@ def replace_config_section(path: Path, section: str, rendered_body: str) -> None
     """
     text = path.read_text(encoding="utf-8") if path.exists() else ""
     text = config_with_section(text, section, rendered_body)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    atomic_write_text(path, text)
+    _write_config(path, text)
+
+
+def _write_config(path: Path, text: str) -> None:
+    """Replace ``config.yaml`` on its own, the SPEC-707 way: written aside,
+    synced, read back, renamed into place, the folder synced. A copy an
+    interrupted write left aside is removed at the next start
+    (:func:`palaia_hub.state.startup.recover_home`)."""
+    state_fs.write_file(path, text.encode("utf-8"), what="config.yaml")
     harden_config_file(path)
 
 
@@ -173,9 +180,7 @@ def patch_config_values(path: Path, updates: dict[str, Any]) -> None:
     for section, section_updates in nested.items():
         text = _patch_nested_section(text, section, section_updates)
 
-    path.parent.mkdir(parents=True, exist_ok=True)
-    atomic_write_text(path, text)
-    harden_config_file(path)
+    _write_config(path, text)
 
 
 __all__ = ["patch_config_values", "replace_config_section"]

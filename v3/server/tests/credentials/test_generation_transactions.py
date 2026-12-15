@@ -47,6 +47,7 @@ from palaia_hub.oauth import AuthorizationServer, pkce
 from palaia_hub.oauth.errors import OAuthError
 from palaia_hub.oauth.models import ClientRow
 from palaia_hub.serve import ProductionApp, build_production_app
+from palaia_hub.state.harness import Scenario, run_matrix
 from palaia_hub.vault import VaultRegistry
 
 pytestmark = pytest.mark.anyio
@@ -473,6 +474,65 @@ def test_a_lost_marker_write_leaves_no_record_and_the_next_start_adopts_again(
     later.adopt(["default", "other", "third"])
     added = later.current("third")
     assert added is not None and not added.legacy
+
+
+def _adopted(home: Path, paths: tuple[str, ...]) -> tuple[Any, ...]:
+    """What a fresh start reads from the record: which connections it has,
+    which of them are the legacy ones, which ended, and whether the first
+    start is behind it. Ids are left out: every run sets up anew."""
+    generations = ProfileGenerations(home)
+    seen = tuple((p, g.legacy) for p in paths if (g := generations.current(p)) is not None)
+    return (
+        generations.problem,
+        seen,
+        tuple(sorted(generations._ended)),
+        (home / MIGRATED_FILE_NAME).exists(),
+    )
+
+
+def _adopt(paths: list[str]) -> Callable[[Path], None]:
+    def operation(home: Path) -> None:
+        generations = ProfileGenerations(home)
+        generations.adopt(paths)
+        # adopt reports a change it could not save by locking every
+        # connection, not by raising: for the harness that is the error.
+        if generations.problem is not None:
+            raise OSError(errno.ENOSPC, generations.problem)
+
+    return operation
+
+
+ALL = ("default", "other", "third")
+
+
+def test_the_first_adoption_is_all_or_nothing_at_every_step(tmp_path: Path) -> None:
+    """SPEC-707 harness: the record and its mark of the first start, failed
+    at every write step in every mode, then a restart."""
+    matrix = run_matrix(
+        tmp_path / "runs",
+        Scenario(
+            setup=lambda home: None,
+            operation=_adopt(["default", "other"]),
+            observe=lambda home: _adopted(home, ALL),
+        ),
+    )
+    assert matrix.before == (None, (), (), False)
+    assert matrix.after == (None, (("default", True), ("other", True)), (), True)
+    assert {"publish", "commit", "fsync-dir"} <= {s.name for s in matrix.steps}
+
+
+def test_a_later_adoption_is_all_or_nothing_at_every_step(tmp_path: Path) -> None:
+    """A later start: ``other`` was removed from config.yaml, ``third`` added."""
+    matrix = run_matrix(
+        tmp_path / "runs",
+        Scenario(
+            setup=_adopt(["default", "other"]),
+            operation=_adopt(["default", "third"]),
+            observe=lambda home: _adopted(home, ALL),
+        ),
+    )
+    assert matrix.before == (None, (("default", True), ("other", True)), (), True)
+    assert matrix.after == (None, (("default", True), ("third", False)), ("other",), True)
 
 
 # ---------------------------------------- finding 4: create is all or nothing
