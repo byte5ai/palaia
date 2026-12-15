@@ -1,0 +1,904 @@
+"""The OAuth client protocol for signing in to an outside MCP server (SPEC-706).
+
+Stateless steps of the MCP authorization spec (revision 2026-07-28), each a
+function over an :class:`httpx.AsyncClient`, so the flow around them
+(:mod:`palaia_hub.upstream.oauth`) can run them one at a time — the browser
+step happens between two requests to the dashboard, never inside a live MCP
+request:
+
+1. :func:`discover` — an unauthenticated MCP request, the ``401`` and its
+   ``WWW-Authenticate`` challenge, Protected Resource Metadata (RFC 9728),
+   and Authorization Server Metadata (RFC 8414, else OpenID Connect
+   Discovery), with every check the spec makes a MUST: the metadata's
+   ``resource`` belongs to the server palaia talks to, the ``issuer`` is
+   identical to the one the metadata was fetched for, and the server
+   supports PKCE with ``S256`` (``code_challenge_methods_supported``
+   present and naming it; palaia refuses otherwise).
+2. :func:`register_client` — Dynamic Client Registration (RFC 7591) as a
+   public client.
+3. :func:`authorization_url` / :func:`pkce_pair` — PKCE ``S256`` and the
+   ``resource`` indicator (RFC 8707) in the authorization request.
+4. :func:`check_authorization_response` — ``iss`` (RFC 9207) before the
+   code is used or an error is shown.
+5. :func:`exchange_code` / :func:`refresh` — the token requests, both with
+   ``resource``.
+
+Why not the MCP SDK's ``OAuthClientProvider`` (mcp 1.30.0): it runs the
+browser step inside a live request, waiting on a callback under a lock, which
+a headless hub cannot do; it neither checks ``iss`` in the authorization
+response nor ``code_challenge_methods_supported``; and its pydantic URL types
+rewrite an issuer such as ``https://a.example`` to ``https://a.example/``,
+which breaks the simple string comparison both checks require. Every value
+here is therefore kept exactly as the server sent it.
+
+**Nothing secret is logged or put into an exception.** Errors name the
+server, the address and the OAuth ``error`` code, never a token, a code, a
+verifier or a client secret; an authorization server's
+``error_description`` is shortened and kept only for an ``iss``-checked
+answer.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import ipaddress
+import json
+import secrets
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+import httpx
+
+from ..security.bounded_fetch import ResponseTooLargeError, get_bounded
+
+#: How long one discovery or registration request may take.
+REQUEST_TIMEOUT = 8.0
+#: How long one token request (code exchange or refresh) may take. Bounded so
+#: a refresh never holds a tool call longer than the call's own timeout.
+TOKEN_TIMEOUT = 8.0
+#: The most a metadata document, registration or token answer may weigh.
+MAX_DOCUMENT_BYTES = 64 * 1024
+
+#: The MCP request palaia sends without a token to see the server's
+#: challenge. Any MCP server answers ``initialize``.
+_INITIALIZE = {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "method": "initialize",
+    "params": {
+        "protocolVersion": "2025-11-25",
+        "capabilities": {},
+        "clientInfo": {"name": "palaia", "version": "3"},
+    },
+}
+
+
+class OAuthError(RuntimeError):
+    """A step of the sign-in failed. The message is for the owner: plain,
+    naming the server and what to do, never carrying a secret."""
+
+
+class NotProtectedError(OAuthError):
+    """The server answered without asking for a sign-in."""
+
+
+class NeedsClientError(OAuthError):
+    """The authorization server offers no self-registration and no client
+    ID was entered for it."""
+
+
+class RefreshRejectedError(OAuthError):
+    """The authorization server refused the refresh token: a new sign-in in
+    the browser is needed."""
+
+
+class TokenEndpointUnavailableError(OAuthError):
+    """The token endpoint could not be reached or answered with a server
+    error: the stored sign-in may still be good, try again later."""
+
+
+# ------------------------------------------------------------ challenges
+
+
+@dataclass(frozen=True, slots=True)
+class Challenge:
+    """The ``Bearer`` challenge of a ``WWW-Authenticate`` header."""
+
+    resource_metadata: str | None = None
+    scope: tuple[str, ...] | None = None
+    error: str | None = None
+
+
+def _auth_params(text: str) -> list[tuple[str, dict[str, str]]]:
+    """Split a ``WWW-Authenticate`` value into ``(scheme, params)``
+    challenges (RFC 9110 section 11.6.1), quoted strings included."""
+    challenges: list[tuple[str, dict[str, str]]] = []
+    i, n = 0, len(text)
+    current: tuple[str, dict[str, str]] | None = None
+    while i < n:
+        while i < n and text[i] in " ,\t":
+            i += 1
+        start = i
+        while i < n and text[i] not in " ,=\t":
+            i += 1
+        token = text[start:i]
+        if not token:
+            i += 1
+            continue
+        j = i
+        while j < n and text[j] in " \t":
+            j += 1
+        if j < n and text[j] == "=" and current is not None and not text[j:].startswith("=="):
+            j += 1
+            while j < n and text[j] in " \t":
+                j += 1
+            if j < n and text[j] == '"':
+                j += 1
+                value_chars: list[str] = []
+                while j < n and text[j] != '"':
+                    if text[j] == "\\" and j + 1 < n:
+                        j += 1
+                    value_chars.append(text[j])
+                    j += 1
+                value = "".join(value_chars)
+                j += 1
+            else:
+                vstart = j
+                while j < n and text[j] not in " ,\t":
+                    j += 1
+                value = text[vstart:j]
+            current[1][token.lower()] = value
+            i = j
+            continue
+        # A new challenge starts with a scheme name (a token68 after it is
+        # ignored: Bearer challenges use auth-params).
+        current = (token.lower(), {})
+        challenges.append(current)
+    return challenges
+
+
+def parse_challenge(header_values: Sequence[str]) -> Challenge | None:
+    """The ``Bearer`` challenge among ``header_values``, or ``None``."""
+    for value in header_values:
+        for scheme, params in _auth_params(value):
+            if scheme != "bearer":
+                continue
+            scope = params.get("scope")
+            return Challenge(
+                resource_metadata=params.get("resource_metadata") or None,
+                scope=tuple(scope.split()) if scope is not None and scope.strip() else None,
+                error=params.get("error") or None,
+            )
+    return None
+
+
+# ------------------------------------------------------------ addresses
+
+
+def _is_loopback_host(host: str) -> bool:
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def check_endpoint(url: str, *, resource_url: str, what: str) -> str:
+    """Return ``url`` if palaia may send a sign-in request there, else raise.
+
+    MCP's security considerations: every authorization server endpoint is
+    HTTPS. The one exception is a server on the hub's own machine
+    (``resource_url`` on a loopback address), whose endpoints may be plain
+    ``http`` on a loopback address too. An address given as a private,
+    link-local or otherwise non-global IP literal is refused for an outside
+    server, so its metadata cannot point the hub at the network it runs in;
+    a host name must pass HTTPS certificate verification, which an internal
+    host can only do with a publicly trusted certificate for that name.
+    """
+    parts = urlsplit(url)
+    if parts.username is not None or parts.password is not None or parts.fragment:
+        raise OAuthError(f"the {what} {url!r} is not a usable address.")
+    host = (parts.hostname or "").lower()
+    if not host:
+        raise OAuthError(f"the {what} {url!r} has no host.")
+    resource_host = (urlsplit(resource_url).hostname or "").lower()
+    local_resource = _is_loopback_host(resource_host)
+    if parts.scheme == "https":
+        pass
+    elif parts.scheme == "http" and local_resource and _is_loopback_host(host):
+        pass
+    else:
+        raise OAuthError(
+            f"the {what} {url!r} does not use HTTPS. palaia sends sign-in requests over HTTPS only."
+        )
+    if not local_resource:
+        try:
+            address = ipaddress.ip_address(host)
+        except ValueError:
+            address = None
+        if address is not None and not address.is_global:
+            raise OAuthError(
+                f"the {what} {url!r} points into a private network; palaia does not send "
+                "sign-in requests there for an outside server."
+            )
+    return url
+
+
+def _origin(url: str) -> tuple[str, str, int | None]:
+    parts = urlsplit(url)
+    port = parts.port
+    if port is None:
+        port = 443 if parts.scheme == "https" else 80 if parts.scheme == "http" else None
+    return parts.scheme.lower(), (parts.hostname or "").lower(), port
+
+
+def resource_matches(resource: str, server_url: str) -> bool:
+    """Whether a metadata document's ``resource`` names ``server_url``.
+
+    RFC 9728 section 3.3 wants it identical to the address palaia used.
+    Accepted too: the same origin with a path that is a prefix of the
+    server's path on a segment boundary (``https://a.example`` for
+    ``https://a.example/mcp``), which servers publish when one resource
+    covers several endpoints. Anything on another origin is refused
+    (impersonation, RFC 9728 section 7.3).
+    """
+    if resource == server_url:
+        return True
+    if _origin(resource) != _origin(server_url) or urlsplit(resource).query:
+        return False
+    base = urlsplit(resource).path.rstrip("/")
+    path = urlsplit(server_url).path.rstrip("/")
+    return base == "" or path == base or path.startswith(base + "/")
+
+
+# ------------------------------------------------------------ metadata
+
+
+@dataclass(frozen=True, slots=True)
+class ServerMetadata:
+    """What palaia uses of an authorization server's metadata."""
+
+    issuer: str
+    authorization_endpoint: str
+    token_endpoint: str
+    registration_endpoint: str | None
+    scopes_supported: tuple[str, ...] | None
+    #: RFC 9207: whether its authorization responses carry ``iss``.
+    iss_supported: bool
+    token_auth_methods: tuple[str, ...] | None
+
+
+@dataclass(frozen=True, slots=True)
+class Discovery:
+    """Everything a sign-in needs to know about one server, checked."""
+
+    server_url: str
+    #: The ``resource`` value sent in every authorization and token request.
+    resource: str
+    #: The scopes the server's challenge named, if any.
+    challenge_scopes: tuple[str, ...] | None
+    #: The protected resource's ``scopes_supported``, if any.
+    scopes_supported: tuple[str, ...] | None
+    server: ServerMetadata
+
+    @property
+    def default_scopes(self) -> tuple[str, ...]:
+        """MCP's scope selection: the challenge's, else ``scopes_supported``."""
+        if self.challenge_scopes:
+            return self.challenge_scopes
+        return self.scopes_supported or ()
+
+    @property
+    def offered_scopes(self) -> tuple[str, ...]:
+        """Every scope the server named, challenge first, without repeats."""
+        return tuple(
+            dict.fromkeys([*(self.challenge_scopes or ()), *(self.scopes_supported or ())])
+        )
+
+
+async def _get_json(client: httpx.AsyncClient, url: str) -> dict[str, Any] | None:
+    """``GET url`` as JSON, or ``None`` for a 4xx/5xx; bounded in size and time."""
+    try:
+        response = await get_bounded(
+            client,
+            url,
+            max_bytes=MAX_DOCUMENT_BYTES,
+            timeout=REQUEST_TIMEOUT,
+            headers={"Accept": "application/json"},
+        )
+    except ResponseTooLargeError as exc:
+        raise OAuthError(f"{url} answered with a document that is too large.") from exc
+    except httpx.HTTPError as exc:
+        raise OAuthError(f"{url} could not be reached ({type(exc).__name__}).") from exc
+    if response.status_code >= 400:
+        return None
+    try:
+        document = response.json()
+    except ValueError as exc:
+        raise OAuthError(f"{url} did not answer with JSON.") from exc
+    if not isinstance(document, dict):
+        raise OAuthError(f"{url} did not answer with a JSON object.")
+    return document
+
+
+def _str_list(value: Any) -> tuple[str, ...] | None:
+    if isinstance(value, list) and all(isinstance(item, str) for item in value):
+        return tuple(value)
+    return None
+
+
+async def fetch_challenge(client: httpx.AsyncClient, server_url: str) -> Challenge | None:
+    """Send an unauthenticated MCP ``initialize``; the ``Bearer`` challenge
+    of its ``401``. Raises :class:`NotProtectedError` when the server
+    answers without asking for a sign-in."""
+    try:
+        response = await client.post(
+            server_url,
+            json=_INITIALIZE,
+            headers={"Accept": "application/json, text/event-stream"},
+            timeout=REQUEST_TIMEOUT,
+        )
+        await response.aclose()
+    except httpx.HTTPError as exc:
+        raise OAuthError(f"{server_url} could not be reached ({type(exc).__name__}).") from exc
+    if response.status_code != 401:
+        raise NotProtectedError(
+            f"{server_url} answered with {response.status_code} and does not ask for a sign-in."
+        )
+    return parse_challenge(response.headers.get_list("www-authenticate"))
+
+
+def _resource_metadata_urls(server_url: str) -> list[str]:
+    parts = urlsplit(server_url)
+    root = urlunsplit((parts.scheme, parts.netloc, "/.well-known/oauth-protected-resource", "", ""))
+    path = parts.path.rstrip("/")
+    if path:
+        return [
+            urlunsplit(
+                (parts.scheme, parts.netloc, f"/.well-known/oauth-protected-resource{path}", "", "")
+            ),
+            root,
+        ]
+    return [root]
+
+
+def _server_metadata_urls(issuer: str) -> list[str]:
+    """RFC 8414 section 3.1 and the MCP spec's discovery order."""
+    parts = urlsplit(issuer)
+    path = parts.path.rstrip("/")
+
+    def at(p: str) -> str:
+        return urlunsplit((parts.scheme, parts.netloc, p, "", ""))
+
+    if path:
+        return [
+            at(f"/.well-known/oauth-authorization-server{path}"),
+            at(f"/.well-known/openid-configuration{path}"),
+            at(f"{path}/.well-known/openid-configuration"),
+        ]
+    return [at("/.well-known/oauth-authorization-server"), at("/.well-known/openid-configuration")]
+
+
+def _server_metadata(document: dict[str, Any], issuer: str, resource_url: str) -> ServerMetadata:
+    if document.get("issuer") != issuer:
+        # RFC 8414 section 3.3: identical, or the metadata is not used.
+        raise OAuthError(
+            f"the sign-in metadata at {issuer} names another issuer; palaia does not use it."
+        )
+    methods = _str_list(document.get("code_challenge_methods_supported"))
+    if methods is None or "S256" not in methods:
+        raise OAuthError(
+            f"the authorization server {issuer} does not say it supports PKCE with S256, "
+            "which the MCP specification requires; palaia does not sign in there."
+        )
+    authorization_endpoint = document.get("authorization_endpoint")
+    token_endpoint = document.get("token_endpoint")
+    if not isinstance(authorization_endpoint, str) or not isinstance(token_endpoint, str):
+        raise OAuthError(f"the authorization server {issuer} names no sign-in or token address.")
+    check_endpoint(authorization_endpoint, resource_url=resource_url, what="sign-in address")
+    check_endpoint(token_endpoint, resource_url=resource_url, what="token address")
+    registration = document.get("registration_endpoint")
+    if registration is not None:
+        if not isinstance(registration, str):
+            registration = None
+        else:
+            check_endpoint(registration, resource_url=resource_url, what="registration address")
+    return ServerMetadata(
+        issuer=issuer,
+        authorization_endpoint=authorization_endpoint,
+        token_endpoint=token_endpoint,
+        registration_endpoint=registration,
+        scopes_supported=_str_list(document.get("scopes_supported")),
+        iss_supported=document.get("authorization_response_iss_parameter_supported") is True,
+        token_auth_methods=_str_list(document.get("token_endpoint_auth_methods_supported")),
+    )
+
+
+async def discover(client: httpx.AsyncClient, server_url: str) -> Discovery:
+    """Find and check how to sign in to the MCP server at ``server_url``.
+
+    Raises:
+        NotProtectedError: the server does not ask for a sign-in.
+        OAuthError: any check failed; the message says which.
+    """
+    challenge = await fetch_challenge(client, server_url)
+    if challenge is not None and challenge.resource_metadata:
+        candidates = [
+            check_endpoint(
+                challenge.resource_metadata, resource_url=server_url, what="resource metadata"
+            )
+        ]
+    else:
+        candidates = _resource_metadata_urls(server_url)
+    resource_document: dict[str, Any] | None = None
+    for url in candidates:
+        resource_document = await _get_json(client, url)
+        if resource_document is not None:
+            break
+    if resource_document is None:
+        raise OAuthError(
+            f"{server_url} asks for a sign-in but publishes no OAuth protected resource "
+            "metadata, so palaia cannot find where to sign in."
+        )
+    resource = resource_document.get("resource")
+    if not isinstance(resource, str) or not resource_matches(resource, server_url):
+        raise OAuthError(
+            f"the resource metadata of {server_url} describes another server; palaia does "
+            "not use it."
+        )
+    servers = _str_list(resource_document.get("authorization_servers"))
+    if not servers:
+        raise OAuthError(f"the resource metadata of {server_url} names no authorization server.")
+    issuer = check_endpoint(servers[0], resource_url=server_url, what="authorization server")
+    server: ServerMetadata | None = None
+    for url in _server_metadata_urls(issuer):
+        document = await _get_json(client, url)
+        if document is not None:
+            server = _server_metadata(document, issuer, server_url)
+            break
+    if server is None:
+        raise OAuthError(
+            f"the authorization server {issuer} publishes no metadata (RFC 8414 or OpenID "
+            "Connect Discovery)."
+        )
+    return Discovery(
+        server_url=server_url,
+        resource=resource,
+        challenge_scopes=challenge.scope if challenge is not None else None,
+        scopes_supported=_str_list(resource_document.get("scopes_supported")),
+        server=server,
+    )
+
+
+async def detect_sign_in(client: httpx.AsyncClient, server_url: str) -> bool:
+    """Whether ``server_url`` asks for an OAuth sign-in: a ``401`` with a
+    ``Bearer`` challenge. Never raises; anything else is ``False``."""
+    try:
+        challenge = await fetch_challenge(client, server_url)
+    except OAuthError:
+        return False
+    return challenge is not None
+
+
+async def asks_for_sign_in(server_url: str) -> bool:
+    """:func:`detect_sign_in` with a client of its own, for the consent screen."""
+    async with httpx.AsyncClient(follow_redirects=False) as client:
+        return await detect_sign_in(client, server_url)
+
+
+# ------------------------------------------------------------ registration
+
+
+@dataclass(frozen=True, slots=True)
+class ClientRegistration:
+    """palaia's client at one authorization server."""
+
+    client_id: str
+    client_secret: str | None
+    #: ``none``, ``client_secret_basic`` or ``client_secret_post``.
+    auth_method: str
+    redirect_uri: str
+    #: ``pre-registered`` (entered by the owner) or ``dynamic`` (RFC 7591).
+    source: str
+
+    def to_json(self) -> dict[str, Any]:
+        return {
+            "client_id": self.client_id,
+            "client_secret": self.client_secret,
+            "auth_method": self.auth_method,
+            "redirect_uri": self.redirect_uri,
+            "source": self.source,
+        }
+
+    @classmethod
+    def from_json(cls, data: Mapping[str, Any]) -> ClientRegistration:
+        return cls(
+            client_id=str(data["client_id"]),
+            client_secret=data.get("client_secret") or None,
+            auth_method=str(data.get("auth_method") or "none"),
+            redirect_uri=str(data.get("redirect_uri") or ""),
+            source=str(data.get("source") or "dynamic"),
+        )
+
+
+def secret_auth_method(server: ServerMetadata) -> str:
+    """How a client with a secret authenticates at ``server``'s token
+    endpoint: ``client_secret_basic`` unless only ``client_secret_post`` is
+    offered (RFC 8414's default is ``client_secret_basic``)."""
+    methods = server.token_auth_methods
+    if methods and "client_secret_basic" not in methods and "client_secret_post" in methods:
+        return "client_secret_post"
+    return "client_secret_basic"
+
+
+async def register_client(
+    client: httpx.AsyncClient,
+    server: ServerMetadata,
+    *,
+    redirect_uri: str,
+    client_name: str,
+    loopback: bool,
+) -> ClientRegistration:
+    """Dynamic Client Registration (RFC 7591) as a public client with PKCE."""
+    if server.registration_endpoint is None:
+        raise NeedsClientError(
+            f"the authorization server {server.issuer} does not let palaia register itself."
+        )
+    body = {
+        "client_name": client_name,
+        "redirect_uris": [redirect_uri],
+        "grant_types": ["authorization_code", "refresh_token"],
+        "response_types": ["code"],
+        "token_endpoint_auth_method": "none",
+        # MCP: native for a loopback redirect, web for a dashboard on HTTPS.
+        "application_type": "native" if loopback else "web",
+    }
+    try:
+        response = await client.post(
+            server.registration_endpoint, json=body, timeout=REQUEST_TIMEOUT
+        )
+    except httpx.HTTPError as exc:
+        raise OAuthError(
+            f"the registration at {server.issuer} could not be reached ({type(exc).__name__})."
+        ) from exc
+    document = _bounded_json(response)
+    if response.status_code not in (200, 201) or document is None:
+        code = document.get("error") if document else None
+        raise OAuthError(
+            f"{server.issuer} refused palaia's registration ({response.status_code}"
+            f"{', ' + str(code) if isinstance(code, str) else ''}). It may not accept the "
+            f"redirect address {redirect_uri}; register palaia there yourself and enter "
+            "its client ID instead."
+        )
+    client_id = document.get("client_id")
+    if not isinstance(client_id, str) or not client_id:
+        raise OAuthError(f"{server.issuer} registered palaia without a client ID.")
+    secret = document.get("client_secret")
+    method = document.get("token_endpoint_auth_method")
+    if isinstance(secret, str) and secret:
+        auth_method = (
+            method
+            if method in ("client_secret_basic", "client_secret_post")
+            else secret_auth_method(server)
+        )
+    else:
+        secret, auth_method = None, "none"
+    return ClientRegistration(
+        client_id=client_id,
+        client_secret=secret,
+        auth_method=str(auth_method),
+        redirect_uri=redirect_uri,
+        source="dynamic",
+    )
+
+
+def _bounded_json(response: httpx.Response) -> dict[str, Any] | None:
+    if len(response.content) > MAX_DOCUMENT_BYTES:
+        return None
+    try:
+        document = response.json()
+    except ValueError:
+        return None
+    return document if isinstance(document, dict) else None
+
+
+# ------------------------------------------------------------ authorization
+
+
+def pkce_pair() -> tuple[str, str]:
+    """A fresh PKCE ``(code_verifier, S256 code_challenge)`` (RFC 7636)."""
+    verifier = secrets.token_urlsafe(64)
+    digest = hashlib.sha256(verifier.encode("ascii")).digest()
+    challenge = base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
+    return verifier, challenge
+
+
+def authorization_url(
+    server: ServerMetadata,
+    *,
+    client_id: str,
+    redirect_uri: str,
+    state: str,
+    code_challenge: str,
+    resource: str,
+    scopes: Sequence[str],
+) -> str:
+    """The address the owner's browser opens to sign in."""
+    parts = urlsplit(server.authorization_endpoint)
+    query = parse_qsl(parts.query, keep_blank_values=True)
+    query += [
+        ("response_type", "code"),
+        ("client_id", client_id),
+        ("redirect_uri", redirect_uri),
+        ("state", state),
+        ("code_challenge", code_challenge),
+        ("code_challenge_method", "S256"),
+        ("resource", resource),
+    ]
+    if scopes:
+        query.append(("scope", " ".join(scopes)))
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), ""))
+
+
+class AuthorizationResponseError(OAuthError):
+    """The authorization response was refused or carried an error."""
+
+
+def check_authorization_response(
+    params: Mapping[str, str], *, issuer: str, iss_supported: bool
+) -> str:
+    """The authorization code of a checked authorization response.
+
+    RFC 9207 section 2.4 as the MCP spec tabulates it: a present ``iss`` is
+    compared to ``issuer`` by simple string comparison, with no
+    normalization; an absent one is refused when the server's metadata says
+    it sends one. Only after that is an ``error`` looked at, so an answer
+    from the wrong server is never shown.
+    """
+    iss = params.get("iss")
+    if iss is not None:
+        if iss != issuer:
+            raise AuthorizationResponseError(
+                "the sign-in answer came from another authorization server than the one "
+                "palaia sent you to; palaia ignored it. Start the sign-in again."
+            )
+    elif iss_supported:
+        raise AuthorizationResponseError(
+            f"the sign-in answer does not say it came from {issuer}, which says it always "
+            "does; palaia ignored it. Start the sign-in again."
+        )
+    error = params.get("error")
+    if error:
+        description = (params.get("error_description") or "").strip().splitlines()
+        text = description[0][:200] if description else ""
+        raise AuthorizationResponseError(
+            f"{issuer} did not grant the sign-in ({error[:60]}{': ' + text if text else ''})."
+        )
+    code = params.get("code")
+    if not code:
+        raise AuthorizationResponseError("the sign-in answer carries no authorization code.")
+    return code
+
+
+# ------------------------------------------------------------ tokens
+
+
+@dataclass(frozen=True, slots=True)
+class TokenSet:
+    """Tokens as stored in the secret store."""
+
+    access_token: str
+    refresh_token: str | None
+    #: Unix time the access token expires, if the server said.
+    expires_at: float | None
+    #: The scopes granted (the server's ``scope``, else those requested).
+    scopes: tuple[str, ...]
+
+    def to_json(self) -> dict[str, Any]:
+        return {
+            "access_token": self.access_token,
+            "refresh_token": self.refresh_token,
+            "expires_at": self.expires_at,
+            "scopes": list(self.scopes),
+        }
+
+    @classmethod
+    def from_json(cls, data: Mapping[str, Any]) -> TokenSet:
+        expires = data.get("expires_at")
+        return cls(
+            access_token=str(data["access_token"]),
+            refresh_token=data.get("refresh_token") or None,
+            expires_at=float(expires) if isinstance(expires, int | float) else None,
+            scopes=tuple(data.get("scopes") or ()),
+        )
+
+
+def _client_auth(
+    registration: ClientRegistration, form: dict[str, str]
+) -> tuple[dict[str, str], httpx.BasicAuth | None]:
+    if registration.client_secret and registration.auth_method == "client_secret_basic":
+        return form, httpx.BasicAuth(registration.client_id, registration.client_secret)
+    form = {**form, "client_id": registration.client_id}
+    if registration.client_secret and registration.auth_method == "client_secret_post":
+        form["client_secret"] = registration.client_secret
+    return form, None
+
+
+async def _token_request(
+    client: httpx.AsyncClient,
+    server: ServerMetadata,
+    registration: ClientRegistration,
+    form: dict[str, str],
+    *,
+    requested: Sequence[str],
+    previous_refresh: str | None = None,
+    refreshing: bool = False,
+    now: float,
+) -> TokenSet:
+    data, basic = _client_auth(registration, form)
+    try:
+        response = await client.post(
+            server.token_endpoint,
+            data=data,
+            auth=basic if basic is not None else httpx.USE_CLIENT_DEFAULT,
+            headers={"Accept": "application/json"},
+            timeout=TOKEN_TIMEOUT,
+        )
+    except httpx.HTTPError as exc:
+        raise TokenEndpointUnavailableError(
+            f"the token address of {server.issuer} could not be reached ({type(exc).__name__})."
+        ) from exc
+    document = _bounded_json(response)
+    if response.status_code >= 500 or response.status_code == 429:
+        raise TokenEndpointUnavailableError(
+            f"the token address of {server.issuer} answered {response.status_code}; try again "
+            "later."
+        )
+    if response.status_code != 200 or document is None:
+        code = document.get("error") if document else None
+        label = f" ({code[:60]})" if isinstance(code, str) else f" ({response.status_code})"
+        if refreshing:
+            raise RefreshRejectedError(
+                f"{server.issuer} no longer accepts palaia's sign-in{label}. Sign in again."
+            )
+        raise OAuthError(f"{server.issuer} refused to issue a token{label}.")
+    access = document.get("access_token")
+    token_type = document.get("token_type")
+    if not isinstance(access, str) or not access:
+        raise OAuthError(f"{server.issuer} answered without an access token.")
+    if not isinstance(token_type, str) or token_type.lower() != "bearer":
+        raise OAuthError(f"{server.issuer} issued a token palaia cannot use (not a bearer token).")
+    refresh_token = document.get("refresh_token")
+    if not isinstance(refresh_token, str) or not refresh_token:
+        # RFC 6749 section 6: a refresh answer without a new refresh token
+        # leaves the old one in force.
+        refresh_token = previous_refresh
+    expires_in = document.get("expires_in")
+    expires_at = (
+        now + float(expires_in)
+        if isinstance(expires_in, int | float) and not isinstance(expires_in, bool)
+        else None
+    )
+    scope = document.get("scope")
+    scopes = tuple(scope.split()) if isinstance(scope, str) and scope.strip() else tuple(requested)
+    return TokenSet(
+        access_token=access, refresh_token=refresh_token, expires_at=expires_at, scopes=scopes
+    )
+
+
+async def exchange_code(
+    client: httpx.AsyncClient,
+    server: ServerMetadata,
+    registration: ClientRegistration,
+    *,
+    code: str,
+    code_verifier: str,
+    redirect_uri: str,
+    resource: str,
+    requested: Sequence[str],
+    now: float,
+) -> TokenSet:
+    """The authorization code grant, with PKCE and ``resource``."""
+    form = {
+        "grant_type": "authorization_code",
+        "code": code,
+        "redirect_uri": redirect_uri,
+        "code_verifier": code_verifier,
+        "resource": resource,
+    }
+    return await _token_request(client, server, registration, form, requested=requested, now=now)
+
+
+async def refresh(
+    client: httpx.AsyncClient,
+    server: ServerMetadata,
+    registration: ClientRegistration,
+    *,
+    refresh_token: str,
+    resource: str,
+    scopes: Sequence[str],
+    now: float,
+) -> TokenSet:
+    """The refresh token grant, with ``resource`` and no wider scope."""
+    form = {"grant_type": "refresh_token", "refresh_token": refresh_token, "resource": resource}
+    return await _token_request(
+        client,
+        server,
+        registration,
+        form,
+        requested=scopes,
+        previous_refresh=refresh_token,
+        refreshing=True,
+        now=now,
+    )
+
+
+def server_to_json(server: ServerMetadata) -> dict[str, Any]:
+    return {
+        "issuer": server.issuer,
+        "authorization_endpoint": server.authorization_endpoint,
+        "token_endpoint": server.token_endpoint,
+        "registration_endpoint": server.registration_endpoint,
+        "scopes_supported": list(server.scopes_supported)
+        if server.scopes_supported is not None
+        else None,
+        "iss_supported": server.iss_supported,
+        "token_auth_methods": list(server.token_auth_methods)
+        if server.token_auth_methods is not None
+        else None,
+    }
+
+
+def server_from_json(data: Mapping[str, Any]) -> ServerMetadata:
+    return ServerMetadata(
+        issuer=str(data["issuer"]),
+        authorization_endpoint=str(data["authorization_endpoint"]),
+        token_endpoint=str(data["token_endpoint"]),
+        registration_endpoint=data.get("registration_endpoint") or None,
+        scopes_supported=_str_list(data.get("scopes_supported")),
+        iss_supported=bool(data.get("iss_supported")),
+        token_auth_methods=_str_list(data.get("token_auth_methods")),
+    )
+
+
+def encode(data: Mapping[str, Any]) -> str:
+    return json.dumps(data, separators=(",", ":"), sort_keys=True)
+
+
+__all__ = [
+    "MAX_DOCUMENT_BYTES",
+    "REQUEST_TIMEOUT",
+    "TOKEN_TIMEOUT",
+    "AuthorizationResponseError",
+    "Challenge",
+    "ClientRegistration",
+    "Discovery",
+    "NeedsClientError",
+    "NotProtectedError",
+    "OAuthError",
+    "RefreshRejectedError",
+    "ServerMetadata",
+    "TokenEndpointUnavailableError",
+    "TokenSet",
+    "asks_for_sign_in",
+    "authorization_url",
+    "check_authorization_response",
+    "check_endpoint",
+    "detect_sign_in",
+    "discover",
+    "encode",
+    "exchange_code",
+    "fetch_challenge",
+    "parse_challenge",
+    "pkce_pair",
+    "refresh",
+    "register_client",
+    "resource_matches",
+    "secret_auth_method",
+    "server_from_json",
+    "server_to_json",
+]
