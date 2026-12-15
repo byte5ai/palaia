@@ -31,6 +31,7 @@ from typing import Any
 
 from .api_export import (
     Record,
+    as_list,
     day,
     is_text,
     map_records,
@@ -66,13 +67,28 @@ class GraphExport:
     node_names: Mapping[str, str] = field(default_factory=dict)
     #: Provenance every record of the file carries (graph and user ids).
     common: Mapping[str, Any] = field(default_factory=dict)
+    #: Where the file holds something that is no record (``edges/3``, or a
+    #: whole part that is no list): reported, never dropped unseen.
+    rejected: list[str] = field(default_factory=list)
 
 
-def records_of(value: Any) -> list[Mapping[str, Any]]:
-    """The objects of a list that carry a ``uuid``."""
+def records_of(
+    value: Any, part: str = "", rejected: list[str] | None = None
+) -> list[Mapping[str, Any]]:
+    """The objects of a list that carry a ``uuid``. With ``rejected``, the
+    place of every other entry (``<part>/<index>``), and ``part`` itself when
+    it is there but no list, is added to it (rc16 review, issue #905)."""
     if not isinstance(value, list):
+        if value is not None and rejected is not None:
+            rejected.append(part)
         return []
-    return [entry for entry in value if isinstance(entry, dict) and is_text(entry.get("uuid"))]
+    records: list[Mapping[str, Any]] = []
+    for index, entry in enumerate(value):
+        if isinstance(entry, dict) and is_text(entry.get("uuid")):
+            records.append(entry)
+        elif rejected is not None:
+            rejected.append(f"{part}/{index}")
+    return records
 
 
 def map_graph(
@@ -95,6 +111,11 @@ def map_graph(
         if isinstance(export, str):
             yield SkippedItem(item.path, export)
             continue
+        for where in export.rejected:
+            yield SkippedItem(
+                f"{item.path}#{where}",
+                f"not a {label} record (an object with a 'uuid'); not imported",
+            )
         records = [*_fact_records(label, export), *_summary_records(label, export)]
         yield from map_records(
             source, label=label, item=item, records=records, options=options, seen=seen
@@ -146,9 +167,9 @@ def _ends(edge: Mapping[str, Any]) -> tuple[str, str]:
 
 def _fact_records(label: str, export: GraphExport) -> Iterator[Record]:
     for edge in export.edges:
-        fact = edge.get("fact")
-        if not isinstance(fact, str):
-            continue
+        # A fact without text is reported by map_records ("has no text").
+        raw = edge.get("fact")
+        fact = raw if isinstance(raw, str) else ""
         source_name, target_name = _ends(edge)
         source_name = source_name or export.node_names.get(str(edge.get("source_node_uuid")), "")
         target_name = target_name or export.node_names.get(str(edge.get("target_node_uuid")), "")
@@ -213,7 +234,7 @@ def _summary_records(label: str, export: GraphExport) -> Iterator[Record]:
             title = name
         labels = [
             value
-            for value in (node.get("labels") or [])
+            for value in as_list(node.get("labels"))
             if isinstance(value, str) and value.lower() not in _GENERIC_LABELS
         ]
         provenance = without_none(

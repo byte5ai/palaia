@@ -446,4 +446,9 @@ async def test_the_check_tells_a_docker_install_the_commands_it_was_started_with
 
     result = await service.check()
 
-    assert result.guidance.commands[2:] == docker_run_commands(tag="stable", desktop=desktop)
+    # Linux: one chained command; Docker Desktop: the download, then the rest
+    # (issue #881).
+    assert len(result.guidance.commands) == (2 if desktop else 1)
+    shown = "\n".join(result.guidance.commands)
+    for command in docker_run_commands(tag="stable", desktop=desktop):
+        assert command in shown

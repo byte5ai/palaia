@@ -391,3 +391,35 @@ def test_a_page_renamed_in_logseq_keeps_its_note() -> None:
     assert before[0].identity == after[0].identity
     other, _ = _map(LOGSEQ, _mirror("", page="Plan", page_id=PAGE_ID[:-1] + "1"))
     assert other[0].identity != before[0].identity
+
+
+def _mirror_page(name: str, body: str, page_id: str) -> SourceItem:
+    return SourceItem(f"pages/{name}.md", f"id:: {page_id}\n\n{body}\n".encode())
+
+
+def test_a_reference_finds_the_mirror_page_logseq_renamed_for_its_file() -> None:
+    """rc16 review (#906): the mirror writes ``Projects/Orion`` as
+    ``Projects_Orion.md``; ``[[Projects/Orion]]`` stayed unresolved."""
+    items = [
+        SourceItem(".index.edn", b"{}"),
+        _mirror_page("Projects_Orion", "- the plan", PAGE_ID),
+        _mirror_page("Notes", "- see [[Projects/Orion]] and [[Why?]]", PAGE_ID[:-1] + "1"),
+        _mirror_page("Why_", "- because", PAGE_ID[:-1] + "2"),
+    ]
+    notes, _ = _map(LOGSEQ, items)
+    by_title = {note.title: note for note in notes}
+    body = by_title["Notes"].body
+    assert f"[[{by_title['Projects_Orion'].permalink}|Projects/Orion]]" in body
+    assert f"[[{by_title['Why_'].permalink}|Why?]]" in body
+
+
+def test_a_mirror_file_name_two_titles_share_leaves_the_reference_as_written() -> None:
+    items = [
+        SourceItem(".index.edn", b"{}"),
+        _mirror_page("Projects_Orion", "- one", PAGE_ID),
+        _mirror_page("Projects_Orion (2)", "- other", PAGE_ID[:-1] + "2"),
+        _mirror_page("Notes", "- see [[Projects/Orion]]", PAGE_ID[:-1] + "1"),
+    ]
+    notes, _ = _map(LOGSEQ, items)
+    body = next(note for note in notes if note.title == "Notes").body
+    assert "[[Projects/Orion]]" in body

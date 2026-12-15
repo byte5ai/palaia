@@ -374,3 +374,27 @@ async def test_the_map_is_told_apart_from_other_json_exports() -> None:
     assert holographic.detect(items_from_directory(MAP.parent).items) == 100
     for other in ("import-mem0", "import-hindsight", "import-zep", "import-supermemory"):
         assert holographic.detect(items_from_directory(FIXTURES / other / "source").items) == 0
+
+
+async def test_a_map_sent_without_a_date_judges_ended_facts_by_its_own_date() -> None:
+    """rc16 review (#906): without --exported-at or a file time, the fact
+    that ended on 2026-04-01 came in; the map says it was made in December."""
+    mapped = _mapped("holographic", _map_items(_map()))
+    assert "alex/3" not in mapped and "alex/1" in mapped
+
+
+@pytest.mark.parametrize("key", ["SNAP", "TOMBS", "HIDDEN", "ENT", "CONFLICTS"])
+async def test_a_damaged_map_is_reported_not_a_crash(key: str) -> None:
+    """rc16 review (#906): ``"SNAP": 1`` was detected and then crashed the import."""
+    document = _map()
+    document[key] = 1
+    out = list(get_source("holographic").map(_map_items(document).items, ImportOptions()))
+    assert [(o.source_path, type(o).__name__) for o in out] == [("alex.json", "SkippedItem")]
+    assert f"whose {key!r} is not" in out[0].reason  # type: ignore[union-attr]
+
+
+async def test_a_fact_with_damaged_lists_still_comes() -> None:
+    document = _map()
+    fact = document["FACTS"][0]
+    fact.update(ents=5, versions=5, mergedFrom=5)
+    assert f"alex/{fact['id']}" in _mapped("holographic", _map_items(document))
