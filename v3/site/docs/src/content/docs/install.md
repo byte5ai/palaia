@@ -115,6 +115,12 @@ On a Raspberry Pi 4 or 5 you need no terminal and no Docker of your own:
 every [palaia release](https://github.com/byte5ai/palaia/releases) comes
 with a card image, `palaia-appliance-v<version>.img.xz`.
 
+> **Not tested on a real Pi yet:** the image is built and checked with
+> every release, but has not yet been started on real hardware
+> ([#280](https://github.com/byte5ai/palaia/issues/280)). Until it has,
+> 64-bit Raspberry Pi OS with Docker installed and
+> [the one command](#the-one-command) is the safer way.
+
 1. Download the image from the release.
 2. Write it to a microSD card or USB SSD with
    [Raspberry Pi Imager](https://www.raspberrypi.com/software/): **Choose

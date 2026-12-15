@@ -46,7 +46,7 @@
   "owned": {
     "h2": "Or a machine you already own",
     "fine": "The developer options below install the same hub on any of these:",
-    "machineRaspberry": "<strong>Raspberry Pi</strong> 4 or 5 — every <a href=\"https://github.com/byte5ai/palaia/releases\">release</a> comes with a card image: flash it, start the Pi, open <code>http://palaia.local/</code>. See <a href=\"%BASE%/install/#raspberry-pi\">Install it</a>. Another small always-on Linux box works with Docker installed and the Docker command below.",
+    "machineRaspberry": "<strong>Raspberry Pi</strong> 4 or 5 — every <a href=\"https://github.com/byte5ai/palaia/releases\">release</a> comes with a card image: flash it, start the Pi, open <code>http://palaia.local/</code> (see <a href=\"%BASE%/install/#raspberry-pi\">Install it</a>). It has not been tested on a real Pi yet; until it has, 64-bit Raspberry Pi OS with Docker installed and the Docker command below is the safer way, as on any other small always-on Linux box.",
     "machineSynology": "<strong>Synology NAS</strong> — its Container Manager runs a Compose file as a \"project\"; no terminal on the NAS itself. See the <a href=\"%BASE%/install-synology/\">step-by-step Synology walkthrough</a>.",
     "machineDesktop": "<strong>Mac or Windows</strong> — install <a href=\"https://www.docker.com/products/docker-desktop/\">Docker Desktop</a> once, then the Docker Desktop command below is the whole install. (Best for trying palaia out — for everyday use a box that stays on wins.)"
   },

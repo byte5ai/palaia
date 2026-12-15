@@ -46,7 +46,7 @@
   "owned": {
     "h2": "Oder eine Maschine, die Du schon hast",
     "fine": "Die Entwickler-Optionen unten installieren denselben hub auf jeder davon:",
-    "machineRaspberry": "<strong>Raspberry Pi</strong> 4 oder 5 — zu jedem <a href=\"https://github.com/byte5ai/palaia/releases\">Release</a> gibt es ein Karten-Image: aufspielen, den Pi starten, <code>http://palaia.local/</code> öffnen. Siehe <a href=\"%BASE%/install/#raspberry-pi\">Installieren</a>. Eine andere kleine Linux-Kiste, die immer läuft, geht mit installiertem Docker und dem Docker-Befehl unten.",
+    "machineRaspberry": "<strong>Raspberry Pi</strong> 4 oder 5 — zu jedem <a href=\"https://github.com/byte5ai/palaia/releases\">Release</a> gibt es ein Karten-Image: aufspielen, den Pi starten, <code>http://palaia.local/</code> öffnen (siehe <a href=\"%BASE%/install/#raspberry-pi\">Installieren</a>). Auf einem echten Pi ist es noch nicht getestet; bis dahin ist 64-Bit Raspberry Pi OS mit installiertem Docker und dem Docker-Befehl unten der sicherere Weg, wie auf jeder anderen kleinen Linux-Kiste, die immer läuft.",
     "machineSynology": "<strong>Synology NAS</strong> — sein Container Manager führt eine Compose-Datei als \"Projekt\" aus; kein Terminal auf dem NAS selbst. Siehe die <a href=\"%BASE%/install-synology/\">Schritt-für-Schritt-Anleitung für Synology</a>.",
     "machineDesktop": "<strong>Mac oder Windows</strong> — installier einmal <a href=\"https://www.docker.com/products/docker-desktop/\">Docker Desktop</a>, dann ist der Docker-Desktop-Befehl unten die ganze Installation. (Am besten, um palaia auszuprobieren — für den täglichen Gebrauch gewinnt eine Kiste, die durchläuft.)"
   },
