@@ -377,6 +377,7 @@ def _undo_files(root: Path, txid: str, parts: list[tuple[Path, bool]]) -> None:
         elif fs.kind_of(target) == "file":
             fs.remove(target)
         fs.remove(fs.staged_name(target, txid))
+        fs.remove(fs.old_staged_name(old))
     for folder in folders:
         if folder.is_dir():
             fs.fsync_dir(folder)
@@ -412,6 +413,7 @@ def recover(root: Path, handlers: Mapping[str, UndoHandler] | None = None) -> li
             if body["state"] == "committed":
                 for target, _existed in parts:
                     fs.remove(fs.old_name(target, txid))
+                    fs.remove(fs.old_staged_name(fs.old_name(target, txid)))
                     fs.remove(fs.staged_name(target, txid))
             else:
                 _undo_files(root, txid, parts)
