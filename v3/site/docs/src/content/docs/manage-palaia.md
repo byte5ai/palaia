@@ -57,6 +57,8 @@ them yourself in the dashboard:
 - **Signing in to tools that ask for your account** — signing palaia in,
   entering a client you registered, and signing out, on the **Add-ons**
   page (see [Tools you sign in to](/marketplace/#tools-you-sign-in-to)).
+  Removing such a tool or changing its address ends the sign-in, so that
+  is yours too.
 - **Answering a sign-in** — the page where you click **Allow** when an app
   connects with your palaia account.
 
