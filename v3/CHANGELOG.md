@@ -106,6 +106,15 @@ capability a user would notice.
   folder that holds an earlier export, with the command to run instead.
   (#906, #927)
 
+- **Imports survive a power cut and a damaged job.** The files of an
+  import batch reach the disk before palaia counts the batch, so a power
+  cut right after can no longer leave them empty; a read error on a
+  batch's records keeps the batch for the next try instead of losing the
+  files' times; and one damaged import job no longer stops palaia from
+  starting — it is set aside with a message saying what to do. (#998,
+  #999, #1000)
+
+
 ### Install and update
 
 - **Add-ons count as ready only once they can run.** The add-on helper
@@ -120,6 +129,11 @@ capability a user would notice.
 - **Firewall rules loaded by hand count.** The check no longer calls a
   server new when firewall rules are in effect that neither ufw, Docker nor
   Tailscale set, or when nftables runs without starting at boot. (#932)
+### Memory & search
+
+- **A note too large to read back is refused.** A write whose frontmatter
+  palaia could not read back (over 256 KB or nested too deep) is refused
+  with a fix instead of being confirmed and then shown as broken. (#928)
 
 ### Credentials and devices
 
