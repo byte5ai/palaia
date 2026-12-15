@@ -143,6 +143,23 @@ _TEST_SLOW_ENDPOINT_ENV = "PALAIA_TEST_SLOW_ENDPOINT_SECONDS"
 _TEST_SLOW_STARTED_FILE_ENV = "PALAIA_TEST_SLOW_ENDPOINT_STARTED_FILE"
 
 
+def _secret_references(config: HubConfig) -> set[str]:
+    """Every secret name an external server or a Telegram bot is configured
+    with — what a vault push's old token must not be taken from (#986)."""
+    names: set[str] = set()
+    if config.gateway is not None:
+        for upstream in config.gateway.upstreams:
+            if upstream.auth is not None:
+                names.add(upstream.auth.secret_name)
+            names.update(upstream.env_secrets.values())
+    if config.telegram is not None:
+        for bot in config.telegram.bots:
+            names.add(bot.token_secret)
+            if bot.webhook_secret is not None:
+                names.add(bot.webhook_secret)
+    return names
+
+
 def create_app(
     config: HubConfig | None = None,
     *,
@@ -674,6 +691,7 @@ def create_app(
                 record.name: record.path.expanduser() for record in registry_for_remotes.records()
             },
             publish=_publish_backup,
+            references=lambda: _secret_references(config),
         )
     backup_scheduler = (
         BackupScheduler(
