@@ -180,7 +180,7 @@ func TestSignoutRevokesTheKeyOnTheHub(t *testing.T) {
 // printing or opening an empty or made-up address.
 func TestSigninWithoutAConfirmLinkPointsToTheDashboard(t *testing.T) {
 	h := hubWithCredential(t)
-	h.NoConfirmLink = true
+	h.WithoutConfirmLink()
 	d := newDev(t)
 	out, code := d.signin(t, h, true)
 	if code != 0 || !strings.Contains(out, "Settings › Devices and confirm the code") {

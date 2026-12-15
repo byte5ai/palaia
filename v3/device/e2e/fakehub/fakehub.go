@@ -48,11 +48,9 @@ type Hub struct {
 	// Upstream resolves bound hosts to a local address and trusts RootCAs.
 	UpstreamAddr map[string]string
 	UpstreamCAs  *x509.CertPool
-	// NoConfirmLink answers a sign-in as a hub that knows no trusted address
-	// of its dashboard: both links empty, a message instead.
-	NoConfirmLink bool
 
 	mu        sync.Mutex
+	noLink    bool
 	codes     map[string]*pending // device_code →
 	keys      map[string]string   // device key → device id
 	revoked   map[string]bool
@@ -108,8 +106,9 @@ func (h *Hub) authorize(w http.ResponseWriter, r *http.Request) {
 	user := letters[:4] + "-" + letters[4:]
 	h.mu.Lock()
 	h.codes[code] = &pending{userCode: user, name: in.Name, platform: in.Platform, expires: time.Now().Add(10 * time.Minute)}
+	noLink := h.noLink
 	h.mu.Unlock()
-	if h.NoConfirmLink {
+	if noLink {
 		writeJSON(w, 200, map[string]any{
 			"device_code": code, "user_code": user,
 			"verification_uri": "", "verification_uri_complete": "",
@@ -124,6 +123,14 @@ func (h *Hub) authorize(w http.ResponseWriter, r *http.Request) {
 		"verification_uri_complete": h.URL() + "/confirm?code=" + user,
 		"expires_in":                600, "interval": 1,
 	})
+}
+
+// WithoutConfirmLink makes the hub answer sign-ins as one that knows no
+// trusted address of its dashboard: both links empty, a message instead.
+func (h *Hub) WithoutConfirmLink() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.noLink = true
 }
 
 // Approve approves the sign-in with this user code, as the owner would.
