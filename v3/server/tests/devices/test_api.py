@@ -9,6 +9,7 @@ owner session the confirm page needs where sign-in is on.
 
 from __future__ import annotations
 
+import itertools
 from pathlib import Path
 from typing import Any
 
@@ -19,7 +20,11 @@ from palaia_hub.app import create_app
 from palaia_hub.config import DashboardSettings, HubConfig, OAuthSettings
 from palaia_hub.devices import verify_device_key
 from palaia_hub.devices.api import OWNER_ONLY_DETAIL
-from palaia_hub.devices.registry import MAX_PENDING_SIGN_INS, registry_for
+from palaia_hub.devices.registry import (
+    MAX_PENDING_PER_SOURCE,
+    MAX_PENDING_SIGN_INS,
+    registry_for,
+)
 from palaia_hub.modes.rate_limit import DEFAULT_LIMIT, FAILED_ATTEMPT_HEADER
 from palaia_hub.oauth import AuthorizationServer
 from palaia_hub.oauth.login import CSRF_COOKIE, CSRF_HEADER
@@ -67,6 +72,7 @@ def sign_in_device(hub: DeviceHub, client: TestClient, name: str = "work laptop"
 
 def test_authorize_answers_in_the_rfc_8628_shape(hub: DeviceHub) -> None:
     with TestClient(hub.app, base_url="http://palaia.local:8080") as client:
+        assert client.get("/api/devices").status_code == 200  # the owner's Devices screen
         started = authorize(client)
     assert set(started) == {
         "device_code",
@@ -122,12 +128,129 @@ def test_authorize_refuses_an_oversized_body(hub: DeviceHub) -> None:
 
 
 def test_too_many_waiting_sign_ins_are_refused(hub: DeviceHub) -> None:
-    with TestClient(hub.app) as client:
-        for i in range(MAX_PENDING_SIGN_INS):
+    for i in range(MAX_PENDING_SIGN_INS):
+        with TestClient(hub.app, client=(f"203.0.113.{i + 1}", 50000)) as client:
             authorize(client, f"device {i}")
+    with TestClient(hub.app, client=("198.51.100.1", 50000)) as client:
         response = client.post(AUTHORIZE, json={"name": "one more", "platform": "linux-amd64"})
     assert response.status_code == 429
     assert response.json()["error"] == "too_many_sign_ins"
+
+
+@pytest.mark.parametrize(
+    ("attacker", "same_network"),
+    [
+        (["203.0.113.9"] * 4, "203.0.113.9"),
+        # One IPv6 host owns a /64 and can use a new address each time.
+        ([f"2001:db8:1:2::{i:x}" for i in range(1, 5)], "2001:db8:1:2:ffff::1"),
+        # IPv4 as an IPv4-mapped IPv6 address is the same source.
+        (["::ffff:203.0.113.9"] * 2 + ["203.0.113.9"] * 2, "203.0.113.9"),
+    ],
+)
+def test_one_network_cannot_take_every_sign_in_slot(
+    hub: DeviceHub, attacker: list[str], same_network: str
+) -> None:
+    """Issue #935: a per-network share besides the total, so others still get in."""
+    for address in attacker[:MAX_PENDING_PER_SOURCE]:
+        with TestClient(hub.app, client=(address, 50000)) as client:
+            authorize(client)
+    for address in (attacker[MAX_PENDING_PER_SOURCE], same_network):
+        with TestClient(hub.app, client=(address, 50000)) as client:
+            refused = client.post(AUTHORIZE, json={"name": "more", "platform": "linux-amd64"})
+        assert refused.status_code == 429
+        assert "from this network" in refused.json()["message"]
+    # The owner's own computer, elsewhere, still signs in.
+    with TestClient(hub.app, client=("192.0.2.50", 50000)) as owner_device:
+        authorize(owner_device)
+    # The share frees up as the attacker's sign-ins expire.
+    hub.clock.now += 601
+    with TestClient(hub.app, client=(same_network, 50000)) as client:
+        authorize(client)
+
+
+# ------------------------------------------------------- the confirm link (#940)
+
+
+_PEERS = itertools.count(1)
+
+
+def _link(hub: DeviceHub, host: str) -> dict[str, Any]:
+    """A device's sign-in, sent with ``Host: host``, each from its own network."""
+    peer = f"192.0.2.{next(_PEERS) % 250 + 1}"
+    with TestClient(hub.app, base_url=f"http://{host}", client=(peer, 50000)) as device:
+        return authorize(device)
+
+
+def test_a_forged_host_never_ends_up_in_a_confirm_link(hub: DeviceHub) -> None:
+    # No dashboard address known yet: no link at all, and a plain instruction.
+    started = _link(hub, "evil.example")
+    assert started["verification_uri"] == "" and started["verification_uri_complete"] == ""
+    assert "Settings › Devices" in started["message"]
+    assert started["user_code"] in started["message"]
+    # The owner opened the Devices screen; a device naming another host
+    # still gets the owner's address, never its own.
+    with TestClient(hub.app, base_url="http://palaia.lan:8420") as owner:
+        assert owner.get("/api/devices").status_code == 200
+    for forged in ("evil.example", "palaia.lan.evil.example:8420", "localhost:8420"):
+        started = _link(hub, forged)
+        assert started["verification_uri"] == "http://palaia.lan:8420/devices/confirm", forged
+        assert "evil" not in started["verification_uri_complete"]
+        assert "message" not in started
+
+
+def test_a_device_at_a_trusted_address_gets_that_address(hub: DeviceHub) -> None:
+    with TestClient(hub.app, base_url="http://192.168.1.20:8420") as owner:
+        assert owner.get("/api/devices").status_code == 200
+    started = _link(hub, "192.168.1.20:8420")
+    assert started["verification_uri"] == "http://192.168.1.20:8420/devices/confirm"
+
+
+@pytest.mark.parametrize(
+    "host", ["localhost:8420", "127.0.0.1:8420", "127.8.9.10", "[::1]:8420", "app.localhost"]
+)
+def test_a_loopback_dashboard_address_is_never_stored(hub: DeviceHub, host: str) -> None:
+    with TestClient(hub.app, base_url=f"http://{host}") as owner:
+        assert owner.get("/api/devices").status_code == 200
+    assert hub.registry.dashboard_base() is None
+    assert _link(hub, host)["verification_uri"] == ""
+
+
+def test_the_sign_in_issuer_is_a_trusted_address(tmp_path: Path) -> None:
+    hub = build_device_hub(tmp_path, sign_in=True, as_owner=True)
+    try:
+        started = _link(hub, "evil.example")
+        assert started["verification_uri"] == f"{ISSUER}/devices/confirm"
+    finally:
+        assert hub.server is not None
+        hub.server.store.close()
+
+
+def test_in_cloud_mode_the_cloud_entry_is_no_dashboard_address(tmp_path: Path) -> None:
+    """The cloud entry serves no dashboard: an issuer on it is no link target."""
+    from palaia_hub.config import ExposureSettings
+
+    home = tmp_path / "hub"
+    home.mkdir()
+    config = HubConfig(
+        mode="cloud",
+        host="127.0.0.1",
+        oauth=OAuthSettings(enabled=True, issuer=PUBLIC_URL),
+        exposure=ExposureSettings(public_url=PUBLIC_URL),
+    )
+    from palaia_hub.devices.api import confirm_base
+
+    class _Request:
+        scope: dict[str, Any] = {"type": "http", "headers": [], "path": "/"}
+        headers: dict[str, str] = {"host": "palaia.example.test"}
+
+        class url:  # noqa: N801 - the shape of starlette's request.url
+            scheme = "https"
+            netloc = "palaia.example.test"
+
+    assert confirm_base(config, _Request(), None) is None  # type: ignore[arg-type]
+    assert confirm_base(config, _Request(), "http://palaia.lan:8420") == (  # type: ignore[arg-type]
+        "http://palaia.lan:8420"
+    )
 
 
 # ------------------------------------------------------------- the whole flow
@@ -291,8 +414,8 @@ def test_add_a_device_shows_one_line_per_system_for_this_address(hub: DeviceHub)
         add = client.get("/api/devices").json()["add"]
     assert add == {
         "hub_url": "http://palaia.local:8080",
-        "unix": "curl -fsSL http://palaia.local:8080/gateway/v1/install.sh | sh",
-        "windows": "irm http://palaia.local:8080/gateway/v1/install.ps1 | iex",
+        "unix": "curl -fsSL 'http://palaia.local:8080/gateway/v1/install.sh' | sh",
+        "windows": "irm 'http://palaia.local:8080/gateway/v1/install.ps1' | iex",
     }
 
 
@@ -306,7 +429,7 @@ def test_in_cloud_mode_devices_get_the_public_address(tmp_path: Path) -> None:
     finally:
         assert hub.server is not None
         hub.server.store.close()
-    assert add["unix"] == f"curl -fsSL {PUBLIC_URL}/gateway/v1/install.sh | sh"
+    assert add["unix"] == f"curl -fsSL '{PUBLIC_URL}/gateway/v1/install.sh' | sh"
     assert f"PALAIA_HUB='{PUBLIC_URL}'" in script
 
 

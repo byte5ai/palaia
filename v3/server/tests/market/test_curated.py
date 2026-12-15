@@ -17,9 +17,26 @@ import httpx
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from palaia_hub.market.curated import CuratedIndexClient, canonical_bytes, load_starter_index
+from palaia_hub.market.curated import (
+    CuratedIndexClient,
+    CuratedIndexResult,
+    canonical_bytes,
+    index_entries,
+    load_starter_index,
+)
+from palaia_hub.market.models import MarketEntry
 
 from .conftest import dump, make_document, make_entry
+
+#: palaia's own add-ons, served next to every configured index (#931).
+OFFICIAL = tuple(entry.id for entry in index_entries(load_starter_index()))
+
+
+def configured(result: CuratedIndexResult) -> list[MarketEntry]:
+    """The entries the configured index contributed; the official ones
+    come first in every result."""
+    assert tuple(entry.id for entry in result.entries[: len(OFFICIAL)]) == OFFICIAL
+    return list(result.entries[len(OFFICIAL) :])
 
 
 def _client_for(handler: httpx.MockTransport) -> httpx.AsyncClient:
@@ -49,10 +66,10 @@ async def test_a_validly_signed_document_is_accepted_fresh(
 
     assert result.stale is False
     assert result.warning == ""
-    assert len(result.entries) == 1
-    assert result.entries[0].id == "acme.tool"
-    assert result.entries[0].provenance == "curated"
-    assert result.entries[0].verified is True
+    assert len(configured(result)) == 1
+    assert configured(result)[0].id == "acme.tool"
+    assert configured(result)[0].provenance == "curated"
+    assert configured(result)[0].verified is True
 
 
 @pytest.mark.anyio
@@ -85,7 +102,7 @@ async def test_a_bad_signature_is_refused_and_falls_back(
 
     assert result.stale is True
     assert "signature" in result.warning.lower()
-    assert result.entries[0].id == "acme.tool"  # the last GOOD copy, not the tampered one
+    assert configured(result)[0].id == "acme.tool"  # the last GOOD copy, not the tampered one
     assert any("signature" in record.message.lower() for record in caplog.records)
 
 
@@ -172,7 +189,7 @@ async def test_offline_falls_back_to_the_last_verified_copy(
 
     assert result.stale is True
     assert "network" in result.warning.lower() or "unreachable" in result.warning.lower()
-    assert len(result.entries) == 1
+    assert len(configured(result)) == 1
 
 
 @pytest.mark.anyio
@@ -233,7 +250,7 @@ async def test_a_last_verified_copy_from_rc15_still_serves_its_other_entries(
         result = await client.fetch()
 
     assert result.stale is True
-    assert [e.id for e in result.entries] == ["acme.tool"]
+    assert [e.id for e in configured(result)] == ["acme.tool"]
 
 
 @pytest.mark.anyio
@@ -264,7 +281,7 @@ async def test_a_signed_index_with_a_registry_entry_serves_the_others(
     assert calls == 1
     for result in (fresh, cached):
         assert result.stale is False
-        assert [e.id for e in result.entries] == ["acme.tool"]
+        assert [e.id for e in configured(result)] == ["acme.tool"]
 
 
 @pytest.mark.anyio
@@ -304,7 +321,7 @@ async def test_a_signed_index_with_an_unreadable_entry_keeps_the_last_good_copy(
 
     assert result.stale is True
     assert "acme.broken" in result.warning
-    assert [e.id for e in result.entries] == ["acme.tool"]
+    assert [e.id for e in configured(result)] == ["acme.tool"]
     on_disk = json.loads(last_good_path.read_text(encoding="utf-8"))
     assert on_disk["generated_at"] == good["generated_at"]
     assert any("acme.broken" in record.getMessage() for record in caplog.records)
@@ -395,7 +412,7 @@ async def test_the_cache_survives_a_new_client_over_the_same_directory(
         result = await _cached_client(http, tmp_path, public_key_b64, clock).fetch()
 
     assert calls["count"] == 1
-    assert result.entries[0].id == "acme.tool"
+    assert configured(result)[0].id == "acme.tool"
 
 
 @pytest.mark.anyio
@@ -476,7 +493,7 @@ async def test_the_failure_ttl_is_shorter_and_expires_into_a_retry(
 
     assert calls["count"] == 2
     assert recovered.stale is False
-    assert recovered.entries[0].id == "acme.tool"
+    assert configured(recovered)[0].id == "acme.tool"
 
 
 @pytest.mark.anyio
@@ -542,3 +559,121 @@ async def test_a_changed_key_or_url_does_not_reuse_the_old_outcome(
     assert calls["count"] == 2
     assert refused.stale is True
     assert accepted.stale is False
+
+
+@pytest.mark.anyio
+async def test_a_configured_index_keeps_palaias_own_add_ons(
+    tmp_path: Path,
+    keypair: tuple[Ed25519PrivateKey, str],
+    sign_document: Callable[[dict], dict],
+) -> None:
+    """Issue #931: an own signed index used to replace the add-ons the
+    release ships; Finance could not be found even by id. An id the index
+    shares with one of them keeps the bundled entry."""
+    _, public_key_b64 = keypair
+    shadow = make_entry(OFFICIAL[0])
+    shadow["name"] = "Not the official one"
+    document = sign_document({**make_document(), "entries": [make_entry("team.tool"), shadow]})
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=dump(document))
+
+    async with _client_for(httpx.MockTransport(handler)) as http:
+        client = CuratedIndexClient(
+            index_url="https://index.example.test/market-index.json",
+            client=http,
+            public_key_b64=public_key_b64,
+            last_good_path=tmp_path / "last_good.json",
+        )
+        result = await client.fetch()
+
+    assert [entry.id for entry in configured(result)] == ["team.tool"]
+    bundled = {entry.id: entry for entry in index_entries(load_starter_index())}
+    assert result.entries[0] == bundled[OFFICIAL[0]]
+
+
+@pytest.mark.parametrize(
+    "copy",
+    [
+        json.dumps({"schema_version": 1, "entries": []}).encode(),
+        b'{"generated_at": "2026-08-01T00:00:00Z", "entries": ["\xff"]}',
+    ],
+    ids=["no-generated-at", "not-utf8"],
+)
+@pytest.mark.anyio
+async def test_a_damaged_last_copy_falls_back_to_the_bundled_index(
+    tmp_path: Path, keypair: tuple[Ed25519PrivateKey, str], copy: bytes
+) -> None:
+    """Issue #956: a last copy without generated_at, or not UTF-8, raised
+    KeyError or UnicodeDecodeError instead of serving the start index."""
+    _, public_key_b64 = keypair
+    last_good_path = tmp_path / "last_good.json"
+    last_good_path.write_bytes(copy)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("offline")
+
+    async with _client_for(httpx.MockTransport(handler)) as http:
+        client = CuratedIndexClient(
+            index_url="https://index.example.test/market-index.json",
+            client=http,
+            public_key_b64=public_key_b64,
+            last_good_path=last_good_path,
+        )
+        result = await client.fetch()
+
+    assert result.stale is True
+    assert tuple(entry.id for entry in result.entries) == OFFICIAL
+    assert result.generated_at == load_starter_index()["generated_at"]
+
+
+@pytest.mark.anyio
+async def test_an_entry_of_the_retired_registry_is_logged_once(
+    tmp_path: Path,
+    keypair: tuple[Ed25519PrivateKey, str],
+    sign_document: Callable[[dict], dict],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """#913: the index is read on every marketplace request; the entry it
+    leaves out is named once, not on every read."""
+    _, public_key_b64 = keypair
+    retired = _rc15_registry_entry()
+    retired["id"] = "once.weather"
+    document = sign_document({**make_document(), "entries": [make_entry("acme.tool"), retired]})
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=dump(document))
+
+    with caplog.at_level(logging.INFO, logger="palaia_hub.market.curated"):
+        async with _client_for(httpx.MockTransport(handler)) as http:
+            for _ in range(3):
+                client = CuratedIndexClient(
+                    index_url="https://index.example.test/market-index.json",
+                    client=http,
+                    public_key_b64=public_key_b64,
+                    last_good_path=tmp_path / "last_good.json",
+                )
+                await client.fetch(force=True)
+
+    named = [r for r in caplog.records if "'once.weather'" in r.getMessage()]
+    assert len(named) == 1
+
+
+def test_a_manual_row_of_the_retired_registry_is_logged_once(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    from palaia_hub.market.manual import _row_to_entry
+
+    row = json.dumps(
+        {
+            "id": "manual.once",
+            "name": "Once",
+            "one_liner": "Added by hand under rc15.",
+            "kind": "remote",
+            "source": {"type": "registry_ref", "value": "io.github.acme/once"},
+            "maintainer": "tester",
+        }
+    )
+    with caplog.at_level(logging.INFO, logger="palaia_hub.market.manual"):
+        assert [_row_to_entry(row) for _ in range(3)] == [None, None, None]
+    assert len([r for r in caplog.records if "'manual.once'" in r.getMessage()]) == 1

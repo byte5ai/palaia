@@ -37,8 +37,8 @@ function view(overrides: Partial<DevicesView> = {}): DevicesView {
     pending: [],
     add: {
       hub_url: "http://palaia.local:8420",
-      unix: "curl -fsSL http://palaia.local:8420/gateway/v1/install.sh | sh",
-      windows: "irm http://palaia.local:8420/gateway/v1/install.ps1 | iex",
+      unix: "curl -fsSL 'http://palaia.local:8420/gateway/v1/install.sh' | sh",
+      windows: "irm 'http://palaia.local:8420/gateway/v1/install.ps1' | iex",
     },
     ...overrides,
   };
@@ -115,8 +115,8 @@ describe("Settings › Devices (SPEC-705)", () => {
       (node) => node.textContent,
     );
     expect(lines).toEqual([
-      "curl -fsSL http://palaia.local:8420/gateway/v1/install.sh | sh",
-      "irm http://palaia.local:8420/gateway/v1/install.ps1 | iex",
+      "curl -fsSL 'http://palaia.local:8420/gateway/v1/install.sh' | sh",
+      "irm 'http://palaia.local:8420/gateway/v1/install.ps1' | iex",
     ]);
     expect(
       screen.getByRole("button", { name: /copy this line: mac and linux/i }),
