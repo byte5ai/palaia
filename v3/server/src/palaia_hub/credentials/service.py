@@ -152,6 +152,7 @@ class CredentialService:
         env: list[str] | None = None,
         rules: list[Rule] | None = None,
         size_limit_mb: int | None = None,
+        private_network: bool = False,
     ) -> Credential:
         """Create a credential's shape — never its value, and granted to nobody."""
         self._require_backup_password()
@@ -172,6 +173,7 @@ class CredentialService:
                     path_prefixes=path_prefixes,
                     header_name=header_name,
                     query_param=query_param,
+                    private_network=private_network,
                 ),
                 env=preset_env(chosen, name, env),
                 rules=_numbered(rules or []),
@@ -193,6 +195,7 @@ class CredentialService:
         query_param: str | None = None,
         env: list[str] | None = None,
         size_limit_mb: int | None = None,
+        private_network: bool | None = None,
     ) -> Credential:
         current = self.store.require(name)
         data = current.model_dump()
@@ -203,6 +206,8 @@ class CredentialService:
             data["binding"]["hosts"] = hosts
         if path_prefixes is not None:
             data["binding"]["path_prefixes"] = path_prefixes
+        if private_network is not None:
+            data["binding"]["private_network"] = private_network
         if header_name and preset is not None and preset.editable_header:
             data["binding"]["headers"][0]["name"] = header_name
         if (

@@ -19,13 +19,40 @@ capability a user would notice.
   optional. You approve each standalone post on your own device. The
   add-on cannot reply or change profiles. X charges for requests. (#1005)
 
-### Credentials and devices
+### Credentials
 
-- **Saving who may use a key works after a computer signed out.** A
-  Credentials page opened before a computer was signed out no longer fails
-  to save; the signed-out computer is simply left out. (#953)
-- **Fixed:** without dashboard sign-in, a malformed request to an owner-only
-  page was answered "invalid" instead of "not allowed". (#954)
+- **A key never goes into your own network by accident.** palaia checks
+  where a service's name points each time it connects, and refuses to send
+  a key to an address on a private network, such as your home or office
+  network or a tailnet, unless you switch on **The service runs on my own
+  network** for that key. (#933)
+- **A service's "not authorized" answer no longer locks out your
+  computers.** Only a computer key palaia itself refuses counts towards the
+  limit on failed attempts. (#936)
+- **Two Higgsfield keys on one computer work with both Higgsfield
+  libraries.** palaia tells them apart from what the JavaScript library
+  sends too. (#937)
+- **Fixed:** an answer whose length looked like a short numeric key broke
+  off (#955); a request could pass on headers meant only for its way to
+  palaia, and AI apps could use unusual request methods (#938); a path rule
+  with `//` or an encoded `/` was saved but never applied, and is now
+  refused when you save it (#965).
+
+### Import
+
+- **A crafted note no longer holds palaia up.** A heading with a long run
+  of spaces, or many runs of backticks that never close, took minutes to
+  read in the note-app imports while the hub waited; both now take time
+  in step with the note's size. (#909)
+- **Logseq graphs with many referenced blocks stay small in memory.** The
+  import keeps only the short label a block reference shows, not each
+  block's text. (#913)
+- **A very large note cannot fill the server's disk during an import.**
+  The free space is checked for every piece of a note palaia sets aside,
+  not once per note. (#913)
+- **OpenViking links reach the right memory.** `ACME.md` and `acme.md`
+  are two memories, and each link reaches the one it names; a link in an
+  indented code block stays as written. (#913)
 
 ### Install and update
 
@@ -41,6 +68,14 @@ capability a user would notice.
 - **Firewall rules loaded by hand count.** The check no longer calls a
   server new when firewall rules are in effect that neither ufw, Docker nor
   Tailscale set, or when nftables runs without starting at boot. (#932)
+
+### Credentials and devices
+
+- **Saving who may use a key works after a computer signed out.** A
+  Credentials page opened before a computer was signed out no longer fails
+  to save; the signed-out computer is simply left out. (#953)
+- **Fixed:** without dashboard sign-in, a malformed request to an owner-only
+  page was answered "invalid" instead of "not allowed". (#954)
 
 ## 3.0.0-rc16 — 2026-12-12 (release candidate)
 
