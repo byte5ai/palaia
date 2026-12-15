@@ -36,13 +36,13 @@ triggers and its limits. Its ``id`` is its identity. One that is ``done``,
 
 from __future__ import annotations
 
-import json
 import re
 from collections.abc import Iterator, Mapping, Sequence
 from typing import Any
 
+from .api_export import as_list
 from .compose import build_item
-from .items import SourceItem
+from .items import SourceItem, parse_json
 from .markdown import stem
 from .models import ImportOptions, MappedNote, SkippedItem
 from .timestamps import normalize_time, source_times
@@ -70,7 +70,7 @@ _AGENT_RE = re.compile(r"[^A-Za-z0-9._-]")
 def _intents(item: SourceItem) -> list[Any] | str:
     """The intents of one answer, or why the file is none."""
     try:
-        document = json.loads(item.text)
+        document = parse_json(item.text)
     except ValueError:
         return NOT_AN_EXPORT_REASON
     if not isinstance(document, dict):
@@ -89,10 +89,10 @@ def _intents(item: SourceItem) -> list[Any] | str:
     intents = details.get("intents") if isinstance(details, dict) else None
     if isinstance(intents, list):
         return intents
-    for block in result.get("content") or []:
+    for block in as_list(result.get("content")):
         if isinstance(block, dict) and isinstance(block.get("text"), str):
             try:
-                parsed = json.loads(block["text"])
+                parsed = parse_json(block["text"])
             except ValueError:
                 continue
             if isinstance(parsed, dict) and isinstance(parsed.get("intents"), list):
@@ -164,11 +164,21 @@ def _where(record: Mapping[str, Any]) -> str:
     return f"the {channel} channel"
 
 
+def _sender(record: Mapping[str, Any]) -> str | None:
+    """The one sender whose messages the intent answers, if it is limited to
+    one: OpenClaw's id of that sender on the channel (rc16 review, #905)."""
+    sender = record.get("senderScope")
+    return sender.strip() if isinstance(sender, str) and sender.strip() else None
+
+
 def _body(record: Mapping[str, Any], triggers: Sequence[str]) -> str:
     lines = [str(record["description"]).strip(), ""]
     if triggers:
         lines.append("When: " + "; or ".join(f'"{trigger}"' for trigger in triggers) + " comes up")
     lines.append(f"Where: {_where(record)}")
+    sender = _sender(record)
+    if sender:
+        lines.append(f"Who: only when sender {sender} writes")
     limits: list[str] = []
     fires, fired = _int(record, "maxFires"), _int(record, "fireCount")
     if fires is not None:
@@ -260,6 +270,8 @@ class OpenClawIntentsSource:
         if triggers:
             provenance["triggers"] = triggers
         provenance["scope"] = record.get("scope") if isinstance(record.get("scope"), str) else None
+        sender = _sender(record)
+        provenance["sender"] = sender
         expires = _time(record, "expiresAt")
         if expires:
             provenance["expires"] = expires
@@ -290,6 +302,12 @@ class OpenClawIntentsSource:
                 why=(
                     f"A standing intent the OpenClaw agent {agent} keeps: something to do when "
                     f"an event comes up. File it where such rules belong, or discard it."
+                    + (
+                        f" It answers only sender {sender}, OpenClaw's id for that person: "
+                        f"name them in the note."
+                        if sender
+                        else ""
+                    )
                 ),
                 source_line=(
                     f"OpenClaw standing intent {intent_id} (agent {agent}, {status}), {item.path}"

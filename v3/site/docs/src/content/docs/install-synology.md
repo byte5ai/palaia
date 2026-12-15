@@ -197,7 +197,13 @@ From there, a short setup wizard takes over — see [Get palaia running](/onboar
 
 ## Later: updating
 
-Open the project in Container Manager and use the action that builds it again from the compose file — usually an **Action** menu or **Build** button on the project's own page. It downloads the new version and starts palaia with it. If palaia still shows the old version afterwards, stop and delete the project, then create it again exactly as above: your memory is untouched either way, since it lives in the separate `palaia_home` volume, not the project's folder.
+Building the project again does not download anything: it reuses the image the NAS already has. Download the new version first, then build and start the project with it:
+
+1. In Container Manager's **Image** section, select `ghcr.io/byte5ai/palaia`, click **Action** → **Update** (or **Update available** in its Tag column) and confirm.
+2. In the **Project** section, select the palaia project and click **Action** → **Build**. It replaces the containers with ones on the new version.
+3. Then **Action** → **Start**.
+
+Your memory is untouched: it lives in the separate `palaia_home` volume, not in the containers or the project's folder.
 
 Something not covered here? [Troubleshooting & FAQ](/troubleshooting/) covers the issues people actually hit, or the project's [issue tracker](https://github.com/byte5ai/palaia) for anything new.
 

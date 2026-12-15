@@ -51,6 +51,7 @@ export const updatesMessages = defineMessages("updates", {
     instructionsTitle: "How to update",
     copy: "Copy",
     copyTitle: "Copy the command",
+    copyStepTitle: (step: number) => `Copy step ${step}`,
     copied: "Command copied.",
     copyFailed: "Couldn't copy. Select the command and copy it.",
     guideOpen: "Open the update guide",
@@ -79,7 +80,7 @@ export const updatesMessages = defineMessages("updates", {
 
     refusedNoUpdater:
       "The update button doesn't work on this server, so palaia can't update itself here. Use the command shown instead.",
-    refusedVersion: "That update is no longer on offer. Check again.",
+    refusedVersion: "That version is no longer on offer, so palaia checked again.",
     refusedRunning: "An update is already under way.",
     refusedOther: "The update couldn't be started.",
   },
@@ -133,6 +134,7 @@ export const updatesMessages = defineMessages("updates", {
     instructionsTitle: "So aktualisierst du",
     copy: "Kopieren",
     copyTitle: "Den Befehl kopieren",
+    copyStepTitle: (step: number) => `Schritt ${step} kopieren`,
     copied: "Befehl kopiert.",
     copyFailed: "Kopieren ging nicht. Markiere den Befehl und kopiere ihn.",
     guideOpen: "Anleitung zum Aktualisieren öffnen",
@@ -162,7 +164,7 @@ export const updatesMessages = defineMessages("updates", {
 
     refusedNoUpdater:
       "Der Update-Knopf funktioniert auf diesem Server nicht, palaia kann sich hier also nicht selbst aktualisieren. Nutze stattdessen den angezeigten Befehl.",
-    refusedVersion: "Dieses Update wird nicht mehr angeboten. Prüfe noch einmal.",
+    refusedVersion: "Diese Version wird nicht mehr angeboten, darum hat palaia noch einmal geprüft.",
     refusedRunning: "Es läuft schon ein Update.",
     refusedOther: "Das Update ließ sich nicht starten.",
   },

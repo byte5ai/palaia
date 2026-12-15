@@ -32,6 +32,15 @@ describe("Synology guide", () => {
     expect(page).toContain(compose);
   });
 
+  it("updates the image before building again: Build alone reuses the cached one (issue 883)", () => {
+    const page = renderSynologyPage();
+    const updating = page.slice(page.indexOf("## Later: updating"));
+    const update = updating.indexOf("**Action** → **Update**");
+    const build = updating.indexOf("**Action** → **Build**");
+    expect(update).toBeGreaterThan(-1);
+    expect(build).toBeGreaterThan(update);
+  });
+
   it("throws instead of silently returning a wrong or empty file if docker-compose.yml's shape changes", () => {
     const compose = loadComposeFile();
     expect(compose.length).toBeGreaterThan(0);

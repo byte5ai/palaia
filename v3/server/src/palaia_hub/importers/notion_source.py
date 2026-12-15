@@ -162,11 +162,21 @@ class _Database:
     #: written (:func:`_rows`), so no export sits in memory whole.
     header: list[str] = field(default_factory=list)
     unreadable: str | None = None
+    #: Its CSVs the loader could not read (over the size cap, say): path,
+    #: reason and whether it is the one with every row (``_all``).
+    unread: list[tuple[str, str, bool]] = field(default_factory=list)
     page: _Page | None = None
     row_pages: list[_Page] = field(default_factory=list)
     key: str = ""
     display_path: str = ""
     permalink: str = ""
+
+    @property
+    def csv_name(self) -> str:
+        """The file name of the CSV that holds its rows."""
+        if self.chosen is not None:
+            return self.chosen.name
+        return posixpath.basename(self.unread[0][0]) if self.unread else self.csvs[0].name
 
     @property
     def row_folders(self) -> set[str]:
@@ -258,11 +268,23 @@ class _ExportMapper:
                 # A file attached to a page; text attachments reach the
                 # source, binary ones were already reported by the loader.
                 self.skipped[item.path] = SkippedItem(item.path, ATTACHMENT_REASON)
+        # A CSV the loader left out (over the size cap) still names its
+        # database: its page waits until the CSV can be read (rc16 review).
+        for path, reason in self.options.unread.items():
+            stem, suffix = _stem(posixpath.basename(path))
+            if suffix != ".csv":
+                continue
+            name, notion_id, full = split_id(stem)
+            folder = posixpath.dirname(path)
+            group = groups.setdefault(
+                (folder, notion_id or name), _Database(folder, name, notion_id)
+            )
+            group.unread.append((path, reason, full))
         for database in groups.values():
             self._read_database(database)
             self.databases.append(database)
         by_db_id = {db.notion_id: db for db in self.databases if db.notion_id}
-        by_folder = {folder: db for db in self.databases for folder in db.row_folders}
+        by_folder = {folder: db for db in self.databases if db.csvs for folder in db.row_folders}
         for item in self.items:
             if _stem(item.name)[1] != ".md":
                 continue
@@ -275,6 +297,9 @@ class _ExportMapper:
                 page.database = parent
                 parent.row_pages.append(page)
             self.pages.append(page)
+        # A database none of whose CSVs was read, and without a page: no
+        # note to write (the loader reported the CSV).
+        self.databases = [db for db in self.databases if db.csvs or db.page is not None]
         for database in self.databases:
             if database.page is not None:
                 database.key = database.page.key
@@ -300,6 +325,15 @@ class _ExportMapper:
             self.titles[page.permalink] = page.title
 
     def _read_database(self, database: _Database) -> None:
+        missing = [entry for entry in database.unread if entry[2]] or (
+            database.unread if not database.csvs else []
+        )
+        if missing:
+            # Its CSV with every row was not read: the rows are not complete.
+            path, reason, _ = missing[0]
+            database.unreadable = f"its CSV {posixpath.basename(path)!r} was not read ({reason})"
+        if not database.csvs:
+            return
         full = [item for item in database.csvs if split_id(_stem(item.name)[0])[2]]
         database.chosen = full[0] if full else database.csvs[0]
         for item in database.csvs:
@@ -309,6 +343,8 @@ class _ExportMapper:
                     f"a filtered view of the Notion database {database.name!r}; its rows are "
                     f"imported from {database.chosen.name!r}, which holds every row",
                 )
+        if database.unreadable:
+            return
         try:
             database.header = _header(database.chosen)
         except csv.Error as exc:
@@ -351,8 +387,8 @@ class _ExportMapper:
                     yield SkippedItem(
                         item.path,
                         f"the page of the Notion database {own.name!r}, whose rows are in "
-                        f"{(own.chosen or own.csvs[0]).name!r}, which cannot be read; "
-                        f"not imported without its rows",
+                        f"{own.csv_name!r}, which cannot be read; not imported without its "
+                        f"rows",
                     )
                 else:
                     yield self._page_note(pages[item.path], own)
@@ -369,13 +405,21 @@ class _ExportMapper:
     def _page_note(self, page: _Page, own_database: _Database | None) -> MappedNote:
         _heading, body = _split_page(page.item)
         properties: dict[str, str] = {}
+        #: What the row says in its properties, for the digest: neither its
+        #: times (the export's bookkeeping) nor its relations (links in the
+        #: body, which count by their target).
+        said: dict[str, str] | None = None
         relations: list[str] = []
         raw_properties: dict[str, str] = {}
         if page.database is not None:
             raw_properties, body = _split_properties(body, page.database.header)
+            said = {}
+            times = self.created_names | self.updated_names
             for key, value in raw_properties.items():
                 plain, links = self._relation_value(value, page.item.path)
                 properties[key] = plain
+                if not links and key.strip().lower() not in times:
+                    said[key] = plain
                 relations.extend(
                     f"- {_relation_type(key)} {_wikilink(target, title)}" for target, title in links
                 )
@@ -405,6 +449,7 @@ class _ExportMapper:
             tags=tags,
             frontmatter=frontmatter or None,
             times=self._times(page.item, raw_properties),
+            properties=said,
         )
 
     def _database_note(self, database: _Database) -> MappedNote:
