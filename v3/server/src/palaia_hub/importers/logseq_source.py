@@ -51,6 +51,7 @@ mirrored) stay as Logseq wrote them or are absent.
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from datetime import date
@@ -62,6 +63,7 @@ from .markdown import (
     NOT_A_NOTE_REASON,
     Doc,
     LinkIndex,
+    LinkTarget,
     MarkdownSource,
     clean_tags,
     code_free_lines,
@@ -69,11 +71,11 @@ from .markdown import (
     is_markdown,
     markdown_doc,
     normalized_text,
+    outside_fenced_code,
     rewrite_links,
     stem,
     unique,
 )
-from .markup import outside_code
 from .models import ImportOptions, SkippedItem
 from .timestamps import filename_date
 
@@ -206,9 +208,24 @@ def _references(value: str) -> list[str]:
     return unique(found)
 
 
+#: The most characters of a block's text a block reference shows.
+_LABEL_LIMIT = 60
+
+
+def block_label(text: str) -> str:
+    """What a reference to a block shows of its text: without link brackets,
+    at most :data:`_LABEL_LIMIT` characters."""
+    return re.sub(r"\[\[|\]\]|\||\(\(|\)\)", "", text).strip()[:_LABEL_LIMIT].strip()
+
+
 def anchor_blocks(body: str) -> tuple[str, dict[str, tuple[str, str]]]:
     """Replace each block's ``id:: <uuid>`` line by a ``^<hex>`` anchor on the
-    block's first line; return the new body and ``uuid -> (anchor, text)``."""
+    block's first line; return the new body and ``uuid -> (anchor, label)``.
+
+    Only the label a reference shows (:func:`block_label`) is kept, not the
+    block's text: the import's link index holds every addressable block of
+    the graph while it maps, so a long block per page would otherwise keep
+    the whole graph in memory (rc16 review, #913)."""
     out: list[str] = []
     blocks: dict[str, tuple[str, str]] = {}
     last_bullet: int | None = None
@@ -220,7 +237,7 @@ def anchor_blocks(body: str) -> tuple[str, dict[str, tuple[str, str]]]:
             bullet = _BULLET_RE.match(out[last_bullet])
             text = bullet.group("text").strip() if bullet else out[last_bullet].strip()
             out[last_bullet] = f"{out[last_bullet].rstrip()} ^{anchor}"
-            blocks[uuid] = (anchor, text)
+            blocks[uuid] = (anchor, block_label(text))
             continue
         if _BULLET_RE.match(line):
             last_bullet = len(out)
@@ -365,7 +382,10 @@ class LogseqSource(MarkdownSource):
     def link_body(self, doc: Doc, body: str, index: LinkIndex) -> str:
         linked = rewrite_links(
             body,
-            wiki=lambda target: index.wiki(target, doc.path),
+            wiki=lambda target: (
+                index.wiki(target, doc.path)
+                or (_mirror_page_named(target, doc.path, index) if doc.display_path else None)
+            ),
             markdown=lambda href: index.markdown(href, doc.path),
         )
 
@@ -373,12 +393,41 @@ class LogseqSource(MarkdownSource):
             found = index.block(match.group("uuid").lower())
             if found is None:
                 return match.group(0)
-            target, anchor, text = found
-            shown = re.sub(r"\[\[|\]\]|\||\(\(|\)\)", "", text).strip()[:60].strip()
+            target, anchor, shown = found
             label = f"|{shown}" if shown else ""
             return f"[[{target.permalink}#^{anchor}{label}]]"
 
-        return outside_code(linked, lambda text: _BLOCK_REF_RE.sub(block_link, text))
+        # The same reading of code as the link pass above (rc16 review): a
+        # fence opened in a list item ends with the item.
+        return outside_fenced_code(linked, lambda text: _BLOCK_REF_RE.sub(block_link, text))
+
+
+#: What Logseq's Markdown Mirror replaces in a page title to name its file
+#: (``markdown_mirror.cljs``, ``normalize-file-stem``).
+_MIRROR_UNSAFE_RE = re.compile(r'[<>:"|?*\\/\x00-\x1f]')
+_MIRROR_TRAILING_RE = re.compile(r"[ .]+$")
+_MIRROR_STEM_LIMIT = 160
+
+
+def mirror_file_stem(title: str) -> str | None:
+    """The file name the Markdown Mirror gives the page ``title`` (without
+    ``.md``): ``Projects/Orion`` is ``Projects_Orion``."""
+    stem = _MIRROR_UNSAFE_RE.sub("_", unicodedata.normalize("NFC", title))
+    stem = _MIRROR_TRAILING_RE.sub("", stem)[:_MIRROR_STEM_LIMIT]
+    return stem if stem.strip() else None
+
+
+def _mirror_page_named(target: str, from_path: str, index: LinkIndex) -> LinkTarget | None:
+    """The mirror page a reference names by its title, found by the file name
+    the mirror gave it (rc16 review, issue #906). When two titles share that
+    file name the mirror numbers the later ones (``<stem> (2).md``) in an
+    order the export does not show: the reference stays as written."""
+    stem = mirror_file_stem(target)
+    if stem is None or stem == target.strip():
+        return None
+    if index.wiki(f"{stem} (2)", from_path) is not None:
+        return None
+    return index.wiki(stem, from_path)
 
 
 def _is_mirror(items: Sequence[SourceItem]) -> bool:

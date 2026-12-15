@@ -47,6 +47,14 @@ once its report is stored, and its staged files go after that; a failure
 on the way leaves it ``failed``, and starting it again finishes it from
 its journal without writing anything twice.
 
+**An upload is staged whole**: every file of it, for no source in
+particular (the source reads its own when it runs), so the source can
+still change until the apply wrote notes, also after a preview found
+several that fit (issue #922). A start takes a new source over only once
+its checks passed: a start refused on the way leaves the job as it was
+(issue #967). Each chunk of an upload is recorded with its CRC-32, so a
+browser continues a cut-off upload only with the same file (issue #921).
+
 A job that keeps the hub from running (it stopped while the job ran, again
 and again, without the job getting further: the server running out of
 memory, say) is not started again by itself: after
@@ -126,13 +134,18 @@ import secrets
 import shutil
 import threading
 import time
+import types
 import zipfile
+import zlib
 from collections.abc import Awaitable, Callable, Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, Union, get_args, get_origin, get_type_hints
 
+from ..startup import report_problem
+from ..state import StateDamaged, StateError, read_bytes, write_file
+from ..state import fs as state_fs
 from .items import (
     JOB_LIMITS,
     ImportLimitError,
@@ -258,10 +271,18 @@ class ImportJob:
     #: A single uploaded file has this time as its own; a zip's entries
     #: carry theirs.
     upload_modified: float | None = None
+    #: Each chunk received, ``[offset, length, CRC-32]``, so a browser that
+    #: continues a cut-off upload first checks that the bytes the hub holds
+    #: are the ones of the file it is about to send the rest of (issue #921).
+    upload_chunks: list[list[int]] = field(default_factory=list)
     #: Files staged (unpacked upload, or session batches) and their bytes.
     staged: bool = False
     staged_files: int = 0
     staged_bytes: int = 0
+    #: Whether every file of the upload was staged, for no source in
+    #: particular, so its source may still change (issue #922). Uploads
+    #: staged before this field (rc16) were unpacked for their source only.
+    staged_all: bool = False
     #: The last batch of an import session the job took over: a batch
     #: ``incoming/<n>`` counts only while ``n`` is at most this (see the
     #: module doc).
@@ -363,13 +384,81 @@ class _Journal:
 
 
 def _write_json(path: Path, payload: Any) -> None:
-    """Write ``payload`` to ``path`` atomically and durably."""
-    temp = path.with_name(f".{path.name}.tmp")
-    with temp.open("w", encoding="utf-8") as handle:
-        json.dump(payload, handle)
-        handle.flush()
-        os.fsync(handle.fileno())
-    temp.replace(path)
+    """Write ``payload`` to ``path`` atomically and durably (SPEC-707)."""
+    write_file(path, json.dumps(payload).encode("utf-8"), what=f"the import record {path.name}")
+
+
+def _read_json(path: Path, what: str, fix: str | None = None) -> Any:
+    """The JSON in ``path``; ``None`` only when the file is missing.
+
+    A read error is :class:`~palaia_hub.state.StateUnreadable`, never
+    "empty" (#999); content palaia did not write is
+    :class:`~palaia_hub.state.StateDamaged`.
+    """
+    data = read_bytes(path, what)
+    if data is None:
+        return None
+    try:
+        return json.loads(data.decode("utf-8"))
+    except UnicodeDecodeError as exc:
+        raise StateDamaged(path, what, f"it is not valid UTF-8 text ({exc.reason})", fix) from exc
+    except ValueError as exc:
+        raise StateDamaged(path, what, f"it is not valid JSON ({exc})", fix) from exc
+
+
+#: How a damaged job or batch is fixed.
+_JOB_FIX = (
+    "Fix: remove that job's folder to drop the import and start it again in "
+    "Memories › Import, or restore the folder from a backup."
+)
+
+
+def _matches(value: Any, hint: Any) -> bool:
+    """Whether a JSON value fits the type ``hint`` of an :class:`ImportJob` field."""
+    origin, args = get_origin(hint), get_args(hint)
+    if hint is Any:
+        return True
+    if origin is Literal:
+        return value in args
+    if origin in (Union, types.UnionType):
+        return any(_matches(value, arg) for arg in args)
+    if hint is type(None):
+        return value is None
+    if origin is dict:
+        return isinstance(value, dict) and all(
+            _matches(k, args[0]) and _matches(v, args[1]) for k, v in value.items()
+        )
+    if origin is list:
+        return isinstance(value, list) and all(_matches(v, args[0]) for v in value)
+    if hint in (int, float):
+        return (
+            isinstance(value, int | float)
+            and not isinstance(value, bool)
+            and (hint is float or isinstance(value, int))
+        )
+    return isinstance(hint, type) and isinstance(value, hint)
+
+
+def _read_job(path: Path, folder_name: str) -> ImportJob:
+    """The job stored in ``path``, checked field by field (#998)."""
+    what = "an import job"
+    raw = _read_json(path, what, _JOB_FIX)
+    if not isinstance(raw, dict):
+        raise StateDamaged(path, what, "it is not a JSON object", _JOB_FIX)
+    hints = get_type_hints(ImportJob)
+    for item in dataclasses.fields(ImportJob):
+        if item.name not in raw:
+            required = (
+                item.default is dataclasses.MISSING and item.default_factory is dataclasses.MISSING
+            )
+            if required:
+                raise StateDamaged(path, what, f"it has no {item.name!r}", _JOB_FIX)
+            continue
+        if not _matches(raw[item.name], hints[item.name]):
+            raise StateDamaged(path, what, f"its {item.name!r} is not valid", _JOB_FIX)
+    if raw["id"] != folder_name:
+        raise StateDamaged(path, what, "it names another job than its folder", _JOB_FIX)
+    return ImportJob.from_json(raw)
 
 
 class ImportJobManager:
@@ -507,21 +596,42 @@ class ImportJobManager:
         self._tasks.clear()
 
     def _load(self) -> None:
+        """Read the stored jobs; one that is damaged is set aside with a
+        plain message, and a jobs folder that cannot be listed starts the
+        hub without its imports (#998)."""
         if self._loaded:
             return
         self._loaded = True
-        self.root.mkdir(parents=True, exist_ok=True)
-        for folder in sorted(self.root.iterdir()):
-            path = folder / _JOB
+        try:
+            self.root.mkdir(parents=True, exist_ok=True)
+            folders = sorted(self.root.iterdir())
+        except OSError as exc:
+            self._problem(
+                f"palaia could not list its import jobs in {self.root} "
+                f"({exc.strerror or exc}), so imports under way do not continue. Fix: check "
+                f"the disk and the folder's permissions, then restart palaia."
+            )
+            return
+        for folder in folders:
             try:
-                if not path.is_file():
+                if state_fs.kind_of(folder) != "a folder":
                     continue
-                job = ImportJob.from_json(json.loads(path.read_text(encoding="utf-8")))
-            except (OSError, ValueError, TypeError):
-                logger.warning("ignoring unreadable import job %s", folder.name)
+                # New versions a stop left aside (nothing writes yet).
+                for name in (_JOB, _UNTIMED, _STAGED_SKIPPED, _PENDING, _PREVIEW, _REPORT):
+                    state_fs.sweep_staged(folder / name)
+                path = folder / _JOB
+                if state_fs.kind_of(path) == "missing":
+                    continue
+                job = _read_job(path, folder.name)
+            except (StateError, OSError) as exc:
+                self._problem(f"palaia set the import job in {folder} aside: {exc}")
                 continue
             self._jobs[job.id] = job
             self._published[job.id] = copy.deepcopy(job)
+
+    def _problem(self, message: str) -> None:
+        logger.error("%s", message)
+        report_problem(message)
 
     # ------------------------------------------------------------- queries
 
@@ -549,6 +659,14 @@ class ImportJobManager:
         except (OSError, ValueError):
             return None
         return data
+
+    def upload_chunks(self, job_id: str) -> tuple[tuple[int, int, int], ...]:
+        """Each chunk of the job's upload the hub holds, ``(offset, length,
+        CRC-32)``, in order (see :attr:`ImportJob.upload_chunks`)."""
+        return tuple(
+            (int(offset), int(length), int(crc))
+            for offset, length, crc in self.get(job_id).upload_chunks
+        )
 
     async def wait(self, job_id: str, timeout: float) -> ImportJob:
         """The job once its running preview or apply ends, or after ``timeout``."""
@@ -665,6 +783,7 @@ class ImportJobManager:
 
         await asyncio.to_thread(append)
         job.upload_received = offset + len(data)
+        job.upload_chunks.append([offset, len(data), zlib.crc32(data)])
         self._save(job)
         self._claim(job.id, job.upload_size - job.upload_received, lapses=True)
         return job
@@ -694,21 +813,31 @@ class ImportJobManager:
         # A batch taken over before is in ``files/`` before this one is
         # weighed against it.
         await asyncio.to_thread(self._settle, job)
-        incoming = sum(item.size for item in load.items)
-        if job.staged_bytes + incoming > self.limits.max_total_bytes:
+        # The session as it would be with this batch: a file sent again
+        # replaces its earlier copy, so it counts once (issue #930).
+        sizes = await asyncio.to_thread(_staged_sizes, folder / _FILES)
+        sizes.update((item.path, item.size) for item in load.items)
+        if len(sizes) > self.limits.max_items:
+            raise ImportLimitError(
+                f"this import session would hold more than {self.limits.max_items} files. "
+                f"Fix: apply this session, then open a new one for the rest."
+            )
+        resulting = sum(sizes.values())
+        if resulting > self.limits.max_total_bytes:
             raise ImportLimitError(
                 f"this import session would hold more than {_size(self.limits.max_total_bytes)}. "
                 f"Fix: apply this session, then open a new one for the rest."
             )
+        incoming = sum(item.size for item in load.items)
         # The batch itself, and what a run of the whole session will write.
-        self._check_disk(incoming + (job.staged_bytes + incoming) * _RUN_FACTOR, job)
+        self._check_disk(incoming + resulting * _RUN_FACTOR, job)
         number = job.batches + 1
         batch = folder / _INCOMING / str(number)
 
         def stage() -> tuple[int, int]:
             # Aside first (see the module doc): nothing of the batch is read
             # before the job stored it as taken over.
-            shutil.rmtree(batch, ignore_errors=True)  # an attempt never taken over
+            state_fs.remove_tree(batch)  # an attempt never taken over
             try:
                 return _stage_batch(folder, batch, load)
             except BaseException:
@@ -727,9 +856,10 @@ class ImportJobManager:
             raise
         try:
             await asyncio.to_thread(self._settle, job)
-        except OSError:
-            # Taken over all the same: it is moved in before the staged
-            # files are read next (that read fails while this does).
+        except (OSError, StateError):
+            # Taken over all the same, its files and records kept: it is
+            # moved in before the staged files are read next (that read
+            # fails while this does, #999).
             logger.exception("could not move batch %d of import job %s into place", number, job.id)
         return job
 
@@ -765,6 +895,10 @@ class ImportJobManager:
                 "the uploaded file is no longer on the palaia server. Fix: start a new import "
                 "and upload the file again."
             )
+        # On stable storage before the job records them and the upload goes
+        # (#1000): a power cut after that must not leave them empty.
+        state_fs.sync_tree(files)
+        state_fs.fsync_dir(folder)
         count = 0
         size = 0
         for path in files.rglob("*"):
@@ -772,13 +906,18 @@ class ImportJobManager:
                 count += 1
                 size += path.stat().st_size
         job.staged, job.staged_files, job.staged_bytes = True, count, size
+        job.staged_all = True
         self._save(job)
         upload.unlink(missing_ok=True)
 
     def _unpack_upload(self, job: ImportJob, upload: Path, files: Path) -> None:
-        """Stage the upload's files and their records (see :meth:`_stage_upload`)."""
+        """Stage the upload's files and their records (see :meth:`_stage_upload`).
+
+        Every file is staged, whatever the job's source: the source reads
+        what is its own when it runs (:meth:`_load_staged`), so the source
+        may still change after a preview (the user's pick when several
+        sources fit, issue #922)."""
         folder = self._folder(job)
-        wants = None if job.source == AUTO else LoaderFilter(get_source(job.source))
         skipped: list[SkippedItem] = []
         untimed: list[str] = []
         name = Path(job.upload_name or "upload").name or "upload"
@@ -801,7 +940,6 @@ class ImportJobManager:
                     upload,
                     files,
                     limits=self.limits,
-                    wants=wants,
                     budget=budget,
                     guard=guard,
                     untimed=untimed,
@@ -815,14 +953,14 @@ class ImportJobManager:
                 self._claim(job.id, 0)
         elif job.upload_modified is None:
             untimed.append(name)
-        if wants is not None:
-            skipped.extend(wants.add_left_out(LoadResult()).skipped)
         _write_json(folder / _STAGED_SKIPPED, [dataclasses.asdict(s) for s in skipped])
         _write_json(folder / _UNTIMED, sorted(untimed))
         if not is_zip:
             if job.upload_modified is not None:
                 os.utime(upload, (job.upload_modified, job.upload_modified))
-            upload.replace(files / name)
+            state_fs.publish(upload, files / name)
+            state_fs.fsync_dir(files)
+            state_fs.fsync_dir(folder)
 
     # ---------------------------------------------------------- run control
 
@@ -858,12 +996,15 @@ class ImportJobManager:
         job = self.get(job_id)
         self._require_open(job)
         with self._published_on_failure(job):
-            self._set_source(job, source)
+            self._check_source(job, source)
             self._require_files(job)
             if job.transport == "upload":
                 await asyncio.to_thread(self._stage_upload, job)
             need = self._run_need(job, dry_run=False)
             self._check_disk(need, job)
+            # Taken over only now: a start refused on the way (a full disk)
+            # leaves the job with the source it had (issue #967).
+            self._set_source(job, source)
             if consolidation is not None:
                 job.consolidation = consolidation
             job.state = "queued"
@@ -912,11 +1053,17 @@ class ImportJobManager:
             return await change(job_id, *args)
 
     def _set_source(self, job: ImportJob, source: str | None) -> None:
+        if self._check_source(job, source) and source is not None:
+            job.source = source
+            job.preview_counts = None
+
+    def _check_source(self, job: ImportJob, source: str | None) -> bool:
+        """Whether ``source`` changes ``job``'s source; raise when it may not."""
         if source is None or source == job.source:
-            return
+            return False
         if source != AUTO:
             get_source(source)  # an unknown source fails here
-        if job.transport == "upload" and job.staged:
+        if job.transport == "upload" and job.staged and not job.staged_all:
             raise ImportJobError(
                 "the upload is unpacked already, so its source cannot change. Fix: start a "
                 "new import with the source chosen."
@@ -927,8 +1074,7 @@ class ImportJobManager:
                 "change. Fix: start it again with its source to finish it, then open a new "
                 "import for the other source."
             )
-        job.source = source
-        job.preview_counts = None
+        return True
 
     def _has_written(self, job: ImportJob) -> bool:
         """Whether an apply of ``job`` recorded or began a batch: from then
@@ -1208,11 +1354,12 @@ class ImportJobManager:
         for batch in sorted(incoming.iterdir(), key=_batch_order):
             number = _batch_number(batch.name)
             if number is None or number > job.batches:
-                if batch.is_dir() and not batch.is_symlink():
-                    shutil.rmtree(batch)
+                if state_fs.kind_of(batch) == "a folder":
+                    state_fs.remove_tree(batch)
                 else:
-                    batch.unlink()
+                    state_fs.remove(batch)
                 continue
+            state_fs.sweep_staged(batch / _BATCH)
             _take_over(self._folder(job), batch)
         incoming.rmdir()
 
@@ -1233,37 +1380,56 @@ class ImportJobManager:
             logger.exception("could not record the import notification")
 
 
-def _read_skipped(folder: Path) -> list[SkippedItem]:
+def _skipped_from(raw: Any, path: Path, what: str) -> list[SkippedItem]:
+    if not isinstance(raw, list):
+        raise StateDamaged(path, what, "the skipped entries are not a list", _JOB_FIX)
     try:
-        raw = json.loads((folder / _STAGED_SKIPPED).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return []
-    return [SkippedItem(**entry) for entry in raw]
+        return [SkippedItem(**entry) for entry in raw]
+    except TypeError as exc:
+        raise StateDamaged(path, what, "a skipped entry is not valid", _JOB_FIX) from exc
+
+
+def _paths_from(raw: Any, path: Path, what: str) -> set[str]:
+    if not isinstance(raw, list) or not all(isinstance(entry, str) for entry in raw):
+        raise StateDamaged(path, what, "the file list is not a list of names", _JOB_FIX)
+    paths: set[str] = set()
+    for entry in raw:
+        with contextlib.suppress(UnsafePathError):
+            paths.add(normalize_item_path(entry))
+    return paths
+
+
+def _read_skipped(folder: Path) -> list[SkippedItem]:
+    """The staged entries left out, with the reason; none if not recorded.
+
+    A record that cannot be read or is damaged is raised, never taken as
+    "none" (#999): what is written next would drop the entries.
+    """
+    path = folder / _STAGED_SKIPPED
+    what = "the entries an import left out"
+    raw = _read_json(path, what, _JOB_FIX)
+    return [] if raw is None else _skipped_from(raw, path, what)
 
 
 def _read_untimed(folder: Path) -> set[str]:
-    """The staged files recorded without a time of their own, as item paths."""
-    try:
-        raw = json.loads((folder / _UNTIMED).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return set()
-    paths: set[str] = set()
-    for path in raw:
-        with contextlib.suppress(UnsafePathError):
-            paths.add(normalize_item_path(str(path)))
-    return paths
+    """The staged files recorded without a time of their own, as item paths
+    (raised like :func:`_read_skipped`)."""
+    path = folder / _UNTIMED
+    what = "the files an import has no time for"
+    raw = _read_json(path, what, _JOB_FIX)
+    return set() if raw is None else _paths_from(raw, path, what)
 
 
 def _drop_staging(folder: Path) -> None:
     """Remove what only the run needed; the job, journal and reports stay."""
     for name in (_FILES, _WORK, _INCOMING):
-        shutil.rmtree(folder / name, ignore_errors=True)
-    (folder / _UPLOAD).unlink(missing_ok=True)
+        state_fs.remove_tree(folder / name)
+    state_fs.remove(folder / _UPLOAD)
 
 
 def _discard_batch(batch: Path) -> None:
     """Remove a batch the job did not take over (and ``incoming/`` once empty)."""
-    shutil.rmtree(batch, ignore_errors=True)
+    state_fs.remove_tree(batch)
     with contextlib.suppress(OSError):
         batch.parent.rmdir()
 
@@ -1303,15 +1469,21 @@ def _stage_batch(folder: Path, batch: Path, load: LoadResult) -> tuple[int, int]
             f"Fix: leave one of them out or rename it, then send the batch again."
         )
     files = batch / _FILES
+    # Also for a batch of skipped files only: its records still go in.
+    state_fs.ensure_dir(files)
+    folders: set[Path] = {files}
     for item in load.items:
         target = files / item.path
-        target.parent.mkdir(parents=True, exist_ok=True)
-        with item.open() as source, target.open("wb") as out:
-            shutil.copyfileobj(source, out)
-        if item.mtime is not None:
-            stamp = item.mtime.timestamp()
-            os.utime(target, (stamp, stamp))
-        sizes[item.path] = target.stat().st_size
+        state_fs.ensure_dir(target.parent)
+        folders.add(target.parent)
+        state_fs.remove(target)  # the same file twice in one batch: the later wins
+        stamp = item.mtime.timestamp() if item.mtime is not None else None
+        with item.open() as source:
+            sizes[item.path] = state_fs.write_new_from(target, source, mtime=stamp)
+    # Every file and folder of the batch is on stable storage before its
+    # records are, and those before the job takes the batch over (#1000).
+    for folder_path in sorted(folders, key=lambda f: len(f.parts), reverse=True):
+        state_fs.fsync_dir(folder_path)
     _write_json(
         batch / _BATCH,
         {
@@ -1324,19 +1496,28 @@ def _stage_batch(folder: Path, batch: Path, load: LoadResult) -> tuple[int, int]
 
 
 def _take_over(folder: Path, batch: Path) -> None:
-    """Move a batch the job took over into ``files/`` and merge its records;
-    the batch folder goes last, so a stop half-way is finished by the next
-    call. A batch whose records cannot be read counts as without times."""
+    """Move a batch the job took over into ``files/`` and merge its records.
+
+    Safe to repeat: the records are merged first (a union), the files moved
+    and their folders synced next, and the batch's own records go last, so
+    a stop anywhere is finished by the next call. Records that cannot be
+    read, or are damaged, stop the take-over with the batch, its files and
+    its records kept for the next attempt (#999).
+    """
     moved = batch / _FILES
-    try:
-        record = json.loads((batch / _BATCH).read_text(encoding="utf-8"))
-        untimed_in = {normalize_item_path(str(path)) for path in record.get("untimed", [])}
-        timed_in = {normalize_item_path(str(path)) for path in record.get("timed", [])}
-        skipped_in = [SkippedItem(**entry) for entry in record.get("skipped", [])]
-    except (OSError, ValueError, TypeError, AttributeError, UnsafePathError):
-        untimed_in = set(_staged_sizes(moved))
-        timed_in = set()
-        skipped_in = []
+    record = batch / _BATCH
+    what = f"the records of import batch {batch.name}"
+    raw = _read_json(record, what, _JOB_FIX)
+    if raw is None:
+        if _staged_sizes(moved):
+            raise StateDamaged(record, what, "it is missing while the batch has files", _JOB_FIX)
+        _remove_batch(batch)  # taken over before; its empty folders were left
+        return
+    if not isinstance(raw, dict):
+        raise StateDamaged(record, what, "it is not a JSON object", _JOB_FIX)
+    untimed_in = _paths_from(raw.get("untimed", []), record, what)
+    timed_in = _paths_from(raw.get("timed", []), record, what)
+    skipped_in = _skipped_from(raw.get("skipped", []), record, what)
     untimed = _read_untimed(folder)
     merged = (untimed | untimed_in) - timed_in
     if merged != untimed:
@@ -1349,13 +1530,25 @@ def _take_over(folder: Path, batch: Path) -> None:
             skipped.extend(fresh)
             _write_json(folder / _STAGED_SKIPPED, [dataclasses.asdict(s) for s in skipped])
     files = folder / _FILES
+    synced: set[Path] = set()
     if moved.is_dir():
         for path in sorted(moved.rglob("*")):
-            if path.is_file() and not path.is_symlink():
+            if state_fs.kind_of(path) == "file":
                 target = files / path.relative_to(moved)
-                target.parent.mkdir(parents=True, exist_ok=True)
-                path.replace(target)
-    shutil.rmtree(batch)
+                state_fs.ensure_dir(target.parent)
+                state_fs.publish(path, target)
+                synced.update((target.parent, path.parent))
+    for folder_path in sorted(synced):
+        state_fs.fsync_dir(folder_path)
+    _remove_batch(batch)
+
+
+def _remove_batch(batch: Path) -> None:
+    """Remove a batch taken over: its emptied files, then its records."""
+    state_fs.remove_tree(batch / _FILES)
+    state_fs.remove(batch / _BATCH)
+    state_fs.remove_tree(batch)
+    state_fs.fsync_dir(batch.parent)
 
 
 __all__ = [

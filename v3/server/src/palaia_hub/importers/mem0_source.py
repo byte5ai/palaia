@@ -41,7 +41,6 @@ asks for it (``--option superseded=include``, ``--option expired=include``).
 
 from __future__ import annotations
 
-import json
 import re
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -51,7 +50,7 @@ from typing import Any
 from palaia_hub.vault import permalink as pl
 
 from .compose import build_item
-from .items import SourceItem
+from .items import SourceItem, parse_json
 from .models import ImportOptions, MappedNote, SkippedItem
 from .timestamps import normalize_time, source_times
 
@@ -112,7 +111,7 @@ class _Export:
 def _parse(item: SourceItem) -> _Export | str:
     """The export in ``item``, or why it is none."""
     try:
-        document = json.loads(item.text)
+        document = parse_json(item.text)
     except ValueError:
         return NOT_AN_EXPORT_REASON
     if isinstance(document, list):

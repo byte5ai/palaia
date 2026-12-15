@@ -44,6 +44,7 @@ import {
 import { configDefaults, missingRequiredFields } from "../lib/configSchema";
 import type {
   GatewayProfile,
+  GatewayUpstream,
   InstalledAddon,
   MarketConfigSchema,
   MarketEntry,
@@ -57,6 +58,8 @@ import { browserLocale, useMessages } from "../lib/i18n";
 import { LocaleProvider } from "../lib/LocaleProvider";
 import { SEARCH_DEBOUNCE_MS, useDebouncedValue } from "../lib/useDebouncedValue";
 import { MarketplaceIcon, SearchIcon } from "../shell/icons";
+import { SignInControls, SignInDialog } from "./AddonSignIn";
+import { needsSignIn, type SignInTarget } from "./addonSignInState";
 import { marketplaceMessages } from "./Marketplace.messages";
 import "./addons.css";
 
@@ -122,7 +125,7 @@ function InstallPanel({
 }: {
   entry: MarketEntry;
   profiles: GatewayProfile[];
-  onInstalled: () => void;
+  onInstalled: (addon: InstalledAddon) => void;
 }) {
   const t = useMessages(marketplaceMessages);
   const toast = useToast();
@@ -195,13 +198,15 @@ function InstallPanel({
         setError(t.planChanged);
         return;
       }
-      await api.installMarketEntry(entry.id, {
+      const addon = await api.installMarketEntry(entry.id, {
         consent_token: consent.token,
         config,
         profiles: [...selectedProfiles],
       });
-      toast.show(t.installedToast(entry.name));
-      onInstalled();
+      toast.show(
+        needsSignIn(addon.sign_in) ? t.installedSignInToast(entry.name) : t.installedToast(entry.name),
+      );
+      onInstalled(addon);
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
         // It changed between the consent and the install: same as above.
@@ -242,6 +247,7 @@ function InstallPanel({
                   {t.connectsTo} <code>{plan.url}</code>
                 </li>
               )}
+              {plan.sign_in ? <li data-testid="install-sign-in">{t.needsSignIn}</li> : null}
             </>
           ) : !planError ? (
             <li>{entry.kind === "container" ? t.lookingUpVersion : t.lookingUpAddress}</li>
@@ -304,7 +310,7 @@ function EntryCard({
   open: boolean;
   onToggle: () => void;
   profiles: GatewayProfile[];
-  onInstalled: () => void;
+  onInstalled: (addon: InstalledAddon) => void;
 }) {
   const t = useMessages(marketplaceMessages);
   const handedOff = HANDED_OFF_KINDS.includes(entry.kind);
@@ -382,7 +388,15 @@ function compareSettings(
   return change;
 }
 
-function InstalledRow({ addon, onChanged }: { addon: InstalledAddon; onChanged: () => void }) {
+function InstalledRow({
+  addon,
+  onChanged,
+  onSignIn,
+}: {
+  addon: InstalledAddon;
+  onChanged: () => void;
+  onSignIn: (target: SignInTarget) => void;
+}) {
   const t = useMessages(marketplaceMessages);
   const toast = useToast();
   const [busy, setBusy] = useState<"update" | "remove" | null>(null);
@@ -449,9 +463,20 @@ function InstalledRow({ addon, onChanged }: { addon: InstalledAddon; onChanged: 
         description={addon.status}
         trailing={
           <span className="addons-row__actions">
-            <StatusPill tone={addon.up ? "ok" : "error"}>
-              {addon.up ? t.running : t.notRunning}
-            </StatusPill>
+            {needsSignIn(addon.sign_in) ? null : (
+              <StatusPill tone={addon.up ? "ok" : "error"}>
+                {addon.up ? t.running : t.notRunning}
+              </StatusPill>
+            )}
+            <SignInControls
+              target={{
+                upstreamKey: addon.upstream_key,
+                name: addon.name,
+                signIn: addon.sign_in ?? null,
+              }}
+              onSignIn={onSignIn}
+              onChanged={onChanged}
+            />
             {addon.screen ? (
               <LinkButton size="sm" to={`/add-ons/${encodeURIComponent(addon.upstream_key)}/screen`}>
                 {t.openScreen}
@@ -529,18 +554,61 @@ function InstalledRow({ addon, onChanged }: { addon: InstalledAddon; onChanged: 
   );
 }
 
+/** A server connected by hand (not from Browse) that uses a sign-in. */
+function OtherSignInRow({
+  upstream,
+  onChanged,
+  onSignIn,
+}: {
+  upstream: GatewayUpstream;
+  onChanged: () => void;
+  onSignIn: (target: SignInTarget) => void;
+}) {
+  const t = useMessages(marketplaceMessages);
+  return (
+    <ListRow
+      icon={<MarketplaceIcon className="icon" />}
+      title={upstream.display_name}
+      description={upstream.sign_in?.detail}
+      trailing={
+        <span className="addons-row__actions">
+          {needsSignIn(upstream.sign_in) ? null : (
+            <StatusPill tone={upstream.up ? "ok" : "error"}>
+              {upstream.up ? t.running : t.notRunning}
+            </StatusPill>
+          )}
+          <SignInControls
+            target={{
+              upstreamKey: upstream.key,
+              name: upstream.display_name,
+              signIn: upstream.sign_in ?? null,
+            }}
+            onSignIn={onSignIn}
+            onChanged={onChanged}
+          />
+        </span>
+      }
+    />
+  );
+}
+
 function InstalledView({
   installed,
+  others,
   error,
   onRetry,
   onChanged,
   onBrowse,
+  onSignIn,
 }: {
   installed: InstalledAddon[] | null;
+  /** Servers connected by hand that use a sign-in (SPEC-706). */
+  others: GatewayUpstream[];
   error: string | null;
   onRetry: () => void;
   onChanged: () => void;
   onBrowse: () => void;
+  onSignIn: (target: SignInTarget) => void;
 }) {
   const t = useMessages(marketplaceMessages);
   if (installed === null) {
@@ -553,7 +621,7 @@ function InstalledView({
     }
     return <LoadingState label={t.installedLoading} />;
   }
-  if (installed.length === 0) {
+  if (installed.length === 0 && others.length === 0) {
     return (
       <EmptyState
         mark={<MarketplaceIcon className="icon icon--xl" />}
@@ -572,11 +640,30 @@ function InstalledView({
   return (
     <div className="stack stack--3">
       <p className="t-muted">{t.installedSummary(installed.length, updates)}</p>
-      <Card className="addons-installed">
-        {installed.map((addon) => (
-          <InstalledRow key={addon.upstream_key} addon={addon} onChanged={onChanged} />
-        ))}
-      </Card>
+      {installed.length > 0 ? (
+        <Card className="addons-installed">
+          {installed.map((addon) => (
+            <InstalledRow
+              key={addon.upstream_key}
+              addon={addon}
+              onChanged={onChanged}
+              onSignIn={onSignIn}
+            />
+          ))}
+        </Card>
+      ) : null}
+      {others.length > 0 ? (
+        <Card className="addons-installed" data-testid="other-sign-ins">
+          {others.map((upstream) => (
+            <OtherSignInRow
+              key={upstream.key}
+              upstream={upstream}
+              onChanged={onChanged}
+              onSignIn={onSignIn}
+            />
+          ))}
+        </Card>
+      ) : null}
     </div>
   );
 }
@@ -588,7 +675,7 @@ function BrowseView({
 }: {
   initialOpenId: string | null;
   profiles: GatewayProfile[];
-  onInstalled: () => void;
+  onInstalled: (addon: InstalledAddon) => void;
 }) {
   const t = useMessages(marketplaceMessages);
   // The add-on MCP App's "Install and connect" deep-links here instead of
@@ -716,9 +803,9 @@ function BrowseView({
               open={openId === entry.id}
               onToggle={() => setOpenId((current) => (current === entry.id ? null : entry.id))}
               profiles={profiles}
-              onInstalled={() => {
+              onInstalled={(addon) => {
                 setOpenId(null);
-                onInstalled();
+                onInstalled(addon);
               }}
             />
           ))}
@@ -745,6 +832,9 @@ function AddOns() {
   const [profiles, setProfiles] = useState<GatewayProfile[]>([]);
   const [installed, setInstalled] = useState<InstalledAddon[] | null>(null);
   const [installedError, setInstalledError] = useState<string | null>(null);
+  const [upstreams, setUpstreams] = useState<GatewayUpstream[]>([]);
+  const [signInFor, setSignInFor] = useState<SignInTarget | null>(null);
+  const toast = useToast();
 
   const setView = useCallback(
     (next: View) => {
@@ -770,7 +860,46 @@ function AddOns() {
         setInstalledError(null);
       })
       .catch((err: unknown) => setInstalledError(describeApiError(err)));
+    // SPEC-706: a server connected by hand that uses a sign-in is signed in
+    // here too, though Browse did not install it.
+    api
+      .listGatewayUpstreams()
+      .then((list) => setUpstreams(list.filter((upstream) => upstream.sign_in)))
+      .catch(() => setUpstreams([]));
   }, []);
+
+  // The service's sign-in page came back here (SPEC-706): say so once.
+  const signedIn = params.get("signed_in");
+  useEffect(() => {
+    if (!signedIn) return;
+    toast.show(t.signedInBackToast);
+    setParams(
+      (prev) => {
+        const updated = new URLSearchParams(prev);
+        updated.delete("signed_in");
+        return updated;
+      },
+      { replace: true },
+    );
+  }, [signedIn, setParams, toast, t.signedInBackToast]);
+
+  const onInstalled = useCallback(
+    (addon: InstalledAddon) => {
+      refreshInstalled();
+      if (needsSignIn(addon.sign_in)) {
+        setView("installed");
+        setSignInFor({
+          upstreamKey: addon.upstream_key,
+          name: addon.name,
+          signIn: addon.sign_in ?? null,
+        });
+      }
+    },
+    [refreshInstalled, setView],
+  );
+
+  const installedKeys = new Set((installed ?? []).map((addon) => addon.upstream_key));
+  const others = upstreams.filter((upstream) => !installedKeys.has(upstream.key));
 
   useEffect(() => {
     api
@@ -799,6 +928,7 @@ function AddOns() {
         {view === "installed" ? (
           <InstalledView
             installed={installed}
+            others={installed === null ? [] : others}
             error={installedError}
             onRetry={() => {
               setInstalledError(null);
@@ -806,16 +936,31 @@ function AddOns() {
             }}
             onChanged={refreshInstalled}
             onBrowse={() => setView("browse")}
+            onSignIn={setSignInFor}
           />
         ) : (
           <BrowseView
             key={installId ?? "browse"}
             initialOpenId={installId}
             profiles={profiles}
-            onInstalled={refreshInstalled}
+            onInstalled={onInstalled}
           />
         )}
       </TabPanel>
+      {signInFor ? (
+        <SignInDialog
+          key={signInFor.upstreamKey}
+          target={signInFor}
+          onClose={() => {
+            setSignInFor(null);
+            refreshInstalled();
+          }}
+          onSignedIn={() => {
+            setSignInFor(null);
+            refreshInstalled();
+          }}
+        />
+      ) : null}
     </div>
   );
 }

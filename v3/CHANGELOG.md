@@ -18,6 +18,13 @@ capability a user would notice.
   profiles, search posts and follow links to the originals. Publishing is
   optional. You approve each standalone post on your own device. The
   add-on cannot reply or change profiles. X charges for requests. (#1005)
+- **Sign in to tools that ask for your account.** Some tools on the
+  internet take no key; you sign in to them on their own page instead.
+  palaia now says so before you install one, opens the sign-in right after,
+  lets you choose what access to allow, keeps the sign-in encrypted and
+  renews it on its own. If the service ends it or asks for more access,
+  Add-ons says so and nothing changes until you agree. Everyone using the
+  tool through palaia acts as you there. (#1021)
 
 ### Credentials
 
@@ -53,6 +60,60 @@ capability a user would notice.
 - **OpenViking links reach the right memory.** `ACME.md` and `acme.md`
   are two memories, and each link reaches the one it names; a link in an
   indented code block stays as written. (#913)
+- **A cut-off upload continues only with the same file.** Choosing a file
+  again continues its upload only when its name, size, date and the part
+  already sent all match; a newer export of the same name starts a new
+  upload. Checking the same file again reuses its upload instead of
+  sending it twice, and an import you replace with another file no longer
+  leaves its copy on the palaia server. (#921, #957, #923, #904)
+- **The import page keeps up after a hiccup.** One status request that
+  palaia did not answer no longer freezes the progress until you reload.
+  (#924)
+- **Picking the tool after a check works.** When palaia found several
+  tools that fit an export, choosing one now checks the export again
+  instead of failing; a start refused for disk space keeps the tool you
+  had chosen before. (#922, #967)
+- **An AI's import session counts each file once.** Sending a file again
+  no longer counts against the size limit twice, the file limit is checked
+  as files arrive, and a batch of attachments only is recorded instead of
+  failing. (#930, #980)
+- **The command line reads big exports as the dashboard does.** An Evernote
+  file inside a zip may be as large as on its own, and no folder or zip is
+  read into memory before the import starts. (#925, #926)
+- **Zip caps count every entry.** Damaged entries count with the size they
+  can have reached, and entries the chosen source leaves out count against
+  the file cap. (#880)
+- **Notion re-imports see changed properties.** A row whose status or other
+  property changed is reported as changed instead of already imported, and
+  a database page waits for its CSV when the CSV was too large to read.
+  (#880)
+- **Logseq block references after a list-item code block resolve.** (#880)
+- **Damaged exports are reported, not a crash.** A JSON file nested
+  thousands of levels deep, a Holographic map with a damaged part, a Honcho
+  file with an empty entry or a field of the wrong type is reported with a
+  reason; records that are no records are named by their place in the file.
+  (#905, #906, #929)
+- **Ended facts stay out without an export date.** Holographic uses the date
+  in its own map; other services skip a fact with an end date when the day
+  of the export is unknown and say how to bring it. (#905, #906)
+- **OpenClaw intents keep who they answer.** An intent limited to one sender
+  says so in the note. The export commands for Honcho, Supermemory and
+  OpenClaw stop after a timeout, and the OpenClaw command no longer shows
+  the Gateway token in the process list. (#905)
+- **Logseq mirror links find renamed files.** `[[Projects/Orion]]` finds the
+  page the mirror saved as `Projects_Orion.md`. (#906)
+- **The Apple Notes export script stops on a failed write** and refuses a
+  folder that holds an earlier export, with the command to run instead.
+  (#906, #927)
+
+- **Imports survive a power cut and a damaged job.** The files of an
+  import batch reach the disk before palaia counts the batch, so a power
+  cut right after can no longer leave them empty; a read error on a
+  batch's records keeps the batch for the next try instead of losing the
+  files' times; and one damaged import job no longer stops palaia from
+  starting — it is set aside with a message saying what to do. (#998,
+  #999, #1000)
+
 
 ### Install and update
 
@@ -68,6 +129,15 @@ capability a user would notice.
 - **Firewall rules loaded by hand count.** The check no longer calls a
   server new when firewall rules are in effect that neither ufw, Docker nor
   Tailscale set, or when nftables runs without starting at boot. (#932)
+
+### Memory & search
+
+- **A note too large to read back is refused.** A write whose frontmatter
+  palaia could not read back (over 256 KB or nested too deep) is refused
+  with a fix instead of being confirmed and then shown as broken. (#928)
+- **A note stays readable after an edit.** An edit, a rename or a new
+  permalink that would make a note's frontmatter too large or too deep to
+  read back is refused the same way, so the note stays as it was. (#881)
 
 ### Credentials and devices
 
@@ -90,6 +160,21 @@ capability a user would notice.
 - **Fixed:** a refused request's message showed the full address including
   a signed query (#939); a sign-in folder with something unexpected in it
   had its permissions changed even though palaia then stopped (#979).
+
+### Updates
+
+- **A failed download no longer takes palaia down.** The update command for
+  a Docker install removes the old palaia only once the new version is
+  downloaded; with Docker Desktop the download is a step of its own. (#881)
+- **Compose updates install the version on offer.** The command first sets
+  both palaia images in the compose file to the offered tag, also when the
+  file named another tag or a version number. (#881)
+- **The update banner keeps up.** When a newer version replaced the offer,
+  it checks again and offers that one; an update started in another tab is
+  followed to its result; and closing one result no longer hides the next
+  one's. (#882)
+- **Synology updates download the new version.** The guide now updates the
+  image in Container Manager before it builds the project again. (#883)
 
 ### Devices
 

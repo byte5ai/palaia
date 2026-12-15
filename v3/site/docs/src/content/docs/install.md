@@ -370,27 +370,33 @@ apart from the program.
   `sudo docker pull ghcr.io/byte5ai/palaia:beta && sudo systemctl restart palaia`;
   the button and the add-on helper come only with a newer Pi image.
 - **Started with the two `docker run` commands** from
-  [The one command](#the-one-command): download the new version, remove
-  both containers and run both commands again. The dashboard shows all of
-  it, ready to copy, with the tag of the version on offer; for a test
-  version:
+  [The one command](#the-one-command): download the new version and, only
+  once that worked, remove both containers and run both commands again.
+  The dashboard shows all of it, ready to copy, with the tag of the version
+  on offer: on Linux one command that stops at a failed download, with
+  Docker Desktop two steps, the download first. For a test version:
 
   ```bash
   docker pull ghcr.io/byte5ai/palaia:beta
+  # only once the download worked:
   docker rm -f palaia palaia-addons
   # then both `docker run` commands from "The one command", unchanged
   ```
 
   If you changed a name or port in those commands, change it the same way
   again.
-- **Docker Compose**: in the folder with your compose file, run
+- **Docker Compose**: in the folder with your compose file, run the line
+  the dashboard shows. It first sets both palaia images in
+  `docker-compose.yml` to the tag of the version on offer, keeping the old
+  file as `docker-compose.yml.bak`; for a release:
 
   ```bash
-  docker compose pull && docker compose up -d
+  sed -i.bak -E 's#(ghcr\.io/byte5ai/palaia):[A-Za-z0-9_.-]+#\1:stable#' docker-compose.yml && docker compose pull && docker compose up -d
   ```
 
-  It gets the version your compose file names: `ghcr.io/byte5ai/palaia:stable`
-  for releases, `ghcr.io/byte5ai/palaia:beta` for test versions too. On a
+  `docker compose pull && docker compose up -d` alone gets the version your
+  compose file names: `ghcr.io/byte5ai/palaia:stable` for releases,
+  `ghcr.io/byte5ai/palaia:beta` for test versions too. On a
   Synology NAS without a terminal, update in Container Manager instead:
   [Synology: later updating](/install-synology/#later-updating).
 - **A self-hosting app store** (Umbrel, CasaOS, Runtipi, TrueNAS SCALE):

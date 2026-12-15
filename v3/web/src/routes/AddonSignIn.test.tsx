@@ -1,0 +1,356 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { ToastProvider } from "../components/Toast";
+import type {
+  GatewayUpstream,
+  InstalledAddon,
+  MarketEntry,
+  PlanPreview,
+  UpstreamSignIn,
+  UpstreamSignInOptions,
+} from "../lib/api/client";
+import { api, ApiError } from "../lib/api/client";
+import { Marketplace } from "./Marketplace";
+
+const NEEDED: UpstreamSignIn = {
+  key: "notes",
+  state: "sign_in_needed",
+  issuer: null,
+  scopes: [],
+  step_up_scopes: [],
+  expires_at: null,
+  client: null,
+  detail: "Sign-in needed — sign in to it on the Add-ons page.",
+  acts_as_owner: true,
+};
+
+const SIGNED_IN: UpstreamSignIn = {
+  ...NEEDED,
+  state: "signed_in",
+  issuer: "https://auth.example.com",
+  scopes: ["notes:read"],
+  client: "dynamic",
+  detail: "Signed in.",
+};
+
+const NOTES: InstalledAddon = {
+  upstream_key: "notes",
+  entry_id: "acme.notes",
+  name: "Notes",
+  kind: "remote",
+  provenance: "manual",
+  installed_ref: "https://notes.example.com/mcp",
+  current_ref: "https://notes.example.com/mcp",
+  update_available: false,
+  up: false,
+  status: NEEDED.detail,
+  profiles: ["default"],
+  installed_at: 1,
+  screen: false,
+  settings: {},
+  sign_in: NEEDED,
+};
+
+const OPTIONS: UpstreamSignInOptions = {
+  key: "notes",
+  issuer: "https://auth.example.com",
+  resource: "https://notes.example.com/mcp",
+  offered_scopes: ["notes:read", "notes:write", "admin"],
+  default_scopes: ["notes:read", "notes:write"],
+  registration: "dynamic",
+  redirect_uri: "http://127.0.0.1:47863/palaia/oauth/callback",
+  paste_address: true,
+};
+
+const AUTHORIZE = "https://auth.example.com/authorize?state=s1";
+
+function mount(initialPath = "/add-ons") {
+  return render(
+    <ToastProvider>
+      <MemoryRouter initialEntries={[initialPath]}>
+        <Marketplace />
+      </MemoryRouter>
+    </ToastProvider>,
+  );
+}
+
+function mockPage(installed: InstalledAddon[], upstreams: GatewayUpstream[] = []) {
+  vi.spyOn(api, "searchMarket").mockResolvedValue({ entries: [], stale: false, notes: {} });
+  vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([]);
+  const list = vi.spyOn(api, "listInstalledAddons").mockResolvedValue(installed);
+  vi.spyOn(api, "listGatewayUpstreams").mockResolvedValue(upstreams);
+  return list;
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("signing in to an outside server (SPEC-706)", () => {
+  it("asks for the chosen access, then finishes with the pasted address", async () => {
+    const list = mockPage([NOTES]);
+    vi.spyOn(api, "getUpstreamSignInOptions").mockResolvedValue(OPTIONS);
+    const start = vi.spyOn(api, "startUpstreamSignIn").mockResolvedValue({
+      authorization_url: AUTHORIZE,
+      redirect_uri: OPTIONS.redirect_uri,
+      paste_address: true,
+      expires_at: 0,
+    });
+    const complete = vi.spyOn(api, "completeUpstreamSignIn").mockResolvedValue(SIGNED_IN);
+
+    mount();
+    expect(await screen.findByText("Sign-in needed")).toBeInTheDocument();
+    // Not "Not running" next to it: the reason it does not run is the sign-in.
+    expect(screen.queryByText("Not running")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Sign in to Notes" });
+    expect(await within(dialog).findByText(/acts as you/i)).toBeInTheDocument();
+    const read = within(dialog).getByRole("checkbox", { name: "notes:read" });
+    const write = within(dialog).getByRole("checkbox", { name: "notes:write" });
+    const admin = within(dialog).getByRole("checkbox", { name: "admin" });
+    expect(read).toBeChecked();
+    expect(write).toBeChecked();
+    // Offered but not asked for: never preselected.
+    expect(admin).not.toBeChecked();
+
+    fireEvent.click(write);
+    fireEvent.change(within(dialog).getByLabelText(/more access, by name/i), {
+      target: { value: "  tags:read   notes:read " },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Continue to sign-in" }));
+
+    await waitFor(() => expect(start).toHaveBeenCalledWith("notes", ["notes:read", "tags:read"]));
+    const link = await within(dialog).findByRole("link", { name: "Open the sign-in page" });
+    expect(link).toHaveAttribute("href", AUTHORIZE);
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link.getAttribute("rel")).toContain("noopener");
+
+    const finish = within(dialog).getByRole("button", { name: "Finish sign-in" });
+    expect(finish).toBeDisabled();
+    const landed = "http://127.0.0.1:47863/palaia/oauth/callback?code=c1&state=s1";
+    fireEvent.change(within(dialog).getByLabelText(/address after signing in/i), {
+      target: { value: ` ${landed} ` },
+    });
+    fireEvent.click(finish);
+
+    await waitFor(() => expect(complete).toHaveBeenCalledWith("notes", landed));
+    expect(await screen.findByText("Signed in to Notes. Its tools work now.")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Sign in to Notes" })).not.toBeInTheDocument(),
+    );
+    expect(list.mock.calls.length).toBeGreaterThan(1);
+  });
+
+  it("starts over after the hub refuses a pasted address", async () => {
+    mockPage([NOTES]);
+    vi.spyOn(api, "getUpstreamSignInOptions").mockResolvedValue(OPTIONS);
+    vi.spyOn(api, "startUpstreamSignIn").mockResolvedValue({
+      authorization_url: AUTHORIZE,
+      redirect_uri: OPTIONS.redirect_uri,
+      paste_address: true,
+      expires_at: 0,
+    });
+    vi.spyOn(api, "completeUpstreamSignIn").mockRejectedValue(
+      new ApiError("/api/gateway/upstreams/notes/sign-in/complete", 400, {
+        detail: "this sign-in is unknown or already used — start it again",
+      }),
+    );
+
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Sign in" }));
+    const dialog = await screen.findByRole("dialog", { name: "Sign in to Notes" });
+    fireEvent.click(await within(dialog).findByRole("button", { name: "Continue to sign-in" }));
+    fireEvent.change(await within(dialog).findByLabelText(/address after signing in/i), {
+      target: { value: "http://127.0.0.1:47863/palaia/oauth/callback?code=c&state=x" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Finish sign-in" }));
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(/already used/);
+    // The flow is burnt: back to choosing access, not a second paste.
+    expect(within(dialog).getByRole("button", { name: "Continue to sign-in" })).toBeInTheDocument();
+    expect(within(dialog).queryByLabelText(/address after signing in/i)).not.toBeInTheDocument();
+  });
+
+  it("checks the sign-in when the service's page returns to palaia by itself", async () => {
+    mockPage([NOTES]);
+    vi.spyOn(api, "getUpstreamSignInOptions").mockResolvedValue({
+      ...OPTIONS,
+      paste_address: false,
+      redirect_uri: "https://hub.example.com/api/gateway/upstream-oauth/callback",
+    });
+    vi.spyOn(api, "startUpstreamSignIn").mockResolvedValue({
+      authorization_url: AUTHORIZE,
+      redirect_uri: "https://hub.example.com/api/gateway/upstream-oauth/callback",
+      paste_address: false,
+      expires_at: 0,
+    });
+    const state = vi
+      .spyOn(api, "getUpstreamSignIn")
+      .mockResolvedValueOnce(NEEDED)
+      .mockResolvedValue(SIGNED_IN);
+
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Sign in" }));
+    const dialog = await screen.findByRole("dialog", { name: "Sign in to Notes" });
+    fireEvent.click(await within(dialog).findByRole("button", { name: "Continue to sign-in" }));
+    await within(dialog).findByRole("link", { name: "Open the sign-in page" });
+    expect(within(dialog).queryByLabelText(/address after signing in/i)).not.toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "I've signed in" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(/not signed in yet/i);
+
+    fireEvent.focus(window);
+    await waitFor(() => expect(state).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText("Signed in to Notes. Its tools work now.")).toBeInTheDocument();
+  });
+
+  it("asks for a client the owner registers when the service lets palaia not register itself", async () => {
+    mockPage([NOTES]);
+    const options = vi
+      .spyOn(api, "getUpstreamSignInOptions")
+      .mockResolvedValueOnce({ ...OPTIONS, registration: "needs-client" })
+      .mockResolvedValue({ ...OPTIONS, registration: "pre-registered" });
+    const save = vi.spyOn(api, "setUpstreamSignInClient").mockResolvedValue(NEEDED);
+    const start = vi.spyOn(api, "startUpstreamSignIn");
+
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Sign in" }));
+    const dialog = await screen.findByRole("dialog", { name: "Sign in to Notes" });
+    expect(await within(dialog).findByTestId("redirect-uri")).toHaveTextContent(
+      OPTIONS.redirect_uri,
+    );
+    expect(within(dialog).queryByRole("button", { name: "Continue to sign-in" })).toBeNull();
+
+    fireEvent.change(within(dialog).getByLabelText("Client ID"), { target: { value: " my-id " } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save client" }));
+
+    await waitFor(() => expect(save).toHaveBeenCalledWith("notes", "my-id", null));
+    expect(
+      await within(dialog).findByText(/signs in with the client you registered/i),
+    ).toBeInTheDocument();
+    expect(options).toHaveBeenCalledTimes(2);
+    expect(within(dialog).getByRole("button", { name: "Continue to sign-in" })).toBeInTheDocument();
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it("shows what more access a server asked for, and signs out after confirming", async () => {
+    mockPage([
+      {
+        ...NOTES,
+        sign_in: { ...SIGNED_IN, state: "step_up_needed", step_up_scopes: ["notes:write"] },
+      },
+      { ...NOTES, upstream_key: "other", name: "Other", up: true, sign_in: SIGNED_IN },
+    ]);
+    vi.spyOn(api, "getUpstreamSignInOptions").mockResolvedValue(OPTIONS);
+    const signOut = vi.spyOn(api, "signOutOfUpstream").mockResolvedValue();
+
+    mount();
+    expect(await screen.findByText("Asks for more access")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    const dialog = await screen.findByRole("dialog", { name: "Sign in to Notes" });
+    expect(await within(dialog).findByText(/asked for more access than you allowed/i)).toHaveTextContent(
+      "notes:write",
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    const confirm = await screen.findByRole("dialog", { name: "Sign out of Other?" });
+    expect(signOut).not.toHaveBeenCalled();
+    fireEvent.click(within(confirm).getByRole("button", { name: "Sign out" }));
+    await waitFor(() => expect(signOut).toHaveBeenCalledWith("other"));
+  });
+
+  it("lists a server connected by hand that needs a sign-in", async () => {
+    mockPage(
+      [],
+      [
+        {
+          key: "hand",
+          kind: "http",
+          display_name: "Hand-connected",
+          up: false,
+          sign_in: { ...NEEDED, key: "hand" },
+        } as GatewayUpstream,
+      ],
+    );
+
+    mount();
+    const others = await screen.findByTestId("other-sign-ins");
+    expect(within(others).getByText("Hand-connected")).toBeInTheDocument();
+    expect(within(others).getByRole("button", { name: "Sign in" })).toBeInTheDocument();
+  });
+
+  it("says a sign-in follows before installing, then opens it right after", async () => {
+    const entry: MarketEntry = {
+      id: "acme.notes",
+      name: "Notes",
+      one_liner: "Notes on a service.",
+      kind: "remote",
+      source: { type: "url", value: "https://notes.example.com/mcp" },
+      config_schema: null,
+      permissions: [],
+      maintainer: "someone",
+      verified: false,
+      provenance: "manual",
+    };
+    vi.spyOn(api, "searchMarket").mockResolvedValue({ entries: [entry], stale: false, notes: {} });
+    vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([]);
+    vi.spyOn(api, "listInstalledAddons").mockResolvedValue([]);
+    vi.spyOn(api, "listGatewayUpstreams").mockResolvedValue([]);
+    const plan: PlanPreview = {
+      kind: "http",
+      url: "https://notes.example.com/mcp",
+      image: null,
+      permissions: [],
+      config_schema: null,
+      sign_in: true,
+      plan_hash: "h",
+    };
+    vi.spyOn(api, "getMarketPlan").mockResolvedValue(plan);
+    vi.spyOn(api, "issueMarketConsent").mockResolvedValue({
+      token: "t",
+      expires_at: 0,
+      preview: plan,
+    });
+    vi.spyOn(api, "installMarketEntry").mockResolvedValue(NOTES);
+    vi.spyOn(api, "getUpstreamSignInOptions").mockResolvedValue(OPTIONS);
+
+    mount("/add-ons?view=browse");
+    fireEvent.click(await screen.findByRole("button", { name: /details/i }));
+    expect(await screen.findByTestId("install-sign-in")).toHaveTextContent(/acts as you/);
+    fireEvent.click(screen.getByRole("button", { name: /install add-on/i }));
+
+    expect(await screen.findByRole("dialog", { name: "Sign in to Notes" })).toBeInTheDocument();
+    expect(screen.getByText("Notes is installed. Sign in to it to use it.")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole("tab", { name: "Installed" })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      ),
+    );
+  });
+
+  it("says so once when the service's page returned here", async () => {
+    mockPage([{ ...NOTES, up: true, sign_in: SIGNED_IN }]);
+
+    mount("/add-ons?signed_in=notes");
+    expect(await screen.findByText("Signed in. Its tools work now.")).toBeInTheDocument();
+  });
+
+  it("speaks German in the sign-in dialog", async () => {
+    vi.stubGlobal("navigator", { ...navigator, languages: ["de-DE"], language: "de-DE" });
+    try {
+      mockPage([NOTES]);
+      vi.spyOn(api, "getUpstreamSignInOptions").mockResolvedValue(OPTIONS);
+      mount();
+      fireEvent.click(await screen.findByRole("button", { name: "Anmelden" }));
+      const dialog = await screen.findByRole("dialog", { name: "Bei Notes anmelden" });
+      expect(await within(dialog).findByText(/handeln als du/)).toBeInTheDocument();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});

@@ -12,6 +12,7 @@ import io
 import re
 import time
 import zipfile
+import zlib
 from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from typing import Any
@@ -308,3 +309,32 @@ def test_an_unknown_memory_or_job_is_a_404(client: TestClient) -> None:
     created = client.post("/api/vaults/nope/import/jobs", json={"filename": "x", "size": 3})
     assert created.status_code == 404
     assert client.get("/api/import/jobs/nope").status_code == 404
+
+
+def test_the_upload_says_what_it_holds_for_a_resume(client: TestClient) -> None:
+    """Issues #921, #957: a browser continues a cut-off upload only for the
+    same file: it compares the modification date and each received chunk's
+    CRC-32 before it sends the rest."""
+    data = _zip(BM_VAULT)
+    job = client.post(
+        "/api/vaults/work/import/jobs",
+        json={"filename": "e.zip", "size": len(data), "last_modified": 1_780_272_000_123},
+    ).json()
+    assert job["upload_last_modified"] == 1_780_272_000_123
+    url = f"/api/import/jobs/{job['id']}/upload"
+    for start in (0, 500):
+        sent = client.put(
+            url, params={"offset": start}, content=data[start : start + 500], headers=OCTETS
+        )
+        assert sent.status_code == 200, sent.text
+
+    held = client.get(url)
+    assert held.status_code == 200
+    assert held.json() == {
+        "received": 1000,
+        "chunks": [
+            {"offset": 0, "length": 500, "crc32": zlib.crc32(data[:500])},
+            {"offset": 500, "length": 500, "crc32": zlib.crc32(data[500:1000])},
+        ],
+    }
+    assert client.get("/api/import/jobs/nope/upload").status_code == 404

@@ -230,6 +230,53 @@ async def test_links_between_memories_point_at_the_imported_items(destination: s
     assert "\n[Acme](entities/organization/acme.md)\n" in profile.body.replace("\n  ", "\n")
 
 
+async def test_links_tell_memories_apart_that_differ_only_in_case() -> None:
+    """``entities/ACME.md`` and ``entities/acme.md`` are two memories with
+    two permalinks; each link reaches the one it names (#913)."""
+    root = "viking://user/alex/memories"
+    load = _items(
+        ("_ovpack/manifest.json", _manifest(root)),
+        ("files/entities/ACME.md", _memory("The ACME brand.", name="ACME")),
+        ("files/entities/acme.md", _memory("Acme the company.", name="Acme")),
+        (
+            "files/profile.md",
+            _memory(
+                "Works at [Acme](entities/acme.md), likes [ACME](entities/ACME.md), "
+                f"knows [the brand]({root}/entities/ACME.md).",
+                memory_type="profile",
+            ),
+        ),
+    )
+    mapped = _mapped("openviking", load)
+    upper, lower, profile = (
+        mapped[f"{root}/{path}"] for path in ("entities/ACME.md", "entities/acme.md", "profile.md")
+    )
+    assert upper.permalink != lower.permalink
+    assert f"[[{lower.permalink}|Acme]]" in profile.body
+    assert f"[[{upper.permalink}|ACME]]" in profile.body
+    assert f"[[{upper.permalink}|the brand]]" in profile.body
+
+
+async def test_a_link_in_an_indented_code_block_stays_as_written() -> None:
+    """OpenViking writes CommonMark: a line indented four spaces after a blank
+    line is code, so a link there is an example (#913). The same indent
+    continuing a paragraph is text."""
+    root = "viking://user/alex/memories"
+    text = (
+        "Intro\n\n    [Acme](entities/acme.md)\n\n"
+        "Text that goes on\n    [Acme](entities/acme.md) here"
+    )
+    load = _items(
+        ("_ovpack/manifest.json", _manifest(root)),
+        ("files/entities/acme.md", _memory("Acme the company.", name="Acme")),
+        ("files/profile.md", _memory(text, memory_type="profile")),
+    )
+    mapped = _mapped("openviking", load, ImportOptions(destination="note"))
+    acme, profile = (mapped[f"{root}/{path}"] for path in ("entities/acme.md", "profile.md"))
+    assert "\n    [Acme](entities/acme.md)\n" in profile.body
+    assert f"    [[{acme.permalink}|Acme]] here" in profile.body
+
+
 async def test_imported_links_resolve_in_the_vault(tmp_path: Path) -> None:
     service = await _service(tmp_path)
     report = await service.apply(_linked_package(), source="openviking", vault="work")
@@ -327,3 +374,27 @@ async def test_the_map_is_told_apart_from_other_json_exports() -> None:
     assert holographic.detect(items_from_directory(MAP.parent).items) == 100
     for other in ("import-mem0", "import-hindsight", "import-zep", "import-supermemory"):
         assert holographic.detect(items_from_directory(FIXTURES / other / "source").items) == 0
+
+
+async def test_a_map_sent_without_a_date_judges_ended_facts_by_its_own_date() -> None:
+    """rc16 review (#906): without --exported-at or a file time, the fact
+    that ended on 2026-04-01 came in; the map says it was made in December."""
+    mapped = _mapped("holographic", _map_items(_map()))
+    assert "alex/3" not in mapped and "alex/1" in mapped
+
+
+@pytest.mark.parametrize("key", ["SNAP", "TOMBS", "HIDDEN", "ENT", "CONFLICTS"])
+async def test_a_damaged_map_is_reported_not_a_crash(key: str) -> None:
+    """rc16 review (#906): ``"SNAP": 1`` was detected and then crashed the import."""
+    document = _map()
+    document[key] = 1
+    out = list(get_source("holographic").map(_map_items(document).items, ImportOptions()))
+    assert [(o.source_path, type(o).__name__) for o in out] == [("alex.json", "SkippedItem")]
+    assert f"whose {key!r} is not" in out[0].reason  # type: ignore[union-attr]
+
+
+async def test_a_fact_with_damaged_lists_still_comes() -> None:
+    document = _map()
+    fact = document["FACTS"][0]
+    fact.update(ents=5, versions=5, mergedFrom=5)
+    assert f"alex/{fact['id']}" in _mapped("holographic", _map_items(document))
