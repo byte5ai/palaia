@@ -50,25 +50,13 @@ import { nearbyCode } from "../lib/clipboard";
 import { docsUrl } from "../lib/docs";
 import { saveBlob } from "../lib/download";
 import { describeApiError } from "../lib/errors";
-import { exactTime, formatRelative } from "../lib/format";
+import { exactTime } from "../lib/format";
+import { type Locale, useLocale, useMessages } from "../lib/i18n";
 import { POLL_INITIAL_MS } from "../lib/polling";
 import { copyAndTell } from "../lib/useCopy";
 import { DownloadIcon } from "../shell/icons";
+import { backupsMessages } from "./Backups.messages";
 import "./settings.css";
-
-/** Plain-language names for a folder's kind — never the config's own word. */
-const KIND_LABEL: Record<string, string> = {
-  local_directory: "Folder",
-};
-
-/** What a backup holds — palaia_hub.backup: the whole hub home except each
- * memory's search index. A memory created in a folder of its own, outside
- * the hub home, is not in it (`archive_holds`); the card names those. */
-const WHATS_INCLUDED =
-  "Every memory in palaia's data folder with its history, palaia's settings, your owner " +
-  "account, every AI app's access key, keys saved for add-ons and connected tools, and your " +
-  "automations and webhooks. A memory you created in another folder is not included. The " +
-  "search index is left out; palaia rebuilds it from your notes after a restore.";
 
 /** One archive from inside palaia's container, streamed to the machine you
  * type this on. `docker cp` cannot read the container's /tmp (a tmpfs), so
@@ -85,6 +73,8 @@ function dockerBackupCommand(encrypted: boolean): string {
 /** SPEC-705: the same minimum as the hub's (backup_crypto.MIN_PASSWORD_LENGTH). */
 const MIN_BACKUP_PASSWORD = 12;
 const PLAIN_BACKUP_COMMAND = "palaia backup";
+/** The user name GitHub expects with a token — a value, not a word. */
+const GIT_TOKEN_USER = "x-access-token";
 
 const STORE_NAME: Record<string, string> = {
   umbrel: "umbrelOS",
@@ -93,25 +83,50 @@ const STORE_NAME: Record<string, string> = {
   truenas: "TrueNAS",
 };
 
-function formatSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} bytes`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+type T = (typeof backupsMessages)["byLocale"]["en"];
+
+/** "3 h ago" / "in 5 h" for a time in epoch seconds, in the page's language. */
+function relative(t: T, epochSeconds: number, nowMs = Date.now()): string {
+  const delta = epochSeconds - nowMs / 1000;
+  const seconds = Math.abs(delta);
+  let amount: string;
+  if (seconds < 60) amount = t.relLess;
+  else if (seconds < 3600) amount = t.relMin(Math.round(seconds / 60));
+  else if (seconds < 86400) amount = t.relHour(Math.round(seconds / 3600));
+  else amount = t.relDay(Math.round(seconds / 86400));
+  return delta >= 0 ? t.relFuture(amount) : t.relPast(amount);
 }
 
-function formatInterval(hours: number): string {
+function formatSize(t: T, locale: Locale, bytes: number): string {
+  const fixed = (value: number, digits: number) =>
+    value.toLocaleString(locale, {
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits,
+      useGrouping: false,
+    });
+  if (bytes < 1024) return t.bytes(bytes);
+  if (bytes < 1024 * 1024) return t.kb(fixed(bytes / 1024, 0));
+  if (bytes < 1024 * 1024 * 1024) return t.mb(fixed(bytes / (1024 * 1024), 1));
+  return t.gb(fixed(bytes / (1024 * 1024 * 1024), 2));
+}
+
+function formatInterval(t: T, hours: number): string {
   if (hours % 24 === 0) {
     const days = hours / 24;
-    return days === 1 ? "Every day" : `Every ${days} days`;
+    return days === 1 ? t.everyDay : t.everyDays(days);
   }
-  return hours === 1 ? "Every hour" : `Every ${hours} h`;
+  return hours === 1 ? t.everyHour : t.everyHours(hours);
 }
 
-function retentionLine(target: BackupTargetInfo): string | null {
+function retentionLine(t: T, target: BackupTargetInfo): string | null {
   if (target.keep_last === undefined) return null;
-  if (target.keep_last === null) return "keeps every backup";
-  return `keeps the newest ${target.keep_last}`;
+  if (target.keep_last === null) return t.keepsAll;
+  return t.keepsNewest(target.keep_last);
+}
+
+/** Plain-language names for a folder's kind — never the config's own word. */
+function kindLabel(t: T, kind: string): string {
+  return kind === "local_directory" ? t.kindFolder : kind;
 }
 
 /** The newest run across every folder, for the status at the top. */
@@ -126,21 +141,25 @@ function newestRun(data: BackupTargetsResponse | null): BackupLastRun | null {
   return newest;
 }
 
-function copy(text: string, toast: ReturnType<typeof useToast>, button: Element) {
-  void copyAndTell(toast, text, {
-    copied: "Command copied.",
-    failed: "Couldn't copy. Select the text and copy it yourself.",
-    select: nearbyCode(button),
-  });
-}
-
 function CommandLine({ command }: { command: string }) {
   const toast = useToast();
+  const locale = useLocale();
+  const t = useMessages(backupsMessages);
   return (
     <div className="snippet">
       <code>{command}</code>
-      <Button size="sm" onClick={(e) => copy(command, toast, e.currentTarget)}>
-        Copy
+      <Button
+        size="sm"
+        onClick={(e) =>
+          void copyAndTell(
+            toast,
+            command,
+            { copied: t.commandCopied, failed: t.copyFailed, select: nearbyCode(e.currentTarget) },
+            locale,
+          )
+        }
+      >
+        {t.copy}
       </Button>
     </div>
   );
@@ -154,29 +173,27 @@ function ServerBackupHelp({
   deployment: string | null;
   encrypted?: boolean;
 }) {
+  const t = useMessages(backupsMessages);
   const store = deployment ? STORE_NAME[deployment] : undefined;
   if (store) {
     return (
       <>
-        <p>
-          {store} runs palaia in its own container. Open a terminal for the palaia app there and
-          run this; it writes the file into the folder you are in:
-        </p>
+        <p>{t.storeHelp(store)}</p>
         <CommandLine command={PLAIN_BACKUP_COMMAND} />
       </>
     );
   }
   return (
     <>
-      <p>Installed with the palaia installer or Docker Compose, run this on the server:</p>
+      <p>{t.installerHelp}</p>
       <CommandLine command={dockerBackupCommand(encrypted)} />
       {deployment === "compose" ? null : (
         <>
-          <p>Installed without Docker, run this instead:</p>
+          <p>{t.plainHelp}</p>
           <CommandLine command={PLAIN_BACKUP_COMMAND} />
         </>
       )}
-      <p>Either way you get one file in the folder you ran it in. Store it like a password.</p>
+      <p>{t.eitherWay}</p>
     </>
   );
 }
@@ -196,6 +213,7 @@ function NeedsSignIn({
   deployment: string | null;
   onTurnedOn: (status: ModeStatus) => void;
 }) {
+  const t = useMessages(backupsMessages);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -228,29 +246,28 @@ function NeedsSignIn({
   if (pendingRestart) {
     fix = (
       <RestartCallout supported={setup?.restart_supported ?? false}>
-        <p>Dashboard sign-in is turned on. After the restart, sign in and download your backup here.</p>
+        <p>{t.signInOnRestart}</p>
       </RestartCallout>
     );
   } else {
     fix = (
       <Callout
         tone="warn"
-        title="Backups need dashboard sign-in"
+        title={t.needsSignInTitle}
         actions={
           owner === false ? (
             <Link className="btn btn--primary" to="/onboarding?step=account">
-              Create the owner account
+              {t.createOwner}
             </Link>
           ) : (
             <Button variant="primary" loading={busy} disabled={!mode} onClick={() => void turnOn()}>
-              {busy ? "Turning on…" : "Turn on dashboard sign-in"}
+              {busy ? t.turningOn : t.turnOn}
             </Button>
           )
         }
       >
         <p>
-          Backups contain your access keys, so palaia only offers them after you sign in.
-          {owner === false ? " Sign-in needs an owner account first." : " palaia restarts once to apply it."}
+          {t.needsSignInText} {owner === false ? t.needsOwnerFirst : t.restartsOnce}
         </p>
         {error ? (
           <p className="field__error" role="alert">
@@ -264,7 +281,7 @@ function NeedsSignIn({
   return (
     <div className="stack stack--3" data-testid="backup-needs-sign-in">
       {fix}
-      <Disclosure summary="Back up from the server instead">
+      <Disclosure summary={t.backUpFromServer}>
         <ServerBackupHelp deployment={deployment} />
       </Disclosure>
     </div>
@@ -274,6 +291,7 @@ function NeedsSignIn({
 /** Memories kept outside palaia's data folder: a backup leaves them out, so
  * the card names each one and its folder instead of promising all of them. */
 function NotInBackup({ memories }: { memories: VaultSummary[] }) {
+  const t = useMessages(backupsMessages);
   if (memories.length === 0) return null;
   return (
     <div data-testid="backup-not-included">
@@ -281,13 +299,12 @@ function NotInBackup({ memories }: { memories: VaultSummary[] }) {
         tone="warn"
         title={
           memories.length === 1
-            ? `“${memories[0]!.key}” is not in the backup`
-            : `${memories.length} memories are not in the backup`
+            ? t.outsideTitleOne(memories[0]!.key)
+            : t.outsideTitleMany(memories.length)
         }
       >
         <p>
-          {memories.length === 1 ? "It is" : "They are"} kept in a folder outside palaia&rsquo;s
-          data folder. Back up {memories.length === 1 ? "that folder" : "these folders"} yourself:
+          {memories.length === 1 ? t.outsideTextOne : t.outsideTextMany}
         </p>
         <ul>
           {memories.map((memory) => (
@@ -320,6 +337,7 @@ function BackupCard({
   deployment: string | null;
   onTurnedOn: (status: ModeStatus) => void;
 }) {
+  const t = useMessages(backupsMessages);
   const [downloading, setDownloading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const last = newestRun(data);
@@ -345,17 +363,17 @@ function BackupCard({
   return (
     <Card data-testid="backup-card">
       <CardHeader
-        title="Backup"
-        description="Download a copy of your memories and settings."
+        title={t.backupTitle}
+        description={t.backupDescription}
         actions={
           last ? (
             last.ok ? (
               <StatusPill tone="ok" title={exactTime(last.finished_at * 1000)}>
-                Backed up {formatRelative(last.finished_at)}
+                {t.backedUpAgo(relative(t, last.finished_at))}
               </StatusPill>
             ) : (
               <StatusPill tone="error" title={exactTime(last.finished_at * 1000)}>
-                Last backup failed
+                {t.lastFailed}
               </StatusPill>
             )
           ) : undefined
@@ -374,11 +392,11 @@ function BackupCard({
           <div className="row row--wrap">
             <Button variant="primary" loading={downloading} onClick={() => void download()}>
               {downloading ? (
-                "Preparing the file…"
+                t.preparing
               ) : (
                 <>
                   <DownloadIcon className="icon" />
-                  Download backup
+                  {t.download}
                 </>
               )}
             </Button>
@@ -387,21 +405,19 @@ function BackupCard({
         )}
         {data?.password_set ? (
           <p className="t-sm" data-testid="backup-security-note">
-            <strong>Encrypted with your backup password.</strong> The file holds private data and
-            access keys; only that password opens it.
+            <strong>{t.encryptedStrong}</strong> {t.encryptedText}
           </p>
         ) : (
           <p className="t-sm" data-testid="backup-security-note">
-            <strong>Includes private data and access keys.</strong> Anyone with the file can use
-            them, so store it like a password.
+            <strong>{t.plainStrong}</strong> {t.plainText}
           </p>
         )}
         <NotInBackup memories={outside} />
-        <Disclosure summary="What's included?">
-          <p>{WHATS_INCLUDED}</p>
+        <Disclosure summary={t.whatsIncludedTitle}>
+          <p>{t.whatsIncluded}</p>
           <p>
             <a href={docsUrl("/backup-restore/")} target="_blank" rel="noreferrer">
-              How to restore a backup
+              {t.howToRestore}
             </a>
           </p>
         </Disclosure>
@@ -422,6 +438,7 @@ type PasswordForm = "set" | "change" | "forgot" | null;
  */
 function BackupPasswordCard({ onChanged }: { onChanged: () => void }) {
   const toast = useToast();
+  const t = useMessages(backupsMessages);
   const [status, setStatus] = useState<BackupPasswordStatus | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [form, setForm] = useState<PasswordForm>(null);
@@ -469,10 +486,10 @@ function BackupPasswordCard({ onChanged }: { onChanged: () => void }) {
       setStatus(result);
       toast.show(
         form === "change"
-          ? "Backup password changed."
+          ? t.passwordChanged
           : form === "forgot"
-            ? "New backup password set."
-            : "Backup password set. Every backup from now on is encrypted.",
+            ? t.newPasswordSet
+            : t.passwordSetToast,
       );
       open(null);
       onChanged();
@@ -488,7 +505,7 @@ function BackupPasswordCard({ onChanged }: { onChanged: () => void }) {
       <div className="settings-form" data-testid={`backup-password-form-${form}`}>
         {form === "change" ? (
           <LabeledInput
-            label="Current backup password"
+            label={t.currentPassword}
             type="password"
             autoComplete="current-password"
             value={current}
@@ -496,19 +513,19 @@ function BackupPasswordCard({ onChanged }: { onChanged: () => void }) {
           />
         ) : null}
         <LabeledInput
-          label={form === "set" ? "Backup password" : "New backup password"}
+          label={form === "set" ? t.passwordTitle : t.newPassword}
           type="password"
           autoComplete="new-password"
-          hint={`At least ${MIN_BACKUP_PASSWORD} characters.`}
-          error={tooShort ? `Use at least ${MIN_BACKUP_PASSWORD} characters.` : undefined}
+          hint={t.passwordHint(MIN_BACKUP_PASSWORD)}
+          error={tooShort ? t.passwordTooShort(MIN_BACKUP_PASSWORD) : undefined}
           value={next}
           onChange={(event) => setNext(event.target.value)}
         />
         <LabeledInput
-          label="Type it again"
+          label={t.typeAgain}
           type="password"
           autoComplete="new-password"
-          error={mismatch ? "The two passwords are not the same." : undefined}
+          error={mismatch ? t.passwordMismatch : undefined}
           value={repeat}
           onChange={(event) => setRepeat(event.target.value)}
         />
@@ -521,15 +538,15 @@ function BackupPasswordCard({ onChanged }: { onChanged: () => void }) {
             loading={saving}
           >
             {saving
-              ? "Saving…"
+              ? t.saving
               : form === "change"
-                ? "Change password"
+                ? t.changePassword
                 : form === "forgot"
-                  ? "Set new password"
-                  : "Set backup password"}
+                  ? t.setNewPassword
+                  : t.setPassword}
           </Button>
           <Button onClick={() => open(null)} disabled={saving}>
-            Cancel
+            {t.cancel}
           </Button>
         </div>
       </div>
@@ -538,13 +555,13 @@ function BackupPasswordCard({ onChanged }: { onChanged: () => void }) {
   return (
     <Card data-testid="backup-password">
       <CardHeader
-        title="Backup password"
-        description="Encrypts every backup, so a copied file is useless without it."
+        title={t.passwordTitle}
+        description={t.passwordDescription}
         actions={
           status === null ? undefined : status.set ? (
-            <StatusPill tone="ok">Set</StatusPill>
+            <StatusPill tone="ok">{t.passwordSet}</StatusPill>
           ) : (
-            <StatusPill tone="neutral">Not set</StatusPill>
+            <StatusPill tone="neutral">{t.passwordNotSet}</StatusPill>
           )
         }
       />
@@ -552,19 +569,14 @@ function BackupPasswordCard({ onChanged }: { onChanged: () => void }) {
         {loadError ? <p className="field__error">{loadError}</p> : null}
         {status && !status.set ? (
           <>
-            <Callout tone="warn" title="If you lose this password, its backups are lost">
-              Nobody can open a backup without the password it was written with, palaia
-              included. Write it down somewhere safe, for example in your password manager.
+            <Callout tone="warn" title={t.losePasswordTitle}>
+              {t.losePasswordText}
             </Callout>
-            <p className="t-sm">
-              Once it is set, every backup is encrypted: the download here, the automatic ones
-              into folders and the ones made on the server. palaia needs it before it can keep
-              keys for other services.
-            </p>
+            <p className="t-sm">{t.onceSet}</p>
             {form === null ? (
               <div className="row row--wrap">
                 <Button variant="primary" onClick={() => open("set")}>
-                  Set backup password
+                  {t.setPassword}
                 </Button>
               </div>
             ) : (
@@ -574,27 +586,23 @@ function BackupPasswordCard({ onChanged }: { onChanged: () => void }) {
         ) : null}
         {status?.set ? (
           <>
-            <p className="t-sm">
-              Every backup is encrypted. To restore one you need the file and the password it
-              was written with.
-            </p>
+            <p className="t-sm">{t.everyEncrypted}</p>
             {form === null ? (
               <div className="row row--wrap">
-                <Button onClick={() => open("change")}>Change password</Button>
+                <Button onClick={() => open("change")}>{t.changePassword}</Button>
                 <Button variant="plain" onClick={() => open("forgot")}>
-                  I forgot it
+                  {t.forgotIt}
                 </Button>
               </div>
             ) : null}
             {form === "change" ? (
               <p className="t-sm" data-testid="backup-password-change-note">
-                Backups made before the change still need the old password.
+                {t.changeNote}
               </p>
             ) : null}
             {form === "forgot" ? (
-              <Callout tone="warn" title="Backups made so far still need the old password">
-                palaia makes a new key for the new password. It protects new backups only; it
-                cannot open the ones made before.
+              <Callout tone="warn" title={t.forgotTitle}>
+                {t.forgotText}
               </Callout>
             ) : null}
             {form !== null ? fields : null}
@@ -606,17 +614,19 @@ function BackupPasswordCard({ onChanged }: { onChanged: () => void }) {
 }
 
 function LastRunLine({ lastRun }: { lastRun: BackupLastRun | null }) {
+  const t = useMessages(backupsMessages);
+  const locale = useLocale();
   if (!lastRun) {
-    return <span className="t-sm t-muted">No backup written here yet.</span>;
+    return <span className="t-sm t-muted">{t.noRunYet}</span>;
   }
-  const who = lastRun.trigger === "schedule" ? "on schedule" : "on request";
+  const who = lastRun.trigger === "schedule" ? t.whoSchedule : t.whoRequest;
   if (lastRun.ok) {
     return (
       <span className="row row--wrap">
-        <StatusPill tone="ok">Backed up</StatusPill>
+        <StatusPill tone="ok">{t.backedUp}</StatusPill>
         <span className="t-sm t-muted" title={exactTime(lastRun.finished_at * 1000)}>
-          {formatRelative(lastRun.finished_at)} ({who})
-          {lastRun.bytes_written !== null ? ` · ${formatSize(lastRun.bytes_written)}` : ""}
+          {relative(t, lastRun.finished_at)} ({who})
+          {lastRun.bytes_written !== null ? ` · ${formatSize(t, locale, lastRun.bytes_written)}` : ""}
         </span>
       </span>
     );
@@ -624,9 +634,9 @@ function LastRunLine({ lastRun }: { lastRun: BackupLastRun | null }) {
   return (
     <span className="stack stack--1">
       <span className="row row--wrap">
-        <StatusPill tone="error">Failed</StatusPill>
+        <StatusPill tone="error">{t.failed}</StatusPill>
         <span className="t-sm t-muted" title={exactTime(lastRun.finished_at * 1000)}>
-          {formatRelative(lastRun.finished_at)} ({who})
+          {relative(t, lastRun.finished_at)} ({who})
         </span>
       </span>
       {lastRun.reason ? <span className="field__error">{lastRun.reason}</span> : null}
@@ -645,14 +655,15 @@ function TargetRow({
   error: string | null;
   onRun: () => void;
 }) {
+  const t = useMessages(backupsMessages);
   const busy = pending || target.running;
-  const retention = retentionLine(target);
+  const retention = retentionLine(t, target);
   return (
     <li className="listrow settings-row--top" data-testid={`backup-target-${target.name}`}>
       <span className="listrow__main stack stack--2">
         <span className="listrow__title">{target.name}</span>
         <span className="listrow__desc">
-          {KIND_LABEL[target.kind] ?? target.kind} <code>{target.destination}</code>
+          {kindLabel(t, target.kind)} <code>{target.destination}</code>
           {retention ? ` · ${retention}` : null}
         </span>
         <LastRunLine lastRun={target.last_run} />
@@ -664,9 +675,9 @@ function TargetRow({
           onClick={onRun}
           disabled={busy}
           loading={busy}
-          aria-label={`Back up now into ${target.name}`}
+          aria-label={t.backUpNowAria(target.name)}
         >
-          {busy ? "Backing up…" : "Back up now"}
+          {busy ? t.backingUp : t.backUpNow}
         </Button>
       </span>
     </li>
@@ -674,13 +685,16 @@ function TargetRow({
 }
 
 function ScheduleLine({ schedule }: { schedule: BackupSchedule }) {
+  const t = useMessages(backupsMessages);
   if (schedule.running || schedule.next_run_at === null) {
-    return <p className="t-sm t-muted">Backing up now.</p>;
+    return <p className="t-sm t-muted">{t.backingUpNow}</p>;
   }
   return (
     <p className="t-sm t-muted">
-      Next: {formatRelative(schedule.next_run_at)}
-      {schedule.last_pass_at !== null ? ` · last started ${formatRelative(schedule.last_pass_at)}` : ""}.
+      {t.nextRun(
+        relative(t, schedule.next_run_at),
+        schedule.last_pass_at !== null ? relative(t, schedule.last_pass_at) : null,
+      )}
     </p>
   );
 }
@@ -696,17 +710,18 @@ function AutomaticBackupsCard({
   runErrors: Record<string, string | null>;
   onRun: (name: string) => void;
 }) {
+  const t = useMessages(backupsMessages);
   const { schedule, targets } = data;
   return (
     <Card data-testid="backup-schedule">
       <CardHeader
-        title="Automatic backups"
-        description="palaia can save a backup into a folder by itself, for example an external drive."
+        title={t.autoTitle}
+        description={t.autoDescription}
         actions={
           schedule ? (
-            <StatusPill tone="ok">{formatInterval(schedule.interval_hours)}</StatusPill>
+            <StatusPill tone="ok">{formatInterval(t, schedule.interval_hours)}</StatusPill>
           ) : (
-            <StatusPill tone="neutral">Off</StatusPill>
+            <StatusPill tone="neutral">{t.off}</StatusPill>
           )
         }
       />
@@ -725,26 +740,23 @@ function AutomaticBackupsCard({
       ) : null}
       <div className="settings-body">
         {targets.length === 0 ? (
-          <p className="t-sm t-muted">No backup folders yet.</p>
+          <p className="t-sm t-muted">{t.noFolders}</p>
         ) : schedule ? (
           <ScheduleLine schedule={schedule} />
         ) : (
-          <p className="t-sm t-muted">palaia backs up into these folders only when you ask.</p>
+          <p className="t-sm t-muted">{t.onlyWhenAsked}</p>
         )}
-        <Disclosure summary={targets.length === 0 ? "How to add a folder" : "Change folders or schedule"}>
-          <p>
-            Folders and the schedule are set in <code>config.yaml</code> on the server palaia runs
-            on. For example, a folder that keeps a week of daily backups:
-          </p>
+        <Disclosure summary={targets.length === 0 ? t.howToAddFolder : t.changeFolders}>
+          <p>{t.configHelp(<code>config.yaml</code>)}</p>
           <pre className="snippet snippet--block">
             <code>
               {"backup:\n  interval_hours: 24\n  targets:\n    - type: local_directory\n      name: nas\n      path: /mnt/nas/palaia-backups\n      keep_last: 7"}
             </code>
           </pre>
           <p>
-            Then restart palaia.{" "}
+            {t.thenRestart}{" "}
             <a href={docsUrl("/backup-restore/")} target="_blank" rel="noreferrer">
-              More about backup folders
+              {t.moreAboutFolders}
             </a>
           </p>
         </Disclosure>
@@ -754,16 +766,17 @@ function AutomaticBackupsCard({
 }
 
 function LastPushLine({ lastPush }: { lastPush: VaultPushRecord | null }) {
+  const t = useMessages(backupsMessages);
   if (!lastPush) {
-    return <span className="t-sm t-muted">Not copied yet.</span>;
+    return <span className="t-sm t-muted">{t.notCopiedYet}</span>;
   }
-  const who = lastPush.trigger === "schedule" ? "on schedule" : "on request";
+  const who = lastPush.trigger === "schedule" ? t.whoSchedule : t.whoRequest;
   if (lastPush.ok) {
     return (
       <span className="row row--wrap">
-        <StatusPill tone="ok">Copied</StatusPill>
+        <StatusPill tone="ok">{t.copied}</StatusPill>
         <span className="t-sm t-muted" title={exactTime(lastPush.finished_at * 1000)}>
-          {formatRelative(lastPush.finished_at)} ({who})
+          {relative(t, lastPush.finished_at)} ({who})
         </span>
       </span>
     );
@@ -771,9 +784,9 @@ function LastPushLine({ lastPush }: { lastPush: VaultPushRecord | null }) {
   return (
     <span className="stack stack--1">
       <span className="row row--wrap">
-        <StatusPill tone="error">Failed</StatusPill>
+        <StatusPill tone="error">{t.failed}</StatusPill>
         <span className="t-sm t-muted">
-          {formatRelative(lastPush.finished_at)} ({who})
+          {relative(t, lastPush.finished_at)} ({who})
         </span>
       </span>
       {lastPush.reason ? <span className="field__error">{lastPush.reason}</span> : null}
@@ -790,11 +803,12 @@ function VaultRemoteForm({
   onSaved: () => void;
   onCancel: () => void;
 }) {
+  const t = useMessages(backupsMessages);
   const current = entry.remote;
   const [url, setUrl] = useState(current?.url ?? "");
   const [branch, setBranch] = useState(current?.branch ?? "main");
   const [username, setUsername] = useState(
-    current && current.username !== "x-access-token" ? current.username : "",
+    current && current.username !== GIT_TOKEN_USER ? current.username : "",
   );
   const [token, setToken] = useState("");
   const [saving, setSaving] = useState(false);
@@ -821,45 +835,43 @@ function VaultRemoteForm({
   return (
     <div className="settings-form" data-testid={`vault-remote-form-${entry.vault}`}>
       <LabeledInput
-        label="Repository address"
+        label={t.repoAddress}
         placeholder="https://github.com/you/notes.git"
-        hint="The https address of an empty repository you own."
+        hint={t.repoAddressHint}
         value={url}
         onChange={(event) => setUrl(event.target.value)}
       />
       <LabeledInput
-        label="Branch"
-        hint="palaia never overwrites changes it didn't make. Use a branch only this memory writes to."
+        label={t.branch}
+        hint={t.branchHint}
         value={branch}
         onChange={(event) => setBranch(event.target.value)}
       />
       <LabeledInput
-        label="User name"
+        label={t.userName}
         optional
-        placeholder="x-access-token"
-        hint="Leave empty for GitHub. Other hosts may want your account name."
+        placeholder={GIT_TOKEN_USER}
+        hint={t.userNameHint}
         value={username}
         onChange={(event) => setUsername(event.target.value)}
       />
       <LabeledInput
-        label="Access token"
+        label={t.accessToken}
         optional={current?.has_token}
         type="password"
         autoComplete="off"
-        placeholder={current?.has_token ? "Stored — type a new one to replace it" : ""}
-        hint={`A token from your Git host that may write to this repository (on GitHub: a fine-grained token with "Contents: read and write"). palaia stores it encrypted and never shows it again.${
-          current?.has_token ? " Leave empty to keep the stored one." : ""
-        }`}
+        placeholder={current?.has_token ? t.tokenStored : ""}
+        hint={t.tokenHint(!!current?.has_token)}
         value={token}
         onChange={(event) => setToken(event.target.value)}
       />
       {error ? <p className="field__error">{error}</p> : null}
       <div className="settings-form__actions">
         <Button variant="primary" onClick={() => void save()} disabled={saving || !url.trim()} loading={saving}>
-          {saving ? "Saving…" : "Save"}
+          {saving ? t.saving : t.save}
         </Button>
         <Button onClick={onCancel} disabled={saving}>
-          Cancel
+          {t.cancel}
         </Button>
       </div>
     </div>
@@ -875,6 +887,7 @@ function VaultRemoteForm({
  */
 function VaultRemotesCard({ scheduled }: { scheduled: boolean }) {
   const toast = useToast();
+  const t = useMessages(backupsMessages);
   const [data, setData] = useState<VaultRemotesResponse | null>(null);
   const [hidden, setHidden] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -911,7 +924,7 @@ function VaultRemotesCard({ scheduled }: { scheduled: boolean }) {
     setErrors((prev) => ({ ...prev, [vault]: null }));
     try {
       await api.pushVault(vault);
-      toast.show(`Copied ${vault} to Git.`);
+      toast.show(t.copiedToGit(vault));
     } catch (err) {
       setErrors((prev) => ({ ...prev, [vault]: describeApiError(err) }));
     } finally {
@@ -925,7 +938,7 @@ function VaultRemotesCard({ scheduled }: { scheduled: boolean }) {
     setErrors((prev) => ({ ...prev, [vault]: null }));
     try {
       await api.decideLegacySecret(vault, useFor);
-      toast.show(useFor === "push" ? `${vault} copies with it again.` : "Left for the tool.");
+      toast.show(useFor === "push" ? t.copiesAgain(vault) : t.leftForTool);
     } catch (err) {
       setErrors((prev) => ({ ...prev, [vault]: describeApiError(err) }));
     } finally {
@@ -939,7 +952,7 @@ function VaultRemotesCard({ scheduled }: { scheduled: boolean }) {
     setErrors((prev) => ({ ...prev, [vault]: null }));
     try {
       await api.removeVaultRemote(vault);
-      toast.show(`${vault} is no longer copied to Git.`);
+      toast.show(t.noLongerCopied(vault));
     } catch (err) {
       setErrors((prev) => ({ ...prev, [vault]: describeApiError(err) }));
     } finally {
@@ -953,23 +966,21 @@ function VaultRemotesCard({ scheduled }: { scheduled: boolean }) {
   return (
     <Card data-testid="vault-remotes">
       <CardHeader
-        title="Copy notes to Git"
-        description={`Push a memory's notes and history to a private Git repository. No keys are included.${
-          scheduled ? " Every scheduled backup copies them too." : " They are copied when you ask."
-        }`}
+        title={t.gitTitle}
+        description={t.gitDescription(scheduled)}
       />
       {loadError ? (
         <div className="settings-body">
-          <ErrorState title="Couldn't load your memories" details={loadError} onRetry={() => void load()} />
+          <ErrorState title={t.gitLoadFailed} details={loadError} onRetry={() => void load()} />
         </div>
       ) : null}
       {!data && !loadError ? (
         <div className="settings-body">
-          <LoadingState label="Loading your memories…" lines={2} />
+          <LoadingState label={t.gitLoading} lines={2} />
         </div>
       ) : null}
       {data && data.vaults.length === 0 ? (
-        <p className="empty--inline">No memories yet.</p>
+        <p className="empty--inline">{t.noMemories}</p>
       ) : null}
       {data && data.vaults.length > 0 ? (
         <ul className="settings-rows">
@@ -982,32 +993,30 @@ function VaultRemotesCard({ scheduled }: { scheduled: boolean }) {
                     <span className="listrow__title">{entry.vault}</span>
                     {entry.remote ? (
                       <span className="listrow__desc">
-                        <code>{entry.remote.url}</code> · branch <code>{entry.remote.branch}</code>
+                        {t.branchLine(<code>{entry.remote.url}</code>, <code>{entry.remote.branch}</code>)}
                       </span>
                     ) : (
-                      <span className="listrow__desc">Not copied anywhere.</span>
+                      <span className="listrow__desc">{t.notCopied}</span>
                     )}
                     {entry.remote && editing !== entry.vault ? (
                       <LastPushLine lastPush={entry.last_push} />
                     ) : null}
                     {entry.legacy_secret ? (
                       <span className="listrow__desc" data-testid={`legacy-secret-${entry.vault}`}>
-                        The saved key <code>{entry.legacy_secret}</code> was used for this copy and
-                        is also named by a connected tool. palaia uses it for neither until you
-                        say whose it is.{" "}
+                        {t.legacyText(<code>{entry.legacy_secret}</code>)}{" "}
                         <Button
                           size="sm"
                           onClick={() => void decide(entry.vault, "push")}
                           disabled={busy}
                         >
-                          It's this copy's
+                          {t.legacyPush}
                         </Button>{" "}
                         <Button
                           size="sm"
                           onClick={() => void decide(entry.vault, "connector")}
                           disabled={busy}
                         >
-                          It's the tool's
+                          {t.legacyConnector}
                         </Button>
                       </span>
                     ) : null}
@@ -1024,26 +1033,26 @@ function VaultRemotesCard({ scheduled }: { scheduled: boolean }) {
                             onClick={() => void push(entry.vault)}
                             disabled={busy || !entry.registered}
                             loading={busy}
-                            aria-label={`Copy ${entry.vault} now`}
+                            aria-label={t.copyNowAria(entry.vault)}
                           >
-                            {busy ? "Copying…" : "Copy now"}
+                            {busy ? t.copying : t.copyNow}
                           </Button>
                           <Button size="sm" onClick={() => setEditing(entry.vault)} disabled={busy}>
-                            Change
+                            {t.change}
                           </Button>
                           <Button
                             variant="destructive"
                             size="sm"
                             onClick={() => void remove(entry.vault)}
                             disabled={busy}
-                            aria-label={`Stop copying ${entry.vault}`}
+                            aria-label={t.stopCopyingAria(entry.vault)}
                           >
-                            Stop copying
+                            {t.stopCopying}
                           </Button>
                         </>
                       ) : entry.registered ? (
                         <Button size="sm" onClick={() => setEditing(entry.vault)}>
-                          Set up
+                          {t.setUp}
                         </Button>
                       ) : null}
                     </span>
@@ -1055,7 +1064,7 @@ function VaultRemotesCard({ scheduled }: { scheduled: boolean }) {
                     onCancel={() => setEditing(null)}
                     onSaved={() => {
                       setEditing(null);
-                      toast.show(`Saved where ${entry.vault} is copied.`);
+                      toast.show(t.savedWhere(entry.vault));
                       void load();
                     }}
                   />
@@ -1069,16 +1078,16 @@ function VaultRemotesCard({ scheduled }: { scheduled: boolean }) {
   );
 }
 
-const HEADER = (
-  <PageHeader
-    title="Backups"
-    description="Keep a copy of your memories and settings somewhere safe."
-    back={{ to: "/settings", label: "Settings" }}
-  />
-);
-
 export function Backups() {
   const toast = useToast();
+  const t = useMessages(backupsMessages);
+  const HEADER = (
+    <PageHeader
+      title={t.title}
+      description={t.description}
+      back={{ to: "/settings", label: t.settings }}
+    />
+  );
   const [data, setData] = useState<BackupTargetsResponse | null>(null);
   const [blocked, setBlocked] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -1181,7 +1190,7 @@ export function Backups() {
     setRunErrors((prev) => ({ ...prev, [name]: null }));
     try {
       const result = await api.runBackupTarget(name);
-      toast.show(`Backed up into ${name}: ${result.artifact}`);
+      toast.show(t.ranBackup(name, result.artifact));
     } catch (err) {
       setRunErrors((prev) => ({ ...prev, [name]: describeApiError(err) }));
     } finally {
@@ -1195,14 +1204,14 @@ export function Backups() {
       <div className="stack narrow">
         {HEADER}
         <ErrorState
-          title="Couldn't load your backups"
+          title={t.loadFailedTitle}
           details={loadError}
           onRetry={() => {
             setLoadError(null);
             void load();
           }}
         >
-          palaia answered with an error.
+          {t.loadFailedText}
         </ErrorState>
       </div>
     );
@@ -1212,7 +1221,7 @@ export function Backups() {
     return (
       <div className="stack narrow">
         {HEADER}
-        <LoadingState label="Loading your backups…" />
+        <LoadingState label={t.loading} />
       </div>
     );
   }
@@ -1247,9 +1256,7 @@ export function Backups() {
       ) : null}
       {data ? <VaultRemotesCard scheduled={data.schedule !== null} /> : null}
       {blocked ? (
-        <p className="t-sm t-muted">
-          Automatic backups and copies to Git are set up here too, once dashboard sign-in is on.
-        </p>
+        <p className="t-sm t-muted">{t.blockedFootnote}</p>
       ) : null}
     </div>
   );

@@ -32,37 +32,38 @@ import type {
 import { api } from "../lib/api/client";
 import { describeApiError } from "../lib/errors";
 import { exactTime, timeAgo } from "../lib/format";
+import { useLocale, useMessages } from "../lib/i18n";
 import { AutomationsIcon } from "../shell/icons";
+import { automationEditorMessages } from "./AutomationEditor.messages";
 
-/** Plain-language labels for the events a person is likely to pick. */
-const TRIGGER_OPTIONS: { value: string; label: string }[] = [
-  { value: "memory.entry.created", label: "A note is created" },
-  { value: "memory.entry.updated", label: "A note is changed" },
-  { value: "inbox.captured", label: "A note is captured" },
-  { value: "curator.capture.needs_review", label: "palaia needs your review" },
-  { value: "curator.run.finished", label: "palaia finishes sorting notes" },
-  { value: "doctor.finding", label: "A problem is found" },
-  { value: "client.connected", label: "An AI app connects for the first time" },
-  { value: "*", label: "Anything happens" },
+type EditorTexts = (typeof automationEditorMessages)["byLocale"]["en"];
+
+/** The events a person is likely to pick; the labels are in the catalog. */
+const TRIGGER_EVENTS = [
+  "memory.entry.created",
+  "memory.entry.updated",
+  "inbox.captured",
+  "curator.capture.needs_review",
+  "curator.run.finished",
+  "doctor.finding",
+  "client.connected",
+  "*",
 ];
 
-const ACTION_KIND_OPTIONS: { value: AutomationAction["kind"]; label: string }[] = [
-  { value: "notification", label: "Send me a notification" },
-  { value: "memory_write", label: "Save a note in a memory" },
-  { value: "stash_set", label: "Save a value in the scratchpad" },
-];
+/** Examples in an empty field, not language: the same in every language. */
+const MEMORY_EXAMPLE = "work";
+const VALUE_NAME_EXAMPLE = "last-client";
 
-const CONDITION_FIELD_OPTIONS: { value: string; label: string }[] = [
-  { value: "event", label: "what happened" },
-  { value: "origin", label: "where it came from" },
-  { value: "vault", label: "the memory" },
-];
+const ACTION_KINDS: AutomationAction["kind"][] = ["notification", "memory_write", "stash_set"];
 
-const CONDITION_OP_OPTIONS: { value: ConditionClause["op"]; label: string }[] = [
-  { value: "equals", label: "is exactly" },
-  { value: "contains", label: "contains" },
-  { value: "prefix", label: "starts with" },
-];
+const CONDITION_FIELDS = ["event", "origin", "vault"];
+
+const CONDITION_OPS: ConditionClause["op"][] = ["equals", "contains", "prefix"];
+
+/** A label as the middle of a sentence: its first letter in lower case. */
+function lowerFirst(text: string): string {
+  return text.charAt(0).toLowerCase() + text.slice(1);
+}
 
 export interface Recipe {
   id: string;
@@ -74,53 +75,55 @@ export interface Recipe {
 }
 
 /** Deliverable #5: ready-made automations for the empty list. */
-const RECIPES: Recipe[] = [
-  {
-    id: "notify-review",
-    title: "Notify me when palaia needs a review",
-    description: "A notification whenever a captured note is too unclear to file on its own.",
-    trigger_event: "curator.capture.needs_review",
-    condition: [],
-    // A plain sentence: the event names its note only by its path, and the
-    // person finds the note under Memories › Needs review.
-    action: { kind: "notification", title_template: "A captured note needs your review" },
-  },
-  {
-    id: "notify-doctor",
-    title: "Notify me when a problem is found",
-    description: "A notification whenever palaia's health check finds something.",
-    trigger_event: "doctor.finding",
-    condition: [],
-    action: { kind: "notification", title_template: "{{data.severity}}: {{data.detail}}" },
-  },
-  {
-    id: "remember-capture",
-    title: "Keep a running note of every capture",
-    description: "Every captured note also saves a short note of what came in and where.",
-    trigger_event: "inbox.captured",
-    condition: [],
-    action: {
-      kind: "memory_write",
-      vault: "",
-      what_it_concerns_template: "capture {{data.capture_id}}",
-      why_keep_template: "Captured via {{data.source}}.",
-      content_template: "{{data.title}}",
+function recipesFor(t: EditorTexts): Recipe[] {
+  return [
+    {
+      id: "notify-review",
+      title: t.recipeReviewTitle,
+      description: t.recipeReviewDescription,
+      trigger_event: "curator.capture.needs_review",
+      condition: [],
+      // A plain sentence: the event names its note only by its path, and the
+      // person finds the note under Memories › Needs review.
+      action: { kind: "notification", title_template: t.recipeReviewNotification },
     },
-  },
-  {
-    id: "stash-last-client",
-    title: "Remember which AI app connected last",
-    description: "Saves the name of the most recently connected AI app as a value you can look up.",
-    trigger_event: "client.connected",
-    condition: [],
-    action: {
-      kind: "stash_set",
-      namespace: "automations",
-      key_template: "last-client",
-      value_template: "{{data.client_name}}",
+    {
+      id: "notify-doctor",
+      title: t.recipeDoctorTitle,
+      description: t.recipeDoctorDescription,
+      trigger_event: "doctor.finding",
+      condition: [],
+      action: { kind: "notification", title_template: "{{data.severity}}: {{data.detail}}" },
     },
-  },
-];
+    {
+      id: "remember-capture",
+      title: t.recipeCaptureTitle,
+      description: t.recipeCaptureDescription,
+      trigger_event: "inbox.captured",
+      condition: [],
+      action: {
+        kind: "memory_write",
+        vault: "",
+        what_it_concerns_template: t.recipeCaptureWhat,
+        why_keep_template: t.recipeCaptureWhy,
+        content_template: "{{data.title}}",
+      },
+    },
+    {
+      id: "stash-last-client",
+      title: t.recipeClientTitle,
+      description: t.recipeClientDescription,
+      trigger_event: "client.connected",
+      condition: [],
+      action: {
+        kind: "stash_set",
+        namespace: "automations",
+        key_template: "last-client",
+        value_template: "{{data.client_name}}",
+      },
+    },
+  ];
+}
 
 function defaultActionFor(kind: AutomationAction["kind"]): AutomationAction {
   if (kind === "memory_write") {
@@ -132,26 +135,19 @@ function defaultActionFor(kind: AutomationAction["kind"]): AutomationAction {
   return { kind, title_template: "", body_template: "" };
 }
 
-function triggerLabel(event: string): string {
-  return TRIGGER_OPTIONS.find((opt) => opt.value === event)?.label ?? event;
-}
-
-function actionLabel(kind: AutomationAction["kind"]): string {
-  return ACTION_KIND_OPTIONS.find((opt) => opt.value === kind)?.label ?? kind;
-}
-
 function Placeholders() {
+  const t = useMessages(automationEditorMessages);
   return (
-    <Disclosure summary="Details you can insert">
+    <Disclosure summary={t.placeholdersSummary}>
       <ul className="automations-placeholders">
         <li>
-          <code>{"{{event}}"}</code> — what happened
+          <code>{"{{event}}"}</code> — {t.placeholderEvent}
         </li>
         <li>
-          <code>{"{{vault}}"}</code> — the memory it happened in
+          <code>{"{{vault}}"}</code> — {t.placeholderVault}
         </li>
         <li>
-          <code>{"{{data.title}}"}</code> — one detail of it; each kind of event has its own
+          <code>{"{{data.title}}"}</code> — {t.placeholderData}
         </li>
       </ul>
     </Disclosure>
@@ -167,11 +163,12 @@ function ActionFields({
   memories: string[] | null;
   onChange: (action: AutomationAction) => void;
 }) {
+  const t = useMessages(automationEditorMessages);
   const memoryId = useId();
   if (action.kind === "memory_write") {
     return (
       <div className="stack stack--4">
-        <Field label="Memory" controlId={memoryId}>
+        <Field label={t.memory} controlId={memoryId}>
           {memories && memories.length > 0 ? (
             <select
               id={memoryId}
@@ -179,7 +176,7 @@ function ActionFields({
               value={action.vault}
               onChange={(e) => onChange({ ...action, vault: e.target.value })}
             >
-              <option value="">Choose a memory…</option>
+              <option value="">{t.chooseMemory}</option>
               {memories.map((key) => (
                 <option key={key} value={key}>
                   {key}
@@ -190,24 +187,24 @@ function ActionFields({
             <input
               id={memoryId}
               className="input"
-              placeholder="work"
+              placeholder={MEMORY_EXAMPLE}
               value={action.vault}
               onChange={(e) => onChange({ ...action, vault: e.target.value })}
             />
           )}
         </Field>
         <LabeledInput
-          label="What it concerns"
+          label={t.whatItConcerns}
           value={action.what_it_concerns_template}
           onChange={(e) => onChange({ ...action, what_it_concerns_template: e.target.value })}
         />
         <LabeledInput
-          label="Why keep it"
+          label={t.whyKeepIt}
           value={action.why_keep_template}
           onChange={(e) => onChange({ ...action, why_keep_template: e.target.value })}
         />
         <LabeledInput
-          label="What to save"
+          label={t.whatToSave}
           value={action.content_template}
           onChange={(e) => onChange({ ...action, content_template: e.target.value })}
         />
@@ -219,20 +216,20 @@ function ActionFields({
     return (
       <div className="stack stack--4">
         <LabeledInput
-          label="Value name"
-          placeholder="last-client"
+          label={t.valueName}
+          placeholder={VALUE_NAME_EXAMPLE}
           value={action.key_template}
           onChange={(e) => onChange({ ...action, key_template: e.target.value })}
         />
         <LabeledInput
-          label="Value"
+          label={t.value}
           value={action.value_template}
           onChange={(e) => onChange({ ...action, value_template: e.target.value })}
         />
-        <Disclosure summary="Advanced">
+        <Disclosure summary={t.advanced}>
           <LabeledInput
-            label="Scratchpad group"
-            hint="Values are kept in groups. Most people keep the default."
+            label={t.scratchpadGroup}
+            hint={t.scratchpadGroupHint}
             value={action.namespace}
             onChange={(e) => onChange({ ...action, namespace: e.target.value })}
           />
@@ -244,12 +241,12 @@ function ActionFields({
   return (
     <div className="stack stack--4">
       <LabeledInput
-        label="Title"
+        label={t.title}
         value={action.title_template}
         onChange={(e) => onChange({ ...action, title_template: e.target.value })}
       />
       <LabeledInput
-        label="Details"
+        label={t.details}
         optional
         value={action.body_template ?? ""}
         onChange={(e) => onChange({ ...action, body_template: e.target.value })}
@@ -266,6 +263,7 @@ function ConditionEditor({
   condition: ConditionClause[];
   onChange: (condition: ConditionClause[]) => void;
 }) {
+  const t = useMessages(automationEditorMessages);
   function update(index: number, patch: Partial<ConditionClause>) {
     onChange(condition.map((c, i) => (i === index ? { ...c, ...patch } : c)));
   }
@@ -278,10 +276,10 @@ function ConditionEditor({
   return (
     <div className="stack stack--2">
       <span className="field__label">
-        Only when<span className="field__optional">Optional</span>
+        {t.onlyWhen}<span className="field__optional">{t.optional}</span>
       </span>
       {condition.length === 0 ? (
-        <p className="t-sm t-muted">Every time it happens.</p>
+        <p className="t-sm t-muted">{t.everyTime}</p>
       ) : null}
       {condition.map((clause, index) => {
         const isDataField = clause.field.startsWith("data.");
@@ -289,23 +287,23 @@ function ConditionEditor({
           <div key={index} className="automations-condition">
             <select
               className="input"
-              aria-label="Which detail to check"
+              aria-label={t.whichDetail}
               value={isDataField ? "data" : clause.field}
               onChange={(e) =>
                 update(index, { field: e.target.value === "data" ? "data." : e.target.value })
               }
             >
-              {CONDITION_FIELD_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
+              {CONDITION_FIELDS.map((value) => (
+                <option key={value} value={value}>
+                  {t.conditionField(value)}
                 </option>
               ))}
-              <option value="data">a detail of the event</option>
+              <option value="data">{t.detailOfEvent}</option>
             </select>
             {isDataField ? (
               <input
                 className="input input--mono"
-                aria-label="Name of the detail"
+                aria-label={t.nameOfDetail}
                 placeholder="data.severity"
                 value={clause.field}
                 onChange={(e) => update(index, { field: e.target.value })}
@@ -313,31 +311,31 @@ function ConditionEditor({
             ) : null}
             <select
               className="input"
-              aria-label="How to compare"
+              aria-label={t.howToCompare}
               value={clause.op}
               onChange={(e) => update(index, { op: e.target.value as ConditionClause["op"] })}
             >
-              {CONDITION_OP_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
+              {CONDITION_OPS.map((value) => (
+                <option key={value} value={value}>
+                  {t.conditionOp(value)}
                 </option>
               ))}
             </select>
             <input
               className="input"
-              aria-label="Value to compare with"
+              aria-label={t.valueToCompare}
               value={clause.value}
               onChange={(e) => update(index, { value: e.target.value })}
             />
             <Button variant="plain" size="sm" onClick={() => remove(index)}>
-              Remove
+              {t.remove}
             </Button>
           </div>
         );
       })}
       <div>
         <Button variant="plain" size="sm" onClick={add}>
-          Add a condition
+          {t.addCondition}
         </Button>
       </div>
     </div>
@@ -357,10 +355,11 @@ export function AutomationDialog({
   onClose: () => void;
   onCreated: (automation: AutomationInfo) => void;
 }) {
+  const t = useMessages(automationEditorMessages);
   const whenId = useId();
   const thenId = useId();
   const [name, setName] = useState(prefill?.title ?? "");
-  const [triggerEvent, setTriggerEvent] = useState(prefill?.trigger_event ?? TRIGGER_OPTIONS[0].value);
+  const [triggerEvent, setTriggerEvent] = useState(prefill?.trigger_event ?? TRIGGER_EVENTS[0]!);
   const [condition, setCondition] = useState<ConditionClause[]>(prefill?.condition ?? []);
   const [action, setAction] = useState<AutomationAction>(
     prefill?.action ?? defaultActionFor("notification"),
@@ -388,7 +387,7 @@ export function AutomationDialog({
   async function submit() {
     setError(null);
     if (!name.trim()) {
-      setError("Give this automation a name.");
+      setError(t.nameRequired);
       return;
     }
     setSaving(true);
@@ -412,45 +411,45 @@ export function AutomationDialog({
       open={open}
       onClose={onClose}
       size="form"
-      title="New automation"
-      description="When something happens, palaia does one thing."
+      title={t.newAutomation}
+      description={t.dialogDescription}
       footer={
         <>
           <Button onClick={onClose} disabled={saving}>
-            Cancel
+            {t.cancel}
           </Button>
           <Button variant="primary" onClick={() => void submit()} loading={saving}>
-            {saving ? "Creating…" : "Create automation"}
+            {saving ? t.creating : t.createAutomation}
           </Button>
         </>
       }
     >
-      <LabeledInput label="Name" value={name} onChange={(e) => setName(e.target.value)} />
-      <Field label="When" controlId={whenId}>
+      <LabeledInput label={t.name} value={name} onChange={(e) => setName(e.target.value)} />
+      <Field label={t.when} controlId={whenId}>
         <select
           id={whenId}
           className="input"
           value={triggerEvent}
           onChange={(e) => setTriggerEvent(e.target.value)}
         >
-          {TRIGGER_OPTIONS.map((opt) => (
-            <option key={opt.value} value={opt.value}>
-              {opt.label}
+          {TRIGGER_EVENTS.map((value) => (
+            <option key={value} value={value}>
+              {t.trigger(value)}
             </option>
           ))}
         </select>
       </Field>
       <ConditionEditor condition={condition} onChange={setCondition} />
-      <Field label="Then" controlId={thenId}>
+      <Field label={t.then} controlId={thenId}>
         <select
           id={thenId}
           className="input"
           value={action.kind}
           onChange={(e) => setAction(defaultActionFor(e.target.value as AutomationAction["kind"]))}
         >
-          {ACTION_KIND_OPTIONS.map((opt) => (
-            <option key={opt.value} value={opt.value}>
-              {opt.label}
+          {ACTION_KINDS.map((value) => (
+            <option key={value} value={value}>
+              {t.actionKind(value)}
             </option>
           ))}
         </select>
@@ -471,13 +470,9 @@ const DELIVERY_TONE: Record<string, "ok" | "error" | "info" | "neutral"> = {
   pending: "info",
 };
 
-const DELIVERY_WORD: Record<string, string> = {
-  delivered: "Done",
-  dead: "Failed",
-  pending: "Waiting",
-};
-
 function DeliveryLog({ automationId }: { automationId: string }) {
+  const t = useMessages(automationEditorMessages);
+  const locale = useLocale();
   const [entries, setEntries] = useState<DeliveryLogEntry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -496,19 +491,19 @@ function DeliveryLog({ automationId }: { automationId: string }) {
     };
   }, [automationId]);
 
-  if (error) return <p className="t-sm t-muted">Couldn't load the history. {error}</p>;
-  if (entries === null) return <p className="t-sm t-muted">Loading the history…</p>;
-  if (entries.length === 0) return <p className="t-sm t-muted">It hasn't run yet.</p>;
+  if (error) return <p className="t-sm t-muted">{t.historyError(error)}</p>;
+  if (entries === null) return <p className="t-sm t-muted">{t.historyLoading}</p>;
+  if (entries.length === 0) return <p className="t-sm t-muted">{t.notRunYet}</p>;
   return (
     <ul className="automations-log">
       {entries.map((entry) => (
         <li key={entry.id}>
           <span title={exactTime(entry.created_at)}>
-            {timeAgo(entry.created_at)}
-            {entry.test ? " · test" : ""}
+            {timeAgo(entry.created_at, undefined, locale)}
+            {entry.test ? t.testSuffix : ""}
           </span>
           <StatusPill tone={DELIVERY_TONE[entry.status] ?? "neutral"}>
-            {DELIVERY_WORD[entry.status] ?? entry.status}
+            {t.deliveryWord(entry.status)}
           </StatusPill>
         </li>
       ))}
@@ -518,6 +513,7 @@ function DeliveryLog({ automationId }: { automationId: string }) {
 
 function AutomationRow({ automation, onChanged }: { automation: AutomationInfo; onChanged: () => void }) {
   const toast = useToast();
+  const t = useMessages(automationEditorMessages);
   const labelId = useId();
   const [testResult, setTestResult] = useState<DeliveryLogEntry | null>(null);
   const [testing, setTesting] = useState(false);
@@ -569,21 +565,23 @@ function AutomationRow({ automation, onChanged }: { automation: AutomationInfo; 
             {automation.name}
           </span>
           <span className="listrow__desc">
-            When {triggerLabel(automation.trigger_event).toLowerCase()}:{" "}
-            {actionLabel(automation.action.kind).toLowerCase()}
-            {automation.condition.length > 0 ? " (with a condition)" : ""}
+            {t.rowSummary(
+              lowerFirst(t.trigger(automation.trigger_event)),
+              lowerFirst(t.actionKind(automation.action.kind)),
+              automation.condition.length > 0,
+            )}
           </span>
         </div>
         <div className="automations-row__actions">
           <span className="t-sm t-muted" aria-hidden="true">
-            {automation.enabled ? "On" : "Off"}
+            {automation.enabled ? t.on : t.off}
           </span>
           <Switch checked={automation.enabled} onChange={(on) => void toggle(on)} labelledBy={labelId} />
         </div>
       </div>
       <div className="automations-row__tools">
         <Button size="sm" onClick={() => void testFire()} loading={testing}>
-          Test it
+          {t.testIt}
         </Button>
         <Button
           size="sm"
@@ -591,17 +589,17 @@ function AutomationRow({ automation, onChanged }: { automation: AutomationInfo; 
           onClick={() => setShowLog((v) => !v)}
           aria-expanded={showLog}
         >
-          {showLog ? "Hide history" : "History"}
+          {showLog ? t.hideHistory : t.history}
         </Button>
         <Button size="sm" variant="destructive" onClick={() => setConfirmDelete(true)}>
-          Delete
+          {t.delete}
         </Button>
       </div>
       {testResult ? (
         <p className="t-sm" role="status">
-          Test run:{" "}
+          {t.testRun}{" "}
           <StatusPill tone={DELIVERY_TONE[testResult.status] ?? "neutral"}>
-            {DELIVERY_WORD[testResult.status] ?? testResult.status}
+            {t.deliveryWord(testResult.status)}
           </StatusPill>
           {testResult.last_error ? ` ${testResult.last_error}` : ""}
         </p>
@@ -611,12 +609,12 @@ function AutomationRow({ automation, onChanged }: { automation: AutomationInfo; 
         open={confirmDelete}
         onCancel={() => setConfirmDelete(false)}
         onConfirm={() => void remove()}
-        title={`Delete ${automation.name}?`}
-        confirmLabel="Delete automation"
+        title={t.deleteTitle(automation.name)}
+        confirmLabel={t.deleteConfirm}
         destructive
         busy={deleting}
       >
-        <p>It stops right away. You can create it again later.</p>
+        <p>{t.deleteBody}</p>
       </ConfirmDialog>
     </div>
   );
@@ -632,14 +630,15 @@ export function AutomationList({
   onChanged: () => void;
   onUseRecipe: (recipe: Recipe) => void;
 }) {
+  const t = useMessages(automationEditorMessages);
   if (automations.length === 0) {
     return (
       <div className="stack">
-        <EmptyState mark={<AutomationsIcon className="icon icon--xl" />} title="No automations yet">
-          Start from one of these, or create your own with New automation.
+        <EmptyState mark={<AutomationsIcon className="icon icon--xl" />} title={t.emptyTitle}>
+          {t.emptyBody}
         </EmptyState>
         <div className="card">
-          {RECIPES.map((recipe) => (
+          {recipesFor(t).map((recipe) => (
             <ListRow
               key={recipe.id}
               onClick={() => onUseRecipe(recipe)}
