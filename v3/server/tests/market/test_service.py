@@ -11,7 +11,7 @@ import httpx
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from palaia_hub.market.curated import CuratedIndexClient
+from palaia_hub.market.curated import CuratedIndexClient, index_entries, load_starter_index
 from palaia_hub.market.manual import ManualEntryStore
 from palaia_hub.market.models import ManualEntryCreate, MarketEntry, SourceLocator
 from palaia_hub.market.service import MarketService
@@ -137,4 +137,5 @@ async def test_refresh_curated_index_publishes_the_event(market_service: MarketS
     event, data = published[0]
     assert event == "market.index.updated"
     assert data["stale"] is False
-    assert data["entry_count"] == 1
+    # The configured index's one entry, next to palaia's own add-ons (#931).
+    assert data["entry_count"] == 1 + len(index_entries(load_starter_index()))

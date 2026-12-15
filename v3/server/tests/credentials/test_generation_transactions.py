@@ -353,10 +353,20 @@ async def test_a_damaged_record_closes_every_connection(
         '{"version": 2, "profiles": {}, "ended": "other"}',
         '{"version": 9, "profiles": {}, "ended": []}',
         '{"default": {"id": "x", "born": 0}, ".ended": 5}',
+        # #990: entries that contradict each other.
+        '{"version": 2, "profiles": {"default": {"id": "x", "born": 1}}, "ended": ["default"]}',
+        '{"version": 2, "profiles": {"default": {"id": "x", "born": 5, "legacy": true}}, '
+        '"ended": []}',
+        '{"version": 2, "profiles": {"a": {"id": "x", "born": 1}, "b": {"id": "x", "born": 2}}, '
+        '"ended": []}',
+        '{"version": 2, "profiles": {"default": {"id": "x", "born": -1}}, "ended": []}',
+        # #990: not UTF-8.
+        b'{"version": 2, "profiles": {"d\xff": {"id": "x", "born": 1}}, "ended": []}',
     ],
 )
-def test_every_kind_of_damage_locks_and_is_left_alone(tmp_path: Path, damage: str) -> None:
-    (tmp_path / FILE_NAME).write_text(damage, encoding="utf-8")
+def test_every_kind_of_damage_locks_and_is_left_alone(tmp_path: Path, damage: str | bytes) -> None:
+    raw = damage if isinstance(damage, bytes) else damage.encode("utf-8")
+    (tmp_path / FILE_NAME).write_bytes(raw)
     (tmp_path / MIGRATED_FILE_NAME).write_text("{}", encoding="utf-8")
     generations = ProfileGenerations(tmp_path)
     assert generations.adopt(["default"]) == []
@@ -365,7 +375,7 @@ def test_every_kind_of_damage_locks_and_is_left_alone(tmp_path: Path, damage: st
     with pytest.raises(RuntimeError):
         generations.begin("other")
     generations.end("default")
-    assert (tmp_path / FILE_NAME).read_text(encoding="utf-8") == damage
+    assert (tmp_path / FILE_NAME).read_bytes() == raw
 
 
 def test_an_unreadable_record_locks(tmp_path: Path) -> None:
@@ -440,17 +450,28 @@ def test_a_record_that_cannot_be_written_at_a_start_locks_until_the_next(
     assert adopted is not None and adopted.legacy  # still the first start
 
 
-def test_a_lost_marker_write_is_finished_at_the_next_start(
+def test_a_lost_marker_write_leaves_no_record_and_the_next_start_adopts_again(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """SPEC-707: the record and its mark are one change. A mark that cannot
+    be written leaves neither, every connection stays closed in that run,
+    and the next start is the first one with a record."""
     free = _fail_writes(monkeypatch, MIGRATED_FILE_NAME)
-    ProfileGenerations(tmp_path).adopt(["default"])
+    failed = ProfileGenerations(tmp_path)
+    assert failed.adopt(["default"]) == []
+    assert failed.current("default") is None and failed.problem is not None
     free()
     assert not (tmp_path / MIGRATED_FILE_NAME).exists()
+    assert not (tmp_path / FILE_NAME).exists()
     again = ProfileGenerations(tmp_path)
     again.adopt(["default", "other"])
     assert (tmp_path / MIGRATED_FILE_NAME).exists()
-    added = again.current("other")
+    adopted = again.current("other")
+    assert adopted is not None and adopted.legacy
+    # From then on a new profile is a new connection.
+    later = ProfileGenerations(tmp_path)
+    later.adopt(["default", "other", "third"])
+    added = later.current("third")
     assert added is not None and not added.legacy
 
 
@@ -497,18 +518,18 @@ async def test_a_create_whose_mount_fails_or_is_cancelled_changes_nothing(
 ) -> None:
     async with _hub(tmp_path, ["default"]) as (built, server):
         gateway = built.dynamic_gateway
-        real = DynamicGateway._request_mount
+        real = DynamicGateway._prepare_mount
         for failure in (RuntimeError("no mount"), asyncio.CancelledError()):
 
             async def broken(
-                self: DynamicGateway, profile: Any, exc: BaseException = failure
-            ) -> None:
+                self: DynamicGateway, profile: Any, plan: Any = None, exc: BaseException = failure
+            ) -> Any:
                 raise exc
 
-            monkeypatch.setattr(DynamicGateway, "_request_mount", broken)
+            monkeypatch.setattr(DynamicGateway, "_prepare_mount", broken)
             with pytest.raises(type(failure)):
                 await gateway.upsert_profile("spare", ["work"], auth=_auth(built, server, "spare"))
-            monkeypatch.setattr(DynamicGateway, "_request_mount", real)
+            monkeypatch.setattr(DynamicGateway, "_prepare_mount", real)
             async with _rest(built) as rest:
                 await _assert_absent(built, tmp_path, rest)
         async with _rest(built) as rest:

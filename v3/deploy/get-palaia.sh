@@ -524,6 +524,10 @@ TUN_DEVICE="/dev/net/tun"
 # The folder a fresh start writes and checks its backup in (start_fresh): an
 # aborted run leaves nothing of it behind.
 FRESH_STAGING=""
+# 1 while a fresh start has stopped a palaia that was running and has not
+# handed over yet: every way out before that, an error or a signal, starts
+# it again (#985).
+FRESH_RESTART=0
 # Removes that folder: only ever a `.writing-*` folder right inside
 # FRESH_BACKUP_DIR, as start_fresh makes it.
 fresh_unstage() {
@@ -533,8 +537,16 @@ fresh_unstage() {
     esac
     FRESH_STAGING=""
 }
+# Starts palaia again if a fresh start stopped it and did not hand over.
+fresh_restart() {
+    if [ "${FRESH_RESTART:-0}" = "1" ]; then
+        FRESH_RESTART=0
+        $DOCKER start "${CONTAINER_NAME}" >/dev/null 2>&1 || true
+    fi
+}
 cleanup() {
     fresh_unstage
+    fresh_restart
     if [ -n "$KEYFILE" ]; then
         # A secret is removed for good, never moved somewhere recoverable.
         # No `[ -e ]` first: run as a sudo user, /root is not searchable
@@ -5550,6 +5562,7 @@ import os
 import sqlite3
 import sys
 import tarfile
+import weakref
 import zipfile
 import zlib
 from collections.abc import Callable, Iterator
@@ -5798,11 +5811,18 @@ Extract = Callable[[tarfile.TarFile, tarfile.TarInfo], None]
 _NOWHERE = "/nonexistent/palaia-restore-check"
 
 
+#: The kind of each path the members read so far unpack, per archive
+#: (``True`` for a folder), for the check below.
+_KINDS: weakref.WeakKeyDictionary[tarfile.TarFile, dict[str, bool]] = weakref.WeakKeyDictionary()
+
+
 def check_member(tar: tarfile.TarFile, member: tarfile.TarInfo) -> None:
     """Refuse a member ``palaia restore`` would refuse to unpack, without
     unpacking it: what the ``data`` filter refuses (an absolute path, a path
-    or a link out of the folder, a device file), and a hard link to a member
-    that is not before it."""
+    or a link out of the folder, a device file), a hard link to a member
+    that is not before it, and a member that cannot be unpacked where the
+    members before it put something else: below a file, or a file where a
+    folder is or the other way round (#982)."""
     data_filter = getattr(tarfile, "data_filter", None)
     if data_filter is None:
         raise ArchiveDamaged("this Python cannot check what an archive would unpack")
@@ -5810,6 +5830,19 @@ def check_member(tar: tarfile.TarFile, member: tarfile.TarInfo) -> None:
         data_filter(member, _NOWHERE)
     except tarfile.FilterError as exc:
         raise ArchiveDamaged(f"the archive holds a member that is not restored ({exc})") from exc
+    kinds = _KINDS.setdefault(tar, {})
+    name = os.path.normpath(member.name)
+    parts = name.split("/")
+    for depth in range(1, len(parts)):
+        above = "/".join(parts[:depth])
+        if kinds.get(above) is False:
+            raise ArchiveDamaged(
+                f"the archive holds {member.name} below {above}, which it holds as a file"
+            )
+    earlier = kinds.get(name)
+    if earlier is not None and earlier != member.isdir():
+        raise ArchiveDamaged(f"the archive holds {member.name} as a file and as a folder")
+    kinds[name] = member.isdir()
     if member.islnk():
         target = os.path.normpath(member.linkname)
         members = tar.members  # type: ignore[attr-defined]  # every member read so far
@@ -5949,17 +5982,38 @@ def writer_encrypts() -> bool:
     )
 
 
+#: What a backup leaves out, relative to the home: the downloaded models
+#: and the search index of each memory (``palaia_hub.backup`` holds the same, a
+#: test keeps them equal). A folder of them is never looked into (#963).
+LEFT_OUT_FOLDERS = ("models/fastembed", "models/huggingface")
+LEFT_OUT_INDEX = ".palaia/index.sqlite3"
+
+
+def _left_out(rel: str) -> bool:
+    if any(rel == f or rel.startswith(f + "/") for f in LEFT_OUT_FOLDERS):
+        return True
+    for suffix in ("", "-wal", "-shm", "-journal"):
+        if rel.endswith(LEFT_OUT_INDEX + suffix):
+            return True
+    return False
+
+
 def unreadable(home: Path) -> Iterator[str]:
     """Every folder under ``home`` that cannot be listed and every file that
-    cannot be opened for reading. Symlinks are not followed, as the backup
-    never follows or stores them."""
+    cannot be opened for reading, but for what a backup leaves out anyway.
+    Symlinks are not followed, as the backup never follows or stores them."""
     errors: list[OSError] = []
-    for dirpath, _dirnames, filenames in os.walk(home, onerror=errors.append, followlinks=False):
+    for dirpath, dirnames, filenames in os.walk(home, onerror=errors.append, followlinks=False):
+        dirnames[:] = [
+            d for d in dirnames if not _left_out(os.path.relpath(os.path.join(dirpath, d), home))
+        ]
         while errors:
             error = errors.pop(0)
             yield f"{error.filename}: {error.strerror}"
         for name in filenames:
             path = os.path.join(dirpath, name)
+            if _left_out(os.path.relpath(path, home)):
+                continue
             try:
                 if os.path.islink(path):
                     continue
@@ -6033,8 +6087,32 @@ fresh_hub_state() {
 # Puts palaia back as it was and stops: nothing was deleted.
 fresh_stop() {
     fresh_unstage
-    $DOCKER start "${CONTAINER_NAME}" >/dev/null 2>&1 || true
+    fresh_restart
     die "$1"
+}
+# Puts the checked backup $1 into FRESH_BACKUP_DIR under its name $2, or the
+# first free name with -2, -3, ... before its suffix, and prints where it
+# went. A hard link: it never replaces a file that is there, such as an
+# earlier backup from the same second (#984).
+fresh_publish() {
+    suffix=""
+    case "$2" in
+        *.tar.gz) suffix=".tar.gz" ;;
+        *.zip) suffix=".zip" ;;
+    esac
+    stem="${2%"$suffix"}"
+    n=1
+    while [ "$n" -le 100 ]; do
+        candidate="${FRESH_BACKUP_DIR}/${stem}${suffix}"
+        [ "$n" = 1 ] || candidate="${FRESH_BACKUP_DIR}/${stem}-${n}${suffix}"
+        if $SUDO ln "$1" "$candidate" 2>/dev/null; then
+            echo "$candidate"
+            return 0
+        fi
+        $SUDO test -e "$candidate" || return 1
+        n=$((n + 1))
+    done
+    return 1
 }
 start_fresh() {
     data="$(palaia_data)"
@@ -6048,6 +6126,14 @@ start_fresh() {
     owner="$($SUDO stat -c '%u:%g' "$source_dir" 2>/dev/null)" || owner=""
     [ -n "$owner" ] || die "could not read who owns palaia's data '${data}'; nothing was changed."
     log "PALAIA_FRESH=1: stopping palaia and backing up its data '${data}' into ${FRESH_BACKUP_DIR} ..."
+    # A palaia that runs now runs again on every way out before the handover
+    # (#985): set before the stop, so a signal during it is covered too. One
+    # known to be stopped, or absent, stays so.
+    before_state="$(fresh_hub_state)" || before_state=""
+    case "$before_state" in
+        absent|exited\ *|created\ *|dead\ *) ;;
+        *) FRESH_RESTART=1 ;;
+    esac
     # palaia must not run while its data is checked and backed up: what it
     # writes after the backup would be deleted with the data. So the
     # container must be stopped, or not be there at all, before the first
@@ -6060,6 +6146,13 @@ start_fresh() {
             stop_error="$(printf '%s\n' "$stop_error" | head -n 1)"
             fresh_stop "palaia's container '${CONTAINER_NAME}' did not stop (${stop_error:-Docker says: ${hub_state:-nothing}}), so its data could still change while it is backed up; nothing was backed up or deleted, palaia runs on. Run this again; if it happens again, see why with: docker ps -a; docker logs ${CONTAINER_NAME}" ;;
     esac
+    # The very container that was checked is the one deleted at the end, by
+    # its id (#983).
+    hub_id=""
+    if [ "$hub_state" != absent ]; then
+        hub_id="$($DOCKER inspect --format '{{.Id}}' "${CONTAINER_NAME}" 2>/dev/null)" || hub_id=""
+        [ -n "$hub_id" ] || fresh_stop "could not read which container palaia's is; nothing was backed up or deleted, palaia runs on. Run this again."
+    fi
     duty="$(fresh_check "${data}:/data" duty /data)" || duty=""
     case "$duty" in
         plain|sealed) ;;
@@ -6073,8 +6166,8 @@ start_fresh() {
         problem="$(printf '%s\n' "$problem" | head -n 1)"
         fresh_stop "palaia's own user cannot read part of its data (${problem}), so a backup would leave it out; nothing was deleted, palaia runs on. Fix: sudo chown -R ${owner} ${source_dir} && sudo chmod -R u+rwX ${source_dir} — then run this again."
     fi
-    $SUDO mkdir -p "$FRESH_BACKUP_DIR"
-    $SUDO chmod 700 "$FRESH_BACKUP_DIR"
+    $SUDO mkdir -p "$FRESH_BACKUP_DIR" && $SUDO chmod 700 "$FRESH_BACKUP_DIR" \
+        || fresh_stop "could not make the backup folder ${FRESH_BACKUP_DIR}; nothing was backed up or deleted, palaia runs on. The disk may be full: make room on it, then run this again."
     # palaia writes into a folder of its own inside the root-only one; the
     # finished file is then made root's and moved next to it.
     FRESH_STAGING="$($SUDO mktemp -d "${FRESH_BACKUP_DIR}/.writing-XXXXXX")" || FRESH_STAGING=""
@@ -6095,15 +6188,18 @@ start_fresh() {
         # back passes while none of it may have reached the disk yet, and a
         # power cut right after the deletion could then bring it back
         # empty. A sync that fails stops here like a failed backup.
+        # Published under a free name, never over an earlier backup; on any
+        # failure only what this run published is removed (#984).
+        published=""
         if [ -n "$kind" ] \
             && fresh_check "${FRESH_STAGING}:/backup:ro" "$kind" "/backup/${name}" >/dev/null \
             && $SUDO chown 0:0 "${FRESH_STAGING}/${name}" \
             && $SUDO chmod 600 "${FRESH_STAGING}/${name}" \
-            && $SUDO mv "${FRESH_STAGING}/${name}" "${FRESH_BACKUP_DIR}/${name}" \
-            && $SUDO sync "${FRESH_BACKUP_DIR}/${name}" "$FRESH_BACKUP_DIR" "$(dirname "$FRESH_BACKUP_DIR")"; then
-            backup="${FRESH_BACKUP_DIR}/${name}"
-        elif [ -n "$name" ]; then
-            $SUDO rm -f "${FRESH_BACKUP_DIR}/${name}"
+            && published="$(fresh_publish "${FRESH_STAGING}/${name}" "$name")" \
+            && $SUDO sync "$published" "$FRESH_BACKUP_DIR" "$(dirname "$FRESH_BACKUP_DIR")"; then
+            backup="$published"
+        elif [ -n "$published" ]; then
+            $SUDO rm -f "$published"
         fi
     fi
     if [ -z "$backup" ]; then
@@ -6120,7 +6216,15 @@ start_fresh() {
         fresh_stop "palaia's container '${CONTAINER_NAME}' was started again while its data was backed up, so the backup may lack what it wrote since; nothing was deleted, palaia runs on with its data. Run this again."
     fi
     fresh_unstage
-    $DOCKER rm -f "${CONTAINER_NAME}" >/dev/null 2>&1 || true
+    # By the id checked above and without force: a container started again
+    # since the last look is refused, and then nothing is deleted (#983).
+    if [ -n "$hub_id" ] && ! rm_error="$($DOCKER rm "$hub_id" 2>&1 >/dev/null)"; then
+        $SUDO rm -f "$backup"
+        rm_error="$(printf '%s\n' "$rm_error" | head -n 1)"
+        fresh_stop "palaia's container '${CONTAINER_NAME}' was started again before its data could be deleted (${rm_error:-Docker refused}), so the backup may lack what it wrote since; nothing was deleted, palaia runs on with its data. Run this again."
+    fi
+    # Handed over: the container is gone, only its data is left to delete.
+    FRESH_RESTART=0
     $DOCKER volume rm "$data" >/dev/null || die "palaia's data '${data}' could not be deleted (does another container use it?). The backup is ${backup}; run this again without PALAIA_FRESH to start palaia with its data."
     VOLUME="$data"
     if [ "$kind" = "sealed" ]; then

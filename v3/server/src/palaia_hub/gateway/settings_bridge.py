@@ -29,7 +29,8 @@ from typing import Any
 import yaml
 
 from ..config import GatewayProfileSettings, GatewaySettings, GatewayVaultSettings, HubConfig
-from ..modes.patch import replace_config_section
+from ..modes.patch import config_with_section, replace_config_section
+from ..state import StateDamaged, Transaction, read_bytes
 from ..upstream.models import UpstreamConfig
 from .config import CURATOR_PROFILE_PATH, ProfileConfig, VaultMountConfig
 
@@ -272,6 +273,31 @@ def render_gateway_section(settings: GatewaySettings) -> str:
     if body and not body.endswith("\n"):
         body += "\n"
     return body or "  vaults: []\n  profiles: []\n"
+
+
+def stage_gateway_settings(tx: Transaction, path: Path, settings: GatewaySettings) -> None:
+    """Make writing ``settings`` into ``config.yaml`` one part of ``tx``.
+
+    The rest of the file is kept line for line, as
+    :func:`persist_gateway_settings` keeps it; the new version is checked to
+    parse as YAML before it is published (SPEC-707).
+    """
+    data = read_bytes(path, "config.yaml")
+    try:
+        text = data.decode("utf-8") if data is not None else ""
+    except UnicodeDecodeError as exc:
+        raise StateDamaged(
+            path, "config.yaml", f"it is not valid UTF-8 text ({exc.reason})"
+        ) from exc
+    new_text = config_with_section(text, "gateway", render_gateway_section(settings))
+
+    def check(raw: bytes) -> None:
+        try:
+            yaml.safe_load(raw.decode("utf-8"))
+        except yaml.YAMLError as exc:
+            raise ValueError(str(exc)) from exc
+
+    tx.write(path, new_text.encode("utf-8"), what="config.yaml", mode=0o600, check=check)
 
 
 def persist_gateway_settings(path: Path, settings: GatewaySettings) -> None:

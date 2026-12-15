@@ -778,3 +778,25 @@ async def test_startup_reconnects_where_the_approved_version_listens(
         assert production.upstream_service.config("acme-tool").url == url
         installed = (await http.get("/api/market/installed")).json()
         assert installed[0]["screen"] is False
+
+
+async def test_an_older_install_offers_the_screen_its_container_has(
+    tmp_path: Path, http_upstream: HttpUpstream
+) -> None:
+    """Issue #966: a record written before rc16 keeps no approved version,
+    so the screen came from today's listing — which may name a screen the
+    running container does not have, or drop one it has."""
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    async with _running(production) as http:
+        body = _entry("acme.tool", http_upstream, container=None)
+        parts = urlsplit(http_upstream.url)
+        body["container"] = {"port": parts.port, "path": parts.path or "/mcp"}
+        listing = _follow(production, body)
+        consent = await _consent(http, "acme.tool")
+        assert (await _install(http, "acme.tool", consent["token"])).status_code == 200
+        _as_installed_by_rc15(tmp_path)
+
+        listing["result"] = _listed({**body, "container": {**body["container"], "web_port": 6080}})
+        installed = (await http.get("/api/market/installed")).json()
+        assert installed[0]["screen"] is False

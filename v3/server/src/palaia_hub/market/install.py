@@ -1407,11 +1407,11 @@ class InstallService:
             # The screen the approved version has, not today's listing's.
             screen = record.approved.web_port is not None
         else:
-            screen = (
-                entry is not None
-                and entry.container is not None
-                and entry.container.web_port is not None
-            )
+            # An rc15 record keeps no approved version (issue #966): the
+            # running container says whether it has a screen — the port the
+            # supervisor labelled it with, which is also the one
+            # :meth:`screen_url` opens. Today's listing may have changed.
+            screen = await self._running_screen(record.addon_key)
         profiles = sorted(
             p.path
             for p in self.dynamic_gateway.config.profiles
@@ -1441,6 +1441,15 @@ class InstallService:
             },
             sign_in=sign_in,
         )
+
+    async def _running_screen(self, addon_key: str) -> bool:
+        """Whether the add-on's container has a screen, per the supervisor;
+        ``False`` when the supervisor cannot say."""
+        try:
+            status = await self.runtime.status(addon_key)
+        except (SupervisorUnavailable, SupervisorRequestError):
+            return False
+        return status.web_port is not None
 
     async def _outs(self) -> list[InstalledAddonOut]:
         """Every installed record's REST shape, resolving all of them
