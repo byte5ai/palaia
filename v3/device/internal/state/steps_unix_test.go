@@ -93,3 +93,36 @@ func leftovers(t *testing.T, dir, prefix string) {
 		}
 	}
 }
+
+// Issue #979: a step that fails while restricting undoes what the steps
+// before it changed: the folder's and the earlier files' modes are back as
+// they were, and so is the mode of the file whose ACL step failed.
+func TestAFailedLaterStepUndoesTheEarlierOnes(t *testing.T) {
+	dir := folderWithRecord(t)
+	for _, name := range []string{"device-key", "ca.json"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Chmod(dir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"device.json", "device-key", "ca.json"} {
+		if err := os.Chmod(filepath.Join(dir, name), 0o640); err != nil {
+			t.Fatal(err)
+		}
+	}
+	failACL(t, "ca.json")
+	if _, err := Dir(false); err == nil {
+		t.Fatal("Dir went on after a failed step")
+	}
+	for name, want := range map[string]os.FileMode{".": 0o750, "device.json": 0o640, "device-key": 0o640, "ca.json": 0o640} {
+		info, err := os.Stat(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm() != want {
+			t.Errorf("%s is %o, not put back to %o", name, info.Mode().Perm(), want)
+		}
+	}
+}

@@ -63,6 +63,13 @@ func dirPath() (string, error) {
 // reads only its own folder and files, through handles it opened and
 // checked, never what a link points to. Nothing else in the folder is
 // touched.
+//
+// All or nothing (issue #979): the folder and every one of palaia's own
+// names are checked first, changing nothing, so a link or a folder under
+// the fifth name leaves the folder and the first four files as they were.
+// A step that fails while restricting undoes what the steps before it
+// changed: the modes on Unix (a removed macOS ACL is not put back), the
+// DACLs on Windows.
 func Dir(create bool) (string, error) {
 	dir, err := dirPath()
 	if err != nil {
@@ -80,20 +87,42 @@ func Dir(create bool) (string, error) {
 		return "", err
 	}
 	defer d.close()
-	if err := d.restrict(); err != nil {
+	for _, name := range ownFiles {
+		if err := d.checkOwn(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return "", err
+		}
+	}
+	var undo undoer
+	if err := d.restrict(&undo); err != nil {
+		undo.run()
 		return "", err
 	}
 	for _, name := range ownFiles {
-		f, err := d.openOwn(name)
+		f, err := d.openOwn(name, &undo)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
 		if err != nil {
+			undo.run()
 			return "", err
 		}
 		_ = f.Close()
 	}
 	return dir, nil
+}
+
+// undoer collects how to put back what a restricting step changed.
+type undoer []func()
+
+func (u *undoer) add(f func()) { *u = append(*u, f) }
+
+// run undoes the steps in the order they were taken: the folder first, so
+// a file whose old DACL inherits from it (Windows) inherits from the
+// folder's old DACL again.
+func (u undoer) run() {
+	for _, step := range u {
+		step()
+	}
 }
 
 // ReadFile reads palaia's own file name (one of ownFiles) from the folder. The
@@ -116,7 +145,7 @@ func ReadFile(name string) ([]byte, error) {
 		return nil, err
 	}
 	defer d.close()
-	f, err := d.openOwn(name)
+	f, err := d.openOwn(name, &undoer{})
 	if err != nil {
 		return nil, err
 	}

@@ -123,6 +123,7 @@ screen shows it in the history:
 |---|---|
 | not allowed for this caller | Tick the computer or AI app under **Who may use it** |
 | not an address it may be sent to | Add the address, or the path, under **Where it goes** |
+| the address is on a private network | The service's name points into a private network (a home or office network, a VPN or tailnet). If it is a service you run yourself, switch on **The service runs on my own network** under **Where it goes** |
 | blocked by a rule / today's limit is used up | Change the rule, or wait for tomorrow |
 | paused | Switch **Paused** off |
 | no value entered yet | Paste the key |
@@ -140,7 +141,7 @@ into `~/.local/bin` (Mac and Linux) or your user's `Programs\palaia` folder
 | `palaia run -- <command>` | Starts a program that can use the credentials granted to this computer |
 | `palaia status` | Shows your palaia, this computer and the credentials it may use, never their values |
 | `palaia signin --hub <address>` | Signs the computer in again, for example after it was signed out; `<address>` is the one you open the dashboard at |
-| `palaia signout` | Signs the computer out and removes its key |
+| `palaia signout` | Signs the computer out and removes its key. If palaia cannot reach your hub or read the key, nothing changes and it tells you; remove the computer under **Settings › Devices**, then run `palaia signout --local` |
 | `palaia version` | Shows the version |
 
 The computer's own key, which proves to palaia that it is this computer, is

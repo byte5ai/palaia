@@ -57,11 +57,18 @@ func (d *folder) close() { _ = d.f.Close() }
 // handle. MkdirAll leaves an existing folder's mode alone, so it is
 // tightened here; palaia refuses a folder it cannot tighten. Only the
 // folder changes: what is inside keeps its mode, so a program installed
-// into the folder still runs.
-func (d *folder) restrict() error {
+// into the folder still runs. The old mode goes onto undo (#979), put back
+// through the same handle.
+func (d *folder) restrict(undo *undoer) error {
+	info, err := d.f.Stat()
+	if err != nil {
+		return cannotRestrict(d.path, err)
+	}
 	if err := d.f.Chmod(0o700); err != nil {
 		return cannotRestrict(d.path, err)
 	}
+	old := info.Mode().Perm()
+	undo.add(func() { _ = d.f.Chmod(old) })
 	if err := clearACL(d.f); err != nil {
 		return cannotRestrict(d.path, err)
 	}
@@ -75,7 +82,8 @@ func (d *folder) restrict() error {
 // plain file is refused before palaia changes or reads anything. Mode and
 // ACL are changed through the opened file, so a file swapped in meanwhile
 // is not touched. A missing file gives an error matching fs.ErrNotExist.
-func (d *folder) openOwn(name string) (*os.File, error) {
+// What it changes goes onto undo (#979).
+func (d *folder) openOwn(name string, undo *undoer) (*os.File, error) {
 	path := filepath.Join(d.path, name)
 	dirfd := int(d.f.Fd())
 	open := func() (int, error) {
@@ -87,12 +95,18 @@ func (d *folder) openOwn(name string) (*os.File, error) {
 		// 0200): restrict it by its name in the folder palaia holds open,
 		// after checking that the name is the file itself, then open it
 		// again.
+		var st unix.Stat_t
+		if err := unix.Fstatat(dirfd, name, &st, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+			return nil, &os.PathError{Op: "stat", Path: path, Err: err}
+		}
 		if err := d.plainFile(name); err != nil {
 			return nil, err
 		}
 		if err := unix.Fchmodat(dirfd, name, 0o600, 0); err != nil {
 			return nil, cannotRestrict(path, err)
 		}
+		old := uint32(st.Mode & 0o777)
+		undo.add(func() { _ = unix.Fchmodat(dirfd, name, old, 0) })
 		fd, err = open()
 	}
 	if err != nil {
@@ -105,12 +119,24 @@ func (d *folder) openOwn(name string) (*os.File, error) {
 		return nil, cannotRestrict(path, err)
 	}
 	f := os.NewFile(uintptr(fd), path)
-	if err := restrictOpen(path, f); err != nil {
+	reopen := func() (*os.File, error) {
+		fd, err := open()
+		if err != nil {
+			return nil, err
+		}
+		return os.NewFile(uintptr(fd), path), nil
+	}
+	if err := restrictOpen(path, f, reopen, undo); err != nil {
 		_ = f.Close()
 		return nil, err
 	}
 	return f, nil
 }
+
+// checkOwn checks, changing nothing and following no link, that name in
+// the folder is a plain file with no other name. A missing file gives an
+// error matching fs.ErrNotExist.
+func (d *folder) checkOwn(name string) error { return d.plainFile(name) }
 
 // remove removes the entry name from the folder: a link is removed itself,
 // never what it points to. A missing entry is no error.
@@ -143,7 +169,7 @@ func (d *folder) plainFile(name string) error {
 	return nil
 }
 
-func restrictOpen(path string, f *os.File) error {
+func restrictOpen(path string, f *os.File, reopen func() (*os.File, error), undo *undoer) error {
 	info, err := f.Stat()
 	if err != nil {
 		return err
@@ -154,6 +180,17 @@ func restrictOpen(path string, f *os.File) error {
 	if err := f.Chmod(0o600); err != nil {
 		return cannotRestrict(path, err)
 	}
+	// Undone through a handle opened again in the folder without following
+	// a link, once this one is closed, and only on the same file.
+	old := info.Mode().Perm()
+	undo.add(func() {
+		if g, err := reopen(); err == nil {
+			if now, err := g.Stat(); err == nil && os.SameFile(info, now) {
+				_ = g.Chmod(old)
+			}
+			_ = g.Close()
+		}
+	})
 	if err := clearACL(f); err != nil {
 		return cannotRestrict(path, err)
 	}

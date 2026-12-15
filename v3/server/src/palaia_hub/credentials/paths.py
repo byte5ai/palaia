@@ -10,6 +10,7 @@ that could never match a path that can be sent.
 from __future__ import annotations
 
 import re
+import urllib.parse
 
 import httpx
 
@@ -57,6 +58,22 @@ def _sent_path(path: str) -> str:
     return url.raw_path.decode("ascii")
 
 
+def is_plain(path: str) -> bool:
+    """No dot segments, raw or percent-encoded, no empty segment and no encoded slash or backslash.
+
+    The gateway sends credentials only to such paths (an upstream that
+    normalizes ``/v1/../admin`` or ``/v1//admin`` would otherwise receive a
+    path outside the binding or past a rule), so a binding prefix or a rule
+    must be one too, or it could never match (issue #965). ``path`` is
+    canonical (:func:`canonical_path`).
+    """
+    lowered = path.lower()
+    if "%2f" in lowered or "%5c" in lowered or "\\" in path or "//" in path:
+        return False
+    decoded = urllib.parse.unquote(path)
+    return all(segment not in (".", "..") for segment in decoded.split("/"))
+
+
 def path_matches(path: str, prefix: str) -> bool:
     """Whether ``path`` is ``prefix`` or below it (``/v1`` matches ``/v1/x``, not ``/v1x``).
 
@@ -92,4 +109,4 @@ def prefix_rank(prefix: str) -> int:
     return len(canonical) if canonical is not None else -1
 
 
-__all__ = ["canonical_path", "path_matches", "prefix_rank"]
+__all__ = ["canonical_path", "is_plain", "path_matches", "prefix_rank"]

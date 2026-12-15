@@ -173,6 +173,35 @@ async def test_api_request_refuses_with_a_dashboard_link(production: ProductionA
         assert outside.structured_content["error"] == "no_binding"
 
 
+async def test_api_request_takes_only_plain_methods_and_drops_hop_headers(
+    production: ProductionApp, fake_api: FakeApi
+) -> None:
+    """Issue #938: no TRACE or made-up verb; headers ``Connection`` names stay behind."""
+    await _higgsfield(production)
+    token = production.token_store.create("app", "default", VAULT_SCOPES).token
+    transport = mcp_client_transport(production.app, PROFILE_URL, token=token)
+    async with Client(transport) as client:
+        for method in ("TRACE", "CONNECT", "PROPFIND", "get\r\nX-Injected: 1"):
+            refused = await client.call_tool(
+                "palaia_api_request",
+                {"credential": "hf", "method": method, "url": f"https://{API_HOST}/echo"},
+                raise_on_error=False,
+            )
+            assert refused.is_error, method
+            assert refused.structured_content["error"] == "no_binding"
+        assert fake_api.seen == []
+        result = await client.call_tool(
+            "palaia_api_request",
+            {
+                "credential": "hf",
+                "url": f"https://{API_HOST}/echo",
+                "headers": {"Connection": "X-Internal-Hop", "X-Internal-Hop": "from-the-app"},
+            },
+        )
+    assert result.structured_content["status"] == 200
+    assert "x-internal-hop" not in fake_api.last().headers
+
+
 # ------------------------------------------------------------ the whole catalog
 
 #: Routes that set a credential's value or widen its use. No tool may stand
