@@ -41,6 +41,7 @@ from palaia_hub.importers import (
     items_from_directory,
     registry,
 )
+from palaia_hub.importers import runner as runner_module
 from palaia_hub.importers.compose import build_item
 from palaia_hub.importers.markdown import MALFORMED_REASON
 from palaia_hub.importers.registry import LEFT_OUT_REASON
@@ -486,3 +487,30 @@ async def test_loader_skips_reach_the_report(tmp_path: Path, fake: FakeSource) -
         ("img.md", "cannot decode file as UTF-8 text"),
         ("ignored.bin", LEFT_OUT_REASON.format(label=fake.label)),
     ]
+
+
+def test_the_spill_asks_the_disk_guard_for_every_piece_of_a_large_note(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A note larger than the amount one disk check covers is spilled in
+    pieces, the guard asked before each (rc16 review, #913): one check
+    before the whole note let a very large note fill the volume."""
+    monkeypatch.setattr(runner_module, "DISK_CHECK_BYTES", 4096)
+    small = build_item(
+        "fake", label="Fake", path="a.md", title="A", body="a", options=ImportOptions()
+    )
+    large = build_item(
+        "fake", label="Fake", path="b.md", title="B", body="b" * 40_000, options=ImportOptions()
+    )
+    checks: list[int] = []
+    path = tmp_path / "mapped.pickle"
+    spill = runner_module._Spill(path, checks.append)
+    spill.fill([small, large, small])
+
+    size = path.stat().st_size
+    assert size > 40_000
+    assert checks[0] == 0
+    for before, after in zip(checks, [*checks[1:], size], strict=True):
+        assert 0 < after - before <= 4096, (checks, size)
+    assert [note.body for note in spill.read(skip=0)] == [small.body, large.body, small.body]
+    spill.close()

@@ -17,12 +17,10 @@ import logging
 import os
 import secrets
 import socket
-from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from pathlib import Path
 
 import uvicorn
-from fastapi import FastAPI
 
 from .api import build_supervisor_app
 from .docker_api import DockerAPIError, DockerEngine, socket_path_from_env
@@ -117,17 +115,25 @@ async def _start_with_retry(supervisor: AddonSupervisor) -> None:
             await asyncio.sleep(DOCKER_RETRY_SECONDS)
 
 
-def build_app(settings: SupervisorSettings, token: str) -> FastAPI:
-    engine = DockerEngine(settings.docker_socket)
-    supervisor = AddonSupervisor(
-        engine,
-        hub_container=settings.hub_container,
-        hub_on_daemon_network=settings.hub_on_daemon_network,
-    )
-    app = build_supervisor_app(supervisor, token=token)
+async def serve(settings: SupervisorSettings, token: str) -> None:
+    """Start the supervisor, then serve its API on the control socket.
 
-    @contextlib.asynccontextmanager
-    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    The socket is bound only once the supervisor has started (Docker
+    answered): the container's health check and every installer take a
+    listening socket for a working supervisor, so binding it while Docker
+    still refused would report add-ons ready that cannot run (review of
+    rc16, #879). Until then no socket is there; one an earlier run left
+    behind is removed first, so the hub finds none rather than a dead one.
+    """
+    with contextlib.suppress(FileNotFoundError):
+        (settings.control_dir / SOCKET_NAME).unlink()
+    engine = DockerEngine(settings.docker_socket)
+    try:
+        supervisor = AddonSupervisor(
+            engine,
+            hub_container=settings.hub_container,
+            hub_on_daemon_network=settings.hub_on_daemon_network,
+        )
         await _start_with_retry(supervisor)
         info = await supervisor.info()
         logger.info(
@@ -137,13 +143,12 @@ def build_app(settings: SupervisorSettings, token: str) -> FastAPI:
             info.hub_container or "(not named)",
             info.hub_network,
         )
-        try:
-            yield
-        finally:
-            await engine.aclose()
-
-    app.router.lifespan_context = lifespan
-    return app
+        sock = bind_control_socket(settings)
+        app = build_supervisor_app(supervisor, token=token)
+        config = uvicorn.Config(app, log_level="info", access_log=False, lifespan="off")
+        await uvicorn.Server(config).serve(sockets=[sock])
+    finally:
+        await engine.aclose()
 
 
 def run_supervisor(settings: SupervisorSettings | None = None) -> None:
@@ -152,10 +157,7 @@ def run_supervisor(settings: SupervisorSettings | None = None) -> None:
     # One line per Docker call drowns what matters.
     logging.getLogger("httpx").setLevel(logging.WARNING)
     token = write_token(settings)
-    sock = bind_control_socket(settings)
-    app = build_app(settings, token)
-    server = uvicorn.Server(uvicorn.Config(app, log_level="info", access_log=False))
-    asyncio.run(server.serve(sockets=[sock]))
+    asyncio.run(serve(settings, token))
 
 
 __all__ = [
@@ -164,7 +166,7 @@ __all__ = [
     "TOKEN_NAME",
     "SupervisorSettings",
     "bind_control_socket",
-    "build_app",
     "run_supervisor",
+    "serve",
     "write_token",
 ]

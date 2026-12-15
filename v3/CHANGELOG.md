@@ -33,10 +33,41 @@ capability a user would notice.
   libraries.** palaia tells them apart from what the JavaScript library
   sends too. (#937)
 - **Fixed:** an answer whose length looked like a short numeric key broke
-  off (#955); a request could pass on headers meant only for its way to palaia, and AI
-  apps could use unusual request methods (#938); a path rule with `//` or
-  an encoded `/` was saved but never applied, and is now refused when you
-  save it (#965).
+  off (#955); a request could pass on headers meant only for its way to
+  palaia, and AI apps could use unusual request methods (#938); a path rule
+  with `//` or an encoded `/` was saved but never applied, and is now
+  refused when you save it (#965).
+
+### Import
+
+- **A crafted note no longer holds palaia up.** A heading with a long run
+  of spaces, or many runs of backticks that never close, took minutes to
+  read in the note-app imports while the hub waited; both now take time
+  in step with the note's size. (#909)
+- **Logseq graphs with many referenced blocks stay small in memory.** The
+  import keeps only the short label a block reference shows, not each
+  block's text. (#913)
+- **A very large note cannot fill the server's disk during an import.**
+  The free space is checked for every piece of a note palaia sets aside,
+  not once per note. (#913)
+- **OpenViking links reach the right memory.** `ACME.md` and `acme.md`
+  are two memories, and each link reaches the one it names; a link in an
+  indented code block stays as written. (#913)
+
+### Install and update
+
+- **Add-ons count as ready only once they can run.** The add-on helper
+  opens its connection only after Docker answered it, so an install or
+  update no longer reports success while add-ons cannot start. (#879)
+- **A Tailscale login finished at the last moment stays.** When the login
+  on the setup page finished just as the page ended, palaia could log the
+  new account out again; it now keeps it and continues. (#879)
+- **The other name palaia suggests is always free.** With palaia2 to
+  palaia9 all taken, the suggested name was palaia9 again; it is now the
+  next free one. (#879)
+- **Firewall rules loaded by hand count.** The check no longer calls a
+  server new when firewall rules are in effect that neither ufw, Docker nor
+  Tailscale set, or when nftables runs without starting at boot. (#932)
 
 ## 3.0.0-rc16 — 2026-12-12 (release candidate)
 
