@@ -20,6 +20,85 @@ capability a user would notice.
   on the server, `path: /backups` in `config.yaml`, with `keep_last` as on
   Compose. It stays through updates; an installer install gets it with its
   next update, a Pi with a newer image.
+### Add-ons
+
+- **Signing in to tools holds up in more cases.** Add-ons offers Sign out
+  also while a tool asks for more access. If a tool's sign-in moved to
+  another service after you opened the sign-in, palaia stops, sends
+  nothing and shows where it signs in now. Signing out or changing a
+  tool's own client also cancels a sign-in you started but did not finish.
+  If a new sign-in fails, the old one keeps working. A sign-in the service
+  gives without a way to renew it works until it runs out. A client secret
+  with special characters works. (#1073)
+- **A slow or hostile tool cannot hold up palaia's sign-in.** palaia gives
+  up on a tool's sign-in service after a few seconds, reads only a bounded
+  amount from it and contacts it only at public addresses, unless the tool
+  itself runs on this machine. Tool calls waiting for the same renewal each
+  get an answer within 9 seconds. Errors from the service show only its
+  standard error code. (#1073)
+- **The page after signing in works without a dashboard session.** When
+  your dashboard session has expired, the page asks you to sign in to
+  palaia and the tool's sign-in waits. Server logs no longer keep the code
+  from that page's address. (#1073)
+
+### Install and update
+
+- **The installer says when it is not sure about firewall rules.** When
+  it cannot read older firewall rules, it reports that it is not sure the
+  server is new instead of treating it as new. (#1073)
+
+### Credentials
+
+- **Credentials to grant again show up where you look.** The Overview shows
+  what palaia found while starting, with a button to the page that fixes it,
+  and Settings › Credentials lists each credential to grant again. Before,
+  only the setup page at `/onboarding` showed them.
+
+### AI apps
+
+- **The Claude Desktop steps match the extension you get.** With palaia's
+  sign-in on, the AI apps page and the setup no longer promise an access key:
+  the extension signs in in the browser instead.
+- **A warning before a settings file replaces yours.** The Gemini CLI and
+  LM Studio downloads say that the file replaces the app's whole settings
+  file, and to add the entry to your own file if it holds anything else.
+### Setup
+
+- **A password window on Windows without Git Bash.** When the install guide
+  sets up an existing server from a Windows computer whose shell is
+  PowerShell (Codex, or the Claude app's Code tab without Git for Windows),
+  the server password goes into palaia's password window, used once and
+  saved nowhere, as on a Mac or Linux. The guide's other steps on that
+  computer run in PowerShell too.
+- **A short tour at the end of setup.** Once an AI app has saved and found a
+  note, the install guide shows what else palaia does (more memories,
+  Obsidian, live sessions, automations, add-ons, Telegram, backups and
+  updates, letting an AI app manage palaia), where each is and how to try it.
+
+### Docs
+
+- Troubleshooting explains why Claude shows a placeholder instead of
+  palaia's icon for the connector.
+### Tool sets, rights and settings
+
+- **Settings saved at the same time both stay.** Saving an AI-app
+  connection no longer undoes a change another screen, such as Telegram,
+  saved while the connection was starting.
+
+### Backups
+
+- **Old push tokens stay locked when the push settings cannot be read.** A
+  `vault-remote.*` secret from rc15 stays for the owner only until palaia has
+  read what the owner decided about it.
+### Credentials
+
+- **Behind a company proxy, a key still never goes into your own network.**
+  palaia checks where a service's name points and asks the proxy for exactly
+  that address, so the proxy cannot take the key to a private address
+  instead. A proxy that only allows names refuses this; the key then goes
+  nowhere. (#1045)
+- **Fixed:** a service's answer could pass on headers meant only for its
+  way to palaia. (#1045)
 
 ## 3.0.0-rc17 — 2026-12-15 (release candidate)
 

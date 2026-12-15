@@ -19,7 +19,10 @@ is.
   and mode changes, which is exactly the material a session is supposed to
   protect. It excludes ``/api/health`` and ``/api/info`` (a liveness probe
   and the non-secret "how do I sign in here" answer the sign-in page itself
-  needs), and nothing else.
+  needs), and nothing else. The return from an outside server's sign-in
+  (:data:`SESSION_OPTIONAL_PATHS`) is gated by its route instead: without a
+  session the gate lets its ``GET`` through without an owner, and the route
+  answers with a page that asks the owner to sign in, completing nothing.
 * ``/oauth/*`` — the authorization server's own surface, including the
   sign-in page and the provider callback. Gating the door on already being
   through the door is a lock-out, not a defense.
@@ -111,6 +114,15 @@ GUARDED_PREFIX = "/api/"
 #: answer the sign-in page itself reads. Nothing else — in particular not
 #: ``/api/events``, which streams vault activity.
 SIGN_IN_FREE_PATHS: frozenset[str] = frozenset({"/api/health", "/api/info"})
+
+#: Paths under :data:`GUARDED_PREFIX` a browser reaches by a top-level
+#: navigation from another site, where the gate's JSON ``401`` would be all
+#: it shows. The gate resolves the session as everywhere and sets the owner
+#: when there is one, but a ``GET`` without one goes through without it, and
+#: the route answers with its own page: today the return from an outside
+#: server's sign-in (SPEC-706, ``palaia_hub.upstream.oauth.CALLBACK_PATH``),
+#: which completes nothing without the owner and says how to sign in.
+SESSION_OPTIONAL_PATHS: frozenset[str] = frozenset({"/api/gateway/upstream-oauth/callback"})
 
 #: The ASGI scope key this gate sets to the signed-in owner's name, once it
 #: has resolved a live session (and, for a change, checked the CSRF token).
@@ -232,6 +244,7 @@ class AdminSessionMiddleware:
         sign_in_configured: Callable[[], bool],
         sign_in_url: str = PASSWORD_SIGN_IN_PATH,
         free_paths: frozenset[str] = SIGN_IN_FREE_PATHS,
+        optional_paths: frozenset[str] = SESSION_OPTIONAL_PATHS,
     ) -> None:
         """Wire the gate.
 
@@ -259,6 +272,7 @@ class AdminSessionMiddleware:
         self._configured_latch = False
         self._sign_in_url = sign_in_url
         self._free_paths = free_paths
+        self._optional_paths = optional_paths
 
     def _configured(self) -> bool:
         if self._configured_latch:
@@ -314,6 +328,11 @@ class AdminSessionMiddleware:
             # reachable or the hub is a brick out of the box.
             await self._app(scope, receive, send)
             return
+        method = str(scope.get("method", "GET")).upper()
+        if username is None and path in self._optional_paths and method in SAFE_METHODS:
+            # The route refuses without the owner itself, with a page.
+            await self._app(scope, receive, send)
+            return
         if username is None:
             await self._deny(
                 send,
@@ -325,7 +344,6 @@ class AdminSessionMiddleware:
             )
             return
 
-        method = str(scope.get("method", "GET")).upper()
         if method not in SAFE_METHODS and not _csrf_ok(scope, cookies):
             await self._deny(
                 send,
@@ -487,6 +505,7 @@ __all__ = [
     "OWNER_SCOPE_KEY",
     "PASSWORD_SIGN_IN_PATH",
     "SAFE_METHODS",
+    "SESSION_OPTIONAL_PATHS",
     "SIGN_IN_FREE_PATHS",
     "AdminSessionMiddleware",
     "build_admin_session_middleware_kwargs",

@@ -630,6 +630,32 @@ class SecretStore:
                 (upstream, issuer, record, ciphertext, now, now),
             )
 
+    def replace_oauth_record(self, upstream: str, issuer: str, record: str, value: str) -> None:
+        """Make ``value`` the only ``record`` of ``upstream``, at ``issuer``:
+        the ``record`` rows of every other issuer are removed in the same
+        transaction, so a failed write leaves the old ones in place."""
+        if not upstream or not issuer or not record or not value:
+            raise SecretStoreError("a sign-in record needs its server, issuer, kind and value.")
+        ciphertext = self._fernet.encrypt(value.encode("utf-8"))
+        now = time.time()
+        with self._lock, self._conn:
+            self._conn.execute(
+                f"DELETE FROM {UPSTREAM_OAUTH_TABLE} "  # noqa: S608 - fixed table name
+                "WHERE upstream = ? AND record = ? AND issuer != ?",
+                (upstream, record, issuer),
+            )
+            self._conn.execute(
+                f"""
+                INSERT INTO {UPSTREAM_OAUTH_TABLE}
+                    (upstream, issuer, record, ciphertext, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(upstream, issuer, record) DO UPDATE SET
+                    ciphertext = excluded.ciphertext,
+                    updated_at = excluded.updated_at
+                """,  # noqa: S608 - fixed table name
+                (upstream, issuer, record, ciphertext, now, now),
+            )
+
     def oauth_record(self, upstream: str, issuer: str, record: str) -> str | None:
         """One sign-in record, decrypted, or ``None``. In-process only."""
         with self._lock:

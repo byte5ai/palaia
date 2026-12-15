@@ -168,6 +168,36 @@ class SessionEndFilter(logging.Filter):
         return not isinstance(record.exc_info[1], anyio.ClosedResourceError)
 
 
+#: The logger uvicorn writes its access lines to.
+ACCESS_LOGGER_NAME = "uvicorn.access"
+
+
+class AccessQueryFilter(logging.Filter):
+    """Drops the query from uvicorn's access lines (issue #1044).
+
+    A query can hold an authorization code and ``state`` (the return from
+    an outside server's sign-in, SPEC-706, and the hub's own provider
+    sign-in), which no log line may keep. uvicorn writes ``"%s - "%s %s
+    HTTP/%s" %d`` with the path and query as its third value; only the path
+    is kept. The hub runs uvicorn without a logging configuration, so these
+    lines reach no handler today; this keeps them clean wherever one is
+    added later.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        args = record.args
+        if isinstance(args, tuple) and len(args) >= 3 and isinstance(args[2], str):
+            record.args = (*args[:2], args[2].split("?", 1)[0], *args[3:])
+        return True
+
+
+def _install_access_query_filter() -> None:
+    access_logger = logging.getLogger(ACCESS_LOGGER_NAME)
+    for existing in [f for f in access_logger.filters if isinstance(f, AccessQueryFilter)]:
+        access_logger.removeFilter(existing)
+    access_logger.addFilter(AccessQueryFilter())
+
+
 def _install_session_end_filter() -> None:
     transport_logger = logging.getLogger(MCP_TRANSPORT_LOGGER_NAME)
     for existing in [f for f in transport_logger.filters if isinstance(f, SessionEndFilter)]:
@@ -229,3 +259,4 @@ def setup_logging(config: HubConfig, *, component_levels: dict[str, str] | None 
         logging.getLogger(f"{ROOT_LOGGER_NAME}.{component}").setLevel(_LEVELS[level])
 
     _install_session_end_filter()
+    _install_access_query_filter()

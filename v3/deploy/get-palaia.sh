@@ -4355,8 +4355,7 @@ server_reasons() {
     elif systemctl is-active --quiet nftables 2>/dev/null; then
         echo "in use: firewall rules are loaded (nftables)"
     else
-        rules="$(foreign_firewall_rules)"
-        [ -z "$rules" ] || echo "in use: firewall rules are in effect that neither ufw, Docker nor Tailscale set (${rules})"
+        foreign_firewall_rules
     fi
     if systemctl is-enabled --quiet netfilter-persistent 2>/dev/null; then
         echo "in use: firewall rules load at every start (netfilter-persistent)"
@@ -4384,16 +4383,19 @@ server_reasons() {
     return 0
 }
 
-# Where the first firewall rule in effect now that none of ufw, Docker or
-# Tailscale set is ("nftables: table inet filter, chain input"), nothing when
-# there is none (#932): rules loaded by hand, or by a service that does not
-# start at boot, hold until the next restart and are someone's firewall all
-# the same. A rule is theirs when it sits in one of their chains (DOCKER*,
-# ts-*, ufw-*, ufw6-*) or Docker's own table, jumps to one, or names one of
-# Docker's bridges; the policy drop Docker gives forwarding and the one ufw
-# gives incoming traffic are theirs too. Reads only: nftables is asked only
-# when its module is loaded (no rules can exist otherwise, and asking would
-# load it), the older iptables only for tables the kernel lists.
+# The `server:` reason for the first firewall rule in effect now that none of
+# ufw, Docker or Tailscale set ("in use: ... (nftables: table inet filter,
+# chain input)"), nothing when there is none (#932): rules loaded by hand, or
+# by a service that does not start at boot, hold until the next restart and
+# are someone's firewall all the same. A rule is theirs when it sits in one of
+# their chains (DOCKER*, ts-*, ufw-*, ufw6-*) or Docker's own table, jumps to
+# one, or names one of Docker's bridges; the policy drop Docker gives
+# forwarding and the one ufw gives incoming traffic are theirs too. Reads
+# only: nftables is asked only when its module is loaded (no rules can exist
+# otherwise, and asking would load it), the older iptables only for tables
+# the kernel lists. Tables the kernel lists whose rules cannot be read, or a
+# list that exists but cannot be read, are "unsure" (#1044): a read error is
+# not an empty firewall.
 foreign_firewall_rules() {
     ufw_on=0
     [ "$(ufw_state)" != active ] || ufw_on=1
@@ -4422,17 +4424,30 @@ foreign_firewall_rules() {
             { print "nftables: table " fam " " tbl ", chain " chain; exit }
         ')"
         if [ -n "$found" ]; then
-            echo "$found"
+            echo "in use: firewall rules are in effect that neither ufw, Docker nor Tailscale set (${found})"
             return 0
         fi
     fi
     for family in ip ip6; do
+        names="$IPT_PROC/${family}_tables_names"
+        # No list: the kernel has no table of the older iptables.
+        [ -e "$names" ] || continue
         # Read, not `-s`: a procfs file reports size 0 whatever it holds.
         # Root may read it only, hence $SUDO.
-        ipt_tables="$({ $SUDO cat "$IPT_PROC/${family}_tables_names" </dev/null 2>/dev/null || true; })"
+        if ! ipt_tables="$($SUDO cat "$names" </dev/null 2>/dev/null)"; then
+            echo "unsure: the kernel's list of ${family}tables tables (${names}) cannot be read"
+            return 0
+        fi
         [ -n "$ipt_tables" ] || continue
-        command -v "${family}tables-legacy-save" >/dev/null 2>&1 || continue
-        found="$({ $SUDO "${family}tables-legacy-save" </dev/null 2>/dev/null || true; } | awk -v ufw="$ufw_on" -v cmd="${family}tables" '
+        if ! command -v "${family}tables-legacy-save" >/dev/null 2>&1; then
+            echo "unsure: the kernel has ${family}tables tables, but ${family}tables-legacy-save is missing to read their rules"
+            return 0
+        fi
+        if ! ipt_rules="$($SUDO "${family}tables-legacy-save" </dev/null 2>/dev/null)"; then
+            echo "unsure: the kernel has ${family}tables tables, but ${family}tables-legacy-save cannot read their rules"
+            return 0
+        fi
+        found="$(printf '%s\n' "$ipt_rules" | awk -v ufw="$ufw_on" -v cmd="${family}tables" '
             /^\*/ { tbl = substr($0, 2); next }
             /^:/ {
                 chain = substr($1, 2)
@@ -4449,7 +4464,7 @@ foreign_firewall_rules() {
             }
         ')"
         if [ -n "$found" ]; then
-            echo "$found"
+            echo "in use: firewall rules are in effect that neither ufw, Docker nor Tailscale set (${found})"
             return 0
         fi
     done
