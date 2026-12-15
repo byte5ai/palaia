@@ -42,6 +42,10 @@ export const clientMessages = defineMessages("clients", {
           "alle deine Gedächtnisse, solange du das nicht unter Settings › Advanced änderst."
         : `„${path}“ in der Adresse ist ein Tool-Set, kein Gedächtnis. Welche Gedächtnisse es ` +
           "enthält, siehst du unter Settings › Advanced.",
+    replacesFile: (target: string) =>
+      `Das ist eine vollständige ${target}, in der nur palaia steht. Nimm sie nur, wenn diese ` +
+      "Datei noch nichts anderes enthält: Dort gespeichert, ersetzt sie alles darin. Sonst füg " +
+      "den Eintrag oben in deine vorhandene Datei ein.",
     claudePlanNote:
       "Mit jedem Tarif (auch Free) kannst du palaia als benutzerdefinierten Connector " +
       "hinzufügen.",

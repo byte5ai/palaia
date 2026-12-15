@@ -528,6 +528,100 @@
         }
       }
     },
+    "/api/backup/password": {
+      "get": {
+        "tags": [
+          "backup"
+        ],
+        "summary": "Backup Password Status",
+        "description": "Whether a backup password is set, and since when. Never more.",
+        "operationId": "backup_password_status_api_backup_password_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Backup Password Status Api Backup Password Get"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "backup"
+        ],
+        "summary": "Set Backup Password",
+        "description": "The first backup password (SPEC-705). 409 when one is set.",
+        "operationId": "set_backup_password_api_backup_password_put",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Set Backup Password Api Backup Password Put"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/backup/password/change": {
+      "post": {
+        "tags": [
+          "backup"
+        ],
+        "summary": "Change Backup Password",
+        "description": "A new password for the same key (needs the current one).",
+        "operationId": "change_backup_password_api_backup_password_change_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Change Backup Password Api Backup Password Change Post"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/backup/password/replace": {
+      "post": {
+        "tags": [
+          "backup"
+        ],
+        "summary": "Replace Backup Password",
+        "description": "A lost password: a new key pair, for new archives only.",
+        "operationId": "replace_backup_password_api_backup_password_replace_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Replace Backup Password Api Backup Password Replace Post"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/backup": {
       "get": {
         "tags": [
@@ -2652,6 +2746,13 @@
             },
             "type": "array",
             "title": "Problems"
+          },
+          "problem_pages": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Problem Pages"
           }
         },
         "additionalProperties": false,
@@ -2677,7 +2778,8 @@
           "cloud_verified",
           "client_connected",
           "first_memory_saved",
-          "problems"
+          "problems",
+          "problem_pages"
         ],
         "title": "SetupStatus"
       },

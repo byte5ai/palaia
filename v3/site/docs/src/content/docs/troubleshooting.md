@@ -105,12 +105,11 @@ which memory each connection reaches.
 Earlier versions did not tell tool sets apart when you granted a
 credential to one. On its first start after the update, palaia keeps every
 grant where it can tell it is the same tool set. A grant to a tool set that
-was deleted or created anew since is no longer used, and palaia names each
-such credential in its start-up messages. The dashboard's setup page shows
-them under "palaia needs a look": add `/onboarding` to the address you open
-the dashboard at. Grant each one again: open **Settings ›
-Credentials**, open the credential and tick the tool set under **Who may use
-it › AI app connections**.
+was deleted or created anew since is no longer used. The dashboard's
+**Overview** says so under "palaia found this while starting", with a button
+to **Settings › Credentials**, and that page lists each credential to grant
+again under "Grant these credentials again". Open the credential there, tick
+the tool set under **Who may use it › AI app connections** and save.
 
 The same update also stops using a saved git push key that a connected tool
 names too. Under **Settings › Backups › Copy notes to Git**, the memory says

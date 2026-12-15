@@ -10,6 +10,24 @@ ADRs, phase-gate records, SPEC index docs, CI and release plumbing) are left
 out on purpose; they moved the project forward but nothing in them is a
 capability a user would notice.
 
+## Unreleased
+
+### Credentials
+
+- **Credentials to grant again show up where you look.** The Overview shows
+  what palaia found while starting, with a button to the page that fixes it,
+  and Settings › Credentials lists each credential to grant again. Before,
+  only the setup page at `/onboarding` showed them.
+
+### AI apps
+
+- **The Claude Desktop steps match the extension you get.** With palaia's
+  sign-in on, the AI apps page and the setup no longer promise an access key:
+  the extension signs in in the browser instead.
+- **A warning before a settings file replaces yours.** The Gemini CLI and
+  LM Studio downloads say that the file replaces the app's whole settings
+  file, and to add the entry to your own file if it holds anything else.
+
 ## 3.0.0-rc17 — 2026-12-15 (release candidate)
 
 Sign in to tools on the internet that ask for your account instead of a
