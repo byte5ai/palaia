@@ -10,6 +10,23 @@ ADRs, phase-gate records, SPEC index docs, CI and release plumbing) are left
 out on purpose; they moved the project forward but nothing in them is a
 capability a user would notice.
 
+## Unreleased
+
+- **Importing on the dashboard no longer cancels someone else's import.**
+  Choosing another file cancels only an open import this browser tab
+  started, and only once the new one exists. An open import from another
+  window or an AI app stays; the page shows it and lets you cancel it
+  yourself. (#1049)
+- **A JSON file holding just `null`, a number or `true` no longer stops
+  an import's check.** (#1049)
+- **The backup check refuses an archive that cannot be restored** because
+  it holds a file with the name of a folder it already filled; the
+  installer's fresh start uses the same check. (#1049)
+- **The compose update line stops before the download** when the compose
+  file lets a variable or a pinned digest pick the palaia version, instead
+  of restarting the old version and reporting success. `palaia update
+  --channel` refuses such a file. (#1049)
+
 ## 3.0.0-rc17 — 2026-12-15 (release candidate)
 
 Sign in to tools on the internet that ask for your account instead of a
