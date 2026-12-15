@@ -24,10 +24,10 @@ and Open mode. No dashboard session; these are the device program's calls.
   address and version filled in (:mod:`palaia_hub.devices.install`).
 
 A device code the hub does not know (never issued, used, expired and gone)
-is answered ``expired_token`` and marked for the SPEC-205 failure limit
-(:data:`palaia_hub.modes.rate_limit.FAILED_ATTEMPT_HEADER`); a refused
-device key is a 401, which the limiter's ``gateway-device`` bucket counts
-on its own.
+is answered ``expired_token``, and a refused device key ``401``; both are
+marked for the SPEC-205 failure limit
+(:data:`palaia_hub.modes.rate_limit.FAILED_ATTEMPT_HEADER`), which counts
+only marked answers under ``/gateway/`` (issue #936).
 
 **For the dashboard** (:func:`build_devices_dashboard_router`), under
 ``/api/devices`` — only for a signed-in owner, in every mode (SPEC-705
@@ -68,7 +68,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse
 from starlette.concurrency import run_in_threadpool
 
 from .. import __version__
-from ..admin_session import require_owner_session
+from ..admin_session import owner_only_route, require_owner_session
 from ..config import HubConfig
 from ..events import EventBus, publish_event
 from ..modes.cloud_entry import is_cloud_entry
@@ -272,6 +272,7 @@ def build_device_gateway_router(
                 401,
                 "unauthenticated",
                 "This device is not signed in to this palaia hub.",
+                failed_attempt=mark_failures,
             )
         if on_revoked is not None:
             on_revoked(identity.id)
@@ -322,7 +323,7 @@ def build_devices_dashboard_router(
     """The dashboard's Devices screen and confirm page (module docstring)."""
     router = APIRouter(
         dependencies=[require_owner_session(OWNER_ONLY_DETAIL)],
-        route_class=QuietValidationRoute,
+        route_class=owner_only_route(OWNER_ONLY_DETAIL),
     )
 
     def _publish(event: str, data: dict[str, Any]) -> None:

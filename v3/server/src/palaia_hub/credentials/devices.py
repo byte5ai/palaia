@@ -10,10 +10,13 @@ this small protocol so its tests can stand in for it:
 * :meth:`DeviceDirectory.list_devices` — the devices the owner can grant a credential
   to (the dashboard's picker).
 * :meth:`DeviceDirectory.touch` — "last used", after a request.
+* :meth:`DeviceDirectory.signed_out` — which of some device ids signed in
+  once and are signed out now (a grant form loaded before the sign-out).
 """
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
@@ -39,6 +42,8 @@ class DeviceDirectory(Protocol):
 
     async def touch(self, device_id: str) -> None: ...
 
+    def signed_out(self, device_ids: Iterable[str]) -> set[str]: ...
+
 
 def _ref(identity: Any) -> DeviceRef:
     return DeviceRef(id=str(identity.id), name=str(identity.name), platform=str(identity.platform))
@@ -59,6 +64,9 @@ class HubDevices:
 
     async def touch(self, device_id: str) -> None:
         await anyio.to_thread.run_sync(registry.touch, self._home, device_id)
+
+    def signed_out(self, device_ids: Iterable[str]) -> set[str]:
+        return registry.signed_out_devices(self._home, device_ids)
 
 
 __all__ = ["DeviceDirectory", "DeviceRef", "HubDevices"]

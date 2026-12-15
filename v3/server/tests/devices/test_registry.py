@@ -321,3 +321,22 @@ def test_a_revoked_device_leaves_the_list(registry: DeviceRegistry) -> None:
     _, second = signed_in(registry, "second")
     registry.revoke(first)
     assert [d.id for d in registry.list()] == [second]
+
+
+def test_signed_out_names_only_devices_that_signed_in_here_once(
+    registry: DeviceRegistry, tmp_path: Path
+) -> None:
+    """Issue #953: a grant form may still list a signed-out device; a made-up id stays unknown."""
+    _, gone = signed_in(registry, "gone")
+    _, active = signed_in(registry, "active")
+    registry.revoke(gone)
+    assert registry.signed_out([gone, active, "dev_never_here"]) == {gone}
+    assert registry.signed_out([]) == set()
+    # The module seam the credential service uses reads the hub's own registry.
+    from palaia_hub.credentials.devices import HubDevices
+    from palaia_hub.devices import registry_for
+
+    home = tmp_path / "hub"
+    _, other = signed_in(registry_for(home), "other")
+    registry_for(home).revoke(other)
+    assert HubDevices(home).signed_out([other, "dev_never_here"]) == {other}

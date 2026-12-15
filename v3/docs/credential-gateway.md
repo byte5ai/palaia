@@ -33,7 +33,9 @@ A request with no valid key (unknown, malformed or revoked) is refused with
 `401` and the error `unauthenticated` **before** any credential is looked
 at, and nothing is journaled. On the cloud entry those `401`s count in the
 SPEC-205 failure limiter's own bucket `gateway-device` (prefix `/gateway/`,
-failures only), like failed sign-ins.
+failures only), like failed sign-ins. Only the hub's own refusals count
+there (they carry a marker the limiter removes); a service's `401` that the
+gateway passes on is the service's answer and counts for nothing.
 
 ## 2. Signing a device in (`palaia_hub.devices`)
 
@@ -108,7 +110,10 @@ body streamed (an answer that breaks off: §4.1).
 ### 4.1 What the hub does
 
 1. **Caller and grant.** Only credentials granted to this device count.
-2. **Binding.** The target must be `https`, port 443, and a host the
+   A request with a credential uses `GET`, `HEAD`, `POST`, `PUT`, `PATCH`,
+   `DELETE` or `OPTIONS`; any other method is refused (`no_binding`).
+2. **Binding.** The target must be `https`, port 443 (an explicit `:0` is
+   port 0, not the default), and a host the
    credential is bound to (exact name), under one of its path prefixes
    (`/v1` covers `/v1` and `/v1/x`, not `/v1x`). The path is first brought
    to one spelling (RFC 3986 §6.2.2): an escaped unreserved character
@@ -117,14 +122,33 @@ body streamed (an answer that breaks off: §4.1).
    exactly as the hub's HTTP client puts it on the wire, so `/v1/ä` and
    `/v1/%c3%a4` are both `/v1/%C3%A4`. Binding, rules, daily limits, the
    journal and the service all get that spelling, and the most specific
-   prefix or rule is the longest in that spelling, however it was typed. A
-   prefix that could never be sent (a raw `?`, `#` or space) is refused when
-   it is saved. The query is passed on as it came. A path with `.` or `..`
-   segments (raw or percent-encoded), an encoded slash or backslash, or
-   `//` is refused. **Choosing the credential:** among the granted
-   credentials whose binding matches host and path, the longest path prefix
-   wins; if several remain, the one whose placeholder appears in the
-   request (a header value or the query); otherwise `ambiguous`.
+   prefix or rule is the longest in that spelling, however it was typed. The
+   query is passed on as it came. A path with `.` or `..` segments (raw or
+   percent-encoded), an encoded slash or backslash, or `//` is refused. A
+   binding prefix or rule path that could never match a path that can be
+   sent — a raw `?`, `#` or space, `//`, an encoded slash or backslash — is
+   refused when it is saved (one saved by an earlier version keeps loading
+   and still matches nothing). **Choosing the credential:** among the
+   granted credentials whose binding matches host and path, the longest
+   path prefix wins; if several remain, the one whose placeholder the
+   request carries, form by form: every one of the credential's header
+   forms (and its query parameter) that the request has must hold exactly
+   that form filled with the credential's placeholders, and at least one
+   must be there. So Higgsfield's Python SDK (`Authorization: Key
+   palaia-<name>:palaia`) and its JavaScript SDK (`hf-api-key:
+   palaia-<name>`, `hf-secret: palaia`) both name their credential;
+   otherwise `ambiguous`.
+   **Addresses.** A bound name is resolved by the hub when it connects,
+   every address it resolves to is checked, and the hub connects to exactly
+   the address it checked (no second lookup). A name with an address that
+   is not public — private ranges, loopback, link-local, shared address
+   space (tailnets), and an IPv4 one inside an IPv6 address — is refused
+   with `no_binding`, unless the owner turned on "The service runs on my
+   own network" for that credential. A host name in a binding cannot be an
+   address in any spelling (`0x7f.0x0.0x0.0x1` is `127.0.0.1` to a
+   resolver). Behind an outbound proxy named in the hub's environment
+   (`HTTPS_PROXY`), the proxy resolves and connects, so there the check is
+   the proxy's.
 3. **Rules.** The most specific matching rule decides — the longest path
    prefix, then a named method over `*`: `allow`, `block`, or `limit` (up to
    N requests per day, counted per credential and rule, day by the hub's
@@ -133,8 +157,9 @@ body streamed (an answer that breaks off: §4.1).
 4. **Insertion.** The credential's header forms are listed in its binding.
    Every form the request carries is replaced with the real value; when the
    request carries none of them, the first form (the service's default) is
-   inserted. A query form replaces its parameter. Hop-by-hop headers,
-   `Host` and every `X-Palaia-*` are removed; `Accept-Encoding: identity`
+   inserted. A query form replaces its parameter. Hop-by-hop headers, the
+   headers the request's `Connection` header names, `Host` and every
+   `X-Palaia-*` are removed; `Accept-Encoding: identity`
    is set so an echoed value can be masked. A placeholder is never sent
    upstream in a credential's header. The hub keeps no cookies: a
    `Set-Cookie` goes back to the caller, and only the caller's own `Cookie`
@@ -147,7 +172,11 @@ body streamed (an answer that breaks off: §4.1).
    percent-escaped in either hex case (`+` for a space), and in base64 — is
    replaced with `*` of the same length, in response header values and body
    (across chunk boundaries), so `Content-Length` stays right. A response
-   header whose name carries one is dropped. A body in an encoding the
+   header whose name carries one is dropped, and so is a `Content-Length` or
+   `Content-Encoding` the mask would change (a short numeric value): the
+   body still ends where the stream ends. A service's own `X-Palaia-*`
+   response headers are dropped too, so no answer of a service looks like
+   the gateway's. A body in an encoding the
    hub's pinned HTTP client decodes (`gzip`, `deflate`, and `br`/`zstd` when
    their libraries are installed — taken from the client, not listed by
    hand) is decoded first and sent on without `Content-Encoding`; a body in
@@ -183,7 +212,7 @@ A response without that header is the upstream's own.
 |---|---|---|
 | `unauthenticated` | 401 | No valid device key (sign in again: `palaia signin`) |
 | `not_granted` | 403 | A credential is bound here, but not granted to this caller |
-| `no_binding` | 403 | No credential may be sent to this host and path (or not https, another port, a dot segment) |
+| `no_binding` | 403 | No credential may be sent to this host and path (or not https, another port, a dot segment, another method, an address on a private network) |
 | `ambiguous` | 409 | Several credentials fit equally; give them their own paths, or send the placeholder |
 | `rule_blocked` | 403 | A rule blocks this method and path |
 | `daily_limit` | 429 | Today's requests under a limit are used up (`dashboard_url` to change it) |

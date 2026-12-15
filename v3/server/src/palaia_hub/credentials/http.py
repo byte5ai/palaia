@@ -12,7 +12,10 @@ Every request carries the device key in ``X-Palaia-Device`` (not
 ``Authorization``, which belongs to the forwarded request). A request without
 a valid key is refused with ``401 unauthenticated`` before any credential is
 looked at; on the cloud entry those refusals count against the SPEC-205
-failure limit (bucket ``gateway-device``).
+failure limit (bucket ``gateway-device``). Only these count, marked with
+:data:`~palaia_hub.modes.rate_limit.FAILED_ATTEMPT_HEADER`: a ``401`` a
+provider answers through the gateway is the provider's, not a failed device
+key, and must not lock out the devices at the same address (issue #936).
 
 Outside ``/api`` on purpose: a device has no dashboard session, and the
 cloud entry admits ``/gateway`` (``modes/cloud_entry.py``) where it admits
@@ -28,8 +31,9 @@ from collections.abc import AsyncIterator
 from fastapi import APIRouter, Request
 from fastapi.responses import Response, StreamingResponse
 
+from ..modes.rate_limit import FAILED_ATTEMPT_HEADER
 from .devices import DeviceRef
-from .engine import Caller, Refusal
+from .engine import FORWARD_METHODS, Caller, Refusal
 from .service import CredentialService
 
 logger = logging.getLogger("palaia_hub.credentials.http")
@@ -38,31 +42,33 @@ DEVICE_HEADER = "x-palaia-device"
 TARGET_HEADER = "x-palaia-target"
 GATEWAY_HEADER = "X-Palaia-Gateway"
 PREFIX = "/gateway/v1"
-#: Every method a forwarded request may use.
-FORWARD_METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
 
 
-def refusal_response(refusal: Refusal) -> Response:
+def refusal_response(refusal: Refusal, *, failed_attempt: bool = False) -> Response:
     """A refusal or gateway failure, as the device protocol answers it."""
     body = json.dumps(refusal.as_json()).encode()
+    headers = {
+        GATEWAY_HEADER: "error" if refusal.is_error else "refused",
+        "Cache-Control": "no-store",
+    }
+    if failed_attempt:
+        headers[FAILED_ATTEMPT_HEADER.decode("ascii")] = "1"
     return Response(
         content=body,
         status_code=refusal.status,
         media_type="application/json",
-        headers={
-            GATEWAY_HEADER: "error" if refusal.is_error else "refused",
-            "Cache-Control": "no-store",
-        },
+        headers=headers,
     )
 
 
-def _unauthenticated() -> Response:
+def _unauthenticated(mark: bool) -> Response:
     return refusal_response(
         Refusal(
             "unauthenticated",
             "This device is not signed in to palaia, or its key was revoked. Sign in again "
             "with: palaia signin",
-        )
+        ),
+        failed_attempt=mark,
     )
 
 
@@ -73,7 +79,14 @@ async def _device(service: CredentialService, request: Request) -> DeviceRef | N
     return await service.devices.verify(presented)
 
 
-def build_gateway_router(service: CredentialService) -> APIRouter:
+def build_gateway_router(service: CredentialService, *, mark_failures: bool = True) -> APIRouter:
+    """The devices' gateway routes.
+
+    Args:
+        mark_failures: mark a refused device key for the SPEC-205 limiter.
+            ``create_app`` turns it off where no limiter is mounted (Locked
+            mode), so the marker never reaches a client.
+    """
     router = APIRouter(tags=["credential-gateway"])
 
     @router.get(f"{PREFIX}/config")
@@ -81,7 +94,7 @@ def build_gateway_router(service: CredentialService) -> APIRouter:
         device = await _device(service, request)
         if device is None:
             service.engine.record_unauthenticated("GET", "")
-            return _unauthenticated()
+            return _unauthenticated(mark_failures)
         await service.devices.touch(device.id)
         return Response(
             content=json.dumps(service.device_config(device)).encode(),
@@ -89,13 +102,13 @@ def build_gateway_router(service: CredentialService) -> APIRouter:
             headers={"Cache-Control": "no-store"},
         )
 
-    @router.api_route(f"{PREFIX}/forward", methods=FORWARD_METHODS)
+    @router.api_route(f"{PREFIX}/forward", methods=list(FORWARD_METHODS))
     async def forward(request: Request) -> Response:
         target = request.headers.get(TARGET_HEADER, "")
         device = await _device(service, request)
         if device is None:
             service.engine.record_unauthenticated(request.method, target)
-            return _unauthenticated()
+            return _unauthenticated(mark_failures)
         await service.devices.touch(device.id)
         caller = Caller(kind="device", id=device.id, name=device.name, via="device")
         length_header = request.headers.get("content-length")
