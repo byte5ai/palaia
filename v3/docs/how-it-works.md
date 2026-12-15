@@ -125,8 +125,9 @@ ships in `3.0.0-rc17` unless it says it is planned; the full list is in
   ([tools you sign in to](../site/docs/src/content/docs/marketplace.md#tools-you-sign-in-to)).
   A reviewed add-on list your server is set up to follow is shown next to
   palaia's own add-ons. A curated add-on index from palaia is planned
-  ([#409](https://github.com/byte5ai/palaia/issues/409)), and so are more of
-  palaia's own add-ons ([#512](https://github.com/byte5ai/palaia/issues/512)).
+  ([#409](https://github.com/byte5ai/palaia/issues/409)). palaia's own add-ons
+  in the bundled catalog are Browser, Finance and X
+  ([add-ons](../site/docs/src/content/docs/marketplace.md)).
 - **A browser for your AI.** palaia's first own add-on, in the bundled catalog: a
   real browser your AI apps share, signed in to your websites. You sign in once on
   its screen in the dashboard, choose whether it may open every website or only the

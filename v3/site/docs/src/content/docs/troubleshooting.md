@@ -116,6 +116,16 @@ The same update also stops using a saved git push key that a connected tool
 names too. Under **Settings › Backups › Copy notes to Git**, the memory says
 so: click **It's this copy's** or **It's the tool's**.
 
+## "Claude shows a placeholder instead of palaia's icon"
+
+That is Claude's doing, and it does not affect the connection. Claude
+takes a custom connector's icon from Google's favicon service for the
+last two parts of its address. palaia's cloud address ends in `ts.net`,
+Tailscale's domain, so Claude looks up `ts.net` and shows its placeholder,
+as it does for every connector on a `ts.net` address. Claude does not yet
+read the icon a server announces itself
+([anthropics/claude-ai-mcp#152](https://github.com/anthropics/claude-ai-mcp/issues/152)).
+
 ## Still stuck?
 
 The project's issue tracker is the right place for anything not covered
