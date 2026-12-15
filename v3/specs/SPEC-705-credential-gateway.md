@@ -93,7 +93,8 @@ no runtime dependency on it.
 6. Mask the credential's values (however short, with any percent-escape
    of them, and their base64 forms) if a response echoes them; drop a
    header whose name carries one, and refuse an answer in an encoding the
-   hub cannot undo.
+   hub cannot undo. Hop-by-hop headers, and every header a `Connection`
+   header names, stay behind in both directions.
 7. Journal every use (time, credential, caller, method, host, path,
    status, size; never bodies or headers) and publish
    `credential.used` / `credential.refused` on the event bus (SPEC-201),
@@ -184,6 +185,17 @@ through the tools it was given" of SPEC-704's safety rules.
    or error (tests scan all of them with a canary credential).
 2. A credential reaches only its bound hosts over HTTPS; no redirect is
    followed with it; incoming copies of its header are removed.
+   Unless the owner allowed the credential on the private network, the
+   hub resolves a bound name itself, refuses it when any address is not
+   globally routable, and connects to exactly the address it checked
+   (issue #933). Behind an outbound proxy from the hub's environment
+   (`HTTPS_PROXY`) the same holds (issue #1045): the hub asks for the
+   proxy's `CONNECT` tunnel to the checked address, never to the name,
+   and TLS still runs end to end with the name. A proxy that refuses a
+   bare address fails the request; the credential is not sent by name
+   instead. A credential allowed on the private network asks for its
+   tunnel by name. Only `http://` and `https://` proxies carry credentials;
+   another kind fails the request, not the hub.
 3. Prompt injection cannot extract a credential; it can only use one
    within its grants and rules. The docs page says so in plain words, and
    rules plus the journal are the answer to it.
