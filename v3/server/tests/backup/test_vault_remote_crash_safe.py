@@ -179,3 +179,58 @@ def test_a_secret_both_name_is_held_until_the_owner_decides(tmp_path: Path, use_
             assert secrets.get("vault-remote.work") == "whose-is-it"
     finally:
         secrets.close()
+
+
+def test_an_unreadable_push_file_keeps_old_push_token_names_for_the_owner(
+    tmp_path: Path,
+) -> None:
+    """#1048: the owner's decision cannot be read, so no ``vault-remote.*``
+    secret is handed to an external server or bot that names it."""
+    home = tmp_path / "home"
+    vault = _vault(tmp_path)
+    _rc15(home, vault, "whose-is-it", pushed="work")
+    remotes, secrets = _open(home, vault, references=("vault-remote.work",))
+    secrets.close()
+    assert remotes.problem is None
+    (home / REMOTES_FILENAME).write_text("{ not json", encoding="utf-8")
+
+    remotes, secrets = _open(home, vault, references=("vault-remote.work",))
+    try:
+        assert remotes.problem is not None
+        assert secrets.get("vault-remote.work") is None
+        assert secrets.get("vault-remote.work", owner_only=True) == "whose-is-it"
+    finally:
+        secrets.close()
+
+    # Fixed, the decision is read again and applies as before.
+    (home / REMOTES_FILENAME).write_text(
+        json.dumps({"vaults": {}, "released": ["vault-remote.work"]}), encoding="utf-8"
+    )
+    remotes, secrets = _open(home, vault, references=("vault-remote.work",))
+    try:
+        assert remotes.problem is None
+        assert secrets.get("vault-remote.work") == "whose-is-it"
+    finally:
+        secrets.close()
+
+
+def test_a_failed_move_keeps_the_undecided_old_token_for_the_owner(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1048: the move that would hold a secret both name did not run."""
+    from palaia_hub.upstream.secrets import SecretStoreError
+
+    home = tmp_path / "home"
+    vault = _vault(tmp_path)
+    _rc15(home, vault, "whose-is-it", pushed="work")
+
+    def fail(self: Any) -> None:
+        raise SecretStoreError("the store is busy")
+
+    monkeypatch.setattr(VaultRemotes, "_migrate_legacy_tokens", fail)
+    _remotes, secrets = _open(home, vault, references=("vault-remote.work",))
+    try:
+        assert secrets.get("vault-remote.work") is None
+        assert secrets.get("vault-remote.work", owner_only=True) == "whose-is-it"
+    finally:
+        secrets.close()
