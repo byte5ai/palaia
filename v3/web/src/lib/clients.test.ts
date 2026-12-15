@@ -212,7 +212,7 @@ describe("client integration catalog", () => {
     expect(lockedReason).toMatch(/dashboard stays on your private network/i);
 
     const cloudReason = claudeAi.reason("cloud");
-    expect(cloudReason).toMatch(/sign-in is not on yet/i);
+    expect(cloudReason).toMatch(/sign-in has to be on/i);
     expect(cloudReason).not.toMatch(/phase 2/i);
     expect(cloudReason).not.toBe(lockedReason);
   });

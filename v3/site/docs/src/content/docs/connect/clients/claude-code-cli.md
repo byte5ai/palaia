@@ -18,9 +18,9 @@ claude mcp add --transport http --scope user palaia https://palaia.example.com/m
 claude mcp login palaia
 ```
 
-The dashboard's connect page shows it with your hub's public address in place of `https://palaia.example.com`. A browser window opens: sign in and choose **Allow**. If none opens, the terminal shows the link to open yourself.
+The dashboard's **AI apps** page shows it with your hub's public address in place of `https://palaia.example.com`. A browser window opens: sign in and choose **Allow**. If none opens, the terminal shows the link to open yourself.
 
-The connect page says "Waiting for Claude Code CLI …" until the sign-in is done, then **Connected** with the time Claude Code CLI signed in. From then on it offers **Connect again**, for another computer or after you removed palaia from Claude Code CLI, and **Sign out**.
+The **AI apps** page says "Waiting for Claude Code CLI …" until the sign-in is done, then **Connected** with the time Claude Code CLI signed in. From then on it offers **Connect again**, for another computer or after you removed palaia from Claude Code CLI, and **Sign out**.
 
 Lines saying "No MCP server named palaia" are fine. No terminal open? In the Claude app's Code tab, choose Terminal (Ctrl+`). It says "command not found: claude"? Then install Claude Code for the terminal first: code.claude.com/docs/en/setup
 
@@ -28,7 +28,7 @@ Added palaia to Claude Code before, for one folder only? Paste this once in that
 
 ## Or use an access key
 
-Without cloud access, or if you would rather use a key, paste this into a terminal instead. Like the sign-in paste, it first removes an earlier palaia entry, so it works again for a new key. With cloud access on, the connect page has the key under **More options** › **Use an access key instead**.
+Without cloud access, or if you would rather use a key, paste this into a terminal instead. Like the sign-in paste, it first removes an earlier palaia entry, so it works again for a new key. With cloud access on, the **AI apps** page has the key under **More options** › **Use an access key instead**.
 
 ```bash
 claude mcp remove --scope local palaia
@@ -37,7 +37,7 @@ claude mcp add --transport http --scope user palaia http://palaia.local:8420/mcp
 claude mcp get palaia
 ```
 
-Replace `<paste-your-token>` with the key the dashboard shows when you click **Create access key** on its connect page — it is shown once, so copy it then. Every request needs it; without it the hub turns the tool away.
+Replace `<paste-your-token>` with the key the dashboard shows when you click **Create access key** on its **AI apps** page — it is shown once, so copy it then. Every request needs it; without it the hub turns the tool away. Replace `http://palaia.local:8420` with your hub's address, the one you open the dashboard at (often `http://palaia` after an install with `get.palaia.ai`). Or copy the line from the **AI apps** page, which has both filled in.
 
 Lines saying "No MCP server named palaia" are fine. No terminal open? In the Claude app's Code tab, choose Terminal (Ctrl+`). It says "command not found: claude"? Then install Claude Code for the terminal first: code.claude.com/docs/en/setup
 
@@ -56,9 +56,11 @@ claude mcp get palaia
 Then tell me whether the last one says Connected.
 ```
 
-Same here: replace `<paste-your-token>` with your key.
+Same here: replace `<paste-your-token>` with your key and the address with your hub's.
 
 ## Teach it to look things up and save things on its own
+
+The skill files are in your palaia dashboard: open **AI apps** and choose the app. **Install skill** has the main one, with **Copy the skill** and **Download SKILL.md**; **More skills** has the others. They are also in the palaia repository, under [`v3/clients/skills/`](https://github.com/byte5ai/palaia/tree/main/v3/clients/skills).
 
 Save the folder, or load the whole package for one session.
 

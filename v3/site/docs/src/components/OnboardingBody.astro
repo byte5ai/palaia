@@ -187,10 +187,12 @@ const STORES = [
         <p>{t.dev.composeBody}</p>
         <div class="op-snippet">
           <pre><code>git clone {REPO}.git
+cd palaia
 {snippets.compose}</code></pre>
           <button type="button" class="op-copy" data-copy-target="op-code-compose">{t.ai.copy}</button>
         </div>
         <code id="op-code-compose" class="op-copy-source" hidden>git clone {REPO}.git
+cd palaia
 {snippets.compose}</code>
         <p class="op-fine" set:html={html(t.dev.composeFine)} />
       </section>

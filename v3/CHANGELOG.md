@@ -324,6 +324,13 @@ capability a user would notice.
 - **The "Add a device" lines are safe to paste whatever your address
   contains.** The address is quoted for the shell. (#941)
 
+### AI apps
+
+- **Codex keeps its key after the terminal closes.** AI apps › ChatGPT
+  desktop / Codex › Codex CLI now says to add the `export PALAIA_TOKEN`
+  line to your shell's startup file, since Codex reads it at every start.
+  (#1053)
+
 ## 3.0.0-rc16 — 2026-12-12 (release candidate)
 
 Keep the API keys your AI apps and scripts need in palaia, which adds them
