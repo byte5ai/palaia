@@ -69,12 +69,14 @@ from __future__ import annotations
 import asyncio
 import json
 import sqlite3
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Coroutine, Mapping
 from pathlib import Path
 from secrets import compare_digest
 from typing import TYPE_CHECKING, Any
 
 from fastapi import Depends, HTTPException, Request
+from fastapi.routing import APIRoute
+from starlette.responses import Response
 
 from .oauth.keys import OAUTH_DIR_NAME
 from .oauth.login import CSRF_COOKIE, CSRF_HEADER, SESSION_COOKIE
@@ -384,15 +386,44 @@ def require_owner_session(detail: str) -> Any:
     dashboard" stops short of them, and so does the first-start window, in
     which the gate lets every caller through because no account exists yet.
 
-    Runs as a dependency, so it answers before FastAPI reads the body: an
-    anonymous caller learns nothing about what a valid request looks like.
     ``detail`` says why, in the dashboard's words, and how to turn sign-in on.
+
+    A dependency alone answers too late for a body that is not JSON at all:
+    FastAPI parses the body before it solves any dependency, so an anonymous
+    caller got ``422`` for broken JSON instead of ``403`` (issue #954). A
+    router with this dependency therefore also uses :func:`owner_only_route`,
+    which refuses before the body is read.
     """
 
     def _owner(request: Request) -> str:
         return refuse_without_owner(request, detail)
 
     return Depends(_owner)
+
+
+def owner_only_route(detail: str) -> type[APIRoute]:
+    """A route class that refuses without an owner session before anything else.
+
+    :class:`~palaia_hub.security.quiet_validation.QuietValidationRoute`
+    (its ``422`` never repeats the input) whose handler first calls
+    :func:`refuse_without_owner`: before FastAPI reads or parses the body,
+    so whatever an anonymous caller sends — broken JSON, a wrong field, a
+    body far too large — the answer is the same ``403``, and it learns
+    nothing about what a valid request looks like (issue #954).
+    """
+    from .security.quiet_validation import QuietValidationRoute
+
+    class OwnerOnlyRoute(QuietValidationRoute):
+        def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
+            handler = super().get_route_handler()
+
+            async def owner_first(request: Request) -> Response:
+                refuse_without_owner(request, detail)
+                return await handler(request)
+
+            return owner_first
+
+    return OwnerOnlyRoute
 
 
 def refuse_without_owner(request: Request, detail: str) -> str:
@@ -460,6 +491,7 @@ __all__ = [
     "AdminSessionMiddleware",
     "build_admin_session_middleware_kwargs",
     "owner_account_exists",
+    "owner_only_route",
     "refuse_without_owner",
     "require_owner_session",
     "session_owner",

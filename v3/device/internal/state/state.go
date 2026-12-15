@@ -61,6 +61,13 @@ func dirPath() (string, error) {
 // but a plain file under one of these names is refused too: palaia changes
 // and reads only its own files, never what a link points to. Nothing else
 // in the folder is touched.
+//
+// All or nothing (issue #979): the folder and every one of palaia's own
+// names are checked first, changing nothing, so a link or a folder under
+// the fifth name leaves the folder and the first four files as they were.
+// A step that fails while restricting undoes what the steps before it
+// changed: the modes on Unix (a removed macOS ACL is not put back), the
+// DACLs on Windows.
 func Dir(create bool) (string, error) {
 	dir, err := dirPath()
 	if err != nil {
@@ -73,20 +80,45 @@ func Dir(create bool) (string, error) {
 	} else if _, err := os.Lstat(dir); errors.Is(err, fs.ErrNotExist) {
 		return dir, nil
 	}
-	if err := secureDir(dir); err != nil {
+	if err := checkDir(dir); err != nil {
 		return "", err
 	}
 	for _, name := range ownFiles {
-		f, err := openOwn(filepath.Join(dir, name))
+		if err := checkOwn(filepath.Join(dir, name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return "", err
+		}
+	}
+	var undo undoer
+	if err := secureDir(dir, &undo); err != nil {
+		undo.run()
+		return "", err
+	}
+	for _, name := range ownFiles {
+		f, err := openOwn(filepath.Join(dir, name), &undo)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
 		if err != nil {
+			undo.run()
 			return "", err
 		}
 		_ = f.Close()
 	}
 	return dir, nil
+}
+
+// undoer collects how to put back what a restricting step changed.
+type undoer []func()
+
+func (u *undoer) add(f func()) { *u = append(*u, f) }
+
+// run undoes the steps in the order they were taken: the folder first, so
+// a file whose old DACL inherits from it (Windows) inherits from the
+// folder's old DACL again.
+func (u undoer) run() {
+	for _, step := range u {
+		step()
+	}
 }
 
 // ReadFile reads palaia's own file name (one of ownFiles) from the folder. The
@@ -104,7 +136,7 @@ func ReadFile(name string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	f, err := openOwn(filepath.Join(dir, name))
+	f, err := openOwn(filepath.Join(dir, name), &undoer{})
 	if err != nil {
 		return nil, err
 	}

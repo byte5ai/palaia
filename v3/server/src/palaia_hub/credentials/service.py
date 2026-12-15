@@ -152,6 +152,7 @@ class CredentialService:
         env: list[str] | None = None,
         rules: list[Rule] | None = None,
         size_limit_mb: int | None = None,
+        private_network: bool = False,
     ) -> Credential:
         """Create a credential's shape — never its value, and granted to nobody."""
         self._require_backup_password()
@@ -172,6 +173,7 @@ class CredentialService:
                     path_prefixes=path_prefixes,
                     header_name=header_name,
                     query_param=query_param,
+                    private_network=private_network,
                 ),
                 env=preset_env(chosen, name, env),
                 rules=_numbered(rules or []),
@@ -193,6 +195,7 @@ class CredentialService:
         query_param: str | None = None,
         env: list[str] | None = None,
         size_limit_mb: int | None = None,
+        private_network: bool | None = None,
     ) -> Credential:
         current = self.store.require(name)
         data = current.model_dump()
@@ -203,6 +206,8 @@ class CredentialService:
             data["binding"]["hosts"] = hosts
         if path_prefixes is not None:
             data["binding"]["path_prefixes"] = path_prefixes
+        if private_network is not None:
+            data["binding"]["private_network"] = private_network
         if header_name and preset is not None and preset.editable_header:
             data["binding"]["headers"][0]["name"] = header_name
         if (
@@ -213,9 +218,9 @@ class CredentialService:
         ):
             data["binding"]["query"]["param"] = query_param
         if env is not None and (preset is None or preset.editable_env):
-            data["env"] = [
-                EnvVar(name=e, placeholder=single_placeholder(name)).model_dump() for e in env
-            ]
+            # Checked with the rest below: a name that is no environment
+            # variable, or one palaia needs (issue #942), is a plain refusal.
+            data["env"] = [{"name": e, "placeholder": single_placeholder(name)} for e in env]
         if size_limit_mb is not None:
             data["size_limit_mb"] = size_limit_mb
         try:
@@ -231,13 +236,14 @@ class CredentialService:
     async def set_grants(self, name: str, grants: Iterable[Grant]) -> Credential:
         """Replace who may use ``name``.
 
-        A device that has since signed out may still be listed — the grant
-        it held, sent back unchanged by a dashboard that loaded before the
-        sign-out. It is dropped rather than refused: refusing would block
-        every other change in the same save, and a signed-out device can use
-        nothing anyway. A device id that was never granted and is not signed
-        in is refused. A profile that does not verify its callers cannot be
-        granted anything (SPEC-705 "Safety").
+        A device that has since signed out may still be listed — sent back
+        unchanged by a dashboard that loaded before the sign-out, which
+        already took the device's grants away (:meth:`forget_device`). It is
+        dropped rather than refused: refusing would block every other change
+        in the same save, and a signed-out device can use nothing anyway
+        (issue #953). A device id this hub never had signed in is refused. A
+        profile that does not verify its callers cannot be granted anything
+        (SPEC-705 "Safety").
 
         A profile grant is checked against the connection as it is *now*
         (SPEC-705 "Grants"): it must exist, and a grant that is not held
@@ -259,7 +265,10 @@ class CredentialService:
             else set()
         )
         held = {g.id for g in current.grants if g.kind == "device"}
-        unique = [g for g in unique if g.kind != "device" or g.id in known or g.id not in held]
+        gone = held | self.devices.signed_out(
+            g.id for g in unique if g.kind == "device" and g.id not in known
+        )
+        unique = [g for g in unique if g.kind != "device" or g.id in known or g.id not in gone]
         unknown = [g.id for g in unique if g.kind == "device" and g.id not in known]
         if unknown:
             raise CredentialError(

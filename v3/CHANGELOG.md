@@ -19,6 +19,25 @@ capability a user would notice.
   optional. You approve each standalone post on your own device. The
   add-on cannot reply or change profiles. X charges for requests. (#1005)
 
+### Credentials
+
+- **A key never goes into your own network by accident.** palaia checks
+  where a service's name points each time it connects, and refuses to send
+  a key to an address on a private network, such as your home or office
+  network or a tailnet, unless you switch on **The service runs on my own
+  network** for that key. (#933)
+- **A service's "not authorized" answer no longer locks out your
+  computers.** Only a computer key palaia itself refuses counts towards the
+  limit on failed attempts. (#936)
+- **Two Higgsfield keys on one computer work with both Higgsfield
+  libraries.** palaia tells them apart from what the JavaScript library
+  sends too. (#937)
+- **Fixed:** an answer whose length looked like a short numeric key broke
+  off (#955); a request could pass on headers meant only for its way to
+  palaia, and AI apps could use unusual request methods (#938); a path rule
+  with `//` or an encoded `/` was saved but never applied, and is now
+  refused when you save it (#965).
+
 ### Import
 
 - **A crafted note no longer holds palaia up.** A heading with a long run
@@ -50,6 +69,28 @@ capability a user would notice.
   server new when firewall rules are in effect that neither ufw, Docker nor
   Tailscale set, or when nftables runs without starting at boot. (#932)
 
+### Credentials and devices
+
+- **Saving who may use a key works after a computer signed out.** A
+  Credentials page opened before a computer was signed out no longer fails
+  to save; the signed-out computer is simply left out. (#953)
+- **Fixed:** without dashboard sign-in, a malformed request to an owner-only
+  page was answered "invalid" instead of "not allowed". (#954)
+
+### The `palaia` command
+
+- **`palaia signout` no longer says "signed out" while your hub still
+  accepts the key.** If it cannot read the key (a locked keychain) or reach
+  your hub, nothing changes and it tells you what to do; after removing
+  the computer in the dashboard, `palaia signout --local` forgets the
+  sign-in on the computer. (#934)
+- **A credential cannot take over a variable palaia needs.** Names such as
+  `SSL_CERT_FILE` or `CURL_HOME` are refused for a credential, and
+  `palaia run` leaves them alone. (#942)
+- **Fixed:** a refused request's message showed the full address including
+  a signed query (#939); a sign-in folder with something unexpected in it
+  had its permissions changed even though palaia then stopped (#979).
+
 ### Fixed
 
 - **Tool sets change all at once or not at all.** Creating, changing or
@@ -63,6 +104,7 @@ capability a user would notice.
   stays half registered. A damaged record of tool sets is recognised in
   more cases and closes every connection with a message saying what to
   do. (#990, #991, #992, #1002, #1003, #1004)
+
 
 ## 3.0.0-rc16 — 2026-12-12 (release candidate)
 

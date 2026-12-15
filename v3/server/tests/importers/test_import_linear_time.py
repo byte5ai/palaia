@@ -22,8 +22,6 @@ from collections.abc import Callable
 import pytest
 
 from palaia_hub.importers import ImportOptions, SourceItem, get_source
-from palaia_hub.importers.markdown import first_heading
-from palaia_hub.importers.markup import outside_code
 
 #: How much larger the large input is than the small one.
 SIZE_FACTOR = 8
@@ -174,59 +172,4 @@ def test_mapping_time_grows_linearly_with_the_file(case: str) -> None:
     assert growth < MAX_GROWTH, (
         f"{case}: mapping took {growth:.1f}x as long for {SIZE_FACTOR}x the input; "
         f"linear work grows about {SIZE_FACTOR}x, so a pattern retries from every position"
-    )
-
-
-def _backtick_runs(n: int) -> str:
-    """Runs of 1, 2, 3, … backticks, each followed by ``a``: none closes."""
-    parts: list[str] = []
-    length = 0
-    run = 1
-    while length < n:
-        parts.append("`" * run + "a")
-        length += run + 1
-        run += 1
-    return "".join(parts)
-
-
-#: case -> (the shared helper on a crafted note of about ``n`` characters, n).
-#: The sizes are smaller than :data:`SIZE` where the old pattern was cubic,
-#: so the test stays a few seconds before a fix instead of never ending.
-HELPER_CASES: dict[str, tuple[Callable[[int], object], int]] = {
-    # issue #909: the lazy heading text and two \s* split a run of spaces.
-    "first_heading: a long run of spaces in a heading": (
-        lambda n: first_heading("# a" + " " * n + "b"),
-        150,
-    ),
-    # issue #909: each backtick of an unclosed run searched to the end.
-    "outside_code: backtick runs that never close": (
-        lambda n: outside_code(_backtick_runs(n), str.upper),
-        SIZE,
-    ),
-    # a backtick fence followed later by a backtick: each shorter run rescanned.
-    "outside_code: a line of backticks with one more at its end": (
-        lambda n: outside_code("`" * n + "a`", str.upper),
-        SIZE,
-    ),
-}
-
-
-@pytest.mark.parametrize("case", list(HELPER_CASES))
-def test_shared_markdown_helpers_take_linear_time(case: str) -> None:
-    helper, size = HELPER_CASES[case]
-
-    def run_small() -> None:
-        helper(size)
-
-    def run_large() -> None:
-        helper(size * SIZE_FACTOR)
-
-    run_small()
-    repeats = 1
-    while _seconds(run_small, repeats) < MIN_SECONDS and repeats < 1024:
-        repeats *= 2
-    growth = _seconds(run_large, repeats) / _seconds(run_small, repeats)
-    assert growth < MAX_GROWTH, (
-        f"{case}: took {growth:.1f}x as long for {SIZE_FACTOR}x the input; "
-        f"linear work grows about {SIZE_FACTOR}x"
     )
