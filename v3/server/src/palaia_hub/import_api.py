@@ -27,6 +27,10 @@ registry, :func:`palaia_hub.app.create_app`):
   (``application/octet-stream``, at most 8 MB). A chunk that does not start
   where the upload stands is answered 409 with the job, whose
   ``upload_received`` says where to go on.
+* ``GET /api/import/jobs/{id}/upload`` — the chunks the hub holds, each with
+  its CRC-32: a browser continues a cut-off upload only when its file has
+  the same bytes there (issue #921), and only when the file's name, size and
+  ``last_modified`` match the job's (issue #957).
 * ``GET /api/import/jobs/{id}`` — the job: state, upload, progress, counts.
 * ``POST /api/import/jobs/{id}/preview`` / ``/start`` — the dry run and the
   apply, both in the background; poll the job. ``?source=`` changes the
@@ -114,7 +118,12 @@ class ImportJobOut(BaseModel):
     upload_name: str
     upload_size: int
     upload_received: int
+    #: The file's ``last_modified`` as the job was created, in milliseconds
+    #: since the epoch (``None``: none was sent).
+    upload_last_modified: int | None = None
     staged: bool
+    #: Every file of the upload is staged, so its source may still change.
+    staged_all: bool = False
     staged_files: int
     staged_bytes: int
     done: int
@@ -130,7 +139,23 @@ class ImportJobOut(BaseModel):
 
     @classmethod
     def of(cls, job: ImportJob) -> ImportJobOut:
-        return cls.model_validate(job.to_json())
+        data = job.to_json()
+        modified = job.upload_modified
+        data["upload_last_modified"] = round(modified * 1000) if modified is not None else None
+        return cls.model_validate(data)
+
+
+class UploadChunkOut(BaseModel):
+    offset: int
+    length: int
+    crc32: int
+
+
+class UploadOut(BaseModel):
+    """What the hub holds of a job's upload, chunk by chunk."""
+
+    received: int
+    chunks: list[UploadChunkOut]
 
 
 def build_import_router(jobs: ImportJobManager) -> APIRouter:
@@ -227,6 +252,21 @@ def build_import_router(jobs: ImportJobManager) -> APIRouter:
             )
         return ImportJobOut.of(job)
 
+    @router.get("/api/import/jobs/{job_id}/upload", response_model=UploadOut)
+    async def upload_state(job_id: str) -> UploadOut:
+        try:
+            job = jobs.get(job_id)
+            chunks = jobs.upload_chunks(job_id)
+        except UnknownImportJobError as exc:
+            raise http_error(exc) from exc
+        return UploadOut(
+            received=job.upload_received,
+            chunks=[
+                UploadChunkOut(offset=offset, length=length, crc32=crc)
+                for offset, length, crc in chunks
+            ],
+        )
+
     @router.post("/api/import/jobs/{job_id}/preview", response_model=ImportJobOut)
     async def preview_job(job_id: str, source: str = "") -> ImportJobOut:
         try:
@@ -276,5 +316,7 @@ __all__ = [
     "ImportJobOut",
     "ImportSourceOut",
     "ImportSourcesOut",
+    "UploadChunkOut",
+    "UploadOut",
     "build_import_router",
 ]

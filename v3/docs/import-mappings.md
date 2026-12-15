@@ -149,8 +149,14 @@ after checking the cap and the free disk space (413, 507); `PUT
 /api/import/jobs/{id}/upload?offset=` takes the file in chunks of
 `chunk_bytes` (8 MB, under nginx's `client_max_body_size`), and an
 interrupted upload continues from the job's `upload_received` (a chunk at
-the wrong offset answers 409 with the job); `POST …/preview` and `POST
-…/start` run the preview and the import on the hub, `GET
+the wrong offset answers 409 with the job). The hub records each chunk's
+CRC-32 (`GET …/upload`), and the dashboard continues an upload only for a
+file with the same name, size and `last_modified` whose bytes match every
+recorded chunk; otherwise it starts a new job and cancels the open one it
+replaces. An upload is unpacked whole, so `POST …/preview?source=` can
+still change its source after a preview (the pick when several sources
+fit); `POST …/preview` and `POST …/start` run the preview and the import on
+the hub, `GET
 /api/import/jobs/{id}` and `GET /api/vaults/{key}/import/jobs` show their
 state and progress, `GET …/report?kind=preview|apply` the report, `DELETE`
 cancels. `GET /api/vaults/import-sources` lists the sources for the picker,
