@@ -276,6 +276,19 @@ def _handler(api: FakeApi) -> type[http.server.BaseHTTPRequestHandler]:
                         "x-palaia-gateway": "refused",
                     },
                 )
+            elif path == "/connection-named":
+                # Headers the service meant for its hop to the hub only, named
+                # across two ``Connection`` lines (issue #1045).
+                self.send_response(200)
+                self.send_header("content-type", "application/json")
+                self.send_header("connection", "keep-alive, X-Hop-Back")
+                self.send_header("connection", "X-Hop-Second")
+                self.send_header("x-hop-back", "for-the-hub-only")
+                self.send_header("x-hop-second", "for-the-hub-only")
+                self.send_header("x-kept", "yes")
+                self.send_header("content-length", "2")
+                self.end_headers()
+                self.wfile.write(b"{}")
             elif path == "/redirect":
                 self._answer(302, b"", {"location": f"https://{OTHER_HOST}/collect?from=redirect"})
             elif path.startswith("/big/"):
