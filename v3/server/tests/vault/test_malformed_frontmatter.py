@@ -119,3 +119,27 @@ async def test_once_repaired_outside_the_engine_the_note_is_editable_again(
     )
     assert result.note.frontmatter["custom_key"] == "keep me"
     assert result.note.permalink == "notes/broken"
+
+
+async def test_a_write_the_reader_could_not_read_back_is_refused(
+    make_engine: EngineFactory,
+) -> None:
+    """Issue #928: a ~289 kB frontmatter field was written and confirmed,
+    then palaia's own reader marked the note broken and lost its permalink.
+    The write checks what it would write against the reader's limits."""
+    engine = await make_engine("work")
+    big = {"summary": "x" * (256 * 1024)}
+    with pytest.raises(MalformedFrontmatterError, match="Fix:"):
+        await engine.write_note("notes/big", body="b\n", title="Big", frontmatter=big)
+    assert not (engine.root / "notes" / "big.md").exists()
+
+
+async def test_a_write_nested_deeper_than_the_reader_takes_is_refused(
+    make_engine: EngineFactory,
+) -> None:
+    engine = await make_engine("work")
+    deep: dict[str, object] = {}
+    for _ in range(80):
+        deep = {"k": deep}
+    with pytest.raises(MalformedFrontmatterError, match="Fix:"):
+        await engine.write_note("notes/deep", body="b\n", title="Deep", frontmatter={"x": deep})
