@@ -63,6 +63,7 @@ from .memory_tools import build_vault_server, migration_pointer, vault_identity_
 from .messenger_tools import build_messenger_server
 from .naming import resolve_tool_names
 from .semantic_routing import build_semantic_routing_server
+from .skill_prompt import register_usage_skill
 from .stash_tools import build_stash_server
 from .status_tool import ProfileServer, register_memory_status
 from .telegram_tools import build_telegram_server
@@ -354,6 +355,9 @@ def _build_profile_server(
     # curator profile, whose middleware would refuse it anyway.
     if vault_configs and profile.path != CURATOR_PROFILE_PATH:
         register_memory_status(server)
+        # Issue #1074: the palaia-memory skill as an MCP prompt and resource,
+        # so a connected app has it without a manual install.
+        register_usage_skill(server)
     # `profile.stash` (SPEC-301): mount the stash tool family's five tools
     # (unnamespaced — see gateway/stash_tools.py's module docstring) into
     # *this* profile too, alongside its vaults, so one MCP connection
@@ -430,7 +434,12 @@ def _build_profile_server(
     # this full server. Built last, so the router always reflects every
     # vault/stash/hidden-tool decision already applied above.
     if profile.semantic_routing:
-        return build_semantic_routing_server(profile, server)
+        router = build_semantic_routing_server(profile, server)
+        # The router is what such a profile serves; it lists no tools of its
+        # own, but the skill (#1074) is served on it all the same.
+        if vault_configs and profile.path != CURATOR_PROFILE_PATH:
+            register_usage_skill(router)
+        return router
     return server
 
 

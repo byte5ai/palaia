@@ -106,6 +106,14 @@ path = "src/palaia_hub/__init__.py"
 [tool.hatch.build.targets.wheel]
 packages = ["src/palaia_hub"]
 
+# Issue #1074: the hub serves palaia's client skills (the usage skill as an
+# MCP prompt, every skill as a ZIP download) from the one source in
+# v3/clients/skills, so a built hub carries that folder
+# (palaia_hub/client_skills.py). The image's hub-build stage copies it next
+# to the server for this.
+[tool.hatch.build.targets.wheel.force-include]
+"../clients/skills" = "palaia_hub/shipped_skills"
+
 [tool.ruff]
 line-length = 100
 target-version = "py312"
