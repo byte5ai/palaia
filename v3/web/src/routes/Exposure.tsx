@@ -42,8 +42,8 @@ import { nearbyCode } from "../lib/clipboard";
 import { describeApiError } from "../lib/errors";
 import {
   isHubMode,
-  MODE_LABEL,
-  MODE_OUTCOME,
+  modeLabel,
+  modeOutcome,
   notifyModeChanged,
   privateModeChange,
   type HubMode,
@@ -138,6 +138,7 @@ function Header() {
 export function Exposure() {
   const toast = useToast();
   const t = useMessages(exposureMessages);
+  const locale = useLocale();
   const [status, setStatus] = useState<ModeStatus | null>(null);
   const [setup, setSetup] = useState<SetupStatus | null>(null);
   const [owner, setOwner] = useState<boolean | null>(null);
@@ -225,8 +226,8 @@ export function Exposure() {
       <Card>
         <div className="settings-summary" data-testid="access-summary">
           <div className="settings-summary__main">
-            <p className="settings-summary__title">{MODE_LABEL[configured]}</p>
-            <p className="t-sm t-muted">{MODE_OUTCOME[configured]}</p>
+            <p className="settings-summary__title">{modeLabel(configured, locale)}</p>
+            <p className="t-sm t-muted">{modeOutcome(configured, locale)}</p>
             <div className="settings-summary__pills">
               <StatusPill tone={dashboardOn ? "ok" : "neutral"}>
                 {dashboardOn ? t.dashboardSignInOn : t.dashboardSignInOff}
@@ -266,6 +267,7 @@ function ModeCard({
   onChange: ChangeFn;
 }) {
   const t = useMessages(exposureMessages);
+  const locale = useLocale();
   const configured = (isHubMode(status.configured_mode) ? status.configured_mode : "locked") as HubMode;
   const [draft, setDraft] = useState<HubMode>(configured);
   const [busy, setBusy] = useState(false);
@@ -308,9 +310,9 @@ function ModeCard({
             >
               <span className="radiocard__pick" aria-hidden="true" />
               <span>
-                <span className="radiocard__name">{MODE_LABEL[mode]}</span>
+                <span className="radiocard__name">{modeLabel(mode, locale)}</span>
                 <span className="radiocard__when">
-                  {MODE_OUTCOME[mode]}
+                  {modeOutcome(mode, locale)}
                 </span>
                 {mode === configured ? (
                   <span className="mode-choice__current">

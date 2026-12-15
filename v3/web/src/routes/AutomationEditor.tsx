@@ -498,7 +498,7 @@ function DeliveryLog({ automationId }: { automationId: string }) {
     <ul className="automations-log">
       {entries.map((entry) => (
         <li key={entry.id}>
-          <span title={exactTime(entry.created_at)}>
+          <span title={exactTime(entry.created_at, locale)}>
             {timeAgo(entry.created_at, undefined, locale)}
             {entry.test ? t.testSuffix : ""}
           </span>

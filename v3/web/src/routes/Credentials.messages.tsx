@@ -93,12 +93,6 @@ export const credentialsMessages = defineMessages("credentials", {
     remove: "Remove",
 
     // Relative times (the page's own words; `formatRelative` is English only).
-    relLess: "less than a minute",
-    relMin: (n: number) => `${n} min`,
-    relHour: (n: number) => `${n} h`,
-    relDay: (n: number) => `${n} d`,
-    relFuture: (amount: string) => `in ${amount}`,
-    relPast: (amount: string) => `${amount} ago`,
 
     // State of a credential
     stateNeedsValue: "Needs its value",
@@ -235,12 +229,6 @@ export const credentialsMessages = defineMessages("credentials", {
     saved: "Gespeichert.",
     remove: "Entfernen",
 
-    relLess: "weniger als einer Minute",
-    relMin: (n: number) => `${n} Min.`,
-    relHour: (n: number) => `${n} Std.`,
-    relDay: (n: number) => `${n} ${n === 1 ? "Tag" : "Tagen"}`,
-    relFuture: (amount: string) => `in ${amount}`,
-    relPast: (amount: string) => `vor ${amount}`,
 
     stateNeedsValue: "Braucht noch den Wert",
     statePaused: "Pausiert",
@@ -373,12 +361,6 @@ export const credentialsMessages = defineMessages("credentials", {
     saved: "Guardado.",
     remove: "Quitar",
 
-    relLess: "menos de un minuto",
-    relMin: (n: number) => `${n} min`,
-    relHour: (n: number) => `${n} h`,
-    relDay: (n: number) => `${n} d`,
-    relFuture: (amount: string) => `dentro de ${amount}`,
-    relPast: (amount: string) => `hace ${amount}`,
 
     stateNeedsValue: "Falta su valor",
     statePaused: "En pausa",
@@ -510,12 +492,6 @@ export const credentialsMessages = defineMessages("credentials", {
     saved: "Enregistré.",
     remove: "Retirer",
 
-    relLess: "moins d'une minute",
-    relMin: (n: number) => `${n} min`,
-    relHour: (n: number) => `${n} h`,
-    relDay: (n: number) => `${n} j`,
-    relFuture: (amount: string) => `dans ${amount}`,
-    relPast: (amount: string) => `il y a ${amount}`,
 
     stateNeedsValue: "Il manque sa valeur",
     statePaused: "En pause",
@@ -647,12 +623,6 @@ export const credentialsMessages = defineMessages("credentials", {
     saved: "Salvato.",
     remove: "Rimuovi",
 
-    relLess: "meno di un minuto",
-    relMin: (n: number) => `${n} min`,
-    relHour: (n: number) => `${n} h`,
-    relDay: (n: number) => `${n} g`,
-    relFuture: (amount: string) => `tra ${amount}`,
-    relPast: (amount: string) => `${amount} fa`,
 
     stateNeedsValue: "Manca il suo valore",
     statePaused: "In pausa",

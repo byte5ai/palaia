@@ -53,10 +53,11 @@ import type {
   GatewayProfile,
 } from "../lib/api/client";
 import { ApiError, api } from "../lib/api/client";
+import { formatRelative } from "../lib/format";
 import { docsUrl } from "../lib/docs";
 import { describeApiError } from "../lib/errors";
 import type { EventStreamState } from "../lib/events";
-import { useMessages } from "../lib/i18n";
+import { useLocale, useMessages } from "../lib/i18n";
 import { credentialsMessages } from "./Credentials.messages";
 import "./settings.css";
 
@@ -73,18 +74,6 @@ function splitList(text: string): string[] {
 }
 
 type T = (typeof credentialsMessages)["byLocale"]["en"];
-
-/** "3 h ago" / "in 5 h" for a time in epoch seconds, in the page's language. */
-function relative(t: T, epochSeconds: number, nowMs = Date.now()): string {
-  const delta = epochSeconds - nowMs / 1000;
-  const seconds = Math.abs(delta);
-  let amount: string;
-  if (seconds < 60) amount = t.relLess;
-  else if (seconds < 3600) amount = t.relMin(Math.round(seconds / 60));
-  else if (seconds < 86400) amount = t.relHour(Math.round(seconds / 3600));
-  else amount = t.relDay(Math.round(seconds / 86400));
-  return delta >= 0 ? t.relFuture(amount) : t.relPast(amount);
-}
 
 function credentialState(
   t: T,
@@ -240,6 +229,7 @@ function ValueForm({ credential, onSaved }: { credential: Credential; onSaved: (
   const [busy, setBusy] = useState(false);
   const toast = useToast();
   const t = useMessages(credentialsMessages);
+  const locale = useLocale();
   const complete = credential.fields.every((field) => (values[field.key] ?? "").length > 0);
 
   const save = async () => {
@@ -261,7 +251,7 @@ function ValueForm({ credential, onSaved }: { credential: Credential; onSaved: (
     <div className="settings-form">
       <p className="t-sm t-muted">
         {credential.has_value && credential.value_set_at
-          ? t.enteredAgo(relative(t, credential.value_set_at))
+          ? t.enteredAgo(formatRelative(credential.value_set_at, undefined, locale))
           : t.notEntered}
       </p>
       {credential.fields.map((field) => (
@@ -730,8 +720,9 @@ function CredentialDetail({
 
 function Journal({ entries }: { entries: CredentialJournalEntry[] }) {
   const t = useMessages(credentialsMessages);
+  const locale = useLocale();
   const columns: Column<CredentialJournalEntry & { id: string }>[] = [
-    { key: "when", header: t.colWhen, render: (e) => relative(t, e.ts) },
+    { key: "when", header: t.colWhen, render: (e) => formatRelative(e.ts, undefined, locale) },
     { key: "credential", header: t.colCredential, render: (e) => e.credential || "—" },
     {
       key: "who",

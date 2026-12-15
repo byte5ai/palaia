@@ -1319,7 +1319,7 @@ describe("first-run setup in the browser's language (issue 704)", () => {
     expect(
       screen.getByText(
         "„default“ in der Adresse ist palaias Standard-Tool-Set, kein Gedächtnis. Es enthält " +
-          "alle deine Gedächtnisse, solange du das nicht unter Settings › Advanced änderst.",
+          "alle deine Gedächtnisse, solange du das nicht unter Einstellungen › Advanced änderst.",
       ),
     ).toBeInTheDocument();
     expectNoEnglish();

@@ -76,6 +76,7 @@ function HookRow({
   onDelete: () => void;
 }) {
   const t = useMessages(automationsMessages);
+  const locale = useLocale();
   const labelId = useId();
   const allEvents = hook.events.length === 0 || hook.events.includes("*");
   return (
@@ -88,8 +89,8 @@ function HookRow({
           <span className="listrow__desc">
             {allEvents ? t.allEvents : hook.events.join(", ")}
           </span>
-          <span className="listrow__meta" title={exactTime(hook.created_at)}>
-            {t.addedOn(shortDate(hook.created_at))}
+          <span className="listrow__meta" title={exactTime(hook.created_at, locale)}>
+            {t.addedOn(shortDate(hook.created_at, locale))}
           </span>
         </div>
         <div className="automations-row__actions">

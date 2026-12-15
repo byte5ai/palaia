@@ -50,7 +50,7 @@ import {
   VaultsIcon,
   WarningIcon,
 } from "../shell/icons";
-import { type FeedKind, homeMessages } from "./Home.messages";
+import { homeMessages } from "./Home.messages";
 
 /** Issue 1058: the start-up problems used to show only on the setup page,
  * which nothing links to once setup is done. Each one names the page that
@@ -177,13 +177,6 @@ function VerdictIcon({ tone }: { tone: "ok" | "warn" | "error" | "info" | "neutr
   );
 }
 
-const FEED_KIND: Record<string, FeedKind> = {
-  Created: "created",
-  Updated: "updated",
-  Deleted: "deleted",
-  Moved: "moved",
-  Saved: "saved",
-};
 
 export function Home() {
   const t = useMessages(homeMessages);
@@ -205,8 +198,8 @@ export function Home() {
   const [celebrationSeen, setCelebrationSeen] = useState(() => readFlag(CELEBRATION_KEY));
   const [toolsMoved, setToolsMoved] = useState<AiToolsMoved | null>(null);
   const [toolsMovedSeen, setToolsMovedSeen] = useState(() => readValue(TOOLS_MOVED_KEY));
-  const feed = buildFeed(stream.recentChanges, loadedChanges);
-  const health = hubHealth(stream);
+  const feed = buildFeed(stream.recentChanges, loadedChanges, undefined, locale);
+  const health = hubHealth(stream, locale);
 
   useEffect(() => {
     let cancelled = false;
@@ -541,7 +534,7 @@ export function Home() {
         <div data-testid="first-memory-celebration">
           <Callout
             tone="ok"
-            title={t.celebrationTitle(spokenDuration(funnel?.time_to_first_memory_display ?? ""))}
+            title={t.celebrationTitle(spokenDuration(funnel?.time_to_first_memory_display ?? "", locale))}
             actions={
               <Button
                 size="sm"
@@ -618,7 +611,7 @@ export function Home() {
                     title={token.name}
                     description={
                       token.last_used_at ? (
-                        <span title={exactTime(token.last_used_at)}>
+                        <span title={exactTime(token.last_used_at, locale)}>
                           {t.lastRequest(timeAgo(token.last_used_at, undefined, locale))}
                         </span>
                       ) : undefined
@@ -685,10 +678,14 @@ export function Home() {
                   </span>
                   <div className="grow">
                     <p className="feed__text">
-                      {t.feedLine(
-                        FEED_KIND[item.verb] ?? "updated",
-                        item.actor === "You" ? t.you : item.actor,
-                        item.title,
+                      {item.actor ? (
+                        <>
+                          {item.actor} {item.verbWithActor} <strong>{item.title}</strong>
+                        </>
+                      ) : (
+                        <>
+                          {item.verb} <strong>{item.title}</strong>
+                        </>
                       )}
                     </p>
                     <p className="feed__meta t-meta">

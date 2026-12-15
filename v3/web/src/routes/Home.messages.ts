@@ -3,12 +3,7 @@
  * sends (an error's detail, a start-up problem, a component's status word)
  * stays as it comes.
  */
-import type { ReactNode } from "react";
-
 import { defineMessages } from "../lib/i18n";
-
-/** What happened to a note, as the activity feed names it. */
-export type FeedKind = "created" | "updated" | "deleted" | "moved" | "saved";
 
 export const homeMessages = defineMessages("home", {
   en: {
@@ -90,23 +85,6 @@ export const homeMessages = defineMessages("home", {
     liveTitle: "New and changed notes appear here as they happen",
     noActivity: "No activity yet. New and changed notes appear here.",
     recentActivity: "Recent activity",
-    feedLine: (kind: FeedKind, actor: string | null, title: ReactNode): ReactNode => {
-      const table = {
-        created: "created",
-        updated: "updated",
-        deleted: "deleted",
-        moved: "moved",
-        saved: "saved",
-      };
-      const done = table[kind] ?? table.saved;
-      const lead = actor ? `${actor} ${done}` : done.charAt(0).toUpperCase() + done.slice(1);
-      return (
-        <>
-          {lead} <strong>{title}</strong>
-        </>
-      );
-    },
-    you: "You",
   },
   de: {
     pageTitle: "Übersicht",
@@ -163,7 +141,7 @@ export const homeMessages = defineMessages("home", {
     movedOpen: "KI-Tools öffnen",
     dismiss: "Ausblenden",
     movedText: (fromUser: string, tools: string) =>
-      `Seit dieser Server abgesichert ist, startet palaia die KI-Tools als eigenen Benutzer, nicht mehr als ${fromUser}. Ihre Anmeldungen sind bei ${fromUser} geblieben. Prüfe ${tools} unter Einstellungen › KI-Tools und installiere sie oder melde dich erneut an, wo es verlangt wird.`,
+      `Seit dieser Server abgesichert ist, startet palaia die KI-Tools als eigenen Benutzer, nicht mehr als ${fromUser}. Ihre Anmeldungen sind bei ${fromUser} geblieben. Prüfe ${tools} unter Einstellungen › KI-Werkzeuge und installiere sie oder melde dich erneut an, wo es verlangt wird.`,
 
     celebrationTitle: (duration: string) =>
       `Erste Notiz gespeichert — die Einrichtung dauerte ${duration}.`,
@@ -191,26 +169,6 @@ export const homeMessages = defineMessages("home", {
     liveTitle: "Neue und geänderte Notizen erscheinen hier, sobald sie passieren",
     noActivity: "Noch keine Aktivität. Neue und geänderte Notizen erscheinen hier.",
     recentActivity: "Letzte Aktivität",
-    feedLine: (kind: FeedKind, actor: string | null, title: ReactNode): ReactNode => {
-      const table = {
-        created: "erstellt",
-        updated: "aktualisiert",
-        deleted: "gelöscht",
-        moved: "verschoben",
-        saved: "gespeichert",
-      };
-      const done = table[kind] ?? table.saved;
-      return actor ? (
-        <>
-          {actor} hat <strong>{title}</strong> {done}
-        </>
-      ) : (
-        <>
-          <strong>{title}</strong> {done}
-        </>
-      );
-    },
-    you: "Du",
   },
   es: {
     pageTitle: "Resumen",
@@ -295,26 +253,6 @@ export const homeMessages = defineMessages("home", {
     liveTitle: "Las notas nuevas y modificadas aparecen aquí en cuanto ocurren",
     noActivity: "Todavía no hay actividad. Las notas nuevas y modificadas aparecen aquí.",
     recentActivity: "Actividad reciente",
-    feedLine: (kind: FeedKind, actor: string | null, title: ReactNode): ReactNode => {
-      const table = {
-        created: ["creó", "se creó"],
-        updated: ["actualizó", "se actualizó"],
-        deleted: ["eliminó", "se eliminó"],
-        moved: ["movió", "se movió"],
-        saved: ["guardó", "se guardó"],
-      };
-      const done = table[kind] ?? table.saved;
-      return actor ? (
-        <>
-          {actor} {done[0]} <strong>{title}</strong>
-        </>
-      ) : (
-        <>
-          <strong>{title}</strong> {done[1]}
-        </>
-      );
-    },
-    you: "Tú",
   },
   fr: {
     pageTitle: "Aperçu",
@@ -398,26 +336,6 @@ export const homeMessages = defineMessages("home", {
     liveTitle: "Les notes nouvelles et modifiées apparaissent ici dès qu'elles changent",
     noActivity: "Aucune activité pour l'instant. Les notes nouvelles et modifiées apparaissent ici.",
     recentActivity: "Activité récente",
-    feedLine: (kind: FeedKind, actor: string | null, title: ReactNode): ReactNode => {
-      const table = {
-        created: ["a créé", "créée"],
-        updated: ["a mis à jour", "mise à jour"],
-        deleted: ["a supprimé", "supprimée"],
-        moved: ["a déplacé", "déplacée"],
-        saved: ["a enregistré", "enregistrée"],
-      };
-      const done = table[kind] ?? table.saved;
-      return actor ? (
-        <>
-          {actor} {done[0]} <strong>{title}</strong>
-        </>
-      ) : (
-        <>
-          <strong>{title}</strong> {done[1]}
-        </>
-      );
-    },
-    you: "Toi",
   },
   it: {
     pageTitle: "Panoramica",
@@ -502,25 +420,5 @@ export const homeMessages = defineMessages("home", {
     liveTitle: "Le note nuove e modificate compaiono qui appena accadono",
     noActivity: "Nessuna attività finora. Le note nuove e modificate compaiono qui.",
     recentActivity: "Attività recente",
-    feedLine: (kind: FeedKind, actor: string | null, title: ReactNode): ReactNode => {
-      const table = {
-        created: ["ha creato", "creata"],
-        updated: ["ha aggiornato", "aggiornata"],
-        deleted: ["ha eliminato", "eliminata"],
-        moved: ["ha spostato", "spostata"],
-        saved: ["ha salvato", "salvata"],
-      };
-      const done = table[kind] ?? table.saved;
-      return actor ? (
-        <>
-          {actor} {done[0]} <strong>{title}</strong>
-        </>
-      ) : (
-        <>
-          <strong>{title}</strong> {done[1]}
-        </>
-      );
-    },
-    you: "Tu",
   },
 });

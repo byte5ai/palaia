@@ -50,7 +50,7 @@ import { nearbyCode } from "../lib/clipboard";
 import { docsUrl } from "../lib/docs";
 import { saveBlob } from "../lib/download";
 import { describeApiError } from "../lib/errors";
-import { exactTime } from "../lib/format";
+import { exactTime, formatRelative } from "../lib/format";
 import { type Locale, useLocale, useMessages } from "../lib/i18n";
 import { POLL_INITIAL_MS } from "../lib/polling";
 import { copyAndTell } from "../lib/useCopy";
@@ -84,18 +84,6 @@ const STORE_NAME: Record<string, string> = {
 };
 
 type T = (typeof backupsMessages)["byLocale"]["en"];
-
-/** "3 h ago" / "in 5 h" for a time in epoch seconds, in the page's language. */
-function relative(t: T, epochSeconds: number, nowMs = Date.now()): string {
-  const delta = epochSeconds - nowMs / 1000;
-  const seconds = Math.abs(delta);
-  let amount: string;
-  if (seconds < 60) amount = t.relLess;
-  else if (seconds < 3600) amount = t.relMin(Math.round(seconds / 60));
-  else if (seconds < 86400) amount = t.relHour(Math.round(seconds / 3600));
-  else amount = t.relDay(Math.round(seconds / 86400));
-  return delta >= 0 ? t.relFuture(amount) : t.relPast(amount);
-}
 
 function formatSize(t: T, locale: Locale, bytes: number): string {
   const fixed = (value: number, digits: number) =>
@@ -338,6 +326,7 @@ function BackupCard({
   onTurnedOn: (status: ModeStatus) => void;
 }) {
   const t = useMessages(backupsMessages);
+  const locale = useLocale();
   const [downloading, setDownloading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const last = newestRun(data);
@@ -368,11 +357,11 @@ function BackupCard({
         actions={
           last ? (
             last.ok ? (
-              <StatusPill tone="ok" title={exactTime(last.finished_at * 1000)}>
-                {t.backedUpAgo(relative(t, last.finished_at))}
+              <StatusPill tone="ok" title={exactTime(last.finished_at * 1000, locale)}>
+                {t.backedUpAgo(formatRelative(last.finished_at, undefined, locale))}
               </StatusPill>
             ) : (
-              <StatusPill tone="error" title={exactTime(last.finished_at * 1000)}>
+              <StatusPill tone="error" title={exactTime(last.finished_at * 1000, locale)}>
                 {t.lastFailed}
               </StatusPill>
             )
@@ -625,7 +614,7 @@ function LastRunLine({ lastRun }: { lastRun: BackupLastRun | null }) {
       <span className="row row--wrap">
         <StatusPill tone="ok">{t.backedUp}</StatusPill>
         <span className="t-sm t-muted" title={exactTime(lastRun.finished_at * 1000)}>
-          {relative(t, lastRun.finished_at)} ({who})
+          {formatRelative(lastRun.finished_at, undefined, locale)} ({who})
           {lastRun.bytes_written !== null ? ` · ${formatSize(t, locale, lastRun.bytes_written)}` : ""}
         </span>
       </span>
@@ -636,7 +625,7 @@ function LastRunLine({ lastRun }: { lastRun: BackupLastRun | null }) {
       <span className="row row--wrap">
         <StatusPill tone="error">{t.failed}</StatusPill>
         <span className="t-sm t-muted" title={exactTime(lastRun.finished_at * 1000)}>
-          {relative(t, lastRun.finished_at)} ({who})
+          {formatRelative(lastRun.finished_at, undefined, locale)} ({who})
         </span>
       </span>
       {lastRun.reason ? <span className="field__error">{lastRun.reason}</span> : null}
@@ -686,14 +675,15 @@ function TargetRow({
 
 function ScheduleLine({ schedule }: { schedule: BackupSchedule }) {
   const t = useMessages(backupsMessages);
+  const locale = useLocale();
   if (schedule.running || schedule.next_run_at === null) {
     return <p className="t-sm t-muted">{t.backingUpNow}</p>;
   }
   return (
     <p className="t-sm t-muted">
       {t.nextRun(
-        relative(t, schedule.next_run_at),
-        schedule.last_pass_at !== null ? relative(t, schedule.last_pass_at) : null,
+        formatRelative(schedule.next_run_at, undefined, locale),
+        schedule.last_pass_at !== null ? formatRelative(schedule.last_pass_at, undefined, locale) : null,
       )}
     </p>
   );
@@ -767,6 +757,7 @@ function AutomaticBackupsCard({
 
 function LastPushLine({ lastPush }: { lastPush: VaultPushRecord | null }) {
   const t = useMessages(backupsMessages);
+  const locale = useLocale();
   if (!lastPush) {
     return <span className="t-sm t-muted">{t.notCopiedYet}</span>;
   }
@@ -776,7 +767,7 @@ function LastPushLine({ lastPush }: { lastPush: VaultPushRecord | null }) {
       <span className="row row--wrap">
         <StatusPill tone="ok">{t.copied}</StatusPill>
         <span className="t-sm t-muted" title={exactTime(lastPush.finished_at * 1000)}>
-          {relative(t, lastPush.finished_at)} ({who})
+          {formatRelative(lastPush.finished_at, undefined, locale)} ({who})
         </span>
       </span>
     );
@@ -786,7 +777,7 @@ function LastPushLine({ lastPush }: { lastPush: VaultPushRecord | null }) {
       <span className="row row--wrap">
         <StatusPill tone="error">{t.failed}</StatusPill>
         <span className="t-sm t-muted">
-          {relative(t, lastPush.finished_at)} ({who})
+          {formatRelative(lastPush.finished_at, undefined, locale)} ({who})
         </span>
       </span>
       {lastPush.reason ? <span className="field__error">{lastPush.reason}</span> : null}

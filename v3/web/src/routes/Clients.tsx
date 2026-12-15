@@ -25,16 +25,14 @@ import { useToast } from "../components/Toast";
 import type { GatewayProfile, SignedInApp, TokenInfo } from "../lib/api/client";
 import { api, ApiError } from "../lib/api/client";
 import {
-  CLIENT_TEXTS,
   CLIENTS,
-  CHATGPT_DESKTOP_HINT,
-  CHATGPT_DESKTOP_LABEL,
   type ClientEntry,
   type DownloadClient,
   type HubMode,
   type NotYetClient,
   whenToUse,
 } from "../lib/clients";
+import { clientMessages, clientText } from "../lib/clients.messages";
 import { nearbyCode } from "../lib/clipboard";
 import { saveBlob } from "../lib/download";
 import { describeApiError } from "../lib/errors";
@@ -88,6 +86,7 @@ function statusOf(
   locale: Locale = "en",
 ): AppStatus {
   const t = messagesFor(clientsPageMessages, locale);
+  const ct = messagesFor(clientMessages, locale);
   const lastUsed = keys.find((k) => k.last_used_at)?.last_used_at ?? null;
   if (client.kind === "notYet") {
     const base = { how: t.connectsFromInternet, untouched: false, lastUsed: null, signedInAt: null };
@@ -105,12 +104,12 @@ function statusOf(
       return { ...base, tone: "warn", label: t.needsCloudMode, line: t.connectsFromInternet };
     }
     if (mode === null) {
-      return { ...base, tone: "neutral", label: t.connectsFromInternet, line: client.subtitle, untouched: true };
+      return { ...base, tone: "neutral", label: t.connectsFromInternet, line: clientText(client.subtitle, ct), untouched: true };
     }
     return { ...base, tone: "warn", label: t.needsSignIn, line: t.turnOnSignInFirst };
   }
   const how = client.kind === "download" ? t.oneClickDownload
-    : client.desktopSetup ? t.onPrivateNetwork : capitalize(client.estimate);
+    : client.desktopSetup ? t.onPrivateNetwork : capitalize(clientText(client.estimate, ct));
   const signedIn = signedInAt(client, signIns);
   if (lastUsed) {
     return { tone: "ok", label: t.connected, line: t.lastRequest(timeAgo(lastUsed, undefined, locale)), how, untouched: false, lastUsed, signedInAt: signedIn };
@@ -261,7 +260,7 @@ function DesktopCard({
           </Button>
         </div>
         {lastUsed ? (
-          <p className="t-sm" title={exactTime(lastUsed)}>
+          <p className="t-sm" title={exactTime(lastUsed, locale)}>
             {t.connectedLastRequest(timeAgo(lastUsed, undefined, locale))}
           </p>
         ) : keys.length > 0 ? (
@@ -322,24 +321,25 @@ function CloudAppCard({
   const toast = useToast();
   const t = useMessages(clientsPageMessages);
   const locale = useLocale();
+  const ct = useMessages(clientMessages);
   const [profile, setProfile] = useState(profiles[0]?.path ?? "default");
   const toolSet = profiles.some((p) => p.path === profile) ? profile : (profiles[0]?.path ?? "default");
-  const connect = issuer ? client.oauthConnect?.(issuer, toolSet) : undefined;
-  const note = client.planNote;
+  const connect = issuer ? client.oauthConnect?.(issuer, toolSet, ct) : undefined;
+  const note = clientText(client.planNote, ct);
 
   return (
     <Card>
       <CardHeader
         title={t.connectApp(client.name)}
-        description={client.subtitle}
+        description={clientText(client.subtitle, ct)}
         actions={<StatusPill tone={status.tone}>{status.label}</StatusPill>}
       />
       <CardBody className="stack stack--4">
         {client.id === "chatgpt" ? (
           <div className="stack stack--2">
-            <p>{CHATGPT_DESKTOP_HINT}</p>
+            <p>{ct.chatgptDesktopHint}</p>
             <div>
-              <LinkButton to="/apps?app=codex">{CHATGPT_DESKTOP_LABEL}</LinkButton>
+              <LinkButton to="/apps?app=codex">{ct.chatgptDesktopLabel}</LinkButton>
             </div>
           </div>
         ) : null}
@@ -368,7 +368,7 @@ function CloudAppCard({
               </Button>
             </div>
             {/* Issue 734: the address ends in the tool set, not a memory's name. */}
-            <p className="t-sm t-muted">{CLIENT_TEXTS.toolSetAddress(toolSet)}</p>
+            <p className="t-sm t-muted">{ct.toolSetAddress(toolSet)}</p>
             {profiles.length > 1 ? (
               <Disclosure summary={t.advanced}>
                 <ToolSetPicker
@@ -419,6 +419,7 @@ function CloudAppCard({
 export function Clients() {
   const t = useMessages(clientsPageMessages);
   const locale = useLocale();
+  const ct = useMessages(clientMessages);
   const [params, setParams] = useSearchParams();
   const [mode, setMode] = useState<HubMode | null>(null);
   // SPEC-205 #3: the address cloud apps sign in through, once Cloud or
@@ -653,7 +654,7 @@ export function Clients() {
                                 {monogram(client)}
                               </span>
                               <span className="table__name">
-                                {client.kind === "guided" ? client.desktopSetup?.label ?? client.name : client.name}
+                                {client.kind === "guided" && client.desktopSetup ? clientText(client.desktopSetup.label, ct) : clientText(client.name, ct)}
                                 {/* On a phone the status shows under the name, so
                                     the row's button always fits. Assistive
                                     technology reads the Status cell instead. */}
@@ -665,11 +666,11 @@ export function Clients() {
                           </th>
                           <td className="table__secondary t-muted">{status.how}</td>
                           <td className="table__status">{state}</td>
-                          <td className="table__secondary t-meta" title={status.lastUsed ? exactTime(status.lastUsed) : undefined}>
+                          <td className="table__secondary t-meta" title={status.lastUsed ? exactTime(status.lastUsed, locale) : undefined}>
                             {status.lastUsed ? capitalize(timeAgo(status.lastUsed, undefined, locale)) : "–"}
                           </td>
                           <td className="table__action">
-                            <Button size="sm" onClick={() => open(client.id)} aria-label={t.rowAction(action, client.name)}>
+                            <Button size="sm" onClick={() => open(client.id)} aria-label={t.rowAction(action, clientText(client.name, ct))}>
                               {action}
                             </Button>
                           </td>
@@ -701,9 +702,9 @@ export function Clients() {
       <MemoryUseCard />
 
       {selected && selectedStatus ? (
-        <Dialog open onClose={close} size="side" title={selected.name} description={selectedStatus.how}>
+        <Dialog open onClose={close} size="side" title={clientText(selected.name, ct)} description={selectedStatus.how}>
           {/* Issue 734: when this app is the right one, as the setup's cards say it. */}
-          <p className="t-muted">{whenToUse(selected, cloudReady)}</p>
+          <p className="t-muted">{clientText(whenToUse(selected, cloudReady), ct)}</p>
           {keyStoreMissing && selected.kind !== "notYet" ? (
             <Callout tone="neutral" title={t.noKeysTitle}>
               {t.noKeysBody(selected.name)}

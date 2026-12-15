@@ -126,7 +126,7 @@ function SessionRow({ session, onRemoved }: { session: SessionRecord; onRemoved:
         {session.platform || t.unknownApp}
         {session.model ? ` · ${session.model}` : ""}
       </td>
-      <td className="table__secondary t-meta" title={exactTime(seen)}>
+      <td className="table__secondary t-meta" title={exactTime(seen, locale)}>
         {timeAgo(seen, undefined, locale)}
       </td>
       <td className="table__status">

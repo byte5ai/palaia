@@ -46,7 +46,7 @@ import { parseCapture } from "../lib/capture";
 import { splitNoteLinks } from "../lib/noteLinks";
 import { isGeneratedDescription } from "../lib/description";
 import { exactTime, shortDateTime } from "../lib/format";
-import { useMessages } from "../lib/i18n";
+import { type Locale, useLocale, useMessages } from "../lib/i18n";
 import { SEARCH_DEBOUNCE_MS, useDebouncedValue } from "../lib/useDebouncedValue";
 import { SearchIcon, VaultsIcon } from "../shell/icons";
 import "./memories.css";
@@ -129,16 +129,20 @@ const HISTORY_KIND: Record<string, HistoryKind> = {
  * is the person in the dashboard, "palaia" is palaia itself. The raw
  * subject and commit id stay in the tooltip.
  */
-function describeCommit(commit: CommitSummary, t: ExplorerText): { text: string; title: string } {
+function describeCommit(
+  commit: CommitSummary,
+  t: ExplorerText,
+  locale: Locale,
+): { text: string; title: string } {
   const subject = commit.subject.split("\n")[0] ?? "";
   const summary = subject.includes(": ") ? subject.slice(subject.lastIndexOf(": ") + 2) : subject;
   const kind = HISTORY_KIND[summary.split(" ")[0]?.toLowerCase() ?? ""] ?? "saved";
   const author = commit.author_name?.trim() ?? "";
   const who = author === "human" ? null : author === "palaia" || author === "" ? "palaia" : author;
-  const when = commit.committed_at ? shortDateTime(commit.committed_at) : "";
+  const when = commit.committed_at ? shortDateTime(commit.committed_at, undefined, locale) : "";
   return {
     text: t.history(kind, who, when),
-    title: [subject, commit.sha.slice(0, 7), commit.committed_at ? exactTime(commit.committed_at) : ""]
+    title: [subject, commit.sha.slice(0, 7), commit.committed_at ? exactTime(commit.committed_at, locale) : ""]
       .filter(Boolean)
       .join(" · "),
   };
@@ -794,6 +798,7 @@ function NotePane({
   onSelect: (permalink: string) => void;
 }) {
   const t = useMessages(explorerMessages);
+  const locale = useLocale();
   const [note, setNote] = useState<NoteRecord | null>(null);
   const [noteError, setNoteError] = useState<string | null>(null);
   const [graph, setGraph] = useState<LocalGraph | null>(null);
@@ -908,8 +913,8 @@ function NotePane({
                 </span>
               ))}
               {note.modified ? (
-                <span className="t-meta" title={exactTime(note.modified)}>
-                  {t.updated(shortDateTime(note.modified))}
+                <span className="t-meta" title={exactTime(note.modified, locale)}>
+                  {t.updated(shortDateTime(note.modified, undefined, locale))}
                 </span>
               ) : null}
             </div>
@@ -948,8 +953,8 @@ function NotePane({
                 <dt>{t.fieldTags}</dt>
                 <dd>{note.tags.join(", ") || "—"}</dd>
                 <dt>{t.fieldCreated}</dt>
-                <dd title={note.created ? exactTime(note.created) : undefined}>
-                  {note.created ? shortDateTime(note.created) || note.created : "—"}
+                <dd title={note.created ? exactTime(note.created, locale) : undefined}>
+                  {note.created ? shortDateTime(note.created, undefined, locale) || note.created : "—"}
                 </dd>
                 <dt>{t.fieldPath}</dt>
                 <dd className="t-mono">{note.permalink}</dd>
@@ -990,7 +995,7 @@ function NotePane({
             ) : (
               <ul className="memories-history">
                 {commits.slice(0, 5).map((commit) => {
-                  const line = describeCommit(commit, t);
+                  const line = describeCommit(commit, t, locale);
                   return (
                     <li key={commit.sha} title={line.title}>
                       {line.text}

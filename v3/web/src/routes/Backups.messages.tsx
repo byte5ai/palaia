@@ -26,12 +26,6 @@ export const backupsMessages = defineMessages("backups", {
     ranBackup: (name: string, artifact: string) => `Backed up into ${name}: ${artifact}`,
 
     // Relative times (the page's own words; `formatRelative` is English only).
-    relLess: "less than a minute",
-    relMin: (n: number) => `${n} min`,
-    relHour: (n: number) => `${n} h`,
-    relDay: (n: number) => `${n} d`,
-    relFuture: (amount: string) => `in ${amount}`,
-    relPast: (amount: string) => `${amount} ago`,
 
     // Sizes and intervals
     bytes: (n: number) => `${n} bytes`,
@@ -220,12 +214,6 @@ export const backupsMessages = defineMessages("backups", {
       "Automatische Backups und Kopien nach Git richtest du hier ebenfalls ein, sobald die Dashboard-Anmeldung eingeschaltet ist.",
     ranBackup: (name: string, artifact: string) => `In ${name} gesichert: ${artifact}`,
 
-    relLess: "weniger als einer Minute",
-    relMin: (n: number) => `${n} Min.`,
-    relHour: (n: number) => `${n} Std.`,
-    relDay: (n: number) => `${n} ${n === 1 ? "Tag" : "Tagen"}`,
-    relFuture: (amount: string) => `in ${amount}`,
-    relPast: (amount: string) => `vor ${amount}`,
 
     bytes: (n: number) => `${n} Bytes`,
     kb: (n: string) => `${n} KB`,
@@ -415,12 +403,6 @@ export const backupsMessages = defineMessages("backups", {
       "Las copias de seguridad automáticas y las copias a Git también se configuran aquí, cuando el inicio de sesión del panel esté activado.",
     ranBackup: (name: string, artifact: string) => `Copia guardada en ${name}: ${artifact}`,
 
-    relLess: "menos de un minuto",
-    relMin: (n: number) => `${n} min`,
-    relHour: (n: number) => `${n} h`,
-    relDay: (n: number) => `${n} d`,
-    relFuture: (amount: string) => `dentro de ${amount}`,
-    relPast: (amount: string) => `hace ${amount}`,
 
     bytes: (n: number) => `${n} bytes`,
     kb: (n: string) => `${n} KB`,
@@ -610,12 +592,6 @@ export const backupsMessages = defineMessages("backups", {
       "Les sauvegardes automatiques et les copies vers Git se configurent aussi ici, une fois la connexion au tableau de bord activée.",
     ranBackup: (name: string, artifact: string) => `Sauvegarde faite dans ${name} : ${artifact}`,
 
-    relLess: "moins d'une minute",
-    relMin: (n: number) => `${n} min`,
-    relHour: (n: number) => `${n} h`,
-    relDay: (n: number) => `${n} j`,
-    relFuture: (amount: string) => `dans ${amount}`,
-    relPast: (amount: string) => `il y a ${amount}`,
 
     bytes: (n: number) => `${n} octets`,
     kb: (n: string) => `${n} Ko`,
@@ -807,12 +783,6 @@ export const backupsMessages = defineMessages("backups", {
       "I backup automatici e le copie su Git si configurano anche qui, quando l'accesso al dashboard è attivo.",
     ranBackup: (name: string, artifact: string) => `Backup salvato in ${name}: ${artifact}`,
 
-    relLess: "meno di un minuto",
-    relMin: (n: number) => `${n} min`,
-    relHour: (n: number) => `${n} h`,
-    relDay: (n: number) => `${n} g`,
-    relFuture: (amount: string) => `tra ${amount}`,
-    relPast: (amount: string) => `${amount} fa`,
 
     bytes: (n: number) => `${n} byte`,
     kb: (n: string) => `${n} KB`,
