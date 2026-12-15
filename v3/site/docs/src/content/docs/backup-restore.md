@@ -261,6 +261,10 @@ one way, from palaia to the repository: palaia never takes changes from it.
   repository, or a branch only this memory writes to.
 - **Stop copying** forgets the address and deletes the token. What was
   already copied stays in your repository.
+- **A token saved with rc15 or rc16** that an outside server or a Telegram
+  bot is set up with as well is used for neither until you say whose it is:
+  the memory's row under **Copy notes to Git** asks, with **It's this
+  copy's** and **It's the tool's**.
 
 ## Restore
 
@@ -307,7 +311,10 @@ docker run --rm -it \
 ```
 
 `--replace` deletes palaia's current data first, and only after the
-password was accepted: a wrong password changes nothing. Then start palaia
+password was accepted: a wrong password changes nothing. If the restore is
+stopped while it replaces the data (killed, or a power cut), the next
+restore or the next start of palaia finishes it, so the folder holds either
+the old data or the whole backup, never a mix. Then start palaia
 again the way you installed it: `curl -fsSL https://get.palaia.ai | sh` for
 the installer, the `docker run -d …` command below for the one-line
 install, or `docker compose up -d` for the compose file. With the compose

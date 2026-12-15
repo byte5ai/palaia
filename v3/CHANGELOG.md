@@ -10,7 +10,18 @@ ADRs, phase-gate records, SPEC index docs, CI and release plumbing) are left
 out on purpose; they moved the project forward but nothing in them is a
 capability a user would notice.
 
-## Unreleased
+## 3.0.0-rc17 — 2026-12-15 (release candidate)
+
+Sign in to tools on the internet that ask for your account instead of a
+key: palaia registers itself with each service, with no palaia service in
+between, keeps the sign-in encrypted and renews it. Research X and publish
+posts you approve with the new X add-on. palaia's own files now change all
+at once or not at all, so a crash, a full disk or a power cut in the middle
+of an add-on install or update, a restore, a fresh start, an import or a
+change to a tool set leaves the old state or the whole new one, never a mix.
+Plus about 70 fixes from the rc16 reviews, for credentials, devices, imports,
+install and update, backups and add-ons. Still a pre-release — the `:beta`
+channel.
 
 ### Add-ons
 
@@ -43,6 +54,16 @@ capability a user would notice.
   palaia asks the running add-on instead of today's listing. (#966)
 - **An old registry entry is reported once.** Browse leaves it out and the
   log names it once instead of on every visit. (#913)
+- **An install or update cut off halfway is finished or undone at the
+  next start.** palaia notes what it is about to start before it starts
+  it: an install a restart cut off leaves no add-on running that palaia
+  does not know about, and an update is completed only if exactly the new
+  version runs. An add-on whose running version palaia did not approve is
+  not connected, with a message saying what to do. (#994)
+- **A read error never empties the list of installed add-ons.** (#995)
+- **A failed install keeps an add-on's earlier data.** (#996)
+- **An add-on never takes over a stored key of something else**, such as
+  a Telegram bot's token. (#997)
 
 ### Credentials
 
@@ -57,6 +78,9 @@ capability a user would notice.
 - **Two Higgsfield keys on one computer work with both Higgsfield
   libraries.** palaia tells them apart from what the JavaScript library
   sends too. (#937)
+- **Saving who may use a key works after a computer signed out.** A
+  Credentials page opened before a computer was signed out no longer fails
+  to save; the signed-out computer is simply left out. (#953)
 - **Fixed:** an answer whose length looked like a short numeric key broke
   off (#955); a request could pass on headers meant only for its way to
   palaia, and AI apps could use unusual request methods (#938); a path rule
@@ -69,6 +93,41 @@ capability a user would notice.
   address, removing it or uninstalling it ends your sign-in there, so it
   needs you signed in to the dashboard too. Tools without a sign-in work as
   before. (#1044)
+- **Fixed:** without dashboard sign-in, a malformed request to an owner-only
+  page was answered "invalid" instead of "not allowed". (#954)
+
+### Devices and the `palaia` command
+
+- **A computer's sign-in link always leads to your own dashboard.** palaia
+  builds it only from an address you opened the dashboard at yourself, never
+  from what the computer sent; when it knows none, the computer tells you to
+  confirm the code under Settings › Devices. (#940)
+- **One network can no longer block everyone else's sign-ins.** At most
+  three sign-ins from one network wait at a time. (#935)
+- **The "Add a device" lines are safe to paste whatever your address
+  contains.** The address is quoted for the shell. (#941)
+- **`palaia signout` no longer says "signed out" while your hub still
+  accepts the key.** If it cannot read the key (a locked keychain) or reach
+  your hub, nothing changes and it tells you what to do; after removing
+  the computer in the dashboard, `palaia signout --local` forgets the
+  sign-in on the computer. (#934)
+- **A credential cannot take over a variable palaia needs.** Names such as
+  `SSL_CERT_FILE` or `CURL_HOME` are refused for a credential, and
+  `palaia run` leaves them alone. (#942)
+- **The `palaia` command never changes a folder its settings folder only
+  points to.** When palaia's settings folder on a computer is a link to
+  another folder, `palaia status`, sign-in and sign-out stop with a message
+  instead of making that other folder private or removing files from it,
+  on Windows too. (#993)
+- **A sign-in or a new device certificate cut off midway keeps the old
+  one.** The device's key, certificate and host list are saved as one: a
+  crash or power cut while they change leaves the certificate your system
+  already trusts, or the whole new one, never a mix that made the next run
+  create yet another certificate to trust. A file a cut-off save left
+  behind is removed later. (#981)
+- **Fixed:** a refused request's message showed the full address including
+  a signed query (#939); a sign-in folder with something unexpected in it
+  had its permissions changed even though palaia then stopped (#979).
 
 ### Import
 
@@ -130,7 +189,6 @@ capability a user would notice.
 - **The Apple Notes export script stops on a failed write** and refuses a
   folder that holds an earlier export, with the command to run instead.
   (#906, #927)
-
 - **Imports survive a power cut and a damaged job.** The files of an
   import batch reach the disk before palaia counts the batch, so a power
   cut right after can no longer leave them empty; a read error on a
@@ -138,7 +196,6 @@ capability a user would notice.
   files' times; and one damaged import job no longer stops palaia from
   starting — it is set aside with a message saying what to do. (#998,
   #999, #1000)
-
 
 ### Install and update
 
@@ -154,50 +211,6 @@ capability a user would notice.
 - **Firewall rules loaded by hand count.** The check no longer calls a
   server new when firewall rules are in effect that neither ufw, Docker nor
   Tailscale set, or when nftables runs without starting at boot. (#932)
-- **A restore cut off midway is finished, never left half done.** A
-  `palaia restore --replace` that is killed or loses power while it moves
-  files keeps a journal; the next restore or start of palaia completes it,
-  so the folder holds the old data or the whole backup, never a mix. (#981)
-- **A fresh start cut off midway leaves nothing behind.** The half-written
-  backup folder of a fresh start (`PALAIA_FRESH=1`) that was killed is
-  removed when the installer runs again. (#981)
-- **Firewall rules of the older iptables count.** The check asked the
-  kernel's list of their tables for its size, which is always zero, and so
-  never looked at them. (#1050)
-
-### Memory & search
-
-- **A note too large to read back is refused.** A write whose frontmatter
-  palaia could not read back (over 256 KB or nested too deep) is refused
-  with a fix instead of being confirmed and then shown as broken. (#928)
-- **A note stays readable after an edit.** An edit, a rename or a new
-  permalink that would make a note's frontmatter too large or too deep to
-  read back is refused the same way, so the note stays as it was. (#881)
-
-### Credentials and devices
-
-- **Saving who may use a key works after a computer signed out.** A
-  Credentials page opened before a computer was signed out no longer fails
-  to save; the signed-out computer is simply left out. (#953)
-- **Fixed:** without dashboard sign-in, a malformed request to an owner-only
-  page was answered "invalid" instead of "not allowed". (#954)
-
-### The `palaia` command
-
-- **`palaia signout` no longer says "signed out" while your hub still
-  accepts the key.** If it cannot read the key (a locked keychain) or reach
-  your hub, nothing changes and it tells you what to do; after removing
-  the computer in the dashboard, `palaia signout --local` forgets the
-  sign-in on the computer. (#934)
-- **A credential cannot take over a variable palaia needs.** Names such as
-  `SSL_CERT_FILE` or `CURL_HOME` are refused for a credential, and
-  `palaia run` leaves them alone. (#942)
-- **Fixed:** a refused request's message showed the full address including
-  a signed query (#939); a sign-in folder with something unexpected in it
-  had its permissions changed even though palaia then stopped (#979).
-
-### Updates
-
 - **A failed download no longer takes palaia down.** The update command for
   a Docker install removes the old palaia only once the new version is
   downloaded; with Docker Desktop the download is a step of its own. (#881)
@@ -227,42 +240,13 @@ capability a user would notice.
 - **A first sign-in made while a backup runs stops that backup.** Without
   a backup password, palaia checks what goes into the archive and stops
   instead of writing the sign-in unencrypted. (#1044)
-
-### Add-ons (installing and updating)
-
-- **An install or update cut off halfway is finished or undone at the
-  next start.** palaia notes what it is about to start before it starts
-  it: an install a restart cut off leaves no add-on running that palaia
-  does not know about, and an update is completed only if exactly the new
-  version runs. An add-on whose running version palaia did not approve is
-  not connected, with a message saying what to do. (#994)
-- **A read error never empties the list of installed add-ons.** (#995)
-- **A failed install keeps an add-on's earlier data.** (#996)
-- **An add-on never takes over a stored key of something else**, such as
-  a Telegram bot's token. (#997)
-- **A save a restart cut off leaves nothing behind.** A half-written copy
-  of `config.yaml` or of the list of installed add-ons is removed at the
-  next start, and a backup whose archive is complete no longer reports a
-  failure only because a leftover could not be removed. (#981)
-
-
-### Devices
-
-- **The `palaia` command never changes a folder its settings folder only
-  points to.** When palaia's settings folder on a computer is a link to
-  another folder, `palaia status`, sign-in and sign-out stop with a message
-  instead of making that other folder private or removing files from it,
-  on Windows too. (#993)
-- **A sign-in or a new device certificate cut off midway keeps the old
-  one.** The device's key, certificate and host list are saved as one: a
-  crash or power cut while they change leaves the certificate your system
-  already trusts, or the whole new one, never a mix that made the next run
-  create yet another certificate to trust. A file a cut-off save left
-  behind is removed later. (#981)
-
-
-### Fixed
-
+- **A restore cut off midway is finished, never left half done.** A
+  `palaia restore --replace` that is killed or loses power while it moves
+  files keeps a journal; the next restore or start of palaia completes it,
+  so the folder holds the old data or the whole backup, never a mix. (#981)
+- **A fresh start cut off midway leaves nothing behind.** The half-written
+  backup folder of a fresh start (`PALAIA_FRESH=1`) that was killed is
+  removed when the installer runs again. (#981)
 - **Starting fresh never loses data or leaves palaia stopped.** If palaia
   is started again while `PALAIA_FRESH=1` works, its data is no longer
   deleted; a backup from the same second is never replaced or removed; and
@@ -272,6 +256,7 @@ capability a user would notice.
   in palaia's data, and a backup's check now refuses what a restore could
   not unpack. (#952, #963, #977, #982, #983, #984, #985)
 
+### Tool sets, rights and settings
 
 - **Tool sets change all at once or not at all.** Creating, changing or
   deleting a tool set, and adding a memory, now saves `config.yaml`, the
@@ -295,34 +280,10 @@ capability a user would notice.
   before then stay granted where palaia can tell it is the same tool set,
   and the start-up messages name the ones to grant again. (#964, #970,
   #988, #989, #1001)
-
-
-### Fixed
-
-- **Tool sets change all at once or not at all.** Creating, changing or
-  deleting a tool set, and adding a memory, now saves `config.yaml`, the
-  record of which tool set is which, the tool set's address and what an
-  AI app may be granted together: if the disk is full, palaia is stopped
-  or the power goes in between, the tool set stays exactly as it was. A
-  deleted tool set no longer comes back under a new identity after a
-  restart, two people creating the same tool set at once no longer take
-  each other's sign-in away, and a memory whose setup failed no longer
-  stays half registered. A damaged record of tool sets is recognised in
-  more cases and closes every connection with a message saying what to
-  do. (#990, #991, #992, #1002, #1003, #1004)
-
-
-
-### Devices
-
-- **A computer's sign-in link always leads to your own dashboard.** palaia
-  builds it only from an address you opened the dashboard at yourself, never
-  from what the computer sent; when it knows none, the computer tells you to
-  confirm the code under Settings › Devices. (#940)
-- **One network can no longer block everyone else's sign-ins.** At most
-  three sign-ins from one network wait at a time. (#935)
-- **The "Add a device" lines are safe to paste whatever your address
-  contains.** The address is quoted for the shell. (#941)
+- **A save a restart cut off leaves nothing behind.** A half-written copy
+  of `config.yaml` or of the list of installed add-ons is removed at the
+  next start, and a backup whose archive is complete no longer reports a
+  failure only because a leftover could not be removed. (#981)
 
 ### AI apps
 
@@ -330,6 +291,15 @@ capability a user would notice.
   desktop / Codex › Codex CLI now says to add the `export PALAIA_TOKEN`
   line to your shell's startup file, since Codex reads it at every start.
   (#1053)
+
+### Memory & search
+
+- **A note too large to read back is refused.** A write whose frontmatter
+  palaia could not read back (over 256 KB or nested too deep) is refused
+  with a fix instead of being confirmed and then shown as broken. (#928)
+- **A note stays readable after an edit.** An edit, a rename or a new
+  permalink that would make a note's frontmatter too large or too deep to
+  read back is refused the same way, so the note stays as it was. (#881)
 
 ## 3.0.0-rc16 — 2026-12-12 (release candidate)
 

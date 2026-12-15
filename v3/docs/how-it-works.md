@@ -8,7 +8,7 @@ to understand it before they trust it.
 ## What you get, in detail
 
 Grouped by what it does for you, not by what module it lives in. Every item below
-ships in `3.0.0-rc16` unless it says it is planned; the full list is in
+ships in `3.0.0-rc17` unless it says it is planned; the full list is in
 [`CHANGELOG.md`](../CHANGELOG.md).
 
 ### Memory that outlives the session
@@ -119,7 +119,12 @@ ships in `3.0.0-rc16` unless it says it is planned; the full list is in
   file. It does not list servers from the public MCP registry (owner decision
   2026-12-12: tens of thousands of entries nobody can find their way through,
   most of them not worth installing); one of those can still be added by hand.
-  A curated add-on index from palaia is planned
+  A tool that asks for your account instead of a key is signed in to once from
+  the dashboard: palaia registers itself with the service, with no palaia service
+  in between, keeps the sign-in encrypted and renews it
+  ([tools you sign in to](../site/docs/src/content/docs/marketplace.md#tools-you-sign-in-to)).
+  A reviewed add-on list your server is set up to follow is shown next to
+  palaia's own add-ons. A curated add-on index from palaia is planned
   ([#409](https://github.com/byte5ai/palaia/issues/409)), and so are more of
   palaia's own add-ons ([#512](https://github.com/byte5ai/palaia/issues/512)).
 - **A browser for your AI.** palaia's first own add-on, in the bundled catalog: a
@@ -208,6 +213,12 @@ ships in `3.0.0-rc16` unless it says it is planned; the full list is in
   `palaia backup`, is encrypted with it; a copied file is useless without it.
   `palaia restore` (or the free `age` tool) opens it
   ([backup & restore](backup-restore.md)).
+- **Crash-safe state.** palaia's own files (settings, tool sets, installed
+  add-ons, import jobs, the git copy of a memory, a computer's sign-in) change all
+  at once or not at all. A change that a crash, a full disk or a power cut stops
+  halfway is undone or finished at the next start, and a restore or fresh start
+  cut off midway never leaves a mix of old and new data. A damaged state file is
+  left alone and named, with what to do.
 - **A health check for the whole hub.** `palaia doctor` checks memories,
   search, connected tools, configuration and storage, says what to do about each
   finding, and with `--fix` performs the repairs that cannot lose anything.
@@ -285,7 +296,10 @@ The parts worth knowing before you read code:
 - **Files are the source of truth.** The vault is plain Markdown + YAML frontmatter
   in a git repository. Writes go to disk synchronously; there is no
   accepted-but-not-yet-persisted state. Crash safety comes from git and atomic
-  writes, not from a custom WAL.
+  writes, not from a custom WAL. palaia's own state files (settings, tool sets,
+  installed add-ons, jobs) change through one mechanism: written aside, checked,
+  put in place, and a change of several files undone as a whole from a short
+  journal if it was cut off ([SPEC-707](../specs/SPEC-707-crash-safe-state.md)).
 - **The database is derived, and disposable.** A per-vault SQLite index (full-text +
   `sqlite-vec` vectors) is rebuilt from the vault on every start. Delete it and
   nothing is lost. A known trade-off is documented rather than hidden: metadata
