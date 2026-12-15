@@ -45,7 +45,6 @@ imported: the generated folder summaries, ``soul.md``/``identity.md``
 
 from __future__ import annotations
 
-import json
 import re
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -62,7 +61,7 @@ from .api_export import (
     title_of,
     without_none,
 )
-from .items import SourceItem
+from .items import SourceItem, parse_json
 from .markdown import LinkIndex, LinkTarget, rewrite_links
 from .models import ImportOptions, MappedNote, SkippedItem
 
@@ -269,7 +268,7 @@ def _split(text: str) -> tuple[str, dict[str, Any]]:
     if opening is None:
         return text, {}
     try:
-        fields = json.loads(text[opening.end() : close])
+        fields = parse_json(text[opening.end() : close])
     except ValueError:
         return text, {}
     return text[: opening.start()].rstrip(), fields if isinstance(fields, dict) else {}

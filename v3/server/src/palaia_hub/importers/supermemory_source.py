@@ -27,7 +27,7 @@ note``: a note under ``<namespace>/``); an older version of a memory chain
 from __future__ import annotations
 
 from collections.abc import Iterator, Mapping, Sequence
-from typing import Any
+from typing import Any, TypeGuard
 
 from .api_export import (
     OPTION_EXPIRED,
@@ -57,17 +57,23 @@ FORGOTTEN_REASON = (
 )
 
 
-def _memories(document: Any) -> list[Mapping[str, Any]] | None:
+def _memories(document: Any) -> list[Any] | None:
+    """The page's memories as it lists them: an entry that is no memory
+    keeps its place, to be reported by its index (rc16 review, #905)."""
     if not isinstance(document, dict) or not isinstance(document.get("pagination"), dict):
         return None
     memories = document.get("memories")
     if not isinstance(memories, list):
         return None
-    return [entry for entry in memories if isinstance(entry, dict)]
+    return memories
 
 
-def _is_memory(entry: Mapping[str, Any]) -> bool:
-    return is_text(entry.get("id")) and isinstance(entry.get("memory"), str)
+def _is_memory(entry: Any) -> TypeGuard[Mapping[str, Any]]:
+    return (
+        isinstance(entry, dict)
+        and is_text(entry.get("id"))
+        and isinstance(entry.get("memory"), str)
+    )
 
 
 class SupermemorySource:

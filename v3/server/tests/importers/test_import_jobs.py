@@ -33,6 +33,7 @@ from palaia_hub.importers.jobs import (
     InsufficientDiskError,
     _Journal,
 )
+from palaia_hub.state import fs as state_fs
 from palaia_hub.vault import VaultEngine
 
 pytestmark = pytest.mark.anyio
@@ -1086,7 +1087,7 @@ async def test_a_batch_cut_off_at_any_step_leaves_the_files_and_records_taken_be
         ]
     )
     if step == "copy":
-        original = shutil.copyfileobj
+        original = state_fs.write_new_from
         copies = 0
 
         def copy(*args: Any, **kwargs: Any) -> Any:
@@ -1096,7 +1097,7 @@ async def test_a_batch_cut_off_at_any_step_leaves_the_files_and_records_taken_be
                 raise OSError(errno.ENOSPC, "No space left on device")
             return original(*args, **kwargs)
 
-        monkeypatch.setattr(shutil, "copyfileobj", copy)
+        monkeypatch.setattr(state_fs, "write_new_from", copy)
     elif step == "record":
         _fail_once(monkeypatch, "batch.json")
     else:

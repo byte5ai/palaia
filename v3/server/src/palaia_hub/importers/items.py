@@ -46,6 +46,7 @@ memory.
 from __future__ import annotations
 
 import io
+import json
 import os
 import stat
 import struct
@@ -55,7 +56,7 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
-from typing import BinaryIO
+from typing import Any, BinaryIO
 
 from .models import SkippedItem
 
@@ -350,6 +351,32 @@ def _non_text_reason(path: str) -> str:
     return UNDECODABLE_REASON if suffix in TEXT_SUFFIXES else ATTACHMENT_REASON
 
 
+#: How deep an export's JSON may nest. Real exports stay far below (a Roam
+#: graph's deepest outline, a Letta agent file); a document nested deeper is
+#: refused before a reader walks it (rc16 review, issue #905).
+MAX_JSON_DEPTH = 256
+
+
+def parse_json(text: str) -> Any:
+    """``json.loads(text)``, refusing a document nested deeper than
+    :data:`MAX_JSON_DEPTH` with the same ``ValueError`` as malformed JSON:
+    a small file nested thousands of levels deep otherwise ends the import
+    with a ``RecursionError``."""
+    too_deep = f"JSON nested deeper than {MAX_JSON_DEPTH} levels"
+    try:
+        document = json.loads(text)
+    except RecursionError:
+        raise ValueError(too_deep) from None
+    stack: list[tuple[Any, int]] = [(document, 1)]
+    while stack:
+        value, depth = stack.pop()
+        if depth > MAX_JSON_DEPTH:
+            raise ValueError(too_deep)
+        children = value.values() if isinstance(value, dict) else value
+        stack.extend((child, depth + 1) for child in children if isinstance(child, (dict, list)))
+    return document
+
+
 def make_item(
     path: str,
     content: bytes,
@@ -630,10 +657,12 @@ def items_from_zip(
         count = 0
         for relative, info in entries:
             path = relative[len(prefix) :] if prefix else relative
-            if wants is not None and not wants(path):
-                continue
+            # Counted before the source's filter: an entry it leaves out is
+            # still looked at and listed (rc16 review, issue #880).
             count += 1
             _check_count(count, limits)
+            if wants is not None and not wants(path):
+                continue
             if _zip_is_symlink(info):
                 result.skipped.append(SkippedItem(path, SYMLINK_REASON))
                 continue
@@ -652,7 +681,7 @@ def items_from_zip(
                 result.skipped.append(SkippedItem(path, binary))
                 continue
             content, inflated, error = _inflate(archive, info, limits.max_item_bytes)
-            total += inflated
+            total += _charged(info, inflated, limits.max_item_bytes, failed=error is not None)
             _check_total(total, limits)
             if error is not None:
                 # A damaged entry (bad CRC, sizes that do not match), an
@@ -728,10 +757,11 @@ def extract_zip(
         count = 0
         for relative, info in entries:
             path = relative[len(prefix) :] if prefix else relative
-            if wants is not None and not wants(path):
-                continue
+            # Counted before the source's filter (see items_from_zip).
             count += 1
             _check_count(count, limits)
+            if wants is not None and not wants(path):
+                continue
             streamable = PurePosixPath(path).suffix.lower() in STREAM_SUFFIXES
             cap = (
                 max(limits.max_stream_bytes, limits.max_item_bytes)
@@ -775,7 +805,8 @@ def extract_zip(
                         inflated += len(chunk)
             except _ZIP_READ_ERRORS as exc:
                 error = exc
-            total += inflated
+            total += _charged(info, inflated, cap, failed=error is not None)
+            _check_total(total, limits)
             if error is not None or inflated > cap:
                 target.unlink(missing_ok=True)
                 skipped.append(
@@ -856,6 +887,17 @@ def _inflate(
     return b"".join(chunks), inflated, None
 
 
+def _charged(info: zipfile.ZipInfo, inflated: int, cap: int, *, failed: bool) -> int:
+    """The bytes an entry counts against the size cap: what it inflated, and
+    for a read that failed (a bad CRC raises before the last piece is
+    returned) as much as it can have inflated: zipfile never returns more
+    than the entry's declared size, and the loaders read at most ``cap + 1``
+    bytes of it (rc16 review, issue #880)."""
+    if not failed:
+        return inflated
+    return max(inflated, min(info.file_size, cap + 1))
+
+
 def _zip_mtime(info: zipfile.ZipInfo) -> datetime | None:
     """The entry's mtime: exact from the extended-timestamp field when present.
 
@@ -914,6 +956,7 @@ def _size(count: int) -> str:
 
 
 __all__ = [
+    "MAX_JSON_DEPTH",
     "ATTACHMENT_REASON",
     "BATCH_LIMITS",
     "BINARY_SUFFIXES",
@@ -945,6 +988,7 @@ __all__ = [
     "items_from_zip",
     "make_item",
     "normalize_item_path",
+    "parse_json",
     "not_text_reason",
     "path_sort_key",
 ]

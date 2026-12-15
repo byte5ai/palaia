@@ -30,7 +30,6 @@ also as a tag; ``createdAt`` is its creation time.
 
 from __future__ import annotations
 
-import json
 import math
 import re
 from collections.abc import Iterator, Mapping, Sequence
@@ -39,7 +38,7 @@ from typing import Any
 from palaia_hub.vault import permalink as pl
 
 from .compose import build_item
-from .items import SourceItem
+from .items import SourceItem, parse_json
 from .markdown import stem
 from .models import ImportOptions, MappedNote, SkippedItem
 from .timestamps import source_times
@@ -68,7 +67,7 @@ _AGENT_RE = re.compile(r"[^A-Za-z0-9._-]")
 def _records(item: SourceItem) -> list[Any] | str:
     """The rows of one listing, or why the file is none."""
     try:
-        document = json.loads(item.text)
+        document = parse_json(item.text)
     except ValueError:
         return NOT_AN_EXPORT_REASON
     if isinstance(document, list):

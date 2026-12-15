@@ -122,6 +122,37 @@ async def test_without_an_export_date_the_files_time_is_the_export_day(tmp_path:
     assert (await service.preview(late, source="zep", vault="work")).items == []
 
 
+async def test_without_any_export_day_a_record_with_an_end_is_not_taken_as_current(
+    tmp_path: Path,
+) -> None:
+    """rc16 review (#905): with no export date and no file time, a fact that
+    ended in 2020 was imported as if it still held."""
+    service = await _service(tmp_path)
+    edge = _edge("e1", "Alex has a trial.", invalid_at="2020-01-01T00:00:00Z")
+    load = _items(("a.json", _zep(edge, _edge("e2", "Alex likes tea."))))
+    report = await service.preview(load, source="zep", vault="work")
+    assert len(report.items) == 1
+    reason = _skipped(report)["a.json#e1"]
+    assert "the day of the export is unknown" in reason and "--exported-at" in reason
+    asked = await service.preview(
+        load, source="zep", vault="work", options=ImportOptions(extra={"expired": "include"})
+    )
+    assert len(asked.items) == 2
+    dated = await service.preview(
+        load, source="zep", vault="work", options=ImportOptions(exported_at="2019-06-01")
+    )
+    assert len(dated.items) == 2
+
+
+async def test_honcho_is_detected_with_a_null_entry_before_its_conclusions() -> None:
+    """Issue #929: detection read ``level`` of every entry and crashed on ``null``."""
+    path = FIXTURES / "import-honcho" / "source" / "hermes" / "conclusions-001.json"
+    document = json.loads(path.read_text())
+    document["items"].insert(0, None)
+    load = _items(("hermes/conclusions-001.json", json.dumps(document)))
+    assert get_source("honcho").detect(load.items) == 100
+
+
 async def test_an_unknown_option_value_is_reported_and_the_default_kept(tmp_path: Path) -> None:
     service = await _service(tmp_path)
     options = ImportOptions(exported_at=EXPORTED, extra={"superseded": "yes", "episodes": "all"})
@@ -290,3 +321,61 @@ async def test_letta_blocks_can_go_to_the_inbox(tmp_path: Path) -> None:
         options=ImportOptions(destination="capture"),
     )
     assert report.items and all(i.permalink.startswith("inbox/letta-af-") for i in report.items)
+
+
+# ------------------------------------------------------------ damaged exports
+
+
+async def test_a_record_that_is_no_record_is_reported_by_its_place(tmp_path: Path) -> None:
+    """rc16 review (#905): an edge without uuid, a fact that is no text and a
+    Supermemory entry that is no object were dropped without a word."""
+    service = await _service(tmp_path)
+    graph = _zep(
+        _edge("e1", "Alex likes tea."),
+        {"fact": "No uuid."},
+        _edge("e3", 42),  # type: ignore[arg-type]
+        observations=5,
+    )
+    report = await service.preview(
+        _items(("alex.json", graph)),
+        source="zep",
+        vault="work",
+        options=ImportOptions(exported_at=EXPORTED),
+    )
+    reasons = _skipped(report)
+    assert "not a Zep record" in reasons["alex.json#edges/1"]
+    assert "not a Zep record" in reasons["alex.json#observations"]
+    assert "has no text" in reasons["alex.json#e3"]
+    assert len(report.items) == 1
+
+    page = json.loads(
+        next((FIXTURES / "import-supermemory" / "source").rglob("*.json")).read_text()
+    )
+    page["memories"].insert(0, 123)
+    report = await service.preview(
+        _items(("page.json", json.dumps(page))), source="supermemory", vault="work"
+    )
+    assert "not a Supermemory memory" in _skipped(report)["page.json#0"]
+
+
+@pytest.mark.parametrize("source", ["zep", "letta-af", "openclaw-intents", "honcho"])
+async def test_json_nested_too_deep_is_reported_not_a_crash(tmp_path: Path, source: str) -> None:
+    """rc16 review (#905): a 20 kB array nested 10,000 levels ended the import
+    with a RecursionError."""
+    service = await _service(tmp_path)
+    deep = "[" * 10_000 + "]" * 10_000
+    shallow_enough = json.dumps({"x": json.loads("[" * 300 + "]" * 300)})
+    report = await service.preview(
+        _items(("deep.json", deep), ("deep2.json", shallow_enough)), source=source, vault="work"
+    )
+    assert set(_skipped(report)) >= {"deep.json", "deep2.json"}
+
+
+async def test_a_letta_field_of_the_wrong_type_is_read_as_absent() -> None:
+    """rc16 review (#905): ``block_ids: 42`` raised a TypeError."""
+    raw = json.loads((FIXTURES / "import-letta-af" / "source" / "customer_service.af").read_text())
+    raw = json.loads(raw) if isinstance(raw, str) else raw  # written twice serialized
+    for agent in raw["agents"]:
+        agent.update(block_ids=42, memory_blocks=7, messages=3)
+    out = list(get_source("letta-af").map(_items(("a.af", json.dumps(raw))).items, ImportOptions()))
+    assert out  # the blocks come as shared blocks; nothing raised

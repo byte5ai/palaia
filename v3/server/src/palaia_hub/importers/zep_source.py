@@ -56,16 +56,20 @@ def _parse(item: SourceItem) -> GraphExport | str:
     user = document.get("user_id")
     graph_uuid = document.get("graph_uuid")
     graph = user if is_text(user) else graph_uuid if is_text(graph_uuid) else file_stem(item)
-    nodes = records_of(document.get("nodes"))
+    rejected: list[str] = []
+    nodes = records_of(document.get("nodes"), "nodes", rejected)
     return GraphExport(
         graph=str(graph),
-        edges=records_of(document.get("edges")),
+        edges=records_of(document.get("edges"), "edges", rejected),
         summaries=[
             (kind, record)
             for key, kind in _SUMMARY_KINDS
-            for record in records_of(document.get(key))
+            for record in (
+                nodes if key == "nodes" else records_of(document.get(key), key, rejected)
+            )
         ],
-        episodes=records_of(document.get("episodes")),
+        episodes=records_of(document.get("episodes"), "episodes", rejected),
+        rejected=rejected,
         node_names={
             str(node["uuid"]): str(node["name"]) for node in nodes if is_text(node.get("name"))
         },

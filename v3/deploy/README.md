@@ -647,10 +647,14 @@ pretend otherwise. What it does ship:
     `palaia-updater-setup`, which turns the button back on.
   - `docker`: `docker pull` of the offered tag, `docker rm -f palaia
     palaia-addons`, and the Quick start pair with that tag — the Linux
-    form, or the Docker Desktop one when `PALAIA_CLOUD_BIND` is not
-    `127.0.0.1`. `install.sh` sets `docker` only when it runs that pair as
-    written (name, port, volume and image).
-  - `compose`: `docker compose pull && docker compose up -d`.
+    form as one command chained with `&&`, so a failed download leaves the
+    running palaia alone; the Docker Desktop one (when `PALAIA_CLOUD_BIND`
+    is not `127.0.0.1`) as two steps, the download first, since Windows
+    PowerShell has no `&&`. `install.sh` sets `docker` only when it runs
+    that pair as written (name, port, volume and image).
+  - `compose`: a `sed -i.bak` that sets both palaia images in
+    `docker-compose.yml` to the offered tag, then `docker compose pull &&
+    docker compose up -d`.
   - App stores: the store's name; it updates palaia.
   - `unknown`: the update section of the install guide.
 - **`palaia update`** — the compose helper (deliverable #4): edits
