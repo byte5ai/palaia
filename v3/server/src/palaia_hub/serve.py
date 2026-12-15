@@ -98,6 +98,8 @@ from .telegram.runtime import TelegramRuntime
 from .telegram.service import TelegramService
 from .update_service import UpdateService
 from .upstream.monitor import UpstreamHealthMonitor
+from .upstream.oauth import UpstreamOAuth
+from .upstream.oauth_protocol import asks_for_sign_in
 from .upstream.secrets import SecretStore
 from .upstream.service import UpstreamService
 from .vault import EventBus as VaultEventBus
@@ -445,6 +447,9 @@ async def build_production_app(
         resolve_upstreams(config.gateway),
         secret_store=secret_store,
         publish=_upstream_event_hook(event_bus),
+        # SPEC-706: sign-ins to outside servers. The redirect address is the
+        # dashboard's own when it has an HTTPS one, read at every sign-in.
+        oauth=UpstreamOAuth(secret_store, https_base=lambda: dashboard_link_base(config)),
     )
 
     # Issue #439: the Telegram connector. Built here because it needs the
@@ -616,6 +621,8 @@ async def build_production_app(
         home=stash_home,
         config=config,
         publish=_publish_addon_event,
+        # SPEC-706: a remote that asks for a sign-in installs with one.
+        sign_in_check=asks_for_sign_in,
     )
 
     ai_tools_router = build_ai_tools_router(
