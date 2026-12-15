@@ -5862,6 +5862,9 @@ def check_member(tar: tarfile.TarFile, member: tarfile.TarInfo) -> None:
             raise ArchiveDamaged(
                 f"the archive holds {member.name} below {above}, which it holds as a file"
             )
+        # Unpacking the member makes every folder above it (#1049): a file
+        # of that name after it can no longer be unpacked.
+        kinds.setdefault(above, True)
     earlier = kinds.get(name)
     if earlier is not None and earlier != member.isdir():
         raise ArchiveDamaged(f"the archive holds {member.name} as a file and as a folder")
