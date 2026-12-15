@@ -20,6 +20,7 @@ import platform
 import shutil
 import stat
 import subprocess
+import sys
 import threading
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -36,6 +37,8 @@ from palaia_hub.devices.install import (
     render_install_ps1,
     render_install_sh,
     sh_quote,
+    unix_line,
+    windows_line,
 )
 
 from .conftest import DeviceHub
@@ -287,3 +290,69 @@ def test_powershell_quoting_cannot_be_broken_out_of() -> None:
 
 def test_shell_quoting_cannot_be_broken_out_of() -> None:
     assert sh_quote("a'b") == "'a'\\''b'"
+
+
+# ------------------------------------------------- the "Add a device" lines (#941)
+
+HOSTILE_ADDRESSES = [
+    "http://hub.example/$(touch PWNED)",
+    "http://hub.example/`touch PWNED`",
+    "http://hub.example/; touch PWNED; #",
+    "http://hub.example/'; touch PWNED; '",
+    "http://hub.example/a b|touch PWNED",
+    "http://hub.example/‘; touch PWNED; ’",
+    "http://hub.example/‚$(touch PWNED)‛",
+]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="runs the line under a POSIX sh")
+@pytest.mark.parametrize("address", HOSTILE_ADDRESSES)
+def test_the_unix_line_keeps_a_hostile_address_one_word(address: str, tmp_path: Path) -> None:
+    """The copied line, run by sh: curl gets the address as one argument, nothing else runs."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    seen = tmp_path / "curl-args"
+    fake_curl = bin_dir / "curl"
+    fake_curl.write_text(f'#!/bin/sh\nfor a in "$@"; do printf "%s\\n" "$a"; done > "{seen}"\n')
+    fake_curl.chmod(0o755)
+    env = {"PATH": f"{bin_dir}:/usr/bin:/bin", "HOME": str(tmp_path)}
+    subprocess.run(  # noqa: S603 - the line under test, in a scratch folder
+        ["/bin/sh", "-c", unix_line(address)], cwd=tmp_path, env=env, check=False, timeout=30
+    )
+    assert not (tmp_path / "PWNED").exists(), "the address ran a command"
+    assert seen.read_text().splitlines() == ["-fsSL", f"{address}/gateway/v1/install.sh"]
+
+
+def _powershell_single_quoted(text: str) -> tuple[str, str]:
+    """The value of the single-quoted PowerShell string ``text`` starts with, and the rest.
+
+    PowerShell's tokenizer reads ``'``, ``‘``, ``’``, ``‚`` and ``‛`` all as a
+    single quote; inside the string two of them in a row stand for one.
+    """
+    quotes = "'‘’‚‛"
+    assert text[0] in quotes
+    value, i = "", 1
+    while i < len(text):
+        if text[i] in quotes:
+            if i + 1 < len(text) and text[i + 1] in quotes:
+                value += text[i + 1]
+                i += 2
+                continue
+            return value, text[i + 1 :]
+        value += text[i]
+        i += 1
+    raise AssertionError("the string never ends")
+
+
+@pytest.mark.parametrize("address", HOSTILE_ADDRESSES)
+def test_the_windows_line_keeps_a_hostile_address_one_string(address: str) -> None:
+    line = windows_line(address)
+    assert line.startswith("irm ")
+    value, rest = _powershell_single_quoted(line.removeprefix("irm "))
+    assert value == f"{address}/gateway/v1/install.ps1"
+    assert rest == " | iex"
+
+
+def test_powershell_quoting_doubles_every_kind_of_single_quote() -> None:
+    for quote in "'‘’‚‛":
+        assert ps_quote(f"a{quote}b") == f"'a{quote}{quote}b'"

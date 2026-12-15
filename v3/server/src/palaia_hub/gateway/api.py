@@ -45,17 +45,19 @@ from ..config import (
 from ..events import EventBus, publish_event
 from ..oauth import AuthorizationServer
 from ..oauth.verifier import build_profile_auth, oauth_client_connected_hook
+from ..state import StateError, Transaction
 from .build import GatewayConfigError
 from .config import (
     CURATOR_PROFILE_PATH,
     DEFAULT_GATEWAY_PROFILE,
+    GatewayConfig,
     ProfileConfig,
     VaultMountConfig,
 )
 from .dynamic import DynamicGateway
 from .generations import GenerationsLocked
 from .naming import sanitize_tool_name
-from .settings_bridge import persist_gateway_settings
+from .settings_bridge import persist_gateway_settings, stage_gateway_settings
 
 # `CURATOR_PROFILE_PATH` is imported from `.config` (not from
 # `palaia_hub.curator.profile`): this module has no other reason to pull in
@@ -355,6 +357,8 @@ def build_gateway_profiles_router(
     """
     router = APIRouter(tags=["gateway"])
     path = config_file_path(home)
+    # SPEC-707: a profile change writes config.yaml here, with its journal.
+    dynamic_gateway.use_state_root(home)
 
     def _new_profile_auth(profile_path: str) -> AuthProvider | None:
         """The verifier a genuinely new profile should get, mirroring
@@ -372,21 +376,20 @@ def build_gateway_profiles_router(
         )
         return providers.get(profile_path)
 
-    def _persist() -> None:
-        # Reads the *live* gateway shape (`dynamic_gateway.config`), not the
-        # `config.gateway` snapshot captured when this router was built —
-        # that snapshot never changes, but `dynamic_gateway.config.vaults`
-        # does, via `update_vault_identity` (SPEC-305 deliverable #1's vault
-        # rename route below). Persisting from the live shape is what keeps
-        # a vault-identity edit and a profile edit on one write path,
-        # instead of one clobbering the other's config.yaml section.
-        profiles = [p for p in dynamic_gateway.config.profiles if p.path != CURATOR_PROFILE_PATH]
-        settings = GatewaySettings(
+    def _settings_for(gateway_config: GatewayConfig) -> GatewaySettings:
+        # Built from the gateway shape a change produces (the live one for a
+        # vault rename), not from the `config.gateway` snapshot captured when
+        # this router was built — that snapshot never changes, but vault
+        # identities do (SPEC-305 deliverable #1). One write path keeps a
+        # vault-identity edit and a profile edit from clobbering each other's
+        # config.yaml section.
+        profiles = [p for p in gateway_config.profiles if p.path != CURATOR_PROFILE_PATH]
+        return GatewaySettings(
             vaults=[
                 GatewayVaultSettings(
                     key=v.key, name=v.name, purpose=v.purpose, tool_renames=dict(v.tool_renames)
                 )
-                for v in dynamic_gateway.config.vaults
+                for v in gateway_config.vaults
             ],
             profiles=[
                 GatewayProfileSettings(
@@ -403,12 +406,18 @@ def build_gateway_profiles_router(
                 )
                 for p in profiles
             ],
-            # SPEC-302: carried through from the live gateway, not from
-            # `config` — a profile edit must never blank out the external
-            # servers someone connected since this process started.
-            upstreams=list(dynamic_gateway.config.upstreams),
+            # SPEC-302: carried through from the gateway, not from `config` —
+            # a profile edit must never blank out the external servers
+            # someone connected since this process started.
+            upstreams=list(gateway_config.upstreams),
         )
-        persist_gateway_settings(path, settings)
+
+    def _persist() -> None:
+        persist_gateway_settings(path, _settings_for(dynamic_gateway.config))
+
+    def _stage(tx: Transaction, gateway_config: GatewayConfig) -> None:
+        """config.yaml as one part of a profile change (SPEC-707)."""
+        stage_gateway_settings(tx, path, _settings_for(gateway_config))
 
     def _publish(event: str, data: dict[str, object]) -> None:
         if event_bus is not None:
@@ -444,13 +453,6 @@ def build_gateway_profiles_router(
     @router.post("/api/gateway/profiles", response_model=GatewayProfileOut)
     async def create_profile(body: CreateGatewayProfileRequest) -> GatewayProfileOut:
         _require_editable(body.path)
-        existing = {p.path for p in dynamic_gateway.config.profiles}
-        if body.path in existing:
-            raise HTTPException(
-                status_code=400,
-                detail=f"a profile at path {body.path!r} already exists. Fix: "
-                "PATCH it instead, or choose a different path.",
-            )
         try:
             ProfileConfig(
                 path=body.path,
@@ -467,9 +469,9 @@ def build_gateway_profiles_router(
         except ValidationError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-        # SPEC-705: the new generation, the mount and config.yaml are one
-        # change: if any of them cannot be made, none of them stays.
-        snapshot = dynamic_gateway.profile_snapshot()
+        # SPEC-705/707: the existence check, the new generation, config.yaml,
+        # the mount and the sign-in server are one change under one lock:
+        # if any part cannot be made, none of them stays (#991).
         try:
             await dynamic_gateway.upsert_profile(
                 body.path,
@@ -483,23 +485,15 @@ def build_gateway_profiles_router(
                 semantic_routing=body.semantic_routing,
                 upstreams=body.upstreams,
                 auth=_new_profile_auth(body.path),  # type: ignore[arg-type]
+                persist=_stage,
+                create=True,
             )
-        except GatewayConfigError as exc:
+        except (GatewayConfigError, AuthPolicyError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-        except AuthPolicyError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        except GenerationsLocked as exc:
+        except (GenerationsLocked, StateError) as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
         except OSError as exc:
             raise _not_saved(exc) from exc
-
-        try:
-            _persist()
-        except BaseException as exc:
-            await dynamic_gateway.undo_create(body.path, snapshot)
-            if isinstance(exc, OSError):
-                raise _not_saved(exc) from exc
-            raise
         result = next(p for p in dynamic_gateway.config.profiles if p.path == body.path)
         _publish(
             "gateway.profile.created",
@@ -559,13 +553,16 @@ def build_gateway_profiles_router(
                 semantic_routing=semantic_routing,
                 upstreams=upstreams,
                 auth=None,
+                # #1002: config.yaml, the mount and the sign-in server's
+                # rights change together, or not at all.
+                persist=_stage,
             )
-        except GatewayConfigError as exc:
+        except (GatewayConfigError, AuthPolicyError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-        except AuthPolicyError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-        _persist()
+        except (GenerationsLocked, StateError) as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        except OSError as exc:
+            raise _not_saved(exc) from exc
         result = next(p for p in dynamic_gateway.config.profiles if p.path == profile_path)
         _publish(
             "gateway.profile.updated",
@@ -588,22 +585,17 @@ def build_gateway_profiles_router(
                     "create another profile and point clients at it instead."
                 ),
             )
-        # SPEC-705: the generation ends first (everything issued to this
-        # connection stops counting), then config.yaml is written; if that
-        # fails, the profile comes back exactly as it was.
+        # SPEC-705/707 (#992): the generation ends and config.yaml loses the
+        # profile in one change; cut off before its commit (an error, a
+        # process end), the profile stays exactly as it was.
         try:
-            removed = await dynamic_gateway.remove_profile(profile_path)
+            await dynamic_gateway.remove_profile(profile_path, persist=_stage)
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except StateError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
         except OSError as exc:
             raise _not_saved(exc) from exc
-        try:
-            _persist()
-        except BaseException as exc:
-            await dynamic_gateway.restore_profile(removed)
-            if isinstance(exc, OSError):
-                raise _not_saved(exc) from exc
-            raise
         # Saved: what was issued for this connection and granted to it goes.
         dynamic_gateway.forget_profile_grants(profile_path)
         revoke_ended_connection(profile_path, token_store=token_store, oauth_server=oauth_server)

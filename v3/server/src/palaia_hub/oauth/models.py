@@ -43,6 +43,10 @@ class ClientRow:
     #: time (MASTERPLAN §5.5) and can never be issued a token for another.
     pinned_audience: str | None = None
     is_machine: bool = False
+    #: The generation of the pinned audience's profile the machine client
+    #: was set up for (#989/#970); ``None`` for one from before generations,
+    #: which counts for a legacy generation only.
+    pinned_generation: str | None = None
 
     @property
     def is_public(self) -> bool:

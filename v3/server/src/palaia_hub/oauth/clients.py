@@ -208,8 +208,14 @@ def provision_machine_client(
     audience: str,
     scopes: Sequence[str],
     now: int,
+    generation: str | None = None,
 ) -> ProvisionedMachineClient:
     """Create an admin-provisioned machine client. Returns its secret once.
+
+    ``generation`` is the current generation of the audience's profile
+    (#989/#970): the client belongs to that connection only. ``None`` (no
+    record yet: a hub before its first start) counts for the legacy
+    generation the first start adopts.
 
     The secret is 256 bits of CSPRNG output stored as an argon2id hash — the
     same hasher :mod:`palaia_hub.auth.hashing` uses for MVP client tokens,
@@ -239,6 +245,7 @@ def provision_machine_client(
         client_secret_hash=hash_password(secret),
         pinned_audience=audience,
         is_machine=True,
+        pinned_generation=generation,
     )
     store.put_client(client)
     logger.info(

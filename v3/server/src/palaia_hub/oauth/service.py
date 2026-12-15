@@ -280,15 +280,14 @@ class AuthorizationServer:
 
         Issue #971: the gateway calls this for a profile created while the
         hub runs (the dashboard, an admin tool, the first memory) and for
-        one whose memories or tools changed. A profile already served keeps
-        what it could be granted before as well — what config.yaml reserved
-        for memories not created yet (#273) included; what a token may
-        actually do is decided by the mount it reaches. In memory only, so
-        nothing here can fail half-way.
+        one whose memories or tools changed. ``scopes`` is the whole new
+        ceiling — what the profile carries now plus what config.yaml
+        reserved for memories not created yet (#273): a right taken away
+        (the stash switched off) can no longer be granted (#1001). In
+        memory only, so nothing here can fail half-way.
         """
-        merged = tuple(dict.fromkeys([*self._profile_scopes.get(profile, ()), *scopes]))
-        self.resources.replace_profiles([*self.resources.profiles, profile])
-        self._profile_scopes = {**self._profile_scopes, profile: merged}
+        self.resources.replace_profiles(list(dict.fromkeys([*self.resources.profiles, profile])))
+        self._profile_scopes = {**self._profile_scopes, profile: tuple(dict.fromkeys(scopes))}
 
     def withdraw_profile(self, profile: str) -> None:
         """Issue nothing more for ``profile``: it was deleted (issue #971).
@@ -904,8 +903,12 @@ class AuthorizationServer:
         client_id = form.get("client_id")
         if client_id and client_id != grant.client_id:
             raise OAuthError("invalid_grant", "the refresh token is not valid.")
-        # A refresh may narrow the grant (RFC 6749 §6) but never widen it.
-        scopes = self._narrow_scopes(form.get("scope"), grant.scopes)
+        # A refresh may narrow the grant (RFC 6749 §6) but never widen it,
+        # and never beyond what the profile can be granted now (#1001).
+        # ``hub:admin`` is the owner's own grant on top of the ceiling
+        # (SPEC-703), held in the grant itself.
+        ceiling = {*self.scopes_for(grant.audience), HUB_ADMIN_SCOPE}
+        scopes = self._narrow_scopes(form.get("scope"), [s for s in grant.scopes if s in ceiling])
         access_token = self._mint_access_token(
             subject=grant.subject,
             client_id=grant.client_id,
@@ -985,6 +988,18 @@ class AuthorizationServer:
                 )
         scopes = self._narrow_scopes(form.get("scope"), client.scopes)
         generation = self._generation_of(client.pinned_audience)
+        # #989/#970: a machine client belongs to the connection it was set up
+        # for; one from before generations, to the legacy one only.
+        if generation is not None and not generation.admits(client.pinned_generation):
+            logger.warning(
+                "refused machine client %s: its tool set was deleted and created again",
+                client.client_id,
+            )
+            raise OAuthError(
+                "invalid_client",
+                "this machine client was set up for a tool set that was deleted since. "
+                "Fix: set up a new machine client for the tool set as it is now.",
+            )
         self.store.touch_client(client.client_id, now)
         access_token = self._mint_access_token(
             subject=f"machine:{client.client_id}",

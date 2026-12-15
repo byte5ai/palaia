@@ -77,7 +77,7 @@ from typing import Any
 import yaml
 
 from ..config import palaia_home
-from ..profile_generations import Generation, read_generation
+from ..profile_generations import Generation, read_generation, read_status
 from ..security.files import harden_directory, harden_file
 from ..vault.atomic import atomic_write_text
 from .hashing import hash_secret, spend_constant_time_miss, verify_secret
@@ -265,6 +265,10 @@ class TokenStore:
         #: hub to its gateway's. Unset (the CLI), a new token takes the
         #: generation from the record on disk.
         self.generation_of: Callable[[str], Generation | None] | None = None
+        #: #988: what the generation record says of a path — ``current``,
+        #: ``ended``, ``none`` (never a profile) or ``locked`` (damaged).
+        #: Set by the hub; a store without it (the CLI) reads the record.
+        self.history_of: Callable[[str], str] | None = None
         self._records = self._read()
         self._disk_state = self._stat()
 
@@ -422,6 +426,7 @@ class TokenStore:
             hash=hash_secret(secret),
             created_at=_now(),
             generation=self._generation_id(profile),
+            standalone=self._history(profile) == "none",
         )
         self._records[token_id] = record
         self._save()
@@ -452,21 +457,34 @@ class TokenStore:
         generation = lookup(profile) if lookup is not None else read_generation(self.home, profile)
         return generation.id if generation is not None else None
 
-    def issued_to_ended(self, record: TokenRecord) -> bool:
-        """Whether ``record`` was issued to a generation that is over (SPEC-705).
+    def _history(self, profile: str) -> str:
+        """What the generation record says of ``profile`` (see ``history_of``)."""
+        if self.history_of is not None:
+            return self.history_of(profile)
+        return read_status(self.home, profile)
 
-        A key that names the generation it was issued to, when that is not
-        its profile's current one: the connection was deleted or created
-        anew. A key without one (issued before generations, or for a path
-        with no profile) is not known to be, and the hub-wide mounts accept
-        it as before (issue #313). Always false where no generations are
-        known (a store the hub did not wire, as in the CLI).
+    def issued_to_ended(self, record: TokenRecord) -> bool:
+        """Whether ``record`` belongs to no current connection (SPEC-705, #988).
+
+        A key that names the generation it was issued to counts while that
+        is its profile's current one. A key without one, from before
+        generations, counts only while its profile's legacy generation is
+        current; for a path with no generation it counts only if the path
+        never was a profile (a stand-alone key from before the mark) — not
+        once that profile ended, and not while the record is damaged. A key
+        marked stand-alone at creation counts on the hub-wide mounts always.
+        Always false where no generations are known (a store the hub did
+        not wire, as in the CLI).
         """
         lookup = self.generation_of
-        if lookup is None or record.generation is None:
+        if lookup is None or record.standalone:
             return False
         generation = lookup(record.profile)
-        return generation is None or not generation.admits(record.generation)
+        if record.generation is not None:
+            return generation is None or not generation.admits(record.generation)
+        if generation is not None:
+            return not generation.admits(None)
+        return self._history(record.profile) != "none"
 
     def revoke_profile(self, profile: str) -> list[str]:
         """Revoke every token bound to ``profile``, short-lived ones included.
