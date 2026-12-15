@@ -12,12 +12,15 @@ from __future__ import annotations
 
 import time
 from collections.abc import AsyncIterator, Callable
+from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
 from fastmcp import Client
 
+from palaia_hub.upstream import oauth as oauth_module
 from palaia_hub.upstream.models import UpstreamConfig, UpstreamOAuthConfig
 from palaia_hub.upstream.oauth import (
     ADDRESS_CHANGED_DETAIL,
@@ -386,7 +389,9 @@ async def test_tokens_are_encrypted_and_outside_the_ordinary_secrets(
         assert token.encode() not in raw
 
 
-async def _sent_with_sign_in(oauth: UpstreamOAuth, url: str) -> list[httpx.Request]:
+async def _sent_with_sign_in(
+    oauth: UpstreamOAuth, url: str, *, headers: dict[str, str] | None = None
+) -> list[httpx.Request]:
     """What reaches ``url`` through the sign-in's auth: every request a mock
     server saw, or ``SignInNeededError`` when nothing was sent."""
     seen: list[httpx.Request] = []
@@ -398,7 +403,7 @@ async def _sent_with_sign_in(oauth: UpstreamOAuth, url: str) -> list[httpx.Reque
     async with httpx.AsyncClient(
         transport=httpx.MockTransport(answer), auth=oauth.auth(KEY)
     ) as client:
-        await client.post(url, json={})
+        await client.post(url, json={}, headers=headers)
     return seen
 
 
@@ -473,3 +478,95 @@ async def test_a_new_address_drops_the_sign_in_and_palaias_own_client(
     await oauth.set_client(KEY, fixture.mcp_url, client_id="owner-client", client_secret=None)
     oauth.address_changed(KEY)
     assert [issuer for issuer, _ in secret_store.oauth_issuers(KEY, "client")] == [fixture.issuer]
+
+
+async def test_a_path_a_proxy_could_resolve_elsewhere_never_gets_the_token(
+    oauth: UpstreamOAuth, fixture: OAuthFixture
+) -> None:
+    """``/mcp/%2e%2e/admin`` starts with ``/mcp`` as text, but a reverse
+    proxy that resolves it hands the request to ``/admin``."""
+    await _sign_in(oauth, fixture)
+    _bind_to(oauth, "https://notes.example/mcp")
+    for ambiguous in (
+        "https://notes.example/mcp/%2e%2e/admin",
+        "https://notes.example/mcp/.%2E/admin",
+        "https://notes.example/mcp/%2e/admin",
+        "https://notes.example/mcp/..%2fadmin",
+        "https://notes.example/mcp/a%5c..%5cadmin",
+        "https://notes.example/mcp//admin",
+    ):
+        with pytest.raises(SignInNeededError):
+            await _sent_with_sign_in(oauth, ambiguous)
+    [sent] = await _sent_with_sign_in(oauth, "https://notes.example/mcp/session")
+    assert sent.headers["authorization"].startswith("Bearer ")
+
+
+async def test_a_host_header_naming_another_host_never_gets_the_token(
+    oauth: UpstreamOAuth, fixture: OAuthFixture
+) -> None:
+    """A Host header configured on the add-on stays on the request; a shared
+    reverse proxy routes by it, not by the address palaia checked."""
+    await _sign_in(oauth, fixture)
+    _bind_to(oauth, "https://notes.example/mcp")
+    url = "https://notes.example/mcp"
+    for other in ("other.example", "notes.example:8443"):
+        with pytest.raises(SignInNeededError, match="Host header"):
+            await _sent_with_sign_in(oauth, url, headers={"Host": other})
+    for same in ("notes.example", "Notes.Example:443"):
+        [sent] = await _sent_with_sign_in(oauth, url, headers={"Host": same})
+        assert sent.headers["authorization"].startswith("Bearer ")
+
+
+async def test_a_retry_after_a_new_sign_in_never_sends_the_new_token_to_the_old_address(
+    oauth: UpstreamOAuth, fixture: OAuthFixture
+) -> None:
+    """The old server answers ``401`` only after its address was changed and
+    the owner signed in at the new one: the retry must not carry the new
+    sign-in's token to the old address."""
+    await _sign_in(oauth, fixture)
+    old = "https://old.example/mcp"
+    _bind_to(oauth, old)
+    seen: list[httpx.Request] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        if len(seen) == 1:
+            # Meanwhile: the address changes and the owner signs in anew.
+            stored = oauth._load(KEY)  # noqa: SLF001
+            assert stored is not None
+            oauth.address_changed(KEY)
+            stored.tokens = replace(stored.tokens, access_token="new-sign-in-token")
+            stored.resource = "https://new.example/mcp"
+            oauth._save(KEY, stored)  # noqa: SLF001
+        return httpx.Response(401)
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(answer), auth=oauth.auth(KEY)
+    ) as client:
+        with pytest.raises(SignInNeededError):
+            await client.post(old, json={})
+    assert len(seen) == 1
+    assert all("new-sign-in-token" not in r.headers.get("authorization", "") for r in seen)
+    # The new sign-in is not marked lost by the old server's answers.
+    assert oauth.is_signed_in(KEY)
+
+
+async def test_a_renewal_finishing_after_a_sign_out_does_not_bring_the_tokens_back(
+    oauth: UpstreamOAuth,
+    fixture: OAuthFixture,
+    clock: Clock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await _sign_in(oauth, fixture)
+    clock.offset = 7200  # the access token is due for renewal
+    real_refresh = oauth_module.refresh
+
+    async def signed_out_meanwhile(*args: Any, **kwargs: Any) -> Any:
+        oauth.sign_out(KEY)
+        return await real_refresh(*args, **kwargs)
+
+    monkeypatch.setattr(oauth_module, "refresh", signed_out_meanwhile)
+    with pytest.raises(SignInNeededError):
+        await oauth.access_token(KEY)
+    assert not oauth.is_signed_in(KEY)
+    assert oauth.state(KEY).detail == "Signed out."
