@@ -27,6 +27,9 @@ class TokenRecord(BaseModel):
     #: (:mod:`palaia_hub.gateway.generations`); ``None`` for a token issued
     #: before generations were recorded, which counts for a legacy one only.
     generation: str | None = None
+    #: #988: made for a path that was no profile — a key for the hub-wide
+    #: mounts only, never tied to a connection.
+    standalone: bool = False
 
     @property
     def is_revoked(self) -> bool:

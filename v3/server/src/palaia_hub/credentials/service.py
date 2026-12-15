@@ -24,6 +24,8 @@ from pathlib import Path
 from typing import Any
 
 from .. import backup_crypto
+from ..profile_generations import Generation
+from ..startup import report_problem
 from ..upstream.secrets import SecretStore
 from .devices import DeviceDirectory, DeviceRef
 from .engine import Caller, GatewayEngine, Publish, TestSeam
@@ -312,6 +314,41 @@ class CredentialService:
         self.store.delete(name)
         await self._profiles_changed({g.id for g in current.grants if g.kind == "profile"})
         return True
+
+    def adopt_legacy_grants(self, generation_of: Callable[[str], Generation | None]) -> list[str]:
+        """Take over grants saved before generations (#964); run at a start.
+
+        A grant to a profile without a generation id was saved before the
+        record existed. If that profile's current generation is the legacy
+        one — the connection the first start with the record adopted, so
+        provably the one granted — the grant now names it and counts again.
+        Any other such grant (the profile is gone, or was created anew
+        since) stays without effect, and the dashboard lists it to be
+        granted again. Returns those, as ``credential → connection``.
+        """
+        left: list[str] = []
+        for credential in self.store.all():
+            grants: list[Grant] = []
+            changed = False
+            for grant in credential.grants:
+                if grant.kind == "profile" and grant.generation is None:
+                    generation = generation_of(grant.id)
+                    if generation is not None and generation.legacy:
+                        grant = grant.model_copy(update={"generation": generation.id})
+                        changed = True
+                    else:
+                        left.append(f"{credential.name} → {grant.id}")
+                grants.append(grant)
+            if changed:
+                self.store.save(credential.model_copy(update={"grants": grants}))
+        if left:
+            report_problem(
+                "Some credentials were granted to AI-app connections before palaia told "
+                "connections apart, and those connections were deleted or created anew "
+                f"since: {', '.join(left)}. They are not used until granted again. Fix: "
+                "open Settings › Credentials and grant them to the connections again."
+            )
+        return left
 
     def profile_generation_of(self, path: str) -> str | None:
         """The current generation of the connection at ``path``, or ``None``."""

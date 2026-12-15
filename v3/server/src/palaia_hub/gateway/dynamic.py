@@ -209,6 +209,8 @@ class OAuthProfiles(Protocol):
 
     def withdraw_profile(self, profile: str) -> None: ...
 
+    def grantable_scopes(self) -> dict[str, tuple[str, ...]]: ...
+
 
 #: Writes ``config.yaml``'s ``gateway:`` section for a new gateway shape,
 #: as one part of a change (SPEC-707): the caller that owns the file
@@ -547,9 +549,22 @@ class DynamicGateway:
             self._switch(item)
 
     def _oauth_serve(self, profile: ProfileConfig) -> None:
-        """The sign-in server issues tokens for ``profile`` as it is now."""
-        if self._oauth_profiles is not None:
-            self._oauth_profiles.serve_profile(profile.path, profile_scopes(profile))
+        """The sign-in server issues tokens for ``profile`` as it is now.
+
+        Its ceiling is what the profile carries now, plus the memory scopes
+        config.yaml reserved for memories not created yet (#273) — nothing
+        it carried before and no longer does (#1001).
+        """
+        if self._oauth_profiles is None:
+            return
+        mounted = {v.key for v in self._config.vaults}
+        before = self._oauth_profiles.grantable_scopes().get(profile.path, ())
+        reserved = [
+            scope
+            for scope in before
+            if scope.startswith("vault:") and scope.split(":")[1] not in mounted
+        ]
+        self._oauth_profiles.serve_profile(profile.path, [*profile_scopes(profile), *reserved])
 
     async def refresh_upstreams(self, keys: Sequence[str] | None = None) -> list[str]:
         """Rebuild every profile that mounts one of ``keys`` (SPEC-302).
@@ -782,6 +797,15 @@ class DynamicGateway:
     def ended_generations(self) -> list[str]:
         """Every path whose generation ended (deleted, or gone from ``config.yaml``)."""
         return self._profile_generations.ended()
+
+    def history_of(self, path: str) -> str:
+        """What the generation record says of ``path`` (#988): ``current``,
+        ``ended``, ``none`` (never a profile) or ``locked`` (damaged)."""
+        if self._profile_generations.problem is not None:
+            return "locked"
+        if self.generation(path) is not None:
+            return "current"
+        return "ended" if path in self._profile_generations.ended() else "none"
 
     def generation_id(self, path: str) -> str | None:
         """:meth:`generation`'s id: what a credential grant to ``path`` is bound to."""

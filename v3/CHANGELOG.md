@@ -63,6 +63,17 @@ capability a user would notice.
   stays half registered. A damaged record of tool sets is recognised in
   more cases and closes every connection with a message saying what to
   do. (#990, #991, #992, #1002, #1003, #1004)
+- **A right taken away is gone at once.** Switching the stash (or another
+  tool) off for a tool set means an AI app can no longer be granted it,
+  keeps it no longer when its sign-in renews, and loses it on the shared
+  addresses too. Sign-ins, access keys and machine clients from before
+  palaia told tool sets apart now count only for the tool set they were
+  made for: one deleted and created again under the same name gets none
+  of them, and a machine client goes with its tool set. A key made for no
+  tool set keeps working on the shared addresses. Credentials granted
+  before then stay granted where palaia can tell it is the same tool set,
+  and the start-up messages name the ones to grant again. (#964, #970,
+  #988, #989, #1001)
 
 ## 3.0.0-rc16 — 2026-12-12 (release candidate)
 
