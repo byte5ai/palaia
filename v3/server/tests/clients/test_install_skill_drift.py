@@ -965,12 +965,21 @@ _LABEL_SOURCES: dict[str, tuple[tuple[Path, str], ...]] = {
 }
 
 #: A label as the skill writes it: bold, italic or quoted, its text optionally
-#: in quotes too (a message the page shows), then the same label in another
-#: language: `**Skip** (de: **Überspringen**)`.
+#: in quotes too (a message the page shows), then the same label in the other
+#: languages, all in one parenthesis and marked alike:
+#: `**Skip** (de: **Überspringen**, es: **Omitir**, fr: **Passer**, it: **Salta**)`.
 _TRANSLATED_RE = re.compile(
     r'(?P<m>\*\*|\*|")"?(?P<label>[^*"]+?)"?(?P=m) '
-    r'\((?P<lang>[a-z]{2}): (?P=m)"?(?P<text>[^*"]+?)"?(?P=m)\)'
+    r'\((?P<langs>[a-z]{2}: (?P=m)"?[^*"]+?"?(?P=m)(?:, [a-z]{2}: (?P=m)"?[^*"]+?"?(?P=m))*)\)'
 )
+
+
+def _translations(match: re.Match[str]) -> list[tuple[str, str]]:
+    """The (language, text) pairs in one `_TRANSLATED_RE` match's parenthesis."""
+    mark = re.escape(match["m"])
+    return re.findall(rf'([a-z]{{2}}): {mark}"?([^*"]+?)"?{mark}(?:, |$)', match["langs"])
+
+
 _CATALOG_LOCALE_RE = re.compile(r"^  ([a-z]{2}): \{", re.MULTILINE)
 _CATALOG_TEXT_RE = re.compile(r'(\w+): "((?:[^"\\]|\\.)*)"(?=\s*[,}])')
 
@@ -1023,17 +1032,18 @@ def _label_texts(label: str) -> dict[str, set[str]]:
 
 def test_the_skill_names_every_label_in_each_language_the_page_shows() -> None:
     """palaia's pages follow the browser's language (#704), so the person
-    sees the setup page and palaia's setup in German or English. Wherever
-    Steps 4-6 name a palaia label, the skill also gives it in every other
-    language its page has, as that page's catalog says it, so the assistant
-    names what is on their screen (#713). A label that reads the same in a
-    language needs no second name there."""
+    sees the setup page and palaia's setup in English, German, Spanish,
+    French or Italian (#718). Wherever Steps 4-6 name a palaia label, the
+    skill also gives it in every other language its page has, as that page's
+    catalog says it, so the assistant names what is on their screen (#713).
+    A label that reads the same in a language needs no second name there."""
     body = _skill_body()
     steps = body[body.index("## Step 4") : body.index("## Per-model notes")]
     prose = " ".join(_INLINE_CODE_RE.sub("", _FENCE_RE.sub("", steps)).split())
     named: dict[str, dict[str, set[str]]] = {}
     for match in _TRANSLATED_RE.finditer(prose):
-        named.setdefault(match["label"], {}).setdefault(match["lang"], set()).add(match["text"])
+        for lang, text in _translations(match):
+            named.setdefault(match["label"], {}).setdefault(lang, set()).add(text)
     translations = {text for langs in named.values() for texts in langs.values() for text in texts}
     # Every palaia label Steps 4 and 5 put in bold or italics has its sources.
     emphasis = _INLINE_CODE_RE.sub("", _FENCE_RE.sub("", _steps_4_and_5()))
@@ -1058,8 +1068,11 @@ def test_the_skill_names_every_label_in_each_language_the_page_shows() -> None:
             )
             # Every place that names it, not one of them.
             plain = re.escape(label)
-            places = re.findall(rf'(?:\*\*|\*|")"?{plain}"?(?:\*\*|\*|")( \({lang}: )?', prose)
-            assert all(places), f"a place in Steps 4-6 names {label!r} without its {lang!r} text"
+            places = re.findall(rf'(?:\*\*|\*|")"?{plain}"?(?:\*\*|\*|")(?: \(([^()]*)\))?', prose)
+            assert places, f"Steps 4-6 no longer name {label!r}"
+            assert all(re.search(rf"(?:^|, ){lang}: ", place) for place in places), (
+                f"a place in Steps 4-6 names {label!r} without its {lang!r} text"
+            )
 
 
 def test_the_browser_paragraph_leaves_every_secret_to_the_person() -> None:
@@ -1862,7 +1875,9 @@ def _dashboard_places() -> set[str]:
         tabs = [texts[key] for key in re.findall(r'\{ to: "[^"]+", label: t\.(\w+)', source)]
         assert tabs, page
         places |= {f"{area} › {tab}" for tab in tabs}
-    areas_source = (WEB_SRC / "routes" / "settings" / "settingsAreas.ts").read_text(encoding="utf-8")
+    areas_source = (WEB_SRC / "routes" / "settings" / "settingsAreas.ts").read_text(
+        encoding="utf-8"
+    )
     tabs = re.findall(r'\{ to: "[^"]+", label: "([^"]+)"', areas_source)
     assert tabs, "settingsAreas.ts"
     places |= {f"Settings › {tab}" for tab in tabs}

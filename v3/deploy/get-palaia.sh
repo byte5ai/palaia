@@ -794,10 +794,10 @@ setup_page_source() {
 # `full_address=` and `address_note=` lines; the "Done" screen shows the same
 # address. Nothing here changes Tailscale's settings.
 #
-# The page speaks English and German (issue #704): the language comes from
-# the browser's Accept-Language header, English when it names neither. What
-# goes to the terminal and the log stays English, for the installer and the
-# AI assistant that reads it.
+# The page speaks English, German, Spanish, French and Italian (issues #704,
+# #718): the language comes from the browser's Accept-Language header,
+# English when it names none of them. What goes to the terminal and the log
+# stays English, for the installer and the AI assistant that reads it.
 #
 # Standard library only — python3 is on every image that runs cloud-init.
 # The code comes from the PALAIA_SETUP_CODE environment variable, not the
@@ -860,6 +860,8 @@ PORT_80_BUSY_NOTE = (
 )
 CLOUD_TIMEOUT = "nobody allowed cloud access in time"
 CLOUD_NOT_ON = "Tailscale did not turn on Funnel"
+#: `tailscale` could not be run at all; {error} is the system's own words.
+TAILSCALE_START_FAILED = "could not start tailscale: {error}"
 WARN_BEFORE = 300  # seconds: the page warns this long before it closes (#732)
 
 
@@ -1236,6 +1238,7 @@ class Cloud:
         self.text = []
         self.url = None
         self.result = None  # "on", "skipped" or a reason it is off
+        self.start_error = None  # the system's words when `tailscale` could not start
         self.proc = None
 
     def run(self, wait):
@@ -1258,7 +1261,8 @@ class Cloud:
                 cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
             )
         except OSError as exc:
-            self.result = f"could not start tailscale: {exc}"
+            self.start_error = str(exc)
+            self.result = TAILSCALE_START_FAILED.format(error=exc)
             return
         ended = threading.Event()
         threading.Thread(target=self.watch, args=(left, ended), daemon=True).start()
@@ -1380,6 +1384,7 @@ class State:
         self.failed = None  # what went wrong, in English (terminal and log)
         self.failed_said = None  # Tailscale's last line when `tailscale up` failed
         self.failed_cause = ""  # its likely cause (a *_CAUSE text), if known
+        self.start_error = None  # the system's words when `tailscale` could not start
         self.stopping = False  # the page itself ends `tailscale up`
         self.proc = None
         self.cloud = None  # a Cloud while the cloud step runs
@@ -1431,7 +1436,8 @@ def run_tailscale(state, hostname, login_server):
             text=True,
         )
     except OSError as exc:
-        state.failed = f"could not start tailscale: {exc}"
+        state.start_error = str(exc)
+        state.failed = TAILSCALE_START_FAILED.format(error=exc)
         return
     said = []
     for line in proc.stdout:
@@ -1542,12 +1548,13 @@ padding:1px 6px;border-radius:6px;overflow-wrap:anywhere}}
 )
 
 
-# --- the page's words, in English and German (issue #704) ----------------------
+# --- the page's words, in five languages (issues #704, #718) -------------------
 #
-# Every string the page shows is a key here, in both languages (a test fails
+# Every string the page shows is a key here, in every language (a test fails
 # on a key one language lacks). `{name}` marks a value filled in when the
 # page is drawn; the values are escaped, the texts themselves are trusted
-# HTML. The German follows the website's tone: plain, informal "du".
+# HTML. The translations follow the website's tone: plain and informal ("du",
+# "tú", "tu"). Tailscale's own labels stay as Tailscale shows them.
 
 TEXT = {
     "en": {
@@ -1597,6 +1604,7 @@ TEXT = {
         "cloud_port_note": FUNNEL_PORT_NOTE,
         "cloud_timeout": CLOUD_TIMEOUT,
         "cloud_not_on": CLOUD_NOT_ON,
+        "start_failed": TAILSCALE_START_FAILED,
         "opens_at": (
             "In a minute or two, palaia opens at {link} on any device with the "
             "Tailscale app turned on."
@@ -1675,6 +1683,7 @@ TEXT = {
         ),
         "cloud_timeout": "niemand hat den Cloud-Zugang rechtzeitig erlaubt",
         "cloud_not_on": "Tailscale hat Funnel nicht eingeschaltet",
+        "start_failed": "Tailscale ließ sich nicht starten: {error}",
         "opens_at": (
             "In ein, zwei Minuten öffnet sich palaia unter {link}, auf jedem Gerät mit "
             "eingeschalteter Tailscale-App."
@@ -1712,6 +1721,294 @@ TEXT = {
         "cause_daemon": (
             "Der Hintergrunddienst von Tailscale (tailscaled) läuft nicht; "
             "'journalctl -u tailscaled' zeigt, warum."
+        ),
+    },
+    "es": {
+        "title": "Configurar palaia",
+        "step_code": "Código",
+        "step_network": "Red privada",
+        "step_cloud": "Acceso en la nube",
+        "step_done": "Listo",
+        "code_title": "Configura palaia",
+        "code_intro": "Escribe el código de configuración que te dieron.",
+        "code_label": "Código de configuración",
+        "continue": "Continuar",
+        "wrong_code": "Ese código no es correcto.",
+        "not_found": "No encontrado.",
+        "failed": "Algo salió mal: {reason}",
+        "failed_join": "Tailscale no pudo conectar este servidor a tu red privada ({said}).",
+        "failed_join_silent": "Tailscale no pudo conectar este servidor a tu red privada.",
+        "preparing_title": "Preparando la conexión",
+        "few_seconds": "Esto tarda unos segundos.",
+        "join_title": "Conecta este servidor a tu red privada",
+        "join_text": (
+            "Inicia sesión con la cuenta de Tailscale que usas en tus propios dispositivos. "
+            "Así tus dispositivos y este servidor se comunican de forma privada."
+        ),
+        "join_button": "Conectar con Tailscale",
+        "join_moves_on": "Esta página avanza sola en cuanto inicies sesión.",
+        "cloud_check_title": "Configurando el acceso en la nube",
+        "cloud_title": "Deja que ChatGPT y Claude lleguen a palaia",
+        "cloud_text": (
+            "Las apps de IA en la nube se conectan desde internet. Tailscale puede reenviar "
+            "<strong>solo la conexión de IA de palaia</strong> a este servidor por HTTPS; "
+            "el panel se queda en tu red privada. Cada app tiene que iniciar sesión igualmente."
+        ),
+        "cloud_allow_text": (
+            "Tu red de Tailscale todavía no lo permite. Abre el enlace, permítelo y luego "
+            "vuelve aquí."
+        ),
+        "cloud_allow": "Permitir en Tailscale",
+        "cloud_skip": "Mantenerlo privado",
+        "cloud_later": "Puedes activar el acceso en la nube más tarde.",
+        "done_title": "Listo",
+        "done_text": "Este servidor ya está en tu red privada.",
+        "cloud_ready": (
+            "El acceso en la nube está listo en {url}; terminas de configurarlo en palaia."
+        ),
+        "cloud_off": "El acceso en la nube está desactivado. Puedes activarlo más tarde.",
+        "cloud_off_because": (
+            "El acceso en la nube está desactivado ({reason}). Puedes activarlo más tarde."
+        ),
+        "cloud_ports_taken": (
+            "los tres puertos que ofrece Funnel (443, 8443 y 10000) ya los usan otras entradas "
+            "de Serve o Funnel de este servidor, y palaia las deja como están"
+        ),
+        "cloud_port_note": (
+            "El puerto 443 del nombre de Tailscale de este servidor ya lo usa otra entrada de "
+            "Serve o Funnel, que palaia deja como está; por eso su dirección en la nube "
+            "termina en :{port}."
+        ),
+        "cloud_timeout": "nadie permitió el acceso en la nube a tiempo",
+        "cloud_not_on": "Tailscale no activó Funnel",
+        "start_failed": "no se pudo iniciar Tailscale: {error}",
+        "opens_at": (
+            "En un par de minutos, palaia se abre en {link} en cualquier dispositivo con la "
+            "app de Tailscale activada."
+        ),
+        "full_name": "Nombre completo: {name}",
+        "closes": "Esta página de configuración se cierra sola ahora.",
+        "left_open": "Esta página sigue abierta {minutes} minutos más.",
+        "left_soon": (
+            "Esta página se cierra en {time}. Da el siguiente paso ahora: cada paso la mantiene "
+            "abierta más tiempo."
+        ),
+        "note_no_magicdns": (
+            "Tu red de Tailscale tiene MagicDNS desactivado, así que palaia no tiene nombre "
+            "allí y se abre por su número; activa MagicDNS en DNS, en la consola de "
+            "administración de Tailscale, para abrirlo por su nombre."
+        ),
+        "note_port_80_busy": (
+            "El puerto 80 de la dirección de tailnet de este servidor ya lo usa otro programa, "
+            "así que palaia mantiene su número de puerto."
+        ),
+        "cause_no_tun": (
+            "A este servidor le falta /dev/net/tun, que Tailscale necesita. A los servidores "
+            "basados en contenedores (LXC, OpenVZ) les suele faltar: activa TUN/TAP en el "
+            "panel de control de tu proveedor o usa un servidor basado en VM (KVM)."
+        ),
+        "cause_settings": (
+            "Tailscale ya tiene en este servidor ajustes propios, de los que puede depender "
+            "otro servicio, y palaia no cambia ninguno. Quien configuró Tailscale aquí lo "
+            "vuelve a conectar con esos ajustes (el comando que Tailscale indica arriba los "
+            "conserva); después ejecuta de nuevo el instalador: palaia comparte entonces esa "
+            "conexión. No uses nunca '--reset' aquí: borra esos ajustes."
+        ),
+        "cause_daemon": (
+            "El servicio en segundo plano de Tailscale (tailscaled) no está en marcha; "
+            "'journalctl -u tailscaled' muestra por qué."
+        ),
+    },
+    "fr": {
+        "title": "Configurer palaia",
+        "step_code": "Code",
+        "step_network": "Réseau privé",
+        "step_cloud": "Accès cloud",
+        "step_done": "Terminé",
+        "code_title": "Configure palaia",
+        "code_intro": "Saisis le code de configuration que tu as reçu.",
+        "code_label": "Code de configuration",
+        "continue": "Continuer",
+        "wrong_code": "Ce code n'est pas le bon.",
+        "not_found": "Introuvable.",
+        "failed": "Un problème est survenu : {reason}",
+        "failed_join": "Tailscale n'a pas pu connecter ce serveur à ton réseau privé ({said}).",
+        "failed_join_silent": "Tailscale n'a pas pu connecter ce serveur à ton réseau privé.",
+        "preparing_title": "Préparation de la connexion",
+        "few_seconds": "Cela prend quelques secondes.",
+        "join_title": "Connecte ce serveur à ton réseau privé",
+        "join_text": (
+            "Connecte-toi avec le compte Tailscale que tu utilises sur tes propres appareils. "
+            "Tes appareils et ce serveur se joignent ensuite en privé."
+        ),
+        "join_button": "Connecter avec Tailscale",
+        "join_moves_on": "Cette page continue d'elle-même dès que la connexion est faite.",
+        "cloud_check_title": "Configuration de l'accès cloud",
+        "cloud_title": "Laisse ChatGPT et Claude joindre palaia",
+        "cloud_text": (
+            "Les apps d'IA dans le cloud se connectent depuis internet. Tailscale peut "
+            "transmettre <strong>uniquement la connexion d'IA de palaia</strong> à ce serveur "
+            "en HTTPS ; le tableau de bord reste sur ton réseau privé. Chaque app doit quand "
+            "même se connecter."
+        ),
+        "cloud_allow_text": (
+            "Ton réseau Tailscale ne l'autorise pas encore. Ouvre le lien, autorise-le, puis "
+            "reviens ici."
+        ),
+        "cloud_allow": "Autoriser dans Tailscale",
+        "cloud_skip": "Garder privé",
+        "cloud_later": "Tu peux activer l'accès cloud plus tard.",
+        "done_title": "Terminé",
+        "done_text": "Ce serveur est maintenant sur ton réseau privé.",
+        "cloud_ready": (
+            "L'accès cloud est prêt à l'adresse {url} ; tu termines sa configuration dans palaia."
+        ),
+        "cloud_off": "L'accès cloud est désactivé. Tu peux l'activer plus tard.",
+        "cloud_off_because": "L'accès cloud est désactivé ({reason}). Tu peux l'activer plus tard.",
+        "cloud_ports_taken": (
+            "les trois ports que propose Funnel (443, 8443 et 10000) sont déjà utilisés par "
+            "d'autres entrées Serve ou Funnel de ce serveur, et palaia les laisse telles quelles"
+        ),
+        "cloud_port_note": (
+            "Le port 443 du nom Tailscale de ce serveur est déjà utilisé par une autre entrée "
+            "Serve ou Funnel, que palaia laisse telle quelle ; son adresse cloud se termine "
+            "donc par :{port}."
+        ),
+        "cloud_timeout": "personne n'a autorisé l'accès cloud à temps",
+        "cloud_not_on": "Tailscale n'a pas activé Funnel",
+        "start_failed": "impossible de démarrer Tailscale : {error}",
+        "opens_at": (
+            "D'ici une minute ou deux, palaia s'ouvre à l'adresse {link} sur tout appareil où "
+            "l'app Tailscale est activée."
+        ),
+        "full_name": "Nom complet : {name}",
+        "closes": "Cette page de configuration se ferme maintenant d'elle-même.",
+        "left_open": "Cette page reste ouverte encore {minutes} minutes.",
+        "left_soon": (
+            "Cette page se ferme dans {time}. Passe à l'étape suivante maintenant : chacune la "
+            "garde ouverte plus longtemps."
+        ),
+        "note_no_magicdns": (
+            "MagicDNS est désactivé dans ton réseau Tailscale : palaia n'y a donc pas de nom et "
+            "s'ouvre par son numéro. Active MagicDNS sous DNS dans la console d'administration "
+            "de Tailscale pour l'ouvrir par son nom."
+        ),
+        "note_port_80_busy": (
+            "Le port 80 de l'adresse tailnet de ce serveur est déjà utilisé par un autre "
+            "programme : palaia garde donc son numéro de port."
+        ),
+        "cause_no_tun": (
+            "Il manque à ce serveur /dev/net/tun, dont Tailscale a besoin. Les serveurs à base "
+            "de conteneurs (LXC, OpenVZ) en sont souvent privés : active TUN/TAP dans le "
+            "panneau de ton hébergeur, ou prends un serveur à base de VM (KVM)."
+        ),
+        "cause_settings": (
+            "Tailscale a déjà ses propres réglages sur ce serveur, dont un autre service peut "
+            "dépendre, et palaia n'en change aucun. La personne qui a configuré Tailscale ici "
+            "le reconnecte avec ces réglages (la commande que Tailscale indique ci-dessus les "
+            "conserve) ; relance ensuite l'installateur : palaia partage alors cette connexion. "
+            "N'utilise jamais '--reset' ici : cela supprime ces réglages."
+        ),
+        "cause_daemon": (
+            "Le service d'arrière-plan de Tailscale (tailscaled) ne tourne pas ; "
+            "'journalctl -u tailscaled' indique pourquoi."
+        ),
+    },
+    "it": {
+        "title": "Configura palaia",
+        "step_code": "Codice",
+        "step_network": "Rete privata",
+        "step_cloud": "Accesso cloud",
+        "step_done": "Fatto",
+        "code_title": "Configura palaia",
+        "code_intro": "Inserisci il codice di configurazione che hai ricevuto.",
+        "code_label": "Codice di configurazione",
+        "continue": "Continua",
+        "wrong_code": "Questo codice non è corretto.",
+        "not_found": "Non trovato.",
+        "failed": "Qualcosa è andato storto: {reason}",
+        "failed_join": (
+            "Tailscale non è riuscito a collegare questo server alla tua rete privata ({said})."
+        ),
+        "failed_join_silent": (
+            "Tailscale non è riuscito a collegare questo server alla tua rete privata."
+        ),
+        "preparing_title": "Preparazione della connessione",
+        "few_seconds": "Ci vuole qualche secondo.",
+        "join_title": "Collega questo server alla tua rete privata",
+        "join_text": (
+            "Accedi con l'account Tailscale che usi sui tuoi dispositivi. Poi i tuoi "
+            "dispositivi e questo server si raggiungono in privato."
+        ),
+        "join_button": "Collega con Tailscale",
+        "join_moves_on": "Questa pagina va avanti da sola appena hai effettuato l'accesso.",
+        "cloud_check_title": "Configurazione dell'accesso cloud",
+        "cloud_title": "Fai raggiungere palaia a ChatGPT e Claude",
+        "cloud_text": (
+            "Le app di AI nel cloud si collegano da internet. Tailscale può inoltrare "
+            "<strong>solo la connessione AI di palaia</strong> a questo server via HTTPS; "
+            "la dashboard resta nella tua rete privata. Ogni app deve comunque accedere."
+        ),
+        "cloud_allow_text": (
+            "La tua rete Tailscale non lo consente ancora. Apri il link, consentilo, poi torna qui."
+        ),
+        "cloud_allow": "Consenti in Tailscale",
+        "cloud_skip": "Lascialo privato",
+        "cloud_later": "Puoi attivare l'accesso cloud più tardi.",
+        "done_title": "Fatto",
+        "done_text": "Questo server ora è nella tua rete privata.",
+        "cloud_ready": "L'accesso cloud è pronto all'indirizzo {url}: lo completi in palaia.",
+        "cloud_off": "L'accesso cloud è disattivato. Puoi attivarlo più tardi.",
+        "cloud_off_because": (
+            "L'accesso cloud è disattivato ({reason}). Puoi attivarlo più tardi."
+        ),
+        "cloud_ports_taken": (
+            "tutte e tre le porte che Funnel offre (443, 8443 e 10000) sono già usate da altre "
+            "voci Serve o Funnel di questo server, e palaia le lascia come sono"
+        ),
+        "cloud_port_note": (
+            "La porta 443 del nome Tailscale di questo server è già usata da un'altra voce "
+            "Serve o Funnel, che palaia lascia com'è, quindi il suo indirizzo cloud finisce "
+            "con :{port}."
+        ),
+        "cloud_timeout": "nessuno ha consentito l'accesso cloud in tempo",
+        "cloud_not_on": "Tailscale non ha attivato Funnel",
+        "start_failed": "impossibile avviare Tailscale: {error}",
+        "opens_at": (
+            "Tra un paio di minuti palaia si apre all'indirizzo {link}, su qualsiasi "
+            "dispositivo con l'app Tailscale attiva."
+        ),
+        "full_name": "Nome completo: {name}",
+        "closes": "Questa pagina di configurazione ora si chiude da sola.",
+        "left_open": "Questa pagina resta aperta ancora per {minutes} minuti.",
+        "left_soon": (
+            "Questa pagina si chiude tra {time}. Fai subito il passo successivo: ogni passo la "
+            "tiene aperta più a lungo."
+        ),
+        "note_no_magicdns": (
+            "Nella tua rete Tailscale MagicDNS è disattivato, quindi lì palaia non ha un nome e "
+            "si apre con il suo numero; attiva MagicDNS sotto DNS nella console di "
+            "amministrazione di Tailscale per aprirlo con il suo nome."
+        ),
+        "note_port_80_busy": (
+            "La porta 80 dell'indirizzo tailnet di questo server è già usata da un altro "
+            "programma, quindi palaia mantiene il suo numero di porta."
+        ),
+        "cause_no_tun": (
+            "A questo server manca /dev/net/tun, che serve a Tailscale. Sui server basati su "
+            "container (LXC, OpenVZ) spesso manca: attiva TUN/TAP nel pannello di controllo "
+            "del tuo provider o usa un server basato su VM (KVM)."
+        ),
+        "cause_settings": (
+            "Tailscale ha già impostazioni proprie su questo server, da cui un altro servizio "
+            "può dipendere, e palaia non ne cambia nessuna. Chi ha configurato Tailscale qui lo "
+            "ricollega con quelle impostazioni (il comando che Tailscale indica sopra le "
+            "mantiene); poi esegui di nuovo l'installer: palaia condivide allora quella "
+            "connessione. Non usare mai '--reset' qui: elimina quelle impostazioni."
+        ),
+        "cause_daemon": (
+            "Il servizio in background di Tailscale (tailscaled) non è in esecuzione; "
+            "'journalctl -u tailscaled' mostra perché."
         ),
     },
 }
@@ -1834,8 +2131,16 @@ def phase(state):
     return "done"
 
 
+def start_failed_text(error: str, t: dict[str, str]) -> str:
+    """`tailscale` could not start: palaia's words in the page's language,
+    the system's own (`error`) as they are."""
+    return t["start_failed"].format(error=html.escape(error))
+
+
 def failure_text(state, t):
     """Why the join failed, in the page's language; Tailscale's own words stay its own."""
+    if state.start_error is not None:
+        return start_failed_text(state.start_error, t)
     if state.failed_said is None:
         return html.escape(state.failed)
     said = (
@@ -1895,6 +2200,9 @@ def done_body(state, t):
         )
     elif cloud.result == "skipped":
         cloud_line = f'<p class="muted">{t["cloud_off"]}</p>'
+    elif cloud.start_error is not None:
+        said = start_failed_text(cloud.start_error, t)
+        cloud_line = f'<p class="muted">{t["cloud_off_because"].format(reason=said)}</p>'
     else:
         reason = CLOUD_REASON_KEYS.get(cloud.result or "")
         said = t[reason] if reason else html.escape(cloud.result or "")
