@@ -24,8 +24,9 @@ confirm before anything is added.
 Browse lists palaia's official add-ons, such as the managed
 [browser](#the-browser), and the tools you added by hand (see [If nothing
 here fits](#if-nothing-here-fits)). If whoever runs your server set it up to
-follow a reviewed add-on list, Browse shows the add-ons of that list
-instead of palaia's own.
+follow a reviewed add-on list, Browse shows the add-ons of that list too,
+after palaia's own; for an add-on that is in both, palaia's own entry is
+shown.
 
 palaia does not list servers from the public MCP registry. The registry
 holds tens of thousands of entries, nobody can find their way through them,
@@ -114,6 +115,9 @@ what it is doing, and if the new version does not start, palaia starts the
 previous one again with exactly the rights, ports and settings you approved
 for it, and says so. An install or update that fails halfway puts back what
 it changed, and removing an add-on also deletes the keys you entered for it.
+An install or update that a restart or a power cut stopped halfway is
+finished or undone when palaia starts again. An add-on whose running version
+you did not approve is not connected, and palaia says what to do.
 
 ## The browser
 

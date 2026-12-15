@@ -11,7 +11,7 @@ An entry under `gateway.upstreams` in `config.yaml`, of one of two kinds:
 
 | Kind | What it is | What palaia does |
 |---|---|---|
-| `http` | A server on the internet (or your network) speaking streamable HTTP | Connects to its URL, adding a header from the secret store if you configured one |
+| `http` | A server on the internet (or your network) speaking streamable HTTP | Connects to its URL, adding a header from the secret store if you configured one, or the sign-in you made in the dashboard |
 | `stdio` | A program on this machine | Starts it, talks over its pipes, injects the secrets you named into its environment, and stops it when the hub stops |
 
 Listing a server connects it. Listing it in a **profile's** `upstreams` is
@@ -130,14 +130,30 @@ of websites that Chromium then enforces. See
 the add-on's README in
 [byte5ai/palaia-browser](https://github.com/byte5ai/palaia-browser#readme).
 
-### OAuth against a third party: what this is not
+### Servers you sign in to (OAuth, SPEC-706)
 
-palaia does **not** run an OAuth login flow against somebody else's
-authorization server. If a service issues you a token, paste it into the
-secret store and reference it by name. That is the whole v1 path, stated
-plainly rather than implied away. (palaia's *own* OAuth server — the one your
-clients log into to reach palaia — is a different thing entirely; see
-SPEC-203.)
+Some servers take no key: they answer `401` with a `Bearer` challenge and
+expect their user to sign in with OAuth. For such an `http` server, write
+`oauth: {}` instead of `auth:` (the two exclude each other; `stdio` takes
+neither). `oauth.scopes` optionally names the access to ask for; without it,
+palaia preselects what the server's challenge names. `config.yaml` holds no
+client ID, secret or token.
+
+The owner signs in once from the dashboard's Add-ons page. palaia registers
+itself with the service's authorization server (a client the owner entered
+by hand first, else dynamic client registration with PKCE); there is no
+palaia-run relay or registration service. The return address is the
+dashboard's own HTTPS callback when it has one, else a loopback address:
+the browser ends on an error page there, and the owner pastes that page's
+address into the dialog. The tokens live in the
+encrypted secret store, are renewed without a browser and never shown. If
+the service ends the sign-in, the server's tools stop with "sign-in needed"
+until the owner signs in again; a request for more access asks the owner
+again and never widens the grant on its own. Everyone using the server
+through palaia acts as the owner there. Details:
+[SPEC-706](../specs/SPEC-706-upstream-oauth.md). (palaia's *own* OAuth
+server — the one your clients log into to reach palaia — is a different
+thing entirely; see SPEC-203.)
 
 ## Health
 
