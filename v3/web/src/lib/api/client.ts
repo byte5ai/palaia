@@ -1488,6 +1488,8 @@ export interface Credential {
   fields: CredentialField[];
   hosts: string[];
   path_prefixes: string[];
+  /** Whether it may be sent to a host on a private network (the owner's own service). */
+  private_network: boolean;
   headers: { name: string; template: string }[];
   query_param: string | null;
   env: { name: string; placeholder: string }[];
@@ -1543,6 +1545,7 @@ export interface CreateCredentialRequest {
   query_param?: string;
   env?: string[];
   size_limit_mb?: number;
+  private_network?: boolean;
 }
 
 export type UpdateCredentialRequest = Partial<Omit<CreateCredentialRequest, "name" | "preset">>;

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createMemoryRouter, Outlet, RouterProvider } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -17,6 +17,7 @@ const HF: Credential = {
   ],
   hosts: ["api.higgsfield.ai"],
   path_prefixes: ["/"],
+  private_network: false,
   headers: [{ name: "Authorization", template: "Key {key_id}:{secret}" }],
   query_param: null,
   env: [{ name: "HF_KEY", placeholder: "palaia-higgsfield-api:palaia" }],
@@ -191,6 +192,25 @@ describe("Credentials", () => {
     fireEvent.click(screen.getAllByRole("button", { name: "Save" })[0]);
     await waitFor(() =>
       expect(grant).toHaveBeenCalledWith("higgsfield-api", [{ kind: "device", id: "dev_laptop" }]),
+    );
+  });
+
+  it("sends a key to the owner's own network only once switched on (#933)", async () => {
+    stubApi();
+    const update = vi
+      .spyOn(api, "updateCredential")
+      .mockResolvedValue({ ...HF, private_network: true });
+    mount("/?credential=higgsfield-api");
+    const toggle = await screen.findByRole("switch", { name: /runs on my own network/ });
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+    fireEvent.click(toggle);
+    const where = toggle.closest(".settings-form") as HTMLElement;
+    fireEvent.click(within(where).getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(update).toHaveBeenCalledWith(
+        "higgsfield-api",
+        expect.objectContaining({ private_network: true }),
+      ),
     );
   });
 
