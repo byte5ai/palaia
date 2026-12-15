@@ -29,6 +29,7 @@ from typing import Any
 import yaml
 
 from ..config import palaia_home
+from ..state.startup import register_undo
 from .atomic import atomic_write_text
 from .engine import VaultEngine
 from .errors import VaultConfigError, VaultNotFoundError
@@ -39,6 +40,8 @@ from .models import Attribution, VaultInfo
 logger = logging.getLogger("palaia_hub.vault.registry")
 
 REGISTRY_FILE = "vaults.yaml"
+#: The journaled part a memory creation records before it registers (SPEC-707).
+UNDO_CREATE = "vault-create"
 
 #: Where closed vaults are kept, relative to the hub home (issue #168).
 ARCHIVE_DIR = Path("archive") / "vaults"
@@ -284,6 +287,16 @@ class VaultRegistry:
         logger.info("unregistered vault %s (files at %s were kept)", name, record.path)
         return record
 
+    async def discard(self, name: str) -> None:
+        """Take back a registration whose creation failed (SPEC-707, #1003):
+        the engine closes and the vault leaves ``vaults.yaml``. Its files
+        are the caller's to remove."""
+        engine = self._engines.get(name)
+        if engine is not None:
+            await engine.close()
+        if name in self._records:
+            self.unregister(name)
+
     @property
     def archive_dir(self) -> Path:
         """Where :meth:`archive` moves a closed vault's directory."""
@@ -395,3 +408,22 @@ def _is_relative_to(child: Path, parent: Path) -> bool:
     except ValueError:
         return False
     return True
+
+
+def _undo_create(home: Path, data: Mapping[str, Any]) -> None:
+    """Undo a memory creation a process end interrupted (SPEC-707, #1003).
+
+    Run by :func:`palaia_hub.state.recover` at the next start: the memory
+    leaves ``vaults.yaml``, and its folder goes if that creation made it.
+    Repeating it is harmless.
+    """
+    name = str(data["key"])
+    registry = VaultRegistry(home)
+    if name in registry:
+        registry.unregister(name)
+    path = Path(str(data["path"]))
+    if data.get("created") is True and path.is_dir() and not path.is_symlink():
+        shutil.rmtree(path)
+
+
+register_undo(UNDO_CREATE, _undo_create)

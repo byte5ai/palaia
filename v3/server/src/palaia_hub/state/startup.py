@@ -23,7 +23,7 @@ from .txn import UndoHandler, recover
 _UNDO: dict[str, Callable[[Path, Mapping[str, Any]], None]] = {}
 
 #: Modules that register undo handlers, imported before recovery.
-_AREAS: tuple[str, ...] = ()
+_AREAS: tuple[str, ...] = ("palaia_hub.vault.registry",)
 
 
 def register_undo(kind: str, handler: Callable[[Path, Mapping[str, Any]], None]) -> None:
