@@ -80,7 +80,7 @@ import logging
 import secrets as secrets_module
 import sqlite3
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Literal
@@ -96,6 +96,8 @@ from ..gateway.build import GatewayConfigError
 from ..gateway.config import CURATOR_PROFILE_PATH
 from ..gateway.dynamic import DynamicGateway
 from ..gateway.settings_bridge import persist_gateway_settings, snapshot_gateway_settings
+from ..startup import report_problem
+from ..state import StateError
 from ..supervisor.policy import AddonSpec
 from ..supervisor.service import AddonStatus
 from ..upstream.models import (
@@ -108,7 +110,12 @@ from ..upstream.oauth_api import SignInStateOut, state_out
 from ..upstream.secrets import SecretStore, SecretStoreError, validate_secret_name
 from ..upstream.service import UpstreamNotConfiguredError, UpstreamService
 from .curated import CuratedIndexResult
-from .installed_store import ApprovedContainer, InstalledAddonRecord, InstalledAddonStore
+from .installed_store import (
+    ApprovedContainer,
+    InstalledAddonRecord,
+    InstalledAddonStore,
+    PendingChange,
+)
 from .models import ContainerRuntime, EntryKind, MarketEntry
 from .screen import (
     CLOSE_NO_SCREEN,
@@ -883,10 +890,14 @@ class _InstallSteps:
     secrets: dict[str, str | None] = field(default_factory=dict)
     registered: bool = False
     recorded: bool = False
+    #: The add-on's data volume was there before this attempt (or that cannot
+    #: be told): an undo keeps it (#996).
+    keep_data: bool = True
 
 
-#: A write to disk failed: a file, or the secret store's database.
-_STORAGE_ERRORS = (OSError, sqlite3.Error)
+#: A write to disk failed, or a state file cannot be read or is damaged:
+#: a file, or the secret store's database.
+_STORAGE_ERRORS = (OSError, sqlite3.Error, StateError)
 
 
 def _not_saved(exc: BaseException, what: str) -> str:
@@ -938,8 +949,12 @@ class InstallService:
         publish: Callable[[str, dict[str, Any]], None] | None = None,
         addon_runtime: AddonRuntime | None = None,
         sign_in_check: Callable[[str], Awaitable[bool]] | None = None,
+        secret_references: Callable[[], Iterable[str]] | None = None,
     ) -> None:
         self.market_service = market_service
+        #: Secret names other parts of the hub are configured with (a
+        #: Telegram bot's token): never chosen, written or deleted here (#997).
+        self._secret_references = secret_references or (lambda: ())
         self.sign_in_check = sign_in_check
         self.dynamic_gateway = dynamic_gateway
         self.upstream_service = upstream_service
@@ -1057,7 +1072,7 @@ class InstallService:
                 key=key,
                 display_name=display_name,
                 preview=preview,
-                taken=self._secrets_in_use(except_key=key),
+                taken=self._taken_for_new(except_key=key),
             )
             # What each secret name holds now, read before anything is written:
             # a value that cannot be read could not be put back (rc16 review).
@@ -1071,6 +1086,47 @@ class InstallService:
         self._claim(plan.secrets, key)
         done = _InstallSteps()
         try:
+            if plan.addon_key is not None:
+                # #996: data an earlier install kept is never removed by an
+                # undo of this one; unknown (an older supervisor) keeps it too.
+                done.keep_data = await self.runtime.volume_exists(plan.addon_key) is not False
+            fingerprint = plan.spec.fingerprint() if plan.spec is not None else None
+            record = InstalledAddonRecord(
+                upstream_key=key,
+                entry_id=entry_id,
+                name=entry.name,
+                kind=entry.kind,
+                provenance=entry.provenance,
+                installed_ref=entry.source.value,
+                image=plan.image,
+                container_name=None,
+                installed_at=time.time(),
+                addon_key=plan.addon_key,
+                plain_env=plan.plain_env,
+                secret_env=plan.secret_env,
+                approved=plan.approved,
+                spec=fingerprint,
+            )
+            # #994: what is about to be started is on disk first, so a
+            # process end anywhere below is undone at the next start instead
+            # of leaving an untracked container, secret or server.
+            done.recorded = True
+            self.installed_store.put(
+                replace(
+                    record,
+                    spec=None,
+                    pending=PendingChange(
+                        action="install",
+                        image=plan.image,
+                        spec=fingerprint,
+                        approved=plan.approved,
+                        installed_ref=entry.source.value,
+                        plain_env=plan.plain_env,
+                        secret_env=plan.secret_env,
+                        keep_data=done.keep_data,
+                    ),
+                )
+            )
             upstream = plan.upstream
             if plan.spec is not None:
                 assert plan.addon_key is not None and plan.approved is not None
@@ -1095,22 +1151,7 @@ class InstallService:
             await self._mount_on(key, request.profiles)
             await self.dynamic_gateway.refresh_upstreams([key])
             self._persist()
-            record = InstalledAddonRecord(
-                upstream_key=key,
-                entry_id=entry_id,
-                name=entry.name,
-                kind=entry.kind,
-                provenance=entry.provenance,
-                installed_ref=entry.source.value,
-                image=plan.image,
-                container_name=None,
-                installed_at=time.time(),
-                addon_key=plan.addon_key,
-                plain_env=plan.plain_env,
-                secret_env=plan.secret_env,
-                approved=plan.approved,
-            )
-            done.recorded = True
+            # The commit: the record without its pending change.
             self.installed_store.put(record)
         except BaseException as exc:
             await _finish(self._undo_install(key, plan, done))
@@ -1144,7 +1185,7 @@ class InstallService:
             except Exception:  # noqa: BLE001 - the original error is what matters
                 logger.exception("could not write config.yaml back for %s", key)
         if done.applied:
-            await self._remove_addon(plan)
+            await self._remove_addon(plan, keep_data=done.keep_data)
         self._restore_secrets(done.secrets)
 
     def _lock_for(self, key: str) -> asyncio.Lock:
@@ -1173,7 +1214,19 @@ class InstallService:
                 taken.add(upstream.auth.secret_name)
             taken.update(upstream.env_secrets.values())
         taken.update(name for name, owner in self._claimed.items() if owner != except_key)
+        taken.update(self._secret_references())
         return frozenset(taken)
+
+    def _taken_for_new(self, *, except_key: str) -> frozenset[str]:
+        """Every name a new secret of ``except_key``'s install must not get.
+
+        #997: besides what others use (:meth:`_secrets_in_use`), every name
+        the secret store holds now — a Telegram bot's token, one the owner
+        set up by hand — so an install only ever writes names it created,
+        and its undo and uninstall delete only those.
+        """
+        stored = {info.name for info in self.secret_store.names()}
+        return self._secrets_in_use(except_key=except_key) | stored
 
     def _claim(self, names: dict[str, str], key: str) -> None:
         """Mark ``names`` as being written by ``key``'s job.
@@ -1280,12 +1333,13 @@ class InstallService:
             if not any(p.path == path for p in self.dynamic_gateway.config.profiles):
                 raise HTTPException(status_code=404, detail=f"no profile at path {path!r}")
 
-    async def _remove_addon(self, plan: InstallPlan) -> None:
-        """Remove a container add-on whose install did not complete."""
+    async def _remove_addon(self, plan: InstallPlan, *, keep_data: bool) -> None:
+        """Remove a container add-on whose install did not complete, and its
+        data only if this install created it (#996)."""
         if plan.addon_key is None:
             return
         try:
-            await self.runtime.remove(plan.addon_key)
+            await self.runtime.remove(plan.addon_key, keep_data=keep_data)
         except Exception:  # noqa: BLE001 - best effort, the original error is what matters
             logger.exception("could not remove the add-on container %s", plan.addon_key)
 
@@ -1507,7 +1561,24 @@ class InstallService:
             secret_env=carried.secret_env,
             approved=new_approved,
         )
+        new_record = replace(new_record, spec=spec.fingerprint())
         try:
+            # #994: the version about to start is on disk first; the next
+            # start completes the update only if exactly it runs.
+            self.installed_store.put(
+                replace(
+                    record,
+                    pending=PendingChange(
+                        action="update",
+                        image=preview.image,
+                        spec=spec.fingerprint(),
+                        approved=new_approved,
+                        installed_ref=entry.source.value,
+                        plain_env=carried.plain_env,
+                        secret_env=carried.secret_env,
+                    ),
+                )
+            )
             # The old container is replaced by the first request (#807).
             status = await _start_and_wait(self.runtime, record.addon_key, spec, name=entry.name)
             # The new version's rights decide how its results are marked: one
@@ -1776,6 +1847,7 @@ class InstallService:
         an add-on restarted by Docker may have a new address. Returns how
         many upstreams were pointed somewhere new.
         """
+        await self._finish_interrupted()
         records = [r for r in self.installed_store.list() if r.addon_key is not None]
         if not records:
             return 0
@@ -1784,6 +1856,11 @@ class InstallService:
         for record in records:
             assert record.addon_key is not None
             status = await self.runtime.status(record.addon_key)
+            if status.state != "missing" and not _runs_recorded(record, status):
+                # #994: not what the owner approved: it is not released to
+                # its recorded port and rights, it stays disconnected.
+                await self._hold_back(record)
+                continue
             if status.address is None:
                 continue
             try:
@@ -1807,6 +1884,80 @@ class InstallService:
                 moved += 1
             await self._point_upstream_at(current, url, untrusted_content=untrusted)
         return moved
+
+    async def _finish_interrupted(self) -> None:
+        """Finish or undo installs and updates a process end cut off (#994)."""
+        for record in self.installed_store.list():
+            pending = record.pending
+            if pending is None:
+                continue
+            async with self._lock_for(record.upstream_key):
+                if pending.action == "install":
+                    await self._undo_interrupted_install(record, pending)
+                else:
+                    await self._settle_interrupted_update(record, pending)
+
+    async def _undo_interrupted_install(
+        self, record: InstalledAddonRecord, pending: PendingChange
+    ) -> None:
+        key = record.upstream_key
+        logger.warning("the install of %s was cut off; removing what it had started", record.name)
+        if record.addon_key is not None:
+            await self.runtime.remove(record.addon_key, keep_data=pending.keep_data)
+        if key in self.upstream_service.configs:
+            await self._forget_registration(key)
+            self._persist()
+        # Its secret names were new ones (#997): this install made them.
+        self._delete_secrets(sorted(set(pending.secret_env.values())), key=key)
+        self.installed_store.delete(key)
+
+    async def _settle_interrupted_update(
+        self, record: InstalledAddonRecord, pending: PendingChange
+    ) -> None:
+        assert record.addon_key is not None
+        status = await self.runtime.status(record.addon_key)
+        reached = status.image == pending.image and status.spec == pending.spec
+        if status.state != "missing" and reached:
+            # It reached the container: the update is completed.
+            assert pending.approved is not None
+            done = replace(
+                record,
+                installed_ref=pending.installed_ref,
+                image=pending.image,
+                plain_env=pending.plain_env,
+                secret_env=pending.secret_env,
+                approved=pending.approved,
+                spec=pending.spec,
+                pending=None,
+            )
+            self.installed_store.put(done)
+            logger.warning("the update of %s was cut off after it started; completed", record.name)
+        elif status.state == "missing" or _runs_recorded(record, status):
+            # It never reached the container: the recorded version stands.
+            self.installed_store.put(replace(record, pending=None))
+            logger.warning("the update of %s was cut off before it started", record.name)
+        # Anything else runs: left pending, and held back by the caller.
+
+    async def _hold_back(self, record: InstalledAddonRecord) -> None:
+        """Keep an add-on whose container is not the approved one disconnected."""
+        message = (
+            f"The add-on {record.name!r} runs a version or settings palaia did not approve, "
+            "so palaia does not connect it. Fix: update it in Add-ons, or uninstall it and "
+            "install it again."
+        )
+        logger.error("%s", message)
+        report_problem(message)
+        try:
+            current = self.upstream_service.config(record.upstream_key)
+        except UpstreamNotConfiguredError:
+            return
+        if current.enabled:
+            held = UpstreamConfig.model_validate(
+                current.model_copy(update={"enabled": False}).model_dump()
+            )
+            await self.dynamic_gateway.register_upstream(held)
+            await self.upstream_service.register(held)
+            await self.dynamic_gateway.refresh_upstreams([record.upstream_key])
 
     def start_reconcile(self) -> None:
         """Run :meth:`reconcile_containers` in the background at startup.
@@ -1870,6 +2021,14 @@ class InstallService:
                     },
                 )
         return changed
+
+
+def _runs_recorded(record: InstalledAddonRecord, status: AddonStatus) -> bool:
+    """Whether the running container is the recorded, approved version:
+    its image, and the spec it was started with when that is on record."""
+    if status.image != record.image:
+        return False
+    return record.spec is None or status.spec == record.spec
 
 
 def build_market_install_router(service: InstallService) -> APIRouter:

@@ -320,6 +320,16 @@ class AddonSupervisor:
                 if volume is not None and is_managed(volume.get("Labels"), key):
                     await self.engine.remove_volume(volume_name(key))
 
+    async def volume_exists(self, key: str) -> bool:
+        """Whether the add-on's data volume (one this supervisor made) is there.
+
+        The hub asks before an install, so an install that fails removes only
+        a volume it created, never data an earlier install kept (#996).
+        """
+        async with self._locks[check_key(key)]:
+            volume = await self.engine.inspect_volume(volume_name(key))
+            return volume is not None and is_managed(volume.get("Labels"), key)
+
     async def logs(self, key: str, *, tail: int = 200) -> str:
         existing = await self._managed_container(check_key(key))
         if existing is None:

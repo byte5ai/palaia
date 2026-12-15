@@ -46,6 +46,12 @@ class LogsResponse(BaseModel):
     logs: str
 
 
+class VolumeOut(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    exists: bool
+
+
 def build_supervisor_app(supervisor: AddonSupervisor, *, token: str) -> FastAPI:
     app = FastAPI(title="palaia add-on supervisor", docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -95,6 +101,10 @@ def build_supervisor_app(supervisor: AddonSupervisor, *, token: str) -> FastAPI:
     @app.delete("/v1/addons/{key}", dependencies=guard, status_code=204)
     async def remove(key: str, keep_data: bool = Query(default=False)) -> None:
         await supervisor.remove(key, keep_data=keep_data)
+
+    @app.get("/v1/addons/{key}/volume", dependencies=guard)
+    async def volume(key: str) -> VolumeOut:
+        return VolumeOut(exists=await supervisor.volume_exists(key))
 
     @app.get("/v1/addons/{key}/logs", dependencies=guard)
     async def logs(key: str, tail: int = Query(default=200, ge=1, le=1000)) -> LogsResponse:

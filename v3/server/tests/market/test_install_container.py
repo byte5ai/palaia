@@ -50,6 +50,10 @@ class FakeSupervisor:
     removed: list[str] = field(default_factory=list)
     attached: int = 0
     running: dict[str, AddonSpec] = field(default_factory=dict)
+    #: Add-ons whose data volume exists (made by the first apply, #996).
+    volumes: set[str] = field(default_factory=set)
+    #: ``remove(keep_data=...)`` as asked, per call.
+    kept: list[bool] = field(default_factory=list)
 
     def _check(self) -> None:
         if not self.available:
@@ -88,6 +92,7 @@ class FakeSupervisor:
         self._check()
         self.applied.append((key, spec))
         self.running[key] = spec
+        self.volumes.add(key)
         return self._status(key)
 
     async def status(self, key: str) -> AddonStatus:
@@ -97,7 +102,14 @@ class FakeSupervisor:
     async def remove(self, key: str, *, keep_data: bool = False) -> None:
         self._check()
         self.removed.append(key)
+        self.kept.append(keep_data)
         self.running.pop(key, None)
+        if not keep_data:
+            self.volumes.discard(key)
+
+    async def volume_exists(self, key: str) -> bool | None:
+        self._check()
+        return key in self.volumes
 
     async def attach_hub(self) -> None:
         self._check()
