@@ -6,7 +6,7 @@
 * #937: two Higgsfield credentials on one host are told apart in both SDK
   forms, field by field.
 * #938: headers the request's ``Connection`` names are not forwarded; only
-  plain methods carry a credential.
+  plain methods carry a credential. #1045: nor are those the answer's names.
 * #955: a framing header the mask would change is dropped, never sent as
   stars.
 * #965: a binding prefix or rule path the gateway could never match (``//``,
@@ -166,6 +166,16 @@ async def test_headers_named_in_connection_stay_behind(hub: Hub) -> None:
     seen = hub.api.last().headers
     assert "x-hop-token" not in seen
     assert seen["x-kept"] == "yes"
+
+
+async def test_headers_the_service_names_in_connection_stay_behind(hub: Hub) -> None:
+    """Issue #1045: the way back drops them too, from every ``Connection`` line."""
+    await hub.higgsfield()
+    response = await hub.forward(f"{URL}/connection-named")
+    assert response.status_code == 200, response.text
+    assert "x-hop-back" not in response.headers
+    assert "x-hop-second" not in response.headers
+    assert response.headers["x-kept"] == "yes"
 
 
 @pytest.mark.parametrize("method", ["TRACE", "CONNECT", "PROPFIND", "FOO"])

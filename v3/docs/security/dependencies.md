@@ -230,13 +230,21 @@ below.) Lint, tests and build pass in both projects, plus typecheck and the
 generated-page check in the docs site. `npm audit` reports nothing for the
 dashboard; the docs site's only remaining entries are the css-what ones below.
 
-### Open: css-what, GHSA-4x64-245j-54h4 and two more (moderate) — docs site
+### Resolved: css-what, GHSA-4x64-245j-54h4 and two more (moderate) — docs site
 
 Three advisories published 2026-12-10, fixed only in `css-what` 8.1.0. The
-docs site gets `css-what` 7.0.0 through `astro` 7.4.12 → `svgo` 4.1.0, svgo's
-newest release, which declares `css-what` ^7, so there is nothing to update
-to within the ranges. Build tooling only: svgo optimizes this repository's own
-SVGs at build time. Tracked in issue #833.
+docs site gets `css-what` through `astro` 7.4.12 → `svgo` 4.1.0, svgo's newest
+release, which still declares `css-what` ^7 (upstream: svg/svgo#2349), so no
+update within the ranges reaches the fix. On 2026-12-15 (issue #833) a
+`package.json` **`overrides`** entry pins `css-what` to 8.1.0 for the whole
+tree (svgo and css-select 6). Checked before accepting the major jump under a
+library that declares ^7: `npm audit` reports 0 vulnerabilities; lint,
+typecheck, tests and the build pass; the built site is byte-identical to the
+build without the override; and svgo's selector-driven plugins (`inlineStyles`,
+`removeAttrs`, `prefixIds`, over a sample with class, id, attribute, child and
+`:not` selectors) give the same output with css-what 7.0.0 and 8.1.0. Build
+tooling only: svgo optimizes this repository's own SVGs at build time.
+**Remove the override** once svgo declares `css-what` ^8.1.0 or newer.
 
 ### Open: zod, GHSA-mrhx-c7xc-m3w5 (high) — extension tooling
 
