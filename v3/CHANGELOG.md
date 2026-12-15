@@ -25,6 +25,9 @@ capability a user would notice.
   renews it on its own. If the service ends it or asks for more access,
   Add-ons says so and nothing changes until you agree. Everyone using the
   tool through palaia acts as you there. (#1021)
+- **Your sign-in to a tool reaches only that tool.** palaia sends it only
+  to the address you signed in for, and only over HTTPS. Changing a tool's
+  address removes its sign-in; you sign in again. (#PR)
 - **Your own add-on catalog adds to palaia's add-ons.** A signed catalog
   you configured used to replace them, so Finance could not be found;
   both are listed now. (#931)
@@ -53,6 +56,9 @@ capability a user would notice.
   palaia, and AI apps could use unusual request methods (#938); a path rule
   with `//` or an encoded `/` was saved but never applied, and is now
   refused when you save it (#965).
+- **Only you can sign palaia in to a tool or out of it.** Like managing
+  keys, signing in, choosing the client and signing out need you signed in
+  to the dashboard, also on your own network. (#PR)
 
 ### Import
 
@@ -145,6 +151,9 @@ capability a user would notice.
 - **A fresh start cut off midway leaves nothing behind.** The half-written
   backup folder of a fresh start (`PALAIA_FRESH=1`) that was killed is
   removed when the installer runs again. (#981)
+- **Firewall rules of the older iptables count.** The check asked the
+  kernel's list of their tables for its size, which is always zero, and so
+  never looked at them. (#PR)
 
 ### Memory & search
 
@@ -201,6 +210,10 @@ capability a user would notice.
   and a key from an earlier version that a connected tool also uses is
   used for neither until you say on the Backups screen whose it is; a key
   only a tool uses works for it again. (#986, #987)
+- **A sign-in to a tool makes every backup encrypted, like a key.**
+  Without a backup password palaia writes no backup that would carry it,
+  and a fresh start stops before it deletes anything. Set one in
+  Settings › Backups. (#PR)
 
 ### Add-ons (installing and updating)
 
