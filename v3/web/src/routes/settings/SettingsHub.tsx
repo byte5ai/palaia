@@ -26,10 +26,12 @@ import type {
 import { api, ApiError } from "../../lib/api/client";
 import type { EventStreamState } from "../../lib/events";
 import { hubHealth } from "../../lib/health";
+import { useMessages } from "../../lib/i18n";
 import { isHubMode, MODE_LABEL } from "../../lib/mode";
 import { useSession } from "../../lib/session";
 import { type ThemeMode, useTheme } from "../../lib/theme";
 import { __version__ } from "../../version";
+import { settingsHubMessages } from "./SettingsHub.messages";
 import {
   AppearanceIcon,
   ClientsIcon,
@@ -97,43 +99,47 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function accessSummary(mode: ModeStatus | null | undefined, signIn: SignInInfo | undefined): string {
-  if (mode === undefined) return "Loading…";
-  if (mode === null) return "Who can reach palaia, and who has to sign in";
+type Text = ReturnType<typeof useMessages<(typeof settingsHubMessages.byLocale)["en"]>>;
+
+function accessSummary(
+  mode: ModeStatus | null | undefined,
+  signIn: SignInInfo | undefined,
+  t: Text,
+): string {
+  if (mode === undefined) return t.loading;
+  if (mode === null) return t.accessUnknown;
   const name = isHubMode(mode.active_mode) ? MODE_LABEL[mode.active_mode] : mode.active_mode;
-  const dashboard = signIn?.required ? "Dashboard sign-in on" : "Dashboard sign-in off";
+  const dashboard = signIn?.required ? t.signInOn : t.signInOff;
   return `${name} · ${dashboard}`;
 }
 
-function backupSummary(state: Loaded<BackupTargetsResponse | "needs-sign-in">): ReactNode {
-  if (state === undefined) return "Loading…";
-  if (state === "needs-sign-in") return "Turn on dashboard sign-in to download backups";
-  if (state === null) return "Download a copy of your memories and settings";
-  if (state.schedule) return `Automatic backups every ${state.schedule.interval_hours} h`;
-  if (state.targets.length > 0) return `${state.targets.length} backup folder${state.targets.length === 1 ? "" : "s"}`;
-  return "Download a copy of your memories and settings";
+function backupSummary(
+  state: Loaded<BackupTargetsResponse | "needs-sign-in">,
+  t: Text,
+): ReactNode {
+  if (state === undefined) return t.loading;
+  if (state === "needs-sign-in") return t.backupNeedsSignIn;
+  if (state === null) return t.backupDownload;
+  if (state.schedule) return t.backupSchedule(state.schedule.interval_hours);
+  if (state.targets.length > 0) return t.backupFolders(state.targets.length);
+  return t.backupDownload;
 }
 
-function telegramSummary(status: Loaded<TelegramStatus>): string {
-  if (status === undefined) return "Loading…";
-  if (status === null || status.bots.length === 0) return "Not set up";
-  return `${status.bots.length} bot${status.bots.length === 1 ? "" : "s"}`;
+function telegramSummary(status: Loaded<TelegramStatus>, t: Text): string {
+  if (status === undefined) return t.loading;
+  if (status === null || status.bots.length === 0) return t.telegramNotSetUp;
+  return t.telegramBots(status.bots.length);
 }
 
-function updateSummary(check: Loaded<UpdateCheckResponse>): ReactNode {
+function updateSummary(check: Loaded<UpdateCheckResponse>, t: Text): ReactNode {
   if (check?.state === "update_available") {
-    return `Update available: ${check.latest_version ?? "new version"}`;
+    return t.updateAvailable(check.latest_version ?? t.newVersion);
   }
-  return `Version ${__version__}`;
+  return t.version(__version__);
 }
-
-const THEME_OPTIONS: { value: ThemeMode; label: string }[] = [
-  { value: "system", label: "System" },
-  { value: "light", label: "Light" },
-  { value: "dark", label: "Dark" },
-];
 
 export function SettingsHub() {
+  const t = useMessages(settingsHubMessages);
   const stream = useOutletContext<EventStreamState | undefined>();
   const health = hubHealth(stream ?? { connection: "connecting", health: null });
   const { mode: theme, setMode: setTheme } = useTheme();
@@ -150,35 +156,40 @@ export function SettingsHub() {
   const version = typeof info?.version === "string" ? info.version : __version__;
   const channel = typeof info?.channel === "string" ? info.channel : null;
   const signedInAs = session?.signed_in ? session.username : null;
+  const themeOptions: { value: ThemeMode; label: string }[] = [
+    { value: "system", label: t.themeSystem },
+    { value: "light", label: t.themeLight },
+    { value: "dark", label: t.themeDark },
+  ];
 
   return (
     <div className="stack narrow">
-      <PageHeader title="Settings" />
+      <PageHeader title={t.title} />
       <Card>
         <div className="card__body stack stack--4">
           <div className="row row--top">
             <PalaiaMark className="brand__mark brand__mark--lg" />
             <div className="grow">
               <h2 className="card__title">palaia {version}</h2>
-              <p className="t-sm t-muted">{channel ? `${channel} channel` : " "}</p>
+              <p className="t-sm t-muted">{channel ? t.channel(channel) : " "}</p>
             </div>
             <StatusPill tone={health.tone}>{health.label}</StatusPill>
           </div>
           <dl className="facts">
-            <Fact label="Access">{runningMode}</Fact>
-            <Fact label="Address">
+            <Fact label={t.factAccess}>{runningMode}</Fact>
+            <Fact label={t.factAddress}>
               <span className="t-mono">{window.location.host}</span>
             </Fact>
-            <Fact label="Dashboard sign-in">
-              {signIn === undefined ? "…" : signIn.required ? "On" : "Off"}
+            <Fact label={t.factSignIn}>
+              {signIn === undefined ? "…" : signIn.required ? t.on : t.off}
             </Fact>
-            {signedInAs ? <Fact label="Signed in as">{signedInAs}</Fact> : null}
+            {signedInAs ? <Fact label={t.factSignedInAs}>{signedInAs}</Fact> : null}
           </dl>
           <div className="row row--wrap">
             {setup?.restart_supported ? <RestartButton /> : null}
             {signedInAs ? (
               <button type="button" className="btn" onClick={() => void signOut()}>
-                Sign out
+                {t.signOut}
               </button>
             ) : null}
           </div>
@@ -191,26 +202,26 @@ export function SettingsHub() {
         <ListRow
           to="/settings/access"
           icon={<LockIcon className="icon" />}
-          title="Access & sign-in"
-          description={accessSummary(mode, signIn)}
+          title={t.accessTitle}
+          description={accessSummary(mode, signIn, t)}
         />
         <ListRow
           to="/settings/backups"
           icon={<BackupIcon className="icon" />}
-          title="Backups"
-          description={backupSummary(backups)}
+          title={t.backupsTitle}
+          description={backupSummary(backups, t)}
         />
         <ListRow
           to="/settings/credentials"
           icon={<KeyIcon className="icon" />}
-          title="Credentials"
-          description="API keys your AI apps and devices use without seeing them"
+          title={t.credentialsTitle}
+          description={t.credentialsDescription}
         />
         <ListRow
           to="/settings/telegram"
           icon={<TelegramIcon className="icon" />}
           title="Telegram"
-          description={telegramSummary(telegram)}
+          description={telegramSummary(telegram, t)}
         />
       </Card>
 
@@ -218,13 +229,13 @@ export function SettingsHub() {
         <ListRow
           setting
           icon={<AppearanceIcon className="icon" />}
-          title="Appearance"
-          description="Light or dark, or follow this device."
+          title={t.appearanceTitle}
+          description={t.appearanceDescription}
           labelId="appearance-label"
           trailing={
             <Segmented
-              ariaLabel="Appearance"
-              options={THEME_OPTIONS}
+              ariaLabel={t.appearanceTitle}
+              options={themeOptions}
               value={theme}
               onChange={setTheme}
             />
@@ -233,31 +244,31 @@ export function SettingsHub() {
         <ListRow
           to="/settings/advanced"
           icon={<SlidersIcon className="icon" />}
-          title="Advanced"
-          description="Tool sets and tool names. Most setups never need these."
+          title={t.advancedTitle}
+          description={t.advancedDescription}
         />
         <ListRow
           to="/settings/activity"
           icon={<ClientsIcon className="icon" />}
-          title="Activity"
-          description="What AI apps you allowed to manage palaia did here."
+          title={t.activityTitle}
+          description={t.activityDescription}
         />
         <ListRow
           to="/settings/updates"
           icon={<DownloadIcon className="icon" />}
-          title="Updates"
-          description={updateSummary(update)}
+          title={t.updatesTitle}
+          description={updateSummary(update, t)}
           trailing={
             update?.state === "update_available" ? (
-              <StatusPill tone="info">Update available</StatusPill>
+              <StatusPill tone="info">{t.updateAvailablePill}</StatusPill>
             ) : undefined
           }
         />
         <ListRow
           to="/settings/about"
           icon={<InfoIcon className="icon" />}
-          title="About"
-          description="Version and how you sign in to this dashboard."
+          title={t.aboutTitle}
+          description={t.aboutDescription}
         />
       </Card>
     </div>
