@@ -12,6 +12,15 @@ capability a user would notice.
 
 ## Unreleased
 
+### Languages
+
+- **palaia speaks English, German, Spanish, French and Italian.** The whole
+  dashboard, the setup page, palaia's own sign-in and consent pages and the
+  messages palaia sends (errors, start-up problems, the cloud check) follow
+  your browser's language, in the same plain words as the website; any
+  other language gets English. The sentence for bringing an old memory in
+  works in all five. (#718)
+
 ### Add-ons
 
 - **Signing in to tools holds up in more cases.** Add-ons offers Sign out
