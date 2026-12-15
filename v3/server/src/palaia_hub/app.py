@@ -124,6 +124,7 @@ from .upstream.api import (
     build_upstreams_router,
 )
 from .upstream.monitor import UpstreamHealthMonitor
+from .upstream.oauth_api import build_upstream_oauth_router
 from .upstream.secrets import SecretStore
 from .upstream.service import UpstreamService
 from .vault import VaultNotFoundError, VaultRegistry, VaultWatcher
@@ -1158,6 +1159,15 @@ def create_app(
                 event_bus=event_bus,
             )
         )
+        # SPEC-706: signing in to outside servers that ask for it.
+        if upstream_service.oauth is not None:
+            app.include_router(
+                build_upstream_oauth_router(
+                    upstream_service.oauth,
+                    upstream_service,
+                    refresh=dynamic_gateway.refresh_upstreams,
+                )
+            )
     # SPEC-306: the Claude Desktop connect-page "Download bundle" button.
     # Mounted whenever there is a vault registry to compute scopes from,
     # same gating as the dashboard router above — the route itself answers

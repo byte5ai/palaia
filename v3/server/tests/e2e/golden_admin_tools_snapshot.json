@@ -980,6 +980,12 @@
           "title": "Preset",
           "type": "string"
         },
+        "private_network": {
+          "default": false,
+          "description": "Allow hosts whose addresses are on a private network (your own service).",
+          "title": "Private Network",
+          "type": "boolean"
+        },
         "purpose": {
           "default": "",
           "description": "What it is for, shown to agents.",
@@ -2154,7 +2160,7 @@
       "readOnlyHint": false,
       "title": null
     },
-    "description": "Connect an outside MCP server and offer its tools in tool sets. Apps connected to an affected tool set reconnect afterwards. A token or API key never goes into headers or env: store it with palaia_secret_set, then name that secret in upstream.auth (a server palaia reaches by address) or upstream.env_secrets (a program palaia starts). Header and environment values are kept out of the activity log.",
+    "description": "Connect an outside MCP server and offer its tools in tool sets. Apps connected to an affected tool set reconnect afterwards. A token or API key never goes into headers or env: store it with palaia_secret_set, then name that secret in upstream.auth (a server palaia reaches by address) or upstream.env_secrets (a program palaia starts). A server that asks for a sign-in gets upstream.oauth {} instead; the owner then signs in to it on the dashboard's Add-ons page. Header and environment values are kept out of the activity log.",
     "input_schema": {
       "additionalProperties": false,
       "properties": {
@@ -2180,7 +2186,7 @@
               "anyOf": [
                 {
                   "additionalProperties": false,
-                  "description": "Static header auth for an ``http`` upstream (SPEC-302 deliverable #3).\n\n``secret_name`` names an entry in the encrypted secret store; its value\nis substituted into ``value_template`` at connect time. The default\ntemplate produces the ordinary ``Authorization: Bearer <token>``; an\nupstream wanting ``X-API-Key: <key>`` sets ``header: X-API-Key`` and\n``value_template: \"{secret}\"``.\n\nFull OAuth *client* flows against a third-party authorization server are\nan explicit non-goal of this SPEC: the v1 path is pasting a token into\nthe secret store by hand, which the dashboard says plainly rather than\nimplying an automatic login.",
+                  "description": "Static header auth for an ``http`` upstream (SPEC-302 deliverable #3).\n\n``secret_name`` names an entry in the encrypted secret store; its value\nis substituted into ``value_template`` at connect time. The default\ntemplate produces the ordinary ``Authorization: Bearer <token>``; an\nupstream wanting ``X-API-Key: <key>`` sets ``header: X-API-Key`` and\n``value_template: \"{secret}\"``.\n\nA server that wants its owner to sign in with OAuth uses\n:class:`UpstreamOAuthConfig` instead (SPEC-706).",
                   "properties": {
                     "header": {
                       "default": "Authorization",
@@ -2291,6 +2297,37 @@
               ],
               "default": null,
               "title": "Namespace"
+            },
+            "oauth": {
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "description": "Sign-in with OAuth for an ``http`` upstream (SPEC-706).\n\nThe owner signs in once in the dashboard; palaia keeps the tokens in the\nencrypted secret store (never here) and refreshes them without a browser.\n\n``scopes`` is the set to request when the owner has not chosen one in\nthe dashboard yet. ``None`` means: what the server names in its sign-in\nchallenge, else its ``scopes_supported``.",
+                  "properties": {
+                    "scopes": {
+                      "anyOf": [
+                        {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "title": "Scopes"
+                    }
+                  },
+                  "title": "UpstreamOAuthConfig",
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
             },
             "stateful": {
               "default": false,

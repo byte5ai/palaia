@@ -186,6 +186,31 @@ ROUTE_EXCEPTIONS: dict[tuple[str, str], str] = {
     ("POST", "/gateway/v1/device/signout"): (
         "The palaia command on a computer signs itself out; not a dashboard action."
     ),
+    # SPEC-706: signing in to an outside server happens in the owner's browser.
+    ("POST", "/api/gateway/upstreams/{key}/sign-in/options"): (
+        "Prepares the owner's sign-in to an outside server in the dashboard; the sign-in "
+        "itself happens in the owner's browser, which no app can do for them."
+    ),
+    ("POST", "/api/gateway/upstreams/{key}/sign-in/start"): (
+        "Starts the owner's sign-in to an outside server, with the access the owner "
+        "chose; an app must never sign the owner in somewhere, or choose that access."
+    ),
+    ("POST", "/api/gateway/upstreams/{key}/sign-in/complete"): (
+        "Finishes the owner's sign-in from the address their browser landed on, which "
+        "only the owner has."
+    ),
+    ("PUT", "/api/gateway/upstreams/{key}/sign-in/client"): (
+        "Takes the client ID and secret the owner registered at an outside server; "
+        "like other sign-in secrets it is typed only into the dashboard."
+    ),
+    ("DELETE", "/api/gateway/upstreams/{key}/sign-in/client"): (
+        "Forgets the client the owner entered for an outside server; part of the "
+        "owner's sign-in, managed on the Add-ons page."
+    ),
+    ("DELETE", "/api/gateway/upstreams/{key}/sign-in"): (
+        "Signs palaia out of an outside server; part of the owner's sign-in, managed on "
+        "the Add-ons page."
+    ),
     ("POST", "/telegram/webhook/{bot}"): (
         "Telegram's own delivery address for incoming messages, checked by Telegram's "
         "secret header; not a dashboard action."
@@ -1367,6 +1392,8 @@ def gateway_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
             "A token or API key never goes into headers or env: store it with "
             "palaia_secret_set, then name that secret in upstream.auth (a server palaia "
             "reaches by address) or upstream.env_secrets (a program palaia starts). "
+            "A server that asks for a sign-in gets upstream.oauth {} instead; the owner "
+            "then signs in to it on the dashboard's Add-ons page. "
             "Header and environment values are kept out of the activity log.",
             "POST",
             "/api/gateway/upstreams",

@@ -511,20 +511,17 @@ class _Spill:
         if self._path is not None:
             self._path.parent.mkdir(parents=True, exist_ok=True)
             handle = self._path.open("wb")
-        checked = -DISK_CHECK_BYTES
+        writer = _GuardedWriter(handle, self._guard) if handle is not None else None
         try:
             for entry in mapped:
                 if isinstance(entry, SkippedItem):
                     skipped.append(entry)
                     continue
                 keys.append(_Key.of(entry))
-                if handle is None:
+                if writer is None:
                     self._notes.append(entry)
                     continue
-                if self._guard is not None and handle.tell() - checked >= DISK_CHECK_BYTES:
-                    checked = handle.tell()
-                    self._guard(checked)
-                pickle.dump(entry, handle, protocol=pickle.HIGHEST_PROTOCOL)
+                pickle.dump(entry, writer, protocol=pickle.HIGHEST_PROTOCOL)
         finally:
             if handle is not None:
                 handle.close()
@@ -545,6 +542,37 @@ class _Spill:
             handle.close()
         if self._path is not None:
             self._path.unlink(missing_ok=True)
+
+
+class _GuardedWriter:
+    """The spill file as pickle writes it: in pieces of at most
+    :data:`DISK_CHECK_BYTES`, the disk guard asked before the bytes written
+    since its last answer would pass that much.
+
+    Pickle writes a large string in one call, so a check before each note
+    covered only the first piece of a note larger than the checked amount
+    (a 300 MiB ENEX note could fill the volume; rc16 review, #913).
+    """
+
+    def __init__(self, handle: BinaryIO, guard: DiskGuard | None) -> None:
+        self._handle = handle
+        self._guard = guard
+        self._written = 0
+        self._checked: int | None = None
+
+    def write(self, data: bytes | bytearray | memoryview) -> int:
+        view = memoryview(data).cast("B")
+        for start in range(0, len(view), DISK_CHECK_BYTES):
+            piece = view[start : start + DISK_CHECK_BYTES]
+            if self._guard is not None and (
+                self._checked is None
+                or self._written + len(piece) - self._checked > DISK_CHECK_BYTES
+            ):
+                self._checked = self._written
+                self._guard(self._written)
+            self._handle.write(piece)
+            self._written += len(piece)
+        return len(view)
 
 
 class _Reader(Iterator[MappedNote]):
