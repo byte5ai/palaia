@@ -60,6 +60,23 @@ capability a user would notice.
 - **OpenViking links reach the right memory.** `ACME.md` and `acme.md`
   are two memories, and each link reaches the one it names; a link in an
   indented code block stays as written. (#913)
+- **A cut-off upload continues only with the same file.** Choosing a file
+  again continues its upload only when its name, size, date and the part
+  already sent all match; a newer export of the same name starts a new
+  upload. Checking the same file again reuses its upload instead of
+  sending it twice, and an import you replace with another file no longer
+  leaves its copy on the palaia server. (#921, #957, #923, #904)
+- **The import page keeps up after a hiccup.** One status request that
+  palaia did not answer no longer freezes the progress until you reload.
+  (#924)
+- **Picking the tool after a check works.** When palaia found several
+  tools that fit an export, choosing one now checks the export again
+  instead of failing; a start refused for disk space keeps the tool you
+  had chosen before. (#922, #967)
+- **An AI's import session counts each file once.** Sending a file again
+  no longer counts against the size limit twice, the file limit is checked
+  as files arrive, and a batch of attachments only is recorded instead of
+  failing. (#930, #980)
 
 ### Install and update
 
