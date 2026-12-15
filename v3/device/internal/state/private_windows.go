@@ -44,7 +44,7 @@ func userOnly(inherit bool) (*windows.SECURITY_DESCRIPTOR, error) {
 // installed there, files the user keeps there) stay as they are; palaia's
 // own files get their own DACL (openOwn). palaia refuses a folder whose
 // DACL it cannot set.
-func secureDir(dir string) error {
+func secureDir(dir string, undo *undoer) error {
 	h, err := openHandle(dir, windows.READ_CONTROL|windows.WRITE_DAC|windows.FILE_READ_ATTRIBUTES, true)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
@@ -60,7 +60,95 @@ func secureDir(dir string) error {
 	if info.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY == 0 {
 		return fmt.Errorf("%s is not a folder", dir)
 	}
+	if err := keepDACL(h, dir, true, info, undo); err != nil {
+		return err
+	}
 	return setUserOnly(h, dir, true)
+}
+
+// checkDir checks, changing nothing, that dir is a folder.
+func checkDir(dir string) error {
+	h, err := openHandle(dir, windows.FILE_READ_ATTRIBUTES, true)
+	if err != nil {
+		return err
+	}
+	defer windows.CloseHandle(h)
+	var info windows.ByHandleFileInformation
+	if err := windows.GetFileInformationByHandle(h, &info); err != nil {
+		return err
+	}
+	if info.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY == 0 {
+		return fmt.Errorf("%s is not a folder", dir)
+	}
+	return nil
+}
+
+// checkOwn checks, changing nothing and following no link, that path is a
+// plain file with no other name. A missing file gives an error matching
+// fs.ErrNotExist.
+func checkOwn(path string) error {
+	h, err := openHandle(path, windows.FILE_READ_ATTRIBUTES, false)
+	if err != nil {
+		return err
+	}
+	defer windows.CloseHandle(h)
+	var info windows.ByHandleFileInformation
+	if err := windows.GetFileInformationByHandle(h, &info); err != nil {
+		return err
+	}
+	return plainInfo(path, info)
+}
+
+func plainInfo(path string, info windows.ByHandleFileInformation) error {
+	switch {
+	case info.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0:
+		return notOwnFile(path, "a link")
+	case info.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY != 0:
+		return notOwnFile(path, "not a plain file")
+	case info.NumberOfLinks > 1:
+		return notOwnFile(path, "a file with another name elsewhere (a hard link)")
+	}
+	return nil
+}
+
+// keepDACL puts how to give the object behind h its current DACL back onto
+// undo: read now, set again through a handle opened afresh (never following
+// a link) that must still be the same object.
+func keepDACL(h windows.Handle, path string, folder bool, info windows.ByHandleFileInformation, undo *undoer) error {
+	sd, err := windows.GetSecurityInfo(h, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		return cannotRestrict(path, err)
+	}
+	control, _, err := sd.Control()
+	if err != nil {
+		return cannotRestrict(path, err)
+	}
+	flags := windows.SECURITY_INFORMATION(windows.DACL_SECURITY_INFORMATION | windows.UNPROTECTED_DACL_SECURITY_INFORMATION)
+	if control&windows.SE_DACL_PROTECTED != 0 {
+		flags = windows.DACL_SECURITY_INFORMATION | windows.PROTECTED_DACL_SECURITY_INFORMATION
+	}
+	if control&windows.SE_DACL_AUTO_INHERITED != 0 {
+		// SetKernelObjectSecurity keeps the "auto-inherited" mark only when
+		// it is asked to; without it the DACL comes back with the same
+		// entries but without the mark.
+		if err := sd.SetControl(windows.SE_DACL_AUTO_INHERIT_REQ, windows.SE_DACL_AUTO_INHERIT_REQ); err != nil {
+			return cannotRestrict(path, err)
+		}
+	}
+	undo.add(func() {
+		g, err := openHandle(path, windows.READ_CONTROL|windows.WRITE_DAC|windows.FILE_READ_ATTRIBUTES, folder)
+		if err != nil {
+			return
+		}
+		defer windows.CloseHandle(g)
+		var now windows.ByHandleFileInformation
+		if windows.GetFileInformationByHandle(g, &now) != nil || now.VolumeSerialNumber != info.VolumeSerialNumber ||
+			now.FileIndexHigh != info.FileIndexHigh || now.FileIndexLow != info.FileIndexLow {
+			return
+		}
+		_ = windows.SetKernelObjectSecurity(g, flags, sd)
+	})
+	return nil
 }
 
 // openOwn opens one of palaia's own files for reading after giving it the
@@ -71,7 +159,7 @@ func secureDir(dir string) error {
 // changes or reads anything. The file is read through a second handle that
 // must be the same file. A missing file gives an error matching
 // fs.ErrNotExist.
-func openOwn(path string) (*os.File, error) {
+func openOwn(path string, undo *undoer) (*os.File, error) {
 	h, err := openHandle(path, windows.READ_CONTROL|windows.WRITE_DAC|windows.FILE_READ_ATTRIBUTES, false)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
@@ -84,13 +172,11 @@ func openOwn(path string) (*os.File, error) {
 	if err := windows.GetFileInformationByHandle(h, &info); err != nil {
 		return nil, cannotRestrict(path, err)
 	}
-	switch {
-	case info.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0:
-		return nil, notOwnFile(path, "a link")
-	case info.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY != 0:
-		return nil, notOwnFile(path, "not a plain file")
-	case info.NumberOfLinks > 1:
-		return nil, notOwnFile(path, "a file with another name elsewhere (a hard link)")
+	if err := plainInfo(path, info); err != nil {
+		return nil, err
+	}
+	if err := keepDACL(h, path, false, info, undo); err != nil {
+		return nil, err
 	}
 	if err := setUserOnly(h, path, false); err != nil {
 		return nil, err

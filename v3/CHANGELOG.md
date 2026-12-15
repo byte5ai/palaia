@@ -77,6 +77,20 @@ capability a user would notice.
 - **Fixed:** without dashboard sign-in, a malformed request to an owner-only
   page was answered "invalid" instead of "not allowed". (#954)
 
+### The `palaia` command
+
+- **`palaia signout` no longer says "signed out" while your hub still
+  accepts the key.** If it cannot read the key (a locked keychain) or reach
+  your hub, nothing changes and it tells you what to do; after removing
+  the computer in the dashboard, `palaia signout --local` forgets the
+  sign-in on the computer. (#934)
+- **A credential cannot take over a variable palaia needs.** Names such as
+  `SSL_CERT_FILE` or `CURL_HOME` are refused for a credential, and
+  `palaia run` leaves them alone. (#942)
+- **Fixed:** a refused request's message showed the full address including
+  a signed query (#939); a sign-in folder with something unexpected in it
+  had its permissions changed even though palaia then stopped (#979).
+
 ### Devices
 
 - **A computer's sign-in link always leads to your own dashboard.** palaia

@@ -332,6 +332,9 @@ func (h *Helper) forward(w http.ResponseWriter, r *http.Request) {
 	// The target host is the one the program connected to; a Host header
 	// naming something else does not move the request elsewhere.
 	target := "https://" + authority + r.URL.RequestURI()
+	// What a notice names: host and path, never the query, which may hold a
+	// signed URL's signature or a token (issue #939).
+	shown := "https://" + authority + r.URL.EscapedPath()
 	out, err := http.NewRequestWithContext(r.Context(), r.Method, h.Hub.ForwardURL(), r.Body)
 	if err != nil {
 		http.Error(w, "palaia: bad request", http.StatusBadRequest)
@@ -347,7 +350,7 @@ func (h *Helper) forward(w http.ResponseWriter, r *http.Request) {
 	}
 	resp, err := h.Hub.HTTP.Do(out)
 	if err != nil {
-		h.notice("palaia: cannot reach the hub for %s %s: %v", r.Method, target, err)
+		h.notice("palaia: cannot reach the hub for %s %s: %v", r.Method, shown, err)
 		w.Header().Set(hub.GatewayHeader, "error")
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadGateway)
@@ -360,7 +363,7 @@ func (h *Helper) forward(w http.ResponseWriter, r *http.Request) {
 		// The hub's own answer (refused / error): small JSON. Read it to tell
 		// the person why, then pass the same bytes on to the program.
 		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
-		h.notice("palaia: %s %s: %s", r.Method, target, GatewayMessage(g, resp.StatusCode, raw))
+		h.notice("palaia: %s %s: %s", r.Method, shown, GatewayMessage(g, resp.StatusCode, raw))
 		body = io.MultiReader(bytes.NewReader(raw), resp.Body)
 	}
 	CleanHeaders(resp.Header, false)
@@ -391,7 +394,7 @@ func (h *Helper) forward(w http.ResponseWriter, r *http.Request) {
 			// service's answer breaks, docs/credential-gateway.md). Pass it
 			// on as broken: close the program's connection without a clean
 			// end, so it never takes a partial body for a whole one.
-			h.notice("palaia: %s %s: the answer broke off: %v", r.Method, target, rerr)
+			h.notice("palaia: %s %s: the answer broke off: %v", r.Method, shown, rerr)
 			panic(http.ErrAbortHandler)
 		}
 	}

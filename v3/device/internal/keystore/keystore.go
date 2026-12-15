@@ -90,6 +90,17 @@ func Delete(hub string) error {
 	return errors.Join(errs...)
 }
 
+// DeleteFrom removes the key for hub from where Store put it (kind) and from
+// the fallback file. Unlike Delete it fails when the key is in the keychain
+// and the keychain cannot be used now, so a caller never reports a key as
+// removed that is still there (issue #934).
+func DeleteFrom(hub, kind string) error {
+	if kind == KindKeychain && (osKeychain == nil || !osKeychain.available()) {
+		return errors.New("the keychain that holds the device key cannot be used right now")
+	}
+	return Delete(hub)
+}
+
 // Describe names the place for people.
 func Describe(kind string) string {
 	if kind == KindKeychain && osKeychain != nil {

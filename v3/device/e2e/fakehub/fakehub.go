@@ -209,6 +209,14 @@ func (h *Hub) signout(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(204)
 }
 
+// Active reports whether the hub still accepts this device key.
+func (h *Hub) Active(key string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	_, known := h.keys[key]
+	return known && !h.revoked[key]
+}
+
 func (h *Hub) config(w http.ResponseWriter, r *http.Request) {
 	id, ok := h.device(r)
 	if !ok {
