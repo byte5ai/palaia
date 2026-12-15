@@ -650,6 +650,22 @@ def test_a_logseq_block_reference_in_code_stays_as_written() -> None:
     )
 
 
+def test_a_logseq_block_reference_after_a_fence_its_item_ended_resolves() -> None:
+    """rc16 review (#880): a sibling item ends a fence opened in a list item;
+    the link pass knew it, the block-reference pass waited for a closing
+    fence and left the reference as written."""
+    uuid = "6571a3c2-0d1e-4f00-8a3b-2c9d4e5f6a7b"
+    page = (
+        f"- Ship on Friday\n  id:: {uuid}\n- ```\n  code\n- actual (({uuid}))\n"
+        f"- spans ``a (({uuid})) b`` stay\n"
+    )
+    mapped = _map("logseq", {"logseq/config.edn": "{:meta/version 1}\n", "pages/Plan.md": page})
+    note = mapped["pages/Plan.md"]
+    assert isinstance(note, MappedNote)
+    link = f"[[{note.permalink}#^{uuid.replace('-', '')}|Ship on Friday]]"
+    assert note.body.endswith(f"- actual {link}\n- spans ``a (({uuid})) b`` stay\n")
+
+
 DENDRON_NOTE = (
     "---\nid: n1\ntitle: Note\n---\n"
     "A [[dendron://vaultB/root]], C [[dendron://vaultC/root]], [[root]].\n"

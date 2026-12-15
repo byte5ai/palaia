@@ -65,7 +65,9 @@ All importers:
   file whose title changed) is found by it and reported as
   `already-imported` with the note it was imported as, and links to it
   point at that note. `import.content_digest` keeps a digest of what the
-  item said; when it differs on a re-run (edited in the source, or another
+  item said, and `import.properties_digest` one of its property values
+  where a source has them (a Notion row's properties, without its times);
+  when either differs on a re-run (edited in the source, or another
   file sent under a known path) the item is reported as not written,
   naming the note to update by hand, never imported a second time (import
   is not a sync). A capture the curator filed and deleted is found the same
@@ -99,7 +101,12 @@ and an agent can finish the job, or the other way round.
 | the MCP tools `<memory>_memory_import_preview` / `_import_apply` | a connected agent | one batch of 200 files / 4 MB (`BATCH_LIMITS`), an import of its own |
 | the dashboard, **Memories › Import** | a person in the browser | one zip or export file, uploaded in chunks, up to `JOB_LIMITS` (as the CLI) and the hub's free disk space |
 
-**The CLI** prints the report, or `--json`; `--dry-run` writes nothing. In
+**The CLI** prints the report, or `--json`; `--dry-run` writes nothing. It
+holds no file in memory before the source reads it: a zip is unpacked into
+a temporary folder first (under the same rules as a dashboard upload, so an
+`.enex` in a zip may be as large as on its own), and the files of a folder
+are read where they are, so the folder must not change while the import
+runs. In
 the Docker install it runs inside the container; the steps (copy the zip
 into the data volume, `docker exec palaia palaia import …`) are in
 [`deploy/README.md`](../deploy/README.md#importing-memory-from-another-tool-issue-739).
@@ -149,8 +156,14 @@ after checking the cap and the free disk space (413, 507); `PUT
 /api/import/jobs/{id}/upload?offset=` takes the file in chunks of
 `chunk_bytes` (8 MB, under nginx's `client_max_body_size`), and an
 interrupted upload continues from the job's `upload_received` (a chunk at
-the wrong offset answers 409 with the job); `POST …/preview` and `POST
-…/start` run the preview and the import on the hub, `GET
+the wrong offset answers 409 with the job). The hub records each chunk's
+CRC-32 (`GET …/upload`), and the dashboard continues an upload only for a
+file with the same name, size and `last_modified` whose bytes match every
+recorded chunk; otherwise it starts a new job and cancels the open one it
+replaces. An upload is unpacked whole, so `POST …/preview?source=` can
+still change its source after a preview (the pick when several sources
+fit); `POST …/preview` and `POST …/start` run the preview and the import on
+the hub, `GET
 /api/import/jobs/{id}` and `GET /api/vaults/{key}/import/jobs` show their
 state and progress, `GET …/report?kind=preview|apply` the report, `DELETE`
 cancels. `GET /api/vaults/import-sources` lists the sources for the picker,
@@ -1627,8 +1640,9 @@ unpacked.
 **Unmappable** (reported with a reason): every attachment (images, PDFs,
 text files); a filtered-view CSV; an `.html` file (Notion's HTML export:
 export again as Markdown & CSV); a zip inside the zip; a CSV that cannot be
-read, and the database's own page with it (2026 layout), which is not
-written without its rows. Notion's own database views, formulas and
+read or that the loader left out (over the per-file cap), and the
+database's own page with it (2026 layout), which is not written without
+its rows. Notion's own database views, formulas and
 rollups are exported as their values only.
 
 ## Joplin JEX and RAW → v3

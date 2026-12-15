@@ -37,8 +37,8 @@ config file again.
    secrets by name.
 3. Upstream auth wiring: static bearer/header from the secret store for
    `http` upstreams; env-var injection for `stdio` upstreams. (Full OAuth
-   *client* flows against third-party ASes are a non-goal — manual token
-   paste into the secret store is the v1 path, stated honestly in the UI.)
+   *client* flows against third-party ASes were a non-goal here — manual
+   token paste into the secret store was the v1 path. SPEC-706 adds them.)
 4. Health: per-upstream reachability probe (initialize + tools/list) with
    status surfaced via REST (`/api/gateway/upstreams`) and a
    `gateway.upstream.up/down` event; a down upstream degrades to absent
@@ -66,6 +66,7 @@ config file again.
 - [ ] curator profile provably cannot see or call upstream tools
 
 ## Non-goals
-OAuth client flows to third-party authorization servers; container lifecycle
+OAuth client flows to third-party authorization servers (SPEC-706 covers
+them); container lifecycle
 management (SPEC-304 owns the add-on/container story); registry browsing
 (SPEC-303).
