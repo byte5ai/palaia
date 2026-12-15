@@ -14,6 +14,7 @@ import { useNavigate } from "react-router-dom";
 import { api } from "../lib/api/client";
 import { CLIENTS } from "../lib/clients";
 import { describeApiError } from "../lib/errors";
+import { useMessages } from "../lib/i18n";
 import { matchesQuery, NOTE_QUERY_MIN, NOTE_RESULT_LIMIT, notePath } from "../lib/palette";
 import { type ThemeMode, useTheme } from "../lib/theme";
 import { SEARCH_DEBOUNCE_MS, useDebouncedValue } from "../lib/useDebouncedValue";
@@ -29,9 +30,10 @@ import {
   VaultsIcon,
 } from "./icons";
 import { NAV_ITEMS } from "./navConfig";
+import { shellMessages } from "./Shell.messages";
 
 type Icon = ComponentType<SVGProps<SVGSVGElement>>;
-type Group = "Go to" | "Actions" | "Notes";
+type Group = "goTo" | "actions" | "notes";
 
 interface Command {
   id: string;
@@ -47,25 +49,37 @@ interface Command {
   run: () => void;
 }
 
-const GROUPS: Group[] = ["Go to", "Actions", "Notes"];
+const GROUPS: Group[] = ["goTo", "actions", "notes"];
 
-const APPEARANCE: { mode: ThemeMode; label: string }[] = [
-  { mode: "light", label: "Use the light appearance" },
-  { mode: "dark", label: "Use the dark appearance" },
-  { mode: "system", label: "Follow the system appearance" },
+type Shell = (typeof shellMessages)["byLocale"]["en"];
+
+const APPEARANCE: {
+  mode: ThemeMode;
+  label: "appearanceLight" | "appearanceDark" | "appearanceSystem";
+}[] = [
+  { mode: "light", label: "appearanceLight" },
+  { mode: "dark", label: "appearanceDark" },
+  { mode: "system", label: "appearanceSystem" },
 ];
 
-/** What Settings areas are also known as. */
-const SETTINGS_KEYWORDS: Record<string, string> = {
-  "/settings": "preferences general appearance theme",
-  "/settings/access": "password login public private cloud address",
-  "/settings/backups": "backup download restore export",
-  "/settings/credentials": "api key token secret password vault",
-  "/settings/telegram": "bot chat",
-  "/settings/advanced": "tool sets memory use restart",
-  "/settings/updates": "version update upgrade release channel beta test",
-  "/settings/about": "version sign-in",
-};
+/** What Settings areas are called, and also known as (the catalog's
+ * `area…` and `kw…` entries), by address. */
+function settingsAreaTexts(t: Shell): Record<string, { label: string; keywords?: string }> {
+  return {
+    "/settings": { label: t.areaGeneral, keywords: t.kwSettings },
+    "/settings/access": { label: t.areaAccess, keywords: t.kwAccess },
+    "/settings/devices": { label: t.areaDevices },
+    "/settings/backups": { label: t.areaBackups, keywords: t.kwBackups },
+    "/settings/credentials": { label: t.areaCredentials, keywords: t.kwCredentials },
+    "/settings/telegram": { label: t.areaTelegram, keywords: t.kwTelegram },
+    "/settings/ai-tools": { label: t.areaAiTools },
+    "/settings/model": { label: t.areaModel },
+    "/settings/advanced": { label: t.areaAdvanced, keywords: t.kwAdvanced },
+    "/settings/activity": { label: t.areaActivity },
+    "/settings/updates": { label: t.areaUpdates, keywords: t.kwUpdates },
+    "/settings/about": { label: t.areaAbout, keywords: t.kwAbout },
+  };
+}
 
 interface NoteHit {
   memory: string;
@@ -103,6 +117,7 @@ export function CommandPalette({
 }
 
 function OpenPalette({ onClose, onSignOut }: { onClose: () => void; onSignOut?: () => void }) {
+  const t = useMessages(shellMessages);
   const navigate = useNavigate();
   const { mode, setMode } = useTheme();
   const listId = useId();
@@ -174,8 +189,8 @@ function OpenPalette({ onClose, onSignOut }: { onClose: () => void; onSignOut?: 
     for (const item of NAV_ITEMS) {
       places.push({
         id: `go:${item.path}`,
-        group: "Go to",
-        label: item.label,
+        group: "goTo",
+        label: t[item.labelKey],
         icon: item.icon,
         primary: true,
         run: go(item.path),
@@ -183,10 +198,10 @@ function OpenPalette({ onClose, onSignOut }: { onClose: () => void; onSignOut?: 
       if (item.path === "/memories") {
         places.push({
           id: "go:/memories/review",
-          group: "Go to",
-          label: "Needs review",
+          group: "goTo",
+          label: t.needsReview,
           icon: ReviewIcon,
-          keywords: "memories proposals approve",
+          keywords: t.kwReview,
           primary: true,
           run: go("/memories/review"),
         });
@@ -194,22 +209,24 @@ function OpenPalette({ onClose, onSignOut }: { onClose: () => void; onSignOut?: 
       if (item.path === "/apps") {
         places.push({
           id: "go:/apps/sessions",
-          group: "Go to",
-          label: "Live sessions",
+          group: "goTo",
+          label: t.liveSessions,
           icon: AgentsIcon,
-          keywords: "ai apps agents running",
+          keywords: t.kwSessions,
           primary: true,
           run: go("/apps/sessions"),
         });
       }
     }
+    const areaTexts = settingsAreaTexts(t);
     for (const area of SETTINGS_AREAS) {
+      const texts = areaTexts[area.to];
       places.push({
         id: `go:${area.to}`,
-        group: "Go to",
-        label: area.end ? "Settings" : `Settings: ${area.label}`,
+        group: "goTo",
+        label: area.end ? t.settings : t.settingsArea(texts?.label ?? area.label),
         icon: SettingsIcon,
-        keywords: SETTINGS_KEYWORDS[area.to],
+        keywords: texts?.keywords,
         primary: area.end,
         run: go(area.to),
       });
@@ -218,18 +235,18 @@ function OpenPalette({ onClose, onSignOut }: { onClose: () => void; onSignOut?: 
     const actions: Command[] = [
       ...CLIENTS.map((client) => ({
         id: `connect:${client.id}`,
-        group: "Actions" as const,
-        label: client.id === "generic" ? "Connect another AI app" : `Connect ${client.name}`,
+        group: "actions" as const,
+        label: client.id === "generic" ? t.connectAnother : t.connect(client.name),
         icon: ClientsIcon,
-        keywords: "ai app add set up",
+        keywords: t.kwConnect,
         run: go(`/apps?app=${encodeURIComponent(client.id)}`),
       })),
       ...APPEARANCE.filter((entry) => entry.mode !== mode).map((entry) => ({
         id: `appearance:${entry.mode}`,
-        group: "Actions" as const,
-        label: entry.label,
+        group: "actions" as const,
+        label: t[entry.label],
         icon: AppearanceIcon,
-        keywords: "theme mode colours colors",
+        keywords: t.kwAppearance,
         primary: true,
         run: () => setMode(entry.mode),
       })),
@@ -237,15 +254,15 @@ function OpenPalette({ onClose, onSignOut }: { onClose: () => void; onSignOut?: 
     if (onSignOut) {
       actions.push({
         id: "sign-out",
-        group: "Actions",
-        label: "Sign out",
+        group: "actions",
+        label: t.signOut,
         icon: SignOutIcon,
-        keywords: "log out logout",
+        keywords: t.kwSignOut,
         run: onSignOut,
       });
     }
     return [...places, ...actions];
-  }, [navigate, mode, setMode, onSignOut]);
+  }, [navigate, mode, setMode, onSignOut, t]);
 
   // Results for the text as typed; notes only once their answer is for it.
   const notesCurrent = noteSearch.state !== "idle" && noteSearch.query === text;
@@ -253,7 +270,7 @@ function OpenPalette({ onClose, onSignOut }: { onClose: () => void; onSignOut?: 
     notesCurrent && noteSearch.state === "done"
       ? noteSearch.hits.map((hit) => ({
           id: `note:${hit.memory}:${hit.permalink}`,
-          group: "Notes" as const,
+          group: "notes" as const,
           label: hit.title,
           icon: VaultsIcon,
           hint: hit.memory,
@@ -314,9 +331,9 @@ function OpenPalette({ onClose, onSignOut }: { onClose: () => void; onSignOut?: 
 
   const optionId = (command: Command) => `${listId}-${visible.indexOf(command)}`;
   let status: string;
-  if (notesPending) status = "Searching notes…";
-  else if (visible.length === 0) status = "No results";
-  else status = visible.length === 1 ? "1 result" : `${visible.length} results`;
+  if (notesPending) status = t.searchingNotes;
+  else if (visible.length === 0) status = t.noResults;
+  else status = visible.length === 1 ? t.oneResult : t.nResults(visible.length);
 
   return createPortal(
     <div
@@ -325,7 +342,7 @@ function OpenPalette({ onClose, onSignOut }: { onClose: () => void; onSignOut?: 
         if (event.target === event.currentTarget) onClose();
       }}
     >
-      <div className="palette" role="dialog" aria-modal="true" aria-label="Search or jump to">
+      <div className="palette" role="dialog" aria-modal="true" aria-label={t.searchOrJump}>
         <div className="palette__search">
           <SearchIcon className="icon" />
           <input
@@ -335,8 +352,8 @@ function OpenPalette({ onClose, onSignOut }: { onClose: () => void; onSignOut?: 
             aria-controls={listId}
             aria-activedescendant={active ? optionId(active) : undefined}
             aria-autocomplete="list"
-            aria-label="Search or jump to"
-            placeholder="Search notes, pages and actions"
+            aria-label={t.searchOrJump}
+            placeholder={t.searchPlaceholder}
             autoComplete="off"
             spellCheck={false}
             value={query}
@@ -346,20 +363,20 @@ function OpenPalette({ onClose, onSignOut }: { onClose: () => void; onSignOut?: 
             }}
             onKeyDown={onKeyDown}
           />
-          <kbd className="kbd palette__esc">esc</kbd>
+          <kbd className="kbd palette__esc">{t.esc}</kbd>
           <button type="button" className="btn btn--plain btn--sm palette__cancel" onClick={onClose}>
-            Cancel
+            {t.cancel}
           </button>
         </div>
-        <div className="palette__list" id={listId} role="listbox" aria-label="Results" ref={listRef}>
+        <div className="palette__list" id={listId} role="listbox" aria-label={t.results} ref={listRef}>
           {GROUPS.map((group) => {
             const rows = visible.filter((command) => command.group === group);
             if (rows.length === 0) return null;
-            const headingId = `${listId}-${group.replace(" ", "-")}`;
+            const headingId = `${listId}-${group}`;
             return (
               <div className="palette__group" role="group" aria-labelledby={headingId} key={group}>
                 <div className="palette__heading" id={headingId}>
-                  {group}
+                  {{ goTo: t.groupGoTo, actions: t.groupActions, notes: t.groupNotes }[group]}
                 </div>
                 {rows.map((command) => {
                   const Glyph = command.icon;
@@ -387,18 +404,18 @@ function OpenPalette({ onClose, onSignOut }: { onClose: () => void; onSignOut?: 
               </div>
             );
           })}
-          {notesPending ? <p className="palette__note">Searching notes…</p> : null}
-          {notesFailed ? <p className="palette__note">Notes could not be searched. {notesFailed}</p> : null}
+          {notesPending ? <p className="palette__note">{t.searchingNotes}</p> : null}
+          {notesFailed ? <p className="palette__note">{t.notesSearchFailed} {notesFailed}</p> : null}
           {visible.length === 0 && !notesPending && !notesFailed ? (
-            <p className="palette__note">Nothing matches “{text}”.</p>
+            <p className="palette__note">{t.nothingMatches(text)}</p>
           ) : null}
         </div>
         <div className="palette__foot" aria-hidden="true">
           <span>
-            <kbd className="kbd">↑</kbd> <kbd className="kbd">↓</kbd> to move
+            <kbd className="kbd">↑</kbd> <kbd className="kbd">↓</kbd> {t.toMove}
           </span>
           <span>
-            <kbd className="kbd">↵</kbd> to open
+            <kbd className="kbd">↵</kbd> {t.toOpen}
           </span>
         </div>
         <div className="sr-only" role="status">

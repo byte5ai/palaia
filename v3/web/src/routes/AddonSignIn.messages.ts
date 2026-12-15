@@ -1,5 +1,5 @@
 /**
- * Signing in to an outside server (SPEC-706), in English and German — see
+ * Signing in to an outside server (SPEC-706), in English, German, Spanish, French and Italian — see
  * `lib/i18n.ts`. Reasons the hub sends stay in its English.
  */
 import { defineMessages } from "../lib/i18n";
@@ -120,5 +120,179 @@ export const addonSignInMessages = defineMessages("addonSignIn", {
     savingClient: "Speichere …",
     removeClient: "Diesen Client vergessen",
     usesOwnClient: "Meldet sich mit dem Client an, den du registriert hast.",
+  },
+  es: {
+    signInNeeded: "Hace falta iniciar sesión",
+    moreAccess: "Pide más acceso",
+    signIn: "Iniciar sesión",
+    signOut: "Cerrar sesión",
+    signOutTitle: (name: string) => `¿Cerrar sesión en ${name}?`,
+    signOutText:
+      "palaia olvida este inicio de sesión. Sus herramientas dejan de funcionar hasta que vuelvas a iniciar sesión.",
+    signedOutToast: (name: string) => `Sesión cerrada en ${name}.`,
+
+    title: (name: string) => `Iniciar sesión en ${name}`,
+    description:
+      "Inicias sesión en la página del propio servicio. palaia guarda el inicio de sesión cifrado en este servidor y nunca lo muestra.",
+    loading: "Preguntando al servicio cómo iniciar sesión…",
+    cannotStart: (reason: string) => `No se puede iniciar sesión: ${reason}`,
+    actsAsYouTitle: "Todos los que lo usen a través de palaia actúan como tú",
+    actsAsYou:
+      "Todas las apps de IA y personas conectadas a palaia usan este servicio con tu cuenta, con el acceso que permitas aquí.",
+    stepUp: (scopes: string) =>
+      `El servicio pidió más acceso del que permitiste: ${scopes}. Revisa lo que permites y vuelve a iniciar sesión.`,
+    signsInAt: "Inicia sesión en",
+    accessLabel: "Acceso que permites",
+    accessHint: "Viene marcado lo que pide el servicio. Puedes permitir menos.",
+    noAccessListed: "El servicio no indica niveles de acceso; él decide qué concede.",
+    extraAccess: "Más acceso, por nombre",
+    extraAccessHint: "Separa varios nombres con espacios.",
+    start: "Continuar con el inicio de sesión",
+    starting: "Preparando…",
+    openPage: "Abrir la página de inicio de sesión",
+    pasteSteps: [
+      "Abre la página de inicio de sesión y permite el acceso.",
+      "Después tu navegador muestra una página de error, porque nada en tu ordenador responde a esa dirección. Es lo esperado.",
+      "Copia la dirección completa de la barra de direcciones del navegador y pégala aquí.",
+    ],
+    pasteLabel: "Dirección tras iniciar sesión",
+    finish: "Terminar el inicio de sesión",
+    finishing: "Terminando…",
+    returnSteps:
+      "Abre la página de inicio de sesión y permite el acceso. Esa pestaña vuelve entonces a palaia y el inicio de sesión queda hecho.",
+    check: "Ya he iniciado sesión",
+    checking: "Comprobando…",
+    notYet: "Aún no has iniciado sesión. Termina primero en la página del servicio.",
+    signedInToast: (name: string) => `Sesión iniciada en ${name}. Sus herramientas ya funcionan.`,
+    cancel: "Cancelar",
+
+    clientTitle: "Este servicio necesita un cliente que registres tú mismo",
+    clientText:
+      "No deja que palaia se registre sola. Registra palaia en el servicio, indícale esta dirección de retorno y escribe aquí lo que te dé el servicio:",
+    ownClient: "Avanzado: usar un cliente que registraste tú",
+    ownClientText: "Indica al servicio esta dirección de retorno:",
+    clientId: "ID de cliente",
+    clientSecret: "Secreto de cliente",
+    clientSecretHint: "Solo si el servicio te dio uno. Se guarda cifrado.",
+    saveClient: "Guardar cliente",
+    savingClient: "Guardando…",
+    removeClient: "Olvidar este cliente",
+    usesOwnClient: "Inicia sesión con el cliente que registraste.",
+  },
+  fr: {
+    signInNeeded: "Connexion requise",
+    moreAccess: "Demande plus d'accès",
+    signIn: "Se connecter",
+    signOut: "Se déconnecter",
+    signOutTitle: (name: string) => `Se déconnecter de ${name} ?`,
+    signOutText:
+      "palaia oublie cette connexion. Ses outils ne fonctionnent plus tant que tu ne te reconnectes pas.",
+    signedOutToast: (name: string) => `Déconnecté de ${name}.`,
+
+    title: (name: string) => `Se connecter à ${name}`,
+    description:
+      "Tu te connectes sur la page du service lui-même. palaia garde la connexion chiffrée sur ce serveur et ne l'affiche jamais.",
+    loading: "On demande au service comment se connecter…",
+    cannotStart: (reason: string) => `Connexion impossible : ${reason}`,
+    actsAsYouTitle: "Tous ceux qui l'utilisent via palaia agissent comme toi",
+    actsAsYou:
+      "Chaque app d'IA et chaque personne connectée à palaia utilise ce service avec ton compte, avec l'accès que tu autorises ici.",
+    stepUp: (scopes: string) =>
+      `Le service a demandé plus d'accès que tu n'en as autorisé : ${scopes}. Vérifie ce que tu autorises, puis reconnecte-toi.`,
+    signsInAt: "Connexion à",
+    accessLabel: "Accès que tu autorises",
+    accessHint: "Ce que le service demande est déjà coché. Tu peux en autoriser moins.",
+    noAccessListed: "Le service n'indique aucun niveau d'accès ; c'est lui qui décide de ce qu'il accorde.",
+    extraAccess: "Accès supplémentaire, par nom",
+    extraAccessHint: "Sépare plusieurs noms par des espaces.",
+    start: "Continuer vers la connexion",
+    starting: "Préparation…",
+    openPage: "Ouvrir la page de connexion",
+    pasteSteps: [
+      "Ouvre la page de connexion et autorise l'accès.",
+      "Ton navigateur affiche ensuite une page d'erreur, parce que rien sur ton ordinateur ne répond à cette adresse. C'est normal.",
+      "Copie l'adresse complète dans la barre d'adresse du navigateur et colle-la ici.",
+    ],
+    pasteLabel: "Adresse après la connexion",
+    finish: "Terminer la connexion",
+    finishing: "Finalisation…",
+    returnSteps:
+      "Ouvre la page de connexion et autorise l'accès. Cet onglet revient ensuite vers palaia et la connexion est terminée.",
+    check: "Je me suis connecté",
+    checking: "Vérification…",
+    notYet: "Pas encore connecté. Termine d'abord sur la page du service.",
+    signedInToast: (name: string) => `Connecté à ${name}. Ses outils fonctionnent maintenant.`,
+    cancel: "Annuler",
+
+    clientTitle: "Ce service a besoin d'un client que tu enregistres toi-même",
+    clientText:
+      "Il ne laisse pas palaia s'enregistrer toute seule. Enregistre palaia auprès du service, donne-lui cette adresse de retour, puis saisis ce que le service te fournit :",
+    ownClient: "Avancé : utiliser un client que tu as enregistré toi-même",
+    ownClientText: "Donne au service cette adresse de retour :",
+    clientId: "ID client",
+    clientSecret: "Secret client",
+    clientSecretHint: "Seulement si le service t'en a donné un. Il est stocké chiffré.",
+    saveClient: "Enregistrer le client",
+    savingClient: "Enregistrement…",
+    removeClient: "Oublier ce client",
+    usesOwnClient: "Se connecte avec le client que tu as enregistré.",
+  },
+  it: {
+    signInNeeded: "Accesso necessario",
+    moreAccess: "Chiede più accesso",
+    signIn: "Accedi",
+    signOut: "Esci",
+    signOutTitle: (name: string) => `Uscire da ${name}?`,
+    signOutText:
+      "palaia dimentica questo accesso. I suoi strumenti non funzionano finché non accedi di nuovo.",
+    signedOutToast: (name: string) => `Uscito da ${name}.`,
+
+    title: (name: string) => `Accedi a ${name}`,
+    description:
+      "Accedi sulla pagina del servizio stesso. palaia conserva l'accesso cifrato su questo server e non lo mostra mai.",
+    loading: "Chiedo al servizio come accedere…",
+    cannotStart: (reason: string) => `Impossibile accedere: ${reason}`,
+    actsAsYouTitle: "Tutti quelli che lo usano tramite palaia agiscono come te",
+    actsAsYou:
+      "Ogni app di AI e ogni persona collegata a palaia usa questo servizio con il tuo account, con l'accesso che permetti qui.",
+    stepUp: (scopes: string) =>
+      `Il servizio ha chiesto più accesso di quello che hai permesso: ${scopes}. Controlla cosa permetti e accedi di nuovo.`,
+    signsInAt: "Accede a",
+    accessLabel: "Accesso che permetti",
+    accessHint: "È già selezionato ciò che il servizio chiede. Puoi permettere meno.",
+    noAccessListed: "Il servizio non indica livelli di accesso; decide lui cosa concedere.",
+    extraAccess: "Altro accesso, per nome",
+    extraAccessHint: "Separa più nomi con degli spazi.",
+    start: "Continua con l'accesso",
+    starting: "Preparazione…",
+    openPage: "Apri la pagina di accesso",
+    pasteSteps: [
+      "Apri la pagina di accesso e consenti l'accesso.",
+      "Poi il browser mostra una pagina di errore, perché sul tuo computer nulla risponde a quell'indirizzo. È previsto.",
+      "Copia l'indirizzo completo dalla barra degli indirizzi del browser e incollalo qui.",
+    ],
+    pasteLabel: "Indirizzo dopo l'accesso",
+    finish: "Completa l'accesso",
+    finishing: "Completamento…",
+    returnSteps:
+      "Apri la pagina di accesso e consenti l'accesso. Quella scheda torna poi a palaia e l'accesso è fatto.",
+    check: "Ho effettuato l'accesso",
+    checking: "Controllo…",
+    notYet: "Accesso non ancora effettuato. Completalo prima sulla pagina del servizio.",
+    signedInToast: (name: string) => `Accesso a ${name} effettuato. I suoi strumenti ora funzionano.`,
+    cancel: "Annulla",
+
+    clientTitle: "Questo servizio richiede un client che registri tu stesso",
+    clientText:
+      "Non permette a palaia di registrarsi da sola. Registra palaia presso il servizio, indica questo indirizzo di ritorno e inserisci ciò che il servizio ti dà:",
+    ownClient: "Avanzato: usa un client registrato da te",
+    ownClientText: "Indica al servizio questo indirizzo di ritorno:",
+    clientId: "ID client",
+    clientSecret: "Segreto del client",
+    clientSecretHint: "Solo se il servizio te ne ha dato uno. Viene salvato cifrato.",
+    saveClient: "Salva il client",
+    savingClient: "Salvataggio…",
+    removeClient: "Dimentica questo client",
+    usesOwnClient: "Accede con il client che hai registrato.",
   },
 });
