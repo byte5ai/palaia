@@ -12,6 +12,14 @@ capability a user would notice.
 
 ## Unreleased
 
+### Backups
+
+- **A backup folder on the server for installer and Raspberry Pi installs.**
+  palaia installed with the `get.palaia.ai` line or the Pi image now has a
+  folder for the backups it writes by itself: `/var/lib/palaia/backups/palaia`
+  on the server, `path: /backups` in `config.yaml`, with `keep_last` as on
+  Compose. It stays through updates; an installer install gets it with its
+  next update, a Pi with a newer image.
 ### Add-ons
 
 - **Signing in to tools holds up in more cases.** Add-ons offers Sign out
