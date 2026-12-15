@@ -39,6 +39,23 @@ capability a user would notice.
   it cannot read older firewall rules, it reports that it is not sure the
   server is new instead of treating it as new. (#1073)
 
+### Setup
+
+- **A password window on Windows without Git Bash.** When the install guide
+  sets up an existing server from a Windows computer whose shell is
+  PowerShell (Codex, or the Claude app's Code tab without Git for Windows),
+  the server password goes into palaia's password window, used once and
+  saved nowhere, as on a Mac or Linux. The guide's other steps on that
+  computer run in PowerShell too.
+- **A short tour at the end of setup.** Once an AI app has saved and found a
+  note, the install guide shows what else palaia does (more memories,
+  Obsidian, live sessions, automations, add-ons, Telegram, backups and
+  updates, letting an AI app manage palaia), where each is and how to try it.
+
+### Docs
+
+- Troubleshooting explains why Claude shows a placeholder instead of
+  palaia's icon for the connector.
 ### Tool sets, rights and settings
 
 - **Settings saved at the same time both stay.** Saving an AI-app

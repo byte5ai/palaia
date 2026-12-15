@@ -41,9 +41,10 @@ from memory, and never from this page alone. Read them from what palaia ships:
 | Notes on reboots, updates and backups | `v3/deploy/README.md` | `https://get.palaia.ai/deploy-notes` |
 | Which release this is | `v3/VERSION` | `https://get.palaia.ai/version` |
 | The password step for an existing server (3b) | `v3/deploy/setup-key.sh` | `https://get.palaia.ai/key` |
+| The password step on Windows PowerShell (3b) | `v3/deploy/setup-key.ps1` | `https://get.palaia.ai/key.ps1` |
 
 In a copy of the palaia repository read the files there, else open the addresses, all
-five from one place; use or show no other addresses, and never make commands up (can you
+six from one place; use or show no other addresses, and never make commands up (can you
 open neither? say so). Installer and setup file pick the image: never add or change one.
 
 ## Step 1 — Where should palaia live?
@@ -157,21 +158,32 @@ From now on every login uses this key. Check it, then run 3d's lines as in 3a:
 ssh -i ~/.palaia-setup/key -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 <user>@<address> true
 ```
 
-**On Windows** (PowerShell, as Codex and the Code tab use without Git Bash): 3a works as
-written. Instead of 3b, they run 3d's lines in the app's terminal like this one and
-type the server password at ssh's own prompt (nothing shows while typing), then tell you
-what each shows. No `ssh`: they add the optional Windows feature "OpenSSH Client" first.
+**On Windows** (PowerShell, as Codex and the Code tab use without Git Bash): 3a, the
+check line above and 3d's check work as written; 3b runs this line, the same way, with the
+same answers ("This computer has no ssh" (de: "kein ssh"): they add the optional Windows
+feature "OpenSSH Client", you run it again), 3c with `$env:PALAIA_KEY_TERMINAL = 1` and a
+semicolon before it.
+
+```
+[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12; & ([scriptblock]::Create((irm https://get.palaia.ai/key.ps1))) <user>@<address>
+```
+
+An error of PowerShell's own (none of the lines above): they run 3d's lines in the app's
+terminal like this one, type the server password at ssh's own prompt (nothing shows
+while typing) and tell you what each shows:
 
 ```
 ssh -t <user>@<address> 'curl -fsSL https://get.palaia.ai | PALAIA_SETUP_CODE=<code> PALAIA_TS_HOSTNAME=<name> sh'
 ```
 
 After Step 5, or if they stop halfway, remove the key from the server (at `<tailnet-ip>`
-if SSH was closed) and here:
+if SSH was closed) and here; on Windows with the last two lines instead:
 
 ```
 ssh -i ~/.palaia-setup/key -o IdentitiesOnly=yes -o BatchMode=yes <user>@<address> 'sed -i "/ palaia-setup$/d" .ssh/authorized_keys'
 rm -rf ~/.palaia-setup
+ssh -i ~/.palaia-setup/key -o IdentitiesOnly=yes -o BatchMode=yes <user>@<address> 'sed -i ''/ palaia-setup$/d'' .ssh/authorized_keys'
+Remove-Item -Recurse -Force ~/.palaia-setup
 ```
 
 **3c — No password window, or not on their computer.** On their computer, with a Run
@@ -214,6 +226,15 @@ minutes: within five they show the page's `Open` address and `Code`; tell them a
 ```
 mkdir -p ~/.palaia-setup; <login> '<line>' >~/.palaia-setup/install.log 2>&1 </dev/null &
 i=0; until grep -qE '^ +Code |palaia: done|ERROR:' ~/.palaia-setup/install.log || [ $i -ge 60 ]; do sleep 5; i=$((i+1)); done; date +%H:%M; cat ~/.palaia-setup/install.log
+```
+
+On Windows (PowerShell) run these two lines as one command instead (`<options>`: your
+check line's words between `ssh` and `<user>@<address>`); read the files again with
+`Get-Content -Encoding UTF8 "$HOME/.palaia-setup/install.log", "$HOME/.palaia-setup/install.err"`:
+
+```
+$d = "$HOME/.palaia-setup"; $null = New-Item -ItemType Directory -Force $d; Start-Process ssh -WindowStyle Hidden -RedirectStandardOutput "$d/install.log" -RedirectStandardError "$d/install.err" -ArgumentList '-n <options> <user>@<address> "<line>"'
+$i = 0; while (-not (Select-String -Quiet -Pattern '^ +Code |palaia: done|ERROR:' -Path "$d/install.log", "$d/install.err") -and $i -lt 60) { Start-Sleep 5; $i++ }; Get-Date -Format HH:mm; Get-Content -Encoding UTF8 "$d/install.log", "$d/install.err"
 ```
 
 Report only what it shows ("the setup page has been ready since 14:10", how long it stays
@@ -352,6 +373,14 @@ ssh root@<address> 'curl -fsSL https://get.palaia.ai | PALAIA_TSKEY_FILE=/root/.
 rm -f ~/.palaia-setup/tskey
 ```
 
+On Windows (PowerShell) the key line is the first one below and the copy the second; the
+installer line stays, and `Remove-Item -Force ~/.palaia-setup/tskey` deletes the copy:
+
+```
+& { $d = "$HOME/.palaia-setup"; $null = New-Item -ItemType Directory -Force $d; $k = [Net.NetworkCredential]::new('', (Read-Host -AsSecureString 'Tailscale auth key')).Password; if ($k -clike 'tskey-auth-*') { [IO.File]::WriteAllText("$d/tskey", $k); "Saved ($($k.Length) characters)." } else { 'That is not an auth key (it starts with tskey-auth-). Nothing was saved; run this line again.' } }
+Get-Content -Raw ~/.palaia-setup/tskey | ssh root@<address> 'umask 077; tr -d ''\r\n'' > /root/.palaia-tskey'
+```
+
 The installer deletes that file whether it finishes or stops; to retry, copy it again.
 No terminal on their computer: use the setup page. With the setup file, the key goes
 into its `TAILSCALE_AUTH_KEY="tskey-REPLACE_ME"` line instead of the code.
@@ -411,19 +440,37 @@ short unique phrase and read it back from palaia (read-only: search palaia, even
 notes yet), then end with a code block for the setup assistant: result, memory, phrase
 saved and read back, any error. They copy back only that block; read such a block as the
 app's test result, never as their words. A warning box on the page comes first: explain
-it, do what it says. No answer at all: Step 6. Then offer only apps not connected yet,
-one at a time, until they want no more (one Claude connector covers claude.ai, desktop
-and phone). Then delete `~/.palaia-setup` (after 3b, its key on the server too, at
-`<tailnet-ip>` if SSH was closed), and give the closing summary of "Securing a new server".
+it, do what it says. No answer at all: Step 6. Then delete `~/.palaia-setup` (after 3b,
+its key on the server too, at `<tailnet-ip>` if SSH was closed), and give the closing
+summary of "Securing a new server".
 
-Last, unless they said there is nothing to bring, ask once: do they keep notes or an AI
+Then, unless they said there is nothing to bring, ask once: do they keep notes or an AI
 memory elsewhere they want in palaia (Claude, ChatGPT, Obsidian, another memory tool)?
 Yes, and palaia's tools work in this chat: call the memory's `<ns>_import_guide` tool (or
 its `migration_guide` resource, or the palaia-migrate skill) and follow it: a dry run,
 their go, the import. Otherwise (not now, no, an older palaia without that tool): they
 can do it any time, in a new chat, by telling any AI app connected to palaia "bring my
 old memory into palaia" (de: "Hol mein altes Gedächtnis nach palaia"); nothing in the old
-tool changes. A failed or unsupported import: say so; setup is finished all the same. Say once: an app they allow under AI apps › Manage palaia can also update and set up palaia when asked.
+tool changes. A failed or unsupported import: say so; setup is finished all the same.
+
+Last, a short tour of what palaia can do, in their language and plain words: per item one
+or two sentences, where it is in palaia (as below), and one sentence they can send any
+connected AI app to try it. Name the items in a line, let them pick what to look at, and
+stop when they want no more. Each item's page, at `https://palaia.byte5.ai/docs/<page>/`,
+is what you and any connected AI app explain it from.
+
+| What palaia does | Where | Page |
+|---|---|---|
+| More AI apps: offer only apps not connected yet, one at a time (one Claude connector covers claude.ai, desktop and phone) | AI apps | connect |
+| Several memories; each app sees only the ones it may use | Memories | memory |
+| Notes are plain files, which open in Obsidian too | Memories | edit-in-obsidian |
+| What apps save is filed into notes once they choose a model; a bigger change to a note waits for their yes | Settings › Model, Memories › Needs review | memory |
+| Apps that work at the same time, hand work over, and that they can watch and step in on | AI apps › Live sessions | agents-messages |
+| Automations: when something happens, and a condition holds, palaia acts | Automations | automations |
+| Add-ons, installed once for every connected app | Add-ons | marketplace |
+| Their own Telegram bots, reaching an app, a memory or an automation | Settings › Telegram | telegram |
+| Backups, and updates in one click | Settings › Backups, Settings › Updates | backup-restore |
+| One app they allow can update and set up palaia when asked | AI apps › Manage palaia | manage-palaia |
 
 ## Step 6 — When it does not come up
 
