@@ -1,6 +1,6 @@
 ---
 title: Edit in Obsidian
-description: Your memory is a folder of Markdown files in a git repo — so you can open it in Obsidian and edit alongside your AI. Here's the git setup for a hub on your network, and the local shortcut.
+description: Your memory is a folder of Markdown files in a git repo — so you can open it in Obsidian. Here's how to read it from a hub on your network, and how to edit it when palaia runs on your own machine.
 ---
 
 palaia stores every memory as plain Markdown files in a git repository — not
@@ -15,9 +15,10 @@ both:
 - **The default path — the dashboard.** **Memories** in palaia's dashboard
   (for example `http://palaia.local:8420`) reads and shows your notes in the browser, wherever
   the hub runs. Nothing to install. This is covered on [Your memory](/memory/).
-- **The power path — Obsidian + git.** Open your memory as an Obsidian library
-  and let git carry changes between your machine and the hub. This page is
-  about that path.
+- **The power path — Obsidian.** Open your memory as an Obsidian library:
+  a copy that git brings to your machine for reading, or, when palaia runs
+  on that machine, the real folder for editing. This page is about that
+  path.
 
 ## The normal setup: hub on your network, Obsidian on your machine
 
@@ -35,24 +36,25 @@ auto-commits.
 
 The shape of the setup:
 
-1. **Get the memory repo onto your machine.** Clone the memory's git repository
-   from the hub to a folder on your laptop, over whatever git access you have
-   to the host (for a box you control, that is typically SSH). A turnkey
-   per-memory git remote served by the hub itself is on the roadmap
-   ([issue #438](https://github.com/byte5ai/palaia/issues/438)); until then you
-   clone over your own access to the host.
-2. **Open the clone in Obsidian** — `Open folder as vault` on the
-   cloned folder.
+1. **Have palaia copy the memory to a Git repository.** In the dashboard,
+   **Settings › Backups › Copy notes to Git** copies a memory's notes and
+   their history to a private repository you own, for example on GitHub
+   (see [Copy notes to Git](/backup-restore/#copy-notes-to-git) for the
+   steps). It copies whenever you press **Copy now**, and with every
+   scheduled backup.
+2. **Clone that repository to your laptop and open it in Obsidian** —
+   `Open folder as vault` on the cloned folder.
 3. **Install the [Obsidian Git](https://github.com/Vinzent03/obsidian-git)
-   community plugin** and point it at the clone. Set it to pull on startup and
-   push (or commit-and-push on an interval) so your edits travel back to the
-   hub and the hub's own auto-commits come down to you.
+   community plugin** and point it at the clone. Set it to pull on startup
+   (or on an interval), so palaia's newest notes come down to you.
 
-From then on it is ordinary git: you edit in Obsidian, the plugin commits and
-pushes to the hub, palaia's file watcher and git layer pick the change up and
-re-index it. palaia's background auto-commits flow the other way on your next
-pull. This is what "Obsidian-git compatible" means — git is the sync channel,
-not a live network mount.
+**This copy is for reading.** It goes one way, from palaia to the
+repository; palaia never takes changes from it. An edit you commit there
+does not reach palaia, and once the branch has a commit that did not come
+from palaia, palaia stops copying to it rather than overwrite anything. So
+turn off Obsidian Git's commit and push for this clone. To change a note,
+ask one of your AI tools, or run palaia on the machine you edit on (next
+section).
 
 ## The shortcut: palaia on the same machine as Obsidian
 
@@ -61,9 +63,11 @@ serves the one laptop it lives on gives up most of what palaia is for (always
 on, reachable from your phone and your other tools). But if that is your setup,
 skip git entirely: the memory is already a local folder.
 
-1. In palaia's dashboard, open the memory and note the **folder path** it shows
-   (on the usual setups, a `vaults/<name>` directory inside the hub's data
-   directory).
+1. Find the memory's folder. palaia lists every memory with its folder in
+   `vaults.yaml` in its data folder; on the usual setups it is
+   `vaults/<name>` inside that data folder. A memory you created with the
+   **Folder** option is in the folder you chose, which Settings › Backups
+   also names.
 2. In Obsidian: `Open folder as vault` → choose that folder.
 
 Edit freely — palaia watches the folder and re-indexes a changed note within
