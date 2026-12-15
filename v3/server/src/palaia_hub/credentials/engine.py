@@ -9,7 +9,10 @@ request it does the seven steps of the SPEC:
    are considered.
 2. **Binding.** Host (exact, HTTPS, port 443) and path prefix must match a
    granted credential's binding; anything else is refused, never forwarded
-   with a credential. Among several matches the longest path prefix wins,
+   with a credential. The host's addresses are checked when the gateway
+   connects, and it connects to exactly the address it checked: one on a
+   private network only for a credential the owner allowed there
+   (:mod:`palaia_hub.credentials.addresses`). Among several matches the longest path prefix wins,
    then the one whose placeholder the request carries; otherwise
    ``ambiguous``.
 3. **Rules.** The most specific rule decides: allow, block, or allow up to N
@@ -56,9 +59,18 @@ from typing import Any
 import httpx
 from httpx import _decoders as _httpx_decoders
 
+from .addresses import (
+    CheckedBackend,
+    CheckedTransport,
+    PrivateAddress,
+    Resolved,
+    UnresolvedHost,
+    environment_proxy_mounts,
+    system_resolve,
+)
 from .models import Credential, Rule, template_fields
-from .paths import canonical_path, path_matches, prefix_rank
-from .presets import placeholder_markers
+from .paths import canonical_path, is_plain, path_matches, prefix_rank
+from .presets import field_placeholders
 from .store import CredentialStore, JournalEntry
 
 logger = logging.getLogger("palaia_hub.credentials.gateway")
@@ -85,6 +97,10 @@ REFUSAL_STATUS: dict[str, int] = {
 }
 #: Codes that mean "the gateway failed", not "the gateway refused".
 ERROR_CODES = frozenset({"upstream_unreachable", "upstream_tls", "upstream_encoding"})
+#: The methods a request with a credential may use, from a device and from an
+#: AI app alike (issue #938): no ``TRACE`` (it echoes the request, credential
+#: included), no ``CONNECT``, no WebDAV or made-up verbs.
+FORWARD_METHODS = ("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
 
 #: Hop-by-hop headers (RFC 9110 §7.6.1) and the ones the transport owns.
 HOP_BY_HOP = frozenset(
@@ -117,6 +133,16 @@ HOP_BY_HOP = frozenset(
 #: unmasked. Anything else, aliases included, is refused: dropping the header
 #: would hand the caller bytes it cannot read.
 DECODABLE_ENCODINGS = frozenset(_httpx_decoders.SUPPORTED_DECODERS)
+#: Response headers that frame the body. Masked, their value would be one
+#: the caller's HTTP library refuses (``Content-Length: ***``), so one a mask
+#: would change is dropped instead (issue #955): the body still ends where
+#: the stream ends.
+_FRAMING_HEADERS = frozenset({"content-length", "content-encoding"})
+#: Response headers in palaia's own namespace (``X-Palaia-Gateway``, the
+#: limiter's failure marker): only the hub sets them, so a provider's are
+#: dropped (issue #936), or a provider could make a device's answer look
+#: like the gateway's refusal or count as a failed sign-in.
+_RESERVED_PREFIX = "x-palaia-"
 #: Statuses whose response has no body, whatever its ``Content-Length`` says.
 _NO_BODY_STATUSES = frozenset({204, 304})
 _MB = 1024 * 1024
@@ -219,10 +245,13 @@ class TestSeam:
     """Test-only upstream redirection; never read from configuration.
 
     ``host_overrides`` maps a bound host to the ``address:port`` the gateway
-    connects to instead, keeping the host name for TLS (SNI and certificate
-    check) and the ``Host`` header. ``extra_ca_file`` is trusted next to the
-    system's CAs. Together they let end-to-end tests run against a local fake
-    API with a real certificate, without DNS or the internet.
+    connects to instead, keeping the host name in the request, for TLS (SNI
+    and certificate check) and in the ``Host`` header; these stand-ins are
+    not address-checked. ``resolve`` answers DNS for the hosts it names, as
+    ``(address, port)`` pairs that are checked like a real resolver's
+    answers. ``extra_ca_file`` is trusted next to the system's CAs. Together
+    they let end-to-end tests run against a local fake API with a real
+    certificate, without DNS or the internet.
 
     Only code passes one in: the tests, and the test entry point
     ``server/tests/credentials/seam_hub.py`` through
@@ -233,6 +262,7 @@ class TestSeam:
     """
 
     host_overrides: Mapping[str, str] = field(default_factory=dict)
+    resolve: Mapping[str, Resolved] = field(default_factory=dict)
     extra_ca_file: Path | None = None
 
 
@@ -266,7 +296,8 @@ def parse_target(target: str) -> _Target:
     """Split ``https://host[:port]/path?query``; refuse anything else."""
     try:
         parts = urllib.parse.urlsplit(target.strip())
-        port = parts.port or 443
+        # ``port or 443`` would read an explicit ``:0`` as the default port.
+        port = parts.port if parts.port is not None else 443
     except ValueError:
         raise Refusal("no_binding", "The target address is not a valid https:// address.") from None
     if parts.scheme != "https" or not parts.hostname or parts.username or parts.password:
@@ -278,26 +309,13 @@ def parse_target(target: str) -> _Target:
         path = canonical_path(parts.path or "/")
     except ValueError:
         raise Refusal("no_binding", "The target path is not a plain path.") from None
-    if not _clean_path(path):
+    if not is_plain(path):
         raise Refusal(
             "no_binding",
             "The target path contains '.' or '..' segments or an encoded slash; palaia sends "
             "credentials only to plain paths.",
         )
     return _Target(host=parts.hostname.lower().rstrip("."), port=port, path=path, query=parts.query)
-
-
-def _clean_path(path: str) -> bool:
-    """No dot segments, raw or percent-encoded, and no encoded slash or backslash.
-
-    An upstream that normalizes ``/v1/../admin`` would otherwise receive a
-    path outside the binding or past a rule.
-    """
-    lowered = path.lower()
-    if "%2f" in lowered or "%5c" in lowered or "\\" in path or "//" in path:
-        return False
-    decoded = urllib.parse.unquote(path)
-    return all(segment not in (".", "..") for segment in decoded.split("/"))
 
 
 def _binding_prefix(credential: Credential, target: _Target) -> int | None:
@@ -313,9 +331,39 @@ def _binding_prefix(credential: Credential, target: _Target) -> int | None:
 def _carries_placeholder(
     credential: Credential, headers: Iterable[tuple[str, str]], query: str
 ) -> bool:
-    markers = placeholder_markers(credential.name)
-    haystack = " ".join(v for _, v in headers) + " " + urllib.parse.unquote(query)
-    return any(marker in haystack for marker in markers)
+    """Whether the request carries ``credential``'s placeholder, form by form.
+
+    Each of the credential's forms the request has (a header it names, its
+    query parameter) must hold exactly that form filled with the
+    credential's placeholders, and at least one must be there (issue #937).
+    Higgsfield's JavaScript SDK sends ``hf-api-key: palaia-<name>`` and
+    ``hf-secret: palaia``: the secret's placeholder is the same for every
+    credential, the key's is not, so two Higgsfield credentials on one host
+    are told apart by the forms together, as for the Python SDK's
+    ``Authorization: Key palaia-<name>:palaia``.
+    """
+    stand_ins = field_placeholders(credential)
+    sent: dict[str, list[str]] = {}
+    for name, value in headers:
+        sent.setdefault(name.lower(), []).append(value.strip())
+    found = False
+    for form in credential.binding.headers:
+        values = sent.get(form.name.lower())
+        if values is None:
+            continue
+        if values != [render(form.template, stand_ins)]:
+            return False
+        found = True
+    q = credential.binding.query
+    if q is not None:
+        params = [
+            v for k, v in urllib.parse.parse_qsl(query, keep_blank_values=True) if k == q.param
+        ]
+        if params:
+            if params != [render(q.template, stand_ins)]:
+                return False
+            found = True
+    return found
 
 
 def choose_rule(rules: Iterable[Rule], method: str, path: str) -> Rule | None:
@@ -512,14 +560,41 @@ class GatewayEngine:
             context = ssl.create_default_context()
             context.load_verify_locations(cafile=str(test_seam.extra_ca_file))
             verify = context
-        self._client = httpx.AsyncClient(
-            verify=verify,
+        # Two clients, so a connection opened for a credential the owner
+        # allowed on the private network is never reused for one that is not.
+        self._clients = {
+            allow_private: self._new_client(verify, allow_private, test_seam, timeout)
+            for allow_private in (False, True)
+        }
+
+    @staticmethod
+    def _new_client(
+        verify: ssl.SSLContext | bool,
+        allow_private: bool,
+        seam: TestSeam | None,
+        timeout: float,
+    ) -> httpx.AsyncClient:
+        async def resolve(host: str, port: int) -> Resolved:
+            if seam is not None and host in seam.resolve:
+                return list(seam.resolve[host])
+            return await system_resolve(host, port)
+
+        backend = CheckedBackend(
+            allow_private=allow_private,
+            resolve=resolve,
+            trusted=seam.host_overrides if seam is not None else None,
+        )
+        return httpx.AsyncClient(
+            transport=CheckedTransport(verify=verify, backend=backend),
+            # The outbound proxy of the hub's environment, as before; a test
+            # hub never uses one.
+            mounts=environment_proxy_mounts(verify) if seam is None else None,
             # One client serves every caller and credential: a provider's
             # Set-Cookie kept here would ride along on the next caller's
             # request. Cookies stay between a caller and the provider.
             cookies=_no_cookie_jar(),
             follow_redirects=False,
-            trust_env=test_seam is None,
+            trust_env=False,
             timeout=httpx.Timeout(timeout, connect=15.0),
         )
 
@@ -531,7 +606,8 @@ class GatewayEngine:
         return self._link(name)
 
     async def aclose(self) -> None:
-        await self._client.aclose()
+        for client in self._clients.values():
+            await client.aclose()
 
     # ------------------------------------------------------------- choosing
 
@@ -671,6 +747,11 @@ class GatewayEngine:
         target: _Target | None = None
         chosen: Credential | None = None
         try:
+            if method not in FORWARD_METHODS:
+                raise Refusal(
+                    "no_binding",
+                    "palaia sends credentials only with " + ", ".join(FORWARD_METHODS) + ".",
+                )
             target = parse_target(target_url)
             chosen = self.choose(caller, target, headers, credential=credential)
             self.check(chosen, method, target)
@@ -700,13 +781,20 @@ class GatewayEngine:
             self._record_refusal(caller, method, target, refusal, started)
             raise
         masker = masker_for(chosen, values)
-        back = [
-            (name, masker.mask(value.encode("latin-1")).decode("latin-1"))
-            for name, value in response.headers.multi_items()
-            if name.lower() not in HOP_BY_HOP - {"content-length"}
-            and not (encoded and name.lower() in ("content-encoding", "content-length"))
-            and not masker.in_name(name)
-        ]
+        back: list[tuple[str, str]] = []
+        for name, value in response.headers.multi_items():
+            lowered = name.lower()
+            if (
+                lowered in HOP_BY_HOP - {"content-length"}
+                or lowered.startswith(_RESERVED_PREFIX)
+                or (encoded and lowered in _FRAMING_HEADERS)
+                or masker.in_name(name)
+            ):
+                continue
+            masked = masker.mask(value.encode("latin-1")).decode("latin-1")
+            if masked != value and lowered in _FRAMING_HEADERS:
+                continue
+            back.append((name, masked))
         chunks = response.aiter_bytes() if encoded else response.aiter_raw()
         return GatewayResponse(
             status=response.status_code,
@@ -793,20 +881,32 @@ class GatewayEngine:
                 # Sent as it came: a known length, not chunked.
                 headers = [*headers, ("content-length", str(content_length))]
         url = f"https://{target.authority}{target.path}" + (f"?{query}" if query else "")
-        extensions: dict[str, Any] = {}
-        override = (self._seam.host_overrides if self._seam else {}).get(target.host)
-        if override is not None:
-            url = f"https://{override}{target.path}" + (f"?{query}" if query else "")
-            extensions["sni_hostname"] = target.host
         headers = [*headers, ("host", target.authority)]
-        request = self._client.build_request(
-            method, url, headers=headers, content=content, extensions=extensions
-        )
+        client = self._clients[credential.binding.private_network]
+        request = client.build_request(method, url, headers=headers, content=content)
         token = _GATEWAY_TRAFFIC.set(True)
         try:
-            response = await self._client.send(request, stream=True)
+            response = await client.send(request, stream=True)
         except Refusal:
             raise
+        except PrivateAddress:
+            logger.info("credential %r: %s is on a private network", credential.name, target.host)
+            raise Refusal(
+                "no_binding",
+                f"{target.host} resolves to an address on a private network, so the credential "
+                f"{credential.name!r} was not sent there. If this service really runs on your "
+                "own network, the owner can allow that for this credential in the palaia "
+                "dashboard.",
+                credential=credential.name,
+                dashboard_url=self._link(credential.name),
+            ) from None
+        except UnresolvedHost:
+            logger.info("credential %r: upstream_unreachable for %s", credential.name, target.host)
+            raise Refusal(
+                "upstream_unreachable",
+                f"{target.host} could not be reached.",
+                credential=credential.name,
+            ) from None
         except httpx.HTTPError as exc:
             if _is_tls_failure(exc):
                 code, message = (
@@ -964,16 +1064,29 @@ def _insert(
     headers: list[tuple[str, str]],
     query: str,
 ) -> tuple[list[tuple[str, str]], str]:
-    """Step 4: drop transport and palaia headers, put the real value in."""
+    """Step 4: drop transport and palaia headers, put the real value in.
+
+    The headers ``Connection`` names are hop-by-hop too (RFC 9110 §7.6.1):
+    they were meant for the hop that ended at the hub, and are dropped like
+    the device helper drops them (issue #938).
+    """
     forms = credential.binding.headers
     form_names = {h.name.lower() for h in forms}
     present = {name.lower() for name, _ in headers} & form_names
+    named = {
+        token.strip().lower()
+        for name, value in headers
+        if name.lower() == "connection"
+        for token in value.split(",")
+        if token.strip()
+    }
     out = [
         (name, value)
         for name, value in headers
         if name.lower() not in HOP_BY_HOP
+        and name.lower() not in named
         and name.lower() not in form_names
-        and not name.lower().startswith("x-palaia-")
+        and not name.lower().startswith(_RESERVED_PREFIX)
         and name.lower() != "accept-encoding"
     ]
     # Ask for an uncompressed answer, so an echoed value can be masked.
@@ -1007,6 +1120,7 @@ def _is_tls_failure(exc: BaseException) -> bool:
 
 
 __all__ = [
+    "FORWARD_METHODS",
     "REFUSAL_STATUS",
     "Caller",
     "GatewayEngine",

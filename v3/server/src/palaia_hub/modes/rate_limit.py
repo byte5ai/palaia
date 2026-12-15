@@ -74,15 +74,18 @@ values is throttled exactly as before.
 **SPEC-705 adds the device gateway's bucket.** Everything under
 ``/gateway/`` is the credential gateway the user's devices call with their
 device key (``X-Palaia-Device``), reachable through the cloud entry in
-Cloud and Open mode. A ``401`` there is a key the hub does not accept, and
-counts once per caller in one bucket for the whole prefix
-(:data:`GATEWAY_DEVICE_BUCKET`), sign-in and forwarding alike. The sign-in
-endpoint ``/gateway/v1/device/token`` answers a device code it does not
-know with ``400 expired_token`` (RFC 8628 has no ``401`` for it) and so
-marks that answer with :data:`FAILED_ATTEMPT_HEADER`; a marked response
-counts as a failure in whatever bucket its path belongs to, and the
-marker is removed before the response leaves. A device that is waiting
-for the owner (``authorization_pending``, ``slow_down``) is never counted.
+Cloud and Open mode. A device key the hub does not accept counts once per
+caller in one bucket for the whole prefix (:data:`GATEWAY_DEVICE_BUCKET`),
+sign-in and forwarding alike. Only the hub's own refusals count there, each
+marked with :data:`FAILED_ATTEMPT_HEADER`: the gateway passes a provider's
+answers through, ``401`` included, and a provider's ``401`` is no failed
+device key (issue #936) — counted, it locked out every device at the same
+address. The sign-in endpoint ``/gateway/v1/device/token`` marks its
+``400 expired_token`` for a device code it does not know the same way
+(RFC 8628 has no ``401`` for it). A marked response counts as a failure in
+whatever bucket its path belongs to, and the marker is removed before the
+response leaves. A device that is waiting for the owner
+(``authorization_pending``, ``slow_down``) is never counted.
 """
 
 from __future__ import annotations
@@ -184,8 +187,9 @@ GATEWAY_PREFIX = "/gateway/"
 #: walking routes buys no extra tries.
 GATEWAY_DEVICE_BUCKET = "gateway-device"
 
-#: A refused device key.
-GATEWAY_DEVICE_FAILURE_STATUSES: frozenset[int] = frozenset({401})
+#: No status counts there by itself: only the hub's own refusals, which are
+#: marked (module docstring, issue #936).
+GATEWAY_DEVICE_FAILURE_STATUSES: frozenset[int] = frozenset()
 
 #: A route that refuses with a status its bucket does not count (the device
 #: sign-in's ``400 expired_token``) sets this response header to say "count

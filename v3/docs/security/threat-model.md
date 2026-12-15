@@ -467,8 +467,10 @@ Controls, in the order a request meets them:
    a valid device key in `X-Palaia-Device` (argon2id-hashed, revocable at
    once — `palaia_hub.devices`); without one every request is `401
    unauthenticated` before any credential is looked at, nothing is
-   journaled, and on the cloud entry the `401`s count in the failure
-   limiter's `gateway-device` bucket. Locked mode refuses the cloud entry
+   journaled, and on the cloud entry those `401`s count in the failure
+   limiter's `gateway-device` bucket — only the hub's own, which it marks:
+   a provider's `401` passed through counts for nothing, and a provider's
+   `X-Palaia-*` response headers are dropped (issue #936). Locked mode refuses the cloud entry
    entirely (§2). A device key opens the gateway and nothing else: no
    memory, no tools, no admin.
 2. **Grants are explicit and default-deny.** A new credential is granted to
@@ -495,14 +497,28 @@ Controls, in the order a request meets them:
    `/v1/%c3%a4` are both `/v1/%C3%A4`); that spelling is what binding,
    rules, daily limits, their ranking and the service all see, so
    `/v1/%61dmin` is `/v1/admin` everywhere. Dot
-   segments, encoded slashes and userinfo are refused, so an upstream that
-   normalizes paths cannot be walked out of the binding or past a rule.
+   segments, encoded slashes, `//` and userinfo are refused, so an upstream
+   that normalizes paths cannot be walked out of the binding or past a
+   rule; a prefix or rule path that could never match is refused when saved
+   (issue #965). An explicit port `0` is port 0, not the default (issue
+   #933). Only `GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE` and `OPTIONS`
+   carry a value (issue #938).
+   **Addresses (issue #933).** Whoever controls a bound name's DNS chooses
+   its address. The hub resolves the name when it connects, refuses it if
+   any address is not public (private, loopback, link-local, shared address
+   space, an IPv4 one inside IPv6) unless the owner marked the credential's
+   service as being on their own network, and connects to exactly the
+   address it checked; the two kinds of credential never share a
+   connection. A host name cannot be an address in any spelling
+   (`0x7f.1`). Behind an outbound proxy named in the hub's environment the
+   proxy resolves and connects, so there this check is the proxy's.
    A test-only seam that redirects bound hosts exists only in code, passed
    by the tests' own entry point; `palaia serve` refuses a `config.yaml`
    that names it, in every mode.
 4. **Insertion replaces, never appends.** Every incoming copy of the
    credential's headers is removed and the real value inserted; hop-by-hop
-   headers, `Host` and `X-Palaia-*` are dropped. The hub's HTTP client keeps
+   headers, the headers `Connection` names, `Host` and `X-Palaia-*` are
+   dropped. The hub's HTTP client keeps
    no cookies: one client serves every caller, so a provider's session
    cookie for one caller can never ride along on another's request.
 5. **Redirects are never followed** with the value; a redirect goes back to
@@ -510,7 +526,9 @@ Controls, in the order a request meets them:
 6. **Echoes are masked** — every value however short, the rendered header
    values, each with any of its bytes percent-escaped in either hex case,
    and their base64 forms, in response header values and body, across chunk
-   boundaries; a response header whose name carries one is dropped.
+   boundaries; a response header whose name carries one is dropped, and a
+   `Content-Length` or `Content-Encoding` the mask would change is dropped
+   rather than sent as stars (issue #955).
    `Accept-Encoding: identity` is requested so a compressed body cannot hide
    one; the encodings the pinned HTTP client decodes are undone before
    masking (the list comes from the client), and an answer in any other
