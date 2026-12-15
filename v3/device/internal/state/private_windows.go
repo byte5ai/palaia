@@ -127,6 +127,14 @@ func keepDACL(h windows.Handle, path string, folder bool, info windows.ByHandleF
 	if control&windows.SE_DACL_PROTECTED != 0 {
 		flags = windows.DACL_SECURITY_INFORMATION | windows.PROTECTED_DACL_SECURITY_INFORMATION
 	}
+	if control&windows.SE_DACL_AUTO_INHERITED != 0 {
+		// SetKernelObjectSecurity keeps the "auto-inherited" mark only when
+		// it is asked to; without it the DACL comes back with the same
+		// entries but without the mark.
+		if err := sd.SetControl(windows.SE_DACL_AUTO_INHERIT_REQ, windows.SE_DACL_AUTO_INHERIT_REQ); err != nil {
+			return cannotRestrict(path, err)
+		}
+	}
 	undo.add(func() {
 		g, err := openHandle(path, windows.READ_CONTROL|windows.WRITE_DAC|windows.FILE_READ_ATTRIBUTES, folder)
 		if err != nil {

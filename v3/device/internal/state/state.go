@@ -112,10 +112,12 @@ type undoer []func()
 
 func (u *undoer) add(f func()) { *u = append(*u, f) }
 
-// run undoes the steps, the last one first.
+// run undoes the steps in the order they were taken: the folder first, so
+// a file whose old DACL inherits from it (Windows) inherits from the
+// folder's old DACL again.
 func (u undoer) run() {
-	for i := len(u) - 1; i >= 0; i-- {
-		u[i]()
+	for _, step := range u {
+		step()
 	}
 }
 
