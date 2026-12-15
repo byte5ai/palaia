@@ -412,8 +412,18 @@ def _export(source: str, notes: int, size: int) -> dict[str, bytes]:
                 f"Note {i}, see [Note {j}](note_{j}.md).\n\n{text}\n\n<!-- MEMORY_FIELDS\n"
                 f'{{"category": "notes", "name": "Note {i}", "memory_type": "entities"}}\n-->\n'
             )
+        elif source == "logseq":
+            # one long block with an id per page, each referenced by the next
+            # page: the link index keeps what a reference shows, not the block
+            files[f"pages/note_{i}.md"] = (
+                f"- Note {i} {text.replace(chr(10), ' ')}\n"
+                f"  id:: 00000000-0000-4000-8000-{i:012x}\n"
+                f"- See ((00000000-0000-4000-8000-{j:012x}))\n"
+            )
         else:
             raise AssertionError(source)
+    if source == "logseq":
+        files["logseq/config.edn"] = "{}"
     if source == "openviking":
         root = {"uri": "viking://user/alex/memories"}
         files["_ovpack/manifest.json"] = json.dumps(
@@ -460,7 +470,7 @@ async def test_an_import_job_holds_no_more_memory_for_a_larger_export(tmp_path: 
 
 
 @pytest.mark.parametrize(
-    "source", ["auto", "notion", "joplin-jex", "v2", "basic-memory", "openviking"]
+    "source", ["auto", "notion", "joplin-jex", "v2", "basic-memory", "openviking", "logseq"]
 )
 def test_every_kind_of_export_is_read_and_mapped_one_note_at_a_time(
     tmp_path: Path, source: str
@@ -469,7 +479,8 @@ def test_every_kind_of_export_is_read_and_mapped_one_note_at_a_time(
     no note's text: the generic Markdown mapping and the sources that see
     the whole export first (Notion, Joplin, v2, Basic Memory, OpenViking,
     whose links between memories are planned before the first is written:
-    rc16 review, #914)."""
+    rc16 review, #914) and Logseq, whose block references are indexed
+    before the first page is written (#913)."""
     root = tmp_path / "staged"
     files = _export(source, 128, 64 * 1024)
     total = sum(len(data) for data in files.values())
