@@ -7,7 +7,9 @@ from __future__ import annotations
 import asyncio
 import time
 from collections.abc import AsyncIterator, Callable
+from typing import Any
 
+import httpcore
 import httpx
 import pytest
 
@@ -229,6 +231,31 @@ async def test_a_metadata_name_inside_the_network_fails_with_a_plain_reason() ->
     async with sign_in_client("https://mcp.example/mcp", resolve=_resolver(table)) as client:
         with pytest.raises(OAuthError, match="private network"):
             await oauth_protocol._get_json(client, "https://internal.example/.well-known/x")  # noqa: SLF001
+
+
+async def test_behind_an_outbound_proxy_the_boundary_still_holds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With ``HTTPS_PROXY`` set, a name that resolves into the network is
+    still refused before the proxy is asked for anything (issue #1045's
+    rule), and a public one is tunnelled to its checked address."""
+    asked: list[str] = []
+
+    class Recording(httpcore.AnyIOBackend):
+        async def connect_tcp(self, host: str, port: int, *args: object, **kw: object) -> Any:
+            asked.append(f"{host}:{port}")
+            raise httpcore.ConnectError("no proxy in tests")
+
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy.example:3128")
+    monkeypatch.setattr(httpcore, "AnyIOBackend", Recording)
+    table = {"mcp.example": ["93.184.216.34"], "internal.example": ["10.0.0.5"]}
+    async with sign_in_client("https://mcp.example/mcp", resolve=_resolver(table)) as client:
+        with pytest.raises(OAuthError, match="private network"):
+            await oauth_protocol._get_json(client, "https://internal.example/.well-known/x")  # noqa: SLF001
+        assert asked == []
+        with pytest.raises(OAuthError, match="could not be reached"):
+            await oauth_protocol._get_json(client, "https://mcp.example/.well-known/x")  # noqa: SLF001
+    assert asked == ["proxy.example:3128"]
 
 
 async def test_a_name_that_does_not_resolve_is_an_unreachable_server() -> None:

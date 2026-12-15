@@ -84,8 +84,11 @@ cites.
   registration, code exchange, renewal) resolves a name once, checks every
   address it got and connects only to a checked one: a public address, or
   loopback when the MCP server itself is on loopback. The MCP server's own
-  host is exempt, since the owner chose it. Behind a proxy configured in
-  the environment the proxy resolves and decides.
+  host is exempt, since the owner chose it. Behind an outbound proxy of
+  the environment the same check holds: the hub resolves and checks the
+  name and asks the proxy for a tunnel to the checked address (as for
+  credentials, issue #1045). A name with no address is an unreachable
+  server.
 - **Bounded answers.** Discovery documents, registration and token answers
   are read as a stream and cut at 64 KiB; redirects are not followed. Each
   request has an overall deadline of 8 s however the server paces its

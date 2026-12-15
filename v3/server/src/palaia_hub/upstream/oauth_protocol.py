@@ -61,6 +61,7 @@ from ..credentials.addresses import (
     Resolver,
     UnresolvedHost,
     environment_proxy_mounts,
+    is_address_literal,
     is_public,
     system_resolve,
 )
@@ -408,20 +409,41 @@ class SignInBackend(CheckedBackend):
     resolves into the hub's own network, whatever certificate it holds
     there. The host of the server's own address (``owner_host``) is the
     one exception: the owner chose it, and palaia connects to it for the
-    server's tools anyway.
+    server's tools anyway. With a ``proxy`` the tunnel goes to the checked
+    address too (:class:`CheckedBackend`, issue #1045).
     """
 
-    def __init__(self, *, owner_host: str, local_resource: bool, resolve: Resolver) -> None:
-        super().__init__(allow_private=True, resolve=resolve)
+    def __init__(
+        self,
+        *,
+        owner_host: str,
+        local_resource: bool,
+        resolve: Resolver,
+        proxy: httpx.Proxy | None = None,
+    ) -> None:
+        # Not ``allow_private``: that would let a proxy resolve the name.
+        # This class checks every address itself, in :meth:`addresses`.
+        super().__init__(
+            allow_private=False,
+            resolve=resolve,
+            proxy=proxy,
+            proxy_ssl_context=httpx.create_ssl_context(trust_env=True) if proxy else None,
+        )
+        self._sign_in_resolve = resolve
         self._owner_host = owner_host.lower().strip("[]")
         self._local_resource = local_resource
 
     async def addresses(self, host: str, port: int) -> Resolved:
-        try:
-            found = await super().addresses(host, port)
-        except UnresolvedHost as exc:
+        if is_address_literal(host):
+            found: Resolved = [(host.strip("[]"), port)]
+        else:
+            try:
+                found = await self._sign_in_resolve(host, port)
+            except UnresolvedHost:
+                found = []
+        if not found:
             # httpx's own resolver fails the same way: the server is unreachable.
-            raise httpcore.ConnectError(f"{host} has no address") from exc
+            raise httpcore.ConnectError(f"{host} has no address")
         if host.lower().strip("[]") == self._owner_host:
             return found
         if not all(may_connect(a, local_resource=self._local_resource) for a, _ in found):
@@ -440,13 +462,18 @@ class SignInBackend(CheckedBackend):
 def sign_in_client(server_url: str, *, resolve: Resolver = system_resolve) -> httpx.AsyncClient:
     """The HTTP client for the sign-in steps of the server at ``server_url``:
     no redirects followed, every connection checked by :class:`SignInBackend`.
-    Behind an outbound proxy of the hub's environment the proxy connects,
-    and the check is the proxy's (as for credentials)."""
+    Behind an outbound proxy of the hub's environment the requests go
+    through it, tunnelled to the checked addresses."""
     host = (urlsplit(server_url).hostname or "").lower()
-    backend = SignInBackend(owner_host=host, local_resource=is_loopback_host(host), resolve=resolve)
+
+    def backend(proxy: httpx.Proxy | None = None) -> SignInBackend:
+        return SignInBackend(
+            owner_host=host, local_resource=is_loopback_host(host), resolve=resolve, proxy=proxy
+        )
+
     return httpx.AsyncClient(
-        transport=CheckedTransport(verify=True, backend=backend),
-        mounts=environment_proxy_mounts(True),
+        transport=CheckedTransport(verify=True, backend=backend()),
+        mounts=environment_proxy_mounts(True, backend),
         follow_redirects=False,
         trust_env=False,
     )
