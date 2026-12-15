@@ -35,6 +35,14 @@ capability a user would notice.
 
 ### Install and update
 
+- **Install palaia from an ordinary Claude chat.** The new palaia setup
+  extension for Claude Desktop (`palaia-setup.mcpb`, attached to each
+  release) lets Claude check your server, start the installer, follow it
+  and give you the setup page's address and code, without a terminal or
+  the Code tab. Your server password stays in your computer's secure
+  storage, a key is used first when you have one, and the extension can
+  run only palaia's check, its installer and a read of the install's log.
+  The install page and the AI-guided setup offer it. (#656)
 - **The installer says when it is not sure about firewall rules.** When
   it cannot read older firewall rules, it reports that it is not sure the
   server is new instead of treating it as new. (#1073)

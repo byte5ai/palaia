@@ -1,0 +1,102 @@
+{
+  "manifest_version": "0.3",
+  "name": "palaia-setup",
+  "display_name": "palaia setup",
+  "version": "0.0.0",
+  "description": "Installs palaia on your own Linux server from a Claude chat, over SSH.",
+  "long_description": "palaia setup lets Claude install palaia, the self-hosted memory for your AI apps, on a Linux server you rent or own, right from an ordinary chat. Enter the server's address, your user name and your password or SSH key in this extension's settings; the password stays in your computer's secure storage and never goes into a chat. Claude can then check the server (which changes nothing), start palaia's installer, follow its progress, and give you the setup page's address and code. The extension runs only those fixed commands: palaia's check, palaia's installer (which also updates palaia), and a read of the installer's progress. It cannot run any other command on your server. Once palaia runs, you can remove the extension.",
+  "author": {
+    "name": "palaia",
+    "url": "https://github.com/byte5ai/palaia"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/byte5ai/palaia"
+  },
+  "homepage": "https://palaia.byte5.ai/docs/install/",
+  "documentation": "https://palaia.byte5.ai/docs/install/#from-a-claude-chat-the-setup-extension",
+  "support": "https://github.com/byte5ai/palaia/issues",
+  "license": "MIT",
+  "icon": "icon.png",
+  "server": {
+    "type": "node",
+    "entry_point": "server/index.mjs",
+    "mcp_config": {
+      "command": "node",
+      "args": ["${__dirname}/server/index.mjs"],
+      "env": {
+        "PALAIA_SETUP_HOST": "${user_config.host}",
+        "PALAIA_SETUP_USER": "${user_config.user}",
+        "PALAIA_SETUP_PORT": "${user_config.port}",
+        "PALAIA_SETUP_KEY_FILE": "${user_config.key_file}",
+        "PALAIA_SETUP_KEY_PASSPHRASE": "${user_config.key_passphrase}",
+        "PALAIA_SETUP_PASSWORD": "${user_config.password}"
+      }
+    }
+  },
+  "tools": [
+    {
+      "name": "check_server",
+      "description": "Log in to your server and run palaia's check, which only looks and changes nothing."
+    },
+    {
+      "name": "start_install",
+      "description": "Start palaia's installer on your server: installs palaia, or updates it."
+    },
+    {
+      "name": "install_progress",
+      "description": "Follow the install: its progress, the setup page's address and code, palaia's address."
+    }
+  ],
+  "keywords": ["palaia", "memory", "self-hosted", "install", "ssh"],
+  "compatibility": {
+    "platforms": ["darwin", "win32", "linux"],
+    "runtimes": {
+      "node": ">=18"
+    }
+  },
+  "user_config": {
+    "host": {
+      "type": "string",
+      "title": "Server address",
+      "description": "Your server's IP address or name, as your provider shows it.",
+      "required": true
+    },
+    "user": {
+      "type": "string",
+      "title": "User name",
+      "description": "The user name your provider gave you for the server. If it named none, it is root.",
+      "required": false,
+      "default": "root"
+    },
+    "password": {
+      "type": "string",
+      "title": "Server password",
+      "description": "The server password your provider showed or emailed you. Leave empty if you log in with an SSH key. Kept in your computer's secure storage.",
+      "required": false,
+      "sensitive": true
+    },
+    "key_file": {
+      "type": "file",
+      "title": "SSH key (optional)",
+      "description": "Only if you log in with a key that is not in your usual place (~/.ssh/id_ed25519, id_ecdsa or id_rsa, which are tried on their own): its private key file.",
+      "required": false
+    },
+    "key_passphrase": {
+      "type": "string",
+      "title": "Key passphrase (optional)",
+      "description": "Only if your SSH key is protected by a passphrase. Kept in your computer's secure storage.",
+      "required": false,
+      "sensitive": true
+    },
+    "port": {
+      "type": "number",
+      "title": "SSH port",
+      "description": "Leave at 22 unless your provider says otherwise.",
+      "required": false,
+      "default": 22,
+      "min": 1,
+      "max": 65535
+    }
+  }
+}

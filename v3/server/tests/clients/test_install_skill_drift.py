@@ -175,6 +175,9 @@ _NOT_FROM_DEPLOY: dict[str, str] = {
     # page, both made by palaia's workflows rather than shipped in v3/deploy;
     # test_the_pi_path_names_what_the_release_workflows_make checks them.
     "palaia-appliance-v<version>.img.xz": "the Pi image build.sh names for a release",
+    # Step 3's Claude-app path (#656): the setup extension's release asset;
+    # test_setup_extension_release.py checks the workflow attaches exactly it.
+    "palaia-setup.mcpb": "the setup extension v3-setup-extension-release.yml attaches",
     "https://github.com/byte5ai/palaia/releases/tag/v3.<version>": (
         "the release page v3-cut-release.yml creates; GitHub's 'latest' is a v2 release"
     ),

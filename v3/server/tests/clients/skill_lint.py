@@ -112,8 +112,11 @@ MAX_BODY_LINES = 300
 #: wait, and Step 4's key file and its copy (29 lines).
 #: Issue #746 ends Step 5 with a short tour of what palaia can do: where each
 #: item is and the docs page it is explained from, as one table (18 lines).
+#: Issue #656 gives the Claude app's chat its own way through Step 3: the
+#: setup extension, where to get it, and how its three tools map onto 3d and
+#: Step 4 (10 lines with its blank line).
 #: This leaves room for those and no more.
-MAX_BODY_LINES_FOR: dict[str, int] = {"palaia-install": 529}
+MAX_BODY_LINES_FOR: dict[str, int] = {"palaia-install": 539}
 
 _FRONTMATTER_RE = re.compile(r"\A---\n(?P<yaml>.*?)\n---\n(?P<body>.*)\Z", re.DOTALL)
 

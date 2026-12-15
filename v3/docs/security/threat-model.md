@@ -773,6 +773,90 @@ Accepted on the device side:
   file is the integrity check (`v3/device/gatekeeper-check.sh` records the
   behaviour in CI).
 
+### 7.9 The setup extension (issue #656)
+
+`palaia-setup.mcpb` (`v3/tools/build-mcpb/setup/`) is a Claude Desktop
+extension that installs palaia on the person's server from an ordinary
+chat. It runs on the person's computer, logs in to their server over SSH
+with credentials that can usually become root, and takes its instructions
+from a language model. That makes it the most powerful thing palaia ships
+outside the hub, so its reach is cut down to the installer and nothing else.
+
+| # | Boundary | Who is on the far side | What crosses it |
+|---|---|---|---|
+| S1 | Tool calls from Claude Desktop (stdio) | The model, steered by the chat and by anything it read (A5, A6) | Tool names and arguments |
+| S2 | The SSH connection | The server, or anyone between the computer and it | The login (key signature or password), fixed commands, their output |
+| S3 | The settings | Claude Desktop | Server address, user name, port, key file path; password and key passphrase from the system's secure storage |
+| S4 | `https://get.palaia.ai`, fetched by the server | The installer's host, over TLS | The installer text the server runs as root |
+
+Controls, each with its test (`v3/tools/build-mcpb/setup/test/…`):
+
+1. **No free command (S1, S2).** The tools take no command, path or
+   script. Every command a server receives is one of four fixed texts in
+   `tools/build-mcpb/setup/server/commands.mjs`: the facts read, palaia's check
+   (`PALAIA_CHECK=1`), palaia's installer line, and the progress read of
+   `/var/log/palaia-install.log`. Option values reach them only as
+   `PALAIA_…=value` words of letters, digits and dashes, after a
+   per-option pattern; unknown arguments are refused, not ignored
+   (`commands.test.mjs`). The SSH layer runs only objects that module
+   built, kept in a private `WeakSet`, so a string or a copy is refused
+   before anything is sent (`commands.test.mjs`, "only commands built
+   here count as fixed").
+2. **Proved against a real SSH server.** `server.test.mjs` starts the real
+   extension as Claude Desktop does (Node, MCP over stdio, settings in the
+   environment) against ssh2's SSH server, records every request, and
+   checks that only the four command shapes and only `exec` requests ever
+   arrive: no terminal, shell, environment, subsystem or forwarding. Eleven
+   hostile arguments (quotes, `$( )`, `;`, unknown options such as a
+   securing step) are refused with no connection made at all.
+3. **The server's identity is checked before any secret goes out (S2).**
+   `tools/build-mcpb/setup/server/hostkeys.mjs` follows OpenSSH's `StrictHostKeyChecking=accept-new`,
+   the install guide's setting: the extension's own list decides, else the
+   person's `~/.ssh/known_hosts` (plain, hashed and `[host]:port` lines,
+   revoked keys refused), else the first key is remembered. Known key types
+   narrow the algorithms the connection offers, so a server cannot dodge
+   the check with another key type. A changed key is refused with its
+   fingerprint, and accepted only when that exact fingerprint comes back
+   after the person confirmed the server was set up again; the tests show
+   the stand-in server with a new key receives no password and no command
+   (`server.test.mjs`, `hostkeys.test.mjs`).
+4. **Secrets stay out of the chat (S3).** The password and the passphrase
+   are `sensitive` settings, which Claude Desktop keeps in the system's
+   secure storage (Keychain, Credential Manager); they reach the extension
+   as environment variables and never appear in a tool's answer or error
+   (`server.test.mjs` checks both a good and a wrong password). The tools
+   have no argument for a secret.
+5. **Keys before passwords.** A key file named in the settings, else the
+   person's SSH agent and their usual key files are tried first; the
+   password goes out only when no key is accepted (`server.test.mjs`, "a
+   key is preferred").
+6. **Nothing runs that cannot finish safely.** Before the installer, the
+   facts read refuses a login that is neither root nor allowed password-free
+   sudo, and a server without curl, so the installer never stops halfway
+   on a sudo prompt (`server.test.mjs`, `progress.test.mjs`). Starting a
+   fresh install (data deleted after a backup) is a separate argument the
+   tool description reserves for the person's explicit yes.
+
+Accepted for the setup extension:
+
+- **The model decides when to call a tool.** Text the model read can talk
+  it into checking, installing or updating palaia on the configured
+  server. Each of those is what the person installed the extension for and
+  keeps their data, and every call shows in the chat with its arguments. Deleting palaia's
+  data needs `start_fresh`, which the installer only does after a backup.
+- **The installer comes from `get.palaia.ai` over TLS (S4)**, exactly as
+  the documented `curl -fsSL https://get.palaia.ai | sh` line does; the
+  extension adds no integrity check of its own on top.
+- **The first connection trusts the key it sees**, as OpenSSH's
+  `accept-new` does. A person who wants to rule out a first-contact attack
+  compares the fingerprint the check reports with their provider's console.
+- **The extension cannot secure a new server.** The securing steps
+  (`PALAIA_HARDEN`) change SSH and the firewall and are left out on purpose;
+  the install guide offers them from a terminal.
+- **The stored password stays until the person removes it.** The docs ask
+  them to empty the password field and remove the extension once palaia
+  runs.
+
 ---
 
 ## 8. Accepted risks and open gaps

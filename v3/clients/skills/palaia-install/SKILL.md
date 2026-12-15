@@ -127,6 +127,16 @@ the server address, setup code, palaia's name if given, and their Step 2 choice.
 Neither app: 3c. A key you cannot see does not mean they have none; never move a secret
 via such a folder.
 
+**In the Claude app's chat** (Mac or Windows), the palaia setup extension comes before
+the Code tab: its tools check_server, start_install and install_progress are Step 3. Not
+there? They download `palaia-setup.mcpb` from
+`https://github.com/byte5ai/palaia/releases/tag/v3.<version>`, double-click it and enter
+the address, user name and password (none with a key) in its settings, never the chat.
+check_server is 3d's check: tell and ask as 3d says. start_install takes palaia's name,
+cloud off for private only, the check's ports, start_fresh only after that yes; then
+install_progress until the page's address and code (Step 4), and on to its end. It
+cannot secure a server: for a new one say so, and offer that later from a terminal.
+
 Then ask, one question at a time, in plain words they answer freely (no choice list):
 the address; the user name, which a `User` line for this address in their
 `~/.ssh/config` only needs confirmed, else "Which user name did your provider give you?
