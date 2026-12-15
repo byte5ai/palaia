@@ -630,10 +630,12 @@ def items_from_zip(
         count = 0
         for relative, info in entries:
             path = relative[len(prefix) :] if prefix else relative
-            if wants is not None and not wants(path):
-                continue
+            # Counted before the source's filter: an entry it leaves out is
+            # still looked at and listed (rc16 review, issue #880).
             count += 1
             _check_count(count, limits)
+            if wants is not None and not wants(path):
+                continue
             if _zip_is_symlink(info):
                 result.skipped.append(SkippedItem(path, SYMLINK_REASON))
                 continue
@@ -652,7 +654,7 @@ def items_from_zip(
                 result.skipped.append(SkippedItem(path, binary))
                 continue
             content, inflated, error = _inflate(archive, info, limits.max_item_bytes)
-            total += inflated
+            total += _charged(info, inflated, limits.max_item_bytes, failed=error is not None)
             _check_total(total, limits)
             if error is not None:
                 # A damaged entry (bad CRC, sizes that do not match), an
@@ -728,10 +730,11 @@ def extract_zip(
         count = 0
         for relative, info in entries:
             path = relative[len(prefix) :] if prefix else relative
-            if wants is not None and not wants(path):
-                continue
+            # Counted before the source's filter (see items_from_zip).
             count += 1
             _check_count(count, limits)
+            if wants is not None and not wants(path):
+                continue
             streamable = PurePosixPath(path).suffix.lower() in STREAM_SUFFIXES
             cap = (
                 max(limits.max_stream_bytes, limits.max_item_bytes)
@@ -775,7 +778,8 @@ def extract_zip(
                         inflated += len(chunk)
             except _ZIP_READ_ERRORS as exc:
                 error = exc
-            total += inflated
+            total += _charged(info, inflated, cap, failed=error is not None)
+            _check_total(total, limits)
             if error is not None or inflated > cap:
                 target.unlink(missing_ok=True)
                 skipped.append(
@@ -854,6 +858,17 @@ def _inflate(
     except (zipfile.BadZipFile, zlib.error, NotImplementedError, RuntimeError, EOFError) as exc:
         return b"", inflated, exc
     return b"".join(chunks), inflated, None
+
+
+def _charged(info: zipfile.ZipInfo, inflated: int, cap: int, *, failed: bool) -> int:
+    """The bytes an entry counts against the size cap: what it inflated, and
+    for a read that failed (a bad CRC raises before the last piece is
+    returned) as much as it can have inflated: zipfile never returns more
+    than the entry's declared size, and the loaders read at most ``cap + 1``
+    bytes of it (rc16 review, issue #880)."""
+    if not failed:
+        return inflated
+    return max(inflated, min(info.file_size, cap + 1))
 
 
 def _zip_mtime(info: zipfile.ZipInfo) -> datetime | None:

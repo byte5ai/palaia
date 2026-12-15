@@ -106,3 +106,28 @@ func TestOSKeychain(t *testing.T) {
 		t.Fatalf("after delete: %v", err)
 	}
 }
+
+// unusable is a keychain that is there but cannot be used now (locked, its
+// service not running).
+type unusable struct{}
+
+func (unusable) set(string, string) error   { return errors.New("unusable") }
+func (unusable) get(string) (string, error) { return "", errors.New("unusable") }
+func (unusable) del(string) error           { return errors.New("unusable") }
+func (unusable) available() bool            { return false }
+func (unusable) describe() string           { return "the test keychain" }
+
+// Issue #934: a key kept in a keychain that cannot be used now is not
+// reported as removed; Delete alone skipped such a keychain silently.
+func TestDeleteFromRefusesAKeychainThatCannotBeUsed(t *testing.T) {
+	t.Setenv("PALAIA_DEVICE_DIR", t.TempDir())
+	old := osKeychain
+	osKeychain = unusable{}
+	t.Cleanup(func() { osKeychain = old })
+	if err := DeleteFrom("https://hub.example", KindKeychain); err == nil {
+		t.Error("a key in an unusable keychain was reported as removed")
+	}
+	if err := DeleteFrom("https://hub.example", KindFile); err != nil {
+		t.Errorf("file: %v", err)
+	}
+}

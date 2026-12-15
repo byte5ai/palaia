@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import dataclasses
 import getpass
 import json
 import sys
@@ -74,13 +75,14 @@ from .importers import (
     ImportReport,
     ImportService,
     LoaderFilter,
+    LoadResult,
     items_from_directory,
     items_from_file,
-    items_from_zip,
     v2_source,
 )
 from .importers import get_source as get_import_source
 from .importers import sources as import_sources
+from .importers.items import extract_zip, path_sort_key
 from .importers.models import DESTINATIONS as IMPORT_DESTINATIONS
 from .index import VaultIndex, embed_progress
 from .oauth import (
@@ -95,6 +97,8 @@ from .oauth import (
 from .restore import RestoreError, restore_archive
 from .serve import build_production_app
 from .startup import report_problem
+from .state import StateError
+from .state.startup import recover_home
 from .update import update_guidance
 from .upstream.secrets import SecretStore
 from .vault import EventBus, VaultConfigError, VaultNotFoundError, VaultRegistry
@@ -471,6 +475,13 @@ def _add_import_args(parser: argparse.ArgumentParser) -> None:
 
 def serve(host: str | None = None, port: int | None = None) -> None:
     """Load config, build the app, and run it under uvicorn."""
+    # SPEC-707: a change a process end interrupted is finished or undone
+    # before anything reads the state it touched, config.yaml included.
+    try:
+        recover_home(palaia_home())
+    except StateError as exc:
+        print(f"palaia: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
     try:
         config = load_config()
     except ConfigError as exc:
@@ -928,24 +939,20 @@ async def _run_import(
     if source_name == "v2":
         path = v2_source.find_store_root(path)
     wants = None if source_name == IMPORT_AUTO else LoaderFilter(get_import_source(source_name))
-    if path.is_file() and zipfile.is_zipfile(path):
-        load = items_from_zip(path, limits=CLI_LIMITS, wants=wants)
-    elif path.is_file():
-        load = items_from_file(path, limits=CLI_LIMITS, wants=wants)
-    else:
-        load = items_from_directory(path, limits=CLI_LIMITS, wants=wants)
-    if wants is not None:
-        wants.add_left_out(load)
-    engine, index = await _open_engine_and_index(vault_root, vault_name, dry_run=dry_run)
+    with tempfile.TemporaryDirectory(prefix="palaia-import-") as workdir:
+        work = Path(workdir)
+        load = await asyncio.to_thread(_load_import_input, path, wants, work / "unpacked")
+        engine, index = await _open_engine_and_index(vault_root, vault_name, dry_run=dry_run)
 
-    async def engine_for(_name: str) -> VaultEngine:
-        return engine
+        async def engine_for(_name: str) -> VaultEngine:
+            return engine
 
-    service = ImportService(engine_for, limits=CLI_LIMITS)
-    try:
-        # The mapped notes wait on disk, not in memory: a 2 GB Evernote
-        # export or 50,000 notes import with bounded memory (issue #760, #782).
-        with tempfile.TemporaryDirectory(prefix="palaia-import-") as workdir:
+        service = ImportService(engine_for, limits=CLI_LIMITS)
+        try:
+            # The mapped notes wait on disk, not in memory: a 2 GB Evernote
+            # export or 50,000 notes import with bounded memory (issue #760, #782).
+            spill = work / "mapped"
+            spill.mkdir()
             report = await service.run(
                 load,
                 source=source_name,
@@ -953,13 +960,42 @@ async def _run_import(
                 options=options,
                 origin=str(path),
                 dry_run=dry_run,
-                workdir=Path(workdir),
+                workdir=spill,
             )
-    except BaseException:
-        if index is not None:
-            await index.close()
-        raise
+        except BaseException:
+            if index is not None:
+                await index.close()
+            raise
     return report, await _index_status_line(index)
+
+
+def _load_import_input(path: Path, wants: LoaderFilter | None, unpacked: Path) -> LoadResult:
+    """The import's files, checked and left on disk: each is read when the
+    source reads it, so no folder or zip is held in memory whole (issue
+    #926). A zip is unpacked into ``unpacked`` first, under the same rules
+    as a dashboard upload, so an ENEX export in it may be as large as on its
+    own (issue #925). The folder must not change while the import runs."""
+    if path.is_file() and zipfile.is_zipfile(path):
+        unpacked.mkdir(parents=True)
+        untimed: list[str] = []
+        skipped = extract_zip(path, unpacked, limits=CLI_LIMITS, wants=wants, untimed=untimed)
+        load = items_from_directory(unpacked, limits=CLI_LIMITS, lazy=True)
+        load.skipped.extend(skipped)
+        load.skipped.sort(key=lambda item: path_sort_key(item.source_path))
+        if untimed:
+            # An entry without a time of its own has none, not its unpacking time.
+            no_time = set(untimed)
+            load.items = [
+                dataclasses.replace(item, mtime=None) if item.path in no_time else item
+                for item in load.items
+            ]
+    elif path.is_file():
+        load = items_from_file(path, limits=CLI_LIMITS, wants=wants)
+    else:
+        load = items_from_directory(path, limits=CLI_LIMITS, wants=wants, lazy=True)
+    if wants is not None:
+        wants.add_left_out(load)
+    return load
 
 
 def _print_report(report: ImportReport, index_status_line: str | None, *, as_json: bool) -> None:

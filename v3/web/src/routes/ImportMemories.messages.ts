@@ -45,6 +45,9 @@ export const importMessages = defineMessages("importMemories", {
     ambiguousText: (names: string) =>
       `These files could come from more than one tool: ${names}. Choose the right one under “Comes from” and check again.`,
     errorTitle: "That didn't work",
+    pollProblemTitle: "No answer from palaia just now",
+    pollProblemText: (reason: string) =>
+      `${reason} The import goes on on the palaia server; this page asks again every second.`,
     previewTitle: "What an import would do",
     summary: (memory: string, source: string) => `Into “${memory}”, read as ${source}.`,
     recognised: " (recognised by its files)",
@@ -109,6 +112,9 @@ export const importMessages = defineMessages("importMemories", {
     ambiguousText: (names: string) =>
       `Diese Dateien können aus mehr als einem Tool stammen: ${names}. Wähl unter „Stammt aus“ das richtige und prüf noch einmal.`,
     errorTitle: "Das hat nicht geklappt",
+    pollProblemTitle: "palaia hat gerade nicht geantwortet",
+    pollProblemText: (reason: string) =>
+      `${reason} Der Import läuft auf dem palaia-Server weiter; diese Seite fragt jede Sekunde neu nach.`,
     previewTitle: "Was ein Import bewirken würde",
     summary: (memory: string, source: string) => `In „${memory}“, gelesen als ${source}.`,
     recognised: " (an den Dateien erkannt)",

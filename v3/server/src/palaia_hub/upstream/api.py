@@ -40,6 +40,7 @@ from ..gateway.config import CURATOR_PROFILE_PATH
 from ..gateway.dynamic import DynamicGateway
 from ..gateway.settings_bridge import persist_gateway_settings, snapshot_gateway_settings
 from .models import UpstreamConfig, UpstreamConflictError
+from .oauth_api import SignInStateOut, state_out
 from .secrets import SecretStore, SecretStoreError, is_owner_only_secret, validate_secret_name
 from .service import UpstreamNotConfiguredError, UpstreamService
 
@@ -98,6 +99,8 @@ class UpstreamOut(BaseModel):
     tools: list[str]
     secret_names: list[str]
     tool_renames: dict[str, str]
+    #: For a server that uses a sign-in (SPEC-706): its state — never a token.
+    sign_in: SignInStateOut | None = None
 
 
 class ConnectUpstreamRequest(BaseModel):
@@ -300,6 +303,11 @@ def build_upstreams_router(
             tools=list(status.tools),
             secret_names=_secret_names(upstream),
             tool_renames=dict(upstream.tool_renames),
+            sign_in=(
+                state_out(key, upstream_service.oauth.state(key))
+                if upstream.oauth is not None and upstream_service.oauth is not None
+                else None
+            ),
         )
 
     def _persist() -> None:
