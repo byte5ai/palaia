@@ -311,6 +311,22 @@ refusals or unusual volume.
 | `credential.used` | `credentials` | `credential`, `caller_kind` (`device` or `profile`), `caller_id`, `caller_name`, `method`, `host`, `path`, `status`, `outcome` (`used`, or `failed` when the response broke off), `reason`, `bytes_sent`, `bytes_received`, `via` (`device` or `mcp`) | A request went out with the credential and its response ended (written when the response body is done, so the sizes are final) |
 | `credential.refused` | `credentials` | the same, with `status: null`, `outcome` `refused` (or `failed` for `upstream_unreachable`/`upstream_tls`) and the refusal code in `reason`; for a request without a valid device key only `credential` (empty), `reason: unauthenticated`, `method`, `host` | The gateway refused or could not complete a request — see the codes in [credential-gateway.md](credential-gateway.md) |
 
+### 3.14 Agent events (SPEC-704, additive)
+
+Emitted by `palaia_hub.agents.service.AgentService`. No event carries a
+message's text, a prompt or what the agent wrote: only names, counts and
+outcomes. **Agents never run on these events** (an agent cannot even be
+given an `agent.*` trigger), so one agent's run cannot start another's in a
+loop.
+
+| Event | Origin | Data | Fired when |
+|---|---|---|---|
+| `agent.saved` | `agents` | `agent` | An agent was created or changed (dashboard, `/api/agents` or `palaia_agent_create`/`palaia_agent_update`) |
+| `agent.deleted` | `agents` | `agent` | An agent was deleted |
+| `agent.run.started` | `agents` | `agent`, `run`, `trigger` (`schedule`, `event`, `message`, `manual` or `test`) | A run started |
+| `agent.run.finished` | `agents` | `agent`, `run`, `trigger`, `outcome` (`ok`), `duration_seconds`, `messages_sent`, `test` | A run finished well |
+| `agent.run.failed` | `agents` | the same, with `outcome` `failed`, `timeout`, `limit` or `skipped`, and `detail` (why, at most 300 characters) | A run failed, ran out of time, hit a model limit, or was skipped because the agent had used up its runs for the day. Three failed runs in a row also raise a `doctor.finding` with `code: agent.failing` |
+
 ## 4. Outbound webhooks
 
 Configured per hook: a target `url`, an event-name filter (`["*"]` for

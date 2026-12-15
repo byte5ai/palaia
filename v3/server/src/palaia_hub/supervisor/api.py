@@ -17,7 +17,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, field_validator
 
 from .docker_api import DockerAPIError
-from .policy import IMAGE_PATTERN, AddonSpec, PolicyError
+from .policy import IMAGE_PATTERN, AddonSpec, JobResult, JobSpec, PolicyError
 from .service import AddonStatus, AddonSupervisor, SupervisorInfo
 
 
@@ -109,6 +109,16 @@ def build_supervisor_app(supervisor: AddonSupervisor, *, token: str) -> FastAPI:
     @app.get("/v1/addons/{key}/logs", dependencies=guard)
     async def logs(key: str, tail: int = Query(default=200, ge=1, le=1000)) -> LogsResponse:
         return LogsResponse(logs=await supervisor.logs(key, tail=tail))
+
+    @app.post("/v1/jobs/{key}", dependencies=guard)
+    async def run_job(key: str, spec: JobSpec) -> JobResult:
+        """SPEC-704: one agent script step, run to its end in a one-shot container."""
+        return await supervisor.run_job(key, spec)
+
+    @app.delete("/v1/jobs/{key}", dependencies=guard, status_code=204)
+    async def remove_job_data(key: str) -> None:
+        """SPEC-704: an agent was deleted; its script steps' volume goes too."""
+        await supervisor.remove_job_data(key)
 
     @app.post("/v1/hub/attach", dependencies=guard, status_code=204)
     async def attach_hub() -> None:

@@ -57,7 +57,7 @@ from .apps.recall_app import RESOURCE_URI as RECALL_EXPLORER_URI
 from .apps.recall_app import render_recall_explorer_html
 from .apps.review_app import RESOURCE_URI as REVIEW_QUEUE_URI
 from .apps.review_app import render_review_queue_html
-from .config import CURATOR_PROFILE_PATH, GatewayConfig, ProfileConfig
+from .config import CURATOR_PROFILE_PATH, GatewayConfig, ProfileConfig, is_agent_profile
 from .directory_tools import build_directory_server
 from .memory_tools import build_vault_server, migration_pointer, vault_identity_block
 from .messenger_tools import build_messenger_server
@@ -420,7 +420,13 @@ def _build_profile_server(
     # one carries its own auth check (`palaia_hub.admin.guard`), so a
     # connection without `hub:admin` neither lists nor calls them; mounted
     # before `hidden_tools`, so the owner can still hide some per profile.
-    if admin_server is not None and profile.path != CURATOR_PROFILE_PATH:
+    # SPEC-704: nor on a palaia agent's: an agent never manages palaia, so
+    # its profile carries no admin tool at all, whatever its token says.
+    if (
+        admin_server is not None
+        and profile.path != CURATOR_PROFILE_PATH
+        and not is_agent_profile(profile.path)
+    ):
         server.mount(admin_server)
     if profile.hidden_tools:
         server.disable(names=set(profile.hidden_tools))

@@ -78,7 +78,7 @@ MAX_MESSAGE_CHARS = 4096
 #: :class:`palaia_hub.telegram.service.SentLedger`.
 DEFAULT_SENT_LEDGER_SIZE = 500
 
-DestinationKind = Literal["messenger", "inbox", "event"]
+DestinationKind = Literal["messenger", "inbox", "event", "agent"]
 
 TransportKind = Literal["polling", "webhook"]
 
@@ -208,6 +208,10 @@ class TelegramDestination(BaseModel):
     #: another's, carried as ``data.label``. ``None`` uses the route's bot
     #: and chat, which is what a single-route hub wants anyway.
     label: str | None = None
+    #: ``agent`` (SPEC-704): the palaia agent(s) a message in this chat
+    #: starts a run of, by name. With more than one, a message names the one
+    #: it is for with ``@<name>``.
+    agents: list[str] | None = None
 
     @model_validator(mode="after")
     def _check_kind_fields(self) -> TelegramDestination:
@@ -225,6 +229,15 @@ class TelegramDestination(BaseModel):
             raise ValueError(f"`to` is only meaningful for kind: messenger, not {self.kind!r}")
         if self.kind != "inbox" and self.vault is not None:
             raise ValueError(f"`vault` is only meaningful for kind: inbox, not {self.kind!r}")
+        if self.kind == "agent" and not self.agents:
+            raise ValueError(
+                "an agent destination needs `agents`: the name of the palaia agent "
+                "(or several, which a message then names with @<name>)."
+            )
+        if self.kind != "agent" and self.agents is not None:
+            raise ValueError(f"`agents` is only meaningful for kind: agent, not {self.kind!r}")
+        if self.agents is not None and len(set(self.agents)) != len(self.agents):
+            raise ValueError("`agents` names an agent twice.")
         return self
 
     def describe(self) -> str:
@@ -233,6 +246,8 @@ class TelegramDestination(BaseModel):
             return f"messenger:{self.to}"
         if self.kind == "inbox":
             return f"inbox:{self.vault}"
+        if self.kind == "agent":
+            return f"agent:{','.join(self.agents or [])}"
         return "event"
 
 

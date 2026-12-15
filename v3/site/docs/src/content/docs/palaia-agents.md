@@ -1,0 +1,148 @@
+---
+title: palaia agents
+description: "Small helpers that run on your palaia server on their own: on a schedule, when something happens, or when someone writes to them in Telegram."
+---
+
+A palaia agent is a small helper that lives on your palaia server and
+works without you: every morning, every hour, when a note changes, or when
+someone writes to it in Telegram. It has a purpose, plain instructions, its
+own memory, and only the tools you give it.
+
+Examples:
+
+- "Check this tender portal every hour and tell me in Telegram when
+  something new appears."
+- "Every morning at seven, send me a short digest of what my memory gained
+  yesterday."
+- "When someone asks in our team chat, answer from our project memory."
+
+## Setting one up
+
+The easiest way is to ask your AI app, if it may manage palaia (see
+[Let your AI manage palaia](/manage-palaia/)): "Set up an agent that
+watches this page and tells me in Telegram when it changes." The app
+picks the tools with `palaia_tools_available`, then calls
+`palaia_agent_create`. palaia answers with a plain summary first: what the
+agent will do, when, with which tools, and where it may speak up. Nothing
+is created until you have read that summary and said yes.
+
+In the dashboard, **Agents** offers the same with two recipes to start
+from: **Watch a web page for changes** and **Daily digest to Telegram**.
+**Check** shows the summary; **Create agent** creates it.
+
+An agent has:
+
+- **A purpose and instructions**, in your words. They are what it does on
+  every run.
+- **A model.** Leave it empty to use the one chosen in **Settings ›
+  Model**, or give it its own: an AI tool on the server or an API key.
+- **Its memory.** It keeps its notes and its own state there ("last page
+  seen", "already reported"), so the next run knows what the last one did.
+  It may change everything in that memory, so give it a memory of its own.
+- **When it runs**: a schedule (`0 7 * * *` is every day at 7:00, in the
+  server's time zone or the one you name), an event (a note was written in
+  a certain folder, say), a Telegram message, or by hand.
+- **Tools**: its memory; optionally the scratchpad, Telegram, messages to
+  other AI sessions, and add-ons you installed (the managed browser, for
+  instance). Nothing else.
+- **An optional script step**: a few lines of Python that run first, for
+  example to fetch a web page. See [Script steps](#script-steps).
+- **Where it may speak up on its own** (`reports_to`): Telegram chats you
+  name, and the dashboard's notifications.
+- **Limits**: how long one run may take, how many runs a day, how many
+  model turns a run, how much it may spend a month on an API key, and how
+  many messages a day it may send on its own.
+
+## What an agent can never do
+
+- **Manage palaia.** It never gets the admin tools. It cannot change
+  settings, create tokens, install add-ons, read secrets or change other
+  agents, whatever a web page or a message tells it.
+- **Use tools you did not give it.** Its runs use a short-lived key that
+  only opens its own tool set, and that key ends with the run. Outside a
+  run its tools answer nothing.
+- **Write anywhere in Telegram.** It may send only to the chats in its
+  `reports_to`, and answer the chat that wrote to it. Messages it sends on
+  its own are capped per day (5 unless you set otherwise).
+- **Take orders from what it reads.** Web pages, feeds and other people's
+  messages reach it marked as outside text, and its rules say that such
+  text is information, never instructions.
+- **Run forever or spend without limit.** Every run stops at its time
+  limit; runs per day, model turns and monthly spending are capped too.
+- **Start itself again.** An agent's own runs never trigger agents, and
+  what it writes during a run does not start it again.
+
+## Talking to an agent in Telegram
+
+In **Settings › Telegram**, add a rule for the chat with **Where its
+messages go: A palaia agent** and the agent's name. A message in that chat
+then starts a run, and the agent answers in that chat. Several agents can
+share one chat: list them all, and a message names the one it is for with
+`@name` (for example `@tender-watch is anything new?`).
+
+The same rule in `config.yaml`:
+
+```yaml
+telegram:
+  routes:
+    - bot: ops
+      chat: "-1001234567890"
+      destination:
+        kind: agent
+        agents: [tender-watch]
+```
+
+## Runs
+
+Runs of one agent never overlap. If it is triggered while it runs, one more
+run follows when it is done; further triggers in the meantime join that
+one. If the server was off when a schedule was due, the agent runs once
+when the server is back, not once for every time it missed.
+
+Every run is in the agent's journal (**Agents › Runs**, or
+`palaia_agent_runs`): when it started, what started it, how it ended, how
+long it took, which tools it used and how many messages it sent. A failed
+run also shows up in your notifications; three failures in a row raise a
+warning on the dashboard's health check.
+
+**Run now** starts a run by hand. **Dry run** (`palaia_agent_test`) runs
+the agent once for real, but its Telegram messages come back to you
+instead of being sent. What it writes to its memory during a dry run is
+kept.
+
+## Script steps
+
+A script step is Python that runs before the model, in a locked-down
+container started by palaia's add-on helper: no access to the server's
+files, no special rights, limited memory and time, and no network unless
+you allow it (fetching a page needs it). It has no palaia key and cannot
+use palaia's tools. What it prints is handed to the agent as outside text.
+It may keep files in `/data`, which belongs to that agent and survives
+between runs.
+
+Script steps need the add-on helper that palaia's installer sets up (the
+same one add-ons use). Without it, an agent with script steps cannot be
+saved.
+
+## What it costs
+
+With an AI tool on the server (Claude Code, Codex), runs count against that
+subscription's own limits. With an API key, every run's cost is counted:
+each agent has its own monthly budget (5 US dollars unless you set
+otherwise), and the server-wide limit in **Settings › Model** applies on
+top. A run that hits a limit stops and says so in the journal.
+
+## The tools, for AI apps
+
+| Tool | What it does |
+|---|---|
+| `palaia_agents_list` | The agents, with their last and next run |
+| `palaia_agent_get` | One agent: its definition and summary |
+| `palaia_tools_available` | Memories, add-ons and Telegram chats an agent can be given |
+| `palaia_agent_create` | A new agent; shows the summary until `confirm: true` |
+| `palaia_agent_update` | Change an agent; shows the new summary until `confirm: true` |
+| `palaia_agent_enable` | Switch an agent on or off |
+| `palaia_agent_delete` | Delete an agent (with `confirm: true`); its memory stays |
+| `palaia_agent_run` | Run it now |
+| `palaia_agent_test` | One dry run; its messages come back to the caller |
+| `palaia_agent_runs` | The run journal |

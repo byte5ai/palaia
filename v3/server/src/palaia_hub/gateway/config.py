@@ -100,6 +100,18 @@ DEFAULT_GATEWAY_PROFILE = "default"
 #: schema is the one direction that adds no cycle.
 CURATOR_PROFILE_PATH = "curator"
 
+#: SPEC-704: every palaia agent runs on a profile of its own, named
+#: ``palaia-agent-<name>``. The agent service creates, rebuilds and removes
+#: them from ``agents.yaml``; they are never written to ``config.yaml``, never
+#: edited in the profile editor, never offered to an AI app's sign-in and
+#: never carry the admin tools (an agent never manages palaia).
+AGENT_PROFILE_PREFIX = "palaia-agent-"
+
+
+def is_agent_profile(path: str) -> bool:
+    """Whether ``path`` is a palaia agent's own profile (SPEC-704)."""
+    return path.startswith(AGENT_PROFILE_PREFIX)
+
 
 class ProfileConfig(BaseModel):
     """One addressable profile: a URL path segment and which vaults it exposes.

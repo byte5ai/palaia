@@ -109,7 +109,13 @@ from .build import (
     _build_profile_server,
     _build_vault_servers,
 )
-from .config import GatewayConfig, ProfileConfig, VaultMountConfig, profile_scopes
+from .config import (
+    GatewayConfig,
+    ProfileConfig,
+    VaultMountConfig,
+    is_agent_profile,
+    profile_scopes,
+)
 from .generations import Generation, ProfileGenerations
 from .mounts import McpMount
 from .vault_protocol import VaultService
@@ -389,6 +395,18 @@ class DynamicGateway:
         #: flight against them; each closes itself when idle (issue #352).
         self._retired: set[_Generation] = set()
 
+    def set_profile_middleware(self, path: str, middleware: Sequence[Middleware]) -> None:
+        """Attach ``middleware`` to every future build of profile ``path``.
+
+        SPEC-704: a palaia agent's profile carries its run guard. Set before
+        the profile is first mounted (:meth:`upsert_profile`), so no build of
+        it is ever served without the guard.
+        """
+        if middleware:
+            self._profile_middleware[path] = list(middleware)
+        else:
+            self._profile_middleware.pop(path, None)
+
     def use_state_root(self, home: Path) -> None:
         """Keep change journals in ``home`` when no home was given (the
         profile editor writes ``config.yaml`` there, SPEC-707)."""
@@ -555,7 +573,9 @@ class DynamicGateway:
         config.yaml reserved for memories not created yet (#273) — nothing
         it carried before and no longer does (#1001).
         """
-        if self._oauth_profiles is None:
+        if self._oauth_profiles is None or is_agent_profile(profile.path):
+            # SPEC-704: an agent's profile is reached only with the
+            # short-lived token of one of its runs; no app signs in to it.
             return
         mounted = {v.key for v in self._config.vaults}
         before = self._oauth_profiles.grantable_scopes().get(profile.path, ())

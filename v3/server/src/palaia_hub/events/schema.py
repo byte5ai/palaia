@@ -199,6 +199,16 @@ EventName = Literal[
     # device key or a sign-in code.
     "device.signed_in",
     "device.revoked",
+    # SPEC-704 (palaia agents): a definition saved or deleted, and one per
+    # run start and end. `data` carries names, counts and the outcome, never
+    # a message's text or a prompt. Agents never run on `agent.*` events
+    # (palaia_hub.agents.models.EventTrigger refuses them, and the service
+    # skips them), so runs cannot chain.
+    "agent.saved",
+    "agent.deleted",
+    "agent.run.started",
+    "agent.run.finished",
+    "agent.run.failed",
     "health",
 ]
 

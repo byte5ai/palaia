@@ -62,6 +62,7 @@ describe("the command palette", () => {
       "Live sessions",
       "Add-ons",
       "Automations",
+      "Agents",
       "Settings",
     ]);
     expect(field).toHaveFocus();

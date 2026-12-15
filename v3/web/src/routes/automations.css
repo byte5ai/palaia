@@ -18,6 +18,9 @@
 .automations-placeholders { display: flex; flex-direction: column; gap: var(--space-1); }
 .automations-secret { margin-top: var(--space-2); background: var(--surface); }
 
+/* SPEC-704: an agent's plain summary keeps its line breaks. */
+.agents-summary { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+
 @media (max-width: 767px) {
   .automations-row { padding: var(--space-4); }
 }

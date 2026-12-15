@@ -68,6 +68,7 @@ describe("Sidebar destinations (#570)", () => {
       ["AI apps", "/apps"],
       ["Add-ons", "/add-ons"],
       ["Automations", "/automations"],
+      ["Agents", "/agents"],
       ["Settings", "/settings"],
     ]);
   });

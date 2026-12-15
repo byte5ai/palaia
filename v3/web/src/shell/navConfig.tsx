@@ -6,6 +6,7 @@ import {
   HomeIcon,
   MarketplaceIcon,
   SettingsIcon,
+  SparkleIcon,
   VaultsIcon,
 } from "./icons";
 
@@ -22,8 +23,9 @@ export interface NavItemConfig {
 }
 
 /**
- * Five places, organised around what people do: see whether palaia is
- * fine, find what it remembered, connect AI apps, add tools, automate.
+ * Six places, organised around what people do: see whether palaia is
+ * fine, find what it remembered, connect AI apps, add tools, automate,
+ * and let agents work on their own (SPEC-704).
  * Everything about the server itself is under Settings, at the bottom.
  */
 export const NAV_ITEMS: NavItemConfig[] = [
@@ -32,6 +34,7 @@ export const NAV_ITEMS: NavItemConfig[] = [
   { path: "/apps", label: "AI apps", icon: ClientsIcon },
   { path: "/add-ons", label: "Add-ons", icon: MarketplaceIcon },
   { path: "/automations", label: "Automations", icon: AutomationsIcon },
+  { path: "/agents", label: "Agents", icon: SparkleIcon },
 ];
 
 export const SETTINGS_ITEM: NavItemConfig = {

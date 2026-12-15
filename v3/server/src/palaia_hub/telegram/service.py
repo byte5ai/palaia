@@ -172,6 +172,31 @@ class InboxSink(Protocol):
     ) -> Any: ...
 
 
+class AgentSink(Protocol):
+    """Where a ``kind: agent`` route delivers (SPEC-704): the agent service."""
+
+    async def on_telegram_message(self, agents: list[str], message: InboundMessage) -> str: ...
+
+
+class OutboundFence(Protocol):
+    """Decides outbound sends for the profiles it covers, instead of a grant.
+
+    SPEC-704: a palaia agent's profile may send only to its ``reports_to``
+    chats and the chat that wrote to it, within a daily cap — rules of the
+    agent's run, which no static grant can express.
+    """
+
+    def covers(self, profile: str) -> bool: ...
+
+    def check(self, profile: str, bot: str, chat: str) -> None:
+        """Raise :class:`NotPermittedError` when ``profile`` may not send there."""
+
+    def sent(self, profile: str, bot: str, chat: str) -> None:
+        """Count one message ``profile`` sent there."""
+
+    def chats(self, profile: str) -> list[ChatInfo]: ...
+
+
 class SentLedger:
     """The message ids this hub sent, so edit/delete can be fenced to them.
 
@@ -259,6 +284,10 @@ class TelegramService:
         self._messenger = messenger
         self._vaults = dict(vaults or {})
         self.publish = publish
+        #: SPEC-704: ``kind: agent`` routes deliver here; set by the hub.
+        self.agents: AgentSink | None = None
+        #: SPEC-704: decides sends for agent profiles instead of a grant.
+        self.fence: OutboundFence | None = None
         self._routes = RoutingTable(settings.routes)
         self._ledger = SentLedger(ledger_capacity)
         self._now = now
@@ -512,6 +541,12 @@ class TelegramService:
             return await self._dispatch_messenger(message, destination)
         if destination.kind == "inbox":
             return await self._dispatch_inbox(message, destination)
+        if destination.kind == "agent":
+            if self.agents is None:
+                raise RuntimeError(
+                    "this hub runs no palaia agents, so a `kind: agent` route cannot deliver."
+                )
+            return await self.agents.on_telegram_message(list(destination.agents or []), message)
         return self._dispatch_event(message, destination)
 
     def _subject(self, message: InboundMessage) -> str:
@@ -612,6 +647,9 @@ class TelegramService:
     # -------------------------------------------------------------- outbound
 
     def _check_grant(self, profile: str, bot: str, chat: str) -> None:
+        if self.fence is not None and self.fence.covers(profile):
+            self.fence.check(profile, bot, chat)
+            return
         grant = self.settings.grant(profile)
         if grant is None:
             raise NotPermittedError(
@@ -667,6 +705,8 @@ class TelegramService:
             token, chat_id=chat_ref, text=body, reply_to_message_id=reply_to_message_id
         )
         sent = _sent_from(bot, raw, chat_ref, reply_to_message_id, len(body))
+        if self.fence is not None and self.fence.covers(profile):
+            self.fence.sent(profile, bot, chat_ref)
         self._ledger.record(
             bot=bot,
             chat_id=sent.chat_id,
@@ -771,6 +811,8 @@ class TelegramService:
         method, and what an agent actually needs to know is what the *hub*
         permits, which is a hub-side fact.
         """
+        if self.fence is not None and self.fence.covers(profile):
+            return self.fence.chats(profile)
         grant = self.settings.grant(profile)
         rows: list[ChatInfo] = []
         seen: set[tuple[str, str]] = set()

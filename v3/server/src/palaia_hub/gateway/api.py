@@ -53,6 +53,7 @@ from .config import (
     GatewayConfig,
     ProfileConfig,
     VaultMountConfig,
+    is_agent_profile,
 )
 from .dynamic import DynamicGateway
 from .generations import GenerationsLocked
@@ -272,7 +273,7 @@ async def _out(profile: ProfileConfig, dynamic_gateway: DynamicGateway) -> Gatew
         semantic_routing=profile.semantic_routing,
         tool_count=tool_count,
         upstreams=list(profile.upstreams),
-        managed=profile.path == CURATOR_PROFILE_PATH,
+        managed=profile.path == CURATOR_PROFILE_PATH or is_agent_profile(profile.path),
         generation=dynamic_gateway.generation_id(profile.path),
     )
 
@@ -383,7 +384,11 @@ def build_gateway_profiles_router(
         # identities do (SPEC-305 deliverable #1). One write path keeps a
         # vault-identity edit and a profile edit from clobbering each other's
         # config.yaml section.
-        profiles = [p for p in gateway_config.profiles if p.path != CURATOR_PROFILE_PATH]
+        profiles = [
+            p
+            for p in gateway_config.profiles
+            if p.path != CURATOR_PROFILE_PATH and not is_agent_profile(p.path)
+        ]
         return GatewaySettings(
             vaults=[
                 GatewayVaultSettings(
@@ -432,6 +437,15 @@ def build_gateway_profiles_router(
                     "`curator:` settings, not through this API. Fix: edit "
                     "config.yaml's `curator:` section, or add a vault through "
                     "the wizard (it joins the curator profile on its own)."
+                ),
+            )
+        if is_agent_profile(profile_path):
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    "profiles starting with 'palaia-agent-' belong to palaia agents and are "
+                    "managed from each agent's tools (Agents, or palaia_agent_update). Fix: "
+                    "change the agent, or choose another path."
                 ),
             )
 

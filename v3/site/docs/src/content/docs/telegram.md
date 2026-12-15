@@ -18,7 +18,9 @@ chat (or for "every chat of this bot") you choose where its messages go:
   checks,
 - **into one of your memories**, as a note waiting to be filed,
 - **as an event**, which can start one of your
-  [automations](/automations/).
+  [automations](/automations/),
+- **to a [palaia agent](/palaia-agents/)**, which runs and answers in
+  that chat.
 
 A message from a chat with no rule is not delivered anywhere. It shows up
 under *Recent messages* as "No rule matched", together with the chat keys

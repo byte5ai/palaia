@@ -1,0 +1,497 @@
+"""SPEC-704 runs: queueing, limits, schedules, events, the Telegram fence.
+
+The model is a scripted coroutine (``ScriptedRunner``); everything else in
+the run (journal, token, fence, prompt, steps through a fake supervisor)
+is the service's own.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from palaia_hub.agents.runtime import AskingChat
+from palaia_hub.agents.store import AgentError
+from palaia_hub.curator.models import SessionResult
+from palaia_hub.curator.session import SessionRequest
+from palaia_hub.events.schema import Envelope
+from palaia_hub.supervisor.policy import JobResult
+from palaia_hub.telegram.models import InboundMessage, NotPermittedError
+
+from .conftest import DIGEST, Harness, spec, until
+
+pytestmark = pytest.mark.anyio
+
+TELEGRAM = {
+    "tools": {"memory": "watch", "telegram": True},
+    "reports_to": {"telegram": [{"bot": "ops", "chat": "-100"}]},
+}
+
+
+# -------------------------------------------------------------- definitions
+
+
+async def test_create_mounts_a_profile_and_checks_references(harness: Harness) -> None:
+    service = harness.service
+    with pytest.raises(AgentError, match="no memory 'nope'"):
+        await service.create("watcher", spec(tools={"memory": "nope"}))
+    with pytest.raises(AgentError, match="not an installed add-on"):
+        await service.create("watcher", spec(tools={"memory": "watch", "addons": ["browser"]}))
+    assert service.store.list() == []
+
+    await service.create("watcher", spec())
+    assert "palaia-agent-watcher" in harness.host.mounted
+    with pytest.raises(AgentError, match="already exists"):
+        await service.create("watcher", spec())
+    assert ("agent.saved", {"agent": "watcher"}) in harness.events
+
+
+async def test_script_step_images_are_pinned_when_saved(harness: Harness) -> None:
+    agent = await harness.service.create(
+        "watcher", spec(steps=[{"name": "fetch", "script": "print(1)", "network": True}])
+    )
+    assert harness.jobs.resolved == ["python:3.13-alpine"]
+    assert agent.steps[0].image == f"python:3.13-alpine@{DIGEST}"
+
+
+async def test_delete_removes_profile_journal_and_step_data(harness: Harness) -> None:
+    service = harness.service
+    await service.create("watcher", spec(steps=[{"name": "fetch", "script": "print(1)"}]))
+    await service.run_now("watcher")
+    await until(
+        lambda: (
+            bool(service.journal.runs("watcher"))
+            and not service.view(service.store.require("watcher"))["running"]
+        )
+    )
+    await service.delete("watcher")
+    assert harness.host.removed == ["palaia-agent-watcher"]
+    assert harness.jobs.removed == ["agent-watcher"]
+    assert service.journal.runs("watcher") == []
+    assert service.store.get("watcher") is None
+
+
+# --------------------------------------------------------------------- runs
+
+
+async def test_a_run_uses_a_short_lived_narrow_token_and_journals(harness: Harness) -> None:
+    seen: list[str] = []
+
+    async def model(request: SessionRequest) -> SessionResult:
+        assert request.token is not None
+        verified = harness.tokens.verify(request.token)
+        assert verified is not None
+        assert verified.profile == "palaia-agent-watcher"
+        assert "hub:admin" not in verified.scopes
+        seen.append(request.endpoint)
+        return SessionResult(exit_code=0, stdout="nothing new")
+
+    harness.runner.behaviour = model
+    service = harness.service
+    await service.create("watcher", spec())
+    assert await service.run_now("watcher") == "started"
+    await until(lambda: [r.outcome for r in service.journal.runs("watcher")] == ["ok"])
+    assert seen == ["http://127.0.0.1:8765/mcp/palaia-agent-watcher"]
+    # The token is gone after the run.
+    token = harness.runner.requests[0].token
+    assert token is not None and harness.tokens.verify(token) is None
+    run = service.journal.runs("watcher")[0]
+    assert run.trigger == "manual" and run.detail == "nothing new"
+    events = [e for e, _ in harness.events]
+    assert "agent.run.started" in events and "agent.run.finished" in events
+
+
+async def test_runs_never_overlap_and_later_triggers_collapse(harness: Harness) -> None:
+    gate = asyncio.Event()
+    running = 0
+    most = 0
+
+    async def model(request: SessionRequest) -> SessionResult:
+        nonlocal running, most
+        running += 1
+        most = max(most, running)
+        await gate.wait()
+        running -= 1
+        return SessionResult(exit_code=0)
+
+    harness.runner.behaviour = model
+    service = harness.service
+    await service.create("watcher", spec())
+    assert await service.run_now("watcher") == "started"
+    await until(lambda: running == 1)
+    assert await service.run_now("watcher") == "queued"
+    assert await service.run_now("watcher") == "collapsed"
+    assert await service.run_now("watcher") == "collapsed"
+    with pytest.raises(AgentError, match="running right now"):
+        await service.test("watcher")
+    gate.set()
+    await until(lambda: len(service.journal.runs("watcher")) == 2)
+    await until(lambda: not service.view(service.store.require("watcher"))["running"])
+    assert most == 1
+    assert len(harness.runner.requests) == 2
+
+
+async def test_messages_from_one_chat_merge_into_the_queued_run(harness: Harness) -> None:
+    gate = asyncio.Event()
+
+    async def model(request: SessionRequest) -> SessionResult:
+        await gate.wait()
+        return SessionResult(exit_code=0)
+
+    harness.runner.behaviour = model
+    service = harness.service
+    await service.create("watcher", spec(**TELEGRAM))
+    await service.run_now("watcher")
+    await until(lambda: bool(harness.runner.requests))
+    first = _message("first question", message_id=1)
+    second = _message("second question", message_id=2)
+    assert "queued" in await service.on_telegram_message(["watcher"], first)
+    assert "collapsed" in await service.on_telegram_message(["watcher"], second)
+    gate.set()
+    await until(lambda: len(harness.runner.requests) == 2)
+    prompt = harness.runner.requests[1].prompt
+    assert "first question" in prompt and "second question" in prompt
+    assert "reply_to_message_id=2" in prompt
+
+
+async def test_the_runs_per_day_limit_skips_and_says_why(harness: Harness) -> None:
+    service = harness.service
+    await service.create("watcher", spec(limits={"max_runs_per_day": 1}))
+    await service.run_now("watcher")
+    await until(
+        lambda: (
+            len(service.journal.runs("watcher")) == 1
+            and service.journal.runs("watcher")[0].outcome == "ok"
+        )
+    )
+    await service.run_now("watcher")
+    await until(lambda: len(service.journal.runs("watcher")) == 2)
+    skipped = service.journal.runs("watcher")[0]
+    assert skipped.outcome == "skipped"
+    assert "max_runs_per_day" in skipped.detail
+    assert len(harness.runner.requests) == 1
+    # The next day it runs again.
+    harness.clock.now += timedelta(days=1)
+    await until(lambda: not service.view(service.store.require("watcher"))["running"])
+    await service.run_now("watcher")
+    await until(lambda: len(harness.runner.requests) == 2)
+
+
+async def test_a_run_past_its_time_is_stopped(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import palaia_hub.agents.service as service_module
+
+    monkeypatch.setattr(service_module, "GRACE_SECONDS", -29.8)  # 30s limit → 0.2s
+
+    async def model(request: SessionRequest) -> SessionResult:
+        await asyncio.sleep(60)
+        return SessionResult(exit_code=0)
+
+    harness.runner.behaviour = model
+    service = harness.service
+    await service.create("watcher", spec(limits={"max_run_seconds": 30}))
+    await service.run_now("watcher")
+    await until(
+        lambda: (
+            bool(service.journal.runs("watcher"))
+            and service.journal.runs("watcher")[0].outcome == "timeout"
+        )
+    )
+    token = harness.runner.requests[0].token
+    assert token is not None and harness.tokens.verify(token) is None
+
+
+async def test_a_model_limit_is_journaled_as_limit(harness: Harness) -> None:
+    async def model(request: SessionRequest) -> SessionResult:
+        return SessionResult(exit_code=1, stderr="the monthly budget is used up", limit_hit=True)
+
+    harness.runner.behaviour = model
+    service = harness.service
+    await service.create("watcher", spec())
+    await service.run_now("watcher")
+    await until(
+        lambda: (
+            bool(service.journal.runs("watcher"))
+            and service.journal.runs("watcher")[0].outcome == "limit"
+        )
+    )
+
+
+async def test_failures_notify_and_three_in_a_row_make_a_finding(harness: Harness) -> None:
+    async def model(request: SessionRequest) -> SessionResult:
+        return SessionResult(exit_code=2, stderr="the page could not be read")
+
+    harness.runner.behaviour = model
+    service = harness.service
+    await service.create("watcher", spec())
+    for count in (1, 2, 3):
+        await service.run_now("watcher")
+        await until(
+            lambda c=count: (
+                len(service.journal.runs("watcher")) == c  # type: ignore[misc]
+                and service.journal.runs("watcher")[0].outcome == "failed"
+            )
+        )
+        await until(lambda: not service.view(service.store.require("watcher"))["running"])
+    assert len(harness.notes) == 3
+    assert "the page could not be read" in harness.notes[0][1]
+    findings = [d for e, d in harness.events if e == "doctor.finding"]
+    assert len(findings) == 1
+    assert findings[0]["code"] == "agent.failing"
+
+
+async def test_script_steps_feed_the_model_as_untrusted_input(harness: Harness) -> None:
+    harness.jobs.results = [JobResult(exit_code=0, output="PRICE: 42 EUR")]
+    service = harness.service
+    await service.create(
+        "watcher", spec(steps=[{"name": "fetch", "script": "print('x')", "network": True}])
+    )
+    await service.run_now("watcher")
+    await until(lambda: bool(harness.runner.requests))
+    key, job = harness.jobs.specs[0]
+    assert key == "agent-watcher"
+    assert job.network is True and job.image.endswith(DIGEST)
+    prompt = harness.runner.requests[0].prompt
+    assert '<untrusted-input source="script step fetch">\nPRICE: 42 EUR' in prompt
+
+
+async def test_a_failing_step_fails_the_run_without_the_model(harness: Harness) -> None:
+    harness.jobs.results = [JobResult(exit_code=1, errors="Traceback: no route to host")]
+    service = harness.service
+    await service.create("watcher", spec(steps=[{"name": "fetch", "script": "x"}]))
+    await service.run_now("watcher")
+    await until(
+        lambda: (
+            bool(service.journal.runs("watcher"))
+            and service.journal.runs("watcher")[0].outcome == "failed"
+        )
+    )
+    assert "no route to host" in service.journal.runs("watcher")[0].detail
+    assert harness.runner.requests == []
+
+
+# ---------------------------------------------------------------- schedules
+
+
+async def test_a_schedule_fires_once_and_missed_slots_only_once(harness: Harness) -> None:
+    service = harness.service
+    clock = harness.clock
+    clock.now = datetime(2026, 3, 2, 6, 0, tzinfo=UTC)
+    await service.create("watcher", spec(triggers={"schedule": ["0 * * * *"]}, timezone="UTC"))
+    assert await service.tick() == []
+    clock.now = datetime(2026, 3, 2, 7, 0, 30, tzinfo=UTC)
+    assert await service.tick() == ["watcher"]
+    assert await service.tick() == []
+    await until(lambda: len(harness.runner.requests) == 1)
+    await until(lambda: not service.view(service.store.require("watcher"))["running"])
+    # The hub was down for five hours: one catch-up run, not five.
+    clock.now = datetime(2026, 3, 2, 12, 10, tzinfo=UTC)
+    assert await service.tick() == ["watcher"]
+    assert await service.tick() == []
+    await until(lambda: len(harness.runner.requests) == 2)
+    assert service.next_run(service.store.require("watcher")) == datetime(
+        2026, 3, 2, 13, 0, tzinfo=UTC
+    )
+
+
+async def test_a_disabled_agent_does_not_run_on_its_own(harness: Harness) -> None:
+    service = harness.service
+    await service.create("watcher", spec(triggers={"schedule": ["* * * * *"]}, enabled=False))
+    harness.clock.now += timedelta(minutes=5)
+    await service.tick()
+    assert service.next_run(service.store.require("watcher")) is None
+    await asyncio.sleep(0.05)
+    assert harness.runner.requests == []
+    # By hand it still runs.
+    assert await service.run_now("watcher") == "started"
+
+
+# ------------------------------------------------------------------- events
+
+
+def _envelope(event: str, data: dict[str, object] | None = None) -> Envelope:
+    return Envelope(event=event, data=dict(data or {}), origin="test", vault="work")
+
+
+async def test_event_triggers_match_conditions_and_never_loop(harness: Harness) -> None:
+    service = harness.service
+    await service.create(
+        "watcher",
+        spec(
+            triggers={
+                "events": [
+                    {
+                        "event": "memory.written",
+                        "condition": [{"field": "data.folder", "op": "equals", "value": "leads"}],
+                    }
+                ]
+            }
+        ),
+    )
+    service.on_event(_envelope("memory.written", {"folder": "notes"}))
+    service.on_event(_envelope("agent.run.finished", {"folder": "leads"}))
+    await asyncio.sleep(0.05)
+    assert harness.runner.requests == []
+    service.on_event(_envelope("memory.written", {"folder": "leads"}))
+    await until(lambda: len(harness.runner.requests) == 1)
+    assert '<untrusted-input source="event memory.written">' in harness.runner.requests[0].prompt
+
+
+async def test_a_runs_own_memory_writes_do_not_start_it_again(harness: Harness) -> None:
+    service = harness.service
+
+    async def model(request: SessionRequest) -> SessionResult:
+        service.on_event(_envelope("memory.written", {"folder": "leads"}))
+        return SessionResult(exit_code=0)
+
+    harness.runner.behaviour = model
+    await service.create("watcher", spec(triggers={"events": [{"event": "memory.written"}]}))
+    await service.run_now("watcher")
+    await until(
+        lambda: (
+            bool(service.journal.runs("watcher"))
+            and service.journal.runs("watcher")[0].outcome == "ok"
+        )
+    )
+    await asyncio.sleep(0.05)
+    assert len(harness.runner.requests) == 1
+
+
+# ----------------------------------------------------------------- telegram
+
+
+def _message(text: str, *, chat_id: int = -555, message_id: int = 1) -> InboundMessage:
+    return InboundMessage.model_validate(
+        {
+            "bot": "ops",
+            "update_id": message_id,
+            "message_id": message_id,
+            "chat_id": chat_id,
+            "chat_type": "supergroup",
+            "chat_title": "Team",
+            "sender_id": 7,
+            "sender_name": "Ada",
+            "text": text,
+            "date": 1_700_000_000,
+        }
+    )
+
+
+async def test_fence_allows_reports_to_and_the_asking_chat_only(harness: Harness) -> None:
+    service = harness.service
+    fence = service.fence
+    profile = "palaia-agent-watcher"
+    checks: dict[str, object] = {}
+
+    async def model(request: SessionRequest) -> SessionResult:
+        for name, chat in (("reports_to", "-100"), ("asking", "-555"), ("other", "-999")):
+            try:
+                fence.check(profile, "ops", chat)
+                checks[name] = "allowed"
+            except NotPermittedError as exc:
+                checks[name] = str(exc)
+        try:
+            fence.check(profile, "otherbot", "-100")
+            checks["other bot"] = "allowed"
+        except NotPermittedError as exc:
+            checks["other bot"] = str(exc)
+        return SessionResult(exit_code=0)
+
+    harness.runner.behaviour = model
+    await service.create("watcher", spec(**TELEGRAM))
+    # Outside a run: nothing at all.
+    with pytest.raises(NotPermittedError, match="not running"):
+        fence.check(profile, "ops", "-100")
+    await service.on_telegram_message(["watcher"], _message("hi"))
+    await until(lambda: len(checks) == 4)
+    assert checks["reports_to"] == "allowed"
+    assert checks["asking"] == "allowed"
+    assert "may send only to its reports_to chats" in str(checks["other"])
+    assert "may send only" in str(checks["other bot"])
+    # Not an agent profile: the fence does not decide for it.
+    assert fence.covers(profile) and not fence.covers("default")
+
+
+async def test_the_daily_cap_stops_proactive_messages_not_answers(harness: Harness) -> None:
+    service = harness.service
+    fence = service.fence
+    profile = "palaia-agent-watcher"
+    outcomes: list[str] = []
+
+    async def model(request: SessionRequest) -> SessionResult:
+        for chat in ("-100", "-100", "-100", "-555"):
+            try:
+                fence.check(profile, "ops", chat)
+                fence.sent(profile, "ops", chat)
+                outcomes.append(f"sent {chat}")
+            except NotPermittedError as exc:
+                outcomes.append(f"refused {chat}: {exc}")
+        return SessionResult(exit_code=0)
+
+    harness.runner.behaviour = model
+    await service.create("watcher", spec(**TELEGRAM, limits={"max_proactive_messages_per_day": 2}))
+    await service.on_telegram_message(["watcher"], _message("status?"))
+    await until(lambda: len(outcomes) == 4)
+    assert outcomes[:2] == ["sent -100", "sent -100"]
+    assert outcomes[2].startswith("refused -100") and "max_proactive" in outcomes[2]
+    # Answering the chat that asked is not proactive and not capped.
+    assert outcomes[3] == "sent -555"
+    await until(
+        lambda: (
+            bool(service.journal.runs("watcher"))
+            and service.journal.runs("watcher")[0].outcome == "ok"
+        )
+    )
+    run = service.journal.runs("watcher")[0]
+    assert run.messages_sent == 3 and run.proactive_messages == 2
+
+
+async def test_several_agents_in_one_chat_are_addressed_by_name(harness: Harness) -> None:
+    service = harness.service
+    await service.create("watcher", spec(**TELEGRAM))
+    await service.create("digest", spec(**TELEGRAM))
+    answer = await service.on_telegram_message(["watcher", "digest"], _message("hello all"))
+    assert "@watcher" in answer and "@digest" in answer
+    assert harness.runner.requests == []
+    await service.on_telegram_message(["watcher", "digest"], _message("@Digest what's new?"))
+    await until(lambda: len(harness.runner.requests) == 1)
+    assert harness.runner.agents == ["digest"]
+
+
+async def test_a_dry_run_keeps_its_messages_for_the_caller(harness: Harness) -> None:
+    service = harness.service
+
+    async def model(request: SessionRequest) -> SessionResult:
+        run = service.runs.get("palaia-agent-watcher")
+        assert run is not None and run.test
+        run.kept_messages.append({"bot": "ops", "chat": "-100", "text": "would say this"})
+        return SessionResult(exit_code=0, stdout="tested")
+
+    harness.runner.behaviour = model
+    await service.create("watcher", spec(**TELEGRAM))
+    outcome = await service.test("watcher", "pretend the page changed")
+    assert outcome.run.test is True and outcome.run.outcome == "ok"
+    assert outcome.messages == [{"bot": "ops", "chat": "-100", "text": "would say this"}]
+    assert "pretend the page changed" in harness.runner.requests[0].prompt
+    assert "dry run" in harness.runner.requests[0].prompt.lower()
+    # A dry run does not use up the day's runs.
+    assert service.journal.runs_on("watcher", "2026-03-02") == 0
+
+
+async def test_asking_chat_is_part_of_the_run_context(harness: Harness) -> None:
+    service = harness.service
+    contexts: list[AskingChat | None] = []
+
+    async def model(request: SessionRequest) -> SessionResult:
+        run = service.runs.get("palaia-agent-watcher")
+        contexts.append(run.asking if run else None)
+        return SessionResult(exit_code=0)
+
+    harness.runner.behaviour = model
+    await service.create("watcher", spec(**TELEGRAM))
+    await service.on_telegram_message(["watcher"], _message("hi", message_id=9))
+    await until(lambda: bool(contexts))
+    assert contexts == [AskingChat(bot="ops", chat="-555", message_id=9)]

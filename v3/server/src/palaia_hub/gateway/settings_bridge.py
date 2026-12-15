@@ -32,7 +32,7 @@ from ..config import GatewayProfileSettings, GatewaySettings, GatewayVaultSettin
 from ..modes.patch import config_lock, config_with_section, replace_config_section
 from ..state import StateDamaged, Transaction
 from ..upstream.models import UpstreamConfig
-from .config import CURATOR_PROFILE_PATH, ProfileConfig, VaultMountConfig
+from .config import CURATOR_PROFILE_PATH, ProfileConfig, VaultMountConfig, is_agent_profile
 
 logger = logging.getLogger("palaia_hub.gateway.settings_bridge")
 
@@ -347,7 +347,11 @@ def snapshot_gateway_settings(dynamic_gateway: Any, config: HubConfig) -> Gatewa
     ]
     live_keys = {v.key for v in live_vaults}
     vaults = [*live_vaults, *(v for v in declared if v.key not in live_keys)]
-    profiles = [p for p in dynamic_gateway.config.profiles if p.path != CURATOR_PROFILE_PATH]
+    profiles = [
+        p
+        for p in dynamic_gateway.config.profiles
+        if p.path != CURATOR_PROFILE_PATH and not is_agent_profile(p.path)
+    ]
     return GatewaySettings(
         vaults=vaults,
         profiles=[

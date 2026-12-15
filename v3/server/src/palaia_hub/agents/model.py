@@ -1,0 +1,148 @@
+"""The model step of an agent run, through SPEC-701's runners (SPEC-704 step 3).
+
+Nothing new runs a model here: an agent run is a
+:class:`~palaia_hub.aitools.runner.ModelSessionRunner` session, the same
+one the curator uses, aimed at the agent's own profile and bounded by the
+agent's limits (run time, model turns). The model is the agent's own
+choice when it has one, else the one in Settings › Model.
+
+**Cost.** An API-key run counts against the hub's monthly limit (Settings ›
+Model) *and* the agent's own monthly budget: :class:`AgentLedger` records
+every call in both ledgers and stops a run when either is reached.
+Subscription runs (an AI tool on the server) count against the person's own
+plan limits, which palaia cannot see; the agent's page says so.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from pathlib import Path
+
+from ..aitools.api_runner import ApiSessionRunner, KeyProvider
+from ..aitools.client import HelperClient
+from ..aitools.model_settings import ApiModelSettings, ModelSettings, ToolName
+from ..aitools.runner import HelperSessionRunner, ModelSelection, ModelSessionRunner
+from ..aitools.spending import MonthUsage, SpendingLedger
+from ..curator.session import SessionRunner, SubprocessSessionRunner
+from .models import AgentDefinition
+from .profile import agent_profile_path
+
+RunnerFactory = Callable[[AgentDefinition], SessionRunner]
+
+
+class AgentLedger(SpendingLedger):
+    """An agent's own spending, kept in step with the hub's ledger.
+
+    ``limit_reached`` is asked with the settings the run uses, whose
+    ``monthly_limit_usd`` is the agent's budget; it is reached when the
+    agent's month reaches its budget or the hub's month reaches the hub's
+    limit.
+    """
+
+    def __init__(
+        self,
+        data_dir: Path,
+        hub: SpendingLedger,
+        hub_settings: Callable[[], ApiModelSettings | None],
+    ) -> None:
+        super().__init__(data_dir)
+        self._hub = hub
+        self._hub_settings = hub_settings
+
+    def limit_reached(self, settings: ApiModelSettings) -> bool:
+        if super().limit_reached(settings):
+            return True
+        hub = self._hub_settings()
+        return hub is not None and self._hub.limit_reached(hub)
+
+    def record_run(self) -> MonthUsage:
+        self._hub.record_run()
+        return super().record_run()
+
+    def record_call(
+        self, settings: ApiModelSettings, input_tokens: int, output_tokens: int
+    ) -> MonthUsage:
+        self._hub.record_call(settings, input_tokens, output_tokens)
+        return super().record_call(settings, input_tokens, output_tokens)
+
+
+def effective_model(agent: AgentDefinition, hub: ModelSettings) -> ModelSettings:
+    """The model ``agent`` runs with: its own, or the hub's choice."""
+    return agent.model if agent.model is not None else hub
+
+
+def build_runner_factory(
+    *,
+    selection: ModelSelection,
+    client: HelperClient,
+    key_provider: KeyProvider | None,
+    hub_ledger: SpendingLedger | None,
+    agents_home: Path,
+    local_base_url: str,
+    helper_base_url: str,
+) -> RunnerFactory:
+    """Production: one :class:`ModelSessionRunner` per run, for the agent's
+    profile, model and limits. The run's token is the agent service's
+    (``tokens=None`` keeps it)."""
+
+    def factory(agent: AgentDefinition) -> SessionRunner:
+        model = effective_model(agent, selection.current)
+        limits = agent.limits
+
+        def tool() -> ToolName | None:
+            return model.tool if model.choice == "tool" else None
+
+        def api_settings() -> ApiModelSettings | None:
+            if model.choice != "api" or model.api is None:
+                return None
+            return model.api.model_copy(update={"monthly_limit_usd": limits.monthly_budget_usd})
+
+        def hub_api() -> ApiModelSettings | None:
+            current = selection.current
+            return current.api if current.choice == "api" else None
+
+        api: SessionRunner | None = None
+        if key_provider is not None and hub_ledger is not None:
+            ledger = AgentLedger(agents_home / agent.name, hub_ledger, hub_api)
+            api = ApiSessionRunner(
+                api_settings,
+                key_provider,
+                ledger,
+                timeout=float(limits.max_run_seconds),
+                max_turns=limits.max_turns,
+            )
+        return ModelSessionRunner(
+            selection=ModelSelection(model),
+            profile=agent_profile_path(agent.name),
+            local_base_url=local_base_url,
+            helper_base_url=helper_base_url,
+            helper=HelperSessionRunner(
+                client, tool, timeout=float(limits.max_run_seconds), max_turns=limits.max_turns
+            ),
+            api=api,
+            # Never used: an agent has no "old default" command and no
+            # expert override; with no model chosen it does not run.
+            command=SubprocessSessionRunner(command=("false",), timeout=1.0),
+            override=False,
+            default_enabled=False,
+            tokens=None,
+            scopes=list,
+            timeout=float(limits.max_run_seconds),
+            token_name=f"agent {agent.name}",
+        )
+
+    return factory
+
+
+def agent_ledger_usage(agents_home: Path, name: str) -> MonthUsage:
+    """This month's API-key spending of agent ``name``."""
+    return SpendingLedger(agents_home / name).usage()
+
+
+__all__ = [
+    "AgentLedger",
+    "RunnerFactory",
+    "agent_ledger_usage",
+    "build_runner_factory",
+    "effective_model",
+]

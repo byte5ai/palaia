@@ -60,7 +60,7 @@ import yaml
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from ..gateway.config import CURATOR_PROFILE_PATH
+from ..gateway.config import CURATOR_PROFILE_PATH, is_agent_profile
 from ..modes.patch import replace_config_section
 from ..upstream.secrets import SecretStoreError, validate_secret_name
 from .models import (
@@ -575,6 +575,12 @@ def build_telegram_dashboard_router(
         ahead of the profile, the same pre-declaration ``gateway:`` allows
         for a vault.
         """
+        if is_agent_profile(profile):
+            raise HTTPException(
+                status_code=400,
+                detail="a palaia agent sends only to the chats in its reports_to and the chat "
+                "that wrote to it; it takes no grant. Fix: change the agent's reports_to.",
+            )
         if profile == CURATOR_PROFILE_PATH:
             raise HTTPException(
                 status_code=400,
