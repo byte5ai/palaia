@@ -171,7 +171,11 @@ export interface ImportJob {
   upload_name: string;
   upload_size: number;
   upload_received: number;
+  /** The file's `File.lastModified` the job was created with (issue 957). */
+  upload_last_modified: number | null;
   staged: boolean;
+  /** Every file of the upload is staged, so its source may still change. */
+  staged_all: boolean;
   staged_files: number;
   done: number;
   total: number;
@@ -183,6 +187,12 @@ export interface ImportJob {
   resumed: number;
   created_at: string;
   finished_at: string | null;
+}
+
+/** `palaia_hub.import_api.UploadOut`: what the hub holds of an upload. */
+export interface ImportUpload {
+  received: number;
+  chunks: { offset: number; length: number; crc32: number }[];
 }
 
 /** One source file's outcome — `palaia_hub.gateway.vault_protocol.
@@ -1804,6 +1814,9 @@ export const api = {
       upload: { data: chunk, contentType: "application/octet-stream" },
     }),
   importJob: (jobId: string) => getJson<ImportJob>(`/api/import/jobs/${seg(jobId)}`),
+  /** Issue 921: the chunks of the upload the hub holds, each with its CRC-32. */
+  importJobUpload: (jobId: string) =>
+    getJson<ImportUpload>(`/api/import/jobs/${seg(jobId)}/upload`),
   /** Issue 782: start the preview (it runs on the hub; poll the job). */
   previewImportJob: (jobId: string, source?: string) =>
     postJson<ImportJob>(

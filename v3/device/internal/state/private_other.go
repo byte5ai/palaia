@@ -17,11 +17,8 @@ import (
 // variable, so tests can make the step fail.
 var clearACL = clearExtendedACL
 
-// secureDir makes the folder 0700 without an extended ACL. MkdirAll leaves
-// an existing folder's mode alone, so it is tightened here; palaia refuses
-// a folder it cannot tighten. Only the folder changes: what is inside keeps
-// its mode, so a program installed into the folder still runs.
-func secureDir(dir string) error {
+// checkDir checks, changing nothing, that dir is a folder.
+func checkDir(dir string) error {
 	info, err := os.Stat(dir)
 	if err != nil {
 		return err
@@ -29,9 +26,32 @@ func secureDir(dir string) error {
 	if !info.IsDir() {
 		return fmt.Errorf("%s is not a folder", dir)
 	}
+	return nil
+}
+
+// checkOwn checks, changing nothing and following no link, that path is a
+// plain file with no other name. A missing file gives an error matching
+// fs.ErrNotExist.
+func checkOwn(path string) error { return plainFile(path) }
+
+// secureDir makes the folder 0700 without an extended ACL. MkdirAll leaves
+// an existing folder's mode alone, so it is tightened here; palaia refuses
+// a folder it cannot tighten. Only the folder changes: what is inside keeps
+// its mode, so a program installed into the folder still runs. The old
+// mode goes onto undo.
+func secureDir(dir string, undo *undoer) error {
+	info, err := os.Stat(dir)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("%s is not a folder", dir)
+	}
+	old := info.Mode().Perm()
 	if err := os.Chmod(dir, 0o700); err != nil {
 		return cannotRestrict(dir, err)
 	}
+	undo.add(func() { _ = os.Chmod(dir, old) })
 	if err := clearACL(dir, true); err != nil {
 		return cannotRestrict(dir, err)
 	}
@@ -46,18 +66,24 @@ func secureDir(dir string) error {
 // changed through the opened file, or by a path checked to name it, so a
 // file swapped in meanwhile is not touched. A missing file gives an error
 // matching fs.ErrNotExist.
-func openOwn(path string) (*os.File, error) {
+func openOwn(path string, undo *undoer) (*os.File, error) {
 	f, err := openNoFollow(path)
 	if errors.Is(err, fs.ErrPermission) {
 		// The user owns the file but may not read it (an odd mode such as
 		// 0200): restrict it by its name, after checking that the name is
 		// the file itself, then open it again.
-		if err := plainFile(path); err != nil {
+		info, perr := os.Lstat(path)
+		if perr != nil {
+			return nil, perr
+		}
+		if err := checkPlain(path, info); err != nil {
 			return nil, err
 		}
 		if err := os.Chmod(path, 0o600); err != nil {
 			return nil, cannotRestrict(path, err)
 		}
+		old := info.Mode().Perm()
+		undo.add(func() { _ = os.Chmod(path, old) })
 		f, err = openNoFollow(path)
 	}
 	if err != nil {
@@ -69,14 +95,14 @@ func openOwn(path string) (*os.File, error) {
 		}
 		return nil, cannotRestrict(path, err)
 	}
-	if err := restrictOpen(path, f); err != nil {
+	if err := restrictOpen(path, f, undo); err != nil {
 		_ = f.Close()
 		return nil, err
 	}
 	return f, nil
 }
 
-func restrictOpen(path string, f *os.File) error {
+func restrictOpen(path string, f *os.File, undo *undoer) error {
 	info, err := f.Stat()
 	if err != nil {
 		return err
@@ -87,6 +113,17 @@ func restrictOpen(path string, f *os.File) error {
 	if err := f.Chmod(0o600); err != nil {
 		return cannotRestrict(path, err)
 	}
+	// Undone through the same file, or, once it is closed, by a handle
+	// opened again without following a link.
+	old := info.Mode().Perm()
+	undo.add(func() {
+		if g, err := openNoFollow(path); err == nil {
+			if now, err := g.Stat(); err == nil && os.SameFile(info, now) {
+				_ = g.Chmod(old)
+			}
+			_ = g.Close()
+		}
+	})
 	if err := clearACL(path, false); err != nil {
 		return cannotRestrict(path, err)
 	}

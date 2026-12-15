@@ -980,6 +980,12 @@
           "title": "Preset",
           "type": "string"
         },
+        "private_network": {
+          "default": false,
+          "description": "Allow hosts whose addresses are on a private network (your own service).",
+          "title": "Private Network",
+          "type": "boolean"
+        },
         "purpose": {
           "default": "",
           "description": "What it is for, shown to agents.",
