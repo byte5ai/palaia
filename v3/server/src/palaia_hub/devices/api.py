@@ -68,7 +68,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse
 from starlette.concurrency import run_in_threadpool
 
 from .. import __version__
-from ..admin_session import require_owner_session
+from ..admin_session import owner_only_route, require_owner_session
 from ..config import HubConfig
 from ..events import EventBus, publish_event
 from ..modes.cloud_entry import is_cloud_entry
@@ -323,7 +323,7 @@ def build_devices_dashboard_router(
     """The dashboard's Devices screen and confirm page (module docstring)."""
     router = APIRouter(
         dependencies=[require_owner_session(OWNER_ONLY_DETAIL)],
-        route_class=QuietValidationRoute,
+        route_class=owner_only_route(OWNER_ONLY_DETAIL),
     )
 
     def _publish(event: str, data: dict[str, Any]) -> None:

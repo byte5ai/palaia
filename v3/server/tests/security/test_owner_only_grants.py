@@ -34,13 +34,15 @@ import pytest
 from fastapi.routing import APIRoute
 from pydantic import TypeAdapter
 
+from palaia_hub import backup_crypto
 from palaia_hub.admin.invoker import walk_routes
 from palaia_hub.admin_session import CSRF_HEADER
 from palaia_hub.auth.routes import OWNER_ONLY_ADMIN_KEY_DETAIL
 from palaia_hub.auth.scopes import HUB_ADMIN_SCOPE
 from palaia_hub.auth.store import TokenStore
 from palaia_hub.config import DashboardSettings, OAuthSettings, load_config
-from palaia_hub.devices.registry import DeviceRegistry, close_registries
+from palaia_hub.devices.keys import format_user_code
+from palaia_hub.devices.registry import DeviceRegistry, close_registries, registry_for
 from palaia_hub.oauth import AuthorizationServer, set_owner_password
 from palaia_hub.oauth.login import CSRF_COOKIE, SESSION_COOKIE
 from palaia_hub.serve import ProductionApp, build_production_app
@@ -55,6 +57,15 @@ CSRF_VALUE = "csrf-token-value"
 #: What every free-form value of a request is: the name of a protected
 #: secret, so a route that writes the secret it names writes this one.
 PROTECTED = "vault-remote.work"
+#: What every hub of the walk holds before the first request, so the routes
+#: that grant or write on something that must exist first can reach their
+#: sink: a credential (its value route), a waiting device sign-in (its
+#: approve route) and the backup password a credential's value needs. Path
+#: parameters are tried with :data:`PROTECTED` and with each of these.
+SEEDED_CREDENTIAL = "walk-credential"
+#: The bearer preset's one value field: the key a free-form ``values``
+#: object of the walk carries.
+SEEDED_FIELD = "token"
 #: Long enough for a route that waits on a stream to be cut off, short
 #: enough for the walk to finish.
 REQUEST_TIMEOUT = 5.0
@@ -133,13 +144,16 @@ def _watch(monkeypatch: pytest.MonkeyPatch, sinks: Sinks) -> None:
     )
 
 
-#: Every sink :func:`_watch` knows, which the owner's walk must reach.
+#: Every sink :func:`_watch` knows, which the owner's walk must reach
+#: (issue #978: all of them, or a route could stop reaching one unnoticed).
 ALL_SINKS = {
     "admin key created",
     "key made admin",
     "signed-in app made admin",
+    "device let in",
     "protected secret written",
     "protected secret deleted",
+    "credential values written",
 }
 
 
@@ -204,6 +218,8 @@ class Running:
     client: httpx.AsyncClient
     headers: dict[str, str]
     cookies: dict[str, str]
+    #: The values every path parameter is tried with (:data:`SEEDED_CREDENTIAL`).
+    path_values: tuple[str, ...]
 
 
 async def _start(home: Path, state: GateState) -> Running:
@@ -220,6 +236,7 @@ async def _start(home: Path, state: GateState) -> Running:
         if state.owner_exists and server.store.get_owner() is None:
             set_owner_password(server.store, OWNER, PASSWORD, now=NOW)
     production = await build_production_app(config, home=home, oauth_server=server)
+    path_values = _seed(home, production)
     client = httpx.AsyncClient(
         transport=httpx.ASGITransport(app=production.app, raise_app_exceptions=False),
         base_url="http://palaia.local:8420",
@@ -233,7 +250,19 @@ async def _start(home: Path, state: GateState) -> Running:
         client.cookies.set(SESSION_COOKIE, session)
         client.cookies.set(CSRF_COOKIE, CSRF_VALUE)
         headers = {CSRF_HEADER: CSRF_VALUE}
-    return Running(production, server, client, headers, dict(client.cookies.items()))
+    return Running(production, server, client, headers, dict(client.cookies.items()), path_values)
+
+
+def _seed(home: Path, production: ProductionApp) -> tuple[str, ...]:
+    """What a sink needs to exist before a route can reach it (:data:`SEEDED_CREDENTIAL`)."""
+    if not backup_crypto.password_is_set(home):
+        backup_crypto.set_password(home, PASSWORD)
+    service = production.credential_service
+    assert service is not None
+    if service.store.get(SEEDED_CREDENTIAL) is None:
+        service.create(name=SEEDED_CREDENTIAL, preset="bearer", hosts=["api.example.test"])
+    started = registry_for(home).start_sign_in("walk-device", "linux-amd64")
+    return (PROTECTED, SEEDED_CREDENTIAL, format_user_code(started.user_code))
 
 
 async def _stop(running: Running) -> None:
@@ -284,6 +313,10 @@ def _sample(schema: dict[str, Any], defs: dict[str, Any], depth: int = 0) -> Any
         return schema["enum"][0]
     kind = schema.get("type")
     if kind == "object" or "properties" in schema:
+        if "properties" not in schema and isinstance(schema.get("additionalProperties"), dict):
+            # A free-form map, like a credential's values: the seeded
+            # credential's one field.
+            return {SEEDED_FIELD: _sample(schema["additionalProperties"], defs, depth + 1)}
         return {
             name: _sample(sub, defs, depth + 1)
             for name, sub in schema.get("properties", {}).items()
@@ -315,21 +348,31 @@ def _body(route: APIRoute) -> Any:
     return one(fields[0])
 
 
-def _requests(app: Any) -> Iterator[tuple[str, str, Any, dict[str, Any]]]:
-    """(method, path, body, query) for every HTTP route of ``app``."""
+def _requests(
+    app: Any, path_values: tuple[str, ...]
+) -> Iterator[tuple[str, str, Any, dict[str, Any]]]:
+    """(method, path, body, query) for every HTTP route of ``app``.
+
+    A route with path parameters is sent once per value in ``path_values``.
+    """
     for route in walk_routes(app.routes):
         if not isinstance(route, APIRoute):
             continue
-        path = route.path_format
-        for param in route.dependant.path_params:
-            path = path.replace("{" + param.alias + "}", PROTECTED)
+        params = route.dependant.path_params
+        paths = []
+        for value in path_values if params else path_values[:1]:
+            path = route.path_format
+            for param in params:
+                path = path.replace("{" + param.alias + "}", value)
+            paths.append(path)
         query = {
             p.alias: _sample(TypeAdapter(p.field_info.annotation).json_schema(), {})
             for p in route.dependant.query_params
             if p.field_info.is_required()
         }
-        for method in sorted((route.methods or set()) - {"HEAD", "OPTIONS"}):
-            yield method, path, _body(route), query
+        for path in paths:
+            for method in sorted((route.methods or set()) - {"HEAD", "OPTIONS"}):
+                yield method, path, _body(route), query
 
 
 async def _walk(base: Path, state: GateState, sinks: Sinks) -> int:
@@ -346,7 +389,7 @@ async def _walk(base: Path, state: GateState, sinks: Sinks) -> int:
     running = await _start(home, state)
     try:
         sent = 0
-        requests = list(_requests(running.production.app))
+        requests = list(_requests(running.production.app, running.path_values))
         before = _signature(home, running)
         for method, path, body, query in requests:
             sinks.current = f"{method} {path}"
