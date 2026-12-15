@@ -971,6 +971,19 @@ def saved_profiles(sockets):
     return {str(p.get("ID")) for p in profiles if isinstance(p, dict) and p.get("ID")}
 
 
+def current_profile(sockets):
+    """The ID of the profile tailscaled uses now ("" for a new one whose
+    login has not finished), or None when it does not say."""
+    answer = local_api("GET", "/localapi/v0/profiles/current", sockets)
+    if not answer or answer[0] != 200:
+        return None
+    try:
+        profile = json.loads(answer[1])
+    except ValueError:
+        return None
+    return str(profile.get("ID") or "") if isinstance(profile, dict) else None
+
+
 def login_waits():
     """Does a Tailscale login wait for someone at Tailscale? None when
     tailscaled does not answer."""
@@ -987,13 +1000,34 @@ def stop_pending_login(sockets, profiles_before):
     as #732 decided: tailscaled is switched back to it, and its tailnet
     address is returned. None otherwise."""
     if tailscale_json("status").get("HaveNodeKey"):
-        # A login of an account this server had before: it has a node key,
-        # and `tailscale logout` ends that one.
-        try:
-            subprocess.run(["tailscale", "logout"], capture_output=True, timeout=30, check=False)
-        except (OSError, subprocess.TimeoutExpired):
-            log("could not reset the pending Tailscale login — run 'tailscale logout'.")
-        return None
+        current = current_profile(sockets)
+        if current and profiles_before is not None and current in profiles_before:
+            # A login of an account this server had before: it has a node
+            # key, and `tailscale logout` ends that one. Unless it finished
+            # after the page's last look: then the server is on the tailnet.
+            ip = tailnet_ip()
+            if ip:
+                return ip
+            try:
+                subprocess.run(
+                    ["tailscale", "logout"], capture_output=True, timeout=30, check=False
+                )
+            except (OSError, subprocess.TimeoutExpired):
+                log("could not reset the pending Tailscale login — run 'tailscale logout'.")
+            return None
+        if current and profiles_before is not None:
+            # A node key in a profile that was not there when the page
+            # opened: the page's own login finished after its last look
+            # (review of rc16, #879). It counts, as #732 decided; a logout
+            # would delete it.
+            for _ in range(15):
+                ip = tailnet_ip()
+                if ip:
+                    return ip
+                time.sleep(1)
+            return None
+        # Which profile holds the key is not known: end the login below,
+        # which logs nothing out.
     answer = local_api("PUT", "/localapi/v0/profiles/", sockets)
     if answer and 200 <= answer[0] < 300:
         new = (saved_profiles(sockets) or set()) - (profiles_before or set())
@@ -3626,15 +3660,15 @@ hub_name_clash() {
     echo "To install palaia beside it under another name, run: curl -fsSL https://get.palaia.ai | PALAIA_CONTAINER_NAME=$(free_container_name) sh"
 }
 
-# The first of palaia2 to palaia9 that neither a container nor its add-on
-# container uses yet (palaia9 when all are taken).
+# The first of palaia2, palaia3, ... that neither a container nor its add-on
+# container uses yet: the count goes on past palaia9, so the name printed is
+# always one that is free (review of rc16, #879).
 free_container_name() {
-    for free in palaia2 palaia3 palaia4 palaia5 palaia6 palaia7 palaia8 palaia9; do
-        if ! docker_q inspect "$free" >/dev/null && ! docker_q inspect "${free}-addons" >/dev/null; then
-            break
-        fi
+    n=2
+    while docker_q inspect "palaia$n" >/dev/null || docker_q inspect "palaia$n-addons" >/dev/null; do
+        n=$((n + 1))
     done
-    echo "$free"
+    echo "palaia$n"
 }
 
 # Is the container named ADDONS_CONTAINER palaia's own add-on supervisor?
@@ -4056,6 +4090,10 @@ UFW_DIR="/etc/ufw"
 # settings file dpkg tracks by checksum.
 UFW_SHIPPED="/usr/share/ufw"
 UFW_DEFAULTS="/etc/default/ufw"
+# nftables' kernel module (loaded once any nftables or iptables-nft rule
+# was) and where the kernel lists the tables of the older iptables.
+NFT_MODULE="/sys/module/nf_tables"
+IPT_PROC="/proc/net"
 # Tailscale's port for direct connections between devices.
 TAILSCALE_UDP_PORT=41641
 
@@ -4298,6 +4336,11 @@ server_reasons() {
     fi
     if systemctl is-enabled --quiet nftables 2>/dev/null; then
         echo "in use: firewall rules load at every start (nftables)"
+    elif systemctl is-active --quiet nftables 2>/dev/null; then
+        echo "in use: firewall rules are loaded (nftables)"
+    else
+        rules="$(foreign_firewall_rules)"
+        [ -z "$rules" ] || echo "in use: firewall rules are in effect that neither ufw, Docker nor Tailscale set (${rules})"
     fi
     if systemctl is-enabled --quiet netfilter-persistent 2>/dev/null; then
         echo "in use: firewall rules load at every start (netfilter-persistent)"
@@ -4321,6 +4364,75 @@ server_reasons() {
                 continue ;;
         esac
         echo "unsure: SSH has extra settings in ${dropin}"
+    done
+    return 0
+}
+
+# Where the first firewall rule in effect now that none of ufw, Docker or
+# Tailscale set is ("nftables: table inet filter, chain input"), nothing when
+# there is none (#932): rules loaded by hand, or by a service that does not
+# start at boot, hold until the next restart and are someone's firewall all
+# the same. A rule is theirs when it sits in one of their chains (DOCKER*,
+# ts-*, ufw-*, ufw6-*) or Docker's own table, jumps to one, or names one of
+# Docker's bridges; the policy drop Docker gives forwarding and the one ufw
+# gives incoming traffic are theirs too. Reads only: nftables is asked only
+# when its module is loaded (no rules can exist otherwise, and asking would
+# load it), the older iptables only for tables the kernel lists.
+foreign_firewall_rules() {
+    ufw_on=0
+    [ "$(ufw_state)" != active ] || ufw_on=1
+    if [ -d "$NFT_MODULE" ] && command -v nft >/dev/null 2>&1; then
+        found="$({ $SUDO nft list ruleset </dev/null 2>/dev/null || true; } | awk -v ufw="$ufw_on" '
+            function own(name) { return name ~ /^(DOCKER|ts-|ufw6?-)/ }
+            { line = $0; sub(/^[ \t]+/, "", line); sub(/[ \t]+$/, "", line) }
+            line == "" || line ~ /^#/ { next }
+            depth == 0 && line ~ /^table / { fam = $2; tbl = $3; depth = 1; next }
+            line ~ /\{$/ {
+                depth++
+                if (depth == 2) { inchain = (line ~ /^chain /); chain = $2 }
+                next
+            }
+            line ~ /^}/ { depth--; if (depth < 2) inchain = 0; next }
+            depth != 2 || !inchain || tbl == "docker-bridges" || own(chain) { next }
+            line ~ /^type .* hook / {
+                if (line ~ /policy drop/ && line !~ /hook forward/ \
+                    && !(ufw && (fam == "ip" || fam == "ip6") && tbl == "filter")) {
+                    print "nftables: table " fam " " tbl ", chain " chain; exit
+                }
+                next
+            }
+            line ~ /^(comment|devices) / { next }
+            line ~ /(jump|goto) (DOCKER|ts-|ufw6?-)/ || line ~ /"(docker0|br-[0-9a-f]+)"/ { next }
+            { print "nftables: table " fam " " tbl ", chain " chain; exit }
+        ')"
+        if [ -n "$found" ]; then
+            echo "$found"
+            return 0
+        fi
+    fi
+    for family in ip ip6; do
+        [ -s "$IPT_PROC/${family}_tables_names" ] || continue
+        command -v "${family}tables-legacy-save" >/dev/null 2>&1 || continue
+        found="$({ $SUDO "${family}tables-legacy-save" </dev/null 2>/dev/null || true; } | awk -v ufw="$ufw_on" -v cmd="${family}tables" '
+            /^\*/ { tbl = substr($0, 2); next }
+            /^:/ {
+                chain = substr($1, 2)
+                if ((chain == "INPUT" || chain == "OUTPUT") && $2 == "DROP" && !(ufw && tbl == "filter")) {
+                    print cmd ": table " tbl ", chain " chain; exit
+                }
+                next
+            }
+            /^-A / {
+                chain = $2
+                if (chain ~ /^(DOCKER|ts-|ufw6?-)/) next
+                if ($0 ~ /-j (DOCKER|ts-|ufw6?-)/ || $0 ~ /(docker0|br-[0-9a-f]+)/) next
+                print cmd ": table " tbl ", chain " chain; exit
+            }
+        ')"
+        if [ -n "$found" ]; then
+            echo "$found"
+            return 0
+        fi
     done
     return 0
 }
