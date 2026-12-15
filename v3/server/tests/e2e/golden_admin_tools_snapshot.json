@@ -1500,6 +1500,43 @@
       "type": "object"
     }
   },
+  "palaia_memory_push_decide_secret": {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Say whose an older stored key is that both a memory's git push and a connected server or bot named: 'push' makes it the push's token, 'connector' leaves it to the server or bot.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "confirm": {
+          "default": false,
+          "description": "true to really do it. Without it nothing changes: you get a plain description of what would happen, to show the user before asking them.",
+          "type": "boolean"
+        },
+        "use_for": {
+          "enum": [
+            "push",
+            "connector"
+          ],
+          "title": "Use For",
+          "type": "string"
+        },
+        "vault": {
+          "description": "The memory's key.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "vault",
+        "use_for"
+      ],
+      "type": "object"
+    }
+  },
   "palaia_memory_push_now": {
     "annotations": {
       "destructiveHint": false,

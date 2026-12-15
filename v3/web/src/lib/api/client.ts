@@ -1094,6 +1094,9 @@ export interface VaultRemoteInfo {
     username: string;
     has_token: boolean;
   } | null;
+  /** Issue 986: an older secret both this copy and a connected tool named;
+   * palaia uses it for neither until the owner says whose it is. */
+  legacy_secret?: string | null;
   pushing: boolean;
   last_push: VaultPushRecord | null;
 }
@@ -1718,6 +1721,12 @@ export const api = {
   /** Stop pushing a vault; the hub deletes its token. */
   removeVaultRemote: (vault: string) =>
     deleteJson<{ removed: string }>(`/api/backup/vault-remotes/${seg(vault)}`),
+  /** Issue 986: say whose the older secret is — this copy's token, or the
+   * connected tool's key. */
+  decideLegacySecret: (vault: string, useFor: "push" | "connector") =>
+    postJson<VaultRemoteInfo>(`/api/backup/vault-remotes/${seg(vault)}/legacy-secret`, {
+      use_for: useFor,
+    }),
   /** Push now. 409 while that vault is already being pushed; 500 with the
    * reason when the repository refused. */
   pushVault: (vault: string) =>

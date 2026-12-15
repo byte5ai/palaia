@@ -176,6 +176,16 @@ capability a user would notice.
 - **Synology updates download the new version.** The guide now updates the
   image in Container Manager before it builds the project again. (#883)
 
+### Backups
+
+- **Copying memories to Git keeps the address and its token together.**
+  When you change where a memory is copied and its access token at once,
+  a full disk or a restart can no longer leave the old address with the
+  new token. The token now lives where no connected tool can reach it,
+  and a key from an earlier version that a connected tool also uses is
+  used for neither until you say on the Backups screen whose it is; a key
+  only a tool uses works for it again. (#986, #987)
+
 ### Fixed
 
 - **Starting fresh never loses data or leaves palaia stopped.** If palaia
@@ -186,6 +196,7 @@ capability a user would notice.
   model folder they leave out anyway, never wait forever on a special file
   in palaia's data, and a backup's check now refuses what a restore could
   not unpack. (#952, #963, #977, #982, #983, #984, #985)
+
 
 
 ## 3.0.0-rc16 — 2026-12-12 (release candidate)

@@ -29,7 +29,7 @@ without the second.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
@@ -43,6 +43,7 @@ from .vault_remote import VaultRemoteBusyError, VaultRemoteError, VaultRemotes
 VAULT_REMOTES_PATH = "/api/backup/vault-remotes"
 VAULT_REMOTE_PATH = "/api/backup/vault-remotes/{vault}"
 VAULT_REMOTE_PUSH_PATH = "/api/backup/vault-remotes/{vault}/push"
+VAULT_REMOTE_LEGACY_PATH = "/api/backup/vault-remotes/{vault}/legacy-secret"
 
 UNGATED_VAULT_REMOTES_DETAIL = (
     "Only a signed-in owner can copy memories to a git repository: the access "
@@ -61,6 +62,15 @@ class VaultRemoteIn(BaseModel):
     branch: str | None = Field(default=None, max_length=200)
     username: str | None = Field(default=None, max_length=100)
     token: str | None = Field(default=None, max_length=4096)
+
+
+class LegacySecretIn(BaseModel):
+    """The owner's answer for an rc15 secret both a push and a connector
+    named (#986): it is the push's token, or the connector's key."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    use_for: Literal["push", "connector"]
 
 
 def build_vault_remote_router(remotes: VaultRemotes) -> APIRouter:
@@ -107,6 +117,15 @@ def build_vault_remote_router(remotes: VaultRemotes) -> APIRouter:
                 status_code=404, detail="This vault is not pushed to a git repository."
             )
         return {"removed": vault}
+
+    @router.post(VAULT_REMOTE_LEGACY_PATH)
+    async def decide_legacy_secret(vault: str, body: LegacySecretIn) -> dict[str, Any]:
+        """Say what the secret ``vault-remote.<vault>`` is (#986)."""
+        try:
+            await run_in_threadpool(remotes.decide_legacy_secret, vault, use_for=body.use_for)
+        except (VaultRemoteError, SecretStoreError) as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return _one(vault)
 
     @router.post(VAULT_REMOTE_PUSH_PATH)
     async def push_vault(vault: str) -> dict[str, Any]:

@@ -62,6 +62,7 @@ CONFIRM_CASES: dict[str, tuple[dict[str, Any], str]] = {
     "palaia_settings_set": ({"key": "mode", "value": "open"}, "preview"),
     "palaia_restart": ({}, "preview"),
     "palaia_memory_push_remove": ({"vault": "work"}, "preview"),
+    "palaia_memory_push_decide_secret": ({"vault": "work", "use_for": "connector"}, "preview"),
     "palaia_memory_close": ({"vault_key": "work"}, "preview"),
     "palaia_memory_import": ({"vault_key": "work", "zip_base64": _zip()}, "preview"),
     "palaia_token_create": (
