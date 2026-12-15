@@ -71,6 +71,10 @@ export const importMessages = defineMessages("importMemories", {
       "Notes are in the folder imported/, inbox items wait for the curator. Importing the same export again adds nothing.",
     openMemory: "Open the memory",
     importMore: "Import more",
+    cancelImport: "Cancel this import",
+    otherOpenTitle: "Another import is open here",
+    otherOpenText: (name: string) =>
+      `“${name}” was started from another window or app. Checking another file leaves it as it is; cancel it here if nobody needs it any more.`,
   },
   de: {
     title: "Gedächtnis importieren",
@@ -139,6 +143,10 @@ export const importMessages = defineMessages("importMemories", {
       "Notizen liegen im Ordner imported/, Einträge im Eingang warten auf den Kurator. Denselben Export noch einmal zu importieren, fügt nichts hinzu.",
     openMemory: "Gedächtnis öffnen",
     importMore: "Mehr importieren",
+    cancelImport: "Diesen Import abbrechen",
+    otherOpenTitle: "Hier ist noch ein anderer Import offen",
+    otherOpenText: (name: string) =>
+      `„${name}“ wurde aus einem anderen Fenster oder einer anderen App begonnen. Prüfst du eine andere Datei, bleibt er, wie er ist; brich ihn hier ab, wenn ihn niemand mehr braucht.`,
   },
   es: {
     title: "Importar memoria",
@@ -206,6 +214,10 @@ export const importMessages = defineMessages("importMemories", {
       "Las notas están en la carpeta imported/, los elementos de la bandeja esperan al curador. Importar de nuevo la misma exportación no añade nada.",
     openMemory: "Abrir la memoria",
     importMore: "Importar más",
+    cancelImport: "Cancelar esta importación",
+    otherOpenTitle: "Aquí hay otra importación abierta",
+    otherOpenText: (name: string) =>
+      `“${name}” se empezó desde otra ventana o app. Si revisas otro archivo, esa sigue como está; cancélala aquí si ya nadie la necesita.`,
   },
   fr: {
     title: "Importer une mémoire",
@@ -273,6 +285,10 @@ export const importMessages = defineMessages("importMemories", {
       "Les notes sont dans le dossier imported/, les éléments de la boîte de réception attendent le curateur. Réimporter le même export n'ajoute rien.",
     openMemory: "Ouvrir la mémoire",
     importMore: "Importer d'autres éléments",
+    cancelImport: "Annuler cette importation",
+    otherOpenTitle: "Une autre importation est ouverte ici",
+    otherOpenText: (name: string) =>
+      `« ${name} » a été lancée depuis une autre fenêtre ou app. Si tu vérifies un autre fichier, elle reste telle quelle ; annule-la ici si plus personne n'en a besoin.`,
   },
   it: {
     title: "Importa memoria",
@@ -340,5 +356,9 @@ export const importMessages = defineMessages("importMemories", {
       "Le note sono nella cartella imported/, gli elementi della posta in arrivo aspettano il curatore. Importare di nuovo la stessa esportazione non aggiunge nulla.",
     openMemory: "Apri la memoria",
     importMore: "Importa altro",
+    cancelImport: "Annulla questa importazione",
+    otherOpenTitle: "Qui c'è un'altra importazione aperta",
+    otherOpenText: (name: string) =>
+      `“${name}” è stata avviata da un'altra finestra o app. Se controlli un altro file, resta com'è; annullala qui se non serve più a nessuno.`,
   },
 });

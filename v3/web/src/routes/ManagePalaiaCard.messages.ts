@@ -36,7 +36,7 @@ export const managePalaiaMessages = defineMessages("managePalaia", {
     description:
       "Apps, die du hier erlaubst, können die Einstellungen von palaia ändern und seine Aktionen starten — Updates, " +
       "Backups, Verbindungen — so wie dieses Dashboard. Jeder Aufruf steht unter " +
-      "Einstellungen › Activity.",
+      "Einstellungen › Aktivität.",
     noApp: "Noch keine App verbunden.",
     colConnection: "Verbindung",
     colToolSet: "Tool-Set",
@@ -63,7 +63,7 @@ export const managePalaiaMessages = defineMessages("managePalaia", {
     description:
       "Las apps que permitas aquí pueden cambiar los ajustes de palaia e iniciar sus acciones — actualizaciones, " +
       "copias de seguridad, conexiones — igual que este panel. Cada llamada aparece en " +
-      "Ajustes › Activity.",
+      "Ajustes › Actividad.",
     noApp: "Todavía no hay ninguna app conectada.",
     colConnection: "Conexión",
     colToolSet: "Conjunto de herramientas",
@@ -90,7 +90,7 @@ export const managePalaiaMessages = defineMessages("managePalaia", {
     description:
       "Les apps que tu autorises ici peuvent modifier les réglages de palaia et lancer ses actions — mises à jour, " +
       "sauvegardes, connexions — comme ce tableau de bord. Chaque appel est listé sous " +
-      "Réglages › Activity.",
+      "Réglages › Activité.",
     noApp: "Aucune app n'est encore connectée.",
     colConnection: "Connexion",
     colToolSet: "Jeu d'outils",
@@ -117,7 +117,7 @@ export const managePalaiaMessages = defineMessages("managePalaia", {
     description:
       "Le app che autorizzi qui possono modificare le impostazioni di palaia e avviarne le azioni — aggiornamenti, " +
       "backup, connessioni — come fa questa dashboard. Ogni chiamata è elencata in " +
-      "Impostazioni › Activity.",
+      "Impostazioni › Attività.",
     noApp: "Nessuna app è ancora collegata.",
     colConnection: "Connessione",
     colToolSet: "Set di strumenti",

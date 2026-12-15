@@ -40,9 +40,9 @@ export const clientMessages = defineMessages("clients", {
     toolSetAddress: (path: string) =>
       path === "default"
         ? "„default“ in der Adresse ist palaias Standard-Tool-Set, kein Gedächtnis. Es enthält " +
-          "alle deine Gedächtnisse, solange du das nicht unter Einstellungen › Advanced änderst."
+          "alle deine Gedächtnisse, solange du das nicht unter Einstellungen › Erweitert änderst."
         : `„${path}“ in der Adresse ist ein Tool-Set, kein Gedächtnis. Welche Gedächtnisse es ` +
-          "enthält, siehst du unter Einstellungen › Advanced.",
+          "enthält, siehst du unter Einstellungen › Erweitert.",
     replacesFile: (target: string) =>
       `Das ist eine vollständige ${target}, in der nur palaia steht. Nimm sie nur, wenn diese ` +
       "Datei noch nichts anderes enthält: Dort gespeichert, ersetzt sie alles darin. Sonst füg " +
@@ -60,7 +60,8 @@ export const clientMessages = defineMessages("clients", {
       "privaten Netzwerk.",
     reasonSignInOff: (name: string, planNote: string) =>
       `${name} meldet sich mit deinem Konto bei palaia an, also muss die Anmeldung von palaia ` +
-      `an sein. Falls sie noch nicht an ist, schalte den Cloud-Zugang unter Einstellungen › Zugang & Anmeldung fertig ein. ${planNote}`,
+      "an sein. Falls sie noch nicht an ist, schalte den Cloud-Zugang unter Einstellungen › Zugang & Anmeldung " +
+      `fertig ein. ${planNote}`,
     addCustomConnector: (name: string) =>
       `Füg in ${name} einen benutzerdefinierten Connector mit dieser Adresse hinzu.`,
     claudeByHand:
@@ -142,9 +143,9 @@ export const clientMessages = defineMessages("clients", {
     toolSetAddress: (path: string) =>
       path === "default"
         ? "«default» en la dirección es el perfil de herramientas predeterminado de palaia, no " +
-          "una memoria. Incluye todas tus memorias, a menos que lo cambies en Ajustes › Advanced."
+          "una memoria. Incluye todas tus memorias, a menos que lo cambies en Ajustes › Avanzado."
         : `«${path}» en la dirección es un perfil de herramientas, no una memoria. En Ajustes › ` +
-          "Advanced ves qué memorias incluye.",
+          "Avanzado ves qué memorias incluye.",
     replacesFile: (target: string) =>
       `Este es un ${target} completo con solo palaia dentro. Úsalo únicamente si ese archivo aún ` +
       "no contiene nada más: guardado ahí, sustituye todo lo que tenga. Si no, añade la entrada " +
@@ -161,7 +162,8 @@ export const clientMessages = defineMessages("clients", {
       "configuración inicial o en Ajustes › Acceso e inicio de sesión; tu panel sigue en tu red privada.",
     reasonSignInOff: (name: string, planNote: string) =>
       `${name} inicia sesión en palaia con tu cuenta, así que el inicio de sesión de palaia debe ` +
-      `estar activado. Si aún no lo está, termina de activar el acceso a la nube en Ajustes › Acceso e inicio de sesión. ${planNote}`,
+      "estar activado. Si aún no lo está, termina de activar el acceso a la nube en Ajustes › " +
+      `Acceso e inicio de sesión. ${planNote}`,
     addCustomConnector: (name: string) =>
       `En ${name}, añade un conector personalizado con esta dirección.`,
     claudeByHand:
@@ -241,8 +243,8 @@ export const clientMessages = defineMessages("clients", {
     toolSetAddress: (path: string) =>
       path === "default"
         ? "« default » dans l'adresse est le profil d'outils par défaut de palaia, pas une " +
-          "mémoire. Il inclut toutes tes mémoires, sauf si tu changes cela dans Réglages › Advanced."
-        : `« ${path} » dans l'adresse est un profil d'outils, pas une mémoire. Réglages › Advanced ` +
+          "mémoire. Il inclut toutes tes mémoires, sauf si tu changes cela dans Réglages › Avancé."
+        : `« ${path} » dans l'adresse est un profil d'outils, pas une mémoire. Réglages › Avancé ` +
           "montre quelles mémoires il inclut.",
     replacesFile: (target: string) =>
       `Ceci est un ${target} complet qui ne contient que palaia. Ne l'utilise que si ce fichier ` +
@@ -342,9 +344,9 @@ export const clientMessages = defineMessages("clients", {
     toolSetAddress: (path: string) =>
       path === "default"
         ? "«default» nell'indirizzo è il profilo di strumenti predefinito di palaia, non una " +
-          "memoria. Include tutte le tue memorie, a meno che tu non lo cambi in Impostazioni › Advanced."
+          "memoria. Include tutte le tue memorie, a meno che tu non lo cambi in Impostazioni › Avanzate."
         : `«${path}» nell'indirizzo è un profilo di strumenti, non una memoria. In Impostazioni › ` +
-          "Advanced vedi quali memorie include.",
+          "Avanzate vedi quali memorie include.",
     replacesFile: (target: string) =>
       `Questo è un ${target} completo con dentro solo palaia. Usalo solo se quel file non ` +
       "contiene ancora nient'altro: salvato lì, sostituisce tutto ciò che c'è. Altrimenti " +
@@ -358,10 +360,11 @@ export const clientMessages = defineMessages("clients", {
     grokSubtitle: "Connettori MCP personalizzati (bring-your-own) — web, iOS e Android",
     reasonCloudOff: (name: string) =>
       `${name} si collega da internet, quindi serve l'accesso al cloud. Attivalo nella ` +
-      "configurazione o in Impostazioni › Accesso e autenticazione; la tua dashboard resta nella tua rete privata.",
+      "configurazione o in Impostazioni › Accesso e login; la tua dashboard resta nella tua rete privata.",
     reasonSignInOff: (name: string, planNote: string) =>
       `${name} accede a palaia con il tuo account, quindi l'accesso di palaia deve essere ` +
-      `attivo. Se non lo è ancora, finisci di attivare l'accesso al cloud in Impostazioni › Accesso e autenticazione. ${planNote}`,
+      "attivo. Se non lo è ancora, finisci di attivare l'accesso al cloud in Impostazioni › Accesso e login. " +
+      `${planNote}`,
     addCustomConnector: (name: string) =>
       `In ${name}, aggiungi un connettore personalizzato con questo indirizzo.`,
     claudeByHand:
