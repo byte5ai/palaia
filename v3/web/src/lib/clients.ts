@@ -104,6 +104,9 @@ export interface GuidedClient extends WhenToUse {
    * browser instead of using an access key. Offered first wherever this
    * palaia's sign-in is on; the access key stays the way in without it. */
   signIn?: SignInSetup;
+  /** Issue 494: how a running session of this app is reached from Telegram
+   * through palaia, for the docs site (Markdown). */
+  telegramChannel?: string;
 }
 
 /**
@@ -430,6 +433,13 @@ export const CLIENTS: ClientEntry[] = [
       prompt: (mcpUrl, texts = CLIENT_TEXTS) =>
         texts.claudeCodeSignInPrompt(claudeCodeCommand(claudeCodeAdd(mcpUrl))),
     },
+    // Issue 494: Claude Code's channels push messages into a running
+    // session through a local plugin (code.claude.com/docs/en/channels).
+    telegramChannel:
+      "A running Claude Code session can also get messages from a Telegram chat and answer " +
+      "there: route the chat to **A Claude Code session** and start Claude Code with the " +
+      "`palaia-channel` plugin. [Telegram](/telegram/#talk-to-a-claude-code-session) has the " +
+      "steps.",
   },
   {
     kind: "guided",

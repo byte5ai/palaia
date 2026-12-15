@@ -56,11 +56,34 @@ any skill package that no listed plugin would ship:
 claude --plugin-dir v3/clients      # this session only
 ```
 
+## The Telegram channel plugin
+
+[`channel/`](channel/) is a second plugin, `palaia-channel`, and no skill: a
+Claude Code *channel* (research preview) that brings the Telegram messages
+palaia routes to a session (`kind: session`) into a running Claude Code
+session, and sends its answers back through palaia's send permissions.
+Claude Code starts it as a local process; it needs Node.js 18 or later and
+holds no state. `channel/palaia-proxy.mjs` is a byte-identical copy of the
+desktop bundle's proxy (`v3/tools/build-mcpb/proxy/`), which
+`server/tests/clients/test_channel_plugin_files.py` keeps in step; change
+the original and copy it over. Setup and what it deliberately does not do:
+[`docs/telegram.md` §11](../docs/telegram.md); the design:
+[SPEC-708](../specs/SPEC-708-claude-code-channel.md).
+
+```bash
+claude plugin marketplace add ./v3/clients
+claude plugin install palaia-channel@palaia
+claude --dangerously-load-development-channels plugin:palaia-channel@palaia
+```
+
+## The marketplace
+
 [`.claude-plugin/marketplace.json`](.claude-plugin/marketplace.json) is the
 Claude Code plugin-marketplace manifest for these skills (the hub's own
-add-on marketplace is the dashboard's Marketplace page). Both manifests
-carry `v3/VERSION`'s version — `server/tests/test_version_drift.py` refuses
-any other — and, with the skills' frontmatter, are linted in CI —
+add-on marketplace is the dashboard's Marketplace page) and the channel
+plugin. Every manifest here, `channel/`'s included, carries `v3/VERSION`'s
+version — `server/tests/test_version_drift.py` refuses any other — and,
+with the skills' frontmatter, they are linted in CI —
 `server/tests/clients/test_skill_format.py`, or by hand:
 
 ```bash

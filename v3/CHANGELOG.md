@@ -54,6 +54,13 @@ capability a user would notice.
 - **A warning before a settings file replaces yours.** The Gemini CLI and
   LM Studio downloads say that the file replaces the app's whole settings
   file, and to add the entry to your own file if it holds anything else.
+- **Write to a Claude Code session from Telegram.** A Telegram chat can
+  now go to a Claude Code session that is running on your computer, and
+  the session answers in the same chat. Pick **A Claude Code session** for
+  the chat on the Telegram page, then start Claude Code with the new
+  `palaia-channel` plugin. The session gets messages only from chats it
+  may answer, and only while it runs. Claude Code still marks this feature
+  as a preview. (#494)
 ### Setup
 
 - **A password window on Windows without Git Bash.** When the install guide

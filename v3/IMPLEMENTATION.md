@@ -244,6 +244,7 @@ question).
 | [705](specs/SPEC-705-credential-gateway.md) | Credential gateway: API calls with central credentials agents never see; encrypted backups once credentials exist | 302, 203, 205, 604, 703, 704 | Opus 5 | high | **cross-provider security review** (gateway, helper) + owner test on two machines |
 | [706](specs/SPEC-706-upstream-oauth.md) | Sign in to third-party MCP servers: palaia as an OAuth client for its upstreams (issue #752) | 302, 303, 304, 703 | Opus 5 | high | **cross-provider security review** (flow, callback, storage) + owner test against a real server |
 | [707](specs/SPEC-707-crash-safe-state.md) | Crash-safe state changes: one mechanism for every save (epic #981) | 003, 604, 705 | Opus 5 | high | fault-injection harness over every write step of every migrated operation, plus restart |
+| [708](specs/SPEC-708-claude-code-channel.md) | Telegram to a Claude Code session: channel destination and relay plugin (issue #494) | 402, 404, 306 | Opus 5 | high | end-to-end test over a real hub and the real plugin; owner test in a signed-in Claude Code session |
 
 Also owner-directed on 2026-12-09: SPEC-501's amendment (update channel
 choice, default `stable`, `beta` = newest of both, update button through a

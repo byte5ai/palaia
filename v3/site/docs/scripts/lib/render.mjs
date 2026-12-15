@@ -203,6 +203,8 @@ export function renderGuidedPage(client, skillSupport, catalog) {
       "for the full walkthrough.",
     "",
   );
+  // Issue 494: an app whose running sessions Telegram can reach says how.
+  if (client.telegramChannel) parts.push("## Talk to it from Telegram", "", client.telegramChannel, "");
   return tidy(parts.join("\n"));
 }
 

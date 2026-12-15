@@ -75,3 +75,7 @@ claude --plugin-dir /path/to/palaia/v3/clients
 ## Check it worked
 
 Ask it to remember something, then ask a different connected AI whether it knows the same thing. If both answer the same way, the connection is live — see [Your first shared memory](/first-shared-memory/) for the full walkthrough.
+
+## Talk to it from Telegram
+
+A running Claude Code session can also get messages from a Telegram chat and answer there: route the chat to **A Claude Code session** and start Claude Code with the `palaia-channel` plugin. [Telegram](/telegram/#talk-to-a-claude-code-session) has the steps.
