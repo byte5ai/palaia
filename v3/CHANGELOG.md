@@ -195,6 +195,15 @@ capability a user would notice.
   used for neither until you say on the Backups screen whose it is; a key
   only a tool uses works for it again. (#986, #987)
 
+### Devices
+
+- **The `palaia` command never changes a folder its settings folder only
+  points to.** When palaia's settings folder on a computer is a link to
+  another folder, `palaia status`, sign-in and sign-out stop with a message
+  instead of making that other folder private or removing files from it,
+  on Windows too. (#993)
+
+
 ### Fixed
 
 - **Starting fresh never loses data or leaves palaia stopped.** If palaia
