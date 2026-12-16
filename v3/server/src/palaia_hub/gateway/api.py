@@ -303,9 +303,9 @@ def revoke_ended_connection(
             logger.warning("could not revoke the access keys of %r yet: %s", path, exc)
     if oauth_server is not None:
         try:
-            oauth_server.store.revoke_audience(
-                f"{oauth_server.resources.issuer}/{path}", now=int(time.time())
-            )
+            audience = f"{oauth_server.resources.issuer}/{path}"
+            oauth_server.store.revoke_audience(audience, now=int(time.time()))
+            oauth_server.client_use.forget(audience=audience)
         except Exception as exc:  # noqa: BLE001 - sqlite3 errors are not OSErrors
             logger.warning("could not revoke the sign-ins of %r yet: %s", path, exc)
 
@@ -494,6 +494,7 @@ def build_gateway_profiles_router(
             on_oauth_verified=(
                 oauth_client_connected_hook(event_bus) if event_bus is not None else None
             ),
+            on_oauth_used=oauth_server.client_use.note if oauth_server is not None else None,
         )
         return providers.get(profile_path)
 

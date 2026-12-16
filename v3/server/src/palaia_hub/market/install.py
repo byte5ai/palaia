@@ -80,7 +80,7 @@ import logging
 import secrets as secrets_module
 import sqlite3
 import time
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable, Iterator
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Literal
@@ -1557,6 +1557,10 @@ class _InstallSteps:
     #: ``{secret name: value before}`` for the secrets about to be written.
     secrets: dict[str, str | None] = field(default_factory=dict)
     registered: bool = False
+    #: ``config.yaml`` names the add-on: an undo writes it back. A write
+    #: that failed left the file as it was (SPEC-707), so there is nothing
+    #: to write back then.
+    persisted: bool = False
     recorded: bool = False
     #: The add-on's data volume was there before this attempt (or that cannot
     #: be told): an undo keeps it (#996).
@@ -1811,6 +1815,7 @@ class InstallService:
             await self._mount_on(key, request.profiles)
             await self.dynamic_gateway.refresh_upstreams([key])
             self._persist()
+            done.persisted = True
             # The commit: the record without its pending change.
             self.installed_store.put(record)
         except BaseException as exc:
@@ -1830,23 +1835,40 @@ class InstallService:
         return await self._out(record)
 
     async def _undo_install(self, key: str, plan: InstallPlan, done: _InstallSteps) -> None:
-        """Take back every step of a failed install, in reverse (best effort)."""
-        if done.recorded:
-            # The install refused a key that already had a record, so one
-            # there now is this install's own.
-            try:
-                self.installed_store.delete(key)
-            except Exception:  # noqa: BLE001 - the original error is what matters
-                logger.exception("could not take back the install record of %s", key)
+        """Take back every step of a failed install, in reverse.
+
+        The record with its pending change goes last, and only once every
+        other step was taken back (#1047): it is the only note of what this
+        install started, so a step that fails, or a process end in between,
+        leaves it for the next start to finish the undo.
+        """
+        complete = True
         if done.registered:
-            await self._forget_registration(key)
+            complete = await self._forget_registration(key) and complete
+        if done.persisted:
             try:
                 self._persist()
             except Exception:  # noqa: BLE001 - the original error is what matters
                 logger.exception("could not write config.yaml back for %s", key)
+                complete = False
         if done.applied:
-            await self._remove_addon(plan, keep_data=done.keep_data)
-        self._restore_secrets(done.secrets)
+            complete = await self._remove_addon(plan, keep_data=done.keep_data) and complete
+        complete = self._restore_secrets(done.secrets) and complete
+        if not done.recorded:
+            return
+        if not complete:
+            logger.error(
+                "the failed install of %s could not be taken back completely; "
+                "palaia finishes taking it back at its next start",
+                key,
+            )
+            return
+        # The install refused a key that already had a record, so one
+        # there now is this install's own.
+        try:
+            self.installed_store.delete(key)
+        except Exception:  # noqa: BLE001 - the original error is what matters
+            logger.exception("could not take back the install record of %s", key)
 
     def _lock_for(self, key: str) -> asyncio.Lock:
         lock = self._locks.get(key)
@@ -1929,8 +1951,12 @@ class InstallService:
         for name, value in secrets.items():
             self.secret_store.put(name, value)
 
-    def _restore_secrets(self, previous: dict[str, str | None]) -> None:
-        """Give each name back what it held before :meth:`_write_secrets` (best effort)."""
+    def _restore_secrets(self, previous: dict[str, str | None]) -> bool:
+        """Give each name back what it held before :meth:`_write_secrets`.
+
+        Every name is tried; ``False`` if one could not be put back.
+        """
+        restored = True
         for name, value in previous.items():
             try:
                 if value is None:
@@ -1939,14 +1965,19 @@ class InstallService:
                     self.secret_store.put(name, value)
             except Exception:  # noqa: BLE001 - the original error is what matters
                 logger.exception("could not put back the secret %s", name)
+                restored = False
+        return restored
 
-    def _delete_secrets(self, names: list[str], *, key: str) -> None:
+    def _delete_secrets(self, names: list[str], *, key: str) -> bool:
         """Delete secrets ``key``'s install stored and no longer needs.
 
         Only ``market.*`` names, and none another add-on or server still
         references (an rc15 install may share one, see :meth:`_secrets_in_use`).
+        ``False`` if one could not be deleted; a caller that is done anyway
+        logs it and goes on.
         """
         in_use = self._secrets_in_use(except_key=key)
+        deleted = True
         for name in names:
             if not name.startswith("market.") or name in in_use:
                 continue  # never one the owner set up elsewhere, or another's
@@ -1954,6 +1985,8 @@ class InstallService:
                 self.secret_store.delete(name)
             except Exception:  # noqa: BLE001 - a leftover secret is no reason to fail
                 logger.exception("could not delete the secret %s", name)
+                deleted = False
+        return deleted
 
     async def _check_container_identity(self, key: str, display_name: str, name: str) -> None:
         """Refuse a container install that would clash with what is there,
@@ -1985,28 +2018,37 @@ class InstallService:
             if not any(p.path == path for p in self.dynamic_gateway.config.profiles):
                 raise HTTPException(status_code=404, detail=_T("no_profile", path=path))
 
-    async def _remove_addon(self, plan: InstallPlan, *, keep_data: bool) -> None:
+    async def _remove_addon(self, plan: InstallPlan, *, keep_data: bool) -> bool:
         """Remove a container add-on whose install did not complete, and its
-        data only if this install created it (#996)."""
+        data only if this install created it (#996). ``False`` if it failed."""
         if plan.addon_key is None:
-            return
+            return True
         try:
             await self.runtime.remove(plan.addon_key, keep_data=keep_data)
-        except Exception:  # noqa: BLE001 - best effort, the original error is what matters
+        except Exception:  # noqa: BLE001 - the original error is what matters
             logger.exception("could not remove the add-on container %s", plan.addon_key)
+            return False
+        return True
 
-    async def _forget_registration(self, key: str) -> None:
-        """Undo an in-memory registration whose install did not complete."""
+    async def _forget_registration(self, key: str) -> bool:
+        """Undo an in-memory registration whose install did not complete.
+
+        Both halves are tried; ``False`` if one failed.
+        """
+        forgotten = True
         try:
             await self.dynamic_gateway.remove_upstream(key)
         except KeyError:
             pass
-        except Exception:  # noqa: BLE001 - best effort, the original error is what matters
+        except Exception:  # noqa: BLE001 - the original error is what matters
             logger.exception("could not roll back the gateway registration of %s", key)
+            forgotten = False
         try:
             await self.upstream_service.unregister(key)
-        except Exception:  # noqa: BLE001 - best effort
+        except Exception:  # noqa: BLE001 - the original error is what matters
             logger.exception("could not roll back the upstream registration of %s", key)
+            forgotten = False
+        return forgotten
 
     async def _mount_on(self, key: str, profile_paths: list[str]) -> None:
         self._check_profiles(profile_paths)
@@ -2204,8 +2246,12 @@ class InstallService:
         # so the running container must be exactly what the rollback would start.
         await self._check_restorable(record, previous_spec)
 
+        # #1047: what runs now, with the rights and fingerprint the rollback
+        # starts it with, so a restart can bring exactly it back too, also
+        # for a record written before rc16 that kept neither.
+        base = replace(record, approved=old_approved, spec=previous_spec.fingerprint())
         new_record = replace(
-            record,
+            base,
             installed_ref=entry.source.value,
             image=preview.image,
             plain_env=carried.plain_env,
@@ -2218,7 +2264,7 @@ class InstallService:
             # start completes the update only if exactly it runs.
             self.installed_store.put(
                 replace(
-                    record,
+                    base,
                     pending=PendingChange(
                         action="update",
                         image=preview.image,
@@ -2243,9 +2289,7 @@ class InstallService:
             # update has happened. Until then every failure goes back.
             self.installed_store.put(new_record)
         except BaseException as exc:
-            restored = await _finish(
-                self._undo_update(record, previous_spec, old_approved, current)
-            )
+            restored = await _finish(self._undo_update(base, previous_spec, old_approved, current))
             if isinstance(exc, asyncio.CancelledError) or not isinstance(exc, Exception):
                 raise
             outcome = _T("outcome_restored" if restored else "outcome_not_restored")
@@ -2443,11 +2487,14 @@ class InstallService:
     async def screen_url(self, upstream_key: str) -> str:
         """Where the add-on's screen answers, for :func:`relay_screen`.
 
-        The port comes from the running container (the supervisor's label,
-        set from the listing the owner consented to), not from today's
-        listing.
+        The port is the approved version's; for a record from before rc16,
+        which keeps none, the running container's (the supervisor's label,
+        set from the listing the owner consented to), never today's listing.
         """
-        record = self.installed_store.get(upstream_key)
+        try:
+            record = self.installed_store.get(upstream_key)
+        except StateError as exc:
+            raise ScreenUnavailable(str(exc), code=CLOSE_UNREACHABLE) from exc
         if record is None or record.addon_key is None:
             raise ScreenUnavailable(
                 f"No container add-on is installed under {upstream_key!r}.",
@@ -2459,14 +2506,26 @@ class InstallService:
             raise ScreenUnavailable(
                 f"palaia cannot reach its add-on supervisor: {exc}", code=CLOSE_UNREACHABLE
             ) from exc
-        if status.web_port is None:
+        # #1047: the approved version's port, not the one the container reports.
+        web_port = record.approved.web_port if record.approved is not None else status.web_port
+        if web_port is None:
             raise ScreenUnavailable(f"{record.name} has no screen.", code=CLOSE_NO_SCREEN)
         if status.state != "running" or status.address is None:
             raise ScreenUnavailable(
                 f"{record.name} is not running (state: {status.state}).",
                 code=CLOSE_UNREACHABLE,
             )
-        return websockify_url(status.address, status.web_port)
+        # #1047: the screen is the add-on's too. One palaia holds back (a
+        # version or settings it did not approve, or a change it could not
+        # finish) is not opened.
+        if record.pending is not None or not self._runs_approved(record, status):
+            raise ScreenUnavailable(
+                f"{record.name} runs a version or settings palaia did not approve, so palaia "
+                "does not open its screen. Fix: update it in Add-ons, or uninstall it and "
+                "install it again.",
+                code=CLOSE_NO_SCREEN,
+            )
+        return websockify_url(status.address, web_port)
 
     # ------------------------------------------------------- supervisor
 
@@ -2497,12 +2556,22 @@ class InstallService:
         moved = 0
         for record in records:
             assert record.addon_key is not None
+            if record.pending is not None:
+                # #1047: neither version of an interrupted change could be
+                # brought back; nothing of it is connected.
+                await self._hold_back(record)
+                continue
             status = await self.runtime.status(record.addon_key)
-            if status.state != "missing" and not _runs_recorded(record, status):
+            if status.state != "missing" and not self._runs_approved(record, status):
                 # #994: not what the owner approved: it is not released to
                 # its recorded port and rights, it stays disconnected.
                 await self._hold_back(record)
                 continue
+            if record.spec is None and record.approved is not None and status.spec is not None:
+                # #1047: a record from before #994 gets the fingerprint its
+                # approved version was just checked against.
+                record = replace(record, spec=status.spec)
+                self.installed_store.put(record)
             if status.address is None:
                 continue
             try:
@@ -2527,58 +2596,168 @@ class InstallService:
             await self._point_upstream_at(current, url, untrusted_content=untrusted)
         return moved
 
+    def _approved_spec(
+        self,
+        name: str,
+        image: str | None,
+        approved: ApprovedContainer | None,
+        plain_env: dict[str, str],
+        secret_env: dict[str, str],
+    ) -> AddonSpec | None:
+        """The spec an approved version is started with, from the record and
+        today's stored settings; ``None`` when that cannot be told."""
+        if image is None or approved is None:
+            return None
+        values: dict[str, str] = {}
+        try:
+            for env_name, secret_name in secret_env.items():
+                value = self.secret_store.get(secret_name)
+                if value is None:
+                    return None
+                values[env_name] = value
+            return _addon_spec(name, image, approved, plain_env, values)
+        except Exception:  # noqa: BLE001 - any failure: the spec is unknown
+            logger.exception("could not rebuild the approved settings of %s", name)
+            return None
+
+    def _runs_approved(self, record: InstalledAddonRecord, status: AddonStatus) -> bool:
+        """Whether the container is the recorded, approved version (#994, #1047).
+
+        Its image, and the fingerprint of the spec it was started with: the
+        one on record, or for a record from before #994 the one rebuilt from
+        its approved runtime and settings. A record from before rc16 keeps no
+        approved runtime; its rights are read off the running container
+        (#966), so only its image is compared.
+        """
+        if status.image != record.image:
+            return False
+        if record.spec is not None:
+            return status.spec == record.spec
+        if record.approved is None:
+            return True
+        expected = self._approved_spec(
+            record.name, record.image, record.approved, record.plain_env, record.secret_env
+        )
+        return expected is not None and status.spec == expected.fingerprint()
+
     async def _finish_interrupted(self) -> None:
-        """Finish or undo installs and updates a process end cut off (#994)."""
-        for record in self.installed_store.list():
-            pending = record.pending
-            if pending is None:
-                continue
-            async with self._lock_for(record.upstream_key):
-                if pending.action == "install":
-                    await self._undo_interrupted_install(record, pending)
-                else:
-                    await self._settle_interrupted_update(record, pending)
+        """Finish or undo installs and updates a process end cut off (#994).
+
+        Each record is read again under its key's lock (#1047): an install
+        or update of this process that held the lock has finished by then,
+        and only a change still open is taken back or completed. A remote
+        install needs no supervisor and is settled even while it is down;
+        the first supervisor error is raised once every other record had
+        its turn, so the start-up retries the rest.
+        """
+        failed: SupervisorUnavailable | SupervisorRequestError | None = None
+        for key in [r.upstream_key for r in self.installed_store.list() if r.pending]:
+            async with self._lock_for(key):
+                record = self.installed_store.get(key)
+                if record is None or record.pending is None:
+                    continue
+                try:
+                    if record.pending.action == "install":
+                        await self._undo_interrupted_install(record, record.pending)
+                    else:
+                        await self._settle_interrupted_update(record, record.pending)
+                except (SupervisorUnavailable, SupervisorRequestError) as exc:
+                    failed = failed or exc
+        if failed is not None:
+            raise failed
 
     async def _undo_interrupted_install(
         self, record: InstalledAddonRecord, pending: PendingChange
     ) -> None:
+        """Take back what a cut-off install started; its record goes last,
+        and only when every step was taken back (#1047)."""
         key = record.upstream_key
         logger.warning("the install of %s was cut off; removing what it had started", record.name)
         if record.addon_key is not None:
             await self.runtime.remove(record.addon_key, keep_data=pending.keep_data)
+        complete = True
         if key in self.upstream_service.configs:
-            await self._forget_registration(key)
+            complete = await self._forget_registration(key)
             self._persist()
         # Its secret names were new ones (#997): this install made them.
-        self._delete_secrets(sorted(set(pending.secret_env.values())), key=key)
-        self.installed_store.delete(key)
+        complete = (
+            self._delete_secrets(sorted(set(pending.secret_env.values())), key=key) and complete
+        )
+        if complete:
+            self.installed_store.delete(key)
+        else:
+            logger.error("the install of %s could not be taken back completely yet", record.name)
 
     async def _settle_interrupted_update(
         self, record: InstalledAddonRecord, pending: PendingChange
     ) -> None:
+        """Complete a cut-off update, or bring the version before it back (#994, #1047).
+
+        The new version counts only if its container is exactly the one the
+        update started and it runs again; otherwise the recorded version is
+        started again from the record and must run. Only then is the change
+        closed. If neither can be brought back, it stays open and the add-on
+        stays disconnected.
+        """
         assert record.addon_key is not None
         status = await self.runtime.status(record.addon_key)
-        reached = status.image == pending.image and status.spec == pending.spec
-        if status.state != "missing" and reached:
-            # It reached the container: the update is completed.
-            assert pending.approved is not None
-            done = replace(
-                record,
-                installed_ref=pending.installed_ref,
-                image=pending.image,
-                plain_env=pending.plain_env,
-                secret_env=pending.secret_env,
-                approved=pending.approved,
-                spec=pending.spec,
-                pending=None,
+        new_spec = self._approved_spec(
+            record.name, pending.image, pending.approved, pending.plain_env, pending.secret_env
+        )
+        if (
+            new_spec is not None
+            and pending.approved is not None
+            and new_spec.fingerprint() == pending.spec
+            and status.state != "missing"
+            and status.image == pending.image
+            and status.spec == pending.spec
+        ):
+            try:
+                await _start_and_wait(self.runtime, record.addon_key, new_spec, name=record.name)
+            except MarketInstallError:
+                logger.exception(
+                    "the update of %s was cut off, and its new version does not run", record.name
+                )
+            else:
+                done = replace(
+                    record,
+                    installed_ref=pending.installed_ref,
+                    image=pending.image,
+                    plain_env=pending.plain_env,
+                    secret_env=pending.secret_env,
+                    approved=pending.approved,
+                    spec=pending.spec,
+                    pending=None,
+                )
+                self.installed_store.put(done)
+                logger.warning(
+                    "the update of %s was cut off after it started; completed", record.name
+                )
+                # The settings the new version no longer declares, as a
+                # finished update deletes them.
+                dropped = set(record.secret_env.values()) - set(pending.secret_env.values())
+                self._delete_secrets(sorted(dropped), key=record.upstream_key)
+                return
+        old_spec = self._approved_spec(
+            record.name, record.image, record.approved, record.plain_env, record.secret_env
+        )
+        if old_spec is None or (record.spec is not None and old_spec.fingerprint() != record.spec):
+            logger.error(
+                "the update of %s was cut off, and palaia cannot tell how the version before "
+                "it was started; it stays disconnected",
+                record.name,
             )
-            self.installed_store.put(done)
-            logger.warning("the update of %s was cut off after it started; completed", record.name)
-        elif status.state == "missing" or _runs_recorded(record, status):
-            # It never reached the container: the recorded version stands.
-            self.installed_store.put(replace(record, pending=None))
-            logger.warning("the update of %s was cut off before it started", record.name)
-        # Anything else runs: left pending, and held back by the caller.
+            return
+        try:
+            await _start_and_wait(self.runtime, record.addon_key, old_spec, name=record.name)
+        except MarketInstallError:
+            logger.exception(
+                "the update of %s was cut off, and the version before it does not run",
+                record.name,
+            )
+            return
+        self.installed_store.put(replace(record, spec=old_spec.fingerprint(), pending=None))
+        logger.warning("the update of %s was cut off; the version before it runs", record.name)
 
     async def _hold_back(self, record: InstalledAddonRecord) -> None:
         """Keep an add-on whose container is not the approved one disconnected."""
@@ -2603,9 +2782,18 @@ class InstallService:
         The supervisor may start after the hub; it is retried for a while
         before giving up (the health monitor reports the add-on as down).
         """
-        if self._reconcile_task is not None or not any(
-            r.addon_key for r in self.installed_store.list()
-        ):
+        if self._reconcile_task is not None:
+            return
+        try:
+            records = self.installed_store.list()
+        except StateError as exc:
+            # #1047: the marketplace says so (its list answers with this
+            # message); the rest of the hub starts.
+            logger.error("%s", exc)
+            report_problem(str(exc))
+            return
+        # A remote add-on's interrupted install is settled too (#1047).
+        if not any(r.addon_key is not None or r.pending is not None for r in records):
             return
 
         async def _run() -> None:
@@ -2661,12 +2849,15 @@ class InstallService:
         return changed
 
 
-def _runs_recorded(record: InstalledAddonRecord, status: AddonStatus) -> bool:
-    """Whether the running container is the recorded, approved version:
-    its image, and the spec it was started with when that is on record."""
-    if status.image != record.image:
-        return False
-    return record.spec is None or status.spec == record.spec
+@contextlib.contextmanager
+def _state_errors() -> Iterator[None]:
+    """A list of installed add-ons that cannot be read, or is damaged, is
+    the marketplace's answer, in its plain words (#995, #1047), not a bare
+    server error; the rest of the hub is not affected."""
+    try:
+        yield
+    except StateError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
 def build_market_install_router(service: InstallService) -> APIRouter:
@@ -2675,23 +2866,28 @@ def build_market_install_router(service: InstallService) -> APIRouter:
     @router.get("/entry/{entry_id:path}/plan", response_model=PlanPreview)
     async def plan_preview(entry_id: str) -> PlanPreview:
         """What installing this entry would run — for the consent screen (#349)."""
-        return await service.preview(entry_id)
+        with _state_errors():
+            return await service.preview(entry_id)
 
     @router.post("/entry/{entry_id:path}/consent", response_model=ConsentTokenOut)
     async def issue_consent(entry_id: str) -> ConsentTokenOut:
-        return await service.issue_consent(entry_id)
+        with _state_errors():
+            return await service.issue_consent(entry_id)
 
     @router.post("/entry/{entry_id:path}/install", response_model=InstalledAddonOut)
     async def install_entry(entry_id: str, body: InstallRequest) -> InstalledAddonOut:
-        return await service.install(entry_id, body)
+        with _state_errors():
+            return await service.install(entry_id, body)
 
     @router.get("/installed", response_model=list[InstalledAddonOut])
     async def list_installed() -> list[InstalledAddonOut]:
-        return await service.list_installed()
+        with _state_errors():
+            return await service.list_installed()
 
     @router.post("/installed/{upstream_key}/update", response_model=InstalledAddonOut)
     async def update_installed(upstream_key: str, body: UpdateRequest) -> InstalledAddonOut:
-        return await service.update(upstream_key, body)
+        with _state_errors():
+            return await service.update(upstream_key, body)
 
     @router.get("/supervisor", response_model=SupervisorStateOut)
     async def supervisor_state() -> SupervisorStateOut:
@@ -2700,14 +2896,16 @@ def build_market_install_router(service: InstallService) -> APIRouter:
 
     @router.post("/installed/check_updates", response_model=list[InstalledAddonOut])
     async def check_updates() -> list[InstalledAddonOut]:
-        return await service.check_updates()
+        with _state_errors():
+            return await service.check_updates()
 
     @router.delete("/installed/{upstream_key}", status_code=204)
     async def uninstall_installed(upstream_key: str, request: Request) -> None:
         # Uninstalling ends the add-on's sign-in: the owner's step, like
         # signing out (SPEC-706).
         refuse_unless_owner_for_sign_in(request, service.upstream_service.oauth, upstream_key)
-        await service.uninstall(upstream_key)
+        with _state_errors():
+            await service.uninstall(upstream_key)
 
     @router.websocket("/installed/{upstream_key}/screen")
     async def screen(websocket: WebSocket, upstream_key: str) -> None:

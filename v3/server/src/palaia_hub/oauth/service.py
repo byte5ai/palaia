@@ -75,6 +75,7 @@ from .models import ClientRow, GrantRow, IssuedTokens, SignedInApp
 from .resources import ResourceRegistry
 from .secrets_util import hash_secret, new_secret
 from .store import OAuthStore
+from .usage import ClientUseRecorder
 
 logger = logging.getLogger("palaia_hub.oauth.service")
 
@@ -224,6 +225,15 @@ class ServedProfiles:
     scopes: dict[str, tuple[str, ...]]
 
 
+def _iso_utc(epoch_seconds: int) -> str:
+    """``2026-12-15T22:41:07Z``: how the sign-in list states a time."""
+    return (
+        datetime.fromtimestamp(epoch_seconds, UTC)
+        .isoformat(timespec="seconds")
+        .replace("+00:00", "Z")
+    )
+
+
 class AuthorizationServer:
     """palaia as an OAuth 2.1 authorization server.
 
@@ -273,6 +283,9 @@ class AuthorizationServer:
         self.cimd = cimd_fetcher or CimdFetcher()
         self.throttle = throttle or LoginThrottle()
         self._clock = clock
+        #: Issue #589: when each signed-in app last made a request; every
+        #: profile's JWT verifier reports to it (``palaia_hub.oauth.verifier``).
+        self.client_use = ClientUseRecorder(store, clock=self.now)
         #: SPEC-705: the current generation of a profile path, set by the hub
         #: to its gateway's (:mod:`palaia_hub.profile_generations`). A code,
         #: its grant and every access token minted from it carry the
@@ -1200,18 +1213,26 @@ class AuthorizationServer:
         it names.
         """
         now = self.now()
-        return [
-            SignedInApp(
-                client_id=client_id,
-                client_name=client_name,
-                profile=self.resources.profile_for_audience(audience),
-                signed_in_at=datetime.fromtimestamp(signed_in_at, UTC)
-                .isoformat(timespec="seconds")
-                .replace("+00:00", "Z"),
-                manages_palaia=self.store.grants_hold_scope(client_id, audience, HUB_ADMIN_SCOPE),
+        apps: list[SignedInApp] = []
+        for client_id, client_name, audience, signed_in_at, stored_use in self.store.live_sign_ins(
+            now
+        ):
+            # Issue #589: the stored time is at most a minute old; this
+            # process may know a newer one.
+            uses = [t for t in (stored_use, self.client_use.latest(client_id, audience)) if t]
+            apps.append(
+                SignedInApp(
+                    client_id=client_id,
+                    client_name=client_name,
+                    profile=self.resources.profile_for_audience(audience),
+                    signed_in_at=_iso_utc(signed_in_at),
+                    last_used_at=_iso_utc(max(uses)) if uses else None,
+                    manages_palaia=self.store.grants_hold_scope(
+                        client_id, audience, HUB_ADMIN_SCOPE
+                    ),
+                )
             )
-            for client_id, client_name, audience, signed_in_at in self.store.live_sign_ins(now)
-        ]
+        return apps
 
     def revoke_app_sign_ins(self, client_id: str, profile: str) -> int:
         """Sign ``client_id`` out of tool set ``profile`` (issue #703).

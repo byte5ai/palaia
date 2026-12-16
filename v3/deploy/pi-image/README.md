@@ -1,5 +1,15 @@
 # palaia Raspberry Pi appliance image
 
+> **Experimental in 3.0.0.** The image is built and checked with every
+> release, but it has never been started on a real Raspberry Pi
+> ([#280](https://github.com/byte5ai/palaia/issues/280),
+> [#443](https://github.com/byte5ai/palaia/issues/443)). Until the boot test
+> in [`BOOT-TEST.md`](BOOT-TEST.md) has passed on real hardware, the
+> recommended way onto a Pi is 64-bit Raspberry Pi OS with Docker and
+> palaia's Docker command
+> ([Install it › The one command](../../site/docs/src/content/docs/install.md#the-one-command)),
+> as on any other Linux machine. Use this image only to try it out.
+
 SPEC-603 (`v3/specs/SPEC-603-pi-appliance-image.md`), the buildable half of
 [#280](https://github.com/byte5ai/palaia/issues/280): take a Pi, flash one
 image, boot, open the browser. No terminal.

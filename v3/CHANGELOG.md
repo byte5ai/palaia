@@ -12,6 +12,23 @@ capability a user would notice.
 
 ## Unreleased
 
+### Add-ons
+
+- **An add-on update cut off halfway always ends with a version that
+  runs.** If palaia stopped after removing the old version or before
+  starting the new one, the next start brings back the version before, or
+  finishes the new one, and checks that it runs. (#1047)
+- **A failed install cut off while palaia was taking it back is taken
+  back at the next start** instead of leaving the add-on running unknown
+  to palaia. (#1047)
+- **An add-on installed with rc16 is connected only if it runs exactly as
+  you approved it.** Otherwise it stays off, with a message, and its
+  screen stays closed too. (#1047)
+- **A damaged list of installed add-ons no longer stops palaia from
+  starting.** Add-ons says what is wrong; everything else works. (#1047)
+- **Fixed:** an install of an add-on from an address, cut off halfway,
+  was never taken back; and the start could take back an install that
+  had just finished. (#1047)
 ### Your AI apps
 
 - **Ask your AI what palaia can do.** Every AI app connected to a memory can
@@ -78,6 +95,10 @@ capability a user would notice.
 
 ### Install and update
 
+- **The Raspberry Pi card image is marked experimental.** It has never been
+  started on a real Pi, so the install guide, the setup page and the setup
+  assistant now recommend 64-bit Raspberry Pi OS with Docker on a Pi, and
+  offer the card image only to try it out.
 - **The compose update line stops before the download** when the compose
   file lets a variable or a pinned digest pick the palaia version, instead
   of restarting the old version and reporting success. `palaia update
@@ -105,6 +126,11 @@ capability a user would notice.
 
 ### AI apps
 
+- **See when each AI app last used palaia.** AI apps › Manage palaia now
+  shows every connection's last request — apps that sign in with your
+  palaia account (Claude, ChatGPT, Claude Code) as well as access keys — and
+  Claude Code's row says it too. The time is kept across restarts and in
+  backups. (#589)
 - **The Claude Desktop steps match the extension you get.** With palaia's
   sign-in on, the AI apps page and the setup no longer promise an access key:
   the extension signs in in the browser instead.
