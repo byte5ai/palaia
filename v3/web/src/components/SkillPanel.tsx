@@ -9,12 +9,16 @@
  * instead of a download it cannot use.
  *
  * Copy hands over the SKILL.md verbatim; download hands over the same bytes
- * as a file.
+ * as a file — or, for an app that uploads skills as a ZIP (the Claude apps,
+ * issue 1074), that ZIP, made by the hub from the copy it ships.
  */
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 
+import { api } from "../lib/api/client";
+import { saveBlob } from "../lib/download";
+import { describeApiError } from "../lib/errors";
 import type { SkillPackage } from "../lib/skills";
-import { SKILLS, skillSupportFor } from "../lib/skills";
+import { SKILLS, skillSupportFor, skillZipPath } from "../lib/skills";
 import { copyAndTell } from "../lib/useCopy";
 import { CopyIcon } from "../shell/icons";
 import { Button } from "./Button";
@@ -39,7 +43,28 @@ function SkillDownload({ skill }: { skill: SkillPackage }) {
   );
 }
 
-function SkillActions({ skill }: { skill: SkillPackage }) {
+function SkillZipDownload({ skill }: { skill: SkillPackage }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  async function download() {
+    setBusy(true);
+    try {
+      const file = await api.downloadFile(skillZipPath(skill.slug));
+      saveBlob(file.blob, file.filename ?? `${skill.slug}.zip`);
+    } catch (err) {
+      toast.show(describeApiError(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Button size="sm" onClick={() => void download()} loading={busy}>
+      {busy ? "Downloading…" : "Download ZIP"}
+    </Button>
+  );
+}
+
+function SkillActions({ skill, zip }: { skill: SkillPackage; zip: boolean }) {
   const toast = useToast();
   function copy() {
     // The skill text sits in a closed disclosure: nothing visible to select.
@@ -55,7 +80,7 @@ function SkillActions({ skill }: { skill: SkillPackage }) {
           <CopyIcon className="icon--sm" />
           Copy the skill
         </Button>
-        <SkillDownload skill={skill} />
+        {zip ? <SkillZipDownload skill={skill} /> : <SkillDownload skill={skill} />}
       </div>
       <Disclosure summary="Show the skill text">
         <div className="snippet snippet--block">
@@ -70,6 +95,7 @@ export function SkillPanel({ clientId, clientName }: { clientId: string; clientN
   const support = skillSupportFor(clientId);
   const recommended = SKILLS.find((skill) => skill.slug === RECOMMENDED) ?? SKILLS[0]!;
   const others = SKILLS.filter((skill) => skill !== recommended);
+  const zip = support.kind === "supported" && support.install.zip === true;
 
   if (support.kind === "unsupported") {
     return (
@@ -112,14 +138,14 @@ export function SkillPanel({ clientId, clientName }: { clientId: string; clientN
             </div>
           )}
           <p className="t-strong">{recommended.slug}</p>
-          <SkillActions skill={recommended} />
+          <SkillActions skill={recommended} zip={zip} />
         </Disclosure>
         <Disclosure summary="More skills">
           {others.map((skill) => (
             <div key={skill.slug} className="stack stack--2">
               <p className="t-strong">{skill.slug}</p>
               <p>{skill.audience}</p>
-              <SkillActions skill={skill} />
+              <SkillActions skill={skill} zip={zip} />
             </div>
           ))}
         </Disclosure>
