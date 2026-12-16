@@ -11,6 +11,7 @@ import type {
   PlanPreview,
 } from "../lib/api/client";
 import { api, ApiError } from "../lib/api/client";
+import { BrowserLocaleProvider } from "../lib/LocaleProvider";
 import { Marketplace } from "./Marketplace";
 
 const FETCH_ENTRY: MarketEntry = {
@@ -98,6 +99,7 @@ function mount(initialPath = BROWSE) {
         <Marketplace />
       </MemoryRouter>
     </ToastProvider>,
+    { wrapper: BrowserLocaleProvider },
   );
 }
 

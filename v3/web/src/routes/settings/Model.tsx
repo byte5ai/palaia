@@ -4,7 +4,6 @@
  * subscription, an API key billed per use, or none. Speaks the browser's
  * language (issue 704).
  */
-import { useState } from "react";
 
 import { Button, LinkButton } from "../../components/Button";
 import { Callout } from "../../components/Callout";
@@ -12,23 +11,13 @@ import { Card } from "../../components/Card";
 import { PageHeader } from "../../components/PageHeader";
 import { useToast } from "../../components/Toast";
 import { describeApiError } from "../../lib/errors";
-import { browserLocale, useLocale, useMessages } from "../../lib/i18n";
-import { LocaleProvider } from "../../lib/LocaleProvider";
+import { useLocale, useMessages } from "../../lib/i18n";
 import { modelMessages } from "./Model.messages";
 import { ModelChooser } from "./ModelChooser";
 import { useAiTools } from "./useAiTools";
 import { useModel } from "./useModel";
 
 export function Model() {
-  const [locale] = useState(() => browserLocale());
-  return (
-    <LocaleProvider locale={locale}>
-      <ModelScreen />
-    </LocaleProvider>
-  );
-}
-
-function ModelScreen() {
   const t = useMessages(modelMessages);
   const locale = useLocale();
   const toast = useToast();

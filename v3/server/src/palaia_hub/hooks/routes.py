@@ -12,9 +12,31 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 
+from ..i18n import define_messages
 from .models import CreatedHook, DeadLetter, HookInfo
 from .outbox import MAX_PAGE, HookOutbox
 from .store import HookError, HookStore
+
+_T = define_messages(
+    "hooks.routes",
+    {
+        "en": {
+            "no_hook": "no hook with id {hook_id!r}",
+        },
+        "de": {
+            "no_hook": "Es gibt keinen Hook mit der ID {hook_id!r}.",
+        },
+        "es": {
+            "no_hook": "No hay ningún hook con el id {hook_id!r}.",
+        },
+        "fr": {
+            "no_hook": "Aucun hook n'a l'identifiant {hook_id!r}.",
+        },
+        "it": {
+            "no_hook": "Nessun hook ha l'id {hook_id!r}.",
+        },
+    },
+)
 
 
 class CreateHookRequest(BaseModel):
@@ -64,7 +86,7 @@ def build_hooks_router(store: HookStore, outbox: HookOutbox) -> APIRouter:
         hook_id: str, limit: int = Query(200, ge=1, le=MAX_PAGE)
     ) -> list[DeadLetter]:
         if store.get(hook_id) is None:
-            raise HTTPException(status_code=404, detail=f"no hook with id {hook_id!r}")
+            raise HTTPException(status_code=404, detail=_T("no_hook", hook_id=hook_id))
         return [
             DeadLetter(
                 id=row.id,

@@ -236,8 +236,8 @@ async def test_grants_from_before_generations_are_taken_over_when_provable(
         assert kept.granted_to("profile", "default", legacy.id)
         lost = store.require("lost")
         assert [g.generation for g in lost.grants] == [None]
-        (problem,) = [p for p in PROBLEMS if "lost → other" in p]
-        assert "Fix:" in problem
+        (problem,) = [p for p in PROBLEMS if "lost → other" in str(p)]
+        assert "Fix:" in str(problem)
         # Issue #1058: the dashboard links it to the page that fixes it.
         assert PROBLEM_PAGES[problem] == "/settings/credentials"
     PROBLEMS.clear()

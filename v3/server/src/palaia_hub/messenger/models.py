@@ -39,6 +39,8 @@ from typing import Literal, Protocol
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
+from ..i18n import define_messages
+
 #: The envelope's ``type`` vocabulary, verbatim from SPEC-403 deliverable #1
 #: / MASTERPLAN §5.4. Typed messages, not chat: a recipient can route on
 #: this without reading a word of the body.
@@ -324,6 +326,199 @@ class EnvelopeDetailResult(BaseModel):
 # -- errors -------------------------------------------------------------------
 
 
+# The texts the owner meets in the dashboard's compose form; the same checks
+# answer agents through the MCP tools, where they stay English.
+_T = define_messages(
+    "messenger_models",
+    {
+        "en": {
+            "subject_empty": (
+                "subject is empty. Fix: give this message a one-line subject — it is "
+                "what a recipient routes on before reading anything else."
+            ),
+            "subject_too_long": (
+                "subject is {size} characters; the limit is {limit}. "
+                "Fix: shorten it to one line — the detail belongs in the body, and "
+                "anything long belongs in memory with a memory:// reference in refs."
+            ),
+            "body_too_large": (
+                "body is {size} UTF-8 bytes; the hard limit is {limit}. "
+                "Fix: write it to memory and reference it — put the long content in "
+                "a note with the memory tools' write, then pass that note's "
+                "memory:// permalink in refs and keep the body to a short summary. "
+                "Messages point at knowledge; they do not carry it."
+            ),
+            "ref_not_memory": (
+                "refs entry {ref!r} is not a memory:// reference. Fix: write it "
+                "as {scheme}<permalink> (e.g. "
+                "{scheme}projects/api-gateway) — refs addresses notes in "
+                "a vault, it is not a free-text field."
+            ),
+            "ttl_not_positive": (
+                "ttl_seconds must be positive (got {ttl}). Fix: leave it "
+                "unset for the {hours}h default."
+            ),
+            "ttl_too_long": (
+                "ttl_seconds is {ttl}; the maximum is "
+                "{maximum} (7 days). Fix: a message that must outlive a "
+                "week is not a message — write it to memory and reference it."
+            ),
+            "broadcast_no_capability": (
+                "broadcast query {query!r} names no capability. Fix: write "
+                "'{prefix}review' to reach every session "
+                "tagged 'review'."
+            ),
+        },
+        "de": {
+            "subject_empty": (
+                "Der Betreff ist leer. Lösung: Gib der Nachricht einen einzeiligen Betreff — "
+                "danach richtet sich ein Empfänger, bevor er sonst etwas liest."
+            ),
+            "subject_too_long": (
+                "Der Betreff hat {size} Zeichen; erlaubt sind {limit}. Lösung: Kürz ihn auf "
+                "eine Zeile — die Einzelheiten gehören in den Text, und alles Lange gehört "
+                "ins Gedächtnis, mit einem memory://-Verweis in refs."
+            ),
+            "body_too_large": (
+                "Der Text hat {size} UTF-8-Bytes; die harte Grenze liegt bei {limit}. "
+                "Lösung: Schreib ihn ins Gedächtnis und verweise darauf — leg den langen "
+                "Inhalt als Notiz mit dem Schreiben der Gedächtnis-Tools an, gib dann den "
+                "memory://-Permalink dieser Notiz in refs an und halte den Text bei einer "
+                "kurzen Zusammenfassung. Nachrichten zeigen auf Wissen; sie tragen es nicht."
+            ),
+            "ref_not_memory": (
+                "Der refs-Eintrag {ref!r} ist kein memory://-Verweis. Lösung: Schreib ihn als "
+                "{scheme}<permalink> (z. B. {scheme}projects/api-gateway) — refs adressiert "
+                "Notizen in einem Gedächtnis und ist kein Freitextfeld."
+            ),
+            "ttl_not_positive": (
+                "ttl_seconds muss positiv sein (erhalten: {ttl}). Lösung: Lass es leer, dann "
+                "gilt der Standard von {hours} Std."
+            ),
+            "ttl_too_long": (
+                "ttl_seconds ist {ttl}; das Maximum ist {maximum} (7 Tage). Lösung: Eine "
+                "Nachricht, die länger als eine Woche gelten muss, ist keine Nachricht — "
+                "schreib sie ins Gedächtnis und verweise darauf."
+            ),
+            "broadcast_no_capability": (
+                "Die Rundmeldungs-Abfrage {query!r} nennt keine Fähigkeit. Lösung: Schreib "
+                "'{prefix}review', um jede Sitzung mit dem Tag 'review' zu erreichen."
+            ),
+        },
+        "es": {
+            "subject_empty": (
+                "El asunto está vacío. Solución: ponle a este mensaje un asunto de una línea; "
+                "es lo que un destinatario usa para decidir antes de leer nada más."
+            ),
+            "subject_too_long": (
+                "El asunto tiene {size} caracteres; el límite es {limit}. Solución: acórtalo "
+                "a una línea; el detalle va en el cuerpo, y lo largo va en la memoria con una "
+                "referencia memory:// en refs."
+            ),
+            "body_too_large": (
+                "El cuerpo tiene {size} bytes UTF-8; el límite estricto es {limit}. Solución: "
+                "escríbelo en la memoria y haz referencia a él: guarda el contenido largo en "
+                "una nota con la escritura de las herramientas de memoria, pasa el permalink "
+                "memory:// de esa nota en refs y deja el cuerpo en un resumen corto. Los "
+                "mensajes apuntan al conocimiento; no lo transportan."
+            ),
+            "ref_not_memory": (
+                "La entrada de refs {ref!r} no es una referencia memory://. Solución: "
+                "escríbela como {scheme}<permalink> (p. ej. {scheme}projects/api-gateway); "
+                "refs direcciona notas de una memoria, no es un campo de texto libre."
+            ),
+            "ttl_not_positive": (
+                "ttl_seconds debe ser positivo (recibido: {ttl}). Solución: déjalo sin "
+                "indicar para usar el valor por defecto de {hours} h."
+            ),
+            "ttl_too_long": (
+                "ttl_seconds es {ttl}; el máximo es {maximum} (7 días). Solución: un mensaje "
+                "que debe durar más de una semana no es un mensaje; escríbelo en la memoria y "
+                "haz referencia a él."
+            ),
+            "broadcast_no_capability": (
+                "La consulta de difusión {query!r} no nombra ninguna capacidad. Solución: "
+                "escribe '{prefix}review' para llegar a todas las sesiones con la etiqueta "
+                "'review'."
+            ),
+        },
+        "fr": {
+            "subject_empty": (
+                "L'objet est vide. Solution : donne à ce message un objet d'une ligne — c'est "
+                "ce sur quoi un destinataire se base avant de lire quoi que ce soit d'autre."
+            ),
+            "subject_too_long": (
+                "L'objet fait {size} caractères ; la limite est de {limit}. Solution : "
+                "raccourcis-le à une ligne — le détail va dans le corps, et tout ce qui est "
+                "long va dans la mémoire, avec une référence memory:// dans refs."
+            ),
+            "body_too_large": (
+                "Le corps fait {size} octets UTF-8 ; la limite stricte est de {limit}. "
+                "Solution : écris-le dans la mémoire et fais-y référence — mets le long "
+                "contenu dans une note avec l'écriture des outils de mémoire, puis donne le "
+                "permalien memory:// de cette note dans refs et garde un court résumé comme "
+                "corps. Les messages pointent vers le savoir ; ils ne le portent pas."
+            ),
+            "ref_not_memory": (
+                "L'entrée de refs {ref!r} n'est pas une référence memory://. Solution : écris-la "
+                "sous la forme {scheme}<permalink> (p. ex. {scheme}projects/api-gateway) — refs "
+                "adresse des notes d'une mémoire, ce n'est pas un champ de texte libre."
+            ),
+            "ttl_not_positive": (
+                "ttl_seconds doit être positif (reçu : {ttl}). Solution : laisse-le vide pour "
+                "la valeur par défaut de {hours} h."
+            ),
+            "ttl_too_long": (
+                "ttl_seconds vaut {ttl} ; le maximum est de {maximum} (7 jours). Solution : un "
+                "message qui doit durer plus d'une semaine n'est pas un message — écris-le dans "
+                "la mémoire et fais-y référence."
+            ),
+            "broadcast_no_capability": (
+                "La requête de diffusion {query!r} ne nomme aucune capacité. Solution : écris "
+                "'{prefix}review' pour joindre toutes les sessions étiquetées 'review'."
+            ),
+        },
+        "it": {
+            "subject_empty": (
+                "L'oggetto è vuoto. Soluzione: dai al messaggio un oggetto di una riga: è ciò "
+                "su cui un destinatario si basa prima di leggere altro."
+            ),
+            "subject_too_long": (
+                "L'oggetto ha {size} caratteri; il limite è {limit}. Soluzione: accorcialo a "
+                "una riga: i dettagli vanno nel corpo, e ciò che è lungo va nella memoria con "
+                "un riferimento memory:// in refs."
+            ),
+            "body_too_large": (
+                "Il corpo è di {size} byte UTF-8; il limite massimo è {limit}. Soluzione: "
+                "scrivilo nella memoria e rimanda a esso: metti il contenuto lungo in una nota "
+                "con la scrittura degli strumenti di memoria, poi passa il permalink memory:// "
+                "di quella nota in refs e tieni nel corpo un breve riassunto. I messaggi "
+                "indicano la conoscenza; non la trasportano."
+            ),
+            "ref_not_memory": (
+                "La voce di refs {ref!r} non è un riferimento memory://. Soluzione: scrivila "
+                "come {scheme}<permalink> (es. {scheme}projects/api-gateway): refs indirizza "
+                "note di una memoria, non è un campo di testo libero."
+            ),
+            "ttl_not_positive": (
+                "ttl_seconds deve essere positivo (ricevuto: {ttl}). Soluzione: lascialo "
+                "vuoto per il valore predefinito di {hours} h."
+            ),
+            "ttl_too_long": (
+                "ttl_seconds è {ttl}; il massimo è {maximum} (7 giorni). Soluzione: un "
+                "messaggio che deve durare più di una settimana non è un messaggio: scrivilo "
+                "nella memoria e rimanda a esso."
+            ),
+            "broadcast_no_capability": (
+                "La richiesta dell'annuncio a tutti {query!r} non indica alcuna capacità. "
+                "Soluzione: "
+                "scrivi '{prefix}review' per raggiungere ogni sessione con il tag 'review'."
+            ),
+        },
+    },
+)
+
+
 class MessengerError(Exception):
     """Raised for a bad messenger call.
 
@@ -398,16 +593,9 @@ def check_subject(subject: str) -> str:
     """The subject, stripped — or an error naming the cap it broke."""
     text = subject.strip()
     if not text:
-        raise InvalidEnvelopeError(
-            "subject is empty. Fix: give this message a one-line subject — it is "
-            "what a recipient routes on before reading anything else."
-        )
+        raise InvalidEnvelopeError(_T("subject_empty"))
     if len(text) > MAX_SUBJECT_CHARS:
-        raise SubjectTooLongError(
-            f"subject is {len(text)} characters; the limit is {MAX_SUBJECT_CHARS}. "
-            "Fix: shorten it to one line — the detail belongs in the body, and "
-            "anything long belongs in memory with a memory:// reference in refs."
-        )
+        raise SubjectTooLongError(_T("subject_too_long", size=len(text), limit=MAX_SUBJECT_CHARS))
     return text
 
 
@@ -420,13 +608,7 @@ def check_body(body: str) -> str:
     """
     size = len(body.encode("utf-8"))
     if size > MAX_BODY_BYTES:
-        raise BodyTooLargeError(
-            f"body is {size} UTF-8 bytes; the hard limit is {MAX_BODY_BYTES}. "
-            "Fix: write it to memory and reference it — put the long content in "
-            "a note with the memory tools' write, then pass that note's "
-            "memory:// permalink in refs and keep the body to a short summary. "
-            "Messages point at knowledge; they do not carry it."
-        )
+        raise BodyTooLargeError(_T("body_too_large", size=size, limit=MAX_BODY_BYTES))
     return body
 
 
@@ -438,12 +620,7 @@ def check_refs(refs: list[str] | None) -> list[str]:
         if not text:
             continue
         if not text.lower().startswith(MEMORY_SCHEME):
-            raise InvalidEnvelopeError(
-                f"refs entry {ref!r} is not a memory:// reference. Fix: write it "
-                f"as {MEMORY_SCHEME}<permalink> (e.g. "
-                f"{MEMORY_SCHEME}projects/api-gateway) — refs addresses notes in "
-                "a vault, it is not a free-text field."
-            )
+            raise InvalidEnvelopeError(_T("ref_not_memory", ref=ref, scheme=MEMORY_SCHEME))
         # Issue #396: the test above is case-insensitive; the resolver is
         # not, so `MEMORY://x` is normalised to the scheme it will look up.
         cleaned.append(MEMORY_SCHEME + text[len(MEMORY_SCHEME) :])
@@ -456,14 +633,15 @@ def check_ttl(ttl_seconds: float | None) -> float:
         return DEFAULT_TTL_SECONDS
     if ttl_seconds <= 0:
         raise InvalidEnvelopeError(
-            f"ttl_seconds must be positive (got {ttl_seconds}). Fix: leave it "
-            f"unset for the {DEFAULT_TTL_SECONDS / 3600:.0f}h default."
+            _T(
+                "ttl_not_positive",
+                ttl=ttl_seconds,
+                hours=f"{DEFAULT_TTL_SECONDS / 3600:.0f}",
+            )
         )
     if ttl_seconds > MAX_TTL_SECONDS:
         raise InvalidEnvelopeError(
-            f"ttl_seconds is {ttl_seconds:.0f}; the maximum is "
-            f"{MAX_TTL_SECONDS:.0f} (7 days). Fix: a message that must outlive a "
-            "week is not a message — write it to memory and reference it."
+            _T("ttl_too_long", ttl=f"{ttl_seconds:.0f}", maximum=f"{MAX_TTL_SECONDS:.0f}")
         )
     return float(ttl_seconds)
 
@@ -490,9 +668,7 @@ def broadcast_query(to: str) -> tuple[str | None, str | None]:
         tag = text[len(CAPABILITY_QUERY_PREFIX) :].strip()
         if not tag:
             raise InvalidEnvelopeError(
-                f"broadcast query {to!r} names no capability. Fix: write "
-                f"'{CAPABILITY_QUERY_PREFIX}review' to reach every session "
-                "tagged 'review'."
+                _T("broadcast_no_capability", query=to, prefix=CAPABILITY_QUERY_PREFIX)
             )
         return None, tag
     return text, None

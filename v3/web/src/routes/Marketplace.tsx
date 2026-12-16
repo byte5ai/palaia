@@ -1,7 +1,7 @@
 /**
  * Add-ons (SPEC-304, redesigned for issues 570 and 571): tools installed once in
- * palaia that every connected AI app can use. In English and German
- * (`Marketplace.messages.ts`).
+ * palaia that every connected AI app can use. Its texts are in
+ * `Marketplace.messages.ts`.
  *
  * Two tabs, kept in the address: **Installed** (the default — what runs,
  * what has an update) and **Browse** (SPEC-303's merged list: palaia's
@@ -58,8 +58,7 @@ import type {
 import { api, ApiError } from "../lib/api/client";
 import { docsUrl } from "../lib/docs";
 import { describeApiError } from "../lib/errors";
-import { browserLocale, useMessages } from "../lib/i18n";
-import { LocaleProvider } from "../lib/LocaleProvider";
+import { useMessages } from "../lib/i18n";
 import { SEARCH_DEBOUNCE_MS, useDebouncedValue } from "../lib/useDebouncedValue";
 import { MarketplaceIcon, SearchIcon } from "../shell/icons";
 import { SignInControls, SignInDialog } from "./AddonSignIn";
@@ -921,15 +920,6 @@ function BrowseView({
 }
 
 export function Marketplace() {
-  const [locale] = useState(() => browserLocale());
-  return (
-    <LocaleProvider locale={locale}>
-      <AddOns />
-    </LocaleProvider>
-  );
-}
-
-function AddOns() {
   const t = useMessages(marketplaceMessages);
   const [params, setParams] = useSearchParams();
   const installId = params.get("install");

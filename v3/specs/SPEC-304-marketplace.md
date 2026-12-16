@@ -63,7 +63,8 @@ Assistant's add-on store."
    list entry, and shows a changed plan again (typed secrets cleared) before
    it installs.
    Browse says in plain words what it offers and how to add a tool by hand
-   (an AI app allowed to manage palaia, SPEC-703), in English and German.
+   (an AI app allowed to manage palaia, SPEC-703), in the dashboard's five
+   languages (issue #718).
 4. Update surface: `addon.update_available` event (curated index version vs
    installed), one-click update for containers after the owner confirmed
    the newly pinned image (ADR-008), dashboard badge. No auto-update in v1.
