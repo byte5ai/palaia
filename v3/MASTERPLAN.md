@@ -501,7 +501,7 @@ progressive enhancement, never a requirement.
 | Codex (CLI/IDE/desktop) | `codex mcp add`; `config.toml` `[mcp_servers.*]` with **streamable HTTP + OAuth login (CIMD/DCR)**; per-server tool approval modes; config shared across Codex surfaces | Copy-paste snippet or paste-prompt for the agent |
 | Antigravity / Gemini CLI | Shared MCP config (`~/.gemini/…`); Gemini extensions can bundle servers; Agent Skills supported | Copy-paste snippet |
 | Grok | Custom (bring-your-own) MCP connectors, OAuth-based, web/iOS/Android | Guided flow like claude.ai |
-| OpenClaw | v2 plugin keeps working against v2; v3 adapter later | Not a v3 launch target — v2 serves it |
+| OpenClaw | One exclusive memory slot (`plugins.slots.memory`); a native memory provider (`registerMemoryCapability`, `providerRuntime`) serves recall, search, capture and the pre-compaction flush; remote MCP via `mcp.servers.*` | Planned for 3.1, after 3.0.0 (#1105): palaia becomes OpenClaw's memory provider, so palaia is the single source of truth instead of an import that drifts. Group and channel turns see the memory the user sets: none, a separate one or the shared one. Until then the v2 plugin serves v2 |
 | Local LLM frontends | LM Studio: native MCP host; Open WebUI: via MCPO proxy; llama.cpp web UI: native client | Snippet per frontend |
 
 Per-client quirks (auth requirements, plan gating, feature support) are tracked in
