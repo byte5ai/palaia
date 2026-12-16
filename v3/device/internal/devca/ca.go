@@ -141,6 +141,15 @@ func LoadOrCreate(hosts []string) (*CA, bool, error) {
 	if err != nil {
 		return nil, false, err
 	}
+	// Recovery, creation and publication under one lock across processes
+	// (issue #1046): otherwise a second device program started at the same
+	// moment discards this one's ".next" files as a cut-off save, or
+	// publishes a mix of two generations.
+	unlock, err := state.Lock(state.CALock)
+	if err != nil {
+		return nil, false, err
+	}
+	defer unlock()
 	if err := finishSave(dir); err != nil {
 		return nil, false, err
 	}

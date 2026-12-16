@@ -1111,13 +1111,29 @@ def _publish_new(partial: Path, target: Path) -> Path:
         except OSError as exc:
             if exc.errno not in (errno.EPERM, errno.EOPNOTSUPP, errno.EXDEV, errno.EMLINK):
                 raise
-            # No hard links here (a FAT drive): claim the name, then fill it.
+            # No hard links here (a FAT drive). The finished name appears
+            # only with the complete archive (issue #1046): the name is
+            # reserved under a separate one that retention never counts, and
+            # whoever holds the reservation is the only one to publish under
+            # it. A reservation a process end leaves behind stays a ``.part``.
+            reservation = candidate.with_name(f"{candidate.name}.claim{PARTIAL_SUFFIX}")
             try:
-                os.close(os.open(candidate, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+                faults.point("stage", reservation)
+                os.close(os.open(reservation, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
             except FileExistsError:
                 continue
-            faults.note("created", candidate)
-            state_fs.publish(partial, candidate)
+            faults.note("created", reservation)
+            try:
+                taken = os.path.lexists(candidate)
+                if not taken:
+                    state_fs.publish(partial, candidate)
+            finally:
+                try:
+                    state_fs.remove(reservation)
+                except OSError as exc:
+                    logger.warning("could not remove the reservation %s (%s)", reservation, exc)
+            if taken:
+                continue
             return candidate
         faults.note("created", candidate)
         # The new name is on the disk before the partial one goes: never a

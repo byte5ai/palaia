@@ -19,17 +19,19 @@ export const skillMessages = defineMessages("skills", {
       "Für einen Agenten, der mit anderen KI-Sitzungen an derselben Arbeit sitzt: sich anmelden, vor dem Start einchecken und antworten oder ablehnen.",
     audienceMigrate:
       "Um ein altes Gedächtnis einmal herüberzuholen: wo jedes Tool es ablegt, wie du es herausbekommst und eine Vorschau, bevor etwas geschrieben wird.",
-    claudeFolderHeadline: "Speichere den Ordner oder lade das ganze Paket für eine Sitzung.",
-    claudeFolderStep1:
-      "Leg ~/.claude/skills/<name>/ an und speichere SKILL.md darin — ein Ordner pro Skill.",
-    claudeFolderStep2:
-      "Starte eine neue Sitzung; der Skill wird dir ab dann angeboten und lädt sich selbst, wenn eine Aufgabe ihn braucht.",
-    claudeFolderStep3:
-      "Erst ausprobieren: Klone dieses Repo und übergib v3/clients als Plugin, das alle Skills darin nur für diese Sitzung lädt.",
+    claudeCodeHeadline: "Installier das Plugin von palaia: Es bringt alle palaia-Skills in einem Schritt.",
+    claudeCodeStep1:
+      "Füg in Claude Code den Marketplace von palaia hinzu: /plugin marketplace add byte5ai/palaia",
+    claudeCodeStep2:
+      "Installier das Plugin: /plugin install palaia@palaia — oder führ den Befehl unten in einem Terminal aus.",
+    claudeCodeStep3:
+      "Starte eine neue Sitzung; die Skills laden sich selbst, wenn eine Aufgabe sie braucht. Nach einem palaia-Release holt /plugin marketplace update palaia die neuen Versionen.",
+    claudeCodeStep4:
+      "Ohne das Plugin: Leg ~/.claude/skills/<name>/ an und speichere SKILL.md darin, ein Ordner pro Skill. Oder tipp /mcp__<server>__palaia-memory, um den wichtigsten für eine Sitzung aus der Gedächtnis-Verbindung von palaia zu laden.",
     claudeAppStep1:
-      "Lade SKILL.md herunter und zippe den Ordner (der Ordnername muss zum Namen des Skills passen).",
+      "Lade das ZIP des Skills herunter: ZIP herunterladen daneben auf der Seite KI-Apps von palaia.",
     claudeAppStep2:
-      "Öffne in claude.ai Customize → Skills, klick auf + → Create skill → Upload a skill und wähl das Zip.",
+      "Öffne in claude.ai Customize → Skills, klick auf + → Create skill → Upload a skill und wähl das ZIP.",
     desktopHeadline:
       "Füg ihn deinem Claude-Konto als Skill hinzu — Claude Desktop nutzt ihn auch.",
     desktopStep3:
@@ -69,17 +71,19 @@ export const skillMessages = defineMessages("skills", {
       "Para un agente que trabaja junto a otras sesiones de IA en el mismo trabajo: registrarse, avisar antes de empezar y responder o rechazar.",
     audienceMigrate:
       "Para traer una memoria antigua una sola vez: dónde la guarda cada herramienta, cómo sacarla y una vista previa antes de escribir nada.",
-    claudeFolderHeadline: "Guarda la carpeta o carga el paquete entero para una sesión.",
-    claudeFolderStep1:
-      "Crea ~/.claude/skills/<nombre>/ y guarda SKILL.md dentro — una carpeta por skill.",
-    claudeFolderStep2:
-      "Empieza una sesión nueva; desde entonces se te ofrece la skill y se carga sola cuando una tarea la necesita.",
-    claudeFolderStep3:
-      "Para probarla antes: clona este repositorio y pasa v3/clients como plugin, que carga todas sus skills solo en esa sesión.",
+    claudeCodeHeadline: "Instala el plugin de palaia: trae todas las skills de palaia en un solo paso.",
+    claudeCodeStep1:
+      "En Claude Code, añade el marketplace de palaia: /plugin marketplace add byte5ai/palaia",
+    claudeCodeStep2:
+      "Instala el plugin: /plugin install palaia@palaia — o ejecuta el comando de abajo en una terminal.",
+    claudeCodeStep3:
+      "Empieza una sesión nueva; las skills se cargan solas cuando una tarea las necesita. Tras una nueva versión de palaia, /plugin marketplace update palaia trae las versiones nuevas.",
+    claudeCodeStep4:
+      "Sin el plugin: crea ~/.claude/skills/<nombre>/ y guarda SKILL.md dentro, una carpeta por skill. O escribe /mcp__<server>__palaia-memory para cargar la principal desde la conexión de memoria de palaia durante una sesión.",
     claudeAppStep1:
-      "Descarga SKILL.md y comprime su carpeta en un zip (el nombre de la carpeta debe coincidir con el de la skill).",
+      "Descarga el ZIP de la skill: Descargar ZIP, junto a ella en la página Apps de IA de palaia.",
     claudeAppStep2:
-      "En claude.ai, abre Customize → Skills, haz clic en + → Create skill → Upload a skill y elige el zip.",
+      "En claude.ai, abre Customize → Skills, haz clic en + → Create skill → Upload a skill y elige el ZIP.",
     desktopHeadline:
       "Añádela como skill a tu cuenta de Claude — Claude Desktop también la usa.",
     desktopStep3:
@@ -118,17 +122,19 @@ export const skillMessages = defineMessages("skills", {
       "Pour un agent qui travaille avec d'autres sessions d'IA sur le même chantier : s'inscrire, se signaler avant de commencer, et répondre ou décliner.",
     audienceMigrate:
       "Pour rapatrier une ancienne mémoire une fois : où chaque outil la range, comment l'en sortir, et un aperçu avant d'écrire quoi que ce soit.",
-    claudeFolderHeadline: "Enregistre le dossier, ou charge tout le paquet pour une session.",
-    claudeFolderStep1:
-      "Crée ~/.claude/skills/<nom>/ et enregistres-y SKILL.md — un dossier par skill.",
-    claudeFolderStep2:
-      "Démarre une nouvelle session ; la skill t'est proposée dès lors et se charge toute seule quand une tâche en a besoin.",
-    claudeFolderStep3:
-      "Pour l'essayer d'abord : clone ce dépôt et passe v3/clients comme plugin, qui charge toutes ses skills pour cette session seulement.",
+    claudeCodeHeadline: "Installe le plugin de palaia : il apporte toutes les skills de palaia en une étape.",
+    claudeCodeStep1:
+      "Dans Claude Code, ajoute la marketplace de palaia : /plugin marketplace add byte5ai/palaia",
+    claudeCodeStep2:
+      "Installe le plugin : /plugin install palaia@palaia — ou lance la commande ci-dessous dans un terminal.",
+    claudeCodeStep3:
+      "Démarre une nouvelle session ; les skills se chargent toutes seules quand une tâche en a besoin. Après une nouvelle version de palaia, /plugin marketplace update palaia récupère les nouvelles versions.",
+    claudeCodeStep4:
+      "Sans le plugin : crée ~/.claude/skills/<nom>/ et enregistres-y SKILL.md, un dossier par skill. Ou tape /mcp__<server>__palaia-memory pour charger la principale depuis la connexion mémoire de palaia pour une session.",
     claudeAppStep1:
-      "Télécharge SKILL.md et compresse son dossier en zip (le nom du dossier doit correspondre à celui de la skill).",
+      "Télécharge le ZIP de la skill : Télécharger le ZIP, à côté d'elle sur la page Apps d'IA de palaia.",
     claudeAppStep2:
-      "Dans claude.ai, ouvre Customize → Skills, clique sur + → Create skill → Upload a skill et choisis le zip.",
+      "Dans claude.ai, ouvre Customize → Skills, clique sur + → Create skill → Upload a skill et choisis le ZIP.",
     desktopHeadline:
       "Ajoute-la comme skill à ton compte Claude — Claude Desktop l'utilise aussi.",
     desktopStep3:
@@ -167,17 +173,19 @@ export const skillMessages = defineMessages("skills", {
       "Per un agente che lavora insieme ad altre sessioni di AI sullo stesso lavoro: registrarsi, annunciarsi prima di iniziare e rispondere o rifiutare.",
     audienceMigrate:
       "Per portare qui una vecchia memoria una volta sola: dove la tiene ogni strumento, come estrarla e un'anteprima prima di scrivere qualsiasi cosa.",
-    claudeFolderHeadline: "Salva la cartella oppure carica l'intero pacchetto per una sessione.",
-    claudeFolderStep1:
-      "Crea ~/.claude/skills/<nome>/ e salvaci dentro SKILL.md — una cartella per skill.",
-    claudeFolderStep2:
-      "Avvia una nuova sessione; da quel momento la skill ti viene proposta e si carica da sola quando un compito ne ha bisogno.",
-    claudeFolderStep3:
-      "Per provarla prima: clona questo repository e passa v3/clients come plugin, che carica tutte le sue skill solo per quella sessione.",
+    claudeCodeHeadline: "Installa il plugin di palaia: porta tutte le skill di palaia in un solo passaggio.",
+    claudeCodeStep1:
+      "In Claude Code, aggiungi il marketplace di palaia: /plugin marketplace add byte5ai/palaia",
+    claudeCodeStep2:
+      "Installa il plugin: /plugin install palaia@palaia — oppure esegui il comando qui sotto in un terminale.",
+    claudeCodeStep3:
+      "Avvia una nuova sessione; le skill si caricano da sole quando un compito ne ha bisogno. Dopo una nuova versione di palaia, /plugin marketplace update palaia scarica le nuove versioni.",
+    claudeCodeStep4:
+      "Senza il plugin: crea ~/.claude/skills/<nome>/ e salvaci dentro SKILL.md, una cartella per skill. Oppure scrivi /mcp__<server>__palaia-memory per caricare quella principale dalla connessione di memoria di palaia per una sessione.",
     claudeAppStep1:
-      "Scarica SKILL.md e comprimi la sua cartella in uno zip (il nome della cartella deve coincidere con quello della skill).",
+      "Scarica lo ZIP della skill: Scarica ZIP, accanto a essa nella pagina App di AI di palaia.",
     claudeAppStep2:
-      "In claude.ai apri Customize → Skills, clicca su + → Create skill → Upload a skill e scegli lo zip.",
+      "In claude.ai apri Customize → Skills, clicca su + → Create skill → Upload a skill e scegli lo ZIP.",
     desktopHeadline:
       "Aggiungila come skill al tuo account Claude — la usa anche Claude Desktop.",
     desktopStep3:

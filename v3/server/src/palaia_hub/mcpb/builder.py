@@ -26,6 +26,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
+from ..client_skills import USAGE_SKILL, SkillNotFoundError, load_skill
 from .signing import signing_cert_paths
 from .template import mcpb_binary, template_dir
 
@@ -53,8 +54,29 @@ class BundleRequest:
     issuer: str | None = None
 
 
-def _personalize_manifest(manifest: dict[str, Any], request: BundleRequest) -> dict[str, Any]:
+def with_usage_skill(manifest: dict[str, Any]) -> dict[str, Any]:
+    """Declare the usage skill the hub serves as an MCP prompt (issue #1074).
+
+    The proxy passes the hub's prompts through, so Claude Desktop gets
+    ``palaia-memory`` from the hub itself; the manifest says so up front,
+    with the same text (``tools/build-mcpb/build.mjs`` does the same for the
+    CI-built bundle). ``prompts_generated``: the hub may serve more prompts
+    than this one (an external server's, mounted into the tool set).
+    """
+    try:
+        skill = load_skill(USAGE_SKILL)
+    except SkillNotFoundError:
+        return manifest
     manifest = dict(manifest)
+    manifest["prompts"] = [
+        {"name": skill.name, "description": skill.description, "text": skill.body}
+    ]
+    manifest["prompts_generated"] = True
+    return manifest
+
+
+def _personalize_manifest(manifest: dict[str, Any], request: BundleRequest) -> dict[str, Any]:
+    manifest = with_usage_skill(manifest)
     manifest["version"] = request.version
     user_config = dict(manifest["user_config"])
     user_config["hub_url"] = {**user_config["hub_url"], "default": request.hub_url}
