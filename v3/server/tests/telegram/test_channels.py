@@ -42,16 +42,25 @@ SETTINGS: dict[str, Any] = {
         {
             "bot": "personal",
             "chat": "4242",
-            "destination": {"kind": "session", "session": "laptop"},
+            "destination": {"kind": "session", "session": "laptop", "profile": "default"},
         },
         {
             "bot": "personal",
             "chat": "@opsroom",
-            "destination": {"kind": "session", "session": "laptop"},
+            "destination": {"kind": "session", "session": "laptop", "profile": "default"},
         },
     ],
-    "grants": [{"profile": "default", "bots": ["personal"], "chats": ["4242", "@opsroom"]}],
+    "grants": [
+        {"profile": "default", "bots": ["personal"], "chats": ["4242", "@opsroom"]},
+        # A second tool set that may answer in the same chat: it must still
+        # never reach the default profile's channel.
+        {"profile": "other", "bots": ["personal"], "chats": ["4242"]},
+    ],
 }
+
+
+def _allow_default(profile: str, message: Any) -> bool:
+    return profile == "default"
 
 
 class Clock:
@@ -108,12 +117,21 @@ async def _open(service: TelegramService, profile: str = "default", name: str = 
 
 def test_a_session_destination_needs_a_channel_name() -> None:
     with pytest.raises(ValidationError, match="needs `session`"):
-        TelegramDestination.model_validate({"kind": "session"})
+        TelegramDestination.model_validate({"kind": "session", "profile": "default"})
+
+
+def test_a_session_destination_needs_the_profile_that_receives() -> None:
+    with pytest.raises(ValidationError, match="needs `profile`"):
+        TelegramDestination.model_validate({"kind": "session", "session": "laptop"})
+    with pytest.raises(ValidationError, match="`profile` is only meaningful"):
+        TelegramDestination.model_validate({"kind": "event", "profile": "default"})
 
 
 def test_a_channel_name_follows_the_bot_key_rule() -> None:
     with pytest.raises(ValidationError, match="lowercase letters"):
-        TelegramDestination.model_validate({"kind": "session", "session": "My Laptop"})
+        TelegramDestination.model_validate(
+            {"kind": "session", "session": "My Laptop", "profile": "default"}
+        )
 
 
 def test_session_is_refused_on_another_kind() -> None:
@@ -121,9 +139,11 @@ def test_session_is_refused_on_another_kind() -> None:
         TelegramDestination.model_validate({"kind": "event", "session": "laptop"})
 
 
-def test_describe_names_the_channel() -> None:
-    destination = TelegramDestination.model_validate({"kind": "session", "session": "laptop"})
-    assert destination.describe() == "session:laptop"
+def test_describe_names_the_profile_and_the_channel() -> None:
+    destination = TelegramDestination.model_validate(
+        {"kind": "session", "session": "laptop", "profile": "default"}
+    )
+    assert destination.describe() == "session:default/laptop"
 
 
 # -- delivery -----------------------------------------------------------------
@@ -149,7 +169,7 @@ async def test_a_routed_message_reaches_the_listening_session(
     batch = await asyncio.wait_for(waiting, 2)
 
     assert outcome.delivered is True
-    assert outcome.destination == "session:laptop"
+    assert outcome.destination == "session:default/laptop"
     assert [m.text for m in batch.messages] == ["deploy please"]
     received = batch.messages[0]
     assert (received.bot, received.chat_id, received.message_id) == ("personal", 4242, 7)
@@ -167,7 +187,7 @@ async def test_nobody_listening_is_a_failed_delivery_that_says_so(
     outcome = await channel_service.handle_update("personal", _dm(1))
     assert outcome.routed is True
     assert outcome.delivered is False
-    assert "no Claude Code session is listening on channel 'laptop'" in outcome.detail
+    assert "of MCP profile 'default' is listening on channel 'laptop'" in outcome.detail
     # The detail is the hub's own words, never the message text.
     assert "deploy please" not in outcome.detail
     recent = channel_service.recent_messages()[0]
@@ -318,9 +338,9 @@ async def test_a_session_reattaches_after_the_hub_restarts(
     """The directory is on disk and outlives the process; the channels are
     in memory and do not. The plugin keeps its handle and secret, so its
     next wait must bring the channel back under the name it registered."""
-    before = SessionChannels(directory, now=clock)
+    before = SessionChannels(directory, may_receive=_allow_default, now=clock)
     opened = await before.open(profile="default", name="laptop")
-    after = SessionChannels(directory, now=clock)
+    after = SessionChannels(directory, may_receive=_allow_default, now=clock)
 
     await after.wait(
         profile="default",
@@ -347,6 +367,144 @@ async def test_close_deregisters_the_session(
     assert listed.sessions == []
     outcome = await channel_service.handle_update("personal", _dm(1))
     assert outcome.delivered is False
+
+
+@pytest.mark.anyio
+async def test_another_profile_opening_the_same_name_neither_displaces_nor_receives(
+    channel_service: TelegramService, clock: Clock
+) -> None:
+    """Review of #1078: a token for another tool set, even one that may
+    answer in the same chat, used to take a channel name over and receive
+    what the route meant for the default profile's session."""
+    channels = channel_service.channels
+    assert channels is not None
+    mine = await _open(channel_service)
+    clock.now += 1
+    theirs = await _open(channel_service, profile="other")
+    assert theirs.superseded == []
+
+    outcome = await channel_service.handle_update("personal", _dm(1))
+    assert outcome.delivered is True
+    assert mine.handle in outcome.detail
+    batch = await channels.wait(
+        profile="default", handle=mine.handle, session_secret=mine.session_secret, wait_seconds=0
+    )
+    assert [m.text for m in batch.messages] == ["deploy please"]
+    stolen = await channels.wait(
+        profile="other", handle=theirs.handle, session_secret=theirs.session_secret, wait_seconds=0
+    )
+    assert stolen.messages == []
+
+
+@pytest.mark.anyio
+async def test_after_a_restart_another_profile_cannot_claim_the_session(
+    directory: DirectoryService, clock: Clock
+) -> None:
+    """Review of #1078: the first wait after a restart used to decide the
+    session's profile. The directory's record decides it now."""
+    before = SessionChannels(directory, may_receive=_allow_default, now=clock)
+    opened = await before.open(profile="default", name="laptop")
+    after = SessionChannels(directory, may_receive=_allow_default, now=clock)
+    with pytest.raises(NotPermittedError, match="opened through MCP profile 'default'"):
+        await after.wait(
+            profile="other",
+            handle=opened.handle,
+            session_secret=opened.session_secret,
+            wait_seconds=0,
+        )
+    with pytest.raises(NotPermittedError):
+        await after.close(
+            profile="other", handle=opened.handle, session_secret=opened.session_secret
+        )
+    await after.wait(
+        profile="default",
+        handle=opened.handle,
+        session_secret=opened.session_secret,
+        wait_seconds=0,
+    )
+    [info] = after.sessions()
+    assert info.profile == "default"
+
+
+@pytest.mark.anyio
+async def test_close_cannot_log_out_an_ordinary_directory_session(
+    directory: DirectoryService, clock: Clock
+) -> None:
+    """Review of #1078: with nothing in memory, close used to deregister any
+    directory session whose handle and secret it was given."""
+    channels = SessionChannels(directory, may_receive=_allow_default, now=clock)
+    plain = await directory.register(scope="an agent", capabilities=["telegram-channel:laptop"])
+    with pytest.raises(ChannelSessionError, match="not an open Telegram channel session"):
+        await channels.close(
+            profile="default", handle=plain.session.handle, session_secret=plain.session_secret
+        )
+    with pytest.raises(ChannelSessionError):
+        await channels.wait(
+            profile="default",
+            handle=plain.session.handle,
+            session_secret=plain.session_secret,
+            wait_seconds=0,
+        )
+    listed = await directory.list()
+    assert [s.handle for s in listed.sessions] == [plain.session.handle]
+
+
+@pytest.mark.anyio
+async def test_a_grant_narrowed_after_queueing_is_not_handed_over(
+    channel_service: TelegramService,
+) -> None:
+    opened = await _open(channel_service)
+    channels = channel_service.channels
+    assert channels is not None
+    await channels.wait(
+        profile="default",
+        handle=opened.handle,
+        session_secret=opened.session_secret,
+        wait_seconds=0,
+    )
+    queued = await channel_service.handle_update("personal", _dm(1))
+    assert queued.delivered is True
+    channel_service.apply_settings(
+        TelegramSettings.model_validate(
+            {**SETTINGS, "grants": [{"profile": "default", "bots": ["personal"], "chats": []}]}
+        )
+    )
+    batch = await channels.wait(
+        profile="default",
+        handle=opened.handle,
+        session_secret=opened.session_secret,
+        wait_seconds=0,
+    )
+    assert batch.messages == []
+
+
+@pytest.mark.anyio
+async def test_a_reply_by_id_reaches_a_group_granted_by_its_public_name(
+    channel_service: TelegramService, api: FakeBotApi
+) -> None:
+    """Review of #1078: a group granted only as `@opsroom` reached the
+    session, and the plugin's reply by numeric chat id was refused."""
+    update = message_update(
+        3, chat_id=-1005, chat_username="opsroom", chat_title="Ops", text="status?"
+    )
+    await channel_service.handle_update("personal", update)
+    await channel_service.send(profile="default", bot="personal", chat="-1005", text="all good")
+    assert api.sent[-1]["chat_id"] == "-1005"
+    # A chat Telegram never named stays refused.
+    with pytest.raises(NotPermittedError):
+        await channel_service.send(profile="default", bot="personal", chat="-1006", text="hi")
+
+
+def test_a_session_route_whose_profile_may_not_send_warns(api: FakeBotApi) -> None:
+    settings = {**SETTINGS, "grants": [{"profile": "other", "bots": ["personal"]}]}
+    service = TelegramService(
+        TelegramSettings.model_validate(settings),
+        api,
+        FakeSecrets(),
+        directory=DirectoryService(DirectoryStore(":memory:")),
+    )
+    warnings = TelegramRuntime(service, api).startup_warnings()
+    assert any("of MCP profile 'default', which has no send permission" in w for w in warnings)
 
 
 def test_a_hub_without_a_directory_warns_about_a_session_route(api: FakeBotApi) -> None:

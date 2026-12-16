@@ -211,6 +211,16 @@ class TelegramRuntime:
                     "directory, so every message it claims is refused. Fix: route "
                     "it to kind: messenger, inbox or event instead."
                 )
+            if destination.kind == "session" and (
+                self.service.settings.grant(destination.profile or "") is None
+            ):
+                warnings.append(
+                    f"telegram route {route.bot}/{route.chat} delivers to a Claude "
+                    f"Code session of MCP profile {destination.profile!r}, which has "
+                    "no send permission, so every message it claims is refused: a "
+                    "session only receives from chats it may answer. Fix: let that "
+                    "profile send to the chat."
+                )
         return warnings
 
     async def start(self) -> None:

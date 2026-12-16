@@ -26,8 +26,20 @@
  * Which chats reach this session, and which it may answer, is decided on
  * the hub (the Telegram screen's rules and send permissions), not here.
  *
+ * It listens only when Claude Code was started with this plugin as a
+ * channel (`--channels plugin:palaia-channel@…` or
+ * `--dangerously-load-development-channels plugin:palaia-channel@…`). An
+ * installed plugin also starts as a plain MCP server in every other session;
+ * there it offers its tools but opens no channel, so it never takes the
+ * channel name from the session that does listen (`launchedAsChannel`).
+ *
  * Configuration — environment variables, or the same names as KEY=VALUE
- * lines in ~/.claude/channels/palaia/.env (an environment variable wins):
+ * lines in ~/.claude/channels/palaia/.env. The hub address and the
+ * credentials for it come from one place: with PALAIA_HUB_URL in the
+ * environment, the file's address and credentials are not used at all, so
+ * a key is never sent to another hub than the one it was saved with.
+ * PALAIA_CHANNEL and PALAIA_LOG_LEVEL may come from either; the
+ * environment wins.
  *
  *   PALAIA_HUB_URL   required. The profile's MCP address, e.g.
  *                    "https://palaia.example.com/mcp/default/".
@@ -45,6 +57,7 @@
  * diagnostic goes to stderr.
  */
 
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -61,6 +74,8 @@ import {
 
 export const VERSION = "1";
 export const SERVER_NAME = "palaia-channel";
+/** The plugin's name (plugin.json), as `--channels plugin:<name>@…` names it. */
+export const PLUGIN_NAME = "palaia-channel";
 export const DEFAULT_CHANNEL = "claude-code";
 
 /** Protocol revisions this server answers with. Claude Code does not
@@ -212,18 +227,113 @@ export function defaultEnvFile() {
   return path.join(os.homedir(), ".claude", "channels", "palaia", ".env");
 }
 
+/** The hub address and everything that authenticates to it. They are read
+ * together, from the environment or from the settings file, never mixed. */
+export const TARGET_KEYS = [
+  "PALAIA_HUB_URL",
+  "PALAIA_TOKEN",
+  "PALAIA_OAUTH",
+  "PALAIA_ISSUER",
+  "PALAIA_PROFILE",
+  "PALAIA_CREDENTIALS_FILE",
+];
+
 export function readChannelConfig(env = process.env) {
-  const merged = { ...readEnvFile(env.PALAIA_CHANNEL_ENV_FILE || defaultEnvFile()), ...env };
-  if (!merged.PALAIA_HUB_URL) {
+  const file = readEnvFile(env.PALAIA_CHANNEL_ENV_FILE || defaultEnvFile());
+  let source = file;
+  if (env.PALAIA_HUB_URL) {
+    source = env;
+  } else {
+    const stray = TARGET_KEYS.filter((key) => env[key]);
+    if (stray.length) {
+      throw new Error(
+        `${stray.join(", ")} ${stray.length === 1 ? "is" : "are"} set in the environment, ` +
+          "but PALAIA_HUB_URL is not. Fix: set PALAIA_HUB_URL there too, or remove " +
+          `${stray.length === 1 ? "it" : "them"}: a hub address and its credentials come ` +
+          `from one place, the environment or ${defaultEnvFile()}.`,
+      );
+    }
+  }
+  const target = Object.fromEntries(TARGET_KEYS.filter((key) => source[key]).map((key) => [key, source[key]]));
+  if (!target.PALAIA_HUB_URL) {
     throw new Error(
       "PALAIA_HUB_URL is not set. Fix: put PALAIA_HUB_URL and PALAIA_TOKEN into " +
         `${defaultEnvFile()} (see palaia's Telegram docs, "Talk to a Claude Code session").`,
     );
   }
   return {
-    ...readConfigFromEnv(merged),
-    channel: (merged.PALAIA_CHANNEL || DEFAULT_CHANNEL).trim(),
+    ...readConfigFromEnv(target),
+    channel: (env.PALAIA_CHANNEL || file.PALAIA_CHANNEL || DEFAULT_CHANNEL).trim(),
   };
+}
+
+/** Whether a command line starts Claude Code with this plugin as a channel:
+ * `--channels` or `--dangerously-load-development-channels`, and an entry
+ * naming it (`plugin:palaia-channel@<marketplace>`, or `server:palaia-channel`
+ * for a server in .mcp.json). Claude Code tells a channel server nothing
+ * about whether it registered it (code.claude.com/docs/en/channels-reference),
+ * so the command that started it is the one place this is written. */
+export function activatesChannel(commandLine, plugin = PLUGIN_NAME) {
+  if (!/(^|\s)--(channels|dangerously-load-development-channels)(=|\s|$)/.test(commandLine)) {
+    return false;
+  }
+  const name = plugin.replace(/[.*+?^${}()|[\]\\-]/g, "\\$&");
+  const entry = new RegExp(`(^|[\\s=,"'])(plugin:${name}@[^\\s,"']+|server:${name})(?=$|[\\s,"'])`);
+  return entry.test(commandLine);
+}
+
+const SHELLS = new Set(["sh", "bash", "zsh", "dash", "fish", "cmd", "powershell", "pwsh"]);
+
+/** `{ppid, commandLine}` of a process, or null where it cannot be read. */
+export function processInfo(pid) {
+  try {
+    if (process.platform === "linux") {
+      const commandLine = fs.readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").join(" ").trim();
+      const stat = fs.readFileSync(`/proc/${pid}/stat`, "utf8");
+      const ppid = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1]);
+      return { ppid, commandLine };
+    }
+    if (process.platform === "win32") {
+      const out = execFileSync(
+        "powershell.exe",
+        [
+          "-NoProfile",
+          "-NonInteractive",
+          "-Command",
+          `$p = Get-CimInstance Win32_Process -Filter "ProcessId=${Number(pid)}"; ` +
+            "if ($p) { $p.ParentProcessId; $p.CommandLine }",
+        ],
+        { encoding: "utf8", windowsHide: true, timeout: 10000 },
+      );
+      const [first, ...rest] = out.split(/\r?\n/);
+      return { ppid: Number(first), commandLine: rest.join(" ").trim() };
+    }
+    const out = execFileSync("ps", ["-o", "ppid=", "-o", "args=", "-p", String(Number(pid))], {
+      encoding: "utf8",
+      timeout: 10000,
+    }).trim();
+    const match = /^(\d+)\s+(.*)$/s.exec(out);
+    return match ? { ppid: Number(match[1]), commandLine: match[2] } : null;
+  } catch {
+    return null;
+  }
+}
+
+function programName(commandLine) {
+  const first = commandLine.trim().match(/^"([^"]+)"|^(\S+)/);
+  const exe = (first?.[1] || first?.[2] || "").split(/[\\/]/).pop() || "";
+  return exe.toLowerCase().replace(/\.exe$/, "");
+}
+
+/** Whether the process that started this one (or, when that is a shell, the
+ * one that started the shell) was told to run this plugin as a channel. */
+export function launchedAsChannel(pid = process.ppid, read = processInfo) {
+  let info = read(pid);
+  if (info && SHELLS.has(programName(info.commandLine))) {
+    if (activatesChannel(info.commandLine)) return true;
+    info = read(info.ppid);
+  }
+  return Boolean(info && activatesChannel(info.commandLine));
 }
 
 /** A tool result's text, for messages and errors. */
@@ -434,7 +544,10 @@ export async function callTool(hub, name, args = {}) {
 }
 
 /** The Claude Code side: a stdio MCP server. */
-export async function run(config, { stdin = process.stdin, stdout = process.stdout } = {}) {
+export async function run(
+  config,
+  { stdin = process.stdin, stdout = process.stdout, activated = true } = {},
+) {
   const write = (message) => stdout.write(`${JSON.stringify(message)}\n`);
   const hub = new Hub(config);
   const channel = new Channel(hub, {
@@ -482,6 +595,16 @@ export async function run(config, { stdin = process.stdin, stdout = process.stdo
     }
     if (message.method === "notifications/initialized" && !started) {
       started = true;
+      if (!activated) {
+        log(
+          "info",
+          "Claude Code did not start this session with palaia-channel as a channel " +
+            `(--channels plugin:${PLUGIN_NAME}@… or --dangerously-load-development-channels ` +
+            `plugin:${PLUGIN_NAME}@…), so it does not listen on "${config.channel}"; ` +
+            "its reply and edit_message tools still work.",
+        );
+        return;
+      }
       channel.run().catch((err) => log("info", `the channel stopped: ${err.message}`));
       return;
     }
@@ -509,7 +632,7 @@ if (isMain) {
     log("info", err.message);
     process.exit(1);
   }
-  run(config).then(
+  run(config, { activated: launchedAsChannel() }).then(
     () => process.exit(0),
     (err) => {
       log("info", `stopped: ${err.message}`);

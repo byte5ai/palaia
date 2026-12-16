@@ -596,7 +596,7 @@ describe("editing (issue 463)", () => {
       expect(replace).toHaveBeenCalledWith("hooked", "@opsroom", {
         bot: "hooked",
         chat: "@opsroom",
-        destination: { kind: "session", session: "laptop" },
+        destination: { kind: "session", session: "laptop", profile: "desk" },
       }),
     );
   });
@@ -609,14 +609,29 @@ describe("editing (issue 463)", () => {
           bot: "support",
           chat: "4242",
           kind: "session",
-          destination: "session:laptop",
-          target: { kind: "session", session: "laptop" },
+          destination: "session:desk/laptop",
+          target: { kind: "session", session: "laptop", profile: "desk" },
+        },
+      ],
+      // Another tool set's session on the same name does not receive this
+      // rule's messages, so it does not count as listening (review of #1078).
+      sessions: [
+        {
+          name: "laptop",
+          handle: "h-2",
+          profile: "other",
+          host: "elsewhere",
+          scope: "",
+          opened_at: NOW - 60,
+          last_seen_at: NOW - 1,
+          listening: true,
+          queued: 0,
         },
       ],
     });
 
     mount();
-    const label = await screen.findByText("Claude Code session → laptop");
+    const label = await screen.findByText("Claude Code session → laptop (desk)");
     expect(label).toHaveAttribute(
       "title",
       "No Claude Code session is listening on this name right now.",

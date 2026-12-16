@@ -28,6 +28,7 @@ import queue
 import shutil
 import socket
 import subprocess
+import sys
 import threading
 import time
 from collections.abc import Coroutine, Iterator
@@ -52,10 +53,28 @@ pytestmark = pytest.mark.skipif(_NODE is None, reason="node is not on PATH")
 _PLUGIN = Path(__file__).resolve().parents[3] / "clients" / "channel" / "palaia-channel.mjs"
 _TIMEOUT = 20.0
 
+#: Claude Code starts a channel server itself; the plugin reads the flag that
+#: made it one from the command line of the process that started it. This
+#: stand-in for Claude Code is a Python process carrying that flag.
+_LAUNCHER = "import subprocess, sys; sys.exit(subprocess.call(sys.argv[1:3]))"
+_CHANNEL_FLAG = ["--dangerously-load-development-channels", "plugin:palaia-channel@palaia"]
+
+
+def _command(*, as_channel: bool = True) -> list[str]:
+    assert _NODE is not None
+    if not as_channel:
+        return [sys.executable, "-c", _LAUNCHER, _NODE, str(_PLUGIN)]
+    return [sys.executable, "-c", _LAUNCHER, _NODE, str(_PLUGIN), *_CHANNEL_FLAG]
+
+
 _SETTINGS: dict[str, Any] = {
     "bots": [{"key": "personal", "token_secret": "telegram_personal"}],
     "routes": [
-        {"bot": "personal", "chat": "4242", "destination": {"kind": "session", "session": "laptop"}}
+        {
+            "bot": "personal",
+            "chat": "4242",
+            "destination": {"kind": "session", "session": "laptop", "profile": "default"},
+        }
     ],
     "grants": [{"profile": "default", "bots": ["personal"], "chats": ["4242"]}],
 }
@@ -117,7 +136,7 @@ class _Hub:
 class _Plugin:
     """The plugin as Claude Code runs it: JSON-RPC lines on stdin/stdout."""
 
-    def __init__(self, hub_url: str, home: Path) -> None:
+    def __init__(self, hub_url: str, home: Path, *, as_channel: bool = True) -> None:
         env = dict(os.environ)
         env.update(
             {
@@ -132,7 +151,7 @@ class _Plugin:
         self._stderr: IO[bytes] = self.stderr_path.open("wb")
         assert _NODE is not None
         self.process = subprocess.Popen(  # noqa: S603 - fixed argv, no shell
-            [_NODE, str(_PLUGIN)],
+            _command(as_channel=as_channel),
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=self._stderr,
@@ -211,9 +230,19 @@ def plugin(hub: _Hub, tmp_path: Path) -> Iterator[_Plugin]:
     try:
         yield started
     finally:
-        if started.process.poll() is None:
-            started.process.kill()
-            started.process.wait(timeout=5)
+        _stop(started.process)
+
+
+def _stop(process: subprocess.Popen[bytes]) -> None:
+    """End the stand-in and the plugin under it: closing stdin is what makes
+    the plugin exit, as when Claude Code quits."""
+    if process.stdin is not None and not process.stdin.closed:
+        process.stdin.close()
+    try:
+        process.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait(timeout=5)
 
 
 def _listening(hub: _Hub) -> list[Any]:
@@ -338,7 +367,7 @@ def test_the_settings_file_is_read_when_the_environment_has_none(hub: _Hub, tmp_
     env["HOME"] = str(tmp_path)
     assert _NODE is not None
     process = subprocess.Popen(  # noqa: S603 - fixed argv, no shell
-        [_NODE, str(_PLUGIN)],
+        _command(),
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -351,5 +380,74 @@ def test_the_settings_file_is_read_when_the_environment_has_none(hub: _Hub, tmp_
         [session] = _listening(hub)
         assert session.name == "laptop"
     finally:
-        process.kill()
-        process.wait(timeout=5)
+        _stop(process)
+
+
+def test_a_session_not_started_as_a_channel_does_not_listen(hub: _Hub, tmp_path: Path) -> None:
+    """Review of #1078: an installed plugin also starts as a plain MCP server
+    in sessions without the channel flag. Opening the channel there took the
+    name from the session that listens, and fetched messages Claude Code
+    then dropped."""
+    plain = _Plugin(hub.url, tmp_path, as_channel=False)
+    try:
+        plain.request(
+            "initialize",
+            {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "t"}},
+        )
+        plain.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        tools = plain.request("tools/list", {})["result"]["tools"]
+        assert {tool["name"] for tool in tools} == {"reply", "edit_message"}
+        deadline = time.monotonic() + 3
+        while "does not listen" not in plain.log():
+            assert time.monotonic() < deadline, plain.log()
+            time.sleep(0.1)
+        channels = hub.service.channels
+        assert channels is not None
+        assert channels.sessions() == []
+    finally:
+        _stop(plain.process)
+
+
+def _config(env: dict[str, str]) -> Any:
+    """What the plugin's readChannelConfig makes of ``env``, or its error."""
+    assert _NODE is not None
+    script = (
+        "import(process.argv[1]).then((m) => {"
+        "  try { console.log(JSON.stringify(m.readChannelConfig(process.env))); }"
+        "  catch (e) { console.log(JSON.stringify({ error: e.message })); }"
+        "});"
+    )
+    result = subprocess.run(  # noqa: S603 - fixed argv, no shell
+        [_NODE, "-e", script, _PLUGIN.as_uri()],
+        capture_output=True,
+        env=env,
+        timeout=_TIMEOUT,
+        check=True,
+    )
+    return json.loads(result.stdout)
+
+
+def test_a_hub_address_from_the_environment_never_takes_the_files_key(tmp_path: Path) -> None:
+    """Review of #1078: with hub A's address and key in the settings file and
+    only hub B's address in the environment, B was sent A's key."""
+    settings = tmp_path / "palaia.env"
+    settings.write_text(
+        "PALAIA_HUB_URL=https://hub-a.example/mcp/default/\nPALAIA_TOKEN=plt_for_a\n"
+        "PALAIA_CHANNEL=laptop\n"
+    )
+    base = {k: v for k, v in os.environ.items() if not k.startswith("PALAIA_")}
+    base["PALAIA_CHANNEL_ENV_FILE"] = str(settings)
+
+    from_file = _config(base)
+    assert (from_file["hubUrl"], from_file["token"]) == (
+        "https://hub-a.example/mcp/default/",
+        "plt_for_a",
+    )
+
+    to_b = _config({**base, "PALAIA_HUB_URL": "https://hub-b.example/mcp/default/"})
+    assert to_b["hubUrl"] == "https://hub-b.example/mcp/default/"
+    assert to_b["token"] is None
+    assert to_b["channel"] == "laptop"
+
+    stray = _config({**base, "PALAIA_TOKEN": "plt_other"})
+    assert "PALAIA_TOKEN is set in the environment, but PALAIA_HUB_URL is not" in stray["error"]

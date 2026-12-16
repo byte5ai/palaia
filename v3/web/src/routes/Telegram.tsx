@@ -78,9 +78,9 @@ import {
   useDebouncedValue,
 } from "../lib/useDebouncedValue";
 import "./settings.css";
-import { SessionDestinationLabel, SessionNameField } from "./TelegramSession";
+import { SessionDestinationLabel, SessionFields } from "./TelegramSession";
 import { telegramSessionMessages } from "./TelegramSession.messages";
-import { sessionName } from "./telegramSessionNames";
+import { sessionTarget } from "./telegramSessionNames";
 
 /** The connector's own guide — there is no docs-site page for it yet. */
 const SETUP_GUIDE_URL =
@@ -190,12 +190,15 @@ function receiveTitle(bot: TelegramBotStatus): string {
 }
 
 /** A route's destination in plain words — the hub's own `describe()` is
- * `messenger:<to>`, `inbox:<vault>`, `session:<name>` or `event`. */
+ * `messenger:<to>`, `inbox:<vault>`, `session:<profile>/<name>` or `event`. */
 function destinationLabel(destination: string | null): string {
   if (!destination) return "nowhere";
-  const channel = sessionName(destination);
-  if (channel !== null) {
-    return messagesFor(telegramSessionMessages, DEFAULT_LOCALE).destination(channel);
+  const target = sessionTarget(destination);
+  if (target !== null) {
+    return messagesFor(telegramSessionMessages, DEFAULT_LOCALE).destination(
+      target.name,
+      target.profile,
+    );
   }
   if (destination.startsWith("messenger:")) {
     return `Messenger → ${destination.slice("messenger:".length)}`;
@@ -583,6 +586,7 @@ function RouteEditor({
   messenger,
   sessions,
   sessionRouting,
+  grantedProfiles,
   onSaved,
   onCancel,
 }: {
@@ -592,6 +596,8 @@ function RouteEditor({
   messenger: boolean;
   sessions: TelegramChannelSession[];
   sessionRouting: boolean;
+  /** Tool sets with a send permission: only they can receive (issue 494). */
+  grantedProfiles: string[];
   onSaved: (status: TelegramStatus) => void;
   onCancel: () => void;
 }) {
@@ -620,6 +626,9 @@ function RouteEditor({
   const [channel, setChannel] = useState(
     draft.destination.session ?? "claude-code",
   );
+  const [channelProfile, setChannelProfile] = useState(
+    draft.destination.profile ?? grantedProfiles[0] ?? "",
+  );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -633,7 +642,9 @@ function RouteEditor({
       return { kind, to: to.trim(), message_type: messageType, urgency };
     }
     if (kind === "inbox") return { kind, vault };
-    if (kind === "session") return { kind, session: channel.trim() };
+    if (kind === "session") {
+      return { kind, session: channel.trim(), profile: channelProfile };
+    }
     return { kind, label: eventLabel.trim() || null };
   }
 
@@ -666,7 +677,7 @@ function RouteEditor({
     !bot ||
     (kind === "messenger" && !to.trim()) ||
     (kind === "inbox" && !vault) ||
-    (kind === "session" && !channel.trim());
+    (kind === "session" && (!channel.trim() || !channelProfile));
 
   return (
     <div className="settings-form">
@@ -781,9 +792,12 @@ function RouteEditor({
           </Field>
         ) : null}
         {kind === "session" ? (
-          <SessionNameField
-            value={channel}
-            onChange={setChannel}
+          <SessionFields
+            name={channel}
+            onNameChange={setChannel}
+            profile={channelProfile}
+            onProfileChange={setChannelProfile}
+            profiles={grantedProfiles}
             sessions={sessions}
             available={sessionRouting}
           />
@@ -855,9 +869,9 @@ function RoutesTable({
       key: "destination",
       header: "Goes to",
       render: (route) => {
-        const channel = sessionName(route.destination);
-        return channel !== null ? (
-          <SessionDestinationLabel name={channel} sessions={sessions} />
+        const target = sessionTarget(route.destination);
+        return target !== null ? (
+          <SessionDestinationLabel target={target} sessions={sessions} />
         ) : (
           <span title={destinationTitle(route.destination)}>
             {destinationLabel(route.destination)}
@@ -1381,6 +1395,7 @@ export function Telegram() {
             messenger={status.messenger}
             sessions={status.sessions}
             sessionRouting={status.session_routing}
+            grantedProfiles={status.grants.map((grant) => grant.profile)}
             onSaved={(next) => {
               setStatus(next);
               setRouteDraft(null);

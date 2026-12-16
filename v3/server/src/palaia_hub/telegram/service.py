@@ -44,7 +44,7 @@ from typing import Any, Protocol
 
 from ..messenger.models import MAX_BODY_BYTES
 from .api import BotApi, summary_line
-from .channels import ChannelError, SessionChannels, SessionDirectory
+from .channels import ChannelError, ChannelMessage, SessionChannels, SessionDirectory
 from .models import (
     ALLOWED_UPDATES,
     DEFAULT_RECENT_SIZE,
@@ -62,12 +62,16 @@ from .models import (
     SentMessage,
     TelegramBotConfig,
     TelegramDestination,
+    TelegramGrant,
     TelegramSettings,
     UnknownBotError,
     normalise_chat_ref,
 )
 from .routing import RoutingTable
 from .updates import normalise_update
+
+#: How many chats' public @names :class:`TelegramService` remembers.
+CHAT_NAME_CAPACITY = 1024
 
 logger = logging.getLogger("palaia_hub.telegram.service")
 
@@ -274,7 +278,15 @@ class TelegramService:
         self._recent: deque[RecentMessage] = deque(maxlen=DEFAULT_RECENT_SIZE)
         # Issue #494: the Claude Code sessions a `kind: session` route hands
         # messages to. In memory, like the recent list.
-        self._channels = SessionChannels(directory, now=now) if directory is not None else None
+        self._channels = (
+            SessionChannels(directory, may_receive=self._may_receive, now=now)
+            if directory is not None
+            else None
+        )
+        # Issue #494: the public @name Telegram reported for a chat id, so a
+        # grant written as `@name` covers a reply addressed by the id. Learned
+        # from inbound updates only — Telegram's own word — and bounded.
+        self._chat_names: OrderedDict[tuple[str, int], str] = OrderedDict()
 
     # ---------------------------------------------------------------- config
 
@@ -468,6 +480,7 @@ class TelegramService:
             return DispatchOutcome(bot=bot_key, detail="update carried no message payload; ignored")
 
         self._emit(EVENT_RECEIVED, message.metadata())
+        self._learn_chat_name(message)
 
         route = self._routes.resolve(message)
         if route is None:
@@ -624,17 +637,39 @@ class TelegramService:
                 "cannot deliver. Fix: route it to kind: messenger, inbox or event."
             )
 
-        def may_receive(profile: str) -> bool:
-            grant = self.settings.grant(profile)
-            if grant is None:
-                return False
-            if grant.allows(message.bot, message.chat_ref):
-                return True
-            return bool(message.chat_username) and grant.allows(
-                message.bot, f"@{message.chat_username}"
-            )
+        return self._channels.deliver(destination.profile or "", destination.session or "", message)
 
-        return self._channels.deliver(destination.session or "", message, may_receive=may_receive)
+    def _learn_chat_name(self, message: InboundMessage) -> None:
+        key = (message.bot, message.chat_id)
+        if message.chat_username:
+            self._chat_names[key] = message.chat_username
+            self._chat_names.move_to_end(key)
+            while len(self._chat_names) > CHAT_NAME_CAPACITY:
+                self._chat_names.popitem(last=False)
+        else:
+            self._chat_names.pop(key, None)
+
+    def _grant_allows(self, grant: TelegramGrant, bot: str, chat_ref: str) -> bool:
+        """``grant.allows``, plus a numeric chat id whose public ``@name``
+        Telegram reported and the grant names."""
+        if grant.allows(bot, chat_ref):
+            return True
+        if not chat_ref.lstrip("-").isdigit():
+            return False
+        name = self._chat_names.get((bot, int(chat_ref)))
+        return name is not None and grant.allows(bot, f"@{name}")
+
+    def _may_receive(self, profile: str, message: ChannelMessage) -> bool:
+        """Whether ``profile``'s grant, as it is now, covers ``message``'s
+        chat — by id or by its public ``@name``."""
+        grant = self.settings.grant(profile)
+        if grant is None:
+            return False
+        if grant.allows(message.bot, str(message.chat_id)):
+            return True
+        return bool(message.chat_username) and grant.allows(
+            message.bot, f"@{message.chat_username}"
+        )
 
     def _dispatch_event(self, message: InboundMessage, destination: TelegramDestination) -> str:
         """Put the message on the hub's event bus — **text included**.
@@ -666,7 +701,7 @@ class TelegramService:
                 "and chats this profile may address — there is no implicit "
                 "permission for an unlisted profile."
             )
-        if not grant.allows(bot, chat):
+        if not self._grant_allows(grant, bot, chat):
             raise NotPermittedError(
                 f"MCP profile {profile!r} may not send to {chat} through bot "
                 f"{bot!r}. Its grant covers bots {grant.bots} and chats "

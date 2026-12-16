@@ -950,6 +950,8 @@ export interface TelegramDestination {
   /** `session` (issue 494): the channel name a Claude Code session listens
    * under. */
   session?: string | null;
+  /** Issue 494: the tool set whose Claude Code session receives. */
+  profile?: string | null;
 }
 
 export interface TelegramRoute {

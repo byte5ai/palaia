@@ -13,16 +13,25 @@ messages with :meth:`SessionChannels.wait`, and pushes each one into the
 session. Replies go back through ``telegram_reply`` — the same tool, and so
 the same per-profile grant, as every other send.
 
-**Names, not handles, are what a route points at.** Opening a channel
-registers the session in the SPEC-402 directory (platform ``claude-code``,
-capability ``telegram-channel:<name>``), so it shows up wherever sessions
-do and its handle and session secret authenticate every later call. A handle
-is minted anew on every registration, though, and a Claude Code session is
-restarted all the time; ``config.yaml`` can only hold something stable. So a
-route names the *channel*, and whichever session opened that name most
-recently receives: a restarted session takes its route back by opening the
-same name, and an older session still holding it is told it was superseded
-rather than left listening to nothing.
+**A profile and a name, not a handle, are what a route points at.** Opening
+a channel registers the session in the SPEC-402 directory (platform
+``claude-code``, capability ``telegram-channel:<name>``), so it shows up
+wherever sessions do and its handle and session secret authenticate every
+later call. A handle is minted anew on every registration, though, and a
+Claude Code session is restarted all the time; ``config.yaml`` can only hold
+something stable. So a route names the MCP *profile* and the *channel*, and
+whichever session of that profile opened that name most recently receives:
+a restarted session takes its route back by opening the same name, and an
+older session of the same profile still holding it is told it was
+superseded. A session of another profile opening the same name neither
+displaces it nor receives its messages — each profile has its own names.
+
+The directory stores which profile opened a channel session and under
+which name, in the same transaction as the registration and out of reach
+of any MCP tool (:meth:`~palaia_hub.directory.store.DirectoryStore.
+channel_binding`). That record, not the caller, decides after a hub restart
+which profile and name a session belongs to, and whether a handle is a
+channel session at all.
 
 **Live only, and no store.** A message is handed over only while its session
 is listening — a wait call in flight, or one that ended a few seconds ago
@@ -37,7 +46,9 @@ taking it, the same as a messenger delivery in flight.
 message and answers in the same chat — so the session's profile must hold a
 ``telegram.grants`` entry covering the chat before the message is handed
 over. A chat it could not answer is refused at delivery, by name, instead of
-reaching a session that will fail on the reply.
+reaching a session that will fail on the reply. The grant is checked again
+when the session takes the message, so one revoked in between is not
+handed over.
 
 Import-light like the rest of the package: pydantic and the directory's
 pure-pydantic models, nothing that pulls fastmcp or httpx in.
@@ -209,11 +220,14 @@ class SessionDirectory(Protocol):
         model: str = "",
         capabilities: Sequence[str] = (),
         ttl_seconds: float = ...,
+        channel: tuple[str, str] | None = None,
     ) -> Any: ...
 
     async def heartbeat(self, handle: str, session_secret: str) -> Any: ...
 
     async def deregister(self, handle: str, session_secret: str) -> Any: ...
+
+    async def channel_binding(self, handle: str) -> tuple[str, str] | None: ...
 
 
 def channel_name(name: str) -> str:
@@ -230,11 +244,9 @@ def channel_name(name: str) -> str:
     return text
 
 
-def _name_from(record: SessionRecord) -> str | None:
-    for capability in record.capabilities:
-        if capability.startswith(CHANNEL_CAPABILITY_PREFIX):
-            return capability[len(CHANNEL_CAPABILITY_PREFIX) :]
-    return None
+#: Whether a profile's current Telegram grant lets it receive (and so
+#: answer) a message — asked at delivery and again at hand-over.
+MayReceive = Callable[[str, ChannelMessage], bool]
 
 
 @dataclass
@@ -257,6 +269,8 @@ class SessionChannels:
 
     Args:
         directory: the SPEC-402 session directory the channels register in.
+        may_receive: whether a profile's current grant covers a message's
+            bot and chat (:data:`MayReceive`).
         now: the hub clock, unix seconds (injectable for tests).
         grace_seconds: see :data:`LISTEN_GRACE_SECONDS`.
     """
@@ -265,10 +279,12 @@ class SessionChannels:
         self,
         directory: SessionDirectory,
         *,
+        may_receive: MayReceive,
         now: Callable[[], float] = time.time,
         grace_seconds: float = LISTEN_GRACE_SECONDS,
     ) -> None:
         self._directory = directory
+        self._may_receive = may_receive
         self._now = now
         self._grace = grace_seconds
         self._listeners: dict[str, _Listener] = {}
@@ -295,11 +311,12 @@ class SessionChannels:
             del self._listeners[handle]
 
     def _attach(self, listener: _Listener) -> list[str]:
-        """Add ``listener``; the newest opening of a name holds it. Returns
-        the handles this one superseded."""
+        """Add ``listener``; the newest opening of a name *by the same
+        profile* holds it. Another profile's session on the same name is
+        left alone. Returns the handles this one superseded."""
         superseded: list[str] = []
         for other in self._listeners.values():
-            if other.name != listener.name or other.superseded:
+            if other.name != listener.name or other.profile != listener.profile or other.superseded:
                 continue
             if other.opened_at <= listener.opened_at:
                 other.superseded = True
@@ -321,6 +338,7 @@ class SessionChannels:
             platform=CHANNEL_PLATFORM,
             agent_kind=CHANNEL_AGENT_KIND,
             capabilities=[f"{CHANNEL_CAPABILITY_PREFIX}{name}"],
+            channel=(profile, name),
         )
         session: SessionRecord = result.session
         now = self._now()
@@ -347,6 +365,24 @@ class SessionChannels:
             superseded=superseded,
         )
 
+    async def _binding(self, profile: str, handle: str) -> tuple[str, str]:
+        """The ``(profile, name)`` the directory recorded when ``handle``
+        was opened as a channel — refused for any other session, and for a
+        caller on another profile."""
+        binding = await self._directory.channel_binding(handle)
+        if binding is None:
+            raise ChannelSessionError(
+                f"session {handle!r} is not an open Telegram channel session. Fix: "
+                "open one with telegram_channel_open."
+            )
+        if binding[0] != profile:
+            raise NotPermittedError(
+                f"channel session {handle!r} was opened through MCP profile "
+                f"{binding[0]!r}, not {profile!r}; it can only be used "
+                "through the profile that opened it."
+            )
+        return binding
+
     async def _verified(self, profile: str, handle: str, secret: str) -> _Listener:
         try:
             heartbeat = await self._directory.heartbeat(handle, secret)
@@ -355,35 +391,24 @@ class SessionChannels:
                 f"session {handle!r} is not a registered channel session ({exc}). "
                 "Fix: open the channel again with telegram_channel_open."
             ) from None
+        owner, name = await self._binding(profile, handle)
         listener = self._listeners.get(handle)
         if listener is None:
             # The hub restarted (or forgot an idle session) while the
-            # directory kept the registration: re-attach it under the name
-            # it registered with, ordered by when it registered.
+            # directory kept the registration: re-attach it under the
+            # profile and name it was opened with, ordered by when it
+            # registered.
             record: SessionRecord = heartbeat.session
-            name = _name_from(record)
-            if name is None:
-                raise ChannelSessionError(
-                    f"session {handle!r} was not opened as a Telegram channel. Fix: "
-                    "open one with telegram_channel_open."
-                )
-            now = self._now()
             listener = _Listener(
                 name=name,
                 handle=handle,
-                profile=profile,
+                profile=owner,
                 host=record.host,
                 scope=record.scope,
                 opened_at=record.registered_at,
-                last_seen_at=now,
+                last_seen_at=self._now(),
             )
             self._attach(listener)
-        if listener.profile != profile:
-            raise NotPermittedError(
-                f"channel session {handle!r} was opened through MCP profile "
-                f"{listener.profile!r}, not {profile!r}; it can only be used "
-                "through the profile that opened it."
-            )
         return listener
 
     def _superseded(self, listener: _Listener) -> ChannelSupersededError:
@@ -422,18 +447,25 @@ class SessionChannels:
             listener.last_seen_at = self._now()
         if listener.superseded and not listener.queue:
             raise self._superseded(listener)
-        messages = list(listener.queue)
+        queued = list(listener.queue)
         listener.queue.clear()
+        # The grant may have been narrowed since the message was queued.
+        messages = [message for message in queued if self._may_receive(listener.profile, message)]
+        if len(messages) < len(queued):
+            logger.warning(
+                "telegram channel %r: %d queued message(s) not handed to session %s; "
+                "its profile %r may no longer answer in their chat",
+                listener.name,
+                len(queued) - len(messages),
+                handle,
+                listener.profile,
+            )
         return ChannelBatch(name=listener.name, handle=handle, messages=messages)
 
     async def close(self, *, profile: str, handle: str, session_secret: str) -> bool:
-        """Close the channel and deregister the session."""
-        listener = self._listeners.get(handle)
-        if listener is not None and listener.profile != profile:
-            raise NotPermittedError(
-                f"channel session {handle!r} was opened through MCP profile "
-                f"{listener.profile!r}, not {profile!r}."
-            )
+        """Close the channel and deregister the session — only a session
+        opened as a channel, and only through the profile that opened it."""
+        await self._binding(profile, handle)
         try:
             result = await self._directory.deregister(handle, session_secret)
         except DirectoryError as exc:
@@ -446,21 +478,11 @@ class SessionChannels:
 
     # -------------------------------------------------------------- delivery
 
-    def deliver(
-        self,
-        name: str,
-        message: InboundMessage,
-        *,
-        may_receive: Callable[[str], bool],
-    ) -> str:
-        """Queue ``message`` for the session holding ``name``.
-
-        Args:
-            may_receive: whether a profile's Telegram grant covers this
-                message's bot and chat.
+    def deliver(self, profile: str, name: str, message: InboundMessage) -> str:
+        """Queue ``message`` for the session of ``profile`` holding ``name``.
 
         Raises:
-            NoListenerError: no session is listening on ``name``.
+            NoListenerError: no session of ``profile`` is listening on ``name``.
             NotPermittedError: the listening session's profile may not send to
                 this chat, so it could not answer.
             ChannelError: the session has :data:`QUEUE_LIMIT` messages it has
@@ -471,17 +493,21 @@ class SessionChannels:
         live = [
             listener
             for listener in self._listeners.values()
-            if listener.name == name and self._listening(listener, now)
+            if listener.name == name
+            and listener.profile == profile
+            and self._listening(listener, now)
         ]
         if not live:
             raise NoListenerError(
-                f"no Claude Code session is listening on channel {name!r} right "
-                "now. Fix: start Claude Code with the palaia-channel plugin and "
+                f"no Claude Code session of MCP profile {profile!r} is listening "
+                f"on channel {name!r} right now. Fix: start Claude Code with the "
+                f"palaia-channel plugin, an access key for that profile and "
                 f"PALAIA_CHANNEL={name}; messages that arrive while none is "
                 "listening are not kept."
             )
         listener = max(live, key=lambda entry: entry.opened_at)
-        if not may_receive(listener.profile):
+        received = ChannelMessage.from_inbound(message)
+        if not self._may_receive(listener.profile, received):
             raise NotPermittedError(
                 f"the session listening on channel {name!r} uses MCP profile "
                 f"{listener.profile!r}, whose Telegram grant does not cover bot "
@@ -495,7 +521,7 @@ class SessionChannels:
                 "has not taken yet, so this one was refused. Fix: check that the "
                 "Claude Code session is still running."
             )
-        listener.queue.append(ChannelMessage.from_inbound(message))
+        listener.queue.append(received)
         listener.arrived.set()
         return f"handed to Claude Code session {listener.handle} on channel {name!r}"
 
@@ -531,6 +557,7 @@ __all__ = [
     "LISTENER_EXPIRY_SECONDS",
     "LISTEN_GRACE_SECONDS",
     "MAX_WAIT_SECONDS",
+    "MayReceive",
     "QUEUE_LIMIT",
     "ChannelBatch",
     "ChannelError",

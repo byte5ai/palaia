@@ -126,6 +126,15 @@ CREATE TABLE IF NOT EXISTS session_registry (
     pruned_at REAL
 );
 CREATE INDEX IF NOT EXISTS idx_session_last_seen_at ON session_registry(last_seen_at);
+-- Issue #494: a session the Telegram connector registered as a Claude Code
+-- channel, with the MCP profile that opened it and its channel name. Only
+-- the hub writes it (``register(channel=...)``); no MCP tool can, so a
+-- session's channel binding survives a restart and cannot be claimed.
+CREATE TABLE IF NOT EXISTS channel_binding (
+    handle TEXT PRIMARY KEY,
+    profile TEXT NOT NULL,
+    name TEXT NOT NULL
+);
 """
 
 #: Columns added after the first release, applied to a database created
@@ -254,6 +263,9 @@ class DirectoryStore:
             self._conn.executemany(
                 "DELETE FROM session_registry WHERE handle = ?", [(h,) for h in to_delete]
             )
+            self._conn.executemany(
+                "DELETE FROM channel_binding WHERE handle = ?", [(h,) for h in to_delete]
+            )
         if to_mark_stale:
             self._conn.executemany(
                 "UPDATE session_registry SET stale_notified = 1 WHERE handle = ?",
@@ -299,9 +311,14 @@ class DirectoryStore:
         capabilities: Sequence[str] = (),
         ttl_seconds: float = DEFAULT_TTL_SECONDS,
         now: float | None = None,
+        channel: tuple[str, str] | None = None,
     ) -> tuple[SessionRecord, str, list[str]]:
         """Register a new session. Returns
-        ``(record, session_secret, newly_stale_handles)``."""
+        ``(record, session_secret, newly_stale_handles)``.
+
+        ``channel`` (issue #494) is ``(profile, name)`` for a session the
+        Telegram connector opens as a Claude Code channel, stored in the same
+        transaction as the session (see :meth:`channel_binding`)."""
         current = self._now(now)
         ttl_seconds = clamp_ttl(ttl_seconds)
         handle = new_secret()[:HANDLE_CHARS]
@@ -333,6 +350,12 @@ class DirectoryStore:
                     ttl_seconds,
                 ),
             )
+            self._conn.execute("DELETE FROM channel_binding WHERE handle = ?", (handle,))
+            if channel is not None:
+                self._conn.execute(
+                    "INSERT INTO channel_binding (handle, profile, name) VALUES (?, ?, ?)",
+                    (handle, channel[0], channel[1]),
+                )
             self._conn.commit()
             row = self._get_row_locked(handle)
             assert row is not None
@@ -473,8 +496,20 @@ class DirectoryStore:
                 return False, newly_stale
             self._check_secret_locked(row, session_secret)
             self._conn.execute("DELETE FROM session_registry WHERE handle = ?", (handle,))
+            self._conn.execute("DELETE FROM channel_binding WHERE handle = ?", (handle,))
             self._conn.commit()
         return True, [h for h in newly_stale if h != handle]
+
+    def channel_binding(self, handle: str) -> tuple[str, str] | None:
+        """``(profile, name)`` if ``handle`` was registered as a Telegram
+        channel session (issue #494) and still exists, else ``None``."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT b.profile, b.name FROM channel_binding b "
+                "JOIN session_registry s ON s.handle = b.handle WHERE b.handle = ?",
+                (handle,),
+            ).fetchone()
+        return None if row is None else (str(row["profile"]), str(row["name"]))
 
     def admin_deregister(self, handle: str, *, now: float | None = None) -> tuple[bool, list[str]]:
         """Owner control: remove a session's row with no secret required
@@ -496,6 +531,7 @@ class DirectoryStore:
             if row is None:
                 return False, newly_stale
             self._conn.execute("DELETE FROM session_registry WHERE handle = ?", (handle,))
+            self._conn.execute("DELETE FROM channel_binding WHERE handle = ?", (handle,))
             self._conn.commit()
         return True, [h for h in newly_stale if h != handle]
 

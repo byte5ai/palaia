@@ -126,6 +126,7 @@ telegram:
       destination:
         kind: session
         session: laptop
+        profile: default              # the tool set whose session receives
 
   grants:
     # which MCP profile may send, through which bots, to which chats
@@ -412,8 +413,8 @@ marketplace (`v3/clients/channel`) is that local process: it holds no bot
 token and no state, and only relays between Claude Code and the hub.
 
 ```
- Telegram ─▶ hub: route (bot, chat) → kind: session, session: laptop
-                         │  delivered live to the listener on "laptop"
+ Telegram ─▶ hub: route (bot, chat) → kind: session, profile: default, session: laptop
+                         │  delivered live to default's listener on "laptop"
                          ▼
      palaia-channel (local, started by Claude Code)  ─▶  notifications/claude/channel
                          ▲                                        │
@@ -425,9 +426,13 @@ token and no state, and only relays between Claude Code and the hub.
 **Setup.**
 
 1. On the dashboard's **Telegram** screen, add a rule for the chat and pick
-   **A Claude Code session** as its destination. The channel name (default
-   `claude-code`) is what a session listens on; one name per computer or
-   project is a good fit.
+   **A Claude Code session** as its destination. Choose the **tool set**
+   (MCP profile) whose session receives: only a session connected with an
+   access key for that tool set gets the messages. The channel name
+   (default `claude-code`) is what a session listens on; one name per
+   computer or project is a good fit. Each tool set has its own names: a
+   session of another tool set opening the same name neither receives this
+   rule's messages nor displaces the session that does.
 2. Give the profile the plugin uses a send permission for that chat (§5).
    The same grant is what lets the session *receive* from the chat: a
    session never sees messages from a chat it could not answer.
@@ -440,9 +445,13 @@ token and no state, and only relays between Claude Code and the hub.
    PALAIA_CHANNEL=laptop
    ```
 
-   Environment variables of the same names win over the file. Instead of a
-   key, the plugin can sign in with the same variables as the desktop
-   bundle (`PALAIA_OAUTH_*`).
+   The hub address and its credentials come from one place: with
+   `PALAIA_HUB_URL` set in the environment, the address, key and sign-in
+   settings in the file are not used, so a key is never sent to a hub it
+   was not saved for; a key in the environment without an address there is
+   refused. `PALAIA_CHANNEL` may come from either, the environment winning.
+   Instead of a key, the plugin can sign in with the same variables as the
+   desktop bundle (`PALAIA_OAUTH`, `PALAIA_ISSUER`, `PALAIA_PROFILE`).
 4. Install the plugin (it needs Node.js 18 or later) from palaia's plugin
    marketplace, then start Claude Code with it as a channel:
 
@@ -497,11 +506,22 @@ use the development flag.
 The dashboard's rule then says *Listening: &lt;computer&gt;* while the session
 runs, and *Nobody is listening right now* when it does not.
 
+**Only the session started as a channel listens.** An installed plugin
+also runs as an ordinary MCP server in Claude Code sessions started
+without the channel flag. There it offers its tools but does not open the
+channel, so it never takes the name from the session that listens. It tells
+from the command line that started it (`--channels plugin:palaia-channel@…`
+or `--dangerously-load-development-channels plugin:palaia-channel@…`), since
+Claude Code does not tell a channel server whether it registered it.
+
 **What happens on a restart.** Each start of the plugin opens a fresh
-listener on the channel name. The newest one wins: an older session still
-running on the same name is told it was replaced and stops listening. When
-the hub restarts, the plugin reconnects on its own and the same session
-keeps the name.
+listener on the channel name. The newest one of the same tool set wins: an
+older session still running on the same name is told it was replaced and
+stops listening. When the hub restarts, the plugin reconnects on its own
+and the same session keeps the name. The session directory records which
+tool set opened a channel session and under which name, so after a restart
+no other tool set can take the session over, and `telegram_channel_close`
+cannot sign out a session that is not a channel.
 
 **What it deliberately does not do.**
 
@@ -509,6 +529,8 @@ keeps the name.
   listens on the name is not kept: the dashboard's list of recent messages
   shows it as not delivered, with the reason, and the hub logs a warning.
   Use an `inbox` or `messenger` route for a chat where nothing may be lost.
+  A message waiting between two of the plugin's calls is handed over only
+  if the tool set may still answer in its chat.
 - **No permission relay.** Claude Code can forward its tool-approval
   prompts to a channel that vouches for *who* is writing. palaia gates by
   chat, not by sender — anyone in a routed group could approve — so the

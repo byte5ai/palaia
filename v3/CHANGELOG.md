@@ -136,6 +136,10 @@ capability a user would notice.
   `palaia-channel` plugin. The session gets messages only from chats it
   may answer, and only while it runs. Claude Code still marks this feature
   as a preview. (#494)
+- **Browser sign-in on Windows no longer goes through the command prompt.**
+  When the Claude Desktop extension opens palaia's sign-in page on Windows,
+  it hands the address straight to the browser, so nothing in it can run
+  as a command. (#1078)
 ### Setup
 
 - **A password window on Windows without Git Bash.** When the install guide

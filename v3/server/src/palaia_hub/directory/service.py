@@ -78,6 +78,7 @@ class DirectoryService:
         model: str = "",
         capabilities: Sequence[str] = (),
         ttl_seconds: float = DEFAULT_TTL_SECONDS,
+        channel: tuple[str, str] | None = None,
     ) -> RegisterResult:
         session, secret, newly_stale = await asyncio.to_thread(
             self._store.register,
@@ -88,6 +89,7 @@ class DirectoryService:
             model=model,
             capabilities=capabilities,
             ttl_seconds=ttl_seconds,
+            channel=channel,
         )
         self._emit("session.registered", _session_data(session))
         self._emit_stale(newly_stale)
@@ -153,6 +155,11 @@ class DirectoryService:
             self._emit("session.deregistered", {"handle": handle})
         self._emit_stale(newly_stale)
         return DeregisterResult(handle=handle, deregistered=deregistered)
+
+    async def channel_binding(self, handle: str) -> tuple[str, str] | None:
+        """Issue #494: ``(profile, channel name)`` of a session the Telegram
+        connector opened as a Claude Code channel; ``None`` for any other."""
+        return await asyncio.to_thread(self._store.channel_binding, handle)
 
     async def admin_deregister(self, handle: str) -> DeregisterResult:
         """Owner control: deregister a session with no secret (SPEC-405

@@ -87,8 +87,10 @@ it answers in the same chat. This uses Claude Code's *channels*, which
 Anthropic still calls a research preview.
 
 1. **Route the chat.** On the Telegram page, give the chat a rule and pick
-   **A Claude Code session**. Keep the channel name `claude-code`, or give
-   each computer its own name (for example `laptop`).
+   **A Claude Code session**. Choose the tool set whose session gets the
+   messages, and keep the channel name `claude-code` or give each computer
+   its own name (for example `laptop`). Only a session connected with an
+   access key for that tool set receives them.
 2. **Let the tool set answer there.** Under *Who can send*, allow the tool
    set the session uses to send to that chat. A session only receives
    messages from chats it may answer.
@@ -100,6 +102,9 @@ Anthropic still calls a research preview.
    PALAIA_TOKEN=your access key
    PALAIA_CHANNEL=claude-code
    ```
+
+   If you set `PALAIA_HUB_URL` in the environment instead, set the key there
+   too: the plugin then ignores the address and key in the file.
 
 4. **Install it and start Claude Code with it.** The plugin needs Node.js 18
    or later:
@@ -114,8 +119,9 @@ Anthropic still calls a research preview.
    normal interactive session, not with `claude -p`.
 
 While the session runs, the rule on the Telegram page says which computer is
-listening. Start a second session with the same channel name and it takes
-over from the first.
+listening. Start a second session of the same tool set with the same channel
+name and it takes over from the first. A Claude Code session started without
+the channel flag still offers the plugin's tools, but does not listen.
 
 Good to know:
 

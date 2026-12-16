@@ -43,26 +43,45 @@ iMessage channel plugins (github.com/anthropics/claude-plugins-official,
   channels that authenticate the *sender*.
 
 ## Fixed design points (do not weaken)
-- **A route names a channel, not a session.** `destination: {kind: session,
-  session: <name>}`; the name matches the route-key pattern. A session
-  handle is minted per registration and cannot live in `config.yaml`.
-- **Newest opening wins.** Opening a name registers a fresh SPEC-402
-  session (platform `claude-code`, agent kind `telegram-channel`,
-  capability `telegram-channel:<name>`). An older listener on the same name
-  is told it was superseded once its queue is empty, and stops.
+- **A route names a profile and a channel, not a session.**
+  `destination: {kind: session, profile: <profile>, session: <name>}`; the
+  name matches the route-key pattern. A session handle is minted per
+  registration and cannot live in `config.yaml`. Names are per profile: a
+  session of another profile opening the same name neither receives nor
+  displaces anything.
+- **Newest opening wins, within the profile.** Opening a name registers a
+  fresh SPEC-402 session (platform `claude-code`, agent kind
+  `telegram-channel`, capability `telegram-channel:<name>`). An older
+  listener of the same profile on the same name is told it was superseded
+  once its queue is empty, and stops.
+- **The directory records the binding.** The registration stores the
+  opening profile and the channel name in the directory's
+  `channel_binding` table, in the same transaction and out of reach of any
+  MCP tool. `wait` and `close` check it: after a hub restart it, not the
+  caller, decides the session's profile and name, and a handle without a
+  binding is no channel session (close cannot sign out an ordinary one).
 - **Live only, no store** (ADR-006). A message is handed over only while a
   wait is in flight or ended less than 20 s ago; otherwise delivery fails
   with "nobody is listening" on the dashboard's recent list and in the hub
   log. The per-session queue bridges the gap between waits only and holds
   at most 100 messages.
 - **Receiving needs the send grant.** The listening profile's
-  `telegram.grants` must cover the chat (by id or `@name`) before a
-  message is handed over. Replies use the existing `telegram_reply`,
-  `telegram_send` and `telegram_edit`, and so the same grant.
+  `telegram.grants` must cover the chat (by id or `@name`) when a message
+  is queued and again when it is handed over. Replies use the existing
+  `telegram_reply`, `telegram_send` and `telegram_edit`, and so the same
+  grant; a grant naming a group's `@name` also covers a reply by the
+  numeric id Telegram reported for that name.
 - **The relay is thin.** `palaia-channel` holds no bot token and no state.
   It speaks MCP to Claude Code over stdio and to the hub over the profile's
   ordinary MCP endpoint (the desktop bundle's `HubConnection`, vendored
   byte-identically), and only translates.
+- **Only an activated channel listens.** The plugin opens the hub channel
+  only when the command that started it names it after `--channels` or
+  `--dangerously-load-development-channels`; Claude Code sends a channel
+  server no signal of its own. Otherwise it offers its tools only.
+- **Target and credentials travel together.** The hub address and the key
+  or sign-in settings come from the environment or from the settings file,
+  never mixed.
 - **No permission relay.** The hub gates by chat, not by sender; any member
   of a routed group could approve a tool call. The plugin does not declare
   `claude/channel/permission`.
@@ -86,7 +105,7 @@ iMessage channel plugins (github.com/anthropics/claude-plugins-official,
    first part threaded) and `edit_message`. Settings from the environment
    or `~/.claude/channels/palaia/.env`: `PALAIA_HUB_URL`, `PALAIA_TOKEN` or
    the bundle's OAuth variables, `PALAIA_CHANNEL` (default `claude-code`).
-   Listed in `v3/clients/.claude-plugin/marketplace.json`.
+   Listed in the repository's root `.claude-plugin/marketplace.json`.
 6. Dashboard: the Telegram rule editor offers **A Claude Code session**
    with a channel-name field; a rule shows who is listening, or that
    nobody is. English and German catalogs.

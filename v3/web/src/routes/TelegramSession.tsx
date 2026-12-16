@@ -1,51 +1,87 @@
 /**
  * Issue 494: routing a Telegram chat to a Claude Code session. The route
- * editor's channel-name field, and the routes table's label for such a
- * rule — kept apart from `Telegram.tsx` with their own catalog.
+ * editor's tool-set and channel-name fields, and the routes table's label
+ * for such a rule — kept apart from `Telegram.tsx` with their own catalog.
  */
-import { LabeledInput } from "../components";
+import { useId } from "react";
+import { Field, LabeledInput } from "../components";
 import type { TelegramChannelSession } from "../lib/api/client";
 import { useMessages } from "../lib/i18n";
 import { telegramSessionMessages } from "./TelegramSession.messages";
-import { listeningOn } from "./telegramSessionNames";
+import { listeningOn, type SessionTarget } from "./telegramSessionNames";
 
 export function SessionDestinationLabel({
-  name,
+  target,
   sessions,
 }: {
-  name: string;
+  target: SessionTarget;
   sessions: TelegramChannelSession[];
 }) {
   const t = useMessages(telegramSessionMessages);
-  const listening = listeningOn(name, sessions) !== undefined;
-  return <span title={t.destinationTitle(listening)}>{t.destination(name)}</span>;
+  const listening = listeningOn(target, sessions) !== undefined;
+  return (
+    <span title={t.destinationTitle(listening)}>
+      {t.destination(target.name, target.profile)}
+    </span>
+  );
 }
 
-export function SessionNameField({
-  value,
-  onChange,
+export function SessionFields({
+  name,
+  onNameChange,
+  profile,
+  onProfileChange,
+  profiles,
   sessions,
   available,
 }: {
-  value: string;
-  onChange: (value: string) => void;
+  name: string;
+  onNameChange: (value: string) => void;
+  profile: string;
+  onProfileChange: (value: string) => void;
+  /** Tool sets that may send somewhere: only they can receive. */
+  profiles: string[];
   sessions: TelegramChannelSession[];
   available: boolean;
 }) {
   const t = useMessages(telegramSessionMessages);
-  const session = listeningOn(value.trim(), sessions);
+  const profileId = useId();
+  const session = listeningOn({ profile, name: name.trim() }, sessions);
   const state = !available
     ? t.unavailable
     : session
       ? t.listening(session.host, session.profile)
       : t.notListening;
+  // A tool set the rule names but that has no permission (any more) stays
+  // choosable, so editing the rule never silently re-points it.
+  const choices = profile && !profiles.includes(profile) ? [...profiles, profile] : profiles;
   return (
-    <LabeledInput
-      label={t.nameLabel}
-      hint={`${t.nameHint} ${state}`}
-      value={value}
-      placeholder="claude-code"
-      onChange={(event) => onChange(event.target.value)}
-    />
+    <>
+      <Field label={t.profileLabel} controlId={profileId} hint={t.profileHint}>
+        {choices.length === 0 ? (
+          <span className="t-sm t-muted">{t.noProfiles}</span>
+        ) : (
+          <select
+            id={profileId}
+            className="input"
+            value={profile}
+            onChange={(event) => onProfileChange(event.target.value)}
+          >
+            {choices.map((key) => (
+              <option key={key} value={key}>
+                {key}
+              </option>
+            ))}
+          </select>
+        )}
+      </Field>
+      <LabeledInput
+        label={t.nameLabel}
+        hint={`${t.nameHint} ${state}`}
+        value={name}
+        placeholder="claude-code"
+        onChange={(event) => onNameChange(event.target.value)}
+      />
+    </>
   );
 }

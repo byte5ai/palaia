@@ -221,8 +221,11 @@ class TelegramDestination(BaseModel):
     label: str | None = None
     #: ``session``: the channel name a Claude Code session listens under
     #: (``PALAIA_CHANNEL`` in the palaia-channel plugin). The newest live
-    #: session that opened this name receives the message.
+    #: session of :attr:`profile` that opened this name receives the message.
     session: str | None = None
+    #: ``session``: the MCP profile whose sessions may receive (issue #494).
+    #: A session of any other profile never does, whatever name it opens.
+    profile: str | None = None
 
     @model_validator(mode="after")
     def _check_kind_fields(self) -> TelegramDestination:
@@ -251,8 +254,18 @@ class TelegramDestination(BaseModel):
                     "or digit"
                 )
             self.session = name
+            profile = (self.profile or "").strip()
+            if not profile:
+                raise ValueError(
+                    "a session destination needs `profile`: the MCP profile (tool "
+                    "set) whose Claude Code session receives — the profile of the "
+                    "access key the palaia-channel plugin uses."
+                )
+            self.profile = profile
         if self.kind != "session" and self.session is not None:
             raise ValueError(f"`session` is only meaningful for kind: session, not {self.kind!r}")
+        if self.kind != "session" and self.profile is not None:
+            raise ValueError(f"`profile` is only meaningful for kind: session, not {self.kind!r}")
         if self.kind != "messenger" and self.to is not None:
             raise ValueError(f"`to` is only meaningful for kind: messenger, not {self.kind!r}")
         if self.kind != "inbox" and self.vault is not None:
@@ -266,7 +279,7 @@ class TelegramDestination(BaseModel):
         if self.kind == "inbox":
             return f"inbox:{self.vault}"
         if self.kind == "session":
-            return f"session:{self.session}"
+            return f"session:{self.profile}/{self.session}"
         return "event"
 
 
