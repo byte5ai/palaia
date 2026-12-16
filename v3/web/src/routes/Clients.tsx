@@ -59,11 +59,16 @@ interface AppStatus {
   signedInAt: string | null;
 }
 
-/** When the app last signed in with the owner's account, if it did. */
-function signedInAt(client: ClientEntry, signIns: SignedInApp[]): string | null {
-  if (client.kind !== "guided" || !client.signIn) return null;
+/** The app's sign-ins with the owner's account, newest first. */
+function signInsOf(client: ClientEntry, signIns: SignedInApp[]): SignedInApp[] {
+  if (client.kind !== "guided" || !client.signIn) return [];
   const id = client.signIn.clientId;
-  return signIns.find((entry) => entry.client_id === id)?.signed_in_at ?? null;
+  return signIns.filter((entry) => entry.client_id === id);
+}
+
+/** The newest of some ISO 8601 times, `null` for none. */
+function newest(times: (string | null | undefined)[]): string | null {
+  return times.filter((t): t is string => Boolean(t)).sort().pop() ?? null;
 }
 
 /** The live keys of an app, newest use first. */
@@ -87,7 +92,12 @@ function statusOf(
 ): AppStatus {
   const t = messagesFor(clientsPageMessages, locale);
   const ct = messagesFor(clientMessages, locale);
-  const lastUsed = keys.find((k) => k.last_used_at)?.last_used_at ?? null;
+  // Issue 589: a signed-in app's last request counts like a key's.
+  const mine = signInsOf(client, signIns);
+  const lastUsed = newest([
+    keys.find((k) => k.last_used_at)?.last_used_at,
+    ...mine.map((entry) => entry.last_used_at),
+  ]);
   if (client.kind === "notYet") {
     const base = { how: t.connectsFromInternet, untouched: false, lastUsed: null, signedInAt: null };
     if (cloudReady && client.oauthConnect) {
@@ -110,9 +120,18 @@ function statusOf(
   }
   const how = client.kind === "download" ? t.oneClickDownload
     : client.desktopSetup ? t.onPrivateNetwork : capitalize(clientText(client.estimate, ct));
-  const signedIn = signedInAt(client, signIns);
+  const signedIn = mine[0]?.signed_in_at ?? null;
   if (lastUsed) {
-    return { tone: "ok", label: t.connected, line: t.lastRequest(timeAgo(lastUsed, undefined, locale)), how, untouched: false, lastUsed, signedInAt: signedIn };
+    const byKey = keys.some((k) => k.last_used_at);
+    return {
+      tone: "ok",
+      label: t.connected,
+      line: t.lastRequest(timeAgo(lastUsed, undefined, locale)),
+      how: byKey || !signedIn ? how : t.signsInWithAccount,
+      untouched: false,
+      lastUsed,
+      signedInAt: signedIn,
+    };
   }
   if (signedIn) {
     return {

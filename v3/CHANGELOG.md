@@ -115,6 +115,11 @@ capability a user would notice.
 
 ### AI apps
 
+- **See when each AI app last used palaia.** AI apps › Manage palaia now
+  shows every connection's last request — apps that sign in with your
+  palaia account (Claude, ChatGPT, Claude Code) as well as access keys — and
+  Claude Code's row says it too. The time is kept across restarts and in
+  backups. (#589)
 - **The Claude Desktop steps match the extension you get.** With palaia's
   sign-in on, the AI apps page and the setup no longer promise an access key:
   the extension signs in in the browser instead.

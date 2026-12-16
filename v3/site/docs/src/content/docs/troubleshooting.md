@@ -79,6 +79,17 @@ always works. On a server set up with the `get.palaia.ai` command, use the
 address the setup printed instead (usually `http://palaia/`); that
 server is reached over your tailnet, not by this name.
 
+## "Is my AI app still using palaia?"
+
+Open **AI apps**. **Manage palaia** lists every connection — each access
+key, and each app that signed in with your palaia account, under the name it
+gave itself — with its **Last request**: when it last reached palaia. *No
+request yet* means it got its key or signed in, but has not asked palaia
+anything since. palaia saves this time at most once a minute, so right after
+a restart it can be up to a minute behind. An app you removed on its own
+side keeps its sign-in in palaia until it runs out; its last request then
+stops moving.
+
 ## "How do I know a save actually happened?"
 
 Ask the AI tool directly — a well-connected one tells you in one short
