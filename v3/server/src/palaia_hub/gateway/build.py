@@ -465,7 +465,7 @@ def _build_profile_server(
         router = build_semantic_routing_server(profile, server)
         # The router is what such a profile serves; it lists no tools of its
         # own, but the skill (#1074) is served on it all the same.
-        if vault_configs and profile.path != CURATOR_PROFILE_PATH:
+        if vault_configs and profile.path not in MODEL_SESSION_PROFILE_PATHS:
             register_usage_skill(router)
         return router
     return server
