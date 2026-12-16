@@ -63,7 +63,8 @@ notes changes.
   replaces it. Links to the old note keep working.
 - **It doesn't touch notes you wrote yourself.** A note a person edited
   last stays as it is, unless you allow it under **Memories ›
-  Consolidation**. A note with the line `consolidation: locked` in its
+  Consolidation**. That includes edits you commit yourself with git: only
+  a note palaia itself changed last counts as palaia's. A note with the line `consolidation: locked` in its
   header is never changed.
 - **It doesn't touch quick entries that wait to be filed.** Entries under
   **To file** are filed by palaia's background process, see

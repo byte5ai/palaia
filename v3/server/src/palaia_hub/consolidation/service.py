@@ -370,8 +370,21 @@ class ConsolidationService:
             return
         # Edits made outside palaia (an editor, a sync) are committed first,
         # as a person's: the protection of human-edited notes sees them.
-        with contextlib.suppress(VaultError):
+        guard_people = run.mode == "auto" and not settings.include_human_notes
+        try:
             await engine.commit_external_changes()
+        except VaultError as exc:
+            if guard_people:
+                # Uncommitted edits would pass for palaia's own: a person's
+                # notes cannot be told apart, so nothing is judged this time.
+                run.state = "failed"
+                run.error = (
+                    f"edits made outside palaia could not be recorded ({exc}), so notes a "
+                    "person edited cannot be told apart; nothing was changed, the next run "
+                    "tries again"
+                )
+                return
+            logger.warning("consolidation %s: outside edits not recorded: %s", run.id, exc)
         scan = await find_candidates(
             engine,
             self.store.seen(vault),
@@ -420,6 +433,15 @@ class ConsolidationService:
             if notes is None:
                 unprocessed.update(note.path for note in group.notes)
                 continue  # changed since the scan: looked at next run
+            human_last, unknown = await _origins(engine, notes)
+            if guard_people and unknown:
+                # Whether a person edited these last cannot be read: judged
+                # again next run rather than written as if palaia had.
+                unprocessed.update(note.path for note in group.notes)
+                logger.info(
+                    "consolidation %s: origin of %s unknown, deferred", run.id, sorted(unknown)
+                )
+                continue
             sessions_left -= 1
             session = await self._judge(
                 runner, run, position, vault, purpose, group, notes, folders
@@ -462,7 +484,6 @@ class ConsolidationService:
                 self._leave(run, group, plan.reason or "the model left it as it is")
                 continue
             sim, others = _simulation_inputs(engine, notes)
-            human_last = await _human_last(engine, notes)
             try:
                 plan = resolve_plan(plan, sim)
                 check_plan(
@@ -485,6 +506,9 @@ class ConsolidationService:
                 self._leave(run, group, f"plan rejected: {exc}", rejected=True)
                 continue
             expected = {(note.permalink or note.path): note.checksum for note in notes}
+            # Numbered after every change journaled so far, also one a failed
+            # group journaled and rolled back again.
+            index = max(index, self.store.next_index(run.id))
             if run.mode == "auto":
                 try:
                     changes = await applier.apply(
@@ -519,7 +543,7 @@ class ConsolidationService:
                 index += 1
                 budget -= len(plan.operations)
         await self._update_seen(engine, vault, scan.seen, unprocessed)
-        if index:
+        if self.store.next_index(run.id):
             await self._write_journal_note(engine, run)
 
     async def _judge(
@@ -997,22 +1021,30 @@ def _simulation_inputs(
     return sim, others
 
 
-async def _human_last(engine: VaultEngine, notes: Sequence[Note]) -> set[str]:
-    """Group notes whose last commit came from a person (``Origin: human``)."""
+async def _origins(engine: VaultEngine, notes: Sequence[Note]) -> tuple[set[str], set[str]]:
+    """Group notes a person changed last, and those whose last change
+    cannot be read.
+
+    Only a commit palaia wrote itself (it carries ``Palaia-Operation``) and
+    did not record as a person's edit counts as a machine's. Any other last
+    commit — ``Origin: human``, or a person's plain ``git commit`` in a
+    synced vault — is a person's."""
     human: set[str] = set()
+    unknown: set[str] = set()
     for note in notes:
         key = note.permalink or note.path
         try:
             history = await engine.history(key, limit=1)
         except VaultError:
-            human.add(key)  # unknown origin: treated as a person's
+            unknown.add(key)
             continue
         if not history:
-            human.add(key)
+            unknown.add(key)
             continue
-        if history[0].trailers.get("origin", "").lower() == "human":
+        trailers = history[0].trailers
+        if "operation" not in trailers or trailers.get("origin", "").lower() == "human":
             human.add(key)
-    return human
+    return human, unknown
 
 
 def _catalog_names(engine: VaultEngine) -> list[CatalogName]:

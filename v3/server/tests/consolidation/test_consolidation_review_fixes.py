@@ -7,6 +7,7 @@ so a plain-code check or write that regresses turns it red."""
 
 from __future__ import annotations
 
+import subprocess
 from typing import Any
 
 import pytest
@@ -23,7 +24,7 @@ from palaia_hub.consolidation.ops import PlanRejected
 from palaia_hub.consolidation.store import ConsolidationStore
 from palaia_hub.curator.apply import ProposalApplier
 from palaia_hub.curator.session import SessionRequest
-from palaia_hub.vault import VaultEngine
+from palaia_hub.vault import VaultEngine, VaultError
 
 pytestmark = pytest.mark.anyio
 
@@ -476,3 +477,111 @@ async def test_a_new_memory_of_an_old_name_starts_unanswered(
     harness.service.forget("work")
 
     assert harness.service.settings("work").mode == "unset"
+
+
+# ---------------------------- second review: origin and journal numbering
+
+
+def _git(engine: VaultEngine, *args: str) -> None:
+    subprocess.run(
+        ["git", "-c", "user.name=Someone", "-c", "user.email=someone@example.org", *args],
+        cwd=engine.root,
+        check=True,
+        capture_output=True,
+    )
+
+
+def _append_from_copy(request: SessionRequest) -> dict[str, Any]:
+    return _plan(
+        {
+            "op": "append",
+            "target": permalink_of(request, "Alpha"),
+            "text": "- [fact] team blue",
+            "reason": "from the copy",
+        }
+    )
+
+
+async def test_a_note_a_person_committed_with_plain_git_counts_as_a_persons(
+    engine: VaultEngine, store: ConsolidationStore
+) -> None:
+    await _seed_pair(engine)
+    # A synced vault: the person edits and commits with git, no palaia trailer.
+    path = engine.root / "notes/Alpha.md"
+    path.write_text(path.read_text() + "- [fact] typed and committed by hand\n")
+    _git(engine, "commit", "-qam", "my notes")
+    await engine.refresh()
+
+    harness = _make(engine, store, _append_from_copy, PAIR)
+    harness.service.update_settings(
+        "work", ConsolidationSettings(mode="auto", include_human_notes=False)
+    )
+    run = await harness.service.run("work", "manual")
+
+    assert run.changes == [], run
+    assert "team blue" not in (await engine.read_note("notes/alpha")).body
+
+
+async def test_a_run_whose_outside_edits_cannot_be_recorded_changes_nothing(
+    engine: VaultEngine, store: ConsolidationStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await _seed_pair(engine)
+    path = engine.root / "notes/Alpha.md"
+    path.write_text(path.read_text() + "- [fact] typed in an editor\n")
+
+    async def broken() -> str | None:
+        raise VaultError("git is locked")
+
+    monkeypatch.setattr(engine, "commit_external_changes", broken)
+    harness = _make(engine, store, _append_from_copy, PAIR)
+    harness.service.update_settings(
+        "work", ConsolidationSettings(mode="auto", include_human_notes=False)
+    )
+    run = await harness.service.run("work", "manual")
+
+    assert run.changes == [], run
+    assert "team blue" not in path.read_text()
+    assert harness.runner.requests == []  # deferred: judged once it can be told apart
+    assert run.error
+
+
+async def test_a_group_rolled_back_after_its_journal_entry_does_not_end_the_run(
+    engine: VaultEngine, store: ConsolidationStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pairs: dict[str, str] = {}
+    for number in range(2):
+        await engine.write_note(f"notes/N{number}.md", body=f"- [fact] n{number}\n")
+        await engine.write_note(f"imported/M{number}.md", body=f"- [fact] m{number}\n")
+        pairs[f"N{number}"] = f"imported/m{number}"
+        pairs[f"M{number}"] = f"notes/n{number}"
+
+    def decide(request: SessionRequest) -> dict[str, Any]:
+        number = "0" if "notes/n0" in request.prompt else "1"
+        return _plan(
+            {
+                "op": "append",
+                "target": f"notes/n{number}",
+                "text": f"- [fact] m{number}",
+                "reason": "from the import",
+            }
+        )
+
+    real_edit = engine.edit_note
+    failed: list[bool] = []
+
+    async def fail_once(*args: Any, **kwargs: Any) -> Any:
+        if not failed:
+            failed.append(True)
+            raise VaultError("disk full")
+        return await real_edit(*args, **kwargs)
+
+    monkeypatch.setattr(engine, "edit_note", fail_once)
+    harness = _make(engine, store, decide, pairs)
+    harness.service.update_settings("work", ConsolidationSettings(mode="auto"))
+    run = await harness.service.run("work", "manual")
+
+    assert failed
+    assert run.state == "finished", run.error
+    applied = [c for c in run.changes if not c.undone]
+    assert len(applied) == 1, run.changes
+    assert len({c.index for c in run.changes}) == len(run.changes)

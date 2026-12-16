@@ -232,9 +232,14 @@ Where the build differs from or settles what is written above:
   the memory that leads to a group note today must lead to it afterwards,
   resolved the way the vault resolves links (permalink, alias, title, path
   suffix). A rename keeps the old title as an alias, a move or retire the
-  old path. A note counts as "changed by a person" when its last commit is
-  a person's — edits made outside palaia are committed as a person's at the
-  start of a run — or when its history cannot be read.
+  old path. In `auto` without `include_human_notes`, only a note whose last
+  commit palaia wrote itself (it carries `Palaia-Operation` and not
+  `Origin: human`) counts as a machine's; any other last commit — `Origin:
+  human`, or a person's plain `git commit` in a synced vault — is a
+  person's. Edits made outside palaia are committed as a person's at the
+  start of a run; if that fails, the run changes nothing and the next run
+  tries again. A group with a note whose history cannot be read is not
+  judged and waits for the next run.
 - **Apply.** `retire` reuses the curator's new `supersede` operation
   (`status: superseded`, `superseded_by`, moved under `archive/`). Commits
   are attributed to `palaia-consolidation` with the run id as session.

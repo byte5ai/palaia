@@ -272,6 +272,16 @@ class ConsolidationStore:
             records.append(record.model_copy(update={"undone_at": row["undone_at"]}))
         return records
 
+    def next_index(self, run_id: str) -> int:
+        """The first journal number no change of ``run_id`` holds yet — also
+        past changes a failed group journaled and rolled back again."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT COALESCE(MAX(idx) + 1, 0) AS next FROM changes WHERE run_id = ?",
+                (run_id,),
+            ).fetchone()
+        return int(row["next"])
+
     def change(self, run_id: str, index: int) -> ChangeRecord | None:
         for record in self.changes(run_id):
             if record.index == index:
