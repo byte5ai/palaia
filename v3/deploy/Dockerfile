@@ -84,6 +84,13 @@ COPY v3/sdk/pyproject.toml ./sdk/pyproject.toml
 # installed outside the lockfile; the CI batch audits exactly these extras.
 RUN uv sync --frozen --no-dev --no-editable --package palaia --extra embeddings --extra mdns --no-install-project
 COPY v3/server/ ./server/
+# about_palaia (issue #746) answers from the docs of this very build: the wheel
+# packs the docs site's page sources (force-include in server/pyproject.toml),
+# which it finds at ../site/docs from the server folder.
+COPY v3/site/docs/src/content/docs/ ./site/docs/src/content/docs/
+# The client skills the hub serves (issue #1074): the wheel packs them
+# (force-include in server/pyproject.toml) from ../clients/skills.
+COPY v3/clients/skills/ ./clients/skills/
 RUN uv sync --frozen --no-dev --no-editable --package palaia --extra embeddings --extra mdns
 
 # ---------------------------------------------------------------------------
