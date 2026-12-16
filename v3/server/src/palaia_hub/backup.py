@@ -608,6 +608,16 @@ def _snapshot_holds_credentials(data: bytes, tables: tuple[str, ...]) -> bool:
         conn.close()
 
 
+def _credential_store_name(rel_posix: str) -> str:
+    """The name of the credential store at ``rel_posix`` in the home, or
+    ``""``: the hub's own, or one in a folder an earlier restore kept
+    (:func:`palaia_hub.backup_check.credential_holders` reads the same)."""
+    *folders, name = rel_posix.split("/")
+    if all(folder.startswith(backup_check.RESTORE_FOLDER_PREFIX) for folder in folders):
+        return name
+    return ""
+
+
 def _refuse_plain_snapshot(rel_posix: str, data: bytes) -> None:
     """Refuse a plain archive whose snapshot of a credential store holds a
     credential or a sign-in.
@@ -618,7 +628,7 @@ def _refuse_plain_snapshot(rel_posix: str, data: bytes) -> None:
     store is read here. The snapshot is what goes into the archive, so it
     decides last.
     """
-    tables = _CREDENTIAL_TABLES.get(rel_posix)
+    tables = _CREDENTIAL_TABLES.get(_credential_store_name(rel_posix))
     if tables is None or not _snapshot_holds_credentials(data, tables):
         return
     raise BackupError(

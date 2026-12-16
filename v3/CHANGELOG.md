@@ -50,7 +50,9 @@ capability a user would notice.
   saved leaves nothing behind, and trying again works. (#1046)
 - **A restore keeps the files an earlier restore set aside.** palaia no
   longer deletes the `.palaia-restore-old-*` folder in which rc16 kept your
-  original files after a failed restore; it says it is there. (#1046)
+  original files after a failed restore; it says it is there. Backups
+  include that folder, so when it holds keys for other services, palaia
+  writes a backup only with a backup password. (#1046)
 - **Two device programs started at once no longer mix up the device
   CA.** (#1046)
 
