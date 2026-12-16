@@ -14,6 +14,11 @@ capability a user would notice.
 
 ### Add-ons
 
+- **Change an add-on's settings without reinstalling it.** **Settings** on an
+  installed add-on opens its install form with your current choices. Replace
+  or remove a saved key, switch a service on or off. A container add-on
+  restarts with them and keeps its data; if it does not start, palaia puts
+  the previous settings back. AI apps that manage palaia can do the same.
 - **An add-on update cut off halfway always ends with a version that
   runs.** If palaia stopped after removing the old version or before
   starting the new one, the next start brings back the version before, or

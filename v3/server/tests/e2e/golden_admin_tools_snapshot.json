@@ -111,6 +111,48 @@
       "type": "object"
     }
   },
+  "palaia_addon_settings": {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Change an installed add-on's settings without reinstalling it, such as a new API key: the fields of its settings form (config_schema in palaia_addons_list). A secret left empty keeps its value. A container add-on restarts with them and keeps its data.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "clear": {
+          "description": "Field names whose value is removed, a stored secret included.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Clear",
+          "type": "array"
+        },
+        "config": {
+          "additionalProperties": true,
+          "description": "New values, by field name. A secret left empty keeps its stored value; a plain setting sent empty is removed.",
+          "title": "Config",
+          "type": "object"
+        },
+        "confirm": {
+          "default": false,
+          "description": "true to really do it. Without it nothing changes: you get a plain description of what would happen, to show the user before asking them.",
+          "type": "boolean"
+        },
+        "upstream_key": {
+          "description": "The installed add-on's key.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "upstream_key"
+      ],
+      "type": "object"
+    }
+  },
   "palaia_addon_update": {
     "annotations": {
       "destructiveHint": true,

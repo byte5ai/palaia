@@ -14,6 +14,9 @@ export const sharedComponentsMessages = defineMessages("sharedComponents", {
     chooseOne: "Choose one…",
     secretSaved: "Saved in palaia and never shown again.",
     pathHint: "A folder on the server palaia runs on, shared with the add-on.",
+    storedSecretHint:
+      "A value is saved. Type a new one to replace it, or leave the field empty to keep it.",
+    removeStored: "Remove the saved value",
   },
   de: {
     tryAgain: "Noch einmal versuchen",
@@ -23,6 +26,9 @@ export const sharedComponentsMessages = defineMessages("sharedComponents", {
     chooseOne: "Wähle eine Option …",
     secretSaved: "In palaia gespeichert und nie wieder angezeigt.",
     pathHint: "Ein Ordner auf dem Server, auf dem palaia läuft, geteilt mit dem Add-on.",
+    storedSecretHint:
+      "Ein Wert ist gespeichert. Gib einen neuen ein, um ihn zu ersetzen, oder lass das Feld leer, um ihn zu behalten.",
+    removeStored: "Gespeicherten Wert entfernen",
   },
   es: {
     tryAgain: "Volver a intentarlo",
@@ -32,6 +38,9 @@ export const sharedComponentsMessages = defineMessages("sharedComponents", {
     chooseOne: "Elige una opción…",
     secretSaved: "Se guarda en palaia y no se vuelve a mostrar.",
     pathHint: "Una carpeta del servidor donde se ejecuta palaia, compartida con el complemento.",
+    storedSecretHint:
+      "Hay un valor guardado. Escribe uno nuevo para sustituirlo o deja el campo vacío para conservarlo.",
+    removeStored: "Eliminar el valor guardado",
   },
   fr: {
     tryAgain: "Réessayer",
@@ -41,6 +50,9 @@ export const sharedComponentsMessages = defineMessages("sharedComponents", {
     chooseOne: "Choisis une option…",
     secretSaved: "Enregistré dans palaia et jamais réaffiché.",
     pathHint: "Un dossier du serveur sur lequel palaia tourne, partagé avec le module.",
+    storedSecretHint:
+      "Une valeur est enregistrée. Saisis-en une nouvelle pour la remplacer, ou laisse le champ vide pour la garder.",
+    removeStored: "Supprimer la valeur enregistrée",
   },
   it: {
     tryAgain: "Riprova",
@@ -50,5 +62,8 @@ export const sharedComponentsMessages = defineMessages("sharedComponents", {
     chooseOne: "Scegli un'opzione…",
     secretSaved: "Salvato in palaia e non mostrato più.",
     pathHint: "Una cartella del server su cui gira palaia, condivisa con il componente aggiuntivo.",
+    storedSecretHint:
+      "Un valore è salvato. Scrivine uno nuovo per sostituirlo, o lascia il campo vuoto per mantenerlo.",
+    removeStored: "Rimuovi il valore salvato",
   },
 });

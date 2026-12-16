@@ -609,6 +609,128 @@ describe("Add-ons (SPEC-304, issue 570)", () => {
   });
 });
 
+const INSTALLED_FINANCE: InstalledAddon = {
+  ...INSTALLED_FETCH,
+  upstream_key: "acme-finance",
+  entry_id: "acme.finance",
+  name: "Finance",
+  current_ref: "ghcr.io/palaia/addon-fetch:1.0.0",
+  update_available: false,
+  settings: { REGION: "plain", API_KEY: "secret" },
+  config_schema: {
+    type: "object",
+    properties: {
+      region: { type: "string", title: "Region" },
+      api_key: { type: "secret", title: "Market data key" },
+    },
+    required: ["api_key"],
+  },
+  config: { region: "eu" },
+  secrets_set: ["api_key"],
+};
+
+describe("changing an installed add-on's settings (issue 844)", () => {
+  function listed(addon: InstalledAddon) {
+    vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([]);
+    vi.spyOn(api, "listGatewayUpstreams").mockResolvedValue([]);
+    vi.spyOn(api, "listInstalledAddons").mockResolvedValue([addon]);
+  }
+
+  it("opens the install form filled in, keeps a saved key left empty, and saves", async () => {
+    listed(INSTALLED_FINANCE);
+    const save = vi.spyOn(api, "changeAddonSettings").mockResolvedValue(INSTALLED_FINANCE);
+
+    mount("/add-ons");
+
+    fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+    const dialog = await screen.findByRole("dialog", { name: "Settings of Finance" });
+    expect(within(dialog).getByText(/keeps its stored data/i)).toBeInTheDocument();
+    expect(within(dialog).getByLabelText(/^region/i)).toHaveValue("eu");
+    // The saved key is never shown, only that there is one.
+    const key = within(dialog).getByLabelText(/market data key/i);
+    expect(key).toHaveValue("");
+    expect(within(dialog).getByText(/a value is saved/i)).toBeInTheDocument();
+
+    fireEvent.change(within(dialog).getByLabelText(/^region/i), { target: { value: "us" } });
+    const confirm = within(dialog).getByRole("button", { name: "Save settings" });
+    // A required key that is saved counts as filled in.
+    expect(confirm).toBeEnabled();
+    fireEvent.click(confirm);
+
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith("acme-finance", { config: { region: "us" }, clear: [] }),
+    );
+  });
+
+  it("replaces or removes a saved key", async () => {
+    listed(INSTALLED_FINANCE);
+    const save = vi.spyOn(api, "changeAddonSettings").mockResolvedValue(INSTALLED_FINANCE);
+
+    mount("/add-ons");
+
+    fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+    const dialog = await screen.findByRole("dialog", { name: "Settings of Finance" });
+    fireEvent.change(within(dialog).getByLabelText(/market data key/i), {
+      target: { value: "sk-new" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save settings" }));
+    await waitFor(() =>
+      expect(save).toHaveBeenLastCalledWith("acme-finance", {
+        config: { region: "eu", api_key: "sk-new" },
+        clear: [],
+      }),
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+    const again = await screen.findByRole("dialog", { name: "Settings of Finance" });
+    fireEvent.click(within(again).getByRole("checkbox", { name: "Remove the saved value" }));
+    expect(within(again).getByLabelText(/market data key/i)).toBeDisabled();
+    // The key is required: without a saved one the form is incomplete.
+    expect(within(again).getByRole("button", { name: "Save settings" })).toBeDisabled();
+  });
+
+  it("shows the hub's reason when it refuses the settings, and keeps the dialog open", async () => {
+    listed(INSTALLED_FINANCE);
+    vi.spyOn(api, "changeAddonSettings").mockRejectedValue(
+      new ApiError("/api/market/installed/acme-finance/settings", 400, {
+        detail: "Finance stopped right after starting (exit code 1).",
+      }),
+    );
+
+    mount("/add-ons");
+
+    fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+    const dialog = await screen.findByRole("dialog", { name: "Settings of Finance" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save settings" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(/stopped right after/i);
+  });
+
+  it("offers no settings for an add-on without any", async () => {
+    listed({ ...INSTALLED_FETCH, config_schema: {}, update_available: false });
+
+    mount("/add-ons");
+
+    await screen.findByRole("button", { name: /^remove$/i });
+    expect(screen.queryByRole("button", { name: "Settings" })).not.toBeInTheDocument();
+  });
+
+  it("speaks German when the browser asks for it", async () => {
+    vi.stubGlobal("navigator", { ...navigator, languages: ["de-DE", "de"], language: "de-DE" });
+    listed(INSTALLED_FINANCE);
+
+    mount("/add-ons");
+
+    fireEvent.click(await screen.findByRole("button", { name: "Einstellungen" }));
+    const dialog = await screen.findByRole("dialog", { name: "Einstellungen von Finance" });
+    expect(within(dialog).getByText(/ein wert ist gespeichert/i)).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole("checkbox", { name: "Gespeicherten Wert entfernen" }),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Einstellungen speichern" })).toBeEnabled();
+    vi.unstubAllGlobals();
+  });
+});
+
 /**
  * SPEC-304 acceptance criterion: "jargon lint on all new UI copy
  * (SPEC-205's DOM-scan pattern)" — same scoping as every other screen's

@@ -8,7 +8,9 @@
  * (system.md §2, Field). A field's `description` is its hint; its
  * `default` is filled in by the caller (`configDefaults`). A `secret` field
  * never carries its previous value back in — the hub never echoes one back
- * either.
+ * either. When the form changes an installed add-on's settings (issue 844),
+ * `storedSecrets` names the secrets that hold a value: left empty, one keeps
+ * it, and its "remove" box (`cleared`) asks the hub to delete it.
  */
 import { useId } from "react";
 import type { MarketConfigSchema } from "../lib/api/client";
@@ -26,10 +28,18 @@ export function ConfigSchemaForm({
   schema,
   values,
   onChange,
+  storedSecrets = [],
+  cleared = [],
+  onClearedChange,
 }: {
   schema: MarketConfigSchema | null | undefined;
   values: ConfigFormValues;
   onChange: (values: ConfigFormValues) => void;
+  /** Secret fields that already hold a saved value (changing settings). */
+  storedSecrets?: readonly string[];
+  /** Secret fields whose saved value is to be removed. */
+  cleared?: readonly string[];
+  onClearedChange?: (cleared: string[]) => void;
 }) {
   const t = useMessages(sharedComponentsMessages);
   const formId = useId();
@@ -98,21 +108,39 @@ export function ConfigSchemaForm({
         }
 
         if (prop.type === "secret") {
-          return (
+          const stored = storedSecrets.includes(key);
+          const removing = cleared.includes(key);
+          const note = stored ? t.storedSecretHint : t.secretSaved;
+          const input = (
             <LabeledInput
               key={key}
               label={label}
               optional={optional}
               type="password"
               autoComplete="off"
-              hint={
-                description
-                  ? `${description} ${t.secretSaved}`
-                  : t.secretSaved
-              }
-              value={typeof value === "string" ? value : ""}
+              hint={description ? `${description} ${note}` : note}
+              value={typeof value === "string" && !removing ? value : ""}
+              disabled={removing}
               onChange={(event) => setValue(key, event.target.value)}
             />
+          );
+          if (!stored || !onClearedChange) return input;
+          return (
+            <div key={key} className="stack stack--2">
+              {input}
+              <label className="checkrow">
+                <input
+                  type="checkbox"
+                  checked={removing}
+                  onChange={(event) => {
+                    const others = cleared.filter((name) => name !== key);
+                    onClearedChange(event.target.checked ? [...others, key] : others);
+                    if (event.target.checked) setValue(key, "");
+                  }}
+                />
+                <span>{t.removeStored}</span>
+              </label>
+            </div>
           );
         }
 
