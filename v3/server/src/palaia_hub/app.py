@@ -522,6 +522,7 @@ def create_app(
             key=oauth_server.key if oauth_server is not None else None,
             resources=oauth_server.resources if oauth_server is not None else None,
             token_store=token_store if config.auth_enabled else None,
+            on_oauth_used=oauth_server.client_use.note if oauth_server is not None else None,
         )
 
     hub_status_asgi_app = None

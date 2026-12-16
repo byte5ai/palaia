@@ -11,12 +11,14 @@ import { Card, CardHeader } from "../components/Card";
 import { ConfirmDialog } from "../components/Dialog";
 import { useToast } from "../components/Toast";
 import { describeApiError } from "../lib/errors";
-import { useMessages } from "../lib/i18n";
+import { exactTime, timeAgo } from "../lib/format";
+import { useLocale, useMessages } from "../lib/i18n";
 import { managePalaiaMessages } from "./ManagePalaiaCard.messages";
 import type { ManageableConnection } from "./manageConnections";
 
 export function ManagePalaiaCard({ connections }: { connections: ManageableConnection[] }) {
   const t = useMessages(managePalaiaMessages);
+  const locale = useLocale();
   const toast = useToast();
   const [asking, setAsking] = useState<ManageableConnection | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -55,6 +57,9 @@ export function ManagePalaiaCard({ connections }: { connections: ManageableConne
                 <th scope="col" className="table__secondary">
                   {t.colToolSet}
                 </th>
+                <th scope="col" className="table__secondary">
+                  {t.colLastRequest}
+                </th>
                 <th scope="col">{t.colMay}</th>
                 <th scope="col">
                   <span className="sr-only">{t.colAction}</span>
@@ -72,6 +77,12 @@ export function ManagePalaiaCard({ connections }: { connections: ManageableConne
                     </span>
                   </th>
                   <td className="table__secondary t-muted">{connection.profile ?? "–"}</td>
+                  <td
+                    className="table__secondary t-meta"
+                    title={connection.lastUsed ? exactTime(connection.lastUsed, locale) : undefined}
+                  >
+                    {connection.lastUsed ? timeAgo(connection.lastUsed, undefined, locale) : t.noRequestYet}
+                  </td>
                   <td>{connection.manages ? t.yes : t.no}</td>
                   <td className="table__action">
                     {connection.manages ? (

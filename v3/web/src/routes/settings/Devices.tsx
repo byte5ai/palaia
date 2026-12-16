@@ -42,8 +42,7 @@ import {
   type DevicesView,
 } from "../../lib/api/client";
 import { exactTime, shortDateTime, timeAgo } from "../../lib/format";
-import { browserLocale, useLocale, useMessages } from "../../lib/i18n";
-import { LocaleProvider } from "../../lib/LocaleProvider";
+import { useLocale, useMessages } from "../../lib/i18n";
 import { useCopy } from "../../lib/useCopy";
 import { CopyIcon } from "../../shell/icons";
 import { devicesMessages } from "./Devices.messages";
@@ -56,24 +55,6 @@ type Text = (typeof devicesMessages)["byLocale"]["en"];
 function systemName(platform: string, t: Text): string {
   const [os, arch] = platform.split("-", 2);
   return arch ? `${t.os(os)} · ${t.arch(arch)}` : t.os(platform);
-}
-
-export function Devices() {
-  const locale = browserLocale();
-  return (
-    <LocaleProvider locale={locale}>
-      <DevicesScreen />
-    </LocaleProvider>
-  );
-}
-
-export function DeviceConfirm() {
-  const locale = browserLocale();
-  return (
-    <LocaleProvider locale={locale}>
-      <ConfirmScreen />
-    </LocaleProvider>
-  );
 }
 
 function CopyLine({ label, line }: { label: string; line: string }) {
@@ -105,7 +86,7 @@ function CopyLine({ label, line }: { label: string; line: string }) {
   );
 }
 
-function DevicesScreen() {
+export function Devices() {
   const t = useMessages(devicesMessages);
   const locale = useLocale();
   const toast = useToast();
@@ -351,7 +332,7 @@ type ConfirmState =
   | { kind: "blocked" }
   | ConfirmOutcome;
 
-function ConfirmScreen() {
+export function DeviceConfirm() {
   const t = useMessages(devicesMessages);
   const locale = useLocale();
   const [params, setParams] = useSearchParams();

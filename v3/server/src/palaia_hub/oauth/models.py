@@ -235,6 +235,9 @@ class SignedInApp(BaseModel):
     profile: str | None
     #: ISO 8601, UTC: when the app finished signing in (its newest live sign-in).
     signed_in_at: str
+    #: ISO 8601, UTC: the app's last request to this tool set (issue #589);
+    #: ``None`` until it makes one after signing in.
+    last_used_at: str | None = None
     #: SPEC-703: one of its live sign-ins for this tool set may manage palaia.
     manages_palaia: bool = False
 
