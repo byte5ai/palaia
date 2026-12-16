@@ -26,6 +26,7 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from datetime import UTC, datetime
 
 from ..curator.apply import supersede_note
+from ..i18n import Text
 from ..vault import ENGINE, Attribution, Note, VaultEngine, VaultError
 from ..vault import frontmatter as fm
 from .models import (
@@ -48,6 +49,7 @@ from .ops import (
     retitled_aliases,
 )
 from .store import ConsolidationStore
+from .texts import TEXTS as _T
 
 logger = logging.getLogger("palaia_hub.consolidation.apply")
 
@@ -294,15 +296,18 @@ class PlanApplier:
         for item in change.touched:
             current = self._current(item.permalink)
             if current is None:
-                raise UndoRefused(f"“{item.permalink}” is no longer in this memory.")
+                raise UndoRefused(_T.later("gone", note=item.permalink))
             if current == (item.path_before, checksum_of(item.text_before)):
                 continue  # never reached
             if current != (item.path_after, item.checksum_after) and not (
                 await self._last_commit_is(item.permalink, change.run_id)
             ):
                 raise UndoRefused(
-                    f"“{item.permalink}” was edited after {_change_name(change)} was "
-                    "interrupted, so it is left as it is."
+                    _T.later(
+                        "edited_after_interruption",
+                        note=item.permalink,
+                        change=_change_name(change),
+                    )
                 )
             fixed.append(
                 item.model_copy(update={"path_after": current[0], "checksum_after": current[1]})
@@ -379,8 +384,11 @@ class PlanApplier:
                     current = self._current(touched.permalink)
                     if current is None:
                         raise UndoRefused(
-                            f"“{touched.permalink}” is no longer in this memory, so "
-                            f"{_change_name(change)} cannot be undone. Nothing was changed."
+                            _T.later(
+                                "gone_before_undo",
+                                note=touched.permalink,
+                                change=_change_name(change),
+                            )
                         )
                     path, checksum = current
                 if (path, checksum) != (touched.path_after, touched.checksum_after):
@@ -409,7 +417,9 @@ class PlanApplier:
         entry = self._engine.catalog.get(path)
         return None if entry is None else (entry.path, entry.checksum)
 
-    def _blocker(self, change: ChangeRecord, permalink: str, undo_set: set[tuple[str, int]]) -> str:
+    def _blocker(
+        self, change: ChangeRecord, permalink: str, undo_set: set[tuple[str, int]]
+    ) -> Text:
         later = [
             key
             for key in self._store.later_changes(
@@ -419,14 +429,8 @@ class PlanApplier:
         ]
         if later:
             run_id, index = later[-1]
-            return (
-                f"“{permalink}” was changed again later by change {index + 1} of consolidation "
-                f"run {run_id}. Undo that change first. Nothing was changed."
-            )
-        return (
-            f"“{permalink}” was edited after {_change_name(change)} (outside consolidation). "
-            "Undoing it would overwrite that edit, so nothing was changed."
-        )
+            return _T.later("changed_again", note=permalink, number=index + 1, run=run_id)
+        return _T.later("edited_outside", note=permalink, change=_change_name(change))
 
     async def _restore(self, touched: TouchedNote, change: ChangeRecord, expected: str) -> str:
         current = await self._engine.read_note(touched.permalink)
@@ -482,8 +486,8 @@ def _refs(op: PlanOperation) -> list[str]:
     return [ref for ref in refs if isinstance(ref, str)]
 
 
-def _change_name(change: ChangeRecord) -> str:
-    return f"change {change.index + 1} of consolidation run {change.run_id}"
+def _change_name(change: ChangeRecord) -> Text:
+    return _T.later("change_name", number=change.index + 1, run=change.run_id)
 
 
 __all__ = [

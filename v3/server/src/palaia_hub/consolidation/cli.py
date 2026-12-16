@@ -67,7 +67,9 @@ def ask_import_answer(
         return None
     if not interactive:
         raise ConsolidationCliError(
-            unanswered_message(memory).replace(
+            unanswered_message(memory)
+            .render("en")
+            .replace(
                 "pass the answer as consolidation",
                 "pass it as --consolidate off|suggest|auto",
             )

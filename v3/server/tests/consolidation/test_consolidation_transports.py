@@ -330,3 +330,29 @@ def test_setup_cannot_be_finished_without_an_answer(home: Path) -> None:
         assert client.get("/api/setup").json()["consolidation_unanswered"] == []
         assert client.put("/api/setup", json={"completed": True}).status_code == 200
     service.store.close()
+
+
+def test_dashboard_refusals_follow_the_requests_language(home: Path) -> None:
+    """Issue 718: what the dashboard shows of a refusal is in its language;
+    the MCP tools keep English (asserted above)."""
+    registry = VaultRegistry(home)
+    service = _service(home, registry, ScriptedRunner(_leave))
+    app = create_app(HubConfig(), home=home, vault_registry=registry, consolidation=service)
+    with TestClient(app) as client:
+
+        def detail(method: str, url: str, language: str, **kw: Any) -> str:
+            response = client.request(method, url, headers={"Accept-Language": language}, **kw)
+            assert response.status_code >= 400, response.text
+            return str(response.json()["detail"])
+
+        setup = detail("PUT", "/api/setup", "de", json={"completed": True})
+        assert "Die Einrichtung ist nicht fertig" in setup and "'work'" in setup
+        run = detail("POST", "/api/vaults/work/consolidation/run", "fr", json={})
+        assert "la consolidation n'est pas définie pour la mémoire 'work'" in run
+        assert "nessun consolidamento 'nope'" in detail("GET", "/api/consolidation/runs/nope", "it")
+        assert "no hay ninguna memoria llamada 'nope'" in detail(
+            "GET", "/api/vaults/nope/consolidation", "es"
+        )
+        unset = detail("PUT", "/api/vaults/work/consolidation", "en", json={"mode": "unset"})
+        assert "mode 'unset' cannot be chosen" in unset
+    service.store.close()

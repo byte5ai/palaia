@@ -21,6 +21,7 @@ from fastapi import APIRouter, HTTPException
 from .apply import UndoRefused
 from .models import ConsolidationSettings, RunRecord
 from .service import ConsolidationRefused, ConsolidationService, UnknownRun
+from .texts import TEXTS
 
 
 def build_consolidation_router(service: ConsolidationService) -> APIRouter:
@@ -28,7 +29,7 @@ def build_consolidation_router(service: ConsolidationService) -> APIRouter:
 
     def _known(vault: str) -> None:
         if vault not in set(service.vault_names()):
-            raise HTTPException(status_code=404, detail=f"there is no memory {vault!r}.")
+            raise HTTPException(status_code=404, detail=TEXTS("no_memory", vault=vault))
 
     @router.get("/api/vaults/{vault}/consolidation")
     async def get_status(vault: str) -> dict[str, Any]:

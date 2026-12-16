@@ -37,6 +37,7 @@ from typing import Any
 
 from ..curator.models import SessionResult
 from ..curator.session import SessionRequest, SessionRunner
+from ..i18n import Text
 from ..vault import Note, VaultEngine, VaultError
 from ..vault.links import iter_links
 from .apply import ApplyFailed, GroupChanged, PlanApplier, UndoRefused, attribution, now_iso
@@ -71,6 +72,7 @@ from .models import (
 from .ops import merged_body, moved_path
 from .prompt import build_prompt
 from .store import ConsolidationStore
+from .texts import TEXTS as _T
 
 logger = logging.getLogger("palaia_hub.consolidation.service")
 
@@ -108,23 +110,13 @@ class UnknownRun(LookupError):
     pass
 
 
-def unanswered_message(vault: str) -> str:
-    return (
-        f"the memory {vault!r} has no consolidation setting yet, and an import has to "
-        "ask first. Fix: ask the user whether palaia should tidy this memory up after "
-        "the import — 'off' (no), 'suggest' (proposals to approve) or 'auto' (tidy up "
-        "automatically; nothing is deleted, every change can be undone) — and pass the "
-        "answer as consolidation. Never answer for the user."
-    )
+def unanswered_message(vault: str) -> Text:
+    return _T.later("unanswered", vault=vault)
 
 
-def refused_message(vault: str, settings: ConsolidationSettings) -> str:
-    state = "not set" if settings.mode == "unset" else "off"
-    return (
-        f"consolidation is {state} for the memory {vault!r}, so nothing runs. Fix: choose "
-        "'suggest' or 'auto' in the memory's consolidation settings (dashboard: Memories › "
-        "Consolidation; CLI: palaia consolidate <memory> --mode suggest|auto)."
-    )
+def refused_message(vault: str, settings: ConsolidationSettings) -> Text:
+    key = "refused_unset" if settings.mode == "unset" else "refused_off"
+    return _T.later(key, vault=vault)
 
 
 class ConsolidationService:
@@ -175,16 +167,15 @@ class ConsolidationService:
 
     def update_settings(self, vault: str, settings: ConsolidationSettings) -> ConsolidationSettings:
         if settings.mode == "unset":
-            raise ValueError(
-                "mode 'unset' cannot be chosen; it only means nobody answered yet. "
-                "Fix: choose off, suggest or auto."
-            )
+            raise ValueError(_T.later("mode_unset"))
         options = {value for value, _label in self._runner_options()}
         if settings.runner is not None and options and settings.runner not in options:
             raise ValueError(
-                f"runner {settings.runner!r} is not available here. Fix: choose one of "
-                f"{', '.join(sorted(str(o) for o in options if o))}, or none for the model "
-                "chosen in Settings > Model."
+                _T.later(
+                    "runner_unavailable",
+                    runner=settings.runner,
+                    options=", ".join(sorted(str(o) for o in options if o)),
+                )
             )
         self.store.save_settings(vault, settings)
         return settings
@@ -197,7 +188,7 @@ class ConsolidationService:
         """The import's answer, validated; refuses an import into an unset
         memory without one (SPEC-702 "Asked at every migration/import")."""
         if answer is not None and answer not in ("off", "suggest", "auto"):
-            raise ValueError(f"consolidation must be off, suggest or auto, not {answer!r}.")
+            raise ValueError(_T.later("bad_answer", answer=answer))
         if answer is None and not self.store.settings(vault).answered:
             raise ConsolidationUnanswered(unanswered_message(vault))
         return answer  # type: ignore[return-value]
@@ -265,23 +256,20 @@ class ConsolidationService:
     def run_record(self, run_id: str) -> RunRecord:
         run = self.store.run(run_id)
         if run is None:
-            raise UnknownRun(f"there is no consolidation run {run_id!r}.")
+            raise UnknownRun(_T.later("no_run", run=run_id))
         return run
 
     # ------------------------------------------------------------------ runs
 
     def _check_runnable(self, vault: str, mode: str | None) -> ConsolidationSettings:
         if vault not in set(self._vault_names()):
-            raise LookupError(f"there is no memory {vault!r}.")
+            raise LookupError(_T.later("no_memory", vault=vault))
         settings = self.store.settings(vault)
         effective = mode or settings.mode
         if effective not in ("suggest", "auto"):
             raise ConsolidationRefused(refused_message(vault, settings))
         if self.is_running(vault):
-            raise ConsolidationRefused(
-                f"a consolidation run of {vault!r} is already running. Fix: wait for it to "
-                "finish; its journal shows the result."
-            )
+            raise ConsolidationRefused(_T.later("already_running", vault=vault))
         return settings
 
     async def start(self, vault: str, trigger: Trigger, *, mode: str | None = None) -> RunRecord:
@@ -741,20 +729,16 @@ class ConsolidationService:
         run = self.run_record(run_id)
         change = next((c for c in run.changes if c.index == index), None)
         if change is None:
-            raise UnknownRun(f"run {run_id!r} has no change {index + 1}.")
+            raise UnknownRun(_T.later("no_change", run=run_id, number=index + 1))
         if not change.undoable:
-            raise UndoRefused(
-                "a proposal is not a change to the memory; reject it in the review queue instead."
-            )
+            raise UndoRefused(_T.later("proposal_not_undoable"))
         engine = await self._engine_for(run.vault)
         await self._undo(engine, run, [change])
         return self.run_record(run_id)
 
     async def _undo(self, engine: VaultEngine, run: RunRecord, changes: list[ChangeRecord]) -> None:
         if self.is_running(run.vault):
-            raise UndoRefused(
-                "a consolidation run of this memory is running. Fix: undo once it finished."
-            )
+            raise UndoRefused(_T.later("undo_while_running"))
         await engine.refresh()
         await PlanApplier(engine, self.store).undo(changes)
         undone = [c for c in changes if c.undoable and not c.undone]

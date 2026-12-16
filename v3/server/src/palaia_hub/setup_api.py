@@ -66,25 +66,41 @@ _T = define_messages(
         "en": {
             "cannot_restart": "this hub cannot restart itself here. Fix: restart it "
             "where it runs (for the container: `docker restart palaia`).",
+            "consolidation_unanswered": "setup is not finished: nobody chose yet whether "
+            "palaia tidies up the memory {memories}. Fix: answer the step “When to tidy "
+            "up” (“Don't tidy up” is an answer too).",
         },
         "de": {
             "cannot_restart": "Dieser Hub kann sich hier nicht selbst neu starten. "
             "Lösung: starte ihn dort neu, wo er läuft (beim Container: `docker restart "
             "palaia`).",
+            "consolidation_unanswered": "Die Einrichtung ist nicht fertig: Für das "
+            "Gedächtnis {memories} hat noch niemand gewählt, ob palaia aufräumt. Lösung: "
+            "beantworte den Schritt „Wann aufräumen“ („Nicht aufräumen“ ist auch eine "
+            "Antwort).",
         },
         "es": {
             "cannot_restart": "Este hub no puede reiniciarse a sí mismo aquí. "
             "Solución: reinícialo donde se ejecuta (en el contenedor: `docker restart "
             "palaia`).",
+            "consolidation_unanswered": "La configuración no ha terminado: nadie ha elegido "
+            "aún si palaia ordena la memoria {memories}. Solución: responde el paso "
+            "«Cuándo ordenar» («No ordenar» también es una respuesta).",
         },
         "fr": {
             "cannot_restart": "Ce hub ne peut pas se redémarrer lui-même ici. Solution "
             ": redémarre-le là où il tourne (pour le conteneur : `docker restart "
             "palaia`).",
+            "consolidation_unanswered": "La configuration n'est pas terminée : personne "
+            "n'a encore choisi si palaia range la mémoire {memories}. Solution : réponds à "
+            "l'étape « Quand ranger » (« Ne pas ranger » est aussi une réponse).",
         },
         "it": {
             "cannot_restart": "Questo hub non può riavviarsi da solo qui. Soluzione: "
             "riavvialo dove gira (per il container: `docker restart palaia`).",
+            "consolidation_unanswered": "La configurazione non è finita: nessuno ha ancora "
+            "scelto se palaia riordina la memoria {memories}. Soluzione: rispondi al passo "
+            "«Quando riordinare» («Non riordinare» è anche una risposta).",
         },
     },
 )
@@ -370,10 +386,9 @@ def build_setup_router(
             if open_memories:
                 raise HTTPException(
                     status_code=409,
-                    detail=(
-                        "setup is not finished: nobody chose yet whether palaia tidies up "
-                        f"the memory {', '.join(repr(m) for m in open_memories)}. Fix: "
-                        'answer the tidy-up step ("don\'t tidy up" is an answer too).'
+                    detail=_T(
+                        "consolidation_unanswered",
+                        memories=", ".join(repr(m) for m in open_memories),
                     ),
                 )
 
