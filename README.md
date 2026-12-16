@@ -59,7 +59,10 @@ Think Home Assistant, for your AI tools.
 - **Filed by the AI you already pay for.** palaia files and tidies your memory with
   Claude Code, Codex, Antigravity or Grok Build signed in on your palaia server with
   your own plan, or with an API key and a monthly limit. It never sees those sign-ins
-  ([how](v3/site/docs/src/content/docs/ai-tools.md)).
+  ([how](v3/site/docs/src/content/docs/ai-tools.md)). Merging duplicates and filing
+  imported notes happens only once you said so for that memory, as suggestions you
+  approve or automatically, and every change can be undone
+  ([how](v3/site/docs/src/content/docs/tidy-up.md)).
 - **Set up a tool once, use it everywhere.** Install an add-on in palaia and every
   connected AI can use it. No more pasting the same configuration into five apps.
   palaia's own add-ons give them a real browser, signed in to your websites, which you
