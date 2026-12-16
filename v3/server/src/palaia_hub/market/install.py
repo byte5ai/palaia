@@ -863,6 +863,14 @@ def _installed_schema(
     return schema
 
 
+def _auth_env_of(secret_env: dict[str, str], upstream: UpstreamConfig | None) -> str | None:
+    """The setting whose secret ``upstream`` sends as its key (#844)."""
+    if upstream is None or upstream.auth is None:
+        return None
+    name = upstream.auth.secret_name
+    return next((env for env, secret in secret_env.items() if secret == name), None)
+
+
 def _remote_fingerprint(upstream: UpstreamConfig) -> str:
     """What a remote add-on's settings change touches in its server's
     configuration: its headers and the key it sends (#844)."""
@@ -1307,6 +1315,7 @@ class InstallService:
                 approved=plan.approved,
                 spec=fingerprint,
                 config_schema=entry.config_schema or {},
+                auth_env=_auth_env_of(plan.secret_env, plan.upstream),
             )
             # #994: what is about to be started is on disk first, so a
             # process end anywhere below is undone at the next start instead
@@ -2235,6 +2244,16 @@ class InstallService:
         """A remote add-on's plain settings are its server's headers; its
         first secret is the key it sends (see :func:`_plan_http`)."""
         key = record.upstream_key
+        if current.url != record.installed_ref:
+            # Its keys go only to the server approved at install: a server
+            # set up under this name since, or pointed elsewhere, gets none.
+            raise HTTPException(
+                status_code=409,
+                detail=f"{record.name!r} no longer connects to the address it was installed "
+                "with, so palaia does not send it the add-on's settings. Fix: uninstall it "
+                "and install it again.",
+            )
+        was_up = self.upstream_service.is_up(key)
         declared = _field_classes(schema)
         plain_envs = {name.upper() for name, kind in declared.items() if kind == "plain"}
         secret_envs = [name.upper() for name, kind in declared.items() if kind == "secret"]
@@ -2248,14 +2267,19 @@ class InstallService:
         }
         auth = current.auth
         ours = {name: env for env, name in record.secret_env.items()}
+        # The setting it sends as its key: the one recorded at install; for
+        # a record from before, the one it sends now, or, if it sends none
+        # and signs in with none, the first secret the form declares (as an
+        # install makes it). Only that setting is ever sent: cleared, the
+        # server gets no key, never another secret of the add-on.
+        auth_env = record.auth_env
+        if auth_env is None and auth is not None:
+            auth_env = ours.get(auth.secret_name)
+        if auth_env is None and auth is None and current.oauth is None and secret_envs:
+            auth_env = secret_envs[0]
         if auth is None or auth.secret_name in ours:
-            # The key it sends stays the same setting; once that is cleared,
-            # or if none was set, the first secret the form declares that
-            # holds a value.
-            auth_env = ours.get(auth.secret_name) if auth is not None else None
-            if auth_env not in change.secret_env:
-                auth_env = next((env for env in secret_envs if env in change.secret_env), None)
-            if auth_env is None:
+            # A key the owner set up on the server themselves stays.
+            if auth_env is None or auth_env not in change.secret_env:
                 auth = None
             elif auth is None:
                 auth = UpstreamAuthConfig(secret_name=change.secret_env[auth_env])
@@ -2280,6 +2304,7 @@ class InstallService:
             secret_env=change.secret_env,
             config_schema=schema,
             unused_secrets=tuple(change.dropped),
+            auth_env=auth_env,
         )
         self._claim(change.written, key)
         written: dict[str, str | None] = {}
@@ -2305,7 +2330,13 @@ class InstallService:
                 await self.dynamic_gateway.register_upstream(updated)
             except (UpstreamConflictError, ValidationError, ValueError) as exc:
                 raise MarketInstallError(_problems(exc)) from exc
-            await self.upstream_service.register(updated)
+            status = await self.upstream_service.register(updated)
+            if was_up and not status.up:
+                # A mistyped key: the server that answered before does not
+                # now, so the settings that worked stay (#844).
+                raise MarketInstallError(
+                    f"{record.name!r} does not answer with the new settings: {status.detail}"
+                )
             self._persist()
             await self.dynamic_gateway.refresh_upstreams([key])
             self.installed_store.put(new_record)
@@ -2347,18 +2378,26 @@ class InstallService:
         current: UpstreamConfig,
         written: dict[str, str | None],
     ) -> None:
-        """Put back the record, the server and the secrets the change wrote of
-        a remote add-on (best effort)."""
+        """Put back the server, the secrets the change wrote and the record of
+        a remote add-on (best effort).
+
+        The server first: until it is back, the record keeps the change open,
+        so a process end or a failure here leaves it for the next start to
+        settle against what ``config.yaml`` holds, and the secrets the new
+        settings use stay with them.
+        """
+        try:
+            await self._put_upstream_back(current, None)
+        except Exception:  # noqa: BLE001 - the original error is what matters
+            logger.exception("could not put back the server of %s", record.name)
+            return
+        if not self._restore_secrets(written):
+            return
         try:
             if self.installed_store.get(record.upstream_key) != record:
                 self.installed_store.put(record)
         except Exception:  # noqa: BLE001 - the original error is what matters
             logger.exception("could not put back the install record of %s", record.name)
-        try:
-            await self._put_upstream_back(current, None)
-        except Exception:  # noqa: BLE001 - the original error is what matters
-            logger.exception("could not put back the server of %s", record.name)
-        self._restore_secrets(written)
 
     async def _settings_changed(
         self, record: InstalledAddonRecord, change: SettingsChange

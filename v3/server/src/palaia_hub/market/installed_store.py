@@ -228,6 +228,10 @@ class InstalledAddonRecord:
     #: deleted right after the commit; a process end in between leaves them
     #: here, and the next start deletes them.
     unused_secrets: tuple[str, ...] = ()
+    #: The setting a remote add-on sends to its server as its key (#844):
+    #: the ENV name in ``secret_env`` its auth comes from. A settings change
+    #: puts only this setting there, never another of its secrets.
+    auth_env: str | None = None
 
     def to_json(self) -> dict[str, Any]:
         return {
@@ -248,6 +252,7 @@ class InstalledAddonRecord:
             "pending": None if self.pending is None else self.pending.to_json(),
             "config_schema": self.config_schema,
             "unused_secrets": list(self.unused_secrets),
+            "auth_env": self.auth_env,
         }
 
     @classmethod
@@ -280,6 +285,7 @@ class InstalledAddonRecord:
             pending=PendingChange.from_json(data.get("pending")),
             config_schema=_schema(data),
             unused_secrets=_list_of_names(data, "unused_secrets"),
+            auth_env=_text(data, "auth_env", optional=True),
         )
 
 

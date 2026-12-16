@@ -311,8 +311,9 @@ def test_a_settings_change_is_all_or_nothing_at_every_step(
     assert old[0] is not None and new[0] is not None and new[0][2] is False
     assert old[0][0] == new[0][0]  # the same version
     assert old[0][1] != new[0][1]  # with other settings
+    # The container that runs is the recorded one, and it runs (#1047).
     for state in (old, new):
-        assert state[1] == (state[0][0], state[0][1])
+        assert state[1] == (state[0][0], state[0][1], False)
         assert state[3] is not None and state[3][1] is True and state[4]
     assert list(dict(old[2]).values()) == [SECRET]
     assert list(dict(new[2]).values()) == [NEW_SECRET]
