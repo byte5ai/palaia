@@ -24,6 +24,8 @@ import json
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from ..i18n import define_messages
+
 Scope = dict[str, Any]
 Receive = Callable[[], Awaitable[dict[str, Any]]]
 Send = Callable[[dict[str, Any]], Awaitable[None]]
@@ -31,6 +33,50 @@ ASGIApp = Callable[[Scope, Receive, Send], Awaitable[None]]
 
 ENTRY_HEADER = b"x-palaia-entry"
 CLOUD_ENTRY = b"cloud"
+
+#: The refusals, in the language the request asks for (issue 718): a browser
+#: that opens the cloud address gets them in its own; an AI app sends no
+#: ``Accept-Language`` and gets English.
+_T = define_messages(
+    "modes.cloud_entry",
+    {
+        "en": {
+            "ai_only": "This address serves palaia's AI connection only.",
+            "cloud_off": (
+                "This palaia hub does not accept connections from the internet. Its owner can "
+                "turn on cloud access in the dashboard."
+            ),
+        },
+        "de": {
+            "ai_only": "Diese Adresse dient nur der KI-Verbindung von palaia.",
+            "cloud_off": (
+                "Dieser palaia-hub nimmt keine Verbindungen aus dem Internet an. Wem er gehört, "
+                "kann den Cloud-Zugang im Dashboard einschalten."
+            ),
+        },
+        "es": {
+            "ai_only": "Esta dirección solo sirve la conexión de IA de palaia.",
+            "cloud_off": (
+                "Este hub de palaia no acepta conexiones desde internet. Su propietario puede "
+                "activar el acceso en la nube en el panel."
+            ),
+        },
+        "fr": {
+            "ai_only": "Cette adresse ne sert que la connexion d'IA de palaia.",
+            "cloud_off": (
+                "Ce hub palaia n'accepte pas de connexions depuis internet. Son propriétaire "
+                "peut activer l'accès cloud dans le tableau de bord."
+            ),
+        },
+        "it": {
+            "ai_only": "Questo indirizzo serve solo la connessione di AI di palaia.",
+            "cloud_off": (
+                "Questo hub palaia non accetta connessioni da internet. Il suo proprietario "
+                "può attivare l'accesso cloud nella dashboard."
+            ),
+        },
+    },
+)
 
 #: What a cloud AI app needs: the MCP endpoints, their sign-in pages, the
 #: discovery documents, and the Telegram webhook; and what a device outside
@@ -76,17 +122,14 @@ class CloudEntryMiddleware:
             await send({"type": "websocket.close", "code": 4404})
             return
         if not _allowed(str(scope.get("path", ""))):
-            await _answer(
-                send, 404, "not_found", "This address serves palaia's AI connection only."
-            )
+            await _answer(send, 404, "not_found", _T("ai_only"))
             return
         if self.mode == "locked":
             await _answer(
                 send,
                 403,
                 "cloud_access_off",
-                "This palaia hub does not accept connections from the internet. Its owner "
-                "can turn on cloud access in the dashboard.",
+                _T("cloud_off"),
             )
             return
         await self.app(scope, receive, send)

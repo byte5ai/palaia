@@ -55,9 +55,84 @@ from urllib.parse import urlsplit
 
 from fastmcp.server.auth.ssrf import SSRFError, SSRFFetchError, ssrf_safe_fetch
 
+from ..i18n import define_messages
 from .errors import OAuthError
 
 logger = logging.getLogger("palaia_hub.oauth.cimd")
+
+#: What a person reads on the authorization error page (issue 718).
+_T = define_messages(
+    "oauth.cimd",
+    {
+        "en": {
+            "url_not_https": "a client-id metadata document URL must be https with no fragment.",
+            "fetch_unsafe": (
+                "the client-id metadata document could not be fetched safely (it must be a "
+                "publicly reachable https URL)."
+            ),
+            "not_json": "the client-id metadata document is not valid JSON.",
+            "redirect_mismatch": (
+                "the redirect_uri does not exactly match one this client registered."
+            ),
+        },
+        "de": {
+            "url_not_https": (
+                "Die URL eines Client-ID-Metadatendokuments muss https sein und darf kein "
+                "Fragment haben."
+            ),
+            "fetch_unsafe": (
+                "Das Client-ID-Metadatendokument ließ sich nicht sicher abrufen (es muss unter "
+                "einer öffentlich erreichbaren https-URL liegen)."
+            ),
+            "not_json": "Das Client-ID-Metadatendokument ist kein gültiges JSON.",
+            "redirect_mismatch": (
+                "Die redirect_uri stimmt mit keiner überein, die dieser Client registriert hat."
+            ),
+        },
+        "es": {
+            "url_not_https": (
+                "La URL de un documento de metadatos de client-id debe ser https y sin fragmento."
+            ),
+            "fetch_unsafe": (
+                "No se pudo obtener de forma segura el documento de metadatos de client-id "
+                "(debe estar en una URL https accesible públicamente)."
+            ),
+            "not_json": "El documento de metadatos de client-id no es JSON válido.",
+            "redirect_mismatch": (
+                "El redirect_uri no coincide exactamente con ninguno de los que registró este "
+                "cliente."
+            ),
+        },
+        "fr": {
+            "url_not_https": (
+                "L'URL d'un document de métadonnées client-id doit être en https, sans fragment."
+            ),
+            "fetch_unsafe": (
+                "Le document de métadonnées client-id n'a pas pu être récupéré en toute "
+                "sécurité (il doit se trouver à une URL https accessible publiquement)."
+            ),
+            "not_json": "Le document de métadonnées client-id n'est pas du JSON valide.",
+            "redirect_mismatch": (
+                "Le redirect_uri ne correspond exactement à aucun de ceux que ce client a "
+                "enregistrés."
+            ),
+        },
+        "it": {
+            "url_not_https": (
+                "L'URL di un documento di metadati client-id deve essere https, senza frammento."
+            ),
+            "fetch_unsafe": (
+                "Non è stato possibile recuperare in modo sicuro il documento di metadati "
+                "client-id (deve trovarsi a un URL https raggiungibile pubblicamente)."
+            ),
+            "not_json": "Il documento di metadati client-id non è un JSON valido.",
+            "redirect_mismatch": (
+                "Il redirect_uri non corrisponde esattamente a nessuno di quelli registrati da "
+                "questo client."
+            ),
+        },
+    },
+)
 
 #: Cap on the metadata document body. A client description is a few hundred
 #: bytes; anything larger is either a mistake or an attempt to make the hub
@@ -334,10 +409,7 @@ class CimdFetcher:
                 otherwise use the hub as a reflector for arbitrary content.
         """
         if not is_cimd_client_id(client_id):
-            raise OAuthError(
-                "invalid_client_metadata",
-                "a client-id metadata document URL must be https with no fragment.",
-            )
+            raise OAuthError("invalid_client_metadata", _T.later("url_not_https"))
         try:
             body = await ssrf_safe_fetch(
                 client_id,
@@ -347,18 +419,11 @@ class CimdFetcher:
             )
         except (SSRFError, SSRFFetchError) as exc:
             logger.info("refused to fetch client-id metadata document: %s", type(exc).__name__)
-            raise OAuthError(
-                "invalid_client_metadata",
-                "the client-id metadata document could not be fetched safely (it "
-                "must be a publicly reachable https URL).",
-            ) from exc
+            raise OAuthError("invalid_client_metadata", _T.later("fetch_unsafe")) from exc
         try:
             document = json.loads(body)
         except json.JSONDecodeError as exc:
-            raise OAuthError(
-                "invalid_client_metadata",
-                "the client-id metadata document is not valid JSON.",
-            ) from exc
+            raise OAuthError("invalid_client_metadata", _T.later("not_json")) from exc
         return validate_metadata(document, expected_client_id=client_id)
 
 
@@ -418,10 +483,7 @@ def match_redirect_uri(registered: Sequence[str], presented: str) -> str:
         return presented
     if _matches_loopback_port_variant(registered, presented):
         return presented
-    raise OAuthError(
-        "invalid_redirect_uri",
-        "the redirect_uri does not exactly match one this client registered.",
-    )
+    raise OAuthError("invalid_redirect_uri", _T.later("redirect_mismatch"))
 
 
 def _matches_loopback_port_variant(registered: Sequence[str], presented: str) -> bool:

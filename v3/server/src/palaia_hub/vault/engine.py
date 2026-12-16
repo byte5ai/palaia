@@ -45,6 +45,7 @@ from .atomic import (
     sweep_temp_files,
 )
 from .errors import (
+    _T,
     AmbiguousReferenceError,
     ChecksumConflictError,
     GitError,
@@ -386,9 +387,7 @@ class VaultEngine:
         rewritten — it stays the truth.
         """
         if expires is not None and not ephemeral:
-            raise VaultConfigError(
-                "only an ephemeral vault can expire. Fix: pass ephemeral=True, or drop expires."
-            )
+            raise VaultConfigError(_T("expire_needs_ephemeral"))
         lifecycle = _Lifecycle(ephemeral=ephemeral, expires=expires)
         async with self._lock:
             info = await asyncio.to_thread(self._open_sync, purpose, create, attribution, lifecycle)
@@ -682,27 +681,20 @@ class VaultEngine:
             candidate = candidate[len(MEMORY_SCHEME) :]
         candidate = candidate.replace("\\", "/").lstrip("/")
         if not candidate:
-            raise InvalidPathError(
-                "empty path. Fix: pass a vault-relative path like 'projects/api.md'."
-            )
+            raise InvalidPathError(_T("empty_path"))
         parts: list[str] = []
         for part in candidate.split("/"):
             if part in ("", "."):
                 continue
             if part == "..":
-                raise InvalidPathError(
-                    f"path {raw!r} escapes the vault root. Fix: use a path inside the vault."
-                )
+                raise InvalidPathError(_T("path_escapes", raw=raw))
             parts.append(part)
         # At any depth, not only the first segment (issue #398): the walk
         # skips these directories wherever they are, so a note written into
         # one would be committed but never catalogued or indexed.
         private = next((part for part in parts if part in IGNORED_DIRS), None)
         if private is not None:
-            raise InvalidPathError(
-                f"path {raw!r} points at engine-private or VCS storage ({private}). "
-                f"Fix: write vault content outside {private}."
-            )
+            raise InvalidPathError(_T("path_private", raw=raw, private=private))
         relative = "/".join(parts)
         if not relative.endswith(NOTE_SUFFIX):
             relative += NOTE_SUFFIX
@@ -732,10 +724,7 @@ class VaultEngine:
         """
         linked = self._linked_part(relative)
         if linked is not None:
-            raise InvalidPathError(
-                f"path {relative!r} goes through the symbolic link {linked!r}, which can "
-                f"lead outside the vault. Fix: use a real folder inside the vault."
-            )
+            raise InvalidPathError(_T("path_symlink", relative=relative, linked=linked))
         return self.root / relative
 
     def resolve(self, reference: str) -> CatalogEntry:
@@ -750,7 +739,7 @@ class VaultEngine:
             candidate = candidate[len(MEMORY_SCHEME) :]
         candidate = candidate.lstrip("/")
         if not candidate:
-            raise NoteNotFoundError("empty reference. Fix: pass a permalink, title or path.")
+            raise NoteNotFoundError(_T("empty_reference"))
 
         entry = self._resolve_candidate(candidate)
         if entry is not None:
@@ -761,11 +750,7 @@ class VaultEngine:
             entry = self._resolve_candidate(candidate[len(prefix) :])
             if entry is not None:
                 return entry
-        raise NoteNotFoundError(
-            f"no note in vault {self.name!r} matches {reference!r}. "
-            f"Fix: check the permalink, title or path (resolution order: permalink, "
-            f"alias, title, path suffix)."
-        )
+        raise NoteNotFoundError(_T("no_note_matches", name=self.name, reference=reference))
 
     def _resolve_candidate(self, candidate: str) -> CatalogEntry | None:
         # One snapshot for the whole lookup: tables and entries agree with
@@ -780,8 +765,12 @@ class VaultEngine:
             if titles:
                 if len(titles) > 1:
                     raise AmbiguousReferenceError(
-                        f"title {candidate!r} matches {len(titles)} notes "
-                        f"({', '.join(sorted(titles))}). Fix: reference the permalink instead."
+                        _T(
+                            "ambiguous_title",
+                            candidate=candidate,
+                            count=len(titles),
+                            matches=", ".join(sorted(titles)),
+                        )
                     )
                 path = titles[0]
         if path is None:
@@ -801,8 +790,12 @@ class VaultEngine:
         ]
         if len(matches) > 1:
             raise AmbiguousReferenceError(
-                f"path suffix {candidate!r} matches {len(matches)} notes "
-                f"({', '.join(sorted(matches))}). Fix: use the full path or the permalink."
+                _T(
+                    "ambiguous_path",
+                    candidate=candidate,
+                    count=len(matches),
+                    matches=", ".join(sorted(matches)),
+                )
             )
         return matches[0] if matches else None
 
@@ -862,15 +855,10 @@ class VaultEngine:
         if any(part in IGNORED_DIRS for part in segments):
             # Issue #398: the children filter below hid these directories,
             # but listing one *as the base* still exposed its contents.
-            raise NoteNotFoundError(
-                f"directory {relative!r} is engine-private or VCS storage, not vault content."
-            )
+            raise NoteNotFoundError(_T("directory_private", relative=relative))
         base = self.root if not segments else self._note_file("/".join(segments))
         if not base.exists() or not base.is_dir():
-            raise NoteNotFoundError(
-                f"directory {relative!r} does not exist in vault {self.name!r}. "
-                f"Fix: check the path, or create a note in it (parents are created)."
-            )
+            raise NoteNotFoundError(_T("directory_missing", relative=relative, name=self.name))
         catalog = self._snapshot.entries
         entries: list[DirEntry] = []
         for child in sorted(base.iterdir()):
@@ -1109,10 +1097,7 @@ class VaultEngine:
             )
         if expected_checksum is not None:
             if existing is None:
-                raise NoteNotFoundError(
-                    f"note {relative!r} does not exist, so it cannot be edited. "
-                    f"Fix: use write_note() to create it."
-                )
+                raise NoteNotFoundError(_T("edit_missing", relative=relative))
             if existing.checksum != expected_checksum:
                 raise ChecksumConflictError(
                     f"note {relative!r} changed since you read it "
@@ -1470,10 +1455,7 @@ class VaultEngine:
     ) -> tuple[WriteResult, list[ChangeEvent]]:
         target = self._note_file(relative)
         if not target.exists():
-            raise NoteNotFoundError(
-                f"note {relative!r} does not exist in vault {self.name!r}. "
-                f"Fix: nothing to delete — refresh the catalog with engine.refresh()."
-            )
+            raise NoteNotFoundError(_T("delete_missing", relative=relative, name=self.name))
         entry = self._entries.get(relative)
         self._sweep_external_edits()
         durable_unlink(target)

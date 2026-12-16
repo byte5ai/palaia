@@ -20,6 +20,7 @@ from pydantic import BaseModel, ConfigDict
 from ..admin_session import owner_account_exists
 from ..config import HubConfig, config_file_path, load_config
 from ..events import EventBus, publish_event
+from ..i18n import define_messages
 from ..vault import VaultRegistry
 from .audit import ModeAuditLog
 from .detect import detect_tunnels
@@ -28,6 +29,77 @@ from .patch import patch_config_values
 from .policy import ModeChangeError, build_candidate_config
 from .selftest import SelfTestCode, SelfTestResult, check_public_url
 from .tunnel import cloudflared_guidance, default_local_port, tailscale_guidance
+
+_T = define_messages(
+    "modes.api",
+    {
+        "en": {
+            "first_memory": "Create your first memory before turning on sign-in. The "
+            "sign-in server gives AI apps access to a memory, and this hub has none "
+            "yet.",
+            "open_needs_sign_in": "Fully public also needs a way for you to sign in to "
+            "this dashboard — it would otherwise be reachable from the internet by "
+            "anyone. Fix: set your own password (the dashboard's first-run setup, or "
+            "`palaia oauth set-password`) or connect a sign-in provider, and turn the "
+            "sign-in server on with a public address for it; then choose fully public "
+            "again.",
+        },
+        "de": {
+            "first_memory": "Leg dein erstes Gedächtnis an, bevor du die Anmeldung "
+            "einschaltest. Der Anmelde-Server gibt KI-Apps Zugriff auf ein Gedächtnis, "
+            "und dieser Hub hat noch keines.",
+            "open_needs_sign_in": "Ganz öffentlich braucht auch einen Weg, dass du "
+            "dich an diesem Dashboard anmeldest — sonst könnte es jeder aus dem "
+            "Internet erreichen. Lösung: setz dein eigenes Passwort (in der "
+            "Ersteinrichtung des Dashboards oder mit `palaia oauth set-password`) oder "
+            "verbinde einen Anmelde-Anbieter und schalte den Anmelde-Server mit einer "
+            "öffentlichen Adresse ein; wähl dann noch einmal „ganz öffentlich“.",
+        },
+        "es": {
+            "first_memory": "Crea tu primera memoria antes de activar el inicio de "
+            "sesión. El servidor de inicio de sesión da a las apps de IA acceso a una "
+            "memoria, y este hub aún no tiene ninguna.",
+            "open_needs_sign_in": "Totalmente público también necesita una forma de "
+            "que inicies sesión en este panel — si no, cualquiera podría alcanzarlo "
+            "desde internet. Solución: fija tu propia contraseña (en la configuración "
+            "inicial del panel o con `palaia oauth set-password`) o conecta un "
+            "proveedor de inicio de sesión, y activa el servidor de inicio de sesión "
+            "con una dirección pública; luego elige de nuevo totalmente público.",
+        },
+        "fr": {
+            "first_memory": "Crée ta première mémoire avant d'activer la connexion. Le "
+            "serveur de connexion donne aux apps d'IA l'accès à une mémoire, et ce hub "
+            "n'en a pas encore.",
+            "open_needs_sign_in": "Entièrement public exige aussi un moyen de te "
+            "connecter à ce tableau de bord — sinon n'importe qui pourrait y accéder "
+            "depuis Internet. Solution : définis ton propre mot de passe (dans la "
+            "configuration initiale du tableau de bord ou avec `palaia oauth "
+            "set-password`) ou connecte un fournisseur de connexion, et active le "
+            "serveur de connexion avec une adresse publique ; choisis ensuite de "
+            "nouveau entièrement public.",
+        },
+        "it": {
+            "first_memory": "Crea la tua prima memoria prima di attivare l'accesso. Il "
+            "server di accesso dà alle app di AI l'accesso a una memoria, e questo hub "
+            "non ne ha ancora nessuna.",
+            "open_needs_sign_in": "Completamente pubblico richiede anche un modo per "
+            "accedere a questo dashboard — altrimenti chiunque potrebbe raggiungerlo "
+            "da internet. Soluzione: imposta la tua password (nella configurazione "
+            "iniziale del dashboard o con `palaia oauth set-password`) oppure collega "
+            "un provider di accesso, e attiva il server di accesso con un indirizzo "
+            "pubblico; poi scegli di nuovo completamente pubblico.",
+        },
+    },
+)
+
+
+class _Refusal(ModeChangeError):
+    """A refused mode change: said in the request's language, audited in English."""
+
+    def __init__(self, key: str) -> None:
+        super().__init__(_T(key))
+        self.english = _T.text(key, locale="en")
+
 
 if TYPE_CHECKING:
     from ..oauth import OAuthStore
@@ -364,28 +436,17 @@ def build_modes_router(
                 and not current.oauth.enabled
                 and _serves_no_profile(candidate, home=home)
             ):
-                raise ModeChangeError(
-                    "Create your first memory before turning on sign-in. The sign-in "
-                    "server gives AI apps access to a memory, and this hub has none yet."
-                )
+                raise _Refusal("first_memory")
             if candidate.mode == "open" and not _sign_in_configured(
                 candidate, home=home, oauth_store=oauth_store
             ):
-                raise ModeChangeError(
-                    "Fully public also needs a way for you to sign in to this "
-                    "dashboard — it would otherwise be reachable from the "
-                    "internet by anyone. Fix: set your own password (the "
-                    "dashboard's first-run setup, or `palaia oauth set-password`) "
-                    "or connect a sign-in "
-                    "provider, and turn the sign-in server on with a public "
-                    "address for it; then choose fully public again."
-                )
+                raise _Refusal("open_needs_sign_in")
         except ModeChangeError as exc:
             audit.record(
                 from_mode=current.mode,
                 to_mode=target_mode,
                 accepted=False,
-                reason=str(exc),
+                reason=getattr(exc, "english", str(exc)),
                 changed_keys=tuple(updates),
             )
             raise HTTPException(status_code=400, detail=str(exc)) from exc

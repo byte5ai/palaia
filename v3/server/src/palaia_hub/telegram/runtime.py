@@ -50,6 +50,7 @@ from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Any
 
+from ..i18n import Text
 from .api import BotApi, summary_line
 from .models import BotCheck, TelegramError, TelegramSettings
 from .poller import LongPoller
@@ -153,7 +154,12 @@ class TelegramRuntime:
         try:
             me = await self.service.check_bot(key)
         except TelegramError as exc:
-            result = BotCheck(ok=False, checked_at=float(self._now()), error=summary_line(str(exc)))
+            message = exc.message
+            result = BotCheck.failed(
+                checked_at=float(self._now()),
+                error=summary_line(message.render("en") if isinstance(message, Text) else message),
+                text=message if isinstance(message, Text) else None,
+            )
         else:
             username = me.get("username")
             result = BotCheck(

@@ -370,3 +370,15 @@ async def test_an_unknown_or_switched_off_bot_is_a_404(
     assert response.status_code == 404
     assert "is available" in response.json()["detail"]
     assert api.get_me_calls == 0
+
+
+async def test_an_unknown_bot_is_refused_in_the_requests_language(app: FastAPI) -> None:
+    from palaia_hub.i18n import LocaleMiddleware
+
+    transport = httpx.ASGITransport(app=LocaleMiddleware(app))
+    async with httpx.AsyncClient(transport=transport, base_url="http://hub") as client:
+        response = await client.post(
+            "/api/telegram/bots/nope/check", headers={"Accept-Language": "de"}
+        )
+    assert response.status_code == 404
+    assert response.json()["detail"].startswith("Es ist kein Telegram-Bot namens 'nope' verfügbar.")

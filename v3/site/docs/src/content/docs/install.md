@@ -99,10 +99,11 @@ browser at the same address, it continues at the first step that is still
 open. See [Connect your AI](/connect/) for
 every app.
 
-Setup shows German or English, whichever your browser prefers (English for
-any other language). So do **Add-ons**, importing memories, the update
-notice and the Settings pages **Devices**, **Model**, **Updates** and
-**AI tools**; the rest of the dashboard is in English for now.
+palaia speaks English, German, Spanish, French and Italian: the setup
+page, setup, the whole dashboard and palaia's own sign-in pages follow the
+language your browser prefers, English for any other language. To see
+palaia in another of these languages, put it first in your browser's
+language settings and reload the page.
 
 Installing on a Linux server instead? [Get palaia running](/onboarding/)
 has the one command that also sets up Docker and Tailscale.
@@ -216,7 +217,8 @@ palaia running](/onboarding/) secures the server the same way by default;
 When the server is not on your tailnet yet, the installer opens the same
 one-time setup page as a new cloud server, at
 `http://<server-address>:8420/`, and prints its address and code. That
-page shows German or English, whichever your browser prefers.
+page speaks English, German, Spanish, French or Italian, whichever your
+browser prefers.
 
 ### Check first
 

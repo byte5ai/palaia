@@ -31,7 +31,67 @@ import os
 from dataclasses import dataclass
 from typing import Literal
 
+from ..i18n import define_messages
 from .cloud_entry import CLOUD_ENTRY_PREFIXES
+
+_T = define_messages(
+    "modes.tunnel",
+    {
+        "en": {
+            "scope_open": "the whole hub, including the dashboard",
+            "scope_cloud": "only palaia's AI connection (the dashboard and its API "
+            "answer 404 there)",
+            "tailscale_note": "Makes {scope} reachable at https://{hostname}/. If "
+            "Tailscale prints a link, open it and allow Funnel for your tailnet, then "
+            "run the command again. 'tailscale funnel status' shows what is shared.",
+            "cloudflared_note": "Makes {scope} reachable at https://{hostname}/ once "
+            "DNS and the tunnel are up.",
+        },
+        "de": {
+            "scope_open": "den ganzen Hub samt Dashboard",
+            "scope_cloud": "nur die KI-Verbindung von palaia (Dashboard und API "
+            "antworten dort mit 404)",
+            "tailscale_note": "Macht {scope} unter https://{hostname}/ erreichbar. "
+            "Wenn Tailscale einen Link ausgibt, öffne ihn, erlaube Funnel für dein "
+            "Tailnet und führ den Befehl dann noch einmal aus. 'tailscale funnel "
+            "status' zeigt, was freigegeben ist.",
+            "cloudflared_note": "Macht {scope} unter https://{hostname}/ erreichbar, "
+            "sobald DNS und der Tunnel laufen.",
+        },
+        "es": {
+            "scope_open": "todo el hub, incluido el panel",
+            "scope_cloud": "solo la conexión de IA de palaia (el panel y su API responden 404 ahí)",
+            "tailscale_note": "Hace que {scope} sea accesible en https://{hostname}/. "
+            "Si Tailscale muestra un enlace, ábrelo y permite Funnel para tu tailnet; "
+            "luego ejecuta el comando otra vez. 'tailscale funnel status' muestra lo "
+            "que se comparte.",
+            "cloudflared_note": "Hace que {scope} sea accesible en https://{hostname}/ "
+            "cuando el DNS y el túnel estén en marcha.",
+        },
+        "fr": {
+            "scope_open": "tout le hub, tableau de bord compris",
+            "scope_cloud": "uniquement la connexion d'IA de palaia (le tableau de bord "
+            "et son API y répondent 404)",
+            "tailscale_note": "Rend {scope} joignable à https://{hostname}/. Si "
+            "Tailscale affiche un lien, ouvre-le et autorise Funnel pour ton tailnet, "
+            "puis relance la commande. 'tailscale funnel status' montre ce qui est "
+            "partagé.",
+            "cloudflared_note": "Rend {scope} joignable à https://{hostname}/ une fois "
+            "le DNS et le tunnel en place.",
+        },
+        "it": {
+            "scope_open": "tutto l'hub, dashboard compreso",
+            "scope_cloud": "solo la connessione AI di palaia (il dashboard e la sua "
+            "API rispondono 404 lì)",
+            "tailscale_note": "Rende {scope} raggiungibile su https://{hostname}/. Se "
+            "Tailscale stampa un link, aprilo e consenti Funnel per il tuo tailnet, "
+            "poi esegui di nuovo il comando. 'tailscale funnel status' mostra cosa è "
+            "condiviso.",
+            "cloudflared_note": "Rende {scope} raggiungibile su https://{hostname}/ "
+            "quando DNS e tunnel sono attivi.",
+        },
+    },
+)
 
 TunnelMode = Literal["cloud", "open"]
 
@@ -61,8 +121,8 @@ def default_local_port(mode: TunnelMode) -> int:
 
 def _scope(mode: TunnelMode) -> str:
     if mode != "cloud":
-        return "the whole hub, including the dashboard"
-    return "only palaia's AI connection (the dashboard and its API answer 404 there)"
+        return _T("scope_open")
+    return _T("scope_cloud")
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,11 +151,7 @@ def tailscale_guidance(
         label="Tailscale Funnel",
         config="",
         commands=(f"sudo tailscale funnel --bg {target}",),
-        note=(
-            f"Makes {_scope(mode)} reachable at https://{hostname}/. If Tailscale prints a "
-            f"link, open it and allow Funnel for your tailnet, then run the command again. "
-            f"'tailscale funnel status' shows what is shared."
-        ),
+        note=_T("tailscale_note", scope=_scope(mode), hostname=hostname),
     )
 
 
@@ -124,9 +180,7 @@ def cloudflared_guidance(
             "cloudflared tunnel route dns palaia " + hostname,
             "cloudflared tunnel run --config config.yml palaia",
         ),
-        note=(
-            f"Makes {_scope(mode)} reachable at https://{hostname}/ once DNS and the tunnel are up."
-        ),
+        note=_T("cloudflared_note", scope=_scope(mode), hostname=hostname),
     )
 
 
