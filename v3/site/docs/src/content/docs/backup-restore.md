@@ -72,6 +72,11 @@ server. A copy of such a file is useless to anyone without the password.
   backups only; the ones made before still need the old password.
 - palaia asks for a backup password before it keeps keys for other
   services, because those keys are in every backup.
+- A folder named `.palaia-restore-old-…` in palaia's data holds the files
+  from before a restore that failed in an earlier version. Backups include
+  it. If it holds keys for other services, palaia writes no backup until
+  you set a backup password, or move back what you need from that folder
+  and delete it.
 
 On a server whose dashboard has no sign-in, `palaia backup-password` sets it
 in the terminal (`--change` to change it, `--forgot` to replace a lost one;

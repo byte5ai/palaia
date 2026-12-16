@@ -91,6 +91,11 @@ _T = define_messages(
     "backup_crypto",
     {
         "en": {
+            "kept_folder": "{path} holds credentials or sign-ins to outside servers: an "
+            "earlier restore kept the files from before it there. palaia will not write a "
+            "backup without a password that would carry them unencrypted. Fix: set a backup "
+            "password in the dashboard (Settings › Backups), or move back from that folder "
+            "what you need and delete it.",
             "no_lock_plain": "palaia could not open {lock} ({reason}), which keeps a backup "
             "without a password apart from setting one. Fix: make the hub folder writable for "
             "the user palaia runs as.",
@@ -122,6 +127,12 @@ _T = define_messages(
             "before keep needing the password they were written with.",
         },
         "de": {
+            "kept_folder": "{path} enthält Zugangsdaten oder Anmeldungen bei fremden "
+            "Servern: Eine frühere Wiederherstellung hat dort die Dateien von vor ihr "
+            "aufbewahrt. palaia schreibt kein Backup ohne Passwort, das sie unverschlüsselt "
+            "enthielte. Lösung: setz im Dashboard (Einstellungen › Backups) ein "
+            "Backup-Passwort oder hol dir aus diesem Ordner zurück, was du brauchst, und "
+            "lösch ihn dann.",
             "no_lock_plain": "palaia konnte {lock} nicht öffnen ({reason}). Diese Datei hält "
             "ein Backup ohne Passwort vom Setzen eines Passworts fern. Lösung: mach den "
             "Hub-Ordner für den Benutzer beschreibbar, unter dem palaia läuft.",
@@ -156,6 +167,11 @@ _T = define_messages(
             "mit dem sie geschrieben wurden.",
         },
         "es": {
+            "kept_folder": "{path} contiene credenciales o inicios de sesión en servidores "
+            "externos: una restauración anterior guardó allí los archivos de antes. palaia no "
+            "escribirá una copia sin contraseña que los llevaría sin cifrar. Solución: fija "
+            "una contraseña en el panel (Ajustes › Copias de seguridad) o recupera de esa "
+            "carpeta lo que necesites y bórrala.",
             "no_lock_plain": "palaia no pudo abrir {lock} ({reason}), que mantiene una copia "
             "sin contraseña separada de la fijación de una contraseña. Solución: haz que la "
             "carpeta del hub sea escribible para el usuario con el que corre palaia.",
@@ -190,6 +206,12 @@ _T = define_messages(
             "las copias anteriores siguen necesitando la contraseña con la que se escribieron.",
         },
         "fr": {
+            "kept_folder": "{path} contient des identifiants ou des connexions vers des "
+            "serveurs extérieurs : une restauration antérieure y a gardé les fichiers d'avant. "
+            "palaia n'écrira pas de sauvegarde sans mot de passe qui les contiendrait en "
+            "clair. Solution : définis un mot de passe de sauvegarde dans le tableau de bord "
+            "(Réglages › Sauvegardes), ou récupère dans ce dossier ce dont tu as besoin, puis "
+            "supprime-le.",
             "no_lock_plain": "palaia n'a pas pu ouvrir {lock} ({reason}), qui tient une "
             "sauvegarde sans mot de passe à l'écart de la définition d'un mot de passe. "
             "Solution : rends le dossier du hub accessible en écriture à l'utilisateur sous "
@@ -226,6 +248,11 @@ _T = define_messages(
             "continuent d'exiger le mot de passe avec lequel elles ont été écrites.",
         },
         "it": {
+            "kept_folder": "{path} contiene credenziali o accessi a server esterni: un "
+            "ripristino precedente vi ha conservato i file di prima. palaia non scrive un "
+            "backup senza password che li conterrebbe in chiaro. Soluzione: imposta una "
+            "password dei backup nel dashboard (Impostazioni › Backup) oppure recupera da "
+            "quella cartella ciò che ti serve e poi cancellala.",
             "no_lock_plain": "palaia non ha potuto aprire {lock} ({reason}), che tiene un "
             "backup senza password separato dall'impostazione di una password. Soluzione: "
             "rendi la cartella dell'hub scrivibile per l'utente con cui gira palaia.",
@@ -376,7 +403,8 @@ def credentials_stored(home: Path) -> bool:
     """Whether this hub stores credentials, read from the credential store
     itself (SPEC-705): a credential's shape in ``credentials.sqlite3``, a
     credential's value in the secret store, or a sign-in to an outside server
-    kept there (SPEC-706: tokens, client secret). Once one exists every archive
+    kept there (SPEC-706: tokens, client secret), in the hub itself or in a
+    folder an earlier restore kept in it. Once one exists every archive
     must be encrypted, whatever happened to the key file. Anything that
     cannot be read counts as "stored", so a damaged file never lets a plain
     archive through.
@@ -384,14 +412,23 @@ def credentials_stored(home: Path) -> bool:
     The reading itself is :func:`palaia_hub.backup_check.credentials_stored`,
     the one the installer runs before a fresh start writes a backup.
     """
+    return bool(_credential_holders(home))
+
+
+def _credential_holders(home: Path) -> list[Path]:
+    """:func:`palaia_hub.backup_check.credential_holders`, with the
+    databases it opened narrowed to the owner again."""
     from .credentials.store import DB_NAME  # noqa: PLC0415 - the package imports this module
 
+    holders: list[Path] = []
     try:
-        return backup_check.credentials_stored(home)
+        holders = backup_check.credential_holders(home)
     finally:
-        for name in (SECRETS_DB_NAME, DB_NAME):
-            if (home / name).exists():
-                harden_sqlite_database(home / name)
+        for folder in dict.fromkeys([home, *holders]):
+            for name in (SECRETS_DB_NAME, DB_NAME):
+                if (folder / name).is_file():
+                    harden_sqlite_database(folder / name)
+    return holders
 
 
 def plain_archive_refusal(home: Path) -> str | None:
@@ -399,7 +436,11 @@ def plain_archive_refusal(home: Path) -> str | None:
     ``None`` when it may be."""
     if password_is_set(home):
         return _T("password_set_meanwhile")
-    if credentials_stored(home):
+    holders = _credential_holders(home)
+    kept = [folder for folder in holders if folder != home]
+    if kept and home not in holders:
+        return _T("kept_folder", path=kept[0])
+    if holders:
         return _T("key_missing", path=key_file_path(home))
     return None
 
