@@ -97,6 +97,9 @@ capability a user would notice.
 
 ### Install and update
 
+- **Updating a compose install works on Windows again.** The dashboard
+  shows a command for PowerShell next to the usual one: it makes the same
+  check before the download, without the `awk` that Windows lacks.
 - **The Raspberry Pi card image is marked experimental.** It has never been
   started on a real Pi, so the install guide, the setup page and the setup
   assistant now recommend 64-bit Raspberry Pi OS with Docker on a Pi, and
