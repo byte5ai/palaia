@@ -301,6 +301,10 @@ _T = define_messages(
                 "palaia could not save the update ({reason}). Fix: make room on the server's "
                 "disk, then try again."
             ),
+            "not_saved_settings": (
+                "palaia could not save the settings ({reason}). Fix: make room on the server's "
+                "disk, then try again."
+            ),
             "held_back": (
                 "The add-on {name!r} runs a version or settings palaia did not approve, "
                 "so palaia does not connect it. Fix: update it in Add-ons, or uninstall it and "
@@ -443,6 +447,10 @@ _T = define_messages(
                 "palaia konnte das Update nicht speichern ({reason}). Schaffe Platz auf der "
                 "Festplatte des Servers und versuch es noch einmal."
             ),
+            "not_saved_settings": (
+                "palaia konnte die Einstellungen nicht speichern ({reason}). Schaffe Platz auf "
+                "der Festplatte des Servers und versuch es noch einmal."
+            ),
             "held_back": (
                 "Das Add-on {name!r} läuft in einer Version oder mit Einstellungen, die palaia "
                 "nicht freigegeben hat, deshalb verbindet palaia es nicht. Aktualisiere es "
@@ -576,6 +584,10 @@ _T = define_messages(
             ),
             "not_saved_update": (
                 "palaia no pudo guardar la actualización ({reason}). Libera espacio en el "
+                "disco del servidor y vuelve a intentarlo."
+            ),
+            "not_saved_settings": (
+                "palaia no pudo guardar los ajustes ({reason}). Libera espacio en el "
                 "disco del servidor y vuelve a intentarlo."
             ),
             "held_back": (
@@ -713,6 +725,10 @@ _T = define_messages(
             ),
             "not_saved_update": (
                 "palaia n'a pas pu enregistrer la mise à jour ({reason}). Libère de la place "
+                "sur le disque du serveur, puis réessaie."
+            ),
+            "not_saved_settings": (
+                "palaia n'a pas pu enregistrer les réglages ({reason}). Libère de la place "
                 "sur le disque du serveur, puis réessaie."
             ),
             "held_back": (
@@ -853,6 +869,10 @@ _T = define_messages(
             ),
             "not_saved_update": (
                 "palaia non è riuscito a salvare l'aggiornamento ({reason}). Libera spazio sul "
+                "disco del server, poi riprova."
+            ),
+            "not_saved_settings": (
+                "palaia non è riuscito a salvare le impostazioni ({reason}). Libera spazio sul "
                 "disco del server, poi riprova."
             ),
             "held_back": (
@@ -1568,7 +1588,7 @@ class _InstallSteps:
 _STORAGE_ERRORS = (OSError, sqlite3.Error, StateError)
 
 
-def _not_saved(exc: BaseException, what: str) -> str:
+def _not_saved(exc: BaseException, what: Literal["install", "update", "settings"]) -> str:
     """The owner's message for a write that failed (a full disk, mostly)."""
     reason = (exc.strerror if isinstance(exc, OSError) else None) or str(exc) or type(exc).__name__
     return _T(f"not_saved_{what}", reason=reason)

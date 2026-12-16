@@ -57,16 +57,19 @@ def pick_locale(accept_language: str | None) -> Locale:
     """The language for an ``Accept-Language`` header.
 
     The supported language the header weighs highest, by its primary subtag
-    (``de-AT`` is German); at equal weight the one named first. English when
-    the header is missing or names none of them. The same rule as the setup
-    page's ``pick_language`` and, for the lists browsers send, the
-    dashboard's ``pickLocale``.
+    (``de-AT`` is German); at equal weight the one named first. A ``*``
+    stands for every supported language the header does not name, and
+    ``q=0`` rules a language out. English when the header is missing or
+    leaves none of them. For the lists browsers send, the same rule as the
+    setup page's ``pick_language`` and the dashboard's ``pickLocale``.
     """
-    best: Locale = DEFAULT_LOCALE
-    best_q = 0.0
-    for part in (accept_language or "").split(","):
+    named: dict[str, tuple[float, int]] = {}
+    wildcard: tuple[float, int] | None = None
+    for position, part in enumerate((accept_language or "").split(",")):
         tag, _, params = part.partition(";")
         primary = tag.strip().lower().replace("_", "-").split("-", 1)[0]
+        if not primary:
+            continue
         weight = 1.0
         for param in params.split(";"):
             name, _, value = param.partition("=")
@@ -75,8 +78,17 @@ def pick_locale(accept_language: str | None) -> Locale:
                     weight = float(value.strip())
                 except ValueError:
                     weight = 0.0
-        if primary in LOCALES and weight > best_q:
-            best, best_q = primary, weight
+        if primary == "*":
+            wildcard = wildcard or (weight, position)
+        elif primary not in named or weight > named[primary][0]:
+            named[primary] = (weight, named.get(primary, (0.0, position))[1])
+    best: Locale = DEFAULT_LOCALE
+    best_rank = (0.0, 0)
+    for locale in LOCALES:
+        weight, position = named.get(locale) or wildcard or (0.0, 0)
+        rank = (weight, -position)
+        if weight > 0 and rank > best_rank:
+            best, best_rank = locale, rank
     return best
 
 
