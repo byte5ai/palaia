@@ -41,7 +41,7 @@ Think Home Assistant, for your AI tools.
 </p>
 
 > [!NOTE]
-> **palaia v3 is a release candidate (`3.0.0-rc17`).** Everything below works and is
+> **palaia v3 is a release candidate (`3.0.0-rc18`).** Everything below works and is
 > tested. Try it, keep backups, and [tell us what breaks](https://github.com/byte5ai/palaia/issues).
 > palaia v2 is [retired](#already-using-palaia-v2) and gets critical fixes only.
 
@@ -59,7 +59,10 @@ Think Home Assistant, for your AI tools.
 - **Filed by the AI you already pay for.** palaia files and tidies your memory with
   Claude Code, Codex, Antigravity or Grok Build signed in on your palaia server with
   your own plan, or with an API key and a monthly limit. It never sees those sign-ins
-  ([how](v3/site/docs/src/content/docs/ai-tools.md)).
+  ([how](v3/site/docs/src/content/docs/ai-tools.md)). Merging duplicates and filing
+  imported notes happens only once you said so for that memory, as suggestions you
+  approve or automatically, and every change can be undone
+  ([how](v3/site/docs/src/content/docs/tidy-up.md)).
 - **Set up a tool once, use it everywhere.** Install an add-on in palaia and every
   connected AI can use it. No more pasting the same configuration into five apps.
   palaia's own add-ons give them a real browser, signed in to your websites, which you
@@ -84,7 +87,14 @@ Think Home Assistant, for your AI tools.
   for your kind of install, ready to copy.
 - **Your agents can work as a team.** An AI session on your laptop can hand a task
   to one on your server, with the context attached, and find out who is already
-  working on what.
+  working on what. Write to a running Claude Code session from Telegram and it
+  answers in the same chat
+  ([how](v3/site/docs/src/content/docs/telegram.md#talk-to-a-claude-code-session)).
+- **Agents that work while you are away.** Ask your AI app for a small helper that
+  runs on your palaia server: every morning, every hour, when a note changes, or when
+  someone writes to it in Telegram. Each one has its own memory, only the tools you
+  give it and limits on time, runs and spending, and it can never change palaia's
+  settings ([how](v3/site/docs/src/content/docs/palaia-agents.md)).
 - **Runs where you decide.** A server in your office, a machine in your cloud account,
   a NAS, or a Raspberry Pi. No account with us, no subscription, no data leaving your
   infrastructure unless you say so.
@@ -145,6 +155,7 @@ dashboard shows the commands that install it, ready to copy.
 | A Synology NAS | Paste one file into Container Manager, no terminal: [step-by-step guide](v3/site/docs/src/content/docs/install-synology.md) |
 | A Raspberry Pi | The command above works on 64-bit Raspberry Pi OS with Docker, the recommended way. A ready-to-flash [card image](v3/deploy/pi-image/) comes with every release, but it is experimental: it has never been started on a real Pi |
 | A rented server (Hetzner, DigitalOcean, AWS, …) | Paste [`cloud-init.yaml`](v3/deploy/cloud-init.yaml) into your provider's user-data field. It installs everything, secures the new server and keeps the hub off the open internet |
+| Claude Desktop and a Linux server | Install the palaia setup extension and ask Claude to set palaia up on your server, from an ordinary chat, no terminal ([how](v3/site/docs/src/content/docs/install.md#from-a-claude-chat-the-setup-extension)) |
 | A Linux server you already use | Over SSH, run `curl -fsSL https://get.palaia.ai \| sh`. It shares Docker and Tailscale and leaves your other services running; `PALAIA_CHECK=1` before `sh` only shows what it would change ([details](v3/site/docs/src/content/docs/install.md#on-a-server-that-already-runs-other-things)) |
 | Umbrel, CasaOS, Runtipi, TrueNAS SCALE | [Packages are ready](v3/deploy/stores/); until they are in the official catalogs, use the command above |
 | Docker Compose or Portainer | [`docker-compose.yml`](v3/deploy/docker-compose.yml) |
@@ -162,9 +173,13 @@ Claude Code · Claude Desktop · claude.ai · ChatGPT · Codex · Gemini CLI · 
 LM Studio · any other MCP-compatible tool
 
 Each one has a short [connect guide](v3/site/docs/src/content/docs/connect/clients/).
-Claude Desktop gets a one-click bundle: download, click, connected.
+Claude Desktop gets a one-click bundle: download, click, connected. Every connected
+app is offered palaia's skill, which teaches it to look things up and save what
+matters; Claude Code installs all of palaia's skills as one plugin
+([how](v3/site/docs/src/content/docs/skills.md)).
 
-Everything is managed from a dashboard in your browser:
+Everything is managed from a dashboard in your browser, in English, German, Spanish,
+French or Italian:
 
 <table>
 <tr>
