@@ -143,7 +143,9 @@ def test_the_hub_packs_the_pages_the_tool_reads() -> None:
     server = V3_ROOT / "server"
     pyproject = tomllib.loads((server / "pyproject.toml").read_text(encoding="utf-8"))
     force = pyproject["tool"]["hatch"]["build"]["targets"]["wheel"]["force-include"]
-    assert force == {"../site/docs/src/content/docs": "palaia_hub/help_docs"}
+    # The client skills (#1074) ship the same way; test_skill_delivery_drift.py
+    # checks their entry.
+    assert force["../site/docs/src/content/docs"] == "palaia_hub/help_docs"
     assert (server / "../site/docs/src/content/docs").resolve() == DOCS
     assert help_tool._SOURCE_DOCS == DOCS
     package = Path(help_tool.__file__).resolve().parents[1]

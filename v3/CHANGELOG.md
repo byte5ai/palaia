@@ -107,6 +107,18 @@ capability a user would notice.
 - **A warning before a settings file replaces yours.** The Gemini CLI and
   LM Studio downloads say that the file replaces the app's whole settings
   file, and to add the entry to your own file if it holds anything else.
+- **Every connected AI app gets palaia's skill without an install.** Each
+  memory connection offers the skill `palaia-memory` as a prompt, and the
+  Claude Desktop extension does too. In Claude Code, type
+  `/mcp__<server>__palaia-memory`. (#1074)
+- **A ZIP for the Claude apps.** For Claude and Claude Desktop, the AI apps
+  page offers **Download ZIP**, the file Claude's skill upload takes; you no
+  longer zip the skill yourself. Each release carries one ZIP per skill.
+  (#1074)
+- **palaia's skills install as a Claude Code plugin.**
+  `/plugin marketplace add byte5ai/palaia`, then
+  `/plugin install palaia@palaia`, brings every palaia skill, the install
+  guide included. (#655)
 ### Setup
 
 - **A password window on Windows without Git Bash.** When the install guide

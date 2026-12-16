@@ -109,8 +109,14 @@ packages = ["src/palaia_hub"]
 # Issue #746: about_palaia answers from the docs of the running version, so the
 # docs site's page sources ship inside the hub (palaia_hub/gateway/help_tool.py).
 # The image's hub-build stage copies them next to the server for this.
+# Issue #1074: the hub serves palaia's client skills (the usage skill as an
+# MCP prompt, every skill as a ZIP download) from the one source in
+# v3/clients/skills, so a built hub carries that folder
+# (palaia_hub/client_skills.py). The image's hub-build stage copies it next
+# to the server for this.
 [tool.hatch.build.targets.wheel.force-include]
 "../site/docs/src/content/docs" = "palaia_hub/help_docs"
+"../clients/skills" = "palaia_hub/shipped_skills"
 
 [tool.ruff]
 line-length = 100
