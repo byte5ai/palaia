@@ -26,9 +26,63 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
+from ..i18n import define_messages
 from ..security.files import harden_directory, harden_sqlite_database
 from ..upstream.secrets import SecretStore, SecretStoreError
 from .models import STORED, Credential
+from .presets import field_label
+
+_T = define_messages(
+    "credentials.store",
+    {
+        "en": {
+            "not_found": "There is no credential with this name.",
+            "exists": "A credential with this name exists already.",
+            "enter_all": "Enter every value of this credential: {labels}.",
+            "only_these": "This credential takes only these values: {labels}. Nothing was saved.",
+            "line_breaks": "A value cannot contain line breaks. Paste it on one line.",
+            "not_stored": "palaia could not store this value. Nothing was saved.",
+        },
+        "de": {
+            "not_found": "Es gibt keine Zugangsdaten mit diesem Namen.",
+            "exists": "Zugangsdaten mit diesem Namen gibt es schon.",
+            "enter_all": "Gib jeden Wert dieser Zugangsdaten ein: {labels}.",
+            "only_these": "Diese Zugangsdaten nehmen nur diese Werte: {labels}. Es "
+            "wurde nichts gespeichert.",
+            "line_breaks": "Ein Wert darf keine Zeilenumbrüche enthalten. Füg ihn in "
+            "einer Zeile ein.",
+            "not_stored": "palaia konnte diesen Wert nicht speichern. Es wurde nichts gespeichert.",
+        },
+        "es": {
+            "not_found": "No hay ninguna credencial con este nombre.",
+            "exists": "Ya existe una credencial con este nombre.",
+            "enter_all": "Introduce todos los valores de esta credencial: {labels}.",
+            "only_these": "Esta credencial solo admite estos valores: {labels}. No se guardó nada.",
+            "line_breaks": "Un valor no puede contener saltos de línea. Pégalo en una sola línea.",
+            "not_stored": "palaia no pudo guardar este valor. No se guardó nada.",
+        },
+        "fr": {
+            "not_found": "Il n'y a aucun identifiant de ce nom.",
+            "exists": "Un identifiant de ce nom existe déjà.",
+            "enter_all": "Saisis chaque valeur de cet identifiant : {labels}.",
+            "only_these": "Cet identifiant n'accepte que ces valeurs : {labels}. Rien "
+            "n'a été enregistré.",
+            "line_breaks": "Une valeur ne peut pas contenir de sauts de ligne. "
+            "Colle-la sur une seule ligne.",
+            "not_stored": "palaia n'a pas pu enregistrer cette valeur. Rien n'a été enregistré.",
+        },
+        "it": {
+            "not_found": "Non esiste nessuna credenziale con questo nome.",
+            "exists": "Esiste già una credenziale con questo nome.",
+            "enter_all": "Inserisci ogni valore di questa credenziale: {labels}.",
+            "only_these": "Questa credenziale accetta solo questi valori: {labels}. "
+            "Non è stato salvato nulla.",
+            "line_breaks": "Un valore non può contenere interruzioni di riga. "
+            "Incollalo su una sola riga.",
+            "not_stored": "palaia non ha potuto salvare questo valore. Non è stato salvato nulla.",
+        },
+    },
+)
 
 DB_NAME = "credentials.sqlite3"
 #: Journal rows kept; the oldest are dropped beyond this.
@@ -37,7 +91,7 @@ JOURNAL_KEEP = 20_000
 
 #: The answer for a credential name that does not exist. It never repeats the
 #: name: what arrives there may be anything (SPEC-705 B8).
-NOT_FOUND_DETAIL = "There is no credential with this name."
+NOT_FOUND_DETAIL = _T.text("not_found", locale="en")
 
 
 class CredentialError(RuntimeError):
@@ -140,7 +194,7 @@ class CredentialStore:
     def require(self, name: str) -> Credential:
         credential = self.get(name)
         if credential is None:
-            raise CredentialError("not_found", NOT_FOUND_DETAIL)
+            raise CredentialError("not_found", _T("not_found"))
         return credential
 
     def create(self, credential: Credential) -> Credential:
@@ -153,7 +207,7 @@ class CredentialStore:
                 "SELECT 1 FROM credentials WHERE name = ?", (stored.name,)
             ).fetchone()
             if exists:
-                raise CredentialError("exists", "A credential with this name exists already.")
+                raise CredentialError("exists", _T("exists"))
             self._conn.execute(
                 "INSERT INTO credentials (name, spec) VALUES (?, ?)",
                 (stored.name, stored.model_dump_json()),
@@ -173,7 +227,7 @@ class CredentialStore:
                 (stored.model_dump_json(), stored.name),
             )
         if cursor.rowcount == 0:
-            raise CredentialError("not_found", NOT_FOUND_DETAIL)
+            raise CredentialError("not_found", _T("not_found"))
         return stored
 
     def delete(self, name: str) -> bool:
@@ -200,26 +254,22 @@ class CredentialStore:
         keys = [f.key for f in credential.fields]
         missing = [k for k in keys if not isinstance(values.get(k), str) or not values.get(k)]
         if missing:
-            labels = ", ".join(f.label for f in credential.fields if f.key in missing)
-            raise CredentialError("invalid", f"Enter every value of this credential: {labels}.")
+            labels = ", ".join(
+                field_label(credential.preset, f) for f in credential.fields if f.key in missing
+            )
+            raise CredentialError("invalid", _T("enter_all", labels=labels))
         if set(values) - set(keys):
             # The unknown names are not repeated: a value pasted into the
             # wrong place arrives as exactly such a name (SPEC-705 "Safety").
-            labels = ", ".join(f.label for f in credential.fields)
-            raise CredentialError(
-                "invalid", f"This credential takes only these values: {labels}. Nothing was saved."
-            )
+            labels = ", ".join(field_label(credential.preset, f) for f in credential.fields)
+            raise CredentialError("invalid", _T("only_these", labels=labels))
         if any(c in values[key] for key in keys for c in "\r\n\0"):
-            raise CredentialError(
-                "invalid", "A value cannot contain line breaks. Paste it on one line."
-            )
+            raise CredentialError("invalid", _T("line_breaks"))
         try:
             self._secrets.put_credential_values(name, {key: values[key] for key in keys})
         except SecretStoreError:
             # The secret store's own text may name what it was given.
-            raise CredentialError(
-                "invalid", "palaia could not store this value. Nothing was saved."
-            ) from None
+            raise CredentialError("invalid", _T("not_stored")) from None
         return self.save(credential.model_copy(update={"value_set_at": time.time()}))
 
     def values(self, credential: Credential) -> dict[str, str] | None:

@@ -99,10 +99,11 @@ browser at the same address, it continues at the first step that is still
 open. See [Connect your AI](/connect/) for
 every app.
 
-Setup shows German or English, whichever your browser prefers (English for
-any other language). So do **Add-ons**, importing memories, the update
-notice and the Settings pages **Devices**, **Model**, **Updates** and
-**AI tools**; the rest of the dashboard is in English for now.
+palaia speaks English, German, Spanish, French and Italian: the setup
+page, setup, the whole dashboard and palaia's own sign-in pages follow the
+language your browser prefers, English for any other language. To see
+palaia in another of these languages, put it first in your browser's
+language settings and reload the page.
 
 Installing on a Linux server instead? [Get palaia running](/onboarding/)
 has the one command that also sets up Docker and Tailscale.
@@ -111,15 +112,20 @@ below says what it changes there, and its options.
 
 ## Raspberry Pi
 
-On a Raspberry Pi 4 or 5 you need no terminal and no Docker of your own:
-every [palaia release](https://github.com/byte5ai/palaia/releases) comes
-with a card image, `palaia-appliance-v<version>.img.xz`.
+**Recommended:** on a Raspberry Pi 4 or 5, install 64-bit Raspberry Pi OS
+with Docker and run [the one command](#the-one-command), as on any other
+Linux machine.
 
-> **Not tested on a real Pi yet:** the image is built and checked with
-> every release, but has not yet been started on real hardware
+> **The card image is experimental.** Every
+> [palaia release](https://github.com/byte5ai/palaia/releases) comes with
+> a card image, `palaia-appliance-v<version>.img.xz`, that needs no
+> terminal and no Docker of your own. It is built and checked with every
+> release, but it has never been started on a real Pi
 > ([#280](https://github.com/byte5ai/palaia/issues/280)). Until it has,
-> 64-bit Raspberry Pi OS with Docker installed and
-> [the one command](#the-one-command) is the safer way.
+> use it only to try it out, and keep the way above for a palaia you rely
+> on.
+
+To try the image:
 
 1. Download the image from the release.
 2. Write it to a microSD card or USB SSD with
@@ -211,7 +217,8 @@ palaia running](/onboarding/) secures the server the same way by default;
 When the server is not on your tailnet yet, the installer opens the same
 one-time setup page as a new cloud server, at
 `http://<server-address>:8420/`, and prints its address and code. That
-page shows German or English, whichever your browser prefers.
+page speaks English, German, Spanish, French or Italian, whichever your
+browser prefers.
 
 ### Check first
 

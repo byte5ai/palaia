@@ -62,6 +62,7 @@ from pydantic import BaseModel, Field
 
 from .consolidation.service import ConsolidationService, ConsolidationUnanswered
 from .gateway.vault_protocol import ImportReportResult
+from .i18n import define_messages
 from .importers import IMPORT_INPUT_ERRORS, sources
 from .importers.items import ImportLimitError
 from .importers.jobs import (
@@ -75,6 +76,32 @@ from .importers.jobs import (
 from .vault import VaultNotFoundError
 
 logger = logging.getLogger("palaia_hub.import_api")
+
+_T = define_messages(
+    "import_api",
+    {
+        "en": {
+            "chunk_too_big": "a chunk may hold at most {mb} MB",
+            "no_report": "import job {job_id} has no {kind} report yet",
+        },
+        "de": {
+            "chunk_too_big": "Ein Teil darf höchstens {mb} MB groß sein.",
+            "no_report": "Der Import-Auftrag {job_id} hat noch keinen Bericht ({kind}).",
+        },
+        "es": {
+            "chunk_too_big": "Un fragmento puede tener como máximo {mb} MB.",
+            "no_report": "La tarea de importación {job_id} todavía no tiene informe ({kind}).",
+        },
+        "fr": {
+            "chunk_too_big": "Un morceau peut faire au plus {mb} Mo.",
+            "no_report": "La tâche d'import {job_id} n'a pas encore de rapport ({kind}).",
+        },
+        "it": {
+            "chunk_too_big": "Un blocco può contenere al massimo {mb} MB.",
+            "no_report": "Il processo di importazione {job_id} non ha ancora un rapporto ({kind}).",
+        },
+    },
+)
 
 #: The name an upload is reported under when the screen sends none.
 DEFAULT_UPLOAD_NAME = "uploaded file"
@@ -249,7 +276,7 @@ def build_import_router(
             if len(body) > MAX_CHUNK_BYTES:
                 raise HTTPException(
                     status_code=413,
-                    detail=f"a chunk may hold at most {MAX_CHUNK_BYTES // (1024 * 1024)} MB",
+                    detail=_T("chunk_too_big", mb=MAX_CHUNK_BYTES // (1024 * 1024)),
                 )
         try:
             job = await jobs.receive_chunk(job_id, offset, bytes(body))
@@ -325,7 +352,7 @@ def build_import_router(
         if report is None:
             raise HTTPException(
                 status_code=404,
-                detail=f"import job {job_id} has no {kind} report yet",
+                detail=_T("no_report", job_id=job_id, kind=kind),
             )
         return ImportReportResult.model_validate(report)
 

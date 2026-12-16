@@ -62,6 +62,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from ..auth.hashing import spend_constant_time_miss, verify_secret
 from ..auth.scopes import HUB_ADMIN_SCOPE
 from ..config import HubConfig, OAuthSettings, palaia_home
+from ..i18n import define_messages
 from ..profile_generations import GENERATION_CLAIM, Generation
 from . import pkce
 from .cimd import CimdFetcher, match_redirect_uri
@@ -74,8 +75,76 @@ from .models import ClientRow, GrantRow, IssuedTokens, SignedInApp
 from .resources import ResourceRegistry
 from .secrets_util import hash_secret, new_secret
 from .store import OAuthStore
+from .usage import ClientUseRecorder
 
 logger = logging.getLogger("palaia_hub.oauth.service")
+
+#: What a person reads on the authorization error page (issue 718).
+_T = define_messages(
+    "oauth.service",
+    {
+        "en": {
+            "client_id_required": "client_id is required.",
+            "redirect_uri_required": (
+                "redirect_uri is required because this client registered more than one."
+            ),
+            "idp_not_configured": "no sign-in provider is configured.",
+            "idp_not_bound": "the sign-in could not be bound to this browser.",
+            "idp_denied": (
+                "sign-in failed or expired. Fix: start the sign-in again from the beginning."
+            ),
+        },
+        "de": {
+            "client_id_required": "Der Anfrage fehlt die client_id.",
+            "redirect_uri_required": (
+                "Die Anfrage braucht eine redirect_uri, weil dieser Client mehr als eine "
+                "registriert hat."
+            ),
+            "idp_not_configured": "Es ist kein Anmeldedienst eingerichtet.",
+            "idp_not_bound": "Die Anmeldung ließ sich nicht an diesen Browser binden.",
+            "idp_denied": (
+                "Die Anmeldung ist fehlgeschlagen oder abgelaufen. Lösung: fang die Anmeldung "
+                "noch einmal von vorn an."
+            ),
+        },
+        "es": {
+            "client_id_required": "A la solicitud le falta el client_id.",
+            "redirect_uri_required": (
+                "La solicitud necesita un redirect_uri, porque este cliente registró más de uno."
+            ),
+            "idp_not_configured": "No hay ningún proveedor de inicio de sesión configurado.",
+            "idp_not_bound": "No se pudo vincular el inicio de sesión a este navegador.",
+            "idp_denied": (
+                "El inicio de sesión falló o caducó. Solución: vuelve a empezar el inicio de "
+                "sesión desde el principio."
+            ),
+        },
+        "fr": {
+            "client_id_required": "Il manque le client_id dans la demande.",
+            "redirect_uri_required": (
+                "La demande doit indiquer un redirect_uri, car ce client en a enregistré plusieurs."
+            ),
+            "idp_not_configured": "Aucun fournisseur de connexion n'est configuré.",
+            "idp_not_bound": "La connexion n'a pas pu être liée à ce navigateur.",
+            "idp_denied": (
+                "La connexion a échoué ou a expiré. Solution : recommence la connexion depuis "
+                "le début."
+            ),
+        },
+        "it": {
+            "client_id_required": "Nella richiesta manca il client_id.",
+            "redirect_uri_required": (
+                "La richiesta deve indicare un redirect_uri, perché questo client ne ha "
+                "registrati più di uno."
+            ),
+            "idp_not_configured": "Non è configurato alcun provider di accesso.",
+            "idp_not_bound": "Non è stato possibile legare l'accesso a questo browser.",
+            "idp_denied": (
+                "L'accesso non è riuscito o è scaduto. Soluzione: ricomincia l'accesso dall'inizio."
+            ),
+        },
+    },
+)
 
 GRANT_AUTHORIZATION_CODE = "authorization_code"
 GRANT_REFRESH_TOKEN = "refresh_token"
@@ -156,6 +225,15 @@ class ServedProfiles:
     scopes: dict[str, tuple[str, ...]]
 
 
+def _iso_utc(epoch_seconds: int) -> str:
+    """``2026-12-15T22:41:07Z``: how the sign-in list states a time."""
+    return (
+        datetime.fromtimestamp(epoch_seconds, UTC)
+        .isoformat(timespec="seconds")
+        .replace("+00:00", "Z")
+    )
+
+
 class AuthorizationServer:
     """palaia as an OAuth 2.1 authorization server.
 
@@ -205,6 +283,9 @@ class AuthorizationServer:
         self.cimd = cimd_fetcher or CimdFetcher()
         self.throttle = throttle or LoginThrottle()
         self._clock = clock
+        #: Issue #589: when each signed-in app last made a request; every
+        #: profile's JWT verifier reports to it (``palaia_hub.oauth.verifier``).
+        self.client_use = ClientUseRecorder(store, clock=self.now)
         #: SPEC-705: the current generation of a profile path, set by the hub
         #: to its gateway's (:mod:`palaia_hub.profile_generations`). A code,
         #: its grant and every access token minted from it carry the
@@ -432,7 +513,7 @@ class AuthorizationServer:
 
         client_id = params.get("client_id", "").strip()
         if not client_id:
-            raise OAuthError("invalid_request", "client_id is required.")
+            raise OAuthError("invalid_request", _T.later("client_id_required"))
         client = await resolve_client(
             self.store,
             self.cimd,
@@ -545,10 +626,7 @@ class AuthorizationServer:
             return match_redirect_uri(client.redirect_uris, presented)
         if len(client.redirect_uris) == 1:
             return client.redirect_uris[0]
-        raise OAuthError(
-            "invalid_request",
-            "redirect_uri is required because this client registered more than one.",
-        )
+        raise OAuthError("invalid_request", _T.later("redirect_uri_required"))
 
     def stored_redirect_uri(self, next_url: str) -> str | None:
         """Where a sign-in that continues to ``next_url`` may end, if anywhere.
@@ -679,9 +757,9 @@ class AuthorizationServer:
         """
         idp_settings = self.settings.idp
         if self._idp is None or idp_settings is None:
-            raise OAuthError("server_error", "no sign-in provider is configured.")
+            raise OAuthError("server_error", _T.later("idp_not_configured"))
         if not browser_nonce:
-            raise OAuthError("server_error", "the sign-in could not be bound to this browser.")
+            raise OAuthError("server_error", _T.later("idp_not_bound"))
         now = self.now()
         state = self.store.create_idp_state(
             provider=idp_settings.provider,
@@ -714,14 +792,11 @@ class AuthorizationServer:
         """
         idp_settings = self.settings.idp
         if self._idp is None or idp_settings is None:
-            raise OAuthError("server_error", "no sign-in provider is configured.")
+            raise OAuthError("server_error", _T.later("idp_not_configured"))
         now = self.now()
         state = params.get("state") or ""
         ticket = self.store.consume_idp_state(state, now=now) if state else None
-        denied = OAuthError(
-            "access_denied",
-            "sign-in failed or expired. Fix: start the sign-in again from the beginning.",
-        )
+        denied = OAuthError("access_denied", _T.later("idp_denied"))
         if ticket is None or ticket.provider != idp_settings.provider:
             raise denied
         if (
@@ -1148,18 +1223,26 @@ class AuthorizationServer:
         it names.
         """
         now = self.now()
-        return [
-            SignedInApp(
-                client_id=client_id,
-                client_name=client_name,
-                profile=self.resources.profile_for_audience(audience),
-                signed_in_at=datetime.fromtimestamp(signed_in_at, UTC)
-                .isoformat(timespec="seconds")
-                .replace("+00:00", "Z"),
-                manages_palaia=self.store.grants_hold_scope(client_id, audience, HUB_ADMIN_SCOPE),
+        apps: list[SignedInApp] = []
+        for client_id, client_name, audience, signed_in_at, stored_use in self.store.live_sign_ins(
+            now
+        ):
+            # Issue #589: the stored time is at most a minute old; this
+            # process may know a newer one.
+            uses = [t for t in (stored_use, self.client_use.latest(client_id, audience)) if t]
+            apps.append(
+                SignedInApp(
+                    client_id=client_id,
+                    client_name=client_name,
+                    profile=self.resources.profile_for_audience(audience),
+                    signed_in_at=_iso_utc(signed_in_at),
+                    last_used_at=_iso_utc(max(uses)) if uses else None,
+                    manages_palaia=self.store.grants_hold_scope(
+                        client_id, audience, HUB_ADMIN_SCOPE
+                    ),
+                )
             )
-            for client_id, client_name, audience, signed_in_at in self.store.live_sign_ins(now)
-        ]
+        return apps
 
     def revoke_app_sign_ins(self, client_id: str, profile: str) -> int:
         """Sign ``client_id`` out of tool set ``profile`` (issue #703).

@@ -21,24 +21,32 @@ import type { AdminJournalEntry } from "../../lib/api/client";
 import { api } from "../../lib/api/client";
 import { describeApiError } from "../../lib/errors";
 import { exactTime, timeAgo } from "../../lib/format";
+import { useLocale, useMessages } from "../../lib/i18n";
 import { argumentsLine, toolLabel } from "./activityFormat";
+import { activityMessages } from "./Activity.messages";
 
-const HEADER = <PageHeader title="Activity" back={{ to: "/settings", label: "Settings" }} />;
+type ActivityText = ReturnType<typeof useMessages<(typeof activityMessages.byLocale)["en"]>>;
 
-const OUTCOME: Record<AdminJournalEntry["outcome"], { label: string; tone: StatusTone }> = {
-  done: { label: "Done", tone: "ok" },
-  preview: { label: "Asked first", tone: "info" },
-  failed: { label: "Not done", tone: "warn" },
-};
+function outcomeOf(
+  outcome: AdminJournalEntry["outcome"],
+  t: ActivityText,
+): { label: string; tone: StatusTone } {
+  if (outcome === "done") return { label: t.outcomeDone, tone: "ok" };
+  if (outcome === "preview") return { label: t.outcomePreview, tone: "info" };
+  return { label: t.outcomeFailed, tone: "warn" };
+}
 
-function who(entry: AdminJournalEntry): string {
+function who(entry: AdminJournalEntry, t: ActivityText): string {
   const parts = [entry.connection.name];
-  if (entry.connection.profile) parts.push(`tool set ${entry.connection.profile}`);
-  if (entry.connection.via_cloud_entry) parts.push("over the internet");
+  if (entry.connection.profile) parts.push(t.toolSet(entry.connection.profile));
+  if (entry.connection.via_cloud_entry) parts.push(t.overInternet);
   return parts.join(", ");
 }
 
 export function Activity() {
+  const t = useMessages(activityMessages);
+  const locale = useLocale();
+  const header = <PageHeader title={t.title} back={{ to: "/settings", label: t.settings }} />;
   const [entries, setEntries] = useState<AdminJournalEntry[] | null>(null);
   const [next, setNext] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -80,13 +88,13 @@ export function Activity() {
   if (error && entries === null) {
     return (
       <div className="stack narrow">
-        {HEADER}
+        {header}
         <ErrorState
-          title="Couldn't load the activity"
+          title={t.loadFailedTitle}
           details={error}
           onRetry={() => setAttempt((n) => n + 1)}
         >
-          palaia didn&rsquo;t answer. It may be restarting.
+          {t.loadFailedText}
         </ErrorState>
       </div>
     );
@@ -94,30 +102,25 @@ export function Activity() {
   if (entries === null) {
     return (
       <div className="stack narrow">
-        {HEADER}
-        <LoadingState label="Loading the activity…" />
+        {header}
+        <LoadingState label={t.loading} />
       </div>
     );
   }
 
   return (
     <div className="stack narrow">
-      {HEADER}
+      {header}
       <Card>
         <CardHeader
-          title="What AI apps did in palaia"
-          description={
-            "Apps you allowed to manage palaia (under AI apps) can change settings and start " +
-            "actions. Each call is listed here, secrets hidden."
-          }
+          title={t.cardTitle}
+          description={t.cardDescription}
         />
         {entries.length === 0 ? (
-          <EmptyState title="Nothing yet">
-            No AI app has managed palaia so far.
-          </EmptyState>
+          <EmptyState title={t.emptyTitle}>{t.emptyText}</EmptyState>
         ) : (
           entries.map((entry) => {
-            const outcome = OUTCOME[entry.outcome];
+            const outcome = outcomeOf(entry.outcome, t);
             const args = argumentsLine(entry.arguments);
             return (
               <ListRow
@@ -125,14 +128,14 @@ export function Activity() {
                 title={toolLabel(entry.tool)}
                 description={
                   <>
-                    {who(entry)}
+                    {who(entry, t)}
                     {args ? <span className="t-meta"> · {args}</span> : null}
                     {entry.outcome !== "done" && entry.message ? (
                       <span className="t-sm t-muted"> — {entry.message.split("\n")[0]}</span>
                     ) : null}
                   </>
                 }
-                meta={<span title={exactTime(entry.at)}>{timeAgo(entry.at)}</span>}
+                meta={<span title={exactTime(entry.at)}>{timeAgo(entry.at, undefined, locale)}</span>}
                 trailing={<StatusPill tone={outcome.tone}>{outcome.label}</StatusPill>}
               />
             );
@@ -141,7 +144,7 @@ export function Activity() {
         {next !== null ? (
           <div className="card__foot">
             <Button size="sm" onClick={() => void loadMore()} loading={loadingMore}>
-              Show older
+              {t.showOlder}
             </Button>
           </div>
         ) : null}

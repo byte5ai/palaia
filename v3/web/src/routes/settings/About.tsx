@@ -18,30 +18,28 @@ import {
 import type { InfoResponse, SignInInfo } from "../../lib/api/client";
 import { api } from "../../lib/api/client";
 import { docsUrl } from "../../lib/docs";
+import { useMessages } from "../../lib/i18n";
 import { __version__ } from "../../version";
+import { aboutMessages } from "./About.messages";
 
-function signInSummary(signIn: SignInInfo): { label: string; detail: string } {
+type AboutText = ReturnType<typeof useMessages<(typeof aboutMessages.byLocale)["en"]>>;
+
+function signInSummary(
+  signIn: SignInInfo,
+  t: AboutText,
+): { label: string; detail: string } {
   if (signIn.method === "idp" && signIn.provider_name) {
-    return {
-      label: `Sign in with ${signIn.provider_name}`,
-      detail: "The owner account signs in through this provider, set up on the server.",
-    };
+    return { label: t.signInWith(signIn.provider_name), detail: t.idpDetail };
   }
   if (signIn.method === "password") {
-    return {
-      label: "Sign in with a password",
-      detail: "The owner account signs in with a username and password.",
-    };
+    return { label: t.signInPassword, detail: t.passwordDetail };
   }
-  return {
-    label: "No sign-in configured",
-    detail: "No owner account can sign in yet. Create one in setup.",
-  };
+  return { label: t.noSignIn, detail: t.noSignInDetail };
 }
 
-const HEADER = <PageHeader title="About" back={{ to: "/settings", label: "Settings" }} />;
-
 export function About() {
+  const t = useMessages(aboutMessages);
+  const header = <PageHeader title={t.title} back={{ to: "/settings", label: t.settings }} />;
   const [info, setInfo] = useState<InfoResponse | null | undefined>(undefined);
   const [attempt, setAttempt] = useState(0);
 
@@ -63,17 +61,17 @@ export function About() {
   if (info === undefined) {
     return (
       <div className="stack narrow">
-        {HEADER}
-        <LoadingState label="Loading…" />
+        {header}
+        <LoadingState label={t.loading} />
       </div>
     );
   }
   if (info === null) {
     return (
       <div className="stack narrow">
-        {HEADER}
-        <ErrorState title="Couldn't load palaia's details" onRetry={() => setAttempt((n) => n + 1)}>
-          palaia didn't answer. It may be restarting.
+        {header}
+        <ErrorState title={t.loadFailedTitle} onRetry={() => setAttempt((n) => n + 1)}>
+          {t.loadFailedText}
         </ErrorState>
       </div>
     );
@@ -84,46 +82,44 @@ export function About() {
 
   return (
     <div className="stack narrow">
-      {HEADER}
+      {header}
       <Card>
-        <CardHeader title="Version" />
+        <CardHeader title={t.versionTitle} />
         <ListRow
           to="/settings/updates"
           title={`palaia ${version}`}
-          description="Updates and which ones to get"
+          description={t.updatesDescription}
         />
         <div className="card__foot">
           <a href={docsUrl("/")} target="_blank" rel="noreferrer">
-            Documentation
+            {t.documentation}
           </a>
         </div>
       </Card>
 
       <Card>
         <CardHeader
-          title="Dashboard sign-in"
+          title={t.signInTitle}
           actions={
             signIn ? (
               <StatusPill tone={signIn.method === "none" ? "warn" : "ok"}>
-                {signIn.method === "none" ? "Not set up" : "Set up"}
+                {signIn.method === "none" ? t.notSetUp : t.setUp}
               </StatusPill>
             ) : undefined
           }
         />
         {signIn ? (
           <ListRow
-            title={signInSummary(signIn).label}
+            title={signInSummary(signIn, t).label}
             description={
               <>
-                {signInSummary(signIn).detail}{" "}
-                {signIn.required
-                  ? "This dashboard asks you to sign in."
-                  : "This dashboard doesn't ask anyone to sign in."}
+                {signInSummary(signIn, t).detail}{" "}
+                {signIn.required ? t.signInRequired : t.signInNotRequired}
               </>
             }
           />
         ) : (
-          <ListRow title="No sign-in configured" description="No owner account can sign in yet." />
+          <ListRow title={t.noSignIn} description={t.noSignInShort} />
         )}
       </Card>
     </div>

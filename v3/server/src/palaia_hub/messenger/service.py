@@ -53,6 +53,7 @@ from ..directory.models import (
     QueryResult,
     SessionRecord,
 )
+from ..i18n import define_messages
 from ..notifications.store import NotificationStore
 from .models import (
     MAX_BROADCAST_RECIPIENTS,
@@ -88,6 +89,339 @@ from .store import DEFAULT_FLOW_LIMIT, MessengerStore
 logger = logging.getLogger("palaia_hub.messenger.service")
 
 Publisher = Callable[[str, dict[str, Any]], None]
+
+
+# What the owner reads when the dashboard's compose form is refused. Texts that
+# only an agent's own session meets (its session secret, another session's
+# envelopes) stay English.
+_T = define_messages(
+    "messenger_service",
+    {
+        "en": {
+            "broadcast_not_reply": (
+                "a broadcast cannot be a reply. Fix: reply to the one envelope you "
+                "are answering (its type may be anything else), or send a fresh "
+                "broadcast with reply_to unset."
+            ),
+            "owner_to_owner": (
+                "the owner cannot send to 'owner'. Fix: address a session handle from "
+                "the directory, or broadcast to a scope."
+            ),
+            "refs_not_checkable": (
+                "this hub cannot validate memory:// references (no vault index is "
+                "wired into the messenger), so it refuses to carry {refs}. Fix: "
+                "send the message without refs, or ask the operator to run the hub "
+                "with its vaults open."
+            ),
+            "refs_unresolvable": (
+                "these refs resolve to nothing you can read: {missing}. Fix: write "
+                "the note first (the memory tools' write), then reference its real "
+                "permalink — a recipient cannot follow a reference that points "
+                "nowhere, which is the whole reason refs exists."
+            ),
+            "reply_target_missing": (
+                "reply_to names no envelope ({reply_to!r}). Fix: reply to an id "
+                "messenger_check gave you — an envelope past its expires_at is gone."
+            ),
+            "to_empty": (
+                "to is empty. Fix: address this message to a handle from "
+                "directory_list/directory_query, 'owner' for the hub's owner, or set "
+                "type='broadcast' and put a directory query in to."
+            ),
+            "unknown_recipient": (
+                "no session is registered at handle {handle!r}, so there is no "
+                "inbox to deliver to. Fix: run directory_list or directory_query to "
+                "find a live handle ({reason})."
+            ),
+            "stale_recipient": (
+                "session {handle!r} is stale — it has missed its heartbeat, so it "
+                "may already be gone and would never read this. Fix: pick a live "
+                "session with directory_query, or broadcast to the scope instead of "
+                "one handle."
+            ),
+            "broadcast_query_empty": (
+                "a broadcast needs a directory query in to. Fix: '*' for every live "
+                "session, 'capability:review' for a capability tag, or any substring "
+                "of the scope you mean (e.g. 'billing service')."
+            ),
+            "broadcast_nobody": (
+                "broadcast query {query!r} matched no live session other than your "
+                "own. Fix: widen the query (directory_query with the same value "
+                "shows you exactly who it would reach), or address one handle "
+                "directly."
+            ),
+            "broadcast_too_many": (
+                "broadcast query {query!r} matched {count} live sessions; the "
+                "hard cap is {limit}. Nothing was sent — a "
+                "broadcast that silently reached half its audience is worse than "
+                "none. Fix: narrow the query (a scope substring or "
+                "'capability:<tag>'), or write it to memory once and let the others "
+                "recall it."
+            ),
+            "envelope_not_found": "no envelope {envelope_id!r} (never sent, or expired away).",
+        },
+        "de": {
+            "broadcast_not_reply": (
+                "Eine Rundmeldung kann keine Antwort sein. Lösung: Antworte auf die eine "
+                "Nachricht, die du beantwortest (ihr Typ darf alles andere sein), oder "
+                "schick eine neue Rundmeldung ohne reply_to."
+            ),
+            "owner_to_owner": (
+                "Der Besitzer kann nicht an 'owner' senden. Lösung: Adressiere ein "
+                "Sitzungs-Handle aus dem Verzeichnis oder sende eine Rundmeldung an einen "
+                "Bereich."
+            ),
+            "refs_not_checkable": (
+                "Dieser Hub kann memory://-Verweise nicht prüfen (kein Gedächtnis-Index ist "
+                "an den Messenger angeschlossen) und trägt deshalb {refs} nicht mit. "
+                "Lösung: Schick die Nachricht ohne refs oder bitte den Betreiber, den Hub "
+                "mit geöffneten Gedächtnissen zu starten."
+            ),
+            "refs_unresolvable": (
+                "Diese refs führen zu nichts, was du lesen kannst: {missing}. Lösung: "
+                "Schreib zuerst die Notiz (mit dem Schreiben der Gedächtnis-Tools) und "
+                "verweise dann auf ihren echten Permalink — ein Empfänger kann einem Verweis "
+                "ins Leere nicht folgen, und genau dafür gibt es refs."
+            ),
+            "reply_target_missing": (
+                "reply_to nennt keine Nachricht ({reply_to!r}). Lösung: Antworte auf eine ID, "
+                "die dir messenger_check gegeben hat — eine Nachricht nach ihrem expires_at "
+                "ist weg."
+            ),
+            "to_empty": (
+                "to ist leer. Lösung: Adressiere die Nachricht an ein Handle aus "
+                "directory_list/directory_query, an 'owner' für den Besitzer des Hubs, oder "
+                "setze type='broadcast' und gib in to eine Verzeichnis-Abfrage an."
+            ),
+            "unknown_recipient": (
+                "Unter dem Handle {handle!r} ist keine Sitzung registriert, deshalb gibt es "
+                "keinen Posteingang zum Zustellen. Lösung: Führ directory_list oder "
+                "directory_query aus, um ein aktives Handle zu finden ({reason})."
+            ),
+            "stale_recipient": (
+                "Die Sitzung {handle!r} ist veraltet — sie hat ihren Heartbeat verpasst, ist "
+                "vielleicht schon weg und würde das nie lesen. Lösung: Such mit "
+                "directory_query eine aktive Sitzung aus oder sende eine Rundmeldung an den "
+                "Bereich statt an ein einzelnes Handle."
+            ),
+            "broadcast_query_empty": (
+                "Eine Rundmeldung braucht in to eine Verzeichnis-Abfrage. Lösung: '*' für jede "
+                "aktive Sitzung, 'capability:review' für einen Fähigkeits-Tag oder ein "
+                "beliebiger Teil des gemeinten Bereichs (z. B. 'billing service')."
+            ),
+            "broadcast_nobody": (
+                "Die Rundmeldungs-Abfrage {query!r} hat keine aktive Sitzung außer deiner eigenen "
+                "gefunden. Lösung: Mach die Abfrage weiter (directory_query mit demselben "
+                "Wert zeigt dir genau, wen sie erreichen würde) oder adressiere ein Handle "
+                "direkt."
+            ),
+            "broadcast_too_many": (
+                "Die Rundmeldungs-Abfrage {query!r} hat {count} aktive Sitzungen gefunden; die "
+                "harte Grenze liegt bei {limit}. Es wurde nichts gesendet — eine Rundmeldung, die "
+                "stillschweigend nur die Hälfte erreicht, ist schlimmer als keiner. Lösung: "
+                "Grenz die Abfrage ein (ein Teil des Bereichs oder 'capability:<tag>') oder "
+                "schreib es einmal ins Gedächtnis und lass die anderen es abrufen."
+            ),
+            "envelope_not_found": (
+                "Es gibt keine Nachricht {envelope_id!r} (nie gesendet oder abgelaufen)."
+            ),
+        },
+        "es": {
+            "broadcast_not_reply": (
+                "Una difusión no puede ser una respuesta. Solución: responde al sobre que "
+                "estás contestando (su tipo puede ser cualquier otro), o envía una difusión "
+                "nueva sin reply_to."
+            ),
+            "owner_to_owner": (
+                "El propietario no puede enviar a 'owner'. Solución: dirígete a un handle de "
+                "sesión del directorio, o haz una difusión a un ámbito."
+            ),
+            "refs_not_checkable": (
+                "Este hub no puede validar referencias memory:// (no hay ningún índice de "
+                "memorias conectado al mensajero), así que se niega a llevar {refs}. "
+                "Solución: envía el mensaje sin refs, o pide al operador que ejecute el hub "
+                "con sus memorias abiertas."
+            ),
+            "refs_unresolvable": (
+                "Estas refs no llevan a nada que puedas leer: {missing}. Solución: escribe "
+                "primero la nota (con la escritura de las herramientas de memoria) y luego "
+                "haz referencia a su permalink real; un destinatario no puede seguir una "
+                "referencia que no apunta a nada, que es justo para lo que existe refs."
+            ),
+            "reply_target_missing": (
+                "reply_to no nombra ningún sobre ({reply_to!r}). Solución: responde a un id "
+                "que te dio messenger_check; un sobre pasado su expires_at ya no existe."
+            ),
+            "to_empty": (
+                "to está vacío. Solución: dirige este mensaje a un handle de "
+                "directory_list/directory_query, a 'owner' para el propietario del hub, o "
+                "pon type='broadcast' e indica una consulta de directorio en to."
+            ),
+            "unknown_recipient": (
+                "No hay ninguna sesión registrada en el handle {handle!r}, así que no hay "
+                "bandeja de entrada a la que entregar. Solución: ejecuta directory_list o "
+                "directory_query para encontrar un handle activo ({reason})."
+            ),
+            "stale_recipient": (
+                "La sesión {handle!r} está obsoleta: ha perdido su latido, puede que ya no "
+                "exista y nunca leería esto. Solución: elige una sesión activa con "
+                "directory_query, o haz una difusión al ámbito en lugar de a un solo handle."
+            ),
+            "broadcast_query_empty": (
+                "Una difusión necesita una consulta de directorio en to. Solución: '*' para "
+                "todas las sesiones activas, 'capability:review' para una etiqueta de "
+                "capacidad, o cualquier fragmento del ámbito que quieras (p. ej. 'billing "
+                "service')."
+            ),
+            "broadcast_nobody": (
+                "La consulta de difusión {query!r} no encontró ninguna sesión activa aparte "
+                "de la tuya. Solución: amplía la consulta (directory_query con el mismo valor "
+                "te muestra exactamente a quién llegaría) o dirígete a un handle directamente."
+            ),
+            "broadcast_too_many": (
+                "La consulta de difusión {query!r} encontró {count} sesiones activas; el "
+                "límite estricto es {limit}. No se envió nada: una difusión que llega "
+                "en silencio a la mitad de su audiencia es peor que ninguna. Solución: "
+                "acota la consulta (un fragmento de ámbito o 'capability:<tag>'), o "
+                "escríbelo una vez en la memoria y deja que los demás lo recuperen."
+            ),
+            "envelope_not_found": (
+                "No hay ningún sobre {envelope_id!r} (nunca enviado, o caducado)."
+            ),
+        },
+        "fr": {
+            "broadcast_not_reply": (
+                "Une diffusion ne peut pas être une réponse. Solution : réponds à l'enveloppe "
+                "à laquelle tu réponds (son type peut être n'importe quel autre), ou envoie "
+                "une nouvelle diffusion sans reply_to."
+            ),
+            "owner_to_owner": (
+                "Le propriétaire ne peut pas écrire à 'owner'. Solution : adresse un handle de "
+                "session de l'annuaire, ou fais une diffusion vers un périmètre."
+            ),
+            "refs_not_checkable": (
+                "Ce hub ne peut pas valider les références memory:// (aucun index de "
+                "mémoires n'est branché sur la messagerie), il refuse donc de transporter "
+                "{refs}. Solution : envoie le message sans refs, ou demande à l'opérateur de "
+                "lancer le hub avec ses mémoires ouvertes."
+            ),
+            "refs_unresolvable": (
+                "Ces refs ne mènent à rien que tu puisses lire : {missing}. Solution : écris "
+                "d'abord la note (avec l'écriture des outils de mémoire), puis référence son "
+                "vrai permalien — un destinataire ne peut pas suivre une référence qui ne "
+                "pointe nulle part, ce qui est toute la raison d'être de refs."
+            ),
+            "reply_target_missing": (
+                "reply_to ne désigne aucune enveloppe ({reply_to!r}). Solution : réponds à un "
+                "id que messenger_check t'a donné — une enveloppe au-delà de son expires_at "
+                "n'existe plus."
+            ),
+            "to_empty": (
+                "to est vide. Solution : adresse ce message à un handle de "
+                "directory_list/directory_query, à 'owner' pour le propriétaire du hub, ou "
+                "mets type='broadcast' et une requête d'annuaire dans to."
+            ),
+            "unknown_recipient": (
+                "Aucune session n'est enregistrée au handle {handle!r}, il n'y a donc pas de "
+                "boîte de réception où livrer. Solution : lance directory_list ou "
+                "directory_query pour trouver un handle actif ({reason})."
+            ),
+            "stale_recipient": (
+                "La session {handle!r} est périmée — elle a manqué son battement de cœur, elle "
+                "n'existe peut-être plus et ne lirait jamais ceci. Solution : choisis une "
+                "session active avec directory_query, ou fais une diffusion vers le périmètre "
+                "au lieu d'un seul handle."
+            ),
+            "broadcast_query_empty": (
+                "Une diffusion a besoin d'une requête d'annuaire dans to. Solution : '*' pour "
+                "toutes les sessions actives, 'capability:review' pour une étiquette de "
+                "capacité, ou un fragment du périmètre voulu (p. ex. 'billing service')."
+            ),
+            "broadcast_nobody": (
+                "La requête de diffusion {query!r} n'a trouvé aucune session active autre que "
+                "la tienne. Solution : élargis la requête (directory_query avec la même valeur "
+                "te montre exactement qui elle atteindrait), ou adresse directement un handle."
+            ),
+            "broadcast_too_many": (
+                "La requête de diffusion {query!r} a trouvé {count} sessions actives ; la "
+                "limite stricte est de {limit}. Rien n'a été envoyé — une diffusion qui "
+                "n'atteint en silence que la moitié de son public est pire qu'aucune. "
+                "Solution : restreins la requête (un fragment de périmètre ou "
+                "'capability:<tag>'), ou écris-le une fois dans la mémoire et laisse les "
+                "autres le rappeler."
+            ),
+            "envelope_not_found": (
+                "Aucune enveloppe {envelope_id!r} (jamais envoyée, ou expirée)."
+            ),
+        },
+        "it": {
+            "broadcast_not_reply": (
+                "Un annuncio a tutti non può essere una risposta. Soluzione: rispondi alla busta a "
+                "cui stai rispondendo (il suo tipo può essere qualsiasi altro), oppure invia "
+                "un nuovo annuncio a tutti senza reply_to."
+            ),
+            "owner_to_owner": (
+                "Il proprietario non può inviare a 'owner'. Soluzione: indirizza un handle di "
+                "sessione dalla rubrica, oppure invia un annuncio a tutti in un ambito."
+            ),
+            "refs_not_checkable": (
+                "Questo hub non può validare i riferimenti memory:// (nessun indice delle "
+                "memorie è collegato al messenger), quindi rifiuta di portare {refs}. "
+                "Soluzione: invia il messaggio senza refs, oppure chiedi all'operatore di "
+                "avviare l'hub con le sue memorie aperte."
+            ),
+            "refs_unresolvable": (
+                "Questi refs non portano a nulla che tu possa leggere: {missing}. Soluzione: "
+                "scrivi prima la nota (con la scrittura degli strumenti di memoria), poi "
+                "rimanda al suo permalink reale: un destinatario non può seguire un "
+                "riferimento che non punta a nulla, ed è proprio per questo che esiste refs."
+            ),
+            "reply_target_missing": (
+                "reply_to non indica alcuna busta ({reply_to!r}). Soluzione: rispondi a un id "
+                "che ti ha dato messenger_check: una busta oltre il suo expires_at non c'è "
+                "più."
+            ),
+            "to_empty": (
+                "to è vuoto. Soluzione: indirizza il messaggio a un handle di "
+                "directory_list/directory_query, a 'owner' per il proprietario dell'hub, "
+                "oppure imposta type='broadcast' e metti una query della rubrica in to."
+            ),
+            "unknown_recipient": (
+                "Nessuna sessione è registrata all'handle {handle!r}, quindi non c'è una "
+                "casella a cui consegnare. Soluzione: esegui directory_list o "
+                "directory_query per trovare un handle attivo ({reason})."
+            ),
+            "stale_recipient": (
+                "La sessione {handle!r} è scaduta: ha perso il suo heartbeat, potrebbe già "
+                "non esserci più e non leggerebbe mai questo. Soluzione: scegli una sessione "
+                "attiva con directory_query, oppure invia un annuncio a tutti nell'ambito invece "
+                "che a "
+                "un solo handle."
+            ),
+            "broadcast_query_empty": (
+                "Un annuncio a tutti ha bisogno di una query della rubrica in to. Soluzione: '*' "
+                "per "
+                "ogni sessione attiva, 'capability:review' per un tag di capacità, oppure una "
+                "parte dell'ambito che intendi (es. 'billing service')."
+            ),
+            "broadcast_nobody": (
+                "La query dell'annuncio a tutti {query!r} non ha trovato alcuna sessione attiva "
+                "oltre "
+                "alla tua. Soluzione: allarga la query (directory_query con lo stesso valore "
+                "ti mostra esattamente chi raggiungerebbe), oppure indirizza direttamente un "
+                "handle."
+            ),
+            "broadcast_too_many": (
+                "La query dell'annuncio a tutti {query!r} ha trovato {count} sessioni attive; il "
+                "limite massimo è {limit}. Non è stato inviato nulla: un annuncio a tutti che "
+                "raggiunge in silenzio solo metà del suo pubblico è peggio di nessuno. "
+                "Soluzione: restringi la query (una parte dell'ambito o 'capability:<tag>'), "
+                "oppure scrivilo una volta nella memoria e lascia che gli altri lo richiamino."
+            ),
+            "envelope_not_found": ("Nessuna busta {envelope_id!r} (mai inviata, o scaduta)."),
+        },
+    },
+)
 
 
 class SessionLookup(Protocol):
@@ -344,16 +678,9 @@ class MessengerService:
                 "messenger_check handed you."
             )
         if parent is not None and message_type == "broadcast":
-            raise InvalidEnvelopeError(
-                "a broadcast cannot be a reply. Fix: reply to the one envelope you "
-                "are answering (its type may be anything else), or send a fresh "
-                "broadcast with reply_to unset."
-            )
+            raise InvalidEnvelopeError(_T("broadcast_not_reply"))
         if sender == OWNER_HANDLE and to.strip() == OWNER_HANDLE:
-            raise InvalidEnvelopeError(
-                "the owner cannot send to 'owner'. Fix: address a session handle from "
-                "the directory, or broadcast to a scope."
-            )
+            raise InvalidEnvelopeError(_T("owner_to_owner"))
         if message_type == "broadcast":
             recipients = await self._broadcast_recipients(sender, to)
             addressed_to = to.strip()
@@ -393,20 +720,10 @@ class MessengerService:
         if not refs:
             return
         if self._ref_validator is None:
-            raise UnresolvableRefError(
-                "this hub cannot validate memory:// references (no vault index is "
-                f"wired into the messenger), so it refuses to carry {refs}. Fix: "
-                "send the message without refs, or ask the operator to run the hub "
-                "with its vaults open."
-            )
+            raise UnresolvableRefError(_T("refs_not_checkable", refs=refs))
         missing = self._ref_validator.unresolvable(refs, readable_vaults=readable_vaults)
         if missing:
-            raise UnresolvableRefError(
-                f"these refs resolve to nothing you can read: {missing}. Fix: write "
-                "the note first (the memory tools' write), then reference its real "
-                "permalink — a recipient cannot follow a reference that points "
-                "nowhere, which is the whole reason refs exists."
-            )
+            raise UnresolvableRefError(_T("refs_unresolvable", missing=missing))
 
     async def _reply_target(self, reply_to: str | None) -> InboxItem | None:
         """The envelope ``reply_to`` names, or ``None`` — no participant
@@ -420,10 +737,7 @@ class MessengerService:
         item, expired = await asyncio.to_thread(self._store.item, reply_to)
         self._emit_expired(expired)
         if item is None:
-            raise EnvelopeNotFoundError(
-                f"reply_to names no envelope ({reply_to!r}). Fix: reply to an id "
-                "messenger_check gave you — an envelope past its expires_at is gone."
-            )
+            raise EnvelopeNotFoundError(_T("reply_target_missing", reply_to=reply_to))
         return item
 
     async def _directed_recipient(self, to: str) -> str:
@@ -431,11 +745,7 @@ class MessengerService:
         plain language (SPEC-403 deliverable #3)."""
         handle = to.strip()
         if not handle:
-            raise InvalidEnvelopeError(
-                "to is empty. Fix: address this message to a handle from "
-                "directory_list/directory_query, 'owner' for the hub's owner, or set "
-                "type='broadcast' and put a directory query in to."
-            )
+            raise InvalidEnvelopeError(_T("to_empty"))
         if handle == OWNER_HANDLE:
             # The owner has no directory row (there is no session to
             # register) but does have an inbox (issue #365): the dashboard
@@ -444,18 +754,9 @@ class MessengerService:
         try:
             session = await self._directory.get(handle)
         except DirectoryError as exc:
-            raise UnknownRecipientError(
-                f"no session is registered at handle {handle!r}, so there is no "
-                "inbox to deliver to. Fix: run directory_list or directory_query to "
-                f"find a live handle ({exc})."
-            ) from exc
+            raise UnknownRecipientError(_T("unknown_recipient", handle=handle, reason=exc)) from exc
         if session.status == "stale":
-            raise StaleRecipientError(
-                f"session {handle!r} is stale — it has missed its heartbeat, so it "
-                "may already be gone and would never read this. Fix: pick a live "
-                "session with directory_query, or broadcast to the scope instead of "
-                "one handle."
-            )
+            raise StaleRecipientError(_T("stale_recipient", handle=handle))
         return session.handle
 
     async def _broadcast_recipients(self, sender: str, to: str) -> list[str]:
@@ -469,11 +770,7 @@ class MessengerService:
         """
         query = to.strip()
         if not query:
-            raise InvalidEnvelopeError(
-                "a broadcast needs a directory query in to. Fix: '*' for every live "
-                "session, 'capability:review' for a capability tag, or any substring "
-                "of the scope you mean (e.g. 'billing service')."
-            )
+            raise InvalidEnvelopeError(_T("broadcast_query_empty"))
         scope_contains, capability = broadcast_query(query)
         result = await self._directory.query(scope_contains=scope_contains, capability=capability)
         recipients = [
@@ -482,20 +779,15 @@ class MessengerService:
             if session.handle != sender and session.status != "stale"
         ]
         if not recipients:
-            raise BroadcastError(
-                f"broadcast query {to!r} matched no live session other than your "
-                "own. Fix: widen the query (directory_query with the same value "
-                "shows you exactly who it would reach), or address one handle "
-                "directly."
-            )
+            raise BroadcastError(_T("broadcast_nobody", query=to))
         if len(recipients) > MAX_BROADCAST_RECIPIENTS:
             raise BroadcastError(
-                f"broadcast query {to!r} matched {len(recipients)} live sessions; the "
-                f"hard cap is {MAX_BROADCAST_RECIPIENTS}. Nothing was sent — a "
-                "broadcast that silently reached half its audience is worse than "
-                "none. Fix: narrow the query (a scope substring or "
-                "'capability:<tag>'), or write it to memory once and let the others "
-                "recall it."
+                _T(
+                    "broadcast_too_many",
+                    query=to,
+                    count=len(recipients),
+                    limit=MAX_BROADCAST_RECIPIENTS,
+                )
             )
         return recipients
 
@@ -643,9 +935,7 @@ class MessengerService:
         item, expired = await asyncio.to_thread(self._store.item, envelope_id)
         self._emit_expired(expired)
         if item is None:
-            raise EnvelopeNotFoundError(
-                f"no envelope {envelope_id!r} (never sent, or expired away)."
-            )
+            raise EnvelopeNotFoundError(_T("envelope_not_found", envelope_id=envelope_id))
         return EnvelopeDetailResult(item=item)
 
     async def end_conversation(self, envelope_id: str) -> EndConversationResult:

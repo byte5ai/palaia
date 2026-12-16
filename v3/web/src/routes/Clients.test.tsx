@@ -208,6 +208,28 @@ describe("AI apps › Apps (report §3.5)", () => {
     expect(await within(panel).findByText("Signed in 3 min ago")).toBeInTheDocument();
   });
 
+  // Issue 589: a signed-in app's last request shows like an access key's.
+  it("shows when a signed-in Claude Code last made a request", async () => {
+    stub({
+      mode: "cloud",
+      issuer: "https://palaia.example.com",
+      signIns: [
+        {
+          client_id: CLAUDE_CODE_CLIENT_ID,
+          client_name: "Claude Code",
+          profile: "default",
+          signed_in_at: new Date(Date.now() - 3_600_000).toISOString(),
+          last_used_at: new Date(Date.now() - 120_000).toISOString(),
+        },
+      ],
+    });
+    mount();
+
+    await waitFor(() => expect(row("Claude Code CLI")).toHaveTextContent("Connected"));
+    expect(row("Claude Code CLI")).toHaveTextContent("Signs in with your palaia account");
+    expect(row("Claude Code CLI")).toHaveTextContent("2 min ago");
+  });
+
   it("moves a signed-out Claude Code back to the available apps", async () => {
     stub({ mode: "cloud", issuer: "https://palaia.example.com" });
     // As the hub does it: a revoked sign-in is gone from the list. Right after

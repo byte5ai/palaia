@@ -74,6 +74,7 @@ from .gateway.config import (
     profile_scopes,
 )
 from .gateway.settings_bridge import GatewaySettingsError, resolve_full_gateway_profiles
+from .i18n import define_messages
 from .importers import AUTO as IMPORT_AUTO
 from .importers import (
     CLI_LIMITS,
@@ -113,6 +114,48 @@ from .upstream.secrets import SecretStore
 from .vault import EventBus, VaultConfigError, VaultNotFoundError, VaultRegistry
 from .vault.atomic import replace_file_bytes
 from .vault.engine import VaultEngine
+
+#: Start-up problems the dashboard shows, in its language (issue 718); the
+#: terminal gets the English.
+_T = define_messages(
+    "cli",
+    {
+        "en": {
+            "no_memory_yet": (
+                "Sign-in is turned on, but this hub has no memory yet, so AI apps have nothing "
+                "to connect to. Fix: create your first memory, then restart the hub."
+            ),
+        },
+        "de": {
+            "no_memory_yet": (
+                "Die Anmeldung ist eingeschaltet, aber dieser hub hat noch kein Gedächtnis, also "
+                "können sich KI-Apps mit nichts verbinden. Lösung: leg dein erstes Gedächtnis "
+                "an und starte den hub dann neu."
+            ),
+        },
+        "es": {
+            "no_memory_yet": (
+                "El inicio de sesión está activado, pero este hub aún no tiene ninguna "
+                "memoria, así que las apps de IA no tienen a qué conectarse. Solución: crea tu "
+                "primera memoria y luego reinicia el hub."
+            ),
+        },
+        "fr": {
+            "no_memory_yet": (
+                "La connexion est activée, mais ce hub n'a encore aucune mémoire : les apps "
+                "d'IA n'ont donc rien à quoi se connecter. Solution : crée ta première mémoire, "
+                "puis redémarre le hub."
+            ),
+        },
+        "it": {
+            "no_memory_yet": (
+                "L'accesso è attivo, ma questo hub non ha ancora nessuna memoria, quindi le app "
+                "di AI non hanno niente a cui collegarsi. Soluzione: crea la tua prima memoria, "
+                "poi riavvia l'hub."
+            ),
+        },
+    },
+)
 
 #: Issue #396: the help used to list only the vault family, although the
 #: token store accepts (and the team features need) the others. Telegram
@@ -670,12 +713,9 @@ def _maybe_oauth_server(config: HubConfig) -> AuthorizationServer | None:
         # that could create the missing memory) down with it. Leaving the
         # server out instead took the owner's sign-in with it, and with that
         # the admin session gate, so the server starts with nothing to grant.
-        message = (
-            "Sign-in is turned on, but this hub has no memory yet, so AI apps have "
-            "nothing to connect to. Fix: create your first memory, then restart the hub."
-        )
-        print(f"palaia: {message}", file=sys.stderr)
-        report_problem(message)
+        problem = _T.later("no_memory_yet")
+        print(f"palaia: {problem.render('en')}", file=sys.stderr)
+        report_problem(problem)
     server = AuthorizationServer.build(config, _profile_scopes(profiles))
     print(
         f"OAuth 2.1 authorization server enabled (issuer {server.issuer}); "

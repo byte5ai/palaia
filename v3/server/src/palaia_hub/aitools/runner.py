@@ -9,12 +9,12 @@ order:
 1. **Expert override** — ``curator.runner_command`` set in ``config.yaml`` to
    something other than the default command: that command, as before
    (:class:`~palaia_hub.curator.session.SubprocessSessionRunner`).
-2. **The model choice** (``model:``, Settings > Model) — ``tool`` runs the
+2. **The model choice** (``model:``, Settings › Model) — ``tool`` runs the
    chosen AI tool on the palaia server through the host helper
    (:class:`HelperSessionRunner`); ``api`` runs the provider API with the
    key from the secret store (:class:`~palaia_hub.aitools.api_runner.
    ApiSessionRunner`).
-3. **"No model"** saved in Settings > Model (``choice: none`` in
+3. **"No model"** saved in Settings › Model (``choice: none`` in
    ``config.yaml``): **idle**, whatever ``curator.enabled`` says.
 4. **The old default** — ``curator.enabled: true`` and no model ever chosen
    (no ``model.choice`` in ``config.yaml``): ``claude -p`` on the machine
@@ -158,7 +158,7 @@ class HelperSessionRunner:
     async def run(self, request: SessionRequest) -> SessionResult:
         tool = self._tool()
         if tool is None:
-            return _not_launched("no AI tool is chosen in Settings > Model.")
+            return _not_launched("no AI tool is chosen in Settings › Model.")
         if not request.token:
             return _not_launched("the session has no token for palaia's MCP endpoint.")
         try:
@@ -174,7 +174,7 @@ class HelperSessionRunner:
             if isinstance(exc, HelperError) and exc.code == "not_confined":
                 return _not_launched(
                     f"{tool} cannot be confined on this server, so palaia does not run it "
-                    "(Settings > AI tools shows why). Choose another model in Settings > Model."
+                    "(Settings › AI tools shows why). Choose another model in Settings › Model."
                 )
             return _not_launched(describe_failure(exc).detail)
         return SessionResult(
@@ -279,7 +279,7 @@ class ModelSessionRunner:
     async def run(self, request: SessionRequest) -> SessionResult:
         resolution = self.resolve()
         if resolution == "idle":
-            return _not_launched("no model is chosen. Choose one in Settings > Model.")
+            return _not_launched("no model is chosen. Choose one in Settings › Model.")
         if resolution == "tool":
             delegate, base = self._helper, self._helper_base_url
         elif resolution == "api":

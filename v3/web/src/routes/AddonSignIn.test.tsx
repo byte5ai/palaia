@@ -12,6 +12,7 @@ import type {
   UpstreamSignInOptions,
 } from "../lib/api/client";
 import { api, ApiError } from "../lib/api/client";
+import { BrowserLocaleProvider } from "../lib/LocaleProvider";
 import { Marketplace } from "./Marketplace";
 
 const NEEDED: UpstreamSignIn = {
@@ -73,6 +74,7 @@ function mount(initialPath = "/add-ons") {
         <Marketplace />
       </MemoryRouter>
     </ToastProvider>,
+    { wrapper: BrowserLocaleProvider },
   );
 }
 

@@ -59,6 +59,7 @@ from typing import Any, ClassVar
 from .backup import PARTIAL_SUFFIX, ArchivePlan, BackupError, write_archive_file
 from .config import BackupSettings, LocalDirectoryBackupTarget
 from .events.schema import HubEventHook
+from .i18n import define_messages
 from .security.files import FILE_MODE
 
 logger = logging.getLogger("palaia_hub.backup_targets")
@@ -83,6 +84,77 @@ SEALED_ARCHIVE_GLOB = "palaia-backup-*.zip"
 SUCCEEDED_EVENT = "backup.target.succeeded"
 FAILED_EVENT = "backup.target.failed"
 EVENT_ORIGIN = "backup"
+
+
+_T = define_messages(
+    "backup_targets",
+    {
+        "en": {
+            "not_secret_safe": "backup target {name!r} ({kind}) would move the full archive — "
+            "which contains this hub's tokens, its OAuth signing key and the secret "
+            "store together with the key it is encrypted under — to a destination "
+            "that is not marked secret-safe. Refused.",
+            "write_failed": "backup target {name!r} could not write into {directory}: {reason}",
+            "inside_home": "backup target {name!r} points at {directory}, which is inside "
+            "the hub's own data directory ({home}). Each backup would then contain "
+            "every backup before it, and none of them would survive losing that "
+            "directory. Fix: point `path` somewhere else — an external drive, a "
+            "mounted share, another volume.",
+        },
+        "de": {
+            "not_secret_safe": "Das Backup-Ziel {name!r} ({kind}) würde das vollständige "
+            "Archiv — mit den Tokens dieses Hubs, seinem OAuth-Signaturschlüssel und dem "
+            "Geheimnis-Speicher samt dem Schlüssel, mit dem er verschlüsselt ist — an ein "
+            "Ziel schicken, das nicht als geheimnissicher markiert ist. Abgelehnt.",
+            "write_failed": "Das Backup-Ziel {name!r} konnte nicht nach {directory} "
+            "schreiben: {reason}",
+            "inside_home": "Das Backup-Ziel {name!r} zeigt auf {directory}, das im eigenen "
+            "Datenverzeichnis des Hubs liegt ({home}). Jedes Backup würde dann alle "
+            "früheren enthalten, und keines überstünde den Verlust dieses Verzeichnisses. "
+            "Lösung: lass `path` woandershin zeigen — auf ein externes Laufwerk, eine "
+            "eingebundene Freigabe, ein anderes Volume.",
+        },
+        "es": {
+            "not_secret_safe": "El destino de copia {name!r} ({kind}) movería el archivo "
+            "completo — que contiene los tokens de este hub, su clave de firma OAuth y el "
+            "almacén de secretos junto con la clave que lo cifra — a un destino que no está "
+            "marcado como seguro para secretos. Rechazado.",
+            "write_failed": "El destino de copia {name!r} no pudo escribir en {directory}: "
+            "{reason}",
+            "inside_home": "El destino de copia {name!r} apunta a {directory}, que está dentro "
+            "del propio directorio de datos del hub ({home}). Cada copia contendría todas las "
+            "anteriores, y ninguna sobreviviría a la pérdida de ese directorio. Solución: "
+            "haz que `path` apunte a otro sitio: una unidad externa, un recurso compartido "
+            "montado, otro volumen.",
+        },
+        "fr": {
+            "not_secret_safe": "La destination de sauvegarde {name!r} ({kind}) déplacerait "
+            "l'archive complète — qui contient les jetons de ce hub, sa clé de signature "
+            "OAuth et le magasin de secrets avec la clé qui le chiffre — vers une "
+            "destination qui n'est pas marquée sûre pour les secrets. Refusé.",
+            "write_failed": "La destination de sauvegarde {name!r} n'a pas pu écrire dans "
+            "{directory} : {reason}",
+            "inside_home": "La destination de sauvegarde {name!r} pointe vers {directory}, "
+            "qui se trouve dans le dossier de données du hub ({home}). Chaque sauvegarde "
+            "contiendrait alors toutes les précédentes, et aucune ne survivrait à la perte de "
+            "ce dossier. Solution : fais pointer `path` ailleurs — un disque externe, un "
+            "partage monté, un autre volume.",
+        },
+        "it": {
+            "not_secret_safe": "La destinazione di backup {name!r} ({kind}) sposterebbe "
+            "l'archivio completo — che contiene i token di questo hub, la sua chiave di "
+            "firma OAuth e l'archivio dei segreti insieme alla chiave che lo cifra — verso "
+            "una destinazione non contrassegnata come sicura per i segreti. Rifiutato.",
+            "write_failed": "La destinazione di backup {name!r} non ha potuto scrivere in "
+            "{directory}: {reason}",
+            "inside_home": "La destinazione di backup {name!r} punta a {directory}, che si "
+            "trova nella cartella dati dell'hub ({home}). Ogni backup conterrebbe tutti i "
+            "precedenti, e nessuno sopravviverebbe alla perdita di quella cartella. "
+            "Soluzione: fai puntare `path` altrove — un disco esterno, una condivisione "
+            "montata, un altro volume.",
+        },
+    },
+)
 
 
 class BackupTargetError(RuntimeError):
@@ -165,12 +237,7 @@ class BackupTarget(ABC):
         is built, so a misdeclared target cannot leak on the way to failing.
         """
         if self.carries_full_archive and not self.secret_safe:
-            raise BackupTargetError(
-                f"backup target {self.name!r} ({self.kind}) would move the full archive — "
-                f"which contains this hub's tokens, its OAuth signing key and the secret "
-                f"store together with the key it is encrypted under — to a destination "
-                f"that is not marked secret-safe. Refused."
-            )
+            raise BackupTargetError(_T("not_secret_safe", name=self.name, kind=self.kind))
         started = time.monotonic()
         artifact, written, pruned = self._write(home)
         return BackupRun(
@@ -228,7 +295,7 @@ class LocalDirectoryTarget(BackupTarget):
             final, written = write_archive_file(home, target, mode=FILE_MODE, plan=plan)
         except (OSError, BackupError) as exc:
             raise BackupTargetError(
-                f"backup target {self.name!r} could not write into {self.directory}: {exc}"
+                _T("write_failed", name=self.name, directory=self.directory, reason=exc)
             ) from exc
         return final.name, written, self.prune()
 
@@ -244,11 +311,7 @@ class LocalDirectoryTarget(BackupTarget):
         resolved_directory = self.directory.resolve()
         if resolved_directory.is_relative_to(resolved_home):
             raise BackupTargetError(
-                f"backup target {self.name!r} points at {self.directory}, which is inside "
-                f"the hub's own data directory ({home}). Each backup would then contain "
-                f"every backup before it, and none of them would survive losing that "
-                f"directory. Fix: point `path` somewhere else — an external drive, a "
-                f"mounted share, another volume."
+                _T("inside_home", name=self.name, directory=self.directory, home=home)
             )
 
     def prune(self) -> tuple[str, ...]:

@@ -21,6 +21,7 @@ import type { SelfTestResult, SetupStatus, SignedInApp, TokenInfo } from "../../
 import { CLAUDE_CODE_CLIENT_ID } from "../../lib/clients";
 import { clientMessages } from "../../lib/clients.messages";
 import { formatMessages } from "../../lib/format.messages";
+import { BrowserLocaleProvider } from "../../lib/LocaleProvider";
 import { cloudStepMessages } from "./CloudStep.messages";
 import { connectStepMessages } from "./ConnectStep.messages";
 import { Onboarding } from "./Onboarding";
@@ -229,6 +230,7 @@ function renderWizard(at = "/onboarding") {
         <Onboarding />
       </ToastProvider>
     </MemoryRouter>,
+    { wrapper: BrowserLocaleProvider },
   );
 }
 

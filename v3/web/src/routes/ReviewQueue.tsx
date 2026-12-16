@@ -24,8 +24,10 @@ import {
 import type { ProposalSummary } from "../lib/api/client";
 import { api } from "../lib/api/client";
 import { describeApiError } from "../lib/errors";
-import { count, exactTime, shortDate } from "../lib/format";
+import { exactTime, shortDate } from "../lib/format";
+import { useLocale, useMessages } from "../lib/i18n";
 import { ReviewIcon } from "../shell/icons";
+import { reviewQueueMessages } from "./ReviewQueue.messages";
 import "./memories.css";
 
 interface QueuedProposal {
@@ -38,6 +40,8 @@ function keyOf(item: QueuedProposal): string {
 }
 
 export function ReviewQueue() {
+  const t = useMessages(reviewQueueMessages);
+  const locale = useLocale();
   const toast = useToast();
   const [items, setItems] = useState<QueuedProposal[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -58,7 +62,10 @@ export function ReviewQueue() {
         if (cancelled) return;
         setItems(
           queues.flatMap((queue) =>
-            queue.result.proposals.map((proposal) => ({ vault: queue.vault, proposal })),
+            queue.result.proposals.map((proposal) => ({
+              vault: queue.vault,
+              proposal,
+            })),
           ),
         );
       } catch (err) {
@@ -76,9 +83,7 @@ export function ReviewQueue() {
       await api.decideReview(item.vault, item.proposal.permalink, decision);
       setItems((prev) => prev?.filter((other) => keyOf(other) !== keyOf(item)) ?? prev);
       toast.show(
-        decision === "approved"
-          ? `Approved: ${item.proposal.title}. palaia applies it now.`
-          : `Rejected: ${item.proposal.title}. Nothing changes.`,
+        decision === "approved" ? t.approved(item.proposal.title) : t.rejected(item.proposal.title),
       );
     } catch (err) {
       toast.show(describeApiError(err));
@@ -91,34 +96,31 @@ export function ReviewQueue() {
     if (error) {
       return (
         <ErrorState
-          title="Couldn't load what needs review"
+          title={t.loadErrorTitle}
           details={error}
           onRetry={() => {
             setError(null);
             setAttempt((n) => n + 1);
           }}
         >
-          palaia didn't answer with the curator's proposals.
+          {t.loadErrorText}
         </ErrorState>
       );
     }
-    return <LoadingState label="Looking for proposals…" />;
+    return <LoadingState label={t.loading} />;
   }
 
   if (items.length === 0) {
     return (
-      <EmptyState mark={<ReviewIcon className="icon icon--xl" />} title="Nothing to review">
-        palaia asks you here before it merges, renames or archives a note. New notes are filed
-        without asking.
+      <EmptyState mark={<ReviewIcon className="icon icon--xl" />} title={t.emptyTitle}>
+        {t.emptyText}
       </EmptyState>
     );
   }
 
   return (
     <div className="stack stack--4">
-      <p className="t-muted">
-        {count(items.length, "proposal", "proposals")} waiting. Nothing changes until you decide.
-      </p>
+      <p className="t-muted">{t.waiting(items.length)}</p>
       {items.map((item) => {
         const id = keyOf(item);
         const created = item.proposal.created;
@@ -130,17 +132,17 @@ export function ReviewQueue() {
                 <span className="review-meta">
                   <span>{item.vault}</span>
                   {created ? (
-                    <span title={exactTime(created)}>· proposed {shortDate(created) || created}</span>
+                    <span title={exactTime(created, locale)}>
+                      {t.proposed(shortDate(created, locale) || created)}
+                    </span>
                   ) : null}
                 </span>
               }
-              actions={<StatusPill tone="info">Needs review</StatusPill>}
+              actions={<StatusPill tone="info">{t.needsReview}</StatusPill>}
             />
             <CardBody className="stack stack--3">
-              <Disclosure summary="Details">
-                <pre className="review-body">
-                  {item.proposal.body || "No details were attached to this proposal."}
-                </pre>
+              <Disclosure summary={t.details}>
+                <pre className="review-body">{item.proposal.body || t.noDetails}</pre>
               </Disclosure>
               <div className="row row--wrap">
                 <Button
@@ -149,7 +151,7 @@ export function ReviewQueue() {
                   loading={busy === id}
                   onClick={() => void decide(item, "approved")}
                 >
-                  Approve
+                  {t.approve}
                 </Button>
                 <Button
                   size="sm"
@@ -157,7 +159,7 @@ export function ReviewQueue() {
                   disabled={busy !== null}
                   onClick={() => void decide(item, "rejected")}
                 >
-                  Reject
+                  {t.reject}
                 </Button>
               </div>
             </CardBody>

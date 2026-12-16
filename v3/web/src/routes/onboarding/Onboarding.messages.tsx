@@ -1,8 +1,7 @@
 /**
  * The first-run setup's own texts (Onboarding.tsx, steps.ts and
  * RestartByHand.tsx), in every language — see `lib/i18n.ts`. Labels of
- * other pages that are not translated yet (Settings › Access & sign-in) stay
- * as those pages show them.
+ * other pages (Settings › Access & sign-in) read as those pages show them.
  */
 import type { ReactNode } from "react";
 

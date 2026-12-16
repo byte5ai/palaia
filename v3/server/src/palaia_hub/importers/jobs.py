@@ -146,6 +146,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal, Union, get_args, get_origin, get_type_hints
 
+from ..i18n import Text, define_messages
 from ..startup import report_problem
 from ..state import StateDamaged, StateError, read_bytes, write_file
 from ..state import fs as state_fs
@@ -163,6 +164,299 @@ from .models import Destination, ImportedItem, ImportOptions, ImportReport, Skip
 from .registry import AUTO, AmbiguousSourceError, LoaderFilter, get_source
 from .runner import BATCH_SIZE, DISK_CHECK_BYTES
 from .service import EngineFor, ImportService
+
+_T = define_messages(
+    "importers.jobs",
+    {
+        "en": {
+            "list_failed": "palaia could not list its import jobs in {root} "
+            "({reason}), so imports under way do not continue. Fix: check the disk and "
+            "the folder's permissions, then restart palaia.",
+            "set_aside": "palaia set the import job in {folder} aside: {reason}",
+            "no_job": "there is no import job {job_id!r}. Fix: list the jobs of the memory and "
+            "use one of their ids.",
+            "empty_upload": "the upload is empty. Fix: choose the export file again.",
+            "file_too_big": "the file is {size}, over the limit of {limit} for one import. "
+            "Fix: split the export into several files and import them one after another; "
+            "files imported before are skipped.",
+            "no_more_upload": "import job {job_id} takes no more upload data",
+            "chunk_too_big": "a chunk may hold at most {mb} MB",
+            "wrong_offset": "the upload stands at byte {received}, not {offset}. Fix: send "
+            "the next chunk from byte {received}.",
+            "past_size": "the chunk goes past the announced size of {size} bytes",
+            "no_more_files": "import job {job_id} takes no more files (it is {state}). Fix: "
+            "open a new import session for more files.",
+            "already_written": "import job {job_id} has written notes into the memory "
+            "already, so its files cannot change any more. Fix: start it again to finish it "
+            "(it continues where it stopped), then open a new import session for the other "
+            "files.",
+            "too_many_files": "this import session would hold more than {count} files. "
+            "Fix: apply this session, then open a new one for the rest.",
+            "session_too_big": "this import session would hold more than {limit}. "
+            "Fix: apply this session, then open a new one for the rest.",
+            "upload_incomplete": "the upload is not complete ({received} of {size} "
+            "bytes). Fix: send the rest first.",
+            "upload_incomplete_resume": "the upload is not complete ({received} of {size} "
+            "bytes). Fix: send the rest first; it continues where it stopped.",
+            "upload_gone": "the uploaded file is no longer on the palaia server. Fix: start "
+            "a new import and upload the file again.",
+            "preview_running": "a preview of this import is running. Fix: cancel the import "
+            "once the preview is done.",
+            "cannot_cancel_running": "an import that is running cannot be cancelled; it stops "
+            "by itself when it is done, and what it wrote can be deleted afterwards.",
+            "source_locked_unpacked": "the upload is unpacked already, so its source cannot "
+            "change. Fix: start a new import with the source chosen.",
+            "source_locked_written": "this import has written notes into the memory already, "
+            "so its source cannot change. Fix: start it again with its source to finish it, "
+            "then open a new import for the other source.",
+            "no_files_yet": "this import session has no files yet. Fix: send the export's "
+            "files first.",
+            "not_open": "import job {job_id} is {state}; it can be previewed or started only "
+            "while it is open.",
+            "disk_short": "there is not enough free disk space on the palaia server for this "
+            "import: it needs about {needed}, {free} are free{held}. Fix: free disk space on "
+            "the server (or give it a larger disk), then try again.",
+            "disk_held": " ({others} of them are kept for other imports under way)",
+            "name_clash": "the file {path!r} and a folder of the same name are both in this "
+            "import. Fix: leave one of them out or rename it, then send the batch again.",
+        },
+        "de": {
+            "list_failed": "palaia konnte seine Import-Aufträge in {root} nicht "
+            "auflisten ({reason}), laufende Importe werden deshalb nicht fortgesetzt. "
+            "Lösung: prüf die Platte und die Rechte des Ordners und starte palaia dann "
+            "neu.",
+            "set_aside": "palaia hat den Import-Auftrag in {folder} beiseitegelegt: {reason}",
+            "no_job": "Es gibt keinen Import-Auftrag {job_id!r}. Lösung: lass dir die Aufträge "
+            "des Gedächtnisses auflisten und nimm eine ihrer IDs.",
+            "empty_upload": "Der Upload ist leer. Lösung: wähl die Export-Datei noch einmal aus.",
+            "file_too_big": "Die Datei ist {size} groß, über dem Limit von {limit} für einen "
+            "Import. Lösung: teil den Export in mehrere Dateien und importiere sie nacheinander; "
+            "schon importierte Dateien werden übersprungen.",
+            "no_more_upload": "Der Import-Auftrag {job_id} nimmt keine Upload-Daten mehr an.",
+            "chunk_too_big": "Ein Teil darf höchstens {mb} MB groß sein.",
+            "wrong_offset": "Der Upload steht bei Byte {received}, nicht bei {offset}. "
+            "Lösung: sende den nächsten Teil ab Byte {received}.",
+            "past_size": "Der Teil geht über die angekündigte Größe von {size} Bytes hinaus.",
+            "no_more_files": "Der Import-Auftrag {job_id} nimmt keine Dateien mehr an (Status: "
+            "{state}). Lösung: öffne eine neue Import-Sitzung für weitere Dateien.",
+            "already_written": "Der Import-Auftrag {job_id} hat schon Notizen ins Gedächtnis "
+            "geschrieben, seine Dateien lassen sich deshalb nicht mehr ändern. Lösung: starte "
+            "ihn erneut, um ihn zu beenden (er macht dort weiter, wo er aufgehört hat), und "
+            "öffne dann eine neue Import-Sitzung für die anderen Dateien.",
+            "too_many_files": "Diese Import-Sitzung würde mehr als {count} Dateien enthalten. "
+            "Lösung: wende diese Sitzung an und öffne dann eine neue für den Rest.",
+            "session_too_big": "Diese Import-Sitzung würde mehr als {limit} enthalten. "
+            "Lösung: wende diese Sitzung an und öffne dann eine neue für den Rest.",
+            "upload_incomplete": "Der Upload ist nicht vollständig ({received} von {size} "
+            "Bytes). Lösung: sende zuerst den Rest.",
+            "upload_incomplete_resume": "Der Upload ist nicht vollständig ({received} von "
+            "{size} Bytes). Lösung: sende zuerst den Rest; der Import macht dort weiter, wo "
+            "er aufgehört hat.",
+            "upload_gone": "Die hochgeladene Datei liegt nicht mehr auf dem palaia-Server. "
+            "Lösung: starte einen neuen Import und lade die Datei noch einmal hoch.",
+            "preview_running": "Für diesen Import läuft gerade eine Vorschau. Lösung: brich "
+            "den Import ab, sobald die Vorschau fertig ist.",
+            "cannot_cancel_running": "Ein laufender Import lässt sich nicht abbrechen; er "
+            "hört von selbst auf, wenn er fertig ist, und was er geschrieben hat, lässt sich "
+            "danach löschen.",
+            "source_locked_unpacked": "Der Upload ist schon entpackt, deshalb lässt sich seine "
+            "Quelle nicht mehr ändern. Lösung: starte einen neuen Import mit der gewählten "
+            "Quelle.",
+            "source_locked_written": "Dieser Import hat schon Notizen ins Gedächtnis "
+            "geschrieben, deshalb lässt sich seine Quelle nicht mehr ändern. Lösung: starte "
+            "ihn mit seiner Quelle erneut, um ihn zu beenden, und öffne dann einen neuen "
+            "Import für die andere Quelle.",
+            "no_files_yet": "Diese Import-Sitzung hat noch keine Dateien. Lösung: sende "
+            "zuerst die Dateien des Exports.",
+            "not_open": "Der Import-Auftrag {job_id} ist {state}; eine Vorschau oder ein Start "
+            "ist nur möglich, solange er offen ist.",
+            "disk_short": "Auf dem palaia-Server ist nicht genug Speicherplatz für diesen "
+            "Import frei: Er braucht etwa {needed}, frei sind {free}{held}. Lösung: gib "
+            "Speicherplatz auf dem Server frei (oder gib ihm eine größere Platte) und versuch "
+            "es noch einmal.",
+            "disk_held": " ({others} davon sind für andere laufende Importe reserviert)",
+            "name_clash": "Die Datei {path!r} und ein Ordner mit demselben Namen sind beide in "
+            "diesem Import. Lösung: lass eines von beiden weg oder benenne es um und sende den "
+            "Stapel noch einmal.",
+        },
+        "es": {
+            "list_failed": "palaia no pudo listar sus tareas de importación en {root} "
+            "({reason}), así que las importaciones en curso no continúan. Solución: "
+            "comprueba el disco y los permisos de la carpeta y reinicia palaia.",
+            "set_aside": "palaia apartó la tarea de importación en {folder}: {reason}",
+            "no_job": "No existe ninguna tarea de importación {job_id!r}. Solución: lista las "
+            "tareas de la memoria y usa uno de sus ids.",
+            "empty_upload": "La subida está vacía. Solución: elige de nuevo el archivo de "
+            "exportación.",
+            "file_too_big": "El archivo ocupa {size}, por encima del límite de {limit} para "
+            "una importación. Solución: divide la exportación en varios archivos e impórtalos "
+            "uno tras otro; los archivos ya importados se omiten.",
+            "no_more_upload": "La tarea de importación {job_id} ya no admite más datos de subida.",
+            "chunk_too_big": "Un fragmento puede tener como máximo {mb} MB.",
+            "wrong_offset": "La subida está en el byte {received}, no en {offset}. Solución: "
+            "envía el siguiente fragmento desde el byte {received}.",
+            "past_size": "El fragmento supera el tamaño anunciado de {size} bytes.",
+            "no_more_files": "La tarea de importación {job_id} ya no admite más archivos "
+            "(estado: {state}). Solución: abre una nueva sesión de importación para más "
+            "archivos.",
+            "already_written": "La tarea de importación {job_id} ya escribió notas en la "
+            "memoria, así que sus archivos ya no pueden cambiar. Solución: inícialo de nuevo "
+            "para terminarlo (continúa donde se detuvo) y luego abre una nueva sesión de "
+            "importación para los otros archivos.",
+            "too_many_files": "Esta sesión de importación tendría más de {count} archivos. "
+            "Solución: aplica esta sesión y abre otra para el resto.",
+            "session_too_big": "Esta sesión de importación tendría más de {limit}. Solución: "
+            "aplica esta sesión y abre otra para el resto.",
+            "upload_incomplete": "La subida no está completa ({received} de {size} bytes). "
+            "Solución: envía primero el resto.",
+            "upload_incomplete_resume": "La subida no está completa ({received} de {size} "
+            "bytes). Solución: envía primero el resto; la importación continúa donde se "
+            "detuvo.",
+            "upload_gone": "El archivo subido ya no está en el servidor de palaia. Solución: "
+            "inicia una nueva importación y sube el archivo otra vez.",
+            "preview_running": "Hay una vista previa de esta importación en curso. Solución: "
+            "cancela la importación cuando termine la vista previa.",
+            "cannot_cancel_running": "Una importación en curso no se puede cancelar; se "
+            "detiene sola al terminar, y lo que escribió se puede borrar después.",
+            "source_locked_unpacked": "La subida ya está descomprimida, así que su origen no "
+            "puede cambiar. Solución: inicia una nueva importación con el origen elegido.",
+            "source_locked_written": "Esta importación ya escribió notas en la memoria, así "
+            "que su origen no puede cambiar. Solución: inícialo de nuevo con su origen para "
+            "terminarlo y luego abre una nueva importación para el otro origen.",
+            "no_files_yet": "Esta sesión de importación aún no tiene archivos. Solución: envía "
+            "primero los archivos de la exportación.",
+            "not_open": "La tarea de importación {job_id} está {state}; solo se puede "
+            "previsualizar o iniciar mientras está abierta.",
+            "disk_short": "No hay suficiente espacio libre en disco en el servidor de palaia "
+            "para esta importación: necesita unos {needed}, hay {free} libres{held}. "
+            "Solución: libera espacio en el servidor (o dale un disco más grande) y vuelve a "
+            "intentarlo.",
+            "disk_held": " ({others} de ellos están reservados para otras importaciones en curso)",
+            "name_clash": "El archivo {path!r} y una carpeta con el mismo nombre están en esta "
+            "importación. Solución: deja fuera uno de los dos o renómbralo y envía el lote "
+            "otra vez.",
+        },
+        "fr": {
+            "list_failed": "palaia n'a pas pu lister ses tâches d'import dans {root} "
+            "({reason}), les imports en cours ne reprennent donc pas. Solution : "
+            "vérifie le disque et les droits du dossier, puis redémarre palaia.",
+            "set_aside": "palaia a mis de côté la tâche d'import dans {folder} : {reason}",
+            "no_job": "Il n'y a pas de tâche d'import {job_id!r}. Solution : liste les tâches "
+            "de la mémoire et utilise l'un de leurs identifiants.",
+            "empty_upload": "Le téléversement est vide. Solution : choisis à nouveau le "
+            "fichier d'export.",
+            "file_too_big": "Le fichier fait {size}, au-delà de la limite de {limit} pour un "
+            "import. Solution : découpe l'export en plusieurs fichiers et importe-les l'un "
+            "après l'autre ; les fichiers déjà importés sont ignorés.",
+            "no_more_upload": "La tâche d'import {job_id} n'accepte plus de données de "
+            "téléversement.",
+            "chunk_too_big": "Un morceau peut faire au plus {mb} Mo.",
+            "wrong_offset": "Le téléversement en est à l'octet {received}, pas {offset}. "
+            "Solution : envoie le morceau suivant à partir de l'octet {received}.",
+            "past_size": "Le morceau dépasse la taille annoncée de {size} octets.",
+            "no_more_files": "La tâche d'import {job_id} n'accepte plus de fichiers (état : "
+            "{state}). Solution : ouvre une nouvelle session d'import pour d'autres fichiers.",
+            "already_written": "La tâche d'import {job_id} a déjà écrit des notes dans la "
+            "mémoire, ses fichiers ne peuvent donc plus changer. Solution : relance-la pour la "
+            "terminer (elle reprend là où elle s'est arrêtée), puis ouvre une nouvelle session "
+            "d'import pour les autres fichiers.",
+            "too_many_files": "Cette session d'import contiendrait plus de {count} fichiers. "
+            "Solution : applique cette session, puis ouvres-en une nouvelle pour le reste.",
+            "session_too_big": "Cette session d'import contiendrait plus de {limit}. "
+            "Solution : applique cette session, puis ouvres-en une nouvelle pour le reste.",
+            "upload_incomplete": "Le téléversement n'est pas complet ({received} octets sur "
+            "{size}). Solution : envoie d'abord le reste.",
+            "upload_incomplete_resume": "Le téléversement n'est pas complet ({received} octets "
+            "sur {size}). Solution : envoie d'abord le reste ; l'import reprend là où il "
+            "s'était arrêté.",
+            "upload_gone": "Le fichier téléversé n'est plus sur le serveur palaia. Solution : "
+            "démarre un nouvel import et téléverse à nouveau le fichier.",
+            "preview_running": "Un aperçu de cet import est en cours. Solution : annule "
+            "l'import une fois l'aperçu terminé.",
+            "cannot_cancel_running": "Un import en cours ne peut pas être annulé ; il "
+            "s'arrête tout seul à la fin, et ce qu'il a écrit peut être supprimé ensuite.",
+            "source_locked_unpacked": "Le téléversement est déjà décompressé, sa source ne "
+            "peut donc plus changer. Solution : démarre un nouvel import avec la source "
+            "choisie.",
+            "source_locked_written": "Cet import a déjà écrit des notes dans la mémoire, sa "
+            "source ne peut donc plus changer. Solution : relance-le avec sa source pour le "
+            "terminer, puis ouvre un nouvel import pour l'autre source.",
+            "no_files_yet": "Cette session d'import n'a pas encore de fichiers. Solution : "
+            "envoie d'abord les fichiers de l'export.",
+            "not_open": "La tâche d'import {job_id} est {state} ; elle ne peut être "
+            "prévisualisée ou démarrée que tant qu'elle est ouverte.",
+            "disk_short": "Il n'y a pas assez d'espace disque libre sur le serveur palaia pour "
+            "cet import : il lui faut environ {needed}, {free} sont libres{held}. Solution : "
+            "libère de l'espace sur le serveur (ou donne-lui un disque plus grand), puis "
+            "réessaie.",
+            "disk_held": " ({others} d'entre eux sont réservés à d'autres imports en cours)",
+            "name_clash": "Le fichier {path!r} et un dossier du même nom sont tous deux dans "
+            "cet import. Solution : laisse l'un des deux de côté ou renomme-le, puis renvoie "
+            "le lot.",
+        },
+        "it": {
+            "list_failed": "palaia non ha potuto elencare i suoi processi di "
+            "importazione in {root} ({reason}), quindi le importazioni in corso non "
+            "proseguono. Soluzione: controlla il disco e i permessi della cartella, "
+            "poi riavvia palaia.",
+            "set_aside": "palaia ha messo da parte il processo di importazione in "
+            "{folder}: {reason}",
+            "no_job": "Non esiste nessun processo di importazione {job_id!r}. Soluzione: "
+            "elenca i processi della memoria e usa uno dei loro id.",
+            "empty_upload": "Il caricamento è vuoto. Soluzione: scegli di nuovo il file di "
+            "esportazione.",
+            "file_too_big": "Il file è di {size}, oltre il limite di {limit} per una "
+            "importazione. Soluzione: dividi l'esportazione in più file e importali uno dopo "
+            "l'altro; i file già importati vengono saltati.",
+            "no_more_upload": "Il processo di importazione {job_id} non accetta più dati di "
+            "caricamento.",
+            "chunk_too_big": "Un blocco può contenere al massimo {mb} MB.",
+            "wrong_offset": "Il caricamento è al byte {received}, non a {offset}. Soluzione: "
+            "invia il blocco successivo dal byte {received}.",
+            "past_size": "Il blocco supera la dimensione annunciata di {size} byte.",
+            "no_more_files": "Il processo di importazione {job_id} non accetta più file "
+            "(stato: {state}). Soluzione: apri una nuova sessione di importazione per altri "
+            "file.",
+            "already_written": "Il processo di importazione {job_id} ha già scritto note nella "
+            "memoria, quindi i suoi file non possono più cambiare. Soluzione: riavvialo per "
+            "completarlo (riprende da dove si era fermato), poi apri una nuova sessione di "
+            "importazione per gli altri file.",
+            "too_many_files": "Questa sessione di importazione conterrebbe più di {count} "
+            "file. Soluzione: applica questa sessione, poi aprine una nuova per il resto.",
+            "session_too_big": "Questa sessione di importazione conterrebbe più di {limit}. "
+            "Soluzione: applica questa sessione, poi aprine una nuova per il resto.",
+            "upload_incomplete": "Il caricamento non è completo ({received} di {size} byte). "
+            "Soluzione: invia prima il resto.",
+            "upload_incomplete_resume": "Il caricamento non è completo ({received} di {size} "
+            "byte). Soluzione: invia prima il resto; l'importazione riprende da dove si era "
+            "fermata.",
+            "upload_gone": "Il file caricato non è più sul server palaia. Soluzione: avvia una "
+            "nuova importazione e carica di nuovo il file.",
+            "preview_running": "È in corso un'anteprima di questa importazione. Soluzione: "
+            "annulla l'importazione quando l'anteprima è finita.",
+            "cannot_cancel_running": "Un'importazione in corso non si può annullare; si ferma "
+            "da sola quando ha finito, e ciò che ha scritto si può eliminare dopo.",
+            "source_locked_unpacked": "Il caricamento è già decompresso, quindi la sua origine "
+            "non può più cambiare. Soluzione: avvia una nuova importazione con l'origine "
+            "scelta.",
+            "source_locked_written": "Questa importazione ha già scritto note nella memoria, "
+            "quindi la sua origine non può più cambiare. Soluzione: riavviala con la sua "
+            "origine per completarla, poi apri una nuova importazione per l'altra origine.",
+            "no_files_yet": "Questa sessione di importazione non ha ancora file. Soluzione: "
+            "invia prima i file dell'esportazione.",
+            "not_open": "Il processo di importazione {job_id} è {state}; si può vedere in "
+            "anteprima o avviare solo finché è aperto.",
+            "disk_short": "Non c'è abbastanza spazio libero sul server palaia per questa "
+            "importazione: servono circa {needed}, ne sono liberi {free}{held}. Soluzione: "
+            "libera spazio sul server (o dagli un disco più grande) e riprova.",
+            "disk_held": " ({others} di questi sono riservati ad altre importazioni in corso)",
+            "name_clash": "Il file {path!r} e una cartella con lo stesso nome sono entrambi in "
+            "questa importazione. Soluzione: lascia fuori uno dei due o rinominalo, poi invia "
+            "di nuovo il blocco.",
+        },
+    },
+)
+
 
 logger = logging.getLogger("palaia_hub.importers.jobs")
 
@@ -612,11 +906,7 @@ class ImportJobManager:
             self.root.mkdir(parents=True, exist_ok=True)
             folders = sorted(self.root.iterdir())
         except OSError as exc:
-            self._problem(
-                f"palaia could not list its import jobs in {self.root} "
-                f"({exc.strerror or exc}), so imports under way do not continue. Fix: check "
-                f"the disk and the folder's permissions, then restart palaia."
-            )
+            self._problem(_T.later("list_failed", root=self.root, reason=exc.strerror or exc))
             return
         for folder in folders:
             try:
@@ -630,13 +920,13 @@ class ImportJobManager:
                     continue
                 job = _read_job(path, folder.name)
             except (StateError, OSError) as exc:
-                self._problem(f"palaia set the import job in {folder} aside: {exc}")
+                self._problem(_T.later("set_aside", folder=folder, reason=exc))
                 continue
             self._jobs[job.id] = job
             self._published[job.id] = copy.deepcopy(job)
 
-    def _problem(self, message: str) -> None:
-        logger.error("%s", message)
+    def _problem(self, message: str | Text) -> None:
+        logger.error("%s", message.render("en") if isinstance(message, Text) else message)
         report_problem(message)
 
     # ------------------------------------------------------------- queries
@@ -645,10 +935,7 @@ class ImportJobManager:
         self._load()
         job = self._jobs.get(job_id)
         if job is None:
-            raise UnknownImportJobError(
-                f"there is no import job {job_id!r}. Fix: list the jobs of the memory and "
-                f"use one of their ids."
-            )
+            raise UnknownImportJobError(_T("no_job", job_id=job_id))
         return job
 
     def list(self, vault: str | None = None) -> list[ImportJob]:
@@ -707,13 +994,14 @@ class ImportJobManager:
             get_source(source)  # an unknown source fails here
         if transport == "upload":
             if upload_size <= 0:
-                raise ImportJobError("the upload is empty. Fix: choose the export file again.")
+                raise ImportJobError(_T("empty_upload"))
             if upload_size > self.limits.max_total_bytes:
                 raise ImportLimitError(
-                    f"the file is {_size(upload_size)}, over the limit of "
-                    f"{_size(self.limits.max_total_bytes)} for one import. Fix: split the "
-                    f"export into several files and import them one after another; files "
-                    f"imported before are skipped."
+                    _T(
+                        "file_too_big",
+                        size=_size(upload_size),
+                        limit=_size(self.limits.max_total_bytes),
+                    )
                 )
             # The upload, its unpacked files and what a run writes (the zip's
             # real size inside is checked again before it is unpacked).
@@ -760,20 +1048,15 @@ class ImportJobManager:
     async def _receive_chunk(self, job_id: str, offset: int, data: bytes) -> ImportJob:
         job = self.get(job_id)
         if job.transport != "upload" or job.state not in OPEN_STATES or job.staged:
-            raise ImportJobError(f"import job {job_id} takes no more upload data")
+            raise ImportJobError(_T("no_more_upload", job_id=job_id))
         if len(data) > MAX_CHUNK_BYTES:
-            raise ImportJobError(f"a chunk may hold at most {MAX_CHUNK_BYTES // (1024 * 1024)} MB")
+            raise ImportJobError(_T("chunk_too_big", mb=MAX_CHUNK_BYTES // (1024 * 1024)))
         if offset + len(data) <= job.upload_received:
             return job
         if offset != job.upload_received:
-            raise ImportJobError(
-                f"the upload stands at byte {job.upload_received}, not {offset}. Fix: send "
-                f"the next chunk from byte {job.upload_received}."
-            )
+            raise ImportJobError(_T("wrong_offset", received=job.upload_received, offset=offset))
         if offset + len(data) > job.upload_size:
-            raise ImportJobError(
-                f"the chunk goes past the announced size of {job.upload_size} bytes"
-            )
+            raise ImportJobError(_T("past_size", size=job.upload_size))
         # The rest of the upload must still fit (the disk may have filled
         # from elsewhere since the job was created).
         self._check_disk(job.upload_size - offset, job)
@@ -805,16 +1088,9 @@ class ImportJobManager:
     async def _add_files(self, job_id: str, load: LoadResult) -> ImportJob:
         job = self.get(job_id)
         if job.transport != "session" or job.state not in OPEN_STATES:
-            raise ImportJobError(
-                f"import job {job_id} takes no more files (it is {job.state}). Fix: open a "
-                f"new import session for more files."
-            )
+            raise ImportJobError(_T("no_more_files", job_id=job_id, state=job.state))
         if self._has_written(job):
-            raise ImportJobError(
-                f"import job {job_id} has written notes into the memory already, so its files "
-                f"cannot change any more. Fix: start it again to finish it (it continues where "
-                f"it stopped), then open a new import session for the other files."
-            )
+            raise ImportJobError(_T("already_written", job_id=job_id))
         folder = self._folder(job)
         # A batch taken over before is in ``files/`` before this one is
         # weighed against it.
@@ -824,16 +1100,10 @@ class ImportJobManager:
         sizes = await asyncio.to_thread(_staged_sizes, folder / _FILES)
         sizes.update((item.path, item.size) for item in load.items)
         if len(sizes) > self.limits.max_items:
-            raise ImportLimitError(
-                f"this import session would hold more than {self.limits.max_items} files. "
-                f"Fix: apply this session, then open a new one for the rest."
-            )
+            raise ImportLimitError(_T("too_many_files", count=self.limits.max_items))
         resulting = sum(sizes.values())
         if resulting > self.limits.max_total_bytes:
-            raise ImportLimitError(
-                f"this import session would hold more than {_size(self.limits.max_total_bytes)}. "
-                f"Fix: apply this session, then open a new one for the rest."
-            )
+            raise ImportLimitError(_T("session_too_big", limit=_size(self.limits.max_total_bytes)))
         incoming = sum(item.size for item in load.items)
         # The batch itself, and what a run of the whole session will write.
         self._check_disk(incoming + resulting * _RUN_FACTOR, job)
@@ -888,8 +1158,7 @@ class ImportJobManager:
             return
         if job.upload_received < job.upload_size:
             raise ImportJobError(
-                f"the upload is not complete ({job.upload_received} of {job.upload_size} "
-                f"bytes). Fix: send the rest first."
+                _T("upload_incomplete", received=job.upload_received, size=job.upload_size)
             )
         folder = self._folder(job)
         upload = folder / _UPLOAD
@@ -897,10 +1166,7 @@ class ImportJobManager:
         if upload.exists():
             self._unpack_upload(job, upload, files)
         elif not any(path.is_file() for path in files.rglob("*")):
-            raise ImportJobError(
-                "the uploaded file is no longer on the palaia server. Fix: start a new import "
-                "and upload the file again."
-            )
+            raise ImportJobError(_T("upload_gone"))
         # On stable storage before the job records them and the upload goes
         # (#1000): a power cut after that must not leave them empty.
         state_fs.sync_tree(files)
@@ -1032,15 +1298,9 @@ class ImportJobManager:
         if job.state == "previewing":
             # Its worker reads the files and writes its spill in threads
             # that a cancel cannot stop: they would meet the removal.
-            raise ImportJobError(
-                "a preview of this import is running. Fix: cancel the import once the "
-                "preview is done."
-            )
+            raise ImportJobError(_T("preview_running"))
         if job.state in ("queued", "running"):
-            raise ImportJobError(
-                "an import that is running cannot be cancelled; it stops by itself when it "
-                "is done, and what it wrote can be deleted afterwards."
-            )
+            raise ImportJobError(_T("cannot_cancel_running"))
         if job.state not in FINAL_STATES:
             # Stored before the files go: a failed write leaves the job as
             # it was, with its files.
@@ -1070,16 +1330,9 @@ class ImportJobManager:
         if source != AUTO:
             get_source(source)  # an unknown source fails here
         if job.transport == "upload" and job.staged and not job.staged_all:
-            raise ImportJobError(
-                "the upload is unpacked already, so its source cannot change. Fix: start a "
-                "new import with the source chosen."
-            )
+            raise ImportJobError(_T("source_locked_unpacked"))
         if self._has_written(job):
-            raise ImportJobError(
-                "this import has written notes into the memory already, so its source cannot "
-                "change. Fix: start it again with its source to finish it, then open a new "
-                "import for the other source."
-            )
+            raise ImportJobError(_T("source_locked_written"))
         return True
 
     def _has_written(self, job: ImportJob) -> bool:
@@ -1092,20 +1345,14 @@ class ImportJobManager:
     def _require_files(self, job: ImportJob) -> None:
         if job.transport == "upload" and job.upload_received < job.upload_size:
             raise ImportJobError(
-                f"the upload is not complete ({job.upload_received} of {job.upload_size} "
-                f"bytes). Fix: send the rest first; it continues where it stopped."
+                _T("upload_incomplete_resume", received=job.upload_received, size=job.upload_size)
             )
         if job.transport == "session" and not job.staged_files:
-            raise ImportJobError(
-                "this import session has no files yet. Fix: send the export's files first."
-            )
+            raise ImportJobError(_T("no_files_yet"))
 
     def _require_open(self, job: ImportJob) -> None:
         if job.state not in OPEN_STATES:
-            raise ImportJobError(
-                f"import job {job.id} is {job.state}; it can be previewed or started only "
-                f"while it is open."
-            )
+            raise ImportJobError(_T("not_open", job_id=job.id, state=job.state))
 
     def _spawn(self, job: ImportJob, *, dry_run: bool) -> None:
         task = asyncio.create_task(self._run(job, dry_run=dry_run))
@@ -1297,12 +1544,9 @@ class ImportJobManager:
         others = self._claimed_by_others(job)
         if free - others >= needed + DISK_MARGIN_BYTES:
             return
-        held = f" ({_size(others)} of them are kept for other imports under way)" if others else ""
+        held = _T("disk_held", others=_size(others)) if others else ""
         raise InsufficientDiskError(
-            f"there is not enough free disk space on the palaia server for this import: "
-            f"it needs about {_size(needed + DISK_MARGIN_BYTES)}, {_size(free)} are "
-            f"free{held}. Fix: free disk space on the server (or give it a larger disk), "
-            f"then try again."
+            _T("disk_short", needed=_size(needed + DISK_MARGIN_BYTES), free=_size(free), held=held)
         )
 
     def _folder(self, job: ImportJob) -> Path:
@@ -1475,10 +1719,7 @@ def _stage_batch(folder: Path, batch: Path, load: LoadResult) -> tuple[int, int]
         parents.update("/".join(parts[:end]) for end in range(1, len(parts)))
     clash = sorted(parents & paths)
     if clash:
-        raise ImportJobError(
-            f"the file {clash[0]!r} and a folder of the same name are both in this import. "
-            f"Fix: leave one of them out or rename it, then send the batch again."
-        )
+        raise ImportJobError(_T("name_clash", path=clash[0]))
     files = batch / _FILES
     # Also for a batch of skipped files only: its records still go in.
     state_fs.ensure_dir(files)

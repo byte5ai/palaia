@@ -21,6 +21,7 @@ import yaml
 from pydantic import ValidationError
 
 from ..config import palaia_home
+from ..i18n import define_messages
 from ..security.files import harden_file
 from ..vault.atomic import atomic_write_text
 from .conditions import ConditionError, validate_condition
@@ -45,8 +46,78 @@ _HEADER = (
 )
 
 
+# What the dashboard shows when it refuses an automation. The other errors of
+# this store are for files on disk and for agents (MCP tools) and stay English;
+# the dashboard's routes say "not found" in the reader's language themselves.
+_T = define_messages(
+    "automations_store",
+    {
+        "en": {
+            "trigger_needed": (
+                "an automation needs a trigger event. Fix: pick one of the event "
+                "names in docs/events.md, or '*' for every event."
+            ),
+            "loop_guard": (
+                "an automation cannot trigger on {event!r} — automations "
+                "never trigger on their own automation.* events, to avoid a loop. "
+                "Fix: pick a different trigger event."
+            ),
+        },
+        "de": {
+            "trigger_needed": (
+                "Eine Automation braucht ein auslösendes Ereignis. Lösung: Wähl einen der "
+                "Ereignisnamen aus docs/events.md oder '*' für jedes Ereignis."
+            ),
+            "loop_guard": (
+                "Eine Automation kann nicht auf {event!r} auslösen — Automationen lösen nie "
+                "auf ihre eigenen automation.*-Ereignisse aus, damit keine Endlosschleife "
+                "entsteht. Lösung: Wähl ein anderes auslösendes Ereignis."
+            ),
+        },
+        "es": {
+            "trigger_needed": (
+                "Una automatización necesita un evento desencadenante. Solución: elige uno de "
+                "los nombres de evento de docs/events.md, o '*' para cualquier evento."
+            ),
+            "loop_guard": (
+                "Una automatización no puede dispararse con {event!r}: las automatizaciones "
+                "nunca se disparan con sus propios eventos automation.*, para evitar un "
+                "bucle. Solución: elige otro evento desencadenante."
+            ),
+        },
+        "fr": {
+            "trigger_needed": (
+                "Une automatisation a besoin d'un événement déclencheur. Solution : choisis "
+                "l'un des noms d'événement de docs/events.md, ou '*' pour tous les événements."
+            ),
+            "loop_guard": (
+                "Une automatisation ne peut pas se déclencher sur {event!r} : les "
+                "automatisations ne se déclenchent jamais sur leurs propres événements "
+                "automation.*, pour éviter une boucle. Solution : choisis un autre "
+                "événement déclencheur."
+            ),
+        },
+        "it": {
+            "trigger_needed": (
+                "Un'automazione ha bisogno di un evento di avvio. Soluzione: scegli uno dei "
+                "nomi di evento in docs/events.md, oppure '*' per ogni evento."
+            ),
+            "loop_guard": (
+                "Un'automazione non può partire da {event!r}: le automazioni non partono mai "
+                "dai propri eventi automation.*, per evitare un ciclo. Soluzione: scegli un "
+                "altro evento di avvio."
+            ),
+        },
+    },
+)
+
+
 class AutomationError(RuntimeError):
     """Raised for a caller-facing automation-store failure."""
+
+
+class AutomationNotFoundError(AutomationError):
+    """No automation has the id asked for."""
 
 
 def _now() -> str:
@@ -55,16 +126,9 @@ def _now() -> str:
 
 def _validate_trigger(trigger_event: str) -> None:
     if not trigger_event or not trigger_event.strip():
-        raise AutomationError(
-            "an automation needs a trigger event. Fix: pick one of the event "
-            "names in docs/events.md, or '*' for every event."
-        )
+        raise AutomationError(_T("trigger_needed"))
     if trigger_event.startswith(LOOP_GUARD_PREFIX):
-        raise AutomationError(
-            f"an automation cannot trigger on {trigger_event!r} — automations "
-            f"never trigger on their own automation.* events, to avoid a loop. "
-            f"Fix: pick a different trigger event."
-        )
+        raise AutomationError(_T("loop_guard", event=trigger_event))
 
 
 class AutomationStore:
@@ -184,7 +248,7 @@ class AutomationStore:
     ) -> AutomationInfo:
         record = self._records.get(automation_id)
         if record is None:
-            raise AutomationError(
+            raise AutomationNotFoundError(
                 f"no automation with id {automation_id!r}. Fix: check the id with list_info()."
             )
         new_trigger = trigger_event if trigger_event is not None else record.trigger_event
@@ -210,7 +274,7 @@ class AutomationStore:
     def set_enabled(self, automation_id: str, enabled: bool) -> AutomationInfo:
         record = self._records.get(automation_id)
         if record is None:
-            raise AutomationError(
+            raise AutomationNotFoundError(
                 f"no automation with id {automation_id!r}. Fix: check the id with list_info()."
             )
         updated = record.model_copy(update={"enabled": enabled})
@@ -221,11 +285,17 @@ class AutomationStore:
 
     def delete(self, automation_id: str) -> None:
         if self._records.pop(automation_id, None) is None:
-            raise AutomationError(
+            raise AutomationNotFoundError(
                 f"no automation with id {automation_id!r}. Fix: check the id with list_info()."
             )
         self._save()
         logger.info("deleted automation %s", automation_id)
 
 
-__all__ = ["AUTOMATIONS_FILE", "LOOP_GUARD_PREFIX", "AutomationError", "AutomationStore"]
+__all__ = [
+    "AUTOMATIONS_FILE",
+    "LOOP_GUARD_PREFIX",
+    "AutomationError",
+    "AutomationNotFoundError",
+    "AutomationStore",
+]

@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import backup_crypto
+from ..i18n import define_messages
 from ..profile_generations import Generation
 from ..startup import CREDENTIALS_PAGE, report_problem
 from ..upstream.secrets import SecretStore
@@ -44,6 +45,57 @@ from .presets import PRESETS, preset_binding, preset_env, single_placeholder
 from .store import CredentialError, CredentialStore
 
 logger = logging.getLogger("palaia_hub.credentials")
+
+#: Start-up problems, put into words in the dashboard's language (issue 718).
+_T = define_messages(
+    "credentials.service",
+    {
+        "en": {
+            "grants_left": (
+                "Some credentials were granted to AI-app connections before palaia told "
+                "connections apart, and those connections were deleted or created anew "
+                "since: {grants}. They are not used until granted again. Fix: open "
+                "Settings \u203a Credentials and grant them to the connections again."
+            ),
+        },
+        "de": {
+            "grants_left": (
+                "Einige Zugangsdaten wurden KI-App-Verbindungen freigegeben, bevor palaia "
+                "Verbindungen auseinanderhalten konnte, und diese Verbindungen wurden seitdem "
+                "gelöscht oder neu angelegt: {grants}. Sie werden erst wieder genutzt, wenn du "
+                "sie neu freigibst. Lösung: öffne Einstellungen \u203a Zugangsdaten und gib "
+                "sie den Verbindungen wieder frei."
+            ),
+        },
+        "es": {
+            "grants_left": (
+                "Algunas credenciales se concedieron a conexiones de apps de IA antes de que "
+                "palaia distinguiera las conexiones, y esas conexiones se borraron o se "
+                "crearon de nuevo desde entonces: {grants}. No se usan hasta que las vuelvas a "
+                "conceder. Solución: abre Ajustes \u203a Credenciales y concédelas otra vez a "
+                "las conexiones."
+            ),
+        },
+        "fr": {
+            "grants_left": (
+                "Certains identifiants ont été accordés à des connexions d'apps d'IA avant que "
+                "palaia ne distingue les connexions, et ces connexions ont depuis été "
+                "supprimées ou recréées : {grants}. Ils ne servent plus tant que tu ne les "
+                "accordes pas à nouveau. Solution : ouvre Réglages \u203a Identifiants et "
+                "accorde-les de nouveau aux connexions."
+            ),
+        },
+        "it": {
+            "grants_left": (
+                "Alcune credenziali sono state concesse a connessioni di app di AI prima che "
+                "palaia distinguesse le connessioni, e da allora quelle connessioni sono state "
+                "eliminate o ricreate: {grants}. Non vengono usate finché non le concedi di "
+                "nuovo. Soluzione: apri Impostazioni \u203a Credenziali e concedile di nuovo "
+                "alle connessioni."
+            ),
+        },
+    },
+)
 
 #: The dashboard screen a backup password is set on (W1, SPEC-705).
 BACKUP_PASSWORD_PATH = "/settings/backups"
@@ -351,13 +403,7 @@ class CredentialService:
             if changed:
                 self.store.save(credential.model_copy(update={"grants": grants}))
         if left:
-            report_problem(
-                "Some credentials were granted to AI-app connections before palaia told "
-                "connections apart, and those connections were deleted or created anew "
-                f"since: {', '.join(left)}. They are not used until granted again. Fix: "
-                "open Settings › Credentials and grant them to the connections again.",
-                page=CREDENTIALS_PAGE,
-            )
+            report_problem(_T.later("grants_left", grants=", ".join(left)), page=CREDENTIALS_PAGE)
         return left
 
     def profile_generation_of(self, path: str) -> str | None:

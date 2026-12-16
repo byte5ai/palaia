@@ -31,6 +31,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from ..i18n import Text, define_messages
+
 #: An upstream's config identity: the key REST addresses it by, a profile
 #: lists in its ``upstreams``, and ``config.yaml`` stores it under.
 _KEY_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
@@ -288,18 +290,80 @@ class UpstreamConfig(BaseModel):
         return " ".join([self.command or "", *self.args]).strip()
 
 
+_T = define_messages(
+    "upstream_models",
+    {
+        "en": {
+            "namespace_taken": (
+                "namespace {namespace!r} is claimed by both {existing} and "
+                "upstream {key!r} ({name!r}). Every tool from both would collide. "
+                "Fix: give one of them a different `namespace`."
+            ),
+            "owner_upstream": "upstream {key!r}",
+            "owner_vault": "vault {key!r}",
+        },
+        "de": {
+            "namespace_taken": (
+                "Der Namensraum {namespace!r} wird sowohl von {existing} als auch vom "
+                "Upstream {key!r} ({name!r}) beansprucht. Jedes Tool von beiden würde "
+                "kollidieren. Lösung: Gib einem von beiden einen anderen `namespace`."
+            ),
+            "owner_upstream": "dem Upstream {key!r}",
+            "owner_vault": "dem Gedächtnis {key!r}",
+        },
+        "es": {
+            "namespace_taken": (
+                "El espacio de nombres {namespace!r} lo reclaman a la vez {existing} y el "
+                "upstream {key!r} ({name!r}). Todas las herramientas de ambos colisionarían. "
+                "Solución: dale a uno de los dos un `namespace` distinto."
+            ),
+            "owner_upstream": "el upstream {key!r}",
+            "owner_vault": "la memoria {key!r}",
+        },
+        "fr": {
+            "namespace_taken": (
+                "L'espace de noms {namespace!r} est revendiqué à la fois par {existing} et "
+                "par l'upstream {key!r} ({name!r}). Tous les outils des deux entreraient en "
+                "collision. Solution : donne à l'un des deux un autre `namespace`."
+            ),
+            "owner_upstream": "l'upstream {key!r}",
+            "owner_vault": "la mémoire {key!r}",
+        },
+        "it": {
+            "namespace_taken": (
+                "Conflitto sullo spazio dei nomi {namespace!r}: lo rivendicano sia {existing} "
+                "sia l'upstream {key!r} ({name!r}). Tutti gli strumenti di entrambi andrebbero "
+                "in conflitto. Soluzione: dai a uno dei due un `namespace` diverso."
+            ),
+            "owner_upstream": "l'upstream {key!r}",
+            "owner_vault": "la memoria {key!r}",
+        },
+    },
+)
+
+
 class UpstreamConflictError(ValueError):
     """Two upstreams (or an upstream and a vault) claim the same namespace,
     or two upstream tools would land on the same final name.
 
     Raised at config time — never resolved by letting the last write win
     (SPEC-302 deliverable #5: "conflicts refused loudly at config time, not
-    silently last-write-wins").
+    silently last-write-wins"). ``str(error)`` is in the language current at
+    that moment (English outside a request).
     """
+
+    def __init__(self, message: str | Text) -> None:
+        super().__init__(message)
+        self.message = message
+
+
+def claimed_by_vault(key: str) -> Text:
+    """How a namespace owned by the vault ``key`` is named in a conflict."""
+    return _T.later("owner_vault", key=key)
 
 
 def check_namespace_conflicts(
-    upstreams: list[UpstreamConfig], *, reserved: dict[str, str] | None = None
+    upstreams: list[UpstreamConfig], *, reserved: dict[str, str | Text] | None = None
 ) -> None:
     """Refuse a set of upstreams whose namespaces collide.
 
@@ -314,18 +378,21 @@ def check_namespace_conflicts(
     Raises:
         UpstreamConflictError: naming both claimants and the namespace.
     """
-    owners: dict[str, str] = dict(reserved or {})
+    owners: dict[str, str | Text] = dict(reserved or {})
     for upstream in upstreams:
         namespace = upstream.mount_namespace
         existing = owners.get(namespace)
         if existing is not None:
             raise UpstreamConflictError(
-                f"namespace {namespace!r} is claimed by both {existing} and "
-                f"upstream {upstream.key!r} ({upstream.display_name!r}). Every "
-                "tool from both would collide. Fix: give one of them a different "
-                "`namespace`."
+                _T.later(
+                    "namespace_taken",
+                    namespace=namespace,
+                    existing=existing,
+                    key=upstream.key,
+                    name=upstream.display_name,
+                )
             )
-        owners[namespace] = f"upstream {upstream.key!r}"
+        owners[namespace] = _T.later("owner_upstream", key=upstream.key)
 
 
 __all__ = [
@@ -336,4 +403,5 @@ __all__ = [
     "UpstreamKind",
     "UpstreamOAuthConfig",
     "check_namespace_conflicts",
+    "claimed_by_vault",
 ]

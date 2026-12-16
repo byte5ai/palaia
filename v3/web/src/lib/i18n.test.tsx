@@ -20,7 +20,7 @@ import {
   useLocale,
   useMessages,
 } from "./i18n";
-import { LocaleProvider } from "./LocaleProvider";
+import { BrowserLocaleProvider, LocaleProvider } from "./LocaleProvider";
 
 // Every catalog of the dashboard, so the completeness test below sees them all.
 const catalogFiles = import.meta.glob("../**/*.messages.{ts,tsx}", { eager: true });
@@ -97,6 +97,22 @@ describe("the provider", () => {
     expect(screen.getByText("Hallo · 3 Notizen · de")).toBeInTheDocument();
     expect(screen.getByText("Hello · 3 notes · en")).toBeInTheDocument();
     unmount();
+  });
+
+  it("BrowserLocaleProvider takes the browser's language for the whole app", () => {
+    const before = Object.getOwnPropertyDescriptor(navigator, "languages");
+    Object.defineProperty(navigator, "languages", { value: ["it-IT"], configurable: true });
+    try {
+      render(
+        <BrowserLocaleProvider>
+          <Probe />
+        </BrowserLocaleProvider>,
+      );
+      expect(screen.getByText("Ciao · 3 note · it")).toBeInTheDocument();
+    } finally {
+      if (before) Object.defineProperty(navigator, "languages", before);
+      else delete (navigator as { languages?: unknown }).languages;
+    }
   });
 
   it("sets the document's language while it is mounted", () => {

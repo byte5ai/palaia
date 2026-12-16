@@ -66,6 +66,7 @@ from .gateway.vault_protocol import (
     VaultServiceError,
 )
 from .gateway.wiring import EngineVaultService
+from .i18n import define_messages
 from .index import IndexStatus, VaultIndex, embed_progress
 from .state import Transaction
 from .vault import (
@@ -111,18 +112,200 @@ async def _drop_watcher(watchers: dict[str, VaultWatcher], key: str, watcher: Va
     await watcher.stop()
 
 
+_T = define_messages(
+    "dashboard_api",
+    {
+        "en": {
+            "disk_full": "palaia could not save the change: the disk is full. Nothing was "
+            "changed. Fix: free disk space, then try again.",
+            "not_saved": "palaia could not save the change ({reason}). Nothing was "
+            "changed. Fix: check that palaia's data folder is writable, then try again.",
+            "ttl_needs_ephemeral": "only an ephemeral vault has a time limit. Fix: set "
+            "ephemeral to true, or leave ttl_days out.",
+            "promote_into_itself": "a vault cannot promote notes into itself. "
+            "Fix: name another target.",
+            "target_read_only": "vault {target!r} is read-only (unknown vault format version).",
+            "note_listed_twice": "note {reference!r} is listed more than once.",
+            "housekeeping": "{path!r} is vault housekeeping (the manifest or a curator "
+            "proposal), not knowledge to keep. Fix: leave it out.",
+            "cannot_copy": "{path!r} cannot be copied safely (broken frontmatter or "
+            "not UTF-8). Fix: repair it in the source vault first.",
+            "path_taken": "vault {target!r} already has a note at {path!r}. "
+            "Nothing was copied. Fix: move or rename one of the two first.",
+            "permalink_taken": "vault {target!r} already has a note with the permalink "
+            "{permalink!r}. Nothing was copied. Fix: rename one of the two first.",
+            "promote_stopped": "stopped at {path!r}: {reason} — {done} note(s) before "
+            "it were already copied into {target!r}.",
+            "confirm_mismatch": "confirmation does not match. Fix: send confirm={vault_key!r} "
+            "to close this vault.",
+            "not_ephemeral": "vault {vault_key!r} is not ephemeral, and only an ephemeral "
+            "vault can be closed here. A long-lived vault stays until you remove it by hand.",
+            "archive_failed": "could not move vault {vault_key!r} into the archive: {reason}. "
+            "Nothing was lost: the vault is still open and reachable, as before. Fix: "
+            "check the free space and permissions of {archive_dir}, then close it again.",
+            "no_index": "no index open for vault {vault_key!r}",
+            "no_note": "no note matching {permalink!r}",
+        },
+        "de": {
+            "disk_full": "palaia konnte die Änderung nicht speichern: Der Speicherplatz ist "
+            "voll. Es wurde nichts geändert. Lösung: gib Speicherplatz frei und versuch es "
+            "noch einmal.",
+            "not_saved": "palaia konnte die Änderung nicht speichern ({reason}). Es wurde "
+            "nichts geändert. Lösung: prüf, ob der Datenordner von palaia beschreibbar ist, "
+            "und versuch es noch einmal.",
+            "ttl_needs_ephemeral": "Nur ein flüchtiges Gedächtnis hat ein Zeitlimit. Lösung: "
+            "setz ephemeral auf true oder lass ttl_days weg.",
+            "promote_into_itself": "Ein Gedächtnis kann keine Notizen in sich selbst "
+            "übernehmen. Lösung: nenn ein anderes Ziel.",
+            "target_read_only": "Das Gedächtnis {target!r} ist schreibgeschützt (unbekannte "
+            "Format-Version).",
+            "note_listed_twice": "Die Notiz {reference!r} ist mehrfach aufgeführt.",
+            "housekeeping": "{path!r} gehört zur Verwaltung des Gedächtnisses (Manifest oder "
+            "Kurator-Vorschlag) und ist kein Wissen zum Behalten. Lösung: lass es weg.",
+            "cannot_copy": "{path!r} lässt sich nicht sicher kopieren (defekter Frontmatter "
+            "oder kein UTF-8). Lösung: repariere sie zuerst im Quell-Gedächtnis.",
+            "path_taken": "Im Gedächtnis {target!r} gibt es unter {path!r} schon eine Notiz. "
+            "Es wurde nichts kopiert. Lösung: verschieb oder benenne eine der beiden zuerst "
+            "um.",
+            "permalink_taken": "Im Gedächtnis {target!r} gibt es schon eine Notiz mit dem "
+            "Permalink {permalink!r}. Es wurde nichts kopiert. Lösung: benenne eine der "
+            "beiden zuerst um.",
+            "promote_stopped": "Bei {path!r} abgebrochen: {reason} — {done} Notiz(en) davor "
+            "wurden schon nach {target!r} kopiert.",
+            "confirm_mismatch": "Die Bestätigung passt nicht. Lösung: sende "
+            "confirm={vault_key!r}, um dieses Gedächtnis zu schließen.",
+            "not_ephemeral": "Das Gedächtnis {vault_key!r} ist nicht flüchtig, und nur ein "
+            "flüchtiges Gedächtnis lässt sich hier schließen. Ein dauerhaftes Gedächtnis "
+            "bleibt, bis du es von Hand entfernst.",
+            "archive_failed": "Das Gedächtnis {vault_key!r} ließ sich nicht ins Archiv "
+            "verschieben: {reason}. Nichts ging verloren: Das Gedächtnis ist weiter offen "
+            "und erreichbar wie zuvor. Lösung: prüf freien Platz und Rechte von "
+            "{archive_dir} und schließ es dann noch einmal.",
+            "no_index": "Für das Gedächtnis {vault_key!r} ist kein Index geöffnet.",
+            "no_note": "Keine Notiz passt zu {permalink!r}.",
+        },
+        "es": {
+            "disk_full": "palaia no pudo guardar el cambio: el disco está lleno. No se "
+            "cambió nada. Solución: libera espacio en disco y vuelve a intentarlo.",
+            "not_saved": "palaia no pudo guardar el cambio ({reason}). No se cambió nada. "
+            "Solución: comprueba que la carpeta de datos de palaia tenga permiso de "
+            "escritura y vuelve a intentarlo.",
+            "ttl_needs_ephemeral": "Solo una memoria efímera tiene límite de tiempo. "
+            "Solución: pon ephemeral en true o quita ttl_days.",
+            "promote_into_itself": "Una memoria no puede promover notas a sí misma. "
+            "Solución: indica otro destino.",
+            "target_read_only": "La memoria {target!r} es de solo lectura (versión de formato "
+            "desconocida).",
+            "note_listed_twice": "La nota {reference!r} aparece más de una vez.",
+            "housekeeping": "{path!r} es administración de la memoria (el manifiesto o una "
+            "propuesta del curador), no conocimiento que conservar. Solución: déjalo fuera.",
+            "cannot_copy": "{path!r} no se puede copiar con seguridad (frontmatter dañado o "
+            "no es UTF-8). Solución: repárala primero en la memoria de origen.",
+            "path_taken": "La memoria {target!r} ya tiene una nota en {path!r}. No se copió "
+            "nada. Solución: mueve o renombra antes una de las dos.",
+            "permalink_taken": "La memoria {target!r} ya tiene una nota con el permalink "
+            "{permalink!r}. No se copió nada. Solución: renombra antes una de las dos.",
+            "promote_stopped": "Se detuvo en {path!r}: {reason} — {done} nota(s) anteriores "
+            "ya se copiaron a {target!r}.",
+            "confirm_mismatch": "La confirmación no coincide. Solución: envía "
+            "confirm={vault_key!r} para cerrar esta memoria.",
+            "not_ephemeral": "La memoria {vault_key!r} no es efímera, y aquí solo se puede "
+            "cerrar una memoria efímera. Una memoria duradera se queda hasta que la quites "
+            "a mano.",
+            "archive_failed": "No se pudo mover la memoria {vault_key!r} al archivo: "
+            "{reason}. No se perdió nada: la memoria sigue abierta y accesible, como antes. "
+            "Solución: comprueba el espacio libre y los permisos de {archive_dir} y ciérrala "
+            "de nuevo.",
+            "no_index": "No hay ningún índice abierto para la memoria {vault_key!r}.",
+            "no_note": "Ninguna nota coincide con {permalink!r}.",
+        },
+        "fr": {
+            "disk_full": "palaia n'a pas pu enregistrer la modification : le disque est "
+            "plein. Rien n'a été modifié. Solution : libère de l'espace disque, puis "
+            "réessaie.",
+            "not_saved": "palaia n'a pas pu enregistrer la modification ({reason}). Rien n'a "
+            "été modifié. Solution : vérifie que le dossier de données de palaia est "
+            "accessible en écriture, puis réessaie.",
+            "ttl_needs_ephemeral": "Seule une mémoire éphémère a une limite de durée. "
+            "Solution : mets ephemeral à true ou retire ttl_days.",
+            "promote_into_itself": "Une mémoire ne peut pas promouvoir des notes vers "
+            "elle-même. Solution : indique une autre cible.",
+            "target_read_only": "La mémoire {target!r} est en lecture seule (version de "
+            "format inconnue).",
+            "note_listed_twice": "La note {reference!r} apparaît plusieurs fois.",
+            "housekeeping": "{path!r} relève de la gestion de la mémoire (le manifeste ou une "
+            "proposition du curateur), pas d'un savoir à conserver. Solution : laisse-le de "
+            "côté.",
+            "cannot_copy": "{path!r} ne peut pas être copiée sans risque (frontmatter "
+            "cassé ou pas en UTF-8). Solution : répare-la d'abord dans la mémoire source.",
+            "path_taken": "La mémoire {target!r} a déjà une note à {path!r}. Rien n'a été "
+            "copié. Solution : déplace ou renomme d'abord l'une des deux.",
+            "permalink_taken": "La mémoire {target!r} a déjà une note avec le permalien "
+            "{permalink!r}. Rien n'a été copié. Solution : renomme d'abord l'une des deux.",
+            "promote_stopped": "Arrêt à {path!r} : {reason} — {done} note(s) précédentes "
+            "ont déjà été copiées dans {target!r}.",
+            "confirm_mismatch": "La confirmation ne correspond pas. Solution : envoie "
+            "confirm={vault_key!r} pour fermer cette mémoire.",
+            "not_ephemeral": "La mémoire {vault_key!r} n'est pas éphémère, et seule une "
+            "mémoire éphémère peut être fermée ici. Une mémoire durable reste jusqu'à ce que "
+            "tu la retires à la main.",
+            "archive_failed": "Impossible de déplacer la mémoire {vault_key!r} vers "
+            "l'archive : {reason}. Rien n'est perdu : la mémoire reste ouverte et "
+            "accessible, comme avant. Solution : vérifie l'espace libre et les droits de "
+            "{archive_dir}, puis ferme-la à nouveau.",
+            "no_index": "Aucun index n'est ouvert pour la mémoire {vault_key!r}.",
+            "no_note": "Aucune note ne correspond à {permalink!r}.",
+        },
+        "it": {
+            "disk_full": "palaia non ha potuto salvare la modifica: il disco è pieno. Non è "
+            "stato cambiato nulla. Soluzione: libera spazio su disco e riprova.",
+            "not_saved": "palaia non ha potuto salvare la modifica ({reason}). Non è stato "
+            "cambiato nulla. Soluzione: controlla che la cartella dati di palaia sia "
+            "scrivibile e riprova.",
+            "ttl_needs_ephemeral": "Solo una memoria effimera ha un limite di tempo. "
+            "Soluzione: imposta ephemeral su true oppure togli ttl_days.",
+            "promote_into_itself": "Una memoria non può promuovere note in se stessa. "
+            "Soluzione: indica un'altra destinazione.",
+            "target_read_only": "La memoria {target!r} è di sola lettura (versione del formato "
+            "sconosciuta).",
+            "note_listed_twice": "La nota {reference!r} compare più di una volta.",
+            "housekeeping": "{path!r} è gestione interna della memoria (il manifesto o una "
+            "proposta del curatore), non conoscenza da conservare. Soluzione: lascialo fuori.",
+            "cannot_copy": "{path!r} non si può copiare in sicurezza (frontmatter rotto o non "
+            "UTF-8). Soluzione: riparala prima nella memoria di origine.",
+            "path_taken": "La memoria {target!r} ha già una nota in {path!r}. Non è stato "
+            "copiato nulla. Soluzione: sposta o rinomina prima una delle due.",
+            "permalink_taken": "La memoria {target!r} ha già una nota con il permalink "
+            "{permalink!r}. Non è stato copiato nulla. Soluzione: rinomina prima una delle "
+            "due.",
+            "promote_stopped": "Interrotto a {path!r}: {reason} — {done} nota/e precedenti "
+            "erano già state copiate in {target!r}.",
+            "confirm_mismatch": "La conferma non corrisponde. Soluzione: invia "
+            "confirm={vault_key!r} per chiudere questa memoria.",
+            "not_ephemeral": "La memoria {vault_key!r} non è effimera, e qui si può chiudere "
+            "solo una memoria effimera. Una memoria duratura resta finché non la rimuovi a "
+            "mano.",
+            "archive_failed": "Non è stato possibile spostare la memoria {vault_key!r} "
+            "nell'archivio: {reason}. Non si è perso nulla: la memoria è ancora aperta e "
+            "raggiungibile, come prima. Soluzione: controlla lo spazio libero e i permessi "
+            "di {archive_dir}, poi chiudila di nuovo.",
+            "no_index": "Nessun indice aperto per la memoria {vault_key!r}.",
+            "no_note": "Nessuna nota corrisponde a {permalink!r}.",
+        },
+    },
+)
+
+
 def _not_saved(exc: OSError) -> HTTPException:
     """A change palaia could not write; every step taken was undone."""
     if exc.errno in (errno.ENOSPC, errno.EDQUOT):
         return HTTPException(
             status_code=507,
-            detail="palaia could not save the change: the disk is full. Nothing was "
-            "changed. Fix: free disk space, then try again.",
+            detail=_T("disk_full"),
         )
     return HTTPException(
         status_code=500,
-        detail=f"palaia could not save the change ({exc.strerror or exc}). Nothing was "
-        "changed. Fix: check that palaia's data folder is writable, then try again.",
+        detail=_T("not_saved", reason=exc.strerror or exc),
     )
 
 
@@ -461,10 +644,7 @@ def build_dashboard_router(
         if body.ttl_days is not None and not body.ephemeral:
             raise HTTPException(
                 status_code=400,
-                detail=(
-                    "only an ephemeral vault has a time limit. Fix: set ephemeral to "
-                    "true, or leave ttl_days out."
-                ),
+                detail=_T("ttl_needs_ephemeral"),
             )
         path = Path(body.path) if body.path else registry.home / "vaults" / body.key
         expires = (
@@ -597,14 +777,14 @@ def build_dashboard_router(
         if body.target == vault_key:
             raise HTTPException(
                 status_code=400,
-                detail="a vault cannot promote notes into itself. Fix: name another target.",
+                detail=_T("promote_into_itself"),
             )
         source = await _get_engine(registry, vault_key)
         target = await _get_engine(registry, body.target)
         if not target.writable:
             raise HTTPException(
                 status_code=409,
-                detail=f"vault {body.target!r} is read-only (unknown vault format version).",
+                detail=_T("target_read_only", target=body.target),
             )
         plan: list[tuple[str, Note]] = []
         seen: set[str] = set()
@@ -616,41 +796,28 @@ def build_dashboard_router(
                 raise HTTPException(status_code=404, detail=str(exc)) from exc
             if entry.path in seen:
                 raise HTTPException(
-                    status_code=400, detail=f"note {reference!r} is listed more than once."
+                    status_code=400, detail=_T("note_listed_twice", reference=reference)
                 )
             seen.add(entry.path)
             if entry.path.startswith(_UNPROMOTABLE_DIRS):
                 raise HTTPException(
                     status_code=400,
-                    detail=(
-                        f"{entry.path!r} is vault housekeeping (the manifest or a curator "
-                        f"proposal), not knowledge to keep. Fix: leave it out."
-                    ),
+                    detail=_T("housekeeping", path=entry.path),
                 )
             if note.undecodable or note.malformed_frontmatter:
                 raise HTTPException(
                     status_code=409,
-                    detail=(
-                        f"{entry.path!r} cannot be copied safely (broken frontmatter or "
-                        f"not UTF-8). Fix: repair it in the source vault first."
-                    ),
+                    detail=_T("cannot_copy", path=entry.path),
                 )
             if (target.root / entry.path).exists() or target.known_entry(entry.path):
                 raise HTTPException(
                     status_code=409,
-                    detail=(
-                        f"vault {body.target!r} already has a note at {entry.path!r}. "
-                        f"Nothing was copied. Fix: move or rename one of the two first."
-                    ),
+                    detail=_T("path_taken", target=body.target, path=entry.path),
                 )
             if note.permalink and target.path_for_permalink(note.permalink) is not None:
                 raise HTTPException(
                     status_code=409,
-                    detail=(
-                        f"vault {body.target!r} already has a note with the permalink "
-                        f"{note.permalink!r}. Nothing was copied. Fix: rename one of the "
-                        f"two first."
-                    ),
+                    detail=_T("permalink_taken", target=body.target, permalink=note.permalink),
                 )
             plan.append((reference, note))
 
@@ -669,9 +836,12 @@ def build_dashboard_router(
             except VaultError as exc:
                 raise HTTPException(
                     status_code=409,
-                    detail=(
-                        f"stopped at {note.path!r}: {exc} — {len(promoted)} note(s) before "
-                        f"it were already copied into {body.target!r}."
+                    detail=_T(
+                        "promote_stopped",
+                        path=note.path,
+                        reason=exc,
+                        done=len(promoted),
+                        target=body.target,
                     ),
                 ) from exc
             written = result.note
@@ -697,19 +867,12 @@ def build_dashboard_router(
         if body.confirm != vault_key:
             raise HTTPException(
                 status_code=400,
-                detail=(
-                    f"confirmation does not match. Fix: send confirm={vault_key!r} to "
-                    f"close this vault."
-                ),
+                detail=_T("confirm_mismatch", vault_key=vault_key),
             )
         if not engine.info().ephemeral:
             raise HTTPException(
                 status_code=409,
-                detail=(
-                    f"vault {vault_key!r} is not ephemeral, and only an ephemeral vault "
-                    f"can be closed here. A long-lived vault stays until you remove it "
-                    f"by hand."
-                ),
+                detail=_T("not_ephemeral", vault_key=vault_key),
             )
         mount = (
             next((v for v in dynamic_gateway.config.vaults if v.key == vault_key), None)
@@ -743,11 +906,11 @@ def build_dashboard_router(
             )
             raise HTTPException(
                 status_code=500,
-                detail=(
-                    f"could not move vault {vault_key!r} into the archive: {exc}. Nothing "
-                    f"was lost: the vault is still open and reachable, as before. Fix: "
-                    f"check the free space and permissions of {registry.archive_dir}, then "
-                    f"close it again."
+                detail=_T(
+                    "archive_failed",
+                    vault_key=vault_key,
+                    reason=exc,
+                    archive_dir=registry.archive_dir,
                 ),
             ) from exc
         return CloseVaultOut(key=vault_key, archived_to=str(archived))
@@ -850,7 +1013,7 @@ def build_dashboard_router(
         if index is None:
             raise HTTPException(
                 status_code=404,
-                detail=f"no index open for vault {vault_key!r}",
+                detail=_T("no_index", vault_key=vault_key),
             )
         return IndexStatusOut.from_status(index.status())
 
@@ -909,7 +1072,7 @@ async def _local_graph(engine: VaultEngine, permalink: str) -> LocalGraphOut:
         entry = engine.resolve(permalink)
         note = await engine.read_note(entry.path)
     except (NoteNotFoundError, AmbiguousReferenceError, InvalidPathError) as exc:
-        raise HTTPException(status_code=404, detail=f"no note matching {permalink!r}") from exc
+        raise HTTPException(status_code=404, detail=_T("no_note", permalink=permalink)) from exc
 
     outbound: list[GraphNodeOut] = []
     resolved: dict[str, ResolvedLinkOut] = {}

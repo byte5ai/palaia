@@ -37,8 +37,7 @@ import type { ModelView, SetupStatus } from "../../lib/api/client";
 import { ApiError, api } from "../../lib/api/client";
 import { nearbyCode } from "../../lib/clipboard";
 import { describeApiError } from "../../lib/errors";
-import { browserLocale, useLocale, useMessages } from "../../lib/i18n";
-import { LocaleProvider } from "../../lib/LocaleProvider";
+import { useLocale, useMessages } from "../../lib/i18n";
 import { privateModeChange } from "../../lib/mode";
 import { suggestPassword } from "../../lib/password";
 import { useSetupStatus } from "../../lib/setup";
@@ -72,17 +71,7 @@ export interface StepProps {
   onDone: () => Promise<void>;
 }
 
-/** The setup in the browser's language: German or English. */
 export function Onboarding() {
-  const [locale] = useState(() => browserLocale());
-  return (
-    <LocaleProvider locale={locale}>
-      <Setup />
-    </LocaleProvider>
-  );
-}
-
-function Setup() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const t = useMessages(onboardingMessages);
