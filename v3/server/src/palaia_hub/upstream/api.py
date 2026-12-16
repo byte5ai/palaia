@@ -428,6 +428,14 @@ def build_upstreams_router(
     async def _mount_on(key: str, profile_paths: list[str]) -> None:
         """Add ``key`` to each named profile's ``upstreams`` list, live."""
         for path in profile_paths:
+            if dynamic_gateway.is_agent_profile(path):
+                raise HTTPException(
+                    status_code=400,
+                    detail=(
+                        "a palaia agent's tools are set on the agent itself. Fix: add the "
+                        "server to the agent's tools (Agents, or palaia_agent_update)."
+                    ),
+                )
             if path in MODEL_SESSION_PROFILE_PATHS:
                 raise HTTPException(
                     status_code=400,

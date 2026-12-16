@@ -68,6 +68,17 @@ Assistant's add-on store."
 4. Update surface: `addon.update_available` event (curated index version vs
    installed), one-click update for containers after the owner confirmed
    the newly pinned image (ADR-008), dashboard badge. No auto-update in v1.
+   **Settings after install** (#844): `POST /api/market/installed/{key}/settings`
+   takes new values for the fields of the installed version's form (kept in
+   the install record), validated like an install; a secret left empty keeps
+   its value and a replaced one goes under a new name, the old one deleted
+   after the commit. A container add-on restarts with them and keeps its
+   volume; a remote add-on's server gets the new headers and key. Crash-safe
+   like an update (pending change in the record, rollback to the previous
+   settings, settled at the next start). The dashboard's "Settings" action
+   on an installed add-on reuses the install form; the admin tool is
+   `palaia_addon_settings`. An add-on palaia keeps a sign-in for needs the
+   owner's session (like uninstall, #1054).
 5. Marketplace MCP App (§5.7 table): browse/search as a card grid inside
    the client, detail view; **Install itself always deep-links to the
    dashboard consent screen** — the app never performs the install (same

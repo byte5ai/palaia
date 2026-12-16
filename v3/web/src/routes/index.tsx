@@ -25,6 +25,7 @@ import {
   Memories,
   Model,
   Onboarding,
+  PalaiaAgents,
   ReviewQueue,
   SettingsHub,
   Telegram,
@@ -43,7 +44,6 @@ export const REDIRECTS: Record<string, string> = {
   "/explorer": "/memories",
   "/review-queue": "/memories/review",
   "/clients": "/apps",
-  "/agents": "/apps/sessions",
   "/tools": "/settings/advanced",
   "/marketplace": "/add-ons",
   "/exposure": "/settings/access",
@@ -131,6 +131,13 @@ export const routes: RouteObject[] = [
             path: "automations",
             element: <Automations />,
             ...page("automations"),
+          },
+          {
+            // SPEC-704: palaia agents. Until then `/agents` led to Live
+            // sessions (issue 570), which lives at /apps/sessions.
+            path: "agents",
+            element: <PalaiaAgents />,
+            ...page("agents"),
           },
           {
             path: "settings",

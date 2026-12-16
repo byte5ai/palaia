@@ -184,6 +184,7 @@ See [§8](#8-accepted-risks-and-open-gaps).
 | `/api/telegram` | the Telegram panel: per bot, set up / connected / failing, the routing table, what happened to the last messages (issue #439); and its editor — bots, routing rules and send grants, written to `config.yaml` and applied live (issue #463) | metadata only, in memory, **never message text**; no route takes or returns a token; its one outbound call is the on-demand connection check (§7.3a) |
 | `/api/hooks` | outbound webhooks and their secrets | |
 | `/api/automations` | event-triggered actions | |
+| `/api/agents` | palaia agents (SPEC-704): definitions, the run journal, run now and a dry run | gated and CSRF-protected like everything else; never returns a run token; what an agent itself may reach is §7.3c |
 | `/api/notifications` | the dashboard notification centre | |
 | `/api/connect` | the connect page's client bundles (MCPB) | |
 | `/api/backup` | downloads the whole hub home as one `tar.gz` (SPEC-604) — config, every vault, the OAuth store, **the upstream secret store and its encryption key** | the single highest-value response in this table: a full-home archive can impersonate the hub outright; **always mounted, gated like everything else in this section, streamed, never written to disk** |
@@ -454,6 +455,24 @@ is untrusted text that a model will read.** The controls above decide *where*
 it lands and that it arrives labelled as another party's words; they do not
 make it safe to follow. That is the same posture B1 takes toward tool
 arguments, and it belongs in §8 rather than being claimed as closed here.
+
+### 7.3c palaia agents (SPEC-704)
+
+An agent is a model run the owner set up (over MCP with `confirm: true`, or in
+the dashboard) that starts on a schedule, an event or a Telegram message. It
+reads text written by others (web pages, messages), so it is treated like the
+curator: a model that may be talked into anything, held by what it is given.
+
+| Threat | Mitigation as built | Where |
+|---|---|---|
+| An agent, talked into it, changing palaia itself (A6) | Each agent has its own managed profile `palaia-agent-<name>` that exposes only what the agent was given (its own memory, Telegram, stash, messenger, named add-ons) and never the admin tools; its token never carries `hub:admin`. The profile cannot be edited or deleted over `/api/profiles` (400). Another memory's tools are not on the profile, so a call to them fails. Ownership is what the agent service registered with the gateway, never the `palaia-agent-` prefix: a person's own profile with such a name stays theirs (saved, editable), and an agent that would take its name is refused | `server/src/palaia_hub/agents/profile.py`, `server/src/palaia_hub/gateway/dynamic.py`, `server/tests/agents/test_e2e.py` |
+| A lasting credential for an agent profile, or the agent's tools used between runs | A run gets one ephemeral token, scoped to the agent's profile and revoked when the run ends; `RunGuardMiddleware` answers only that run's token id: outside a run nothing, and during a run no other key made for the same profile (`test_during_a_run_only_the_runs_own_token_reaches_the_agents_tools`) | `server/src/palaia_hub/agents/runtime.py`, `server/tests/agents/test_service.py`, `server/tests/agents/test_e2e.py` |
+| An agent sending to chats it was not given, or editing and deleting messages | `AgentTelegramFence` lets a run send only to its own report chat or the chat that asked; edits and deletes are refused in a dry run; a daily send cap applies | `server/src/palaia_hub/agents/runtime.py`, `server/tests/agents/test_service.py` |
+| An agent's API key sent to another server | An agent's API model uses the stored key only with the endpoint it belongs to (Settings › Model for that provider, else the provider's API); another `base_url` is refused on save and fails the run if the settings moved; the summary names the address | `server/src/palaia_hub/agents/model.py`, `server/tests/agents/test_boundaries.py` |
+| Another memory's content reaching an agent through events | A memory event reaches only an agent given that memory | `server/src/palaia_hub/agents/service.py`, `server/tests/agents/test_boundaries.py` |
+| Outside text posing as palaia's instructions | Every input from outside reaches the model between `<untrusted-input source=…>` tags; any spelling of the tag inside the text is rewritten and the source label is sanitised | `server/src/palaia_hub/agents/prompt.py`, `server/tests/agents/test_definitions.py` |
+| A runaway agent (cost, loops) | Per-agent limits: run time, runs per day, model turns only where the model enforces them, one run at a time with later triggers collapsed, at most 10 waiting runs and 20 waiting messages per chat; `agent.*` events and whatever a run itself caused (its token, its writes, its failure finding) never start that agent | `server/src/palaia_hub/agents/service.py`, `server/tests/agents/test_service.py` |
+| A script step reaching the host | Script steps run as supervisor jobs with the add-on posture of ADR-008 (§7.2): dropped capabilities, read-only root, resource ceilings, egress only if declared, their own labelled volume; output is capped, run time is at most what is left of the agent run, a run that ends stops its running step first, and the job API stops and removes only what it labelled for that job. A script step gets no palaia token | `server/src/palaia_hub/supervisor/service.py`, `server/tests/supervisor/test_jobs.py` |
 
 ### 7.3b The credential gateway (B9, SPEC-705)
 
@@ -773,6 +792,96 @@ Accepted on the device side:
   Gatekeeper does not assess them; the SHA-256 from the release's checksum
   file is the integrity check (`v3/device/gatekeeper-check.sh` records the
   behaviour in CI).
+
+### 7.9 The setup extension (issue #656)
+
+`palaia-setup.mcpb` (`v3/tools/build-mcpb/setup/`) is a Claude Desktop
+extension that installs palaia on the person's server from an ordinary
+chat. It runs on the person's computer, logs in to their server over SSH
+with credentials that can usually become root, and takes its instructions
+from a language model. That makes it the most powerful thing palaia ships
+outside the hub, so its reach is cut down to the installer and nothing else.
+
+| # | Boundary | Who is on the far side | What crosses it |
+|---|---|---|---|
+| S1 | Tool calls from Claude Desktop (stdio) | The model, steered by the chat and by anything it read (A5, A6) | Tool names and arguments |
+| S2 | The SSH connection | The server, or anyone between the computer and it | The login (key signature or password), fixed commands, their output |
+| S3 | The settings | Claude Desktop | Server address, user name, port, key file path; password and key passphrase from the system's secure storage |
+| S4 | `https://get.palaia.ai`, fetched by the server | The installer's host, over TLS | The installer text the server runs as root |
+
+Controls, each with its test (`v3/tools/build-mcpb/setup/test/…`):
+
+1. **No free command (S1, S2).** The tools take no command, path or
+   script. Every command a server receives is one of four fixed texts in
+   `tools/build-mcpb/setup/server/commands.mjs`: the facts read, palaia's check
+   (`PALAIA_CHECK=1`), palaia's installer line, and the progress read of
+   `/var/log/palaia-install.log`. Option values reach them only as
+   `PALAIA_…=value` words of letters, digits and dashes, after a
+   per-option pattern; unknown arguments are refused, not ignored
+   (`commands.test.mjs`). The SSH layer runs only objects that module
+   built, kept in a private `WeakSet`, so a string or a copy is refused
+   before anything is sent (`commands.test.mjs`, "only commands built
+   here count as fixed").
+2. **Proved against a real SSH server.** `server.test.mjs` starts the real
+   extension as Claude Desktop does (Node, MCP over stdio, settings in the
+   environment) against ssh2's SSH server, records every request, and
+   checks that only the four command shapes and only `exec` requests ever
+   arrive: no terminal, shell, environment, subsystem or forwarding. Eleven
+   hostile arguments (quotes, `$( )`, `;`, unknown options such as a
+   securing step) are refused with no connection made at all.
+3. **The server's identity is checked before any secret goes out (S2).**
+   `tools/build-mcpb/setup/server/hostkeys.mjs` follows OpenSSH's `StrictHostKeyChecking=accept-new`,
+   the install guide's setting: the extension's own list decides, else the
+   person's `~/.ssh/known_hosts` (plain, hashed and `[host]:port` lines,
+   host names matched without regard to case as OpenSSH does, revoked keys
+   refused), else the first key is remembered. Known key types narrow the
+   algorithms the connection offers, so a server cannot dodge the check
+   with another key type. A server a list names only in a way the check
+   cannot use (a certificate authority, an unsupported key type, a broken
+   line), or a list that cannot be read, stops the connection before it is
+   opened: such a server is not new. A changed key is refused with its
+   fingerprint. The model cannot accept it: no tool takes a key, and only
+   the person can enter the exact fingerprint in the extension's settings
+   (`accept_host_key`), after comparing it with their provider's console.
+   The tests show the stand-in server with a new key receives no password
+   and no command, also when the chat passes the fingerprint back
+   (`server.test.mjs`, `hostkeys.test.mjs`).
+4. **Secrets stay out of the chat (S3).** The password and the passphrase
+   are `sensitive` settings, which Claude Desktop keeps in the system's
+   secure storage (Keychain, Credential Manager); they reach the extension
+   as environment variables and never appear in a tool's answer or error
+   (`server.test.mjs` checks both a good and a wrong password). The tools
+   have no argument for a secret.
+5. **Keys before passwords.** A key file named in the settings, else the
+   person's SSH agent and their usual key files are tried first; the
+   password goes out only when no key is accepted (`server.test.mjs`, "a
+   key is preferred").
+6. **Nothing runs that cannot finish safely.** Before the installer, the
+   facts read refuses a login that is neither root nor allowed password-free
+   sudo, and a server without curl, so the installer never stops halfway
+   on a sudo prompt (`server.test.mjs`, `progress.test.mjs`). Starting a
+   fresh install (data deleted after a backup) is a separate argument the
+   tool description reserves for the person's explicit yes.
+
+Accepted for the setup extension:
+
+- **The model decides when to call a tool.** Text the model read can talk
+  it into checking, installing or updating palaia on the configured
+  server. Each of those is what the person installed the extension for and
+  keeps their data, and every call shows in the chat with its arguments. Deleting palaia's
+  data needs `start_fresh`, which the installer only does after a backup.
+- **The installer comes from `get.palaia.ai` over TLS (S4)**, exactly as
+  the documented `curl -fsSL https://get.palaia.ai | sh` line does; the
+  extension adds no integrity check of its own on top.
+- **The first connection trusts the key it sees**, as OpenSSH's
+  `accept-new` does. A person who wants to rule out a first-contact attack
+  compares the fingerprint the check reports with their provider's console.
+- **The extension cannot secure a new server.** The securing steps
+  (`PALAIA_HARDEN`) change SSH and the firewall and are left out on purpose;
+  the install guide offers them from a terminal.
+- **The stored password stays until the person removes it.** The docs ask
+  them to empty the password field and remove the extension once palaia
+  runs.
 
 ---
 

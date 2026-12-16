@@ -12,6 +12,23 @@ capability a user would notice.
 
 ## Unreleased
 
+### Agents
+
+- **palaia agents.** Small helpers that run on your palaia server on their
+  own: on a schedule, when something happens, or when someone writes to
+  them in Telegram. Ask your AI app to set one up ("watch this page and
+  tell me in Telegram when it changes"); palaia shows a plain summary
+  first and creates nothing until you confirm. Each agent has its own
+  memory, only the tools you give it, limits on run time, runs, turns,
+  spending and messages per day, and a run journal. An agent can never
+  manage palaia and writes only to the chats you named and the chat that
+  wrote to it. Optional script steps (for example, fetching a page) run
+  in a locked-down container. The new **Agents** page lists them, runs
+  one by hand or as a dry run, and starts new ones from two recipes. An
+  agent's API key goes only to the endpoint it was set up for, its tools
+  answer only its current run, and it sees events only from its own
+  memory. (#794)
+
 ### Memory
 
 - **palaia can tidy up a memory, if you want it to.** It merges duplicate
@@ -28,6 +45,11 @@ capability a user would notice.
 
 ### Add-ons
 
+- **Change an add-on's settings without reinstalling it.** **Settings** on an
+  installed add-on opens its install form with your current choices. Replace
+  or remove a saved key, switch a service on or off. A container add-on
+  restarts with them and keeps its data; if it does not start, palaia puts
+  the previous settings back. AI apps that manage palaia can do the same.
 - **An add-on update cut off halfway always ends with a version that
   runs.** If palaia stopped after removing the old version or before
   starting the new one, the next start brings back the version before, or
@@ -65,7 +87,9 @@ capability a user would notice.
   saved leaves nothing behind, and trying again works. (#1046)
 - **A restore keeps the files an earlier restore set aside.** palaia no
   longer deletes the `.palaia-restore-old-*` folder in which rc16 kept your
-  original files after a failed restore; it says it is there. (#1046)
+  original files after a failed restore; it says it is there. Backups
+  include that folder, so when it holds keys for other services, palaia
+  writes a backup only with a backup password. (#1046)
 - **Two device programs started at once no longer mix up the device
   CA.** (#1046)
 
@@ -110,6 +134,17 @@ capability a user would notice.
 
 ### Install and update
 
+- **Updating a compose install works on Windows again.** The dashboard
+  shows a command for PowerShell next to the usual one: it makes the same
+  check before the download, without the `awk` that Windows lacks.
+- **Install palaia from an ordinary Claude chat.** The new palaia setup
+  extension for Claude Desktop (`palaia-setup.mcpb`, attached to each
+  release) lets Claude check your server, start the installer, follow it
+  and give you the setup page's address and code, without a terminal or
+  the Code tab. Your server password stays in your computer's secure
+  storage, a key is used first when you have one, and the extension can
+  run only palaia's check, its installer and a read of the install's log.
+  The install page and the AI-guided setup offer it. (#656)
 - **The Raspberry Pi card image is marked experimental.** It has never been
   started on a real Pi, so the install guide, the setup page and the setup
   assistant now recommend 64-bit Raspberry Pi OS with Docker on a Pi, and
@@ -164,6 +199,18 @@ capability a user would notice.
   `/plugin marketplace add byte5ai/palaia`, then
   `/plugin install palaia@palaia`, brings every palaia skill, the install
   guide included. (#655)
+- **Write to a Claude Code session from Telegram.** A Telegram chat can
+  now go to a Claude Code session that is running on your computer, and
+  the session answers in the same chat. Pick **A Claude Code session** for
+  the chat on the Telegram page, then start Claude Code with the new
+  `palaia-channel` plugin. The session gets messages only from chats it
+  may answer, and only while it runs. Claude Code still marks this feature
+  as a preview. (#494)
+- **Browser sign-in on Windows no longer goes through the command prompt.**
+  When the Claude Desktop extension opens palaia's sign-in page on Windows,
+  it hands the address straight to the browser, so nothing in it can run
+  as a command. (#1078)
+
 ### Setup
 
 - **A password window on Windows without Git Bash.** When the install guide

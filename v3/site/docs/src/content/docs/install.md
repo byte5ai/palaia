@@ -321,6 +321,59 @@ nothing is deleted and palaia keeps running. To bring that data back
 later, see
 [Back up & restore](/backup-restore/#restore).
 
+### From a Claude chat: the setup extension
+
+With Claude Desktop on a Mac or Windows computer, Claude can install
+palaia on your server from an ordinary chat, without a terminal and
+without the Code tab. A small extension, **palaia setup**, gives it the
+three steps it needs: check the server, start the installer, and follow
+the install until the setup page's address and code show.
+
+You need a Linux server you can log in to as `root` (most providers give
+you root), or as a user who may use `sudo` without typing a password, and
+a free [Tailscale](https://tailscale.com/) account with the Tailscale app
+on the device you will open palaia from.
+
+1. Download `palaia-setup.mcpb` from the newest v3 release on
+   [palaia's releases page](https://github.com/byte5ai/palaia/releases)
+   (under **Assets**).
+2. Double-click the file. Claude Desktop shows the extension and asks you
+   to install it (or: **Settings › Extensions › Advanced settings ›
+   Install Extension…**).
+3. In the extension's settings, enter your server's address, the user name
+   your provider gave you, and the server password your provider showed
+   or emailed you. If you log in with an SSH key, leave the password
+   empty: your usual key (`~/.ssh/id_ed25519`, `id_ecdsa` or `id_rsa`) and
+   a running SSH agent are tried first, and **SSH key** picks another key
+   file. The password and a key's passphrase stay in your computer's
+   secure storage (Keychain on a Mac, Credential Manager on Windows); they
+   never go into a chat.
+4. In a new chat, ask Claude: "Set palaia up on my server." It checks the
+   server first, which changes nothing, tells you what it found and asks
+   before anything changes. Then it starts the installer and gives you the
+   setup page's address and code; the page continues as in
+   [A new server](#a-new-server) and [Get palaia running](/onboarding/).
+
+To update palaia later, ask Claude the same way: the extension runs the
+installer again, which keeps your data.
+
+**What the extension can do, and what it cannot.** It runs exactly three
+fixed commands on your server: palaia's check (`PALAIA_CHECK=1`),
+palaia's installer line (the one above, with the options the check
+names), and a read of the installer's log. It cannot run any other
+command, so it cannot secure a new server either; the AI-guided setup on
+[Get palaia running](/onboarding/) does that from a terminal. On the first
+connection it remembers your server's key; if the server later shows
+another one, it stops before sending your password and tells you its new
+fingerprint. Claude cannot accept that key for you. Only if you set the
+server up again: compare the fingerprint with the one your server
+provider's console shows, enter it in the extension's settings under
+**Accept a changed server key**, then quit and reopen the Claude app.
+
+Once palaia runs, empty the extension's password field and remove the
+extension in **Settings › Extensions**. The security notes are in the
+[threat model](https://github.com/byte5ai/palaia/blob/main/v3/docs/security/threat-model.md#79-the-setup-extension-issue-656).
+
 ## Finding it on your network: `palaia.local`
 
 The container announces itself as `palaia.local` on your local network, so
@@ -438,6 +491,15 @@ apart from the program.
 
   ```bash
   sed -i.bak -E 's#(ghcr\.io/byte5ai/palaia):[A-Za-z0-9_.-]+#\1:stable#' docker-compose.yml && docker compose config --images | awk -v repo=ghcr.io/byte5ai/palaia -v want=ghcr.io/byte5ai/palaia:stable -v msg='palaia: a variable or a digest in the compose file still picks another palaia version. Nothing was downloaded. Set both palaia images to ghcr.io/byte5ai/palaia:stable, then run this again.' 'index($0, repo ":") == 1 || index($0, repo "@") == 1 { n++; if ($0 != want) bad = 1 } END { if (bad || n == 0) { print msg > "/dev/stderr"; exit 1 } }' && docker compose pull && docker compose up -d
+  ```
+
+  On Windows, without `sed`: in both palaia lines of `docker-compose.yml`,
+  change what follows `palaia:` to the tag yourself (`stable` for a
+  release), then run the dashboard's command for Windows in PowerShell. It
+  checks the same and works in Windows PowerShell and PowerShell 7:
+
+  ```powershell
+  $p = @(docker compose config --images | Where-Object { $_ -like 'ghcr.io/byte5ai/palaia:*' -or $_ -like 'ghcr.io/byte5ai/palaia@*' }); if ($p.Count -gt 0 -and @($p | Where-Object { $_ -ne 'ghcr.io/byte5ai/palaia:stable' }).Count -eq 0) { docker compose pull; if ($?) { docker compose up -d } } else { Write-Host 'palaia: a variable or a digest in the compose file still picks another palaia version. Nothing was downloaded. Set both palaia images to ghcr.io/byte5ai/palaia:stable, then run this again.' }
   ```
 
   `docker compose pull && docker compose up -d` alone gets the version your

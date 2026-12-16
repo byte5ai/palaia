@@ -116,6 +116,16 @@ MODEL_SESSION_PROFILE_PATHS: frozenset[str] = frozenset(
     {CURATOR_PROFILE_PATH, CONSOLIDATION_PROFILE_PATH}
 )
 
+#: SPEC-704: every palaia agent runs on a profile of its own, named
+#: ``palaia-agent-<name>``. The agent service creates, rebuilds and removes
+#: them from ``agents.yaml``; they are never written to ``config.yaml``, never
+#: edited in the profile editor, never offered to an AI app's sign-in and
+#: never carry the admin tools (an agent never manages palaia). Which
+#: profiles an agent owns is what the agent service registered
+#: (:meth:`palaia_hub.gateway.dynamic.DynamicGateway.is_agent_profile`), not
+#: the prefix: a person's own profile may carry it too.
+AGENT_PROFILE_PREFIX = "palaia-agent-"
+
 
 class ProfileConfig(BaseModel):
     """One addressable profile: a URL path segment and which vaults it exposes.

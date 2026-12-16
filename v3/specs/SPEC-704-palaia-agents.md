@@ -27,19 +27,21 @@ agent in palaia over MCP; from then on it runs on the palaia server, without
 Claude, with the user's own subscription (SPEC-701) or an API key.
 
 ## What an agent is
-A named definition stored in the hub (`agents/<name>` in config, editable in
-the dashboard and over MCP):
+A named definition stored in the hub (`agents.yaml` in the palaia home, next
+to `config.yaml` but not in it; written by the agent service only), set up
+over MCP, the REST API (`/api/agents`) and the dashboard:
 
 | Field | Meaning |
 |---|---|
 | `name`, `purpose` | shown everywhere; the purpose opens its instructions |
 | `instructions` | what it does, in plain language (its system prompt) |
 | `model` | a SPEC-701 runner: an AI tool on the host or an API key provider |
-| `tools` | the palaia tools it may use, as a gateway profile (SPEC-301): its memory (one vault or a folder in one), stash, add-ons (e.g. the managed browser, #784), `telegram_send`/`telegram_reply` limited to its chats, messenger |
-| `triggers` | any of: `schedule` (cron-style, hub time zone), `event` (a SPEC-201 bus event with a SPEC-307 condition), `message` (a Telegram chat or messenger handle routed to it), `manual` |
+| `tools` | the palaia tools it may use, as a gateway profile (SPEC-301) of its own, `palaia-agent-<name>`: its memory (one vault, all of it; see "As built"), stash, add-ons and connected servers by key (e.g. the managed browser, #784), the Telegram tools limited to its chats, messenger |
+| `triggers` | any of: `schedule` (cron-style; in the agent's `timezone`, the hub's own when empty), `event` (a SPEC-201 bus event with a SPEC-307 condition; never `agent.*` or `health`), `message` (a Telegram chat routed to it, `kind: agent`), `manual` |
 | `steps` | optional script steps before or instead of the model (below) |
 | `reports_to` | where it may speak up on its own: a Telegram chat, the dashboard notification centre |
-| `limits` | max run time, max runs per day, max model turns, monthly budget for API-key models |
+| `limits` | max run time, max runs per day, max model turns, monthly budget for API-key models, max proactive messages per day |
+| `timezone` | IANA zone for its schedules; empty: the server's own |
 | `enabled` | on/off |
 
 ## One run
@@ -50,8 +52,10 @@ the dashboard and over MCP):
    fetching a page, calling an API or parsing a feed. They run in a
    sandboxed add-on container through the add-on supervisor (ADR-008: no
    host paths, no privileges, memory/pid limits, own volume), never on the
-   host itself, and reach palaia only through MCP with the agent's token.
-   Their output is handed to the model step as input.
+   host itself. As built, a step reaches palaia not at all: its container
+   has no network (`none`) or, if the step asks, only the shared egress
+   network, never a network the hub joins, and it gets no token. Its
+   output is handed to the model step as untrusted input.
 3. The **model step** runs through SPEC-701's runner with the agent's
    instructions, the trigger context (the message, the event, the script
    output) and an MCP connection to the agent's profile only, with a
@@ -69,16 +73,17 @@ the dashboard and over MCP):
    and, when they repeat, a `doctor.finding`.
 
 ## Talking to an agent on Telegram
-A Telegram routing rule gets a new destination kind `agent` (docs/telegram.md
-§4): messages in that chat start a run with the message as input, and the
-agent answers with `telegram_reply`. One bot can serve several agents in
+A Telegram routing rule gets a new destination kind `agent` with an `agents`
+list (docs/telegram.md, Destinations): messages in that chat start a run
+with the message as input, and the agent answers with `telegram_reply`. One bot can serve several agents in
 different chats; a group chat names the agent with `@<name>` when more than
 one is routed there.
 
 ## Set up over MCP
 - Through SPEC-703's admin tools (`hub:admin`), with an agent family:
-  `palaia_agent_list`, `palaia_agent_get`, `palaia_agent_create`,
-  `palaia_agent_update`, `palaia_agent_delete` (confirm),
+  `palaia_agents_list` (named like every other `*s_list` admin tool),
+  `palaia_agent_get`, `palaia_agent_create`, `palaia_agent_update` (both
+  confirm), `palaia_agent_enable`, `palaia_agent_delete` (confirm),
   `palaia_agent_run`, `palaia_agent_runs` (journal), plus the helpers a
   setup conversation needs: `palaia_tools_available` (which palaia tools
   and add-ons exist, to pick from) and `palaia_agent_test` (one dry run
@@ -118,24 +123,98 @@ one is routed there.
    examples, cost).
 
 ## Acceptance criteria
-- [ ] e2e with a scripted fake model and a fake site: an agent created over
+- [x] e2e with a scripted fake model and a fake site: an agent created over
       MCP with a schedule fetches the site (script step), writes findings
       to its memory and sends one Telegram message (fake Bot API) — and a
-      second run with no change sends none
-- [ ] a Telegram message routed to an agent starts a run with the message
-      as input; the reply goes to that chat only
-- [ ] an agent's token cannot call admin tools, tools outside its profile,
-      or send to a chat outside `reports_to` + the asking chat (test)
-- [ ] runs of one agent never overlap; limits stop a run; the daily cap
-      stops proactive messages
-- [ ] script steps run only through the supervisor's sandbox posture
-      (test against ADR-008's policy)
-- [ ] `palaia_agent_create` without `confirm` returns the summary and
-      creates nothing
+      second run with no change sends none (`server/tests/agents/test_e2e.py`)
+- [x] a Telegram message routed to an agent starts a run with the message
+      as input; the reply goes to that chat only (same test)
+- [x] an agent's token cannot call admin tools, tools outside its profile,
+      or send to a chat outside `reports_to` + the asking chat (same test,
+      and `test_service.py` for the fence)
+- [x] runs of one agent never overlap; limits stop a run; the daily cap
+      stops proactive messages (`server/tests/agents/test_service.py`)
+- [x] script steps run only through the supervisor's sandbox posture
+      (test against ADR-008's policy: `server/tests/supervisor/test_jobs.py`)
+- [x] `palaia_agent_create` without `confirm` returns the summary and
+      creates nothing (`test_e2e.py`, `tests/admin/test_tools.py`)
 - [ ] real smoke run behind an env flag with a real AI tool and the browser
-      add-on, excluded from CI
+      add-on, excluded from CI. As built: `server/tests/agents/test_real_model_smoke.py`
+      (`PALAIA_AGENT_SMOKE=1`) runs one agent with a real API-key model over
+      real HTTP; a smoke with an AI tool on the host and the browser add-on
+      is not built.
 
 ## Non-goals (this SPEC)
 Agents that change palaia's own settings; agents running other agents'
 definitions; a visual workflow builder; channels other than Telegram and
 the dashboard (more via spec change).
+
+## As built (3.0.0)
+- **Code**: `palaia_hub.agents` (models, store and journal, cron, prompt,
+  runtime guard and Telegram fence, script steps, model runner factory,
+  service, REST router, gateway wiring). The model step reuses SPEC-701's
+  `ModelSessionRunner` (AI tool through the helper, or `ApiSessionRunner`
+  with a per-agent spending ledger that also counts against the hub's
+  limit); the run itself follows the curator's bounded-session pattern
+  (`SessionRequest`, one short-lived token per run, revoked after it).
+- **Profiles**: `palaia-agent-<name>`, mounted at start from `agents.yaml`,
+  never written to `config.yaml`. Which profiles are an agent's is what the
+  agent service registered with the gateway, not the prefix: a person's
+  own profile with such a name (possible before 3.0.0) stays theirs, and an
+  agent whose profile would take that name is refused. Agent profiles are
+  token-checked even on a hub whose other profiles are open, are not served
+  to OAuth sign-ins, carry no admin tools, and cannot be edited as tool
+  sets, given Telegram grants or have servers mounted by hand. A guard
+  middleware answers only the current run's own short-lived token (outside
+  a run nothing, during a run no other key for the same profile), records
+  the tools a run calls, and in a dry run keeps
+  `telegram_send`/`telegram_reply` for the caller and refuses
+  `telegram_edit`/`telegram_delete`. A dry run's memory writes are kept.
+- **Model**: an agent's own API model uses the provider's stored key only
+  with the endpoint that key belongs to (the one set in Settings › Model for
+  that provider, else the provider's own API); another `base_url` is refused
+  when saving and fails the run if Settings › Model changed since. The
+  summary names the address. `limits.max_turns` is optional: set, it is
+  accepted only for models that enforce it (Claude Code, Grok, API keys)
+  and refused for Codex and Antigravity; unset, those that can use 30.
+- **Tools**: memory, stash, Telegram and add-ons. No messenger: an agent has
+  no messenger identity of its own yet (#1086).
+- **Telegram fence**: the connector asks the agent service instead of a
+  grant for agent profiles: `reports_to` chats (counted against
+  `max_proactive_messages_per_day`) and the asking chat (not counted).
+- **Script steps**: the add-on supervisor gained a job API
+  (`POST /v1/jobs/{key}`, `POST /v1/jobs/{key}/stop`, `DELETE /v1/jobs/{key}`
+  for the data) that runs
+  one Python script in a one-shot container with ADR-008's posture (no
+  privilege, all capabilities dropped, read-only root, 256 MB, 64 processes,
+  no host path, only the agent's own volume at `/data`, no port). The
+  script arrives in an environment variable and runs with `python3 -I`.
+  The image (default `python:3.13-alpine`) is pinned to a digest when the
+  agent is saved. At most three steps of 8000 characters, 5–600 s each,
+  and never more than what is left of the run's time; a run that ends
+  while a step runs (time up, hub stopping, agent deleted) stops that
+  step's container before the run is journaled.
+- **Queue and schedule**: one queue per agent; a running agent keeps one
+  waiting non-message run, later ones collapse into it; messages from the
+  same chat merge into the waiting run, which keeps the newest 20 (16,000
+  characters at most), answers the newest and is told how many were left
+  out; at most 10 runs wait. An event an agent's own run caused (its token,
+  its memory writes, its failure finding) never starts it; any other
+  matching event does, also during a run. Memory events reach only an
+  agent given that memory. Schedules are measured from the
+  last firing (persisted), so missed slots fire once. A dry run is refused
+  while the agent runs.
+- **Failures**: a failed, timed-out, limited or skipped run posts a
+  notification (when `reports_to.dashboard`), and three in a row emit
+  `doctor.finding` with `code: agent.failing`. Events `agent.saved`,
+  `agent.deleted`, `agent.run.started|finished|failed` (docs/events.md
+  §3.14); agents never run on them.
+- **Dashboard**: Agents (`/agents`, which before led to Live sessions):
+  list with state, next and last run, spending, runs journal, run now, dry
+  run, on/off, delete, and New agent with the two recipes and the summary
+  shown before creating. Changing an existing agent is done over MCP or
+  REST. The Telegram rule editor offers "A palaia agent".
+- **Not built in 3.0.0**: a messenger handle per agent (deliverable 3's
+  second half, #1086); memory as a folder inside a shared vault (the agent gets a
+  whole vault); script steps that call palaia over MCP; the AI-tool and
+  browser smoke run.

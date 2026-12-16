@@ -186,7 +186,16 @@ def required_scope_for_messenger_action(action: str) -> str:
 # sends nothing.
 TelegramPermission = Literal["read", "send"]
 
-TELEGRAM_READ_ACTIONS: frozenset[str] = frozenset({"telegram_list_chats"})
+#: The channel tools (issue #494) count as reading: they hand a Claude Code
+#: session what the owner's routes sent it, and send nothing to anyone.
+TELEGRAM_READ_ACTIONS: frozenset[str] = frozenset(
+    {
+        "telegram_list_chats",
+        "telegram_channel_open",
+        "telegram_channel_wait",
+        "telegram_channel_close",
+    }
+)
 TELEGRAM_SEND_ACTIONS: frozenset[str] = frozenset(
     {"telegram_send", "telegram_reply", "telegram_edit", "telegram_delete"}
 )

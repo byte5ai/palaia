@@ -18,6 +18,7 @@ import test from "node:test";
 import {
   HubConnection,
   backoffDelayMs,
+  browserCommand,
   codeChallengeFor,
   defaultCredentialsPath,
   describeError,
@@ -354,4 +355,25 @@ test("HubConnection: survives the hub being down, then back up (restart)", async
   await conn.send({ jsonrpc: "2.0", id: 1, method: "tools/list" }, { maxAttempts: 6 });
   assert.equal(received[0].result.recovered, true);
   server.close();
+});
+
+test("the sign-in page opens without a shell, on every platform", () => {
+  // Review of #1078: Windows used `cmd /c start`, which reads the `&` of an
+  // ordinary authorize URL, and anything else a sign-in server put there,
+  // as shell syntax.
+  const url = "https://hub.example/oauth/authorize?a=1&b=2&state=x|calc";
+  const [winCmd, winArgs] = browserCommand(url, "win32");
+  assert.equal(winCmd, "rundll32.exe");
+  assert.deepEqual(winArgs, ["url.dll,FileProtocolHandler", new URL(url).href]);
+  assert.deepEqual(browserCommand(url, "darwin"), ["open", [new URL(url).href]]);
+  assert.deepEqual(browserCommand(url, "linux"), ["xdg-open", [new URL(url).href]]);
+  for (const platform of ["win32", "darwin", "linux"]) {
+    assert.ok(!["cmd", "cmd.exe", "sh", "bash"].includes(browserCommand(url, platform)[0]));
+  }
+});
+
+test("only an http(s) address is opened", () => {
+  assert.throws(() => browserCommand("file:///etc/passwd", "linux"), /refusing to open a file:/);
+  assert.throws(() => browserCommand("javascript:alert(1)", "win32"), /refusing/);
+  assert.throws(() => browserCommand("not a url", "darwin"));
 });

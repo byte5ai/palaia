@@ -461,6 +461,8 @@ def _build_profile_server(
     # one carries its own auth check (`palaia_hub.admin.guard`), so a
     # connection without `hub:admin` neither lists nor calls them; mounted
     # before `hidden_tools`, so the owner can still hide some per profile.
+    # SPEC-704: nor on a palaia agent's: the dynamic gateway passes no
+    # admin server for a profile an agent owns (`DynamicGateway.is_agent_profile`).
     if admin_server is not None and profile.path not in MODEL_SESSION_PROFILE_PATHS:
         server.mount(admin_server)
     if profile.hidden_tools:

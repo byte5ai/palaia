@@ -200,6 +200,9 @@ def docker_run_commands(*, tag: str, desktop: bool) -> tuple[str, str]:
 #: the last part of the dashboard's compose line, and the line
 #: ``palaia update`` prints after it set the tag itself.
 COMPOSE_UPDATE_LINE = "docker compose pull && docker compose up -d"
+#: The same in Windows PowerShell, which (5.1) has no ``&&``: the restart only
+#: once the download worked.
+COMPOSE_UPDATE_POWERSHELL = "docker compose pull; if ($?) { docker compose up -d }"
 #: The compose file the install guide ships.
 COMPOSE_FILE = "docker-compose.yml"
 
@@ -225,11 +228,7 @@ def compose_check_line(tag: str) -> str:
     name palaia; every one that does must name exactly the target.
     """
     want = f"{IMAGE_REPO}:{tag}"
-    refusal = (
-        "palaia: a variable or a digest in the compose file still picks another palaia "
-        f"version. Nothing was downloaded. Set both palaia images to {want}, then run "
-        "this again."
-    )
+    refusal = _compose_refusal(want)
     program = (
         'index($0, repo ":") == 1 || index($0, repo "@") == 1 { n++; if ($0 != want) bad = 1 } '
         'END { if (bad || n == 0) { print msg > "/dev/stderr"; exit 1 } }'
@@ -241,10 +240,34 @@ def compose_check_line(tag: str) -> str:
     )
 
 
+def _compose_refusal(want: str) -> str:
+    return (
+        "palaia: a variable or a digest in the compose file still picks another palaia "
+        f"version. Nothing was downloaded. Set both palaia images to {want}, then run "
+        "this again."
+    )
+
+
 def compose_update_line(tag: str) -> str:
     """The pull and restart for ``tag``, run only once compose resolves the
     palaia images to it (:func:`compose_check_line`)."""
     return f"{compose_check_line(tag)} && {COMPOSE_UPDATE_LINE}"
+
+
+def compose_update_powershell(tag: str) -> str:
+    """:func:`compose_update_line` for Windows PowerShell, which has no
+    ``awk`` (and Windows PowerShell 5.1 no ``&&``): the same check of what
+    ``docker compose config --images`` resolves, written in PowerShell
+    itself, then the pull and, only once it worked, the restart. Runs in
+    Windows PowerShell 5.1 and PowerShell 7 alike."""
+    want = f"{IMAGE_REPO}:{tag}"
+    return (
+        "$p = @(docker compose config --images | Where-Object "
+        f"{{ $_ -like '{IMAGE_REPO}:*' -or $_ -like '{IMAGE_REPO}@*' }}); "
+        f"if ($p.Count -gt 0 -and @($p | Where-Object {{ $_ -ne '{want}' }}).Count -eq 0) "
+        f"{{ {COMPOSE_UPDATE_POWERSHELL} }} "
+        f"else {{ Write-Host '{_compose_refusal(want)}' }}"
+    )
 
 
 def _docker_guidance(target: str, tag: str, *, desktop: bool) -> UpdateGuidance:
@@ -322,6 +345,9 @@ class UpdateGuidance:
     message: str
     commands: tuple[str, ...] = ()
     docs_url: str = UPDATE_DOCS_URL
+    #: What Windows runs in PowerShell in place of ``commands``, where
+    #: those need a Unix shell (compose: ``sed``, ``awk``); else empty.
+    windows_commands: tuple[str, ...] = ()
 
 
 def update_guidance(
@@ -388,10 +414,11 @@ def update_guidance(
             f"{COMPOSE_FILE} to get {target} (the old file stays as {COMPOSE_FILE}.bak), then "
             f"downloads it and restarts palaia with it. Your data stays. If your compose file "
             f"has another name, put that name in the command. It stops before the download "
-            f"if the file still lets a variable or a digest pick another version. Without sed "
-            f"(Windows): in both palaia lines of the file, change what follows 'palaia:' to "
-            f"'{tag}' yourself, then run the rest of the command.",
+            f"if the file still lets a variable or a digest pick another version. On Windows, "
+            f"without sed: in both palaia lines of the file, change what follows 'palaia:' to "
+            f"'{tag}' yourself, then run the command for Windows in PowerShell instead.",
             commands=(f"{_compose_retag_line(tag)} && {compose_update_line(tag)}",),
+            windows_commands=(compose_update_powershell(tag),),
         )
     return UpdateGuidance(
         kind="link",

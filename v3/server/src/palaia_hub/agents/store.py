@@ -1,0 +1,397 @@
+"""Where agents and their runs live (SPEC-704 deliverable 1).
+
+- :class:`AgentStore`: the definitions, in ``agents.yaml`` in the hub's home
+  (``0600``, atomic writes) — editable in the dashboard and over MCP.
+- :class:`AgentJournal`: every run, the proactive messages each agent sent
+  (for the daily cap) and each schedule's last firing (for the catch-up
+  rule), in ``agents/journal.sqlite3``. Names, times, counts and outcomes;
+  never a message's text or a page's content.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import sqlite3
+import threading
+from collections.abc import Mapping
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import yaml
+from pydantic import ValidationError
+
+from ..security.files import harden_file
+from ..vault.atomic import atomic_write_text
+from .models import AgentDefinition, AgentSpec, RunOutcome, RunRecord, TriggerKind, check_name
+from .texts import T
+
+logger = logging.getLogger("palaia_hub.agents.store")
+
+AGENTS_FILE = "agents.yaml"
+JOURNAL_RELATIVE_PATH = Path("agents") / "journal.sqlite3"
+#: Runs kept per agent; the oldest go first.
+MAX_RUNS_PER_AGENT = 500
+#: How much of a run's detail the journal keeps.
+MAX_DETAIL_CHARS = 2000
+
+_HEADER = (
+    "# palaia agents (SPEC-704). Edit them in the dashboard (Agents) or over MCP\n"
+    "# (palaia_agent_*); a hand edit takes effect at the next start.\n"
+)
+
+
+class AgentError(RuntimeError):
+    """A caller-facing problem with an agent; the message says what to do."""
+
+
+class AgentNotFound(AgentError):
+    pass
+
+
+def now_iso(moment: datetime | None = None) -> str:
+    moment = moment or datetime.now(UTC)
+    return moment.astimezone(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+class AgentStore:
+    """The agent definitions, loaded at start and written on every change."""
+
+    def __init__(self, home: Path) -> None:
+        self.home = Path(home)
+        self._agents: dict[str, AgentDefinition] = {}
+        self._load()
+
+    @property
+    def path(self) -> Path:
+        return self.home / AGENTS_FILE
+
+    def _load(self) -> None:
+        if not self.path.exists():
+            return
+        try:
+            raw: Any = yaml.safe_load(self.path.read_text(encoding="utf-8"))
+        except yaml.YAMLError as exc:
+            raise AgentError(T("yaml_parse", path=self.path, error=exc)) from exc
+        if not raw:
+            return
+        if not isinstance(raw, Mapping) or not isinstance(raw.get("agents"), list):
+            raise AgentError(T("yaml_list", path=self.path))
+        for index, item in enumerate(raw["agents"], start=1):
+            try:
+                agent = AgentDefinition.model_validate(item)
+            except ValidationError as exc:
+                problems = "; ".join(
+                    f"{'.'.join(str(p) for p in error['loc']) or '<agent>'}: {error['msg']}"
+                    for error in exc.errors()
+                )
+                raise AgentError(
+                    T("yaml_invalid", path=self.path, index=index, problems=problems)
+                ) from exc
+            self._agents[agent.name] = agent
+
+    def _save(self) -> None:
+        self.home.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "agents": [
+                agent.model_dump(mode="json", exclude_none=True) for agent in self._agents.values()
+            ]
+        }
+        atomic_write_text(
+            self.path, _HEADER + yaml.safe_dump(payload, sort_keys=False, allow_unicode=True)
+        )
+        harden_file(self.path)
+
+    def list(self) -> list[AgentDefinition]:
+        return sorted(self._agents.values(), key=lambda a: a.name)
+
+    def get(self, name: str) -> AgentDefinition | None:
+        return self._agents.get(name)
+
+    def require(self, name: str) -> AgentDefinition:
+        agent = self._agents.get(name)
+        if agent is None:
+            if not self._agents:
+                raise AgentNotFound(T("no_agent", name=name))
+            known = ", ".join(sorted(self._agents))
+            raise AgentNotFound(T("no_agent_known", name=name, known=known))
+        return agent
+
+    def build(
+        self,
+        name: str,
+        spec: AgentSpec,
+        *,
+        existing: AgentDefinition | None,
+        now: datetime | None = None,
+    ) -> AgentDefinition:
+        """The definition ``spec`` would become, validated, not saved."""
+        check_name(name)
+        stamp = now_iso(now)
+        return AgentDefinition.model_validate(
+            {
+                **spec.model_dump(),
+                "name": name,
+                "created_at": existing.created_at if existing is not None else stamp,
+                "updated_at": stamp,
+            }
+        )
+
+    def put(self, agent: AgentDefinition) -> AgentDefinition:
+        previous = self._agents.get(agent.name)
+        self._agents[agent.name] = agent
+        try:
+            self._save()
+        except OSError:
+            if previous is None:
+                del self._agents[agent.name]
+            else:
+                self._agents[agent.name] = previous
+            raise
+        return agent
+
+    def delete(self, name: str) -> AgentDefinition:
+        agent = self.require(name)
+        del self._agents[name]
+        try:
+            self._save()
+        except OSError:
+            self._agents[name] = agent
+            raise
+        return agent
+
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    agent TEXT NOT NULL,
+    trigger TEXT NOT NULL,
+    trigger_detail TEXT NOT NULL DEFAULT '',
+    started_at TEXT NOT NULL,
+    finished_at TEXT,
+    duration_seconds REAL NOT NULL DEFAULT 0,
+    outcome TEXT NOT NULL,
+    detail TEXT NOT NULL DEFAULT '',
+    tools_called TEXT NOT NULL DEFAULT '[]',
+    messages_sent INTEGER NOT NULL DEFAULT 0,
+    proactive_messages INTEGER NOT NULL DEFAULT 0,
+    cost_usd REAL NOT NULL DEFAULT 0,
+    test INTEGER NOT NULL DEFAULT 0,
+    day TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS runs_agent ON runs (agent, id);
+CREATE TABLE IF NOT EXISTS proactive (
+    agent TEXT NOT NULL,
+    day TEXT NOT NULL,
+    count INTEGER NOT NULL,
+    PRIMARY KEY (agent, day)
+);
+CREATE TABLE IF NOT EXISTS schedule_state (
+    agent TEXT PRIMARY KEY,
+    last_fired TEXT NOT NULL
+);
+"""
+
+
+class AgentJournal:
+    """Runs, proactive-message counts and schedule state, in one SQLite file."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.Lock()
+        self._conn = sqlite3.connect(str(self.path), check_same_thread=False)
+        self._conn.row_factory = sqlite3.Row
+        self._conn.execute("PRAGMA journal_mode=WAL")
+        self._conn.executescript(_SCHEMA)
+        self._conn.commit()
+        harden_file(self.path)
+
+    def close(self) -> None:
+        with self._lock:
+            self._conn.close()
+
+    # ------------------------------------------------------------------ runs
+
+    def start_run(
+        self, agent: str, trigger: TriggerKind, detail: str, *, day: str, test: bool
+    ) -> int:
+        with self._lock:
+            cursor = self._conn.execute(
+                "INSERT INTO runs (agent, trigger, trigger_detail, started_at, outcome, test, "
+                "day) VALUES (?, ?, ?, ?, 'running', ?, ?)",
+                (agent, trigger, detail[:300], now_iso(), int(test), day),
+            )
+            self._conn.commit()
+            return int(cursor.lastrowid or 0)
+
+    def record_skipped(
+        self, agent: str, trigger: TriggerKind, detail: str, reason: str, *, day: str
+    ) -> int:
+        run_id = self.start_run(agent, trigger, detail, day=day, test=False)
+        self.finish_run(run_id, outcome="skipped", detail=reason, duration=0.0)
+        return run_id
+
+    def finish_run(
+        self,
+        run_id: int,
+        *,
+        outcome: RunOutcome,
+        detail: str,
+        duration: float,
+        tools_called: list[str] | None = None,
+        messages_sent: int = 0,
+        proactive_messages: int = 0,
+        cost_usd: float = 0.0,
+    ) -> None:
+        with self._lock:
+            self._conn.execute(
+                "UPDATE runs SET finished_at = ?, duration_seconds = ?, outcome = ?, detail = ?, "
+                "tools_called = ?, messages_sent = ?, proactive_messages = ?, cost_usd = ? "
+                "WHERE id = ?",
+                (
+                    now_iso(),
+                    round(duration, 3),
+                    outcome,
+                    detail[:MAX_DETAIL_CHARS],
+                    json.dumps(tools_called or []),
+                    messages_sent,
+                    proactive_messages,
+                    round(cost_usd, 6),
+                    run_id,
+                ),
+            )
+            row = self._conn.execute("SELECT agent FROM runs WHERE id = ?", (run_id,)).fetchone()
+            if row is not None:
+                self._conn.execute(
+                    "DELETE FROM runs WHERE agent = ? AND id NOT IN (SELECT id FROM runs WHERE "
+                    "agent = ? ORDER BY id DESC LIMIT ?)",
+                    (row["agent"], row["agent"], MAX_RUNS_PER_AGENT),
+                )
+            self._conn.commit()
+
+    def fail_unfinished(self) -> int:
+        """Runs a stopped hub left ``running`` end as failed (at start)."""
+        with self._lock:
+            cursor = self._conn.execute(
+                "UPDATE runs SET outcome = 'failed', finished_at = ?, detail = "
+                "'the hub stopped during this run' WHERE outcome = 'running'",
+                (now_iso(),),
+            )
+            self._conn.commit()
+            return cursor.rowcount
+
+    @staticmethod
+    def _record(row: sqlite3.Row) -> RunRecord:
+        return RunRecord(
+            id=row["id"],
+            agent=row["agent"],
+            trigger=row["trigger"],
+            trigger_detail=row["trigger_detail"],
+            started_at=row["started_at"],
+            finished_at=row["finished_at"],
+            duration_seconds=row["duration_seconds"],
+            outcome=row["outcome"],
+            detail=row["detail"],
+            tools_called=json.loads(row["tools_called"] or "[]"),
+            messages_sent=row["messages_sent"],
+            proactive_messages=row["proactive_messages"],
+            cost_usd=row["cost_usd"],
+            test=bool(row["test"]),
+        )
+
+    def runs(self, agent: str, *, limit: int = 50, before: int | None = None) -> list[RunRecord]:
+        with self._lock:
+            if before is None:
+                rows = self._conn.execute(
+                    "SELECT * FROM runs WHERE agent = ? ORDER BY id DESC LIMIT ?", (agent, limit)
+                ).fetchall()
+            else:
+                rows = self._conn.execute(
+                    "SELECT * FROM runs WHERE agent = ? AND id < ? ORDER BY id DESC LIMIT ?",
+                    (agent, before, limit),
+                ).fetchall()
+        return [self._record(row) for row in rows]
+
+    def run(self, run_id: int) -> RunRecord | None:
+        with self._lock:
+            row = self._conn.execute("SELECT * FROM runs WHERE id = ?", (run_id,)).fetchone()
+        return self._record(row) if row is not None else None
+
+    def runs_on(self, agent: str, day: str) -> int:
+        """Runs that really ran on ``day`` (skipped ones and dry runs do not count)."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT COUNT(*) AS n FROM runs WHERE agent = ? AND day = ? AND test = 0 AND "
+                "outcome != 'skipped'",
+                (agent, day),
+            ).fetchone()
+        return int(row["n"])
+
+    def recent_outcomes(self, agent: str, count: int) -> list[str]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT outcome FROM runs WHERE agent = ? AND test = 0 AND outcome NOT IN "
+                "('running', 'skipped') ORDER BY id DESC LIMIT ?",
+                (agent, count),
+            ).fetchall()
+        return [str(row["outcome"]) for row in rows]
+
+    def forget(self, agent: str) -> None:
+        with self._lock:
+            for table in ("runs", "proactive", "schedule_state"):
+                self._conn.execute(f"DELETE FROM {table} WHERE agent = ?", (agent,))  # noqa: S608
+            self._conn.commit()
+
+    # ------------------------------------------------------- proactive cap
+
+    def proactive_count(self, agent: str, day: str) -> int:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT count FROM proactive WHERE agent = ? AND day = ?", (agent, day)
+            ).fetchone()
+        return int(row["count"]) if row is not None else 0
+
+    def count_proactive(self, agent: str, day: str) -> int:
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO proactive (agent, day, count) VALUES (?, ?, 1) "
+                "ON CONFLICT (agent, day) DO UPDATE SET count = count + 1",
+                (agent, day),
+            )
+            self._conn.execute("DELETE FROM proactive WHERE day < date(?, '-30 day')", (day,))
+            self._conn.commit()
+        return self.proactive_count(agent, day)
+
+    # ------------------------------------------------------- schedule state
+
+    def last_fired(self, agent: str) -> datetime | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT last_fired FROM schedule_state WHERE agent = ?", (agent,)
+            ).fetchone()
+        if row is None:
+            return None
+        return datetime.fromisoformat(str(row["last_fired"]))
+
+    def set_last_fired(self, agent: str, moment: datetime) -> None:
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO schedule_state (agent, last_fired) VALUES (?, ?) "
+                "ON CONFLICT (agent) DO UPDATE SET last_fired = excluded.last_fired",
+                (agent, moment.astimezone(UTC).isoformat()),
+            )
+            self._conn.commit()
+
+
+__all__ = [
+    "AGENTS_FILE",
+    "JOURNAL_RELATIVE_PATH",
+    "MAX_RUNS_PER_AGENT",
+    "AgentError",
+    "AgentJournal",
+    "AgentNotFound",
+    "AgentStore",
+    "now_iso",
+]

@@ -478,6 +478,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/connect/skills/{name}.zip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Skill Download */
+        get: operations["skill_download_api_connect_skills__name__zip_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/gateway/v1/device/authorize": {
         parameters: {
             query?: never;
@@ -1382,6 +1399,11 @@ export interface components {
             commands: string[];
             /** Docs Url */
             docs_url: string;
+            /**
+             * Windows Commands
+             * @default []
+             */
+            windows_commands: string[];
         };
         /** UpdateInstallIn */
         UpdateInstallIn: {
@@ -2162,6 +2184,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OwnerAccountState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    skill_download_api_connect_skills__name__zip_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zip": unknown;
                 };
             };
             /** @description Validation Error */

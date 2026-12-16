@@ -27,3 +27,19 @@ def test_without_an_updater_the_app_hears_the_command_and_the_guide() -> None:
 
 def test_a_check_without_guidance_still_says_where_to_read_on() -> None:
     assert UPDATE_DOCS_URL in no_updater_message({})
+
+
+def test_a_compose_install_on_windows_hears_its_powershell_command() -> None:
+    guidance = update_guidance("compose", version="3.0.0", tag="stable")
+    check = {
+        "guidance": {
+            "message": guidance.message,
+            "commands": list(guidance.commands),
+            "windows_commands": list(guidance.windows_commands),
+        }
+    }
+
+    text = no_updater_message(check)
+
+    (windows,) = guidance.windows_commands
+    assert f"Command for Windows (PowerShell):\n{windows}" in text

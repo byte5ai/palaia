@@ -526,6 +526,8 @@ class DynamicGateway:
         self._token_verifiers: dict[str, TokenVerifier] = dict(token_verifiers or {})
         self._auth_provider_factory = auth_provider_factory
         self._profile_middleware: dict[str, Sequence[Middleware]] = dict(profile_middleware or {})
+        #: SPEC-704: the profiles palaia agents own (:meth:`mark_agent_profile`).
+        self._agent_profiles: set[str] = set()
         #: The stash, directory, messenger and Telegram tool servers, built
         #: once and mounted into every rebuild (issue #850: a rebuild must
         #: not hand FastMCP new tool functions — see ``ToolServers``).
@@ -555,6 +557,35 @@ class DynamicGateway:
         #: Generations swapped out or unmounted while a request was still in
         #: flight against them; each closes itself when idle (issue #352).
         self._retired: set[_Generation] = set()
+
+    def mark_agent_profile(self, path: str, owned: bool) -> None:
+        """Say whether profile ``path`` belongs to a palaia agent (SPEC-704).
+
+        Ownership is what the agent service registered, never the path's
+        spelling: a person's own profile that happens to be called
+        ``palaia-agent-…`` stays theirs (saved to ``config.yaml``, editable,
+        with the admin tools where its token allows them).
+        """
+        if owned:
+            self._agent_profiles.add(path)
+        else:
+            self._agent_profiles.discard(path)
+
+    def is_agent_profile(self, path: str) -> bool:
+        """Whether ``path`` is a palaia agent's own profile (SPEC-704)."""
+        return path in self._agent_profiles
+
+    def set_profile_middleware(self, path: str, middleware: Sequence[Middleware]) -> None:
+        """Attach ``middleware`` to every future build of profile ``path``.
+
+        SPEC-704: a palaia agent's profile carries its run guard. Set before
+        the profile is first mounted (:meth:`upsert_profile`), so no build of
+        it is ever served without the guard.
+        """
+        if middleware:
+            self._profile_middleware[path] = list(middleware)
+        else:
+            self._profile_middleware.pop(path, None)
 
     def use_state_root(self, home: Path) -> None:
         """Keep change journals in ``home`` when no home was given (the
@@ -722,7 +753,9 @@ class DynamicGateway:
         config.yaml reserved for memories not created yet (#273) — nothing
         it carried before and no longer does (#1001).
         """
-        if self._oauth_profiles is None:
+        if self._oauth_profiles is None or self.is_agent_profile(profile.path):
+            # SPEC-704: an agent's profile is reached only with the
+            # short-lived token of one of its runs; no app signs in to it.
             return
         mounted = {v.key for v in self._config.vaults}
         before = self._oauth_profiles.grantable_scopes().get(profile.path, ())
@@ -1251,7 +1284,9 @@ class DynamicGateway:
             upstream_mounts=upstream_mounts,
             vault_services=vault_services,
             client_usage=self._client_usage,
-            admin_server=self._admin_server,
+            # SPEC-704: an agent never manages palaia, so its profile carries
+            # no admin tool at all, whatever its token says.
+            admin_server=None if self.is_agent_profile(profile.path) else self._admin_server,
         )
         # Belt and braces for issue #315: whatever `_build_profile_server`
         # returned (a semantic-routing router included) is what gets served,

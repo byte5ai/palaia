@@ -89,7 +89,14 @@ MAX_MESSAGE_CHARS = 4096
 #: :class:`palaia_hub.telegram.service.SentLedger`.
 DEFAULT_SENT_LEDGER_SIZE = 500
 
-DestinationKind = Literal["messenger", "inbox", "event"]
+DestinationKind = Literal["messenger", "inbox", "event", "agent", "session"]
+
+#: A ``kind: session`` destination's channel name (issue #494): the stable
+#: name a Claude Code session opens its channel under, so a route survives
+#: the session restarting — the session's own SPEC-402 handle is minted anew
+#: on every start and could not be written into ``config.yaml``. Same
+#: alphabet as a bot key.
+SESSION_NAME_RE = _KEY_RE
 
 TransportKind = Literal["polling", "webhook"]
 
@@ -129,6 +136,27 @@ _T = define_messages(
             ),
             "to_only_messenger": "`to` is only meaningful for kind: messenger, not {kind!r}",
             "vault_only_inbox": "`vault` is only meaningful for kind: inbox, not {kind!r}",
+            "agent_needs_agents": (
+                "an agent destination needs `agents`: the name of the palaia "
+                "agent (or several, which a message then names with @<name>)."
+            ),
+            "agents_only_agent": "`agents` is only meaningful for kind: agent, not {kind!r}",
+            "agents_twice": "`agents` names an agent twice.",
+            "session_needs_name": (
+                "a session destination needs `session`: the channel name a Claude "
+                "Code session listens under (PALAIA_CHANNEL in the palaia-channel plugin)."
+            ),
+            "bad_session_name": (
+                "session channel name {name!r} must be 1-64 characters of lowercase "
+                "letters, digits, '_' or '-', starting with a letter or digit"
+            ),
+            "session_needs_profile": (
+                "a session destination needs `profile`: the MCP profile (tool set) whose "
+                "Claude Code session receives — the profile of the access key the "
+                "palaia-channel plugin uses."
+            ),
+            "session_only_session": "`session` is only meaningful for kind: session, not {kind!r}",
+            "profile_only_session": "`profile` is only meaningful for kind: session, not {kind!r}",
             "bot_twice": (
                 "telegram bot key {key!r} is configured twice; keys "
                 "address a bot everywhere (routes, grants, tool calls) and "
@@ -182,6 +210,31 @@ _T = define_messages(
             ),
             "to_only_messenger": "`to` ist nur für kind: messenger sinnvoll, nicht für {kind!r}.",
             "vault_only_inbox": "`vault` ist nur für kind: inbox sinnvoll, nicht für {kind!r}.",
+            "agent_needs_agents": (
+                "Ein Agent-Ziel braucht `agents`: den Namen des palaia Agenten "
+                "(oder mehrere, von denen eine Nachricht dann einen mit @<name> nennt)."
+            ),
+            "agents_only_agent": "`agents` ist nur für kind: agent sinnvoll, nicht für {kind!r}.",
+            "agents_twice": "`agents` nennt einen Agenten zweimal.",
+            "session_needs_name": (
+                "Ein session-Ziel braucht `session`: den Kanalnamen, unter dem eine "
+                "Claude-Code-Sitzung zuhört (PALAIA_CHANNEL im Plugin palaia-channel)."
+            ),
+            "bad_session_name": (
+                "Der Kanalname {name!r} muss 1 bis 64 Zeichen aus Kleinbuchstaben, "
+                "Ziffern, '_' oder '-' haben und mit einem Buchstaben oder einer Ziffer beginnen."
+            ),
+            "session_needs_profile": (
+                "Ein session-Ziel braucht `profile`: das MCP-Profil (Werkzeug-Set), dessen "
+                "Claude-Code-Sitzung empfängt — das Profil des Zugriffsschlüssels, den das "
+                "Plugin palaia-channel nutzt."
+            ),
+            "session_only_session": (
+                "`session` ist nur für kind: session sinnvoll, nicht für {kind!r}."
+            ),
+            "profile_only_session": (
+                "`profile` ist nur für kind: session sinnvoll, nicht für {kind!r}."
+            ),
             "bot_twice": (
                 "Der Telegram-Bot-Schlüssel {key!r} ist doppelt eingerichtet; Schlüssel "
                 "adressieren einen Bot überall (Routen, Freigaben, Tool-Aufrufe) und müssen "
@@ -234,6 +287,31 @@ _T = define_messages(
             ),
             "to_only_messenger": "`to` solo tiene sentido para kind: messenger, no para {kind!r}.",
             "vault_only_inbox": "`vault` solo tiene sentido para kind: inbox, no para {kind!r}.",
+            "agent_needs_agents": (
+                "Un destino de agente necesita `agents`: el nombre del agente de "
+                "palaia (o varios, y entonces un mensaje nombra a uno con @<name>)."
+            ),
+            "agents_only_agent": "`agents` solo tiene sentido para kind: agent, no para {kind!r}.",
+            "agents_twice": "`agents` nombra un agente dos veces.",
+            "session_needs_name": (
+                "Un destino session necesita `session`: el nombre del canal con el que "
+                "escucha una sesión de Claude Code (PALAIA_CHANNEL en el plugin palaia-channel)."
+            ),
+            "bad_session_name": (
+                "El nombre de canal {name!r} debe tener de 1 a 64 caracteres entre letras "
+                "minúsculas, dígitos, '_' o '-', y empezar por una letra o un dígito."
+            ),
+            "session_needs_profile": (
+                "Un destino session necesita `profile`: el perfil MCP (conjunto de "
+                "herramientas) cuya sesión de Claude Code recibe — el perfil de la clave "
+                "de acceso que usa el plugin palaia-channel."
+            ),
+            "session_only_session": (
+                "`session` solo tiene sentido para kind: session, no para {kind!r}."
+            ),
+            "profile_only_session": (
+                "`profile` solo tiene sentido para kind: session, no para {kind!r}."
+            ),
             "bot_twice": (
                 "La clave de bot de Telegram {key!r} está configurada dos veces; las claves "
                 "direccionan un bot en todas partes (rutas, permisos, llamadas a "
@@ -285,6 +363,32 @@ _T = define_messages(
             ),
             "to_only_messenger": "`to` n'a de sens que pour kind: messenger, pas pour {kind!r}.",
             "vault_only_inbox": "`vault` n'a de sens que pour kind: inbox, pas pour {kind!r}.",
+            "agent_needs_agents": (
+                "Une destination agent a besoin de `agents` : le nom de l'agent "
+                "palaia (ou de plusieurs, et un message en nomme alors un avec @<name>)."
+            ),
+            "agents_only_agent": "`agents` n'a de sens que pour kind: agent, pas pour {kind!r}.",
+            "agents_twice": "`agents` nomme un agent deux fois.",
+            "session_needs_name": (
+                "Une destination session a besoin de `session` : le nom du canal sous "
+                "lequel une session Claude Code écoute (PALAIA_CHANNEL dans le plugin "
+                "palaia-channel)."
+            ),
+            "bad_session_name": (
+                "Le nom de canal {name!r} doit compter 1 à 64 caractères parmi lettres "
+                "minuscules, chiffres, '_' ou '-', et commencer par une lettre ou un chiffre."
+            ),
+            "session_needs_profile": (
+                "Une destination session a besoin de `profile` : le profil MCP (ensemble "
+                "d'outils) dont la session Claude Code reçoit — le profil de la clé d'accès "
+                "qu'utilise le plugin palaia-channel."
+            ),
+            "session_only_session": (
+                "`session` n'a de sens que pour kind: session, pas pour {kind!r}."
+            ),
+            "profile_only_session": (
+                "`profile` n'a de sens que pour kind: session, pas pour {kind!r}."
+            ),
             "bot_twice": (
                 "La clé de bot Telegram {key!r} est configurée deux fois ; les clés "
                 "adressent un bot partout (routes, droits, appels d'outils) et doivent être "
@@ -335,6 +439,27 @@ _T = define_messages(
             ),
             "to_only_messenger": "`to` ha senso solo per kind: messenger, non per {kind!r}.",
             "vault_only_inbox": "`vault` ha senso solo per kind: inbox, non per {kind!r}.",
+            "agent_needs_agents": (
+                "Una destinazione agente ha bisogno di `agents`: il nome dell'agente "
+                "palaia (o di più agenti, e un messaggio ne nomina allora uno con @<name>)."
+            ),
+            "agents_only_agent": "`agents` ha senso solo per kind: agent, non per {kind!r}.",
+            "agents_twice": "`agents` nomina un agente due volte.",
+            "session_needs_name": (
+                "Una destinazione session richiede `session`: il nome del canale con cui "
+                "ascolta una sessione di Claude Code (PALAIA_CHANNEL nel plugin palaia-channel)."
+            ),
+            "bad_session_name": (
+                "Il nome del canale {name!r} deve avere da 1 a 64 caratteri tra lettere "
+                "minuscole, cifre, '_' o '-', e iniziare con una lettera o una cifra."
+            ),
+            "session_needs_profile": (
+                "Una destinazione session richiede `profile`: il profilo MCP (set di "
+                "strumenti) la cui sessione di Claude Code riceve — il profilo della chiave "
+                "di accesso usata dal plugin palaia-channel."
+            ),
+            "session_only_session": "`session` ha senso solo per kind: session, non per {kind!r}.",
+            "profile_only_session": "`profile` ha senso solo per kind: session, non per {kind!r}.",
             "bot_twice": (
                 "La chiave del bot Telegram {key!r} è configurata due volte; le chiavi "
                 "indirizzano un bot ovunque (route, permessi, chiamate agli strumenti) e "
@@ -443,12 +568,16 @@ class TelegramBotConfig(BaseModel):
 class TelegramDestination(BaseModel):
     """Where a routed message lands: one of the hub's existing surfaces.
 
-    Three kinds, and no fourth, because the issue's fourth ("an automation
-    trigger") already *is* one of these: automations fire off the hub's event
+    There is no ``kind: automation``: automations fire off the hub's event
     bus (:mod:`palaia_hub.automations.dispatcher` subscribes to it), so
     ``kind: event`` is how a Telegram message triggers an automation. Stated
     here rather than discovered by an operator who wrote ``kind: automation``
     and got a validation error with no hint.
+
+    ``kind: agent`` starts a palaia agent (SPEC-704). ``kind: session``
+    (issue #494) hands the message to a live Claude Code session that opened
+    a channel under :attr:`session` for the tool set :attr:`profile` — see
+    :mod:`palaia_hub.telegram.channels` and ``v3/docs/telegram.md`` §11.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -470,6 +599,18 @@ class TelegramDestination(BaseModel):
     #: another's, carried as ``data.label``. ``None`` uses the route's bot
     #: and chat, which is what a single-route hub wants anyway.
     label: str | None = None
+    #: ``agent`` (SPEC-704): the palaia agent(s) a message in this chat
+    #: starts a run of, by name. With more than one, a message names the one
+    #: it is for with ``@<name>``.
+    agents: list[str] | None = None
+    #: ``session`` (issue #494): the channel name a Claude Code session
+    #: listens under (``PALAIA_CHANNEL`` in the palaia-channel plugin). The
+    #: newest live session of :attr:`profile` that opened this name receives
+    #: the message.
+    session: str | None = None
+    #: ``session``: the MCP profile whose sessions may receive. A session of
+    #: any other profile never does, whatever name it opens.
+    profile: str | None = None
 
     @model_validator(mode="after")
     def _check_kind_fields(self) -> TelegramDestination:
@@ -477,10 +618,31 @@ class TelegramDestination(BaseModel):
             raise ValueError(_T("messenger_needs_to"))
         if self.kind == "inbox" and not (self.vault or "").strip():
             raise ValueError(_T("inbox_needs_vault"))
+        if self.kind == "session":
+            name = (self.session or "").strip()
+            if not name:
+                raise ValueError(_T("session_needs_name"))
+            if not SESSION_NAME_RE.match(name):
+                raise ValueError(_T("bad_session_name", name=name))
+            self.session = name
+            profile = (self.profile or "").strip()
+            if not profile:
+                raise ValueError(_T("session_needs_profile"))
+            self.profile = profile
+        if self.kind != "session" and self.session is not None:
+            raise ValueError(_T("session_only_session", kind=self.kind))
+        if self.kind != "session" and self.profile is not None:
+            raise ValueError(_T("profile_only_session", kind=self.kind))
         if self.kind != "messenger" and self.to is not None:
             raise ValueError(_T("to_only_messenger", kind=self.kind))
         if self.kind != "inbox" and self.vault is not None:
             raise ValueError(_T("vault_only_inbox", kind=self.kind))
+        if self.kind == "agent" and not self.agents:
+            raise ValueError(_T("agent_needs_agents"))
+        if self.kind != "agent" and self.agents is not None:
+            raise ValueError(_T("agents_only_agent", kind=self.kind))
+        if self.agents is not None and len(set(self.agents)) != len(self.agents):
+            raise ValueError(_T("agents_twice"))
         return self
 
     def describe(self) -> str:
@@ -489,6 +651,10 @@ class TelegramDestination(BaseModel):
             return f"messenger:{self.to}"
         if self.kind == "inbox":
             return f"inbox:{self.vault}"
+        if self.kind == "agent":
+            return f"agent:{','.join(self.agents or [])}"
+        if self.kind == "session":
+            return f"session:{self.profile}/{self.session}"
         return "event"
 
 
@@ -968,6 +1134,7 @@ __all__ = [
     "DEFAULT_RECENT_SIZE",
     "DEFAULT_SENT_LEDGER_SIZE",
     "MAX_MESSAGE_CHARS",
+    "SESSION_NAME_RE",
     "Attachment",
     "BotCheck",
     "ChatInfo",

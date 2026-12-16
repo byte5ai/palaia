@@ -200,3 +200,13 @@ jobs:
           TAG: ${{ steps.guard.outputs.tag }}
         run: |
           gh workflow run v3-device-release.yml --ref "${TAG}" --repo "${GITHUB_REPOSITORY}"
+
+      - name: Dispatch the setup extension build on the new tag
+        # Issue #656: the docs' install page and the install guide send people
+        # to this release for `palaia-setup.mcpb`. Same token suppression as
+        # above, so the dispatch is explicit.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.guard.outputs.tag }}
+        run: |
+          gh workflow run v3-setup-extension-release.yml --ref "${TAG}" --repo "${GITHUB_REPOSITORY}"

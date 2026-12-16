@@ -50,6 +50,7 @@ def test_the_documented_telegram_section_is_the_one_the_code_reads(
         "messenger",
         "inbox",
         "event",
+        "session",
     }
 
 

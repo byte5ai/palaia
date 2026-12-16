@@ -221,8 +221,143 @@ def volume_create_body(key: str) -> dict[str, Any]:
     return {"Name": volume_name(key), "Driver": "local", "Labels": labels(key)}
 
 
+# ---------------------------------------------------------------- jobs (SPEC-704)
+
+#: Label carrying the key of the job owner (``agent-<name>``) on a one-shot
+#: script-step container.
+JOB_LABEL = "ai.palaia.job"
+#: The bootstrap a job container runs: the script arrives in an environment
+#: variable, never as a file on the host, and runs isolated (``-I``).
+JOB_COMMAND: tuple[str, ...] = (
+    "python3",
+    "-I",
+    "-c",
+    "import os; exec(compile(os.environ.pop('PALAIA_SCRIPT'), 'script', 'exec'))",
+)
+#: Ceilings of a script step: smaller than an add-on's, it is one short job.
+JOB_MEMORY_BYTES = 256 * 1024 * 1024
+JOB_PIDS_LIMIT = 64
+JOB_MAX_SCRIPT = 8000
+JOB_MAX_SECONDS = 600
+#: How much output a job hands back.
+JOB_MAX_OUTPUT = 64 * 1024
+
+
+class JobSpec(BaseModel):
+    """One script step: everything a caller can ask of a one-shot container.
+
+    Like :class:`AddonSpec`, it has no field for privileges, host paths,
+    devices, namespaces, ports or capabilities. A job never reaches the hub:
+    its container has no network (``none``) or only the shared egress
+    network, never an add-on network the hub joins.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    image: str
+    script: str = Field(min_length=1, max_length=JOB_MAX_SCRIPT)
+    network: bool = False
+    timeout_seconds: int = Field(default=60, ge=1, le=JOB_MAX_SECONDS)
+
+    @field_validator("image")
+    @classmethod
+    def _pinned(cls, value: str) -> str:
+        if not PINNED_IMAGE_PATTERN.match(value):
+            raise ValueError("the image must be pinned to a digest: name[:tag]@sha256:<digest>")
+        return value
+
+    @field_validator("script")
+    @classmethod
+    def _script(cls, value: str) -> str:
+        if "\x00" in value:
+            raise ValueError("the script contains a NUL byte")
+        return value
+
+
+class JobResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    exit_code: int
+    #: Standard output, cut to :data:`JOB_MAX_OUTPUT` characters.
+    output: str = ""
+    #: Standard error, cut the same way.
+    errors: str = ""
+    timed_out: bool = False
+
+
+def job_volume_name(key: str) -> str:
+    """A job owner's own data volume (the agent's scratch space between runs)."""
+    return f"palaia-job-{check_key(key)}-data"
+
+
+def job_container_name(key: str, run: str) -> str:
+    return f"palaia-job-{check_key(key)}-{run}"
+
+
+def job_labels(key: str) -> dict[str, str]:
+    return {MANAGED_LABEL: MANAGED_VALUE, JOB_LABEL: check_key(key)}
+
+
+def job_volume_create_body(key: str) -> dict[str, Any]:
+    return {"Name": job_volume_name(key), "Driver": "local", "Labels": job_labels(key)}
+
+
+def job_container_create_body(key: str, spec: JobSpec) -> dict[str, Any]:
+    """The Docker ``containers/create`` body for one script step, posture fixed.
+
+    ADR-008's rules, as for an add-on: nothing privileged, all capabilities
+    dropped, ``no-new-privileges``, a read-only root, memory and process
+    ceilings, no host path (only the owner's named volume), no published
+    port, no restart. Its network is ``none``, or the shared egress network
+    when the step asked for internet access.
+    """
+    return {
+        "Image": spec.image,
+        "Cmd": list(JOB_COMMAND),
+        "Env": [f"PALAIA_SCRIPT={spec.script}"],
+        "Labels": job_labels(key),
+        "WorkingDir": DATA_PATH,
+        "NetworkDisabled": not spec.network,
+        "HostConfig": {
+            "Privileged": False,
+            "CapDrop": ["ALL"],
+            "CapAdd": [],
+            "SecurityOpt": ["no-new-privileges:true"],
+            "ReadonlyRootfs": True,
+            "Tmpfs": {"/tmp": TMPFS_OPTIONS},
+            "Memory": JOB_MEMORY_BYTES,
+            "MemorySwap": JOB_MEMORY_BYTES,
+            "PidsLimit": JOB_PIDS_LIMIT,
+            "Init": True,
+            "NetworkMode": EGRESS_NETWORK if spec.network else "none",
+            "IpcMode": "private",
+            "PortBindings": {},
+            "PublishAllPorts": False,
+            "Devices": [],
+            "Binds": [],
+            "Mounts": [
+                {
+                    "Type": "volume",
+                    "Source": job_volume_name(key),
+                    "Target": DATA_PATH,
+                    "ReadOnly": False,
+                }
+            ],
+            "RestartPolicy": {"Name": "no"},
+            "LogConfig": LOG_CONFIG,
+        },
+    }
+
+
 __all__ = [
     "ADDON_LABEL",
+    "JOB_LABEL",
+    "JobResult",
+    "JobSpec",
+    "job_container_create_body",
+    "job_container_name",
+    "job_volume_create_body",
+    "job_volume_name",
     "DATA_PATH",
     "EGRESS_NETWORK",
     "MANAGED_LABEL",

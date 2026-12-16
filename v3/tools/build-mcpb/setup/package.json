@@ -1,0 +1,13 @@
+{
+  "name": "palaia-setup-extension",
+  "private": true,
+  "version": "0.0.0",
+  "description": "The palaia setup extension for Claude Desktop (issue #656): its runtime dependency. Packed into palaia-setup.mcpb by ../build.mjs.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "ssh2": "1.17.0"
+  }
+}

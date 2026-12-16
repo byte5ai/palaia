@@ -32,6 +32,7 @@ from .admin_session import (
     sign_in_required,
     sign_in_url_for,
 )
+from .agents import AgentService, build_agents_router
 from .auth import TokenRecord, TokenStore, build_auth_router, check_gateway_auth_policy
 from .auth.attribution import client_attribution
 from .auth.policy import check_hub_mount_auth_policy
@@ -202,6 +203,7 @@ def create_app(
     update_service: UpdateService | None = None,
     credential_service: CredentialService | None = None,
     consolidation: ConsolidationService | None = None,
+    agent_service: AgentService | None = None,
 ) -> FastAPI:
     """Build the hub's ASGI app.
 
@@ -750,6 +752,9 @@ def create_app(
         # whose Telegram is unreachable still starts instantly.
         if telegram_runtime is not None:
             await telegram_runtime.start()
+        # SPEC-704: after the gateway, which mounts each agent's profile.
+        if agent_service is not None:
+            await agent_service.start()
         # Issue #438: last, so the first pass (itself delayed past start-up)
         # never competes with anything above for the event loop.
         if backup_scheduler is not None:
@@ -791,6 +796,11 @@ def create_app(
             if import_jobs is not None:
                 await import_jobs.aclose()
             await stop_background_tasks(tasks)
+            # SPEC-704: no run outlives the gateway, the token store or the
+            # Telegram connector it uses.
+            if agent_service is not None:
+                await agent_service.aclose()
+                agent_service.journal.close()
             if curator is not None:
                 await curator.aclose()
             if consolidation is not None:
@@ -1316,6 +1326,10 @@ def create_app(
     # Before the dashboard mount, like every backend route.
     for router in extra_routers:
         app.include_router(router)
+
+    # SPEC-704: palaia agents.
+    if agent_service is not None:
+        app.include_router(build_agents_router(agent_service))
 
     # SPEC-703: the admin journal for Settings › Activity, and the admin
     # tools bound to this app's own routes — last, so they see every route

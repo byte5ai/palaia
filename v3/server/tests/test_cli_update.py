@@ -8,7 +8,9 @@ from pathlib import Path
 
 import pytest
 
+from palaia_hub import cli
 from palaia_hub.cli import main
+from palaia_hub.update import COMPOSE_UPDATE_POWERSHELL, compose_update_powershell
 
 
 def test_update_with_no_channel_just_prints_the_two_commands(
@@ -141,3 +143,24 @@ def test_update_with_a_channel_prints_the_line_that_checks_the_image_first(
     out = capsys.readouterr().out
     assert "docker compose config --images" in out
     assert out.index("config --images") < out.index("docker compose pull")
+
+
+@pytest.mark.parametrize("channel", [None, "beta"])
+def test_update_on_windows_prints_a_line_powershell_runs(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    channel: str | None,
+) -> None:
+    """Windows has no awk, and Windows PowerShell 5.1 no ``&&``."""
+    monkeypatch.setattr(cli, "_on_windows", lambda: True)
+    compose = tmp_path / "docker-compose.yml"
+    compose.write_text("image: ghcr.io/byte5ai/palaia:stable\n", encoding="utf-8")
+
+    main(["update", "--file", str(compose), *(["--channel", channel] if channel else [])])
+
+    out = capsys.readouterr().out
+    expected = compose_update_powershell(channel) if channel else COMPOSE_UPDATE_POWERSHELL
+    assert f"  {expected}\n" in out
+    assert "&&" not in out
+    assert "awk" not in out

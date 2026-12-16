@@ -18,7 +18,11 @@ chat (or for "every chat of this bot") you choose where its messages go:
   checks,
 - **into one of your memories**, as a note waiting to be filed,
 - **as an event**, which can start one of your
-  [automations](/automations/).
+  [automations](/automations/),
+- **to a [palaia agent](/palaia-agents/)**, which runs and answers in
+  that chat,
+- **to a Claude Code session** that is running right now, which can answer
+  in the same chat (see below).
 
 A message from a chat with no rule is not delivered anywhere. It shows up
 under *Recent messages* as "No rule matched", together with the chat keys
@@ -77,3 +81,57 @@ last error, switched off, or missing its token), when it last received a
 message, and the last 50 messages across all bots: where each one went, or
 why it was not delivered. It never stores or shows the text of a message,
 and the list starts over when the hub restarts.
+
+## Talk to a Claude Code session
+
+You can write to a Claude Code session on your computer from Telegram, and
+it answers in the same chat. This uses Claude Code's *channels*, which
+Anthropic still calls a research preview.
+
+1. **Route the chat.** On the Telegram page, give the chat a rule and pick
+   **A Claude Code session**. Choose the tool set whose session gets the
+   messages, and keep the channel name `claude-code` or give each computer
+   its own name (for example `laptop`). Only a session connected with an
+   access key for that tool set receives them.
+2. **Let the tool set answer there.** Under *Who can send*, allow the tool
+   set the session uses to send to that chat. A session only receives
+   messages from chats it may answer.
+3. **Set up the plugin.** Create an access key for that tool set and save
+   these lines in `~/.claude/channels/palaia/.env` on your computer:
+
+   ```text
+   PALAIA_HUB_URL=https://your-palaia/mcp/default/
+   PALAIA_TOKEN=your access key
+   PALAIA_CHANNEL=claude-code
+   ```
+
+   If you set `PALAIA_HUB_URL` in the environment instead, set the key there
+   too: the plugin then ignores the address and key in the file.
+
+4. **Install it and start Claude Code with it.** The plugin needs Node.js 18
+   or later:
+
+   ```bash
+   claude plugin marketplace add byte5ai/palaia
+   claude plugin install palaia-channel@palaia
+   claude --dangerously-load-development-channels plugin:palaia-channel@palaia
+   ```
+
+   Claude Code asks once whether to load the channel. It works only in a
+   normal interactive session, not with `claude -p`.
+
+While the session runs, the rule on the Telegram page says which computer is
+listening. Start a second session of the same tool set with the same channel
+name and it takes over from the first. A Claude Code session started without
+the channel flag still offers the plugin's tools, but does not listen.
+
+Good to know:
+
+- **Messages are not kept.** If no session is listening, the message is
+  not delivered, and *Recent messages* says so.
+- **Approvals stay in the terminal.** The session cannot ask you in
+  Telegram whether it may run a tool, because palaia checks the chat, not
+  the person writing in it.
+- **Anyone in the chat can give the session instructions.** Route only
+  chats where you trust every member as you would trust someone at your
+  keyboard.

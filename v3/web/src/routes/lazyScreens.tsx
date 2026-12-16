@@ -23,6 +23,9 @@ export const AiTools = lazy(() =>
 export const Agents = lazy(() =>
   import("./Agents").then((m) => ({ default: m.Agents })),
 );
+export const PalaiaAgents = lazy(() =>
+  import("./PalaiaAgents").then((m) => ({ default: m.PalaiaAgents })),
+);
 export const Automations = lazy(() =>
   import("./Automations").then((m) => ({ default: m.Automations })),
 );
