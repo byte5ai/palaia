@@ -200,7 +200,8 @@ def credentials_stored(home: Path) -> bool:
     """Whether this hub stores credentials, read from the credential store
     itself (SPEC-705): a credential's shape in ``credentials.sqlite3``, a
     credential's value in the secret store, or a sign-in to an outside server
-    kept there (SPEC-706: tokens, client secret). Once one exists every archive
+    kept there (SPEC-706: tokens, client secret), in the hub itself or in a
+    folder an earlier restore kept in it. Once one exists every archive
     must be encrypted, whatever happened to the key file. Anything that
     cannot be read counts as "stored", so a damaged file never lets a plain
     archive through.
@@ -208,14 +209,23 @@ def credentials_stored(home: Path) -> bool:
     The reading itself is :func:`palaia_hub.backup_check.credentials_stored`,
     the one the installer runs before a fresh start writes a backup.
     """
+    return bool(_credential_holders(home))
+
+
+def _credential_holders(home: Path) -> list[Path]:
+    """:func:`palaia_hub.backup_check.credential_holders`, with the
+    databases it opened narrowed to the owner again."""
     from .credentials.store import DB_NAME  # noqa: PLC0415 - the package imports this module
 
+    holders: list[Path] = []
     try:
-        return backup_check.credentials_stored(home)
+        holders = backup_check.credential_holders(home)
     finally:
-        for name in (SECRETS_DB_NAME, DB_NAME):
-            if (home / name).exists():
-                harden_sqlite_database(home / name)
+        for folder in dict.fromkeys([home, *holders]):
+            for name in (SECRETS_DB_NAME, DB_NAME):
+                if (folder / name).is_file():
+                    harden_sqlite_database(folder / name)
+    return holders
 
 
 def plain_archive_refusal(home: Path) -> str | None:
@@ -226,7 +236,17 @@ def plain_archive_refusal(home: Path) -> str | None:
             "a backup password was set while this backup was being prepared, so it is "
             "written encrypted from now on. Start the backup again."
         )
-    if credentials_stored(home):
+    holders = _credential_holders(home)
+    kept = [folder for folder in holders if folder != home]
+    if kept and home not in holders:
+        return (
+            f"{kept[0]} holds credentials or sign-ins to outside servers: an earlier "
+            "restore kept the files from before it there. palaia will not write a backup "
+            "without a password that would carry them unencrypted. Fix: set a backup "
+            "password in the dashboard (Settings › Backups), or move back from that "
+            "folder what you need and delete it."
+        )
+    if holders:
         return (
             "this hub stores credentials or sign-ins to outside servers, but its backup "
             f"key file {key_file_path(home)} is missing, so palaia will not write a backup "

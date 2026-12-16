@@ -90,8 +90,8 @@ def _is_plain_archive(path: Path) -> bool:
 _UNPACK_ERRORS = (tarfile.TarError, backup_check.ArchiveDamaged, *backup_check.GZIP_ERRORS)
 
 #: The private folders a restore keeps inside the target while it runs.
-_STAGING_PREFIX = ".palaia-restore-"
-_OLD_PREFIX = ".palaia-restore-old-"
+_STAGING_PREFIX = backup_check.RESTORE_FOLDER_PREFIX
+_OLD_PREFIX = f"{_STAGING_PREFIX}old-"
 #: The journal of a restore that is moving its files in: the commit point.
 JOURNAL_NAME = ".palaia-restore.json"
 
